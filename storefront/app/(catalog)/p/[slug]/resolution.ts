@@ -1,7 +1,7 @@
 import { permanentRedirect, redirect } from 'next/navigation';
 import type { ProductDetail, ProductPagePaths } from '@endora-commerce/contracts';
 import { getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
-import { StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
+import { isClosedToVisitor, StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
 import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 
 /**
@@ -41,7 +41,10 @@ export async function productIdForKey(key: string, ctx: RequestContext): Promise
   } catch (err) {
     // A 414 is the router refusing a decoded key over its parameter limit (issue #2686): no
     // product can hold such a key, so it is a key of no product like any other.
-    if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410 || err.status === 414)) {
+    if (
+      (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410 || err.status === 414)) ||
+      isClosedToVisitor(err, ctx)
+    ) {
       return await notFoundOrRedirect();
     }
     throw err;

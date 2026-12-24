@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
-import { INERT_SAVE_SESSION } from '@endora-commerce/admin-kit/lib';
+import { ApiError, INERT_SAVE_SESSION } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
@@ -29,6 +29,7 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
  */
 
 const getSpy = vi.fn();
+const deleteSpy = vi.fn();
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
@@ -41,7 +42,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       post: vi.fn(),
       put: vi.fn(),
       patch: vi.fn(),
-      delete: vi.fn(),
+      delete: (...args: unknown[]) => deleteSpy(...args),
     },
   };
 });
@@ -58,6 +59,9 @@ const BUNDLE = passthroughBundle('sales_channels', [
   'membership.loading',
   'membership.empty',
   'membership.error.load',
+  'membership.error.onlyDefault',
+  'membership.rebindConfirm',
+  'membership.action.rebind',
   'membership.action.add',
   'membership.action.remove',
   'membership.action.pickChannel',
@@ -156,6 +160,36 @@ describe('sales_channels contributes the product editor channels zone', () => {
         `/api/v1/admin/sales-channels/by-entity/product/${PRODUCT_ID}`,
       ),
     );
+  });
+
+  describe('removing the only channel', () => {
+    function onlyIn(systemDefault: boolean): void {
+      const channel = { id: 'c1', code: 'retail', name: { 'en-US': 'Retail' }, active: true, systemDefault };
+      getSpy.mockImplementation(async (url: string) =>
+        url.includes('/by-entity/')
+          ? { entityType: 'product', entityId: PRODUCT_ID, channels: [channel] }
+          : { items: [channel], page: 1, pageSize: 20, total: 1 },
+      );
+      deleteSpy.mockRejectedValue(
+        new ApiError(422, { error: { code: 'ENTITY_WOULD_HAVE_ZERO_CHANNELS', message: 'One is required.' } } as never),
+      );
+    }
+
+    it('says to add another first when it is the system default, and offers no move to itself', async () => {
+      onlyIn(true);
+      renderZone({ permissions: ['sales_channels:read', 'sales_channels:write', 'catalog:write'] });
+      fireEvent.click(await screen.findByRole('button', { name: 'remove from retail' }));
+      expect(await screen.findByText('membership.error.onlyDefault')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('still offers the move to the system default from another channel', async () => {
+      onlyIn(false);
+      renderZone({ permissions: ['sales_channels:read', 'sales_channels:write', 'catalog:write'] });
+      fireEvent.click(await screen.findByRole('button', { name: 'remove from retail' }));
+      expect(await screen.findByText('membership.rebindConfirm')).toBeInTheDocument();
+    });
   });
 
   it('renders nothing without sales_channels:read, and fetches no chunk', async () => {

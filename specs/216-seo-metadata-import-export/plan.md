@@ -12,7 +12,7 @@ import Command through `seo`'s existing in-transaction write port, so a product'
 audited Command. Writing them needs an import profile with **Allow SEO metadata columns** ticked;
 without it the columns are ignored with a warning (also while `seo` is off), and the PIM connector
 path keeps refusing them. Category and CMS page overrides travel in a new **SEO metadata** sheet
-(`seo_meta`), one row per page and language, matched by `id` within type (214's ruling OQ-3) or by
+(`seo-meta`), one row per page and language, matched by `id` within type (214's ruling OQ-3) or by
 key — the category's Global key, the CMS page's slug (213's keying) — imported through a new `seo`
 aggregate command port in one reversible Command with whole-import undo (213's model), its pre-state
 in a child table. The sheet merges only after bugs #2687 and #2688 are fixed (ruling OQ-1).
@@ -51,7 +51,7 @@ announces its changes through the signal bug #2688 gives the SEO editor.
 `mod-catalog`, `mod-cms` (one read-port method), `mod-search` (skip SEO-only product events); `docs`
 (Polish copies).
 **Performance Goals**: SEO sheet dry run and apply of 50 000 rows ≤ 60 s each (SC-003); a products
-file of 10 000 products × 2 languages with SEO columns (within 10 MiB), dry run and apply ≤ 5 min
+file of 10 000 products × 2 languages with SEO columns (within 10 MiB), apply no slower than without them on `master` before (SC-001)
 each (SC-001); products export with SEO columns at 50 000 products within today's export memory (one
 paged read of `seo` rows, R-5).
 **Constraints**: a product row's SEO and catalog cells commit or roll back together; no SEO write
@@ -72,7 +72,7 @@ unchanged.*
 | II API-first | Pass | Contracts first in `packages/contracts/src/seo.ts`, `import-export.ts` (`importExportImportReportSchema`), `catalog.ts`, `cms.ts`. All additive under `contract-surface.md`; `BulkImportReport` is not widened (`contracts/ports.md`). |
 | III TDD (NN) | Pass | Every test is its own task before the implementation task it proves; each FR maps to a test (tasks.md § *Requirement coverage*). |
 | IV YAGNI / deps | Pass | No dependency. No adapter registry, no column-contributor mechanism, no `channel` or `action` column on the sheet, no undo port method, no products undo, no purge worker, no setting. |
-| V / VI / VIII | Pass | Tables `seo_meta_imports`, `seo_meta_import_items` plural snake_case; entity slug `seo_meta` (the centre's `FILENAME_RE` is `^[a-z][a-z0-9_]*$`); Command actions `seo_meta_override.import`, `seo_meta_override.import.revert`; English artefacts; `check:naming`, `check:language`. |
+| V / VI / VIII | Pass | Tables `seo_meta_imports`, `seo_meta_import_items` plural snake_case; entity slug `seo-meta` (the centre's `FILENAME_RE` is `^[a-z][a-z0-9_]*$`); Command actions `seo_meta_override.import`, `seo_meta_override.import.revert`; English artefacts; `check:naming`, `check:language`. |
 | VII SEO / performance | Pass | Product SEO reaches the storefront as an editor save does (event + outbox); the sheet announces as the editor does (#2688's signal). *(2026-12-23, requirements from spec 220)*: the sheet's rows whose robots or canonical changed are announced with `SEO_PAGE_DIRECTIVES_CHANGED_EVENT` (an announcer PR-6 composes, R-17), which marks the sitemap; the earlier "no sitemap effect" is withdrawn. Products: OQ-7 ruled B (2026-12-23) — `seo:<field>` beside `seo` in `changedFields`. Search skips SEO-only product events (it indexes no SEO field). Stored-data checks batched (one lookup per page type per batch, R-15). Benches gate SC-001 and SC-003. |
 | IX UI reuse | Pass | Profile checkbox, export choice and report entries in existing components; Recent imports on the admin-kit data table and dialog; designer review. |
 | X Queues | Pass | No queue needed at the targets; if the apply bench exceeds 60 s the fallback is a BullMQ job behind the same port (research R-10), decided on measurement. |
@@ -157,7 +157,7 @@ packages/modules/import_export/
 ├── src/backend/services/adapters/seo-meta.adapter.ts       # new
 ├── src/backend/services/adapter.ts                         # AdapterImportReport, ports
 ├── src/backend/services/import-export-service.ts           # register adapter, report mapping
-├── src/backend/routes.ts                                   # UTF-8 decode, static POST /import/seo_meta, ?columns, BOM
+├── src/backend/routes.ts                                   # UTF-8 decode, static POST /import/seo-meta, ?columns, BOM
 ├── src/backend/entities/import-profile.entity.ts, commands/import-profile.commands.ts, services/import-profile.service.ts
 ├── src/admin/components/{ImportProfileDialog,ImportProfilesSection,ProductsImport}.tsx, pages/ImportExportPage.tsx
 ├── src/migrations/<scaffolded>_import_profile_allow_seo_columns.ts
@@ -186,7 +186,7 @@ error code or manifest edge.
 | --- | --- | --- |
 | PR-1 | Contracts and centre report schema; UTF-8 refusal; profile flag (migration, entity, Commands, API); products grammar; `catalog` import path with `writeSeo` and hook scopes; search skip; products adapter opt-in / ignore / off-state; warnings; docs EN + PL. *(2026-12-23)* Delivered in two steps: **PR-1 step A — seams** (pushable alone, so spec 220 can build on it): the products column table and `SeoColumnFamily`, `ProductImportCell.field` widened, `checkCells` on `seoProductMetaWritePort` with `seo`'s check runner and bindings for the five fields, `catalog`'s pure planner plus the async check step before the write (dry run and run), the write through `readWithin` / `applyWithin` and `addSeoAudit`, `seo` in `changedFields`, refusal codes as text in the report. Off-safe on its own: no adapter passes `writeSeo` yet, so `catalog` refuses every SEO cell `not_supported` and the grammar still refuses `seo:*` headers. **Step B** — the rest of PR-1 (grammar from the table, profile flag, adapter opt-in, report schema, warnings, UTF-8, docs; the search skip moved into step A with OQ-7's ruling) | — |
 | PR-2 | Products export with SEO columns (`seoMetaOverrideReadPort.listProductOverrides`, `catalog` export, `columns`, 500-column refusal, BOM); round trip; docs EN + PL | PR-1 |
-| PR-3 | Release-gate check first; `cms.listBySlugs`; `seo` sheet backend: read/command ports, import service, import + revert Commands, the two tables, announcement, routes; `seo_meta` adapter, route and service mapping; docs EN + PL | PR-1 **and the fixes of #2687 and #2688 merged** (§ *Release gate*) |
+| PR-3 | Release-gate check first; `cms.listBySlugs`; `seo` sheet backend: read/command ports, import service, import + revert Commands, the two tables, announcement, routes; `seo-meta` adapter, route and service mapping; docs EN + PL | PR-1 **and the fixes of #2687 and #2688 merged** (§ *Release gate*) |
 | PR-4a | Products admin UI: profile checkbox, products report warnings, export column choice and the `422` sentence; designer review; docs EN + PL, products-only — **ungated** | PR-2 |
 | PR-4b | Sheet admin UI: sheet import, Recent imports + undo; palette keywords; designer review; docs EN + PL — gated | PR-3, PR-4a |
 | PR-5 | Perf benches; Magento 2 mapping pages EN + PL; upgrade-note section | PR-1 – PR-4b |

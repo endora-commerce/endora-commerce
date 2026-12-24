@@ -997,6 +997,9 @@ function PageLanguageFields({
   );
 }
 
+/** What `createCmsPageRequestSchema` accepts; a longer text would refuse the whole save without naming the field. */
+const META_MAX_LENGTH = { title: 180, description: 400, keywords: 400 } as const;
+
 interface PageSeoFieldsProps {
   language: string;
   meta: MetaFields;
@@ -1019,13 +1022,13 @@ function PageSeoFields({ language, meta, onChange }: PageSeoFieldsProps): ReactN
       </summary>
       <div className="mt-3 space-y-3">
         <FormField label={label('pageEditor.languageVersion.metaTitle')}>
-          <Input value={meta.title} onChange={(event) => onChange({ title: event.target.value })} />
+          <Input value={meta.title} maxLength={META_MAX_LENGTH.title} onChange={(event) => onChange({ title: event.target.value })} />
         </FormField>
         <FormField label={label('pageEditor.languageVersion.metaDescription')}>
-          <Textarea value={meta.description} onChange={(event) => onChange({ description: event.target.value })} />
+          <Textarea value={meta.description} maxLength={META_MAX_LENGTH.description} onChange={(event) => onChange({ description: event.target.value })} />
         </FormField>
         <FormField label={label('pageEditor.languageVersion.metaKeywords')}>
-          <Input value={meta.keywords} onChange={(event) => onChange({ keywords: event.target.value })} />
+          <Input value={meta.keywords} maxLength={META_MAX_LENGTH.keywords} onChange={(event) => onChange({ keywords: event.target.value })} />
         </FormField>
       </div>
     </details>

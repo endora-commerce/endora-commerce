@@ -15,7 +15,7 @@ których import produktów mapuje języki źródłowe.
 | --- | --- | --- |
 | `GET /api/v1/admin/import-export/entities` | administrator (dowolne uprawnienie encji z tabeli poniżej) | Encje dostępne dla wywołującego, z `canExport` / `canImport` |
 | `GET /api/v1/admin/export/:entity.csv` | administrator (uprawnienie eksportu encji) | Strumieniowe pobranie CSV z nagłówkami załącznika |
-| `POST /api/v1/admin/import/:entity` | administrator (uprawnienie importu encji) | Zastosowanie treści `text/csv` (plik produktów najwyżej 10 MiB, plik opinii o produktach najwyżej 10 MiB, pliki przekierowań URL i stron filtrów najwyżej 20 MiB; pozostałe encje domyślny limit serwera) |
+| `POST /api/v1/admin/import/:entity` | administrator (uprawnienie importu encji) | Zastosowanie treści `text/csv` (plik produktów, plik opinii o produktach i arkusz metadanych SEO najwyżej 10 MiB, pliki przekierowań URL i stron filtrów najwyżej 20 MiB; pozostałe encje domyślny limit serwera) |
 | `GET /api/v1/admin/import-export/profiles?entity=products` | administrator (`catalog:write`) | Lista profili importu |
 | `GET /api/v1/admin/import-export/profiles/:id` | administrator (`catalog:write`) | Jeden profil importu |
 | `POST /api/v1/admin/import-export/profiles` | administrator (`catalog:write`) | Utworzenie profilu importu |
@@ -40,6 +40,7 @@ do których ma uprawnienie.
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Dostępna, gdy `url_redirects` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
 | `product-reviews` | ✓ | ✓ | `product_reviews:read` | `product_reviews:import` | Dostępna, gdy `product_reviews` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
 | `filter-landing-pages` | ✓ | ✓ | `filter_landing_pages:read` | `filter_landing_pages:write` | Dostępna, gdy `filter_landing_pages` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
+| `seo-meta` | ✓ | ✓ | `catalog:write` | `catalog:write` | Metadane SEO kategorii i stron CMS. Dostępna, gdy `seo` jest włączony; odrzucony wiersz nie zatrzymuje pozostałych ([niżej](#arkusz-metadanych-seo)) |
 
 Import encji, którą można tylko eksportować, daje odpowiedź `405 IMPORT_NOT_SUPPORTED` z
 `details.entity`, a operator czyta komunikat we własnym języku. Uprawnienie jest sprawdzane
@@ -57,7 +58,7 @@ dla ról predefiniowanych *Administrator* i *Member*, własna nazwa roli niestan
 `organization_role_kind` przyjmuje wartość `administrator`, `member` lub `custom`. Zastępują one
 kolumnę `role` (`organization_admin` / `regular_user`) z wcześniejszych wersji.
 
-## Jak działa import (każda encja poza produktami, przekierowaniami URL, opiniami o produktach i stronami filtrów)
+## Jak działa import (każda encja poza produktami, przekierowaniami URL, opiniami o produktach, stronami filtrów i arkuszem metadanych SEO)
 
 Import działa w jednej transakcji. Jeśli którykolwiek wiersz nie przejdzie walidacji, cała paczka
 jest wycofywana, a odpowiedź podaje błędy według numerów wierszy (wiersz nagłówka to wiersz 1),
@@ -173,6 +174,195 @@ odrzuconych wierszy, z takim samym raportem. Nie ma opcji, `rowsTruncated` liczy
 wymienionych, a `importId` wskazuje wpis audytu zastosowanego pliku; importu nie można cofnąć w całości.
 Eksport przyjmuje filtry `salesChannelId`, `categoryId` i `isActive`.
 
+## Arkusz metadanych SEO
+
+`GET /api/v1/admin/export/seo-meta.csv` i `POST /api/v1/admin/import/seo-meta` przenoszą nadpisania SEO
+kategorii i stron CMS, po jednym wierszu na stronę i język. Produktów tu nie ma: ich metadane SEO są w
+pliku produktów ([Kolumny SEO](#seo-columns)). Centrum importu i eksportu sprawdza i stosuje ten plik w
+dwóch krokach ([W panelu](#sheet-in-the-admin)); przez API wyślij go najpierw z `?dryRun=true`.
+
+| Kolumna | Import | Znaczenie |
+| --- | --- | --- |
+| `entity_type` | wymagana | `category` albo `cms_page` |
+| `id` | opcjonalna | Identyfikator strony. Gdy jest podany, wiersz jest dopasowywany po nim, a `key` jest tylko porównywany |
+| `key` | wymagana bez `id` | Globalny klucz URL kategorii albo własny slug strony CMS (nie jego tłumaczenie). Klucz kategorii jest porównywany po normalizacji (Unicode NFC, małe litery) |
+| `language` | wymagana | Język nadpisania, na przykład `pl-PL`. Istniejące nadpisanie jest znajdowane bez względu na wielkość liter w zapisie języka |
+| `title`, `ogTitle` | opcjonalna | Najwyżej 160 znaków |
+| `description`, `ogDescription` | opcjonalna | Najwyżej 400 znaków |
+| `ogImageUrl` | opcjonalna | Adres `http(s)` bez nazwy użytkownika i hasła albo ścieżka zaczynająca się od jednego `/`; najwyżej 2 048 znaków |
+| `robots` | opcjonalna | `INDEX, FOLLOW`, `NOINDEX, FOLLOW`, `INDEX, NOFOLLOW` albo `NOINDEX, NOFOLLOW`, dowolną wielkością liter; eksport zapisuje wielkimi |
+| `canonical` | opcjonalna | `self` (sama strona), strona jako `<typ>:<id>`, gdzie typ to `product`, `category` albo `cms_page`, lub ścieżka sklepu z prefiksem języka, na przykład `/en/c/drills`; najwyżej 2 048 znaków |
+
+Kolumna, której nie ma w pliku, pozostaje bez zmian. Nieznana kolumna, brak wymaganej albo ta sama
+kolumna podana dwa razy powodują odrzucenie całego pliku, z jednym wpisem
+`{ path: 'header', issue, code, column }` na kolumnę; `code` to `unknown_column`, `missing_column` albo
+`duplicate_column`. Tak samo odrzucany jest plik większy niż 10 MiB, plik dłuższy niż 50 000 wierszy i
+plik, który nie jest w UTF-8.
+
+| Komórka kolumny z wartością | Znaczenie |
+| --- | --- |
+| pusta | Bez zmian. |
+| `INHERIT` | Usuń wartość, więc obowiązuje własna wartość strony. Wiersz, po którym w nadpisaniu nie zostaje żadna wartość, usuwa nadpisanie. |
+| `NULL` | Odrzucona (`not_emptyable`): kategoria i strona CMS nie mają celowo pustej wartości. |
+| `\NULL`, `\INHERIT` | Teksty `NULL` i `INHERIT`. |
+| cokolwiek innego | Wartość. Ochrona przed formułami działa jak w pliku produktów. |
+
+**Nieaktywne kategorie są przyjmowane**, więc migracja może ustawić ich SEO, zanim trafią do sklepu.
+Edytor SEO nie otwiera nieaktywnej kategorii: do czasu jej aktywacji nadpisania można zobaczyć i
+zmienić przez eksport, arkusz albo cofnięcie importu.
+
+**Odrzucony wiersz lub komórka nie zatrzymuje reszty.** Raport mówi, co stało się z każdym wierszem:
+
+```json
+{
+  "data": {
+    "dryRun": true,
+    "imported": 1180,
+    "outcomes": { "created": 400, "updated": 780, "removed": 0, "unchanged": 312, "refused": 2 },
+    "importId": null,
+    "errors": [{ "rowNumber": 14, "reason": "not_found", "code": "not_found" }],
+    "fieldErrors": [{ "rowNumber": 22, "column": "ogImageUrl", "code": "unsafe_url" }],
+    "warnings": [{ "kind": "language_not_offered", "language": "de-DE", "rows": 12 }]
+  }
+}
+```
+
+`imported` to razem utworzone, zmienione i usunięte. `importId` wskazuje zastosowany import, a przy
+sprawdzeniu lub gdy nic się nie zmieniło, ma wartość `null`. Kody odrzuconych wierszy:
+
+| Kod | Znaczenie |
+| --- | --- |
+| `missing_identity` | Wiersz nie ma ani `id`, ani `key`. |
+| `not_found` | Żadna strona tego typu nie ma takiego identyfikatora ani klucza. |
+| `ambiguous_key` | Kilka stron CMS ma ten slug; podaj `id`. |
+| `ambiguous_language` | Strona ma nadpisania w kilku pisowniach tego języka; użyj dokładnie jednej z nich. |
+| `invalid_entity_type`, `invalid_language` | Kolumna nie przyjmuje takiej wartości. |
+| `product_in_products_file` | Wiersz `product`: użyj pliku produktów. |
+| `DUPLICATE_IN_FILE` | Dwa wiersze wskazują tę samą stronę i język; oba są odrzucane. |
+
+Odrzucona komórka ma kod `too_long`, `unsafe_url`, `not_emptyable` albo [kod dyrektywy](#directive-cells), a pozostałe komórki wiersza są
+zapisywane. Ostrzeżenia niczego nie odrzucają: `seo_display_length` jak w pliku produktów,
+`language_not_offered` (żaden kanał sprzedaży nie oferuje tego języka) i `key_differs { rowNumber }`
+(`key` wskazuje inną stronę niż `id`, które zostało użyte). Raport wymienia najwyżej 1 000 odrzuconych
+wierszy i 1 000 odrzuconych komórek; gdy jest ich więcej, `truncated` podaje pełne liczby.
+
+Zastosowany plik to jedna zmiana w dzienniku audytu, a `?fileName=` nazywa ją na liście ostatnich
+importów, gdzie można ją cofnąć: zobacz *Cofanie importu* na stronie modułu SEO.
+
+Eksport zapisuje jeden wiersz na nadpisanie, według typu strony, klucza i języka, zaczyna się
+znacznikiem kolejności bajtów UTF-8 (BOM) i nie zawiera nadpisań usuniętych stron. Import
+niezmienionego pliku z eksportu niczego nie zmienia.
+
+#### Metadane SEO kategorii i stron CMS z Magento 2 {#seo-sheet-from-magento}
+
+| Magento 2 | Kolumna |
+| --- | --- |
+| `url_key` kategorii przy `store_id = 0` | `key`; bezpieczniejsze po imporcie kategorii jest `id` kategorii w tym systemie. Własny `url_key` widoku sklepu nie identyfikuje kategorii |
+| `cms_page.identifier` | `key`, jeśli strona ma tutaj ten sam slug |
+| język widoku sklepu, `general/locale/code` w `core_config_data` | `language`, z łącznikiem: `pl-PL`, nie `pl_PL` |
+| `meta_title` | `title` |
+| `meta_description` | `description` |
+
+Nadpisanie kategorii lub strony CMS należy do języka, a nie do kanału sprzedaży. Gdy dwa widoki sklepu
+mają ten sam język, weź wartości jednego z nich: dwa wiersze tej samej strony i tego samego języka
+zostaną odrzucone. Uruchom zapytania raz na widok sklepu (MySQL 8), z jego `store_id` i językiem:
+
+```sql
+SELECT 'category' AS entity_type,
+       k.value AS `key`,
+       'pl-PL' AS language,
+       COALESCE(t.value, t0.value, '') AS title,
+       COALESCE(d.value, d0.value, '') AS description
+FROM catalog_category_entity e
+JOIN catalog_category_entity_varchar k ON k.entity_id = e.entity_id AND k.store_id = 0
+  AND k.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'url_key')
+LEFT JOIN catalog_category_entity_varchar t ON t.entity_id = e.entity_id AND t.store_id = :store_id
+  AND t.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_title')
+LEFT JOIN catalog_category_entity_text d ON d.entity_id = e.entity_id AND d.store_id = :store_id
+  AND d.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_description')
+LEFT JOIN catalog_category_entity_varchar t0 ON t0.entity_id = e.entity_id AND t0.store_id = 0
+  AND t0.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_title')
+LEFT JOIN catalog_category_entity_text d0 ON d0.entity_id = e.entity_id AND d0.store_id = 0
+  AND d0.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_category' AND a.attribute_code = 'meta_description')
+WHERE COALESCE(t.value, t0.value, d.value, d0.value) IS NOT NULL;
+```
+
+```sql
+SELECT 'cms_page' AS entity_type,
+       p.identifier AS `key`,
+       'pl-PL' AS language,
+       COALESCE(p.meta_title, '') AS title,
+       COALESCE(p.meta_description, '') AS description
+FROM (
+  SELECT c.*, ROW_NUMBER() OVER (
+    PARTITION BY c.identifier ORDER BY c.is_active DESC, s.store_id DESC, c.page_id) AS place
+  FROM cms_page c
+  JOIN cms_page_store s ON s.page_id = c.page_id AND s.store_id IN (0, :store_id)
+) p
+WHERE p.place = 1 AND COALESCE(p.meta_title, p.meta_description) IS NOT NULL;
+```
+
+Kategoria bez własnej wartości w widoku sklepu dostaje wartość domyślną (`store_id = 0`), tak jak pokazuje
+ją Magento. Gdy strona sklepu i strona dla wszystkich widoków mają ten sam identyfikator, zapytanie bierze
+stronę sklepu.
+
+Obowiązuje też to, czego wymaga [zapytanie o produkty](#seo-products-from-magento): `COALESCE`, UTF-8
+i, w Adobe Commerce, `row_id`.
+
+### Komórki dyrektywy dla robotów i strony kanonicznej {#directive-cells}
+
+Kolumny `robots` i `canonical` w tym pliku oraz `seo:robots` i `seo:canonical` w pliku produktów zawierają
+dwa ustawienia opisane w sekcji
+*Dyrektywa dla robotów i strona kanoniczna pojedynczej strony* na stronie modułu SEO. Ich komórki
+są sprawdzane tak samo w sprawdzeniu bez zapisu i przy zapisie:
+
+| Kod | Znaczenie |
+| --- | --- |
+| `invalid_robots` | Wartość inna niż cztery wartości robots. |
+| `canonical_malformed` | Ani `self`, ani strona jako `<typ>:<id>`, ani ścieżka. Pełny adres, na przykład `https://…`, też jest odrzucany. |
+| `canonical_unsafe_path` | Ścieżka, która mogłaby prowadzić poza sklep albo nie jest zwykłą ścieżką. |
+| `canonical_has_query` | Ścieżka zawiera `?` albo `#`. |
+| `canonical_protected_path` | Ścieżka jest zarezerwowana przez system. |
+| `canonical_too_long` | Ponad 2 048 znaków. |
+| `canonical_target_self` | Strona wskazuje siebie swoim id; użyj `self`. |
+| `canonical_target_missing` | Taka strona nie istnieje albo produkt jest zarchiwizowany. |
+
+Ścieżka jest zapisywana tak, jak ją podano, i nigdy nie jest zamieniana na stronę, do której prowadzi; to,
+czy strona kanoniczna obowiązuje, pokazuje edytor SEO, a nie raport. Wyeksportowana komórka, której strona
+została od tego czasu usunięta albo której produkt zarchiwizowano, jest przy ponownym imporcie odrzucana z kodem `canonical_target_missing`.
+Zapisana wartość zostaje; aby ją zmienić, wpisz `INHERIT` albo inną stronę.
+
+### W panelu {#sheet-in-the-admin}
+
+Karta *Metadane SEO*, dostępna przy włączonym `seo` dla administratora z uprawnieniem
+`catalog:write`, importuje arkusz w dwóch krokach, tak jak import produktów.
+
+1. Wybierz **Sprawdź CSV** i wskaż plik. Ekran wysyła jego bajty bez zmian, z `?dryRun=true` i nazwą
+   pliku jako `fileName`; nic nie jest zapisywane. Odrzucony plik jest opisany z powodem: kolumny
+   nagłówka z nazwy albo, dla pliku, który nie jest w UTF-8, numer wiersza i wskazówka — zapisz go
+   jako „CSV UTF-8” i wgraj ponownie.
+2. Przeczytaj raport pod nagłówkiem z nazwą sprawdzonego pliku: nadpisania do utworzenia, zmiany i
+   usunięcia, te bez zmian oraz odrzucone wiersze; odrzucone wiersze z numerem i powodem; odrzucone
+   komórki; oraz ostrzeżenia.
+3. Wybierz **Zastosuj import**, aby wysłać ten sam plik naprawdę, albo **Porzuć sprawdzenie**.
+   Odrzucone wiersze i komórki są pomijane, więc późniejsze wgranie samych poprawionych odrzuconych
+   wierszy jest bezpieczne.
+
+Po zastosowaniu, które cokolwiek zmieniło, odnośnik *Cofnięcie jest dostępne na ekranie SEO*
+otwiera sekcję **Ostatnie importy** na ekranie SEO, gdzie cały import można cofnąć. Zastosowanie,
+które niczego nie zmieniło, mówi o tym i nie ma czego cofać. **Eksportuj CSV** pobiera arkusz jako
+jeden plik; nie ma wyboru kolumn.
+
 ## Import produktów
 
 ### Profile importu
@@ -186,7 +376,10 @@ Profil określa:
 - `sourceLanguageForGlobal` — język pliku, którego wartości stają się wartością **globalną**
   (na przykład `en_US`), albo `null`, gdy żaden język nie zapisuje wartości globalnej;
 - `localeMapping` — dla każdego języka źródłowego (i opcjonalnie kanału źródłowego) pary kanał
-  sprzedaży i język, do których zapisuje.
+  sprzedaży i język, do których zapisuje;
+- `allowSeoColumns` — **Zezwalaj na kolumny metadanych SEO**: czy kolumny `seo:*` z pliku są
+  importowane (zobacz [Kolumny SEO](#seo-columns)). Domyślnie wyłączone, także w każdym profilu
+  utworzonym przed pojawieniem się tego ustawienia.
 
 Profil jest odczytywany raz na początku przebiegu, więc jego zmiana w trakcie przebiegu nie wpływa
 na ten przebieg. Nazwy profili są unikalne bez względu na wielkość liter
@@ -195,6 +388,13 @@ Import / eksport pozwala przeglądać, tworzyć, edytować i usuwać profile; wi
 z uprawnieniem `catalog:write`. Sekcja jest domyślnie zwinięta. Link **Zarządzaj profilami** przy
 imporcie produktów ją rozwija, a gdy nie ma jeszcze żadnego profilu, **Utwórz profil** od razu
 otwiera okno tworzenia.
+
+Okno profilu ma pole wyboru **Zezwalaj na kolumny metadanych SEO**, wyłączone w nowym profilu.
+Zaznacz je tylko w profilu, który ma zapisywać teksty SEO produktów, na przykład przy jednorazowej
+migracji SEO. W profilu używanym do cyklicznej synchronizacji zostaw je wyłączone, aby ręcznie
+napisane teksty SEO nigdy nie zostały nadpisane. Profile, które zezwalają na kolumny SEO, mają na
+liście plakietkę **SEO**. Gdy moduł SEO jest wyłączony, ani pole wyboru, ani plakietka nie są
+widoczne, a zapisanie profilu zachowuje jego ustawienie bez zmian.
 
 ### Najpierw import próbny
 
@@ -251,11 +451,130 @@ kanału albo język, którego kanał nie oferuje, powodują odrzucenie **całego
 (`400 VALIDATION_FAILED`, nic nie zostaje zaimportowane). Plik jest odrzucany także powyżej
 50 000 wierszy lub 500 kolumn. Kolumna ceny jest odrzucana: ceny ustawia się w cennikach.
 
+Plik, który nie jest w UTF-8 (na przykład zapisany przez arkusz kalkulacyjny jako zwykły „CSV”
+w Windows-1250), jest odrzucany w całości. Dotyczy to importu każdej encji, nie tylko produktów,
+oraz klientów API, nie tylko panelu. Ekran importu informuje o tym w języku operatora, ze wskazaniem
+wiersza: zapisz plik w Excelu jako „CSV UTF-8 (rozdzielany przecinkami)” i wgraj go ponownie.
+Przez API odpowiedzią jest `400 VALIDATION_FAILED` z jednym szczegółem, `{ path: 'body',
+issue: 'row N: not valid UTF-8', code: 'not_utf8', row: N }`. `row` to pierwszy wiersz CSV
+zawierający bajt, który nie jest poprawnym UTF-8: nagłówek to wiersz 1, a podział linii wewnątrz
+komórki w cudzysłowie nie zaczyna nowego wiersza. Znacznik kolejności bajtów (BOM) na początku pliku
+jest akceptowany, podobnie jak znak U+FFFD w komórce — to poprawny UTF-8, który wcześniejszy import
+mógł zostawić w zapisanych danych. Sprawdzane są bajty pliku wysłanego jako
+`Content-Type: text/csv`, tak jak wysyła go panel; treść wysłana jako ciąg JSON jest czytana jako
+tekst, jak dotąd, a treść JSON, która nie jest ciągiem, daje `400 VALIDATION_FAILED`.
+
+Akceptowany jest też plik, w którym komórki rozdziela średnik, przy imporcie każdej encji. Tak Excel
+zapisuje „CSV UTF-8 (rozdzielany przecinkami)” w Windows ustawionym na język polski i na inne języki,
+w których część dziesiętną oddziela przecinek. Rozstrzyga wiersz nagłówka: nagłówek ze średnikami
+i bez przecinka jest czytany jako rozdzielany średnikami, każdy inny jako rozdzielany przecinkami, jak
+dotąd. W pliku ze średnikami przecinek w komórce jest zwykłym tekstem i nie wymaga cudzysłowu, ale
+nazwa kolumny nie może go zawierać: wiersz nagłówka zostałby wtedy odczytany jako rozdzielany
+przecinkami, a plik odrzucony z powodu brakującej kolumny. Numer
+wiersza pliku, który nie jest w UTF-8, jest liczony według tego samego separatora. Eksport zawsze
+rozdziela komórki przecinkami.
+
 **Aktualizacja pliku z kolumnami dla języków.** Przed funkcją 174 plik produktów miał osobną
 kolumnę dla każdego języka, na przykład `name_en` albo `description_pl`. Takie nagłówki powodują
 teraz odrzucenie całego pliku. Zmień nazwę każdego z nich na zakres, który ma zapisywać: `name_en`
 staje się `name@<channel>/en-US` dla każdego kanału sprzedającego po angielsku albo `name[en_US]`
 z profilem, który mapuje `en_US`.
+
+### Kolumny SEO {#seo-columns}
+
+Plik produktów może zawierać metadane SEO każdego produktu obok jego wartości katalogowych.
+Kolumny SEO korzystają z tej samej składni zakresów co pozostałe kolumny:
+
+| Kolumna | Znaczenie |
+| --- | --- |
+| `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl`, `seo:robots`, `seo:canonical` | Wartość SEO na poziomie **globalnym**. |
+| `seo:<field>@<channel code>` | Wartość **kanału**, na przykład `seo:title@pl_b2b_vip`. |
+| `seo:<field>@<channel code>/<language>` | Wartość **kanału i języka**, na przykład `seo:description@pl_retail/en-US`. |
+| `seo:<field>[<locale>]`, `seo:<field>[<locale>\|<source channel>]` | Wartość języka źródłowego, zapisywana tam, dokąd profil mapuje ten język. |
+
+Komórki działają jak opisane niżej [wartości komórek](#wartości-komórek): pusta oznacza brak zmian,
+`NULL` celowo pustą wartość, `INHERIT` usuwa własną wartość (odrzucane w kolumnie globalnej),
+a ochrona przed formułami obowiązuje. Komórki SEO i komórki katalogu z jednego wiersza to jedna
+zmiana: jeden wpis audytu i jedna aktualizacja produktu, tak jak zapis w edytorze produktu.
+
+O tym, czy kolumny są importowane, decyduje **profil** przebiegu:
+
+| Profil zezwala na kolumny SEO | Moduł SEO | Wynik |
+| --- | --- | --- |
+| nie | włączony lub wyłączony | Kolumny SEO są pomijane, a reszta pliku jest importowana. Raport zawiera jedno ostrzeżenie `seo_columns_ignored` z nazwami kolumn i liczbą pominiętych wypełnionych komórek. |
+| tak | włączony | Komórki SEO są importowane. |
+| tak | wyłączony | Cały plik jest odrzucany (`400 VALIDATION_FAILED`), po jednym problemie na kolumnę SEO: „SEO is switched off”. Usuń te kolumny albo użyj profilu, który na nie nie zezwala. |
+
+Dzięki temu zaplanowany import działa dalej po wyłączeniu SEO, o ile jego profil nie zezwala
+na kolumny SEO.
+
+Komórka odrzucona przez moduł SEO jest odrzuconą komórką z własnym kodem, a reszta wiersza jest
+importowana:
+
+| Kod | Znaczenie |
+| --- | --- |
+| `too_long` | Dłuższa, niż pozwala pole (tytuł i tytuł Open Graph 160 znaków, opisy 400, adres obrazu 2 048). |
+| `unsafe_url` | `seo:ogImageUrl`, który nie jest ani adresem `http`/`https` bez nazwy użytkownika i hasła, ani ścieżką zaczynającą się od jednego `/`. |
+| `inherit_at_global` | `INHERIT` w kolumnie globalnej. |
+| `not_supported` | SEO zostało wyłączone między sprawdzeniem a zapisem. |
+| `not_emptyable` | `NULL` w `seo:robots` albo `seo:canonical`, które nie mają celowo pustej wartości. |
+| `invalid_robots`, `canonical_*` | Zobacz [komórki dyrektywy dla robotów i strony kanonicznej](#directive-cells). |
+
+Na poziomie globalnym nie ma czego dziedziczyć, więc `INHERIT` nie usunie tam dyrektywy. Wpisz
+`INDEX, FOLLOW` w `seo:robots` albo `self` w `seo:canonical`: każda z tych wartości działa dokładnie jak
+brak wartości.
+
+Tytuł dłuższy niż 60 znaków albo opis dłuższy niż 160 znaków jest importowany, a raport ostrzega
+`seo_display_length`: wyniki wyszukiwania zwykle skracają takie teksty. Ostrzeżenie podaje kolumnę,
+limit, liczbę dłuższych wartości i pierwsze wiersze (najwyżej 20).
+
+#### Metadane SEO produktów z Magento 2 {#seo-products-from-magento}
+
+| Magento 2 | Kolumna |
+| --- | --- |
+| `meta_title` przy `store_id = 0` | `seo:title` |
+| `meta_title` widoku sklepu | `seo:title@<channel>/<language>`, z kanałem widoku sklepu i jego językiem (`general/locale/code` w `core_config_data`) |
+| `meta_description` | `seo:description`, tak samo |
+| `meta_keyword` | brak: nie jest przechowywane |
+
+Uruchom zapytanie raz na widok sklepu (MySQL 8), z jego `store_id` oraz z kodem swojego kanału
+i językiem w obu nazwach kolumn; dla `store_id = 0` nazwij je `seo:title` i `seo:description`:
+
+```sql
+SELECT e.sku,
+       COALESCE(t.value, '') AS `seo:title@pl_retail/pl-PL`,
+       COALESCE(d.value, '') AS `seo:description@pl_retail/pl-PL`
+FROM catalog_product_entity e
+LEFT JOIN catalog_product_entity_varchar t ON t.entity_id = e.entity_id AND t.store_id = :store_id
+  AND t.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_product' AND a.attribute_code = 'meta_title')
+LEFT JOIN catalog_product_entity_varchar d ON d.entity_id = e.entity_id AND d.store_id = :store_id
+  AND d.attribute_id = (
+    SELECT a.attribute_id FROM eav_attribute a JOIN eav_entity_type y ON y.entity_type_id = a.entity_type_id
+    WHERE y.entity_type_code = 'catalog_product' AND a.attribute_code = 'meta_description')
+WHERE COALESCE(t.value, d.value) IS NOT NULL
+ORDER BY e.sku;
+```
+
+- **Zostaw `COALESCE`.** Wiele narzędzi zapisuje brak wartości jako tekst `NULL`, a ten import czyta go
+  jako *celowo puste*. Pusta komórka niczego nie zmienia.
+- **Zapisz wynik w UTF-8**, z przecinkami albo średnikami między kolumnami.
+- W Adobe Commerce łącz tabele po `row_id` zamiast `entity_id`.
+- Jeśli brakuje opisu, sprawdź `backend_type` atrybutu w `eav_attribute`: niektóre instalacje trzymają
+  go w tabeli `_text`.
+- Kolumny można też nazwać językiem źródłowym (`seo:title[pl_PL]`) i zmapować języki w profilu.
+
+**Zanim zastosujesz plik:** zaznacz w profilu *Zezwalaj na kolumny metadanych SEO*, sprawdź plik
+i wyeksportuj produkty z `?columns=seo`. Importu produktów nie można cofnąć, a ten plik zawiera
+wartości, które import zaraz zastąpi: jego import je przywraca. Wartość dodana tam, gdzie żadnej nie
+było, może zostać; usuń ją, wpisując w jej komórce `INHERIT`, a w kolumnie globalnej `NULL`.
+
+**Duży katalog** podziel na kilka plików, każdy do 10 MiB i 50 000 wierszy. Trzymaj się około 10 000
+produktów na plik: produkty są zapisywane jeden po drugim, więc sprawdzenie i zastosowanie takiego
+pliku trwa po kilka minut. Dodaj do zapytania `LIMIT 10000 OFFSET 0`, potem `OFFSET 10000` i tak dalej.
+Jeśli serwer pośredniczący przerwie żądanie przed odpowiedzią, zapisane do tej pory produkty pozostają
+zapisane; zaimportuj ten sam plik ponownie, a zmieni się tylko reszta.
 
 ### Wartości komórek
 
@@ -292,6 +611,21 @@ Kolumny liczbowe i logiczne nigdy nie są zmieniane.
 }
 ```
 
+Ostrzeżenia, które może zawierać raport pliku produktów:
+
+| `kind` | Pola | Znaczenie |
+| --- | --- | --- |
+| `unmapped_locale` | `locale`, `sourceChannel`, `products` | Profil nie mapuje tego języka źródłowego, więc jego kolumny zostały pominięte. |
+| `url_key_shadows_redirect` | `index`, `column`, `key`, `ruleIds` | Zapisany klucz URL jest starym adresem włączonych przekierowań URL. |
+| `seo_columns_ignored` | `columns`, `cells`, `profileSetting` | Profil nie zezwala na kolumny SEO, więc zostały pominięte (`cells` wypełnionych komórek). |
+| `seo_display_length` | `column`, `limit`, `rows`, `firstRows` | `rows` wartości kolumny jest dłuższych niż `limit` znaków; `firstRows` to numery wierszy arkusza. |
+
+Ekran w panelu pokazuje każde ostrzeżenie jako zdanie: przy `seo_columns_ignored` kolumny, liczbę
+pominiętych wypełnionych komórek i ustawienie profilu, które pozwoliłoby je zaimportować (gdy moduł
+SEO jest wyłączony, mówi, że metadane SEO nie są importowane, dopóki moduł jest wyłączony); przy
+`seo_display_length` kolumnę, liczbę dłuższych wartości i pierwsze wiersze. Każda odrzucona komórka
+SEO jest wymieniona z wierszem, kolumną i zdaniem opisującym jej kod.
+
 Raport wymienia najwyżej 1 000 błędów wierszy i 1 000 odrzuconych komórek. Gdy jest ich więcej,
 zawiera też `"truncated": { "errors": <wszystkie błędy wierszy>, "fieldErrors": <wszystkie odrzucone komórki> }`;
 popraw wymienione i sprawdź plik ponownie.
@@ -303,6 +637,40 @@ jedną kolumnę `<field>@<channel>` lub `<field>@<channel>/<language>` wszędzie
 produkt ma własną wartość. Produkt, który w tym miejscu dziedziczy, dostaje `INHERIT`, celowo pusta
 wartość to `NULL`, a tekst równy tokenowi jest poprzedzany znakiem ucieczki. Import niezmienionego
 pliku z eksportu nie zapisuje niczego nowego.
+
+Kolumny SEO trzeba zamówić parametrem `?columns=` (poniżej): eksport bez niego to plik katalogu,
+bajt w bajt taki jak przed pojawieniem się kolumn SEO. Przy `all` lub `seo`, gdy moduł SEO jest
+włączony, eksport zapisuje kolumny SEO wszędzie tam, gdzie którykolwiek produkt ma własną wartość SEO: kolumny globalne (`seo:title`, …) zaraz po kolumnach stałych, a
+kolumny kanału oraz kanału i języka po kolumnach katalogu. Produkt bez globalnej wartości SEO dostaje
+**pustą** komórkę w globalnej kolumnie SEO (poziom globalny nie ma skąd dziedziczyć), a `INHERIT`
+w kolumnie zakresu. Wartość w kanale, w którym produkt nie jest już sprzedawany, albo w języku,
+którego kanał już nie oferuje, nie jest eksportowana.
+
+`?columns=` wybiera kolumny:
+
+| Wartość | Plik |
+| --- | --- |
+| `catalog` (domyślnie) | Tylko kolumny katalogu, jak przed pojawieniem się kolumn SEO. |
+| `all` | Kolumny katalogu i kolumny SEO. |
+| `seo` | `sku` i tylko kolumny SEO. Odrzucane z kodem `400`, gdy SEO jest wyłączone. |
+
+Plik może mieć najwyżej 500 kolumn. Gdy kolumny SEO przekroczyłyby ten limit w eksporcie `all`,
+eksport jest odrzucany z kodem `422 IMPORT_EXPORT_TOO_MANY_COLUMNS` (`details: { columns, limit }`);
+wyeksportuj wtedy `columns=catalog` i `columns=seo` jako dwa pliki. Eksport `catalog` nigdy nie jest
+odrzucany z powodu szerokości.
+
+W panelu karta produktów na ekranie Import / eksport oferuje ten wybór pod nagłówkiem **Kolumny do
+eksportu**: **Tylko katalog** (zaznaczone domyślnie, bez `columns`), **Katalog i SEO** (`columns=all`)
+i **Tylko SEO** (`columns=seo`), a następnie **Eksportuj CSV**. Gdy eksport byłby za szeroki, ekran
+podaje, ile kolumn miałby plik, i oferuje przyciski **Eksportuj tylko katalog** i **Eksportuj tylko
+SEO**. Oba pliki z kolumnami SEO mają nazwy `products-catalog-seo-<data>.csv`
+i `products-seo-<data>.csv`, z datą komputera, który je pobiera; plik katalogu zachowuje nazwę nadaną
+przez serwer. Gdy moduł SEO jest wyłączony, nie ma wyboru: **Eksportuj CSV** pobiera plik katalogu.
+
+Przy `all` lub `seo` plik zaczyna się znacznikiem kolejności bajtów UTF-8 (BOM), dzięki czemu arkusz
+kalkulacyjny otwiera go jako UTF-8; domyślny plik `catalog` go nie ma, tak jak dotąd. Import akceptuje
+plik ze znacznikiem i bez niego. Plik większy niż limit importu 10 MiB importuje się ponownie
+w częściach wierszy, z wierszem nagłówka w każdej części.
 
 ```http
 POST /api/v1/admin/import/products?profileId=7c2e…&dryRun=true

@@ -4,11 +4,14 @@ import {
   SEO_PAGE_DIRECTIVES_CHANGED_EVENT,
   URL_REDIRECTS_MAP_COMPILED_EVENT,
   URL_REDIRECTS_RULES_CHANGED_EVENT,
+  type AdminUserReadPort,
   type CatalogCategoryReadPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
   type CatalogProductUrlKeyReadPort,
   type CmsPageReadPort,
+  type SeoMetaOverrideCommandPort,
+  type SeoMetaOverrideReadPort,
   type SeoProductMetaPort,
   type SeoProductMetaWritePort,
   type SettingWriteValidatorRegistryPort,
@@ -20,7 +23,8 @@ import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import type { SalesChannelMembershipPort, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import type { EventBus } from '@endora-commerce/platform/events';
 import { MetaTagResolverService } from './services/meta-tag-resolver.service.js';
 import type { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
@@ -46,12 +50,18 @@ import {
 import { registerSeoRoutes, type SeoRouteSettingsPort } from './routes.js';
 import { createCrawlerTextValidator } from './services/crawler-text-validator.js';
 import { SeoMetaOverride } from './entities/seo-meta-override.entity.js';
+import { SeoMetaImport } from './entities/seo-meta-import.entity.js';
+import { SeoMetaImportItem } from './entities/seo-meta-import-item.entity.js';
+import { seoMetaPagesAnnouncer, seoPageDirectivesAnnouncer } from './commands/seo-meta-import.commands.js';
+import { createAdminNameReader } from './services/admin-names.js';
+import { SeoMetaImportService } from './services/seo-meta-import.service.js';
 import { SitemapChannelHostCheck } from './entities/sitemap-channel-host-check.entity.js';
 import { SitemapChannelState } from './entities/sitemap-channel-state.entity.js';
 import { SitemapFile } from './entities/sitemap-file.entity.js';
 import { SitemapSourceRegistry } from './services/sitemap-source-registry.js';
 import { createSitemapRedirectFilter } from './services/sitemap-redirect-filter.js';
 import { createSeoProductMetaWritePort } from './services/product-meta-write.js';
+import { createSeoMetaOverrideReadPort } from './services/seo-meta-override-read.js';
 import type { SeoPageExistenceLookup } from './services/seo-file-columns.js';
 import { seoPageExistenceLookup } from './services/seo-page-existence.js';
 import { seoMetaChangedHandler, seoPageDirectivesChangedHandler } from './services/storefront-revalidation.js';
@@ -98,6 +108,7 @@ export interface SeoCradle {
   readonly emFactory: () => EntityManager;
   /** Every SEO override write is a Command (feature 163, analyze C1). */
   readonly commandBus: CommandBus;
+  readonly eventBus: EventBus;
   readonly requireAdmin: RequireAdminFactory;
   readonly requireAdminAny: RequireAdminAnyFactory;
   readonly settingsReadPort: StorefrontAddressSettingsPort;
@@ -124,10 +135,10 @@ export interface SeoCradle {
   readonly seoCrawlerFilePreview: CrawlerFilePreviewService;
   /** Posts cache tags at the storefront's revalidate endpoint; see its registration. */
   readonly seoStorefrontRevalidator: StorefrontRevalidator;
+  /** The SEO metadata sheet: its import, and the list and undo of its imports (spec 216). */
+  readonly seoMetaImports: SeoMetaImportService;
   /** `specs/220-page-robots-canonical/` — a page's robots directive and canonical override state per channel and language. */
   readonly seoPageDirectives: PageDirectiveResolver;
-  /** The in-process bus; an emit inside a Command is dispatched once it commits. */
-  readonly eventBus: { emit(eventName: string, payload: never): void };
 }
 
 /** The one setting the page directives read: which CMS page a channel shows at `/`. */
@@ -390,6 +401,32 @@ export function registerModule(ctx: ModuleContext): void {
           }),
       )
       .singleton(),
+
+    // Spec 216 — the SEO metadata sheet. Every import and undo hands its changes to the announcers
+    // once, after its writes: the pages, and those whose robots directive or canonical page changed.
+    seoMetaImports: ctx
+      .asFunction(
+        ({ emFactory, commandBus, eventBus }: SeoCradle) =>
+          new SeoMetaImportService({
+            emFactory,
+            commandBus,
+            categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+            pages: lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort'),
+            channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+            lookup: pageExistenceLookup(ctx),
+            announcers: [
+              seoMetaPagesAnnouncer((eventName, payload) => eventBus.emit(eventName, payload)),
+              seoPageDirectivesAnnouncer((eventName, payload) => eventBus.emit(eventName, payload)),
+            ],
+            cmsPresent: () => effectiveState.isPresent('cms'),
+            // `degrades-without` (`manifest.ts`): presence is asked per call, before the port.
+            adminNames: createAdminNameReader({
+              isPresent: () => effectiveState.isPresent('admin_users'),
+              admins: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+            }),
+          }),
+      )
+      .singleton(),
   });
 
   /**
@@ -426,6 +463,37 @@ export function registerModule(ctx: ModuleContext): void {
           // (spec 216, `contracts/ports.md` §11.2) and by a save that names a canonical page (spec 220).
           createSeoProductMetaWritePort({ lookup: pageExistenceLookup(ctx) }),
       )
+      .singleton(),
+  );
+
+  /**
+   * Spec 216 (`contracts/ports.md` §1) — the stored product overrides, own values only, paged, for
+   * `catalog`'s products export. `catalog` declares the edge `degrades-without` and probes `seo`'s
+   * presence before resolving it, so with `seo` off the export carries no SEO column.
+   */
+  ctx.di.providePort<SeoMetaOverrideReadPort>(
+    'seoMetaOverrideReadPort',
+    ctx
+      .asFunction(
+        ({ emFactory }: SeoCradle): SeoMetaOverrideReadPort =>
+          createSeoMetaOverrideReadPort(emFactory, {
+            categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+            pages: lazyPort<CmsPageReadPort>(ctx, 'cmsPageReadPort'),
+          }),
+      )
+      .singleton(),
+  );
+
+  /**
+   * Spec 216 — the aggregate write port of the category and CMS-page overrides, for the
+   * import/export centre's SEO metadata sheet.
+   */
+  ctx.di.providePort<SeoMetaOverrideCommandPort>(
+    'seoMetaOverrideCommandPort',
+    ctx
+      .asFunction(({ seoMetaImports }: SeoCradle): SeoMetaOverrideCommandPort => ({
+        importOverrides: (rows, options) => seoMetaImports.importOverrides(rows, options),
+      }))
       .singleton(),
   );
 
@@ -491,7 +559,7 @@ export function registerModule(ctx: ModuleContext): void {
   }
 
   ctx.routes(async (app) => {
-    const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, seoPageDirectives, requireAdmin, requireAdminAny } =
+    const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, seoPageDirectives, seoMetaImports, requireAdmin, requireAdminAny } =
       ctx.cradle<SeoCradle>();
     // The route registrar is where `app.log` exists, so the revalidator picks it up here.
     seoStorefrontRevalidator.setLogger(app.log);
@@ -499,6 +567,7 @@ export function registerModule(ctx: ModuleContext): void {
       metaResolver: seoMetaResolver,
       sitemap: seoSitemapServe,
       crawlerFilePreview: seoCrawlerFilePreview,
+      metaImports: seoMetaImports,
       requireAdmin,
       requireAdminAny,
       // Resolved per call, like the sitemap's own read of the same port.
@@ -600,6 +669,8 @@ function pageExistenceLookup(ctx: ModuleContext): SeoPageExistenceLookup {
  * answered with `[]` — zero entities registered, no error anywhere.
  */
 export const entities = [
+  SeoMetaImport,
+  SeoMetaImportItem,
   SeoMetaOverride,
   SitemapChannelState,
   SitemapChannelHostCheck,

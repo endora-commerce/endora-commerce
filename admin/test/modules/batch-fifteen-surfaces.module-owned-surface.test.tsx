@@ -307,7 +307,7 @@ const SUBJECTS: readonly Subject[] = [
     ],
     // The one contribution this module already had: P4d declared the standard
     // order-entry tab while these screens were still `App.tsx`'s.
-    zones: ['order.entry.tabs'],
+    zones: ['order.entry.tabs', 'settings.setting.input'],
     mounts: [
       ['orders/src/admin/pages/OrderDetail.tsx', 'order.detail.payment', 1],
       // Issue #1452 (UX audit DS-20) — the sidebar card beside the tabs.

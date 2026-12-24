@@ -330,3 +330,16 @@ describe('url-redirects adapter — import (213 T077)', () => {
     expect(report.rowsTruncated).toBe(2_000);
   });
 });
+
+/** Issue #3006 — a URL redirects file saved with semicolons, as Excel on a Polish Windows writes "CSV UTF-8". */
+describe('url-redirects adapter — a semicolon-separated file (#3006)', () => {
+  it('reads its columns, a bare comma in a note being text', async () => {
+    const h = harness();
+    const csv = '\uFEFFsource;target_type;target;status;note\r\n/tools;path;/narzedzia;308;wiosna, 2027\r\n';
+    const report = await new ImportExportService(h.ports).importFromCsv('url-redirects', csv, { dryRun: true, fileName: 'pl.csv' });
+    expect(report.errors).toEqual([]);
+    expect(h.importCalls[0]?.rows.map((row) => [row.source, row.target_type, row.target, row.status, row.note])).toEqual([
+      ['/tools', 'path', '/narzedzia', '308', 'wiosna, 2027'],
+    ]);
+  });
+});

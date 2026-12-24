@@ -112,6 +112,14 @@ describe('seo off-state (Constitution XVII)', () => {
           cookies: admin,
           payload: {},
         },
+        // The SEO metadata sheet's recent imports, and the undo of one (spec 216).
+        { url: '/api/v1/admin/seo/meta-imports', cookies: admin },
+        {
+          method: 'POST',
+          url: '/api/v1/admin/seo/meta-imports/00000000-0000-4000-8000-000000000000/revert',
+          cookies: admin,
+          payload: {},
+        },
         // The sitemap card's other reads (`specs/217-sitemap-index/` T065).
         { url: '/api/v1/admin/seo/sitemap/default/status', cookies: admin },
         { url: '/api/v1/admin/seo/sitemap/default/files', cookies: admin },

@@ -91,4 +91,26 @@ describe('url_redirects follows the switch of a target owner (issue #3068)', () 
   it('blog', async () => {
     await followsTheSwitch('blog_post', 'post', (body) => withModuleOff('blog', 'deactivated', body));
   });
+
+  /**
+   * Issue #3113 — a module switched while no process ran: the copy in Redis records the owners it
+   * was compiled with, and the start's comparison drops it. The stored record is replaced here by
+   * the one a compile made while `cms` was off, which is what a restart after such a switch finds.
+   */
+  it('drops at start a copy compiled while an owner was off', async () => {
+    const compiles = h.container.resolve<{
+      compile(channelId: string): Promise<unknown>;
+      forgetChangedSinceCompile(channelIds: readonly string[]): Promise<string[]>;
+    }>('urlRedirectCompileService');
+    const redis = h.container.resolve<{ get(key: string): Promise<string | null>; set(key: string, value: string): Promise<unknown> }>('redis');
+    const source = `/old-cms_page-${tag}`;
+    await compiles.compile(channelId);
+    const recorded = JSON.parse((await redis.get(`url_redirects:owners:${channelId}`)) ?? 'null') as string[];
+    expect(recorded).toEqual(expect.arrayContaining(['blog', 'cms']));
+    expect(await compiles.forgetChangedSinceCompile([channelId])).toEqual([]);
+
+    await redis.set(`url_redirects:owners:${channelId}`, JSON.stringify(recorded.filter((id) => id !== 'cms')));
+    expect(await compiles.forgetChangedSinceCompile([channelId])).toEqual([channelId]);
+    expect(await locationOf(source)).toContain(`page-${tag}`);
+  });
 });

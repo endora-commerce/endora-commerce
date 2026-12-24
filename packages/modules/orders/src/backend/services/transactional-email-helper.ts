@@ -5,7 +5,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { TransactionalEmailSender } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { Order } from '../entities/order.entity.js';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { orderEmailLanguage } from './order-email-language.js';
 
 /**
  * Why an order-scoped e-mail did — or did not — go out (issue #78).
@@ -98,7 +98,7 @@ export async function sendOrderTransactionalEmail(
     meta?: Record<string, unknown>;
     /**
      * The language to render in, when the caller has already resolved it.
-     * Absent, the order's channel default is read here.
+     * Absent, `orderEmailLanguage` decides.
      */
     language?: string;
   },
@@ -106,10 +106,7 @@ export async function sendOrderTransactionalEmail(
 ): Promise<OrderEmailResult> {
   const context: OrderEmailContext = { orderId: input.orderId, code: input.code };
   try {
-    const language =
-      input.language ??
-      (await em.findOne(SalesChannel, { id: order.salesChannelId }))?.defaultLanguage ??
-      'en-US';
+    const language = input.language ?? (await orderEmailLanguage(em, order));
     const outcome = await sender.send({
       code: input.code,
       salesChannelId: order.salesChannelId,

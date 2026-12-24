@@ -52,7 +52,7 @@ Once a request is resolved to a channel, one rule decides whether the caller may
 
 The refusal names the channel in `details.channelCode`, and the response still carries `X-Sales-Channel`, so a client can tell which store refused it. An unknown or inactive channel is refused first, as before.
 
-A few routes stay reachable on every active channel, because their caller is not a shopper of the store or has to reach them to become one: sign-in, sign-out, password reset, e-mail verification, business registration, invitations, the channel identity reads, language configuration, the robots policy, product feeds and the newsletter links in e-mails. Individual (B2C) self-registration is not one of them: it signs the new account in at once, so on a store closed to anonymous visitors it is refused.
+A few routes stay reachable on every active channel, because their caller is not a shopper of the store or has to reach them to become one: sign-in, sign-out, password reset, e-mail verification, business registration, invitations, the channel identity reads, language configuration, the blog's address, the robots policy, product feeds and the newsletter links in e-mails. Individual (B2C) self-registration is not one of them: it signs the new account in at once, so on a store closed to anonymous visitors it is refused.
 
 A sign-in is checked against the same rule after the password (or the external identity provider) has confirmed the account and before a session is created, so a customer whose Organization may not use the store is told so on the sign-in form and is not signed in. The storefront shows the three outcomes as a sign-in page with a notice, a sign-in form error, and a "No access to this store" screen listing the stores the account can use.
 

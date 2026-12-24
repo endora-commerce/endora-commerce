@@ -10,6 +10,8 @@ import {
   type OrganizationDetailOverviewZoneProps,
   type OrganizationDetailSalesZoneProps,
   type OrganizationDetailZoneProps,
+  type CustomerDeleteChoicesZoneProps,
+  type EditorSaveSessionHandle,
   type ProjectDetailZoneProps,
   type QuoteRequestCreateOriginZoneProps,
   type QuoteRequestDetailSidebarZoneProps,
@@ -127,6 +129,22 @@ describe('the quote_request.create.origin member', () => {
     expectTypeOf<QuoteRequestCreateOriginZoneProps>().toEqualTypeOf<{
       readonly originType: string;
       readonly originId: string;
+    }>();
+  });
+});
+
+/** What else ends with a customer's account, asked in the dialog that deletes it (issue #3099). */
+describe('the customer.delete.choices member', () => {
+  it('is a plain zone, not a record-tab zone', () => {
+    expect(AdminZoneNameSchema.options).toContain('customer.delete.choices');
+    expect(isRecordTabZoneName('customer.delete.choices')).toBe(false);
+  });
+
+  it("carries the customer and the dialog's own save session", () => {
+    expectTypeOf<AdminZoneProps<'customer.delete.choices'>>().toEqualTypeOf<CustomerDeleteChoicesZoneProps>();
+    expectTypeOf<CustomerDeleteChoicesZoneProps>().toEqualTypeOf<{
+      readonly customerId: string;
+      readonly saveSession: EditorSaveSessionHandle;
     }>();
   });
 });

@@ -42,6 +42,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   return {
     ...actual,
     apiClient: { ...actual.apiClient, get: vi.fn(async () => ({ data: { entities } })) },
+    // Spec 216 — the screen reads module presence; every module is present here.
+    useModulePresence: () => ({ isPresent: (): boolean => true }),
   };
 });
 

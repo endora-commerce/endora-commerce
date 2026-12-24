@@ -99,7 +99,7 @@ async function buildApp(): Promise<{ app: FastifyInstance; created: AuthCreateSe
     customerAuthenticationThrottle: { issueKnownDevice: async () => null },
     customerChannelAccess: { assertAccountMayUse: async () => undefined },
     customerSignInCompletion: {
-      complete: async () => ({ cartMerge: null, clearAnonymousCartCookie: false }),
+      complete: async () => ({ basketMerge: null, cartMerge: null, clearAnonymousCartCookie: false }),
     },
   });
   await app.ready();

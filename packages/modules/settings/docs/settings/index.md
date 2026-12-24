@@ -185,7 +185,8 @@ operator to type their keys:
 `referenceSource` is accepted only on `string` (one key) and `string_list`
 (an ordered list of keys). `referenceFilter` narrows what may be chosen and is
 accepted only together with `referenceSource`; what it means is the source
-module's business (`catalog.attribute` understands `single_select`). Any other
+module's business (`catalog.attribute` understands `single_select`; `orders.status`, one of the
+configured order statuses for a `string`, has none). Any other
 combination is refused when the manifest is parsed. No new value type is
 involved: a reference setting is read like any `string` or `string_list`.
 

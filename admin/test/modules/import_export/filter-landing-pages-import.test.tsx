@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
-import { adminSession, renderWithSession } from '../../helpers/render-with-session';
+import { adminSession, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 
 /**
  * `specs/218-filter-landing-pages/` T083 (US7) — the filter landing pages file in the import/export
@@ -46,7 +46,12 @@ async function card(canImport = true): Promise<ReturnType<typeof within>> {
     <MemoryRouter>
       <ImportExportPage />
     </MemoryRouter>,
-    { session: adminSession({ permissions: ['filter_landing_pages:read', 'filter_landing_pages:write'] }), bundle: keyBundle() },
+    {
+      session: adminSession({ permissions: ['filter_landing_pages:read', 'filter_landing_pages:write'] }),
+      bundle: keyBundle(),
+      // The screen reads module presence since spec 216 (the products export's SEO column choice).
+      presence: modulePresence({ present: ['import_export', 'filter_landing_pages'] }),
+    },
   );
   const root = (await screen.findByText('entity.filter-landing-pages')).closest('[data-entity]');
   if (!(root instanceof HTMLElement)) throw new Error('no filter-landing-pages card');

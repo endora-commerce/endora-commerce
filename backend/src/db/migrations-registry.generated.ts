@@ -274,6 +274,7 @@ import { Migration20260715T171116GoogleAnalyticsInit } from '@endora-commerce/mo
 
 // ── import_export ───────────────────────────────────────────────────────────
 import { Migration20261103T154219ImportExportImportProfiles } from '@endora-commerce/mod-import-export/migrations';
+import { Migration20261223T115027ImportExportImportProfileAllowSeoColumns } from '@endora-commerce/mod-import-export/migrations';
 
 // ── inventory ───────────────────────────────────────────────────────────────
 import { Migration20260503T182812InventoryWorkflow } from '@endora-commerce/mod-inventory/migrations';
@@ -330,6 +331,7 @@ import { Migration20260903T101752NewsletterNamespaceBlockNames } from '@endora-c
 import { Migration20260912T125702NewsletterSubscriberTenantScopeIndex } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261202T143450NewsletterConsents } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261211T090810NewsletterAutomationRunOpenUnique } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261224T145117NewsletterPendingSignup } from '@endora-commerce/mod-newsletter/migrations';
 
 // ── orders ──────────────────────────────────────────────────────────────────
 import { Migration20260611T140355OrdersBusinessId } from '@endora-commerce/mod-orders/migrations';
@@ -386,6 +388,7 @@ import { Migration20261125T082019OrganizationsMergePointer } from '@endora-comme
 import { Migration20261130T221738OrganizationsModerationEvaluations } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261201T090839OrganizationsJoinRequests } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261201T154728OrganizationsJoinRequestDeciderKindLength } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261224T141309OrganizationsPersonalVatStatus } from '@endora-commerce/mod-organizations/migrations';
 
 // ── payment_methods ─────────────────────────────────────────────────────────
 import { Migration20260611T140353PaymentMethodsAdapter } from '@endora-commerce/mod-payment-methods/migrations';
@@ -520,6 +523,7 @@ import { Migration20261025T215911SeoMetaOverrideChannelScope } from '@endora-com
 import { Migration20261103T171312SeoProductMetaThreeLevels } from '@endora-commerce/mod-seo/migrations';
 import { Migration20261222T144943SeoSitemapIndex } from '@endora-commerce/mod-seo/migrations';
 import { Migration20261222T185627SeoPageDirectives } from '@endora-commerce/mod-seo/migrations';
+import { Migration20261223T125545SeoMetaImports } from '@endora-commerce/mod-seo/migrations';
 
 // ── shipments ───────────────────────────────────────────────────────────────
 import { Migration20260817T194652ShipmentsOrderFk } from '@endora-commerce/mod-shipments/migrations';
@@ -804,6 +808,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
 
   // ── import_export ───────────────────────────────────────────────────────────
   migration('import_export', Migration20261103T154219ImportExportImportProfiles),
+  migration('import_export', Migration20261223T115027ImportExportImportProfileAllowSeoColumns),
 
   // ── inventory ───────────────────────────────────────────────────────────────
   migration('inventory', Migration20260503T182812InventoryWorkflow),
@@ -860,6 +865,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('newsletter', Migration20260912T125702NewsletterSubscriberTenantScopeIndex),
   migration('newsletter', Migration20261202T143450NewsletterConsents),
   migration('newsletter', Migration20261211T090810NewsletterAutomationRunOpenUnique),
+  migration('newsletter', Migration20261224T145117NewsletterPendingSignup),
 
   // ── orders ──────────────────────────────────────────────────────────────────
   migration('orders', Migration20260611T140355OrdersBusinessId),
@@ -916,6 +922,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('organizations', Migration20261130T221738OrganizationsModerationEvaluations),
   migration('organizations', Migration20261201T090839OrganizationsJoinRequests),
   migration('organizations', Migration20261201T154728OrganizationsJoinRequestDeciderKindLength),
+  migration('organizations', Migration20261224T141309OrganizationsPersonalVatStatus),
 
   // ── payment_methods ─────────────────────────────────────────────────────────
   migration('payment_methods', Migration20260611T140353PaymentMethodsAdapter),
@@ -1050,6 +1057,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('seo', Migration20261103T171312SeoProductMetaThreeLevels),
   migration('seo', Migration20261222T144943SeoSitemapIndex),
   migration('seo', Migration20261222T185627SeoPageDirectives),
+  migration('seo', Migration20261223T125545SeoMetaImports),
 
   // ── shipments ───────────────────────────────────────────────────────────────
   migration('shipments', Migration20260817T194652ShipmentsOrderFk),

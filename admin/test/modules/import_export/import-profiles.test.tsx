@@ -65,7 +65,12 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
     '@endora-commerce/admin-kit/lib',
   );
-  return { ...actual, apiClient: { ...actual.apiClient, ...api } };
+  return {
+    ...actual,
+    apiClient: { ...actual.apiClient, ...api },
+    // Spec 216 — the screen reads module presence; every module is present here.
+    useModulePresence: () => ({ isPresent: (): boolean => true }),
+  };
 });
 
 const { ApiError } = await import('@endora-commerce/admin-kit/lib');
@@ -227,6 +232,8 @@ describe('Import profiles section', () => {
       localeMapping: [
         { sourceLocale: 'pl_PL', sourceChannel: null, targets: [{ channelId: CHANNEL_RETAIL, languageCode: 'pl-PL' }] },
       ],
+      // Spec 216 — the dialog's *Allow SEO metadata columns*, left off.
+      allowSeoColumns: false,
     });
   });
 
@@ -403,7 +410,9 @@ describe('Products import: required profile, dry run, then Apply', () => {
     fireEvent.click(card.getByRole('button', { name: 'products.apply' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
     expect(api.post.mock.calls[1]?.[0]).toBe(`/api/v1/admin/import/products?profileId=${profile.id}`);
-    expect(api.post.mock.calls[1]?.[1]).toBe('sku,name\nA,Alpha\n');
+    // Spec 216: the checked file itself, as its bytes — the same File the dry run sent.
+    expect(api.post.mock.calls[1]?.[1]).toBeInstanceOf(File);
+    expect(api.post.mock.calls[1]?.[1]).toBe(api.post.mock.calls[0]?.[1]);
     expect(await card.findByText('products.applied')).toBeTruthy();
   });
 

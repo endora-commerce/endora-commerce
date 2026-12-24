@@ -546,10 +546,10 @@ never refused because the operator may not set `vatStatus`.
 ### Values the system writes: `systemValues` {#system-values}
 
 A field declaration may list `systemValues`, the fixed values its owner's own paths write:
-`vat_exempt` on the organization's `vatStatus` (a personal organisation) and `computed` on the
+`vat_payer` on the organization's `vatStatus` (a personal organisation) and `computed` on the
 opportunity's `valueMode` (an automatic Opportunity). Composition refuses a tightening that would
 reject one with `rule-excludes-system-value`, naming the module, the field and the value — a
-deployment cannot narrow `vatStatus` to options without `vat_exempt`, for example. Remove the value
+deployment cannot narrow `vatStatus` to options without `vat_payer`, for example. Remove the value
 from the tightening rather than expecting the system path to fail.
 
 ### Opportunities created automatically {#automatic-opportunities}
