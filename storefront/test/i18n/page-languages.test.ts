@@ -95,6 +95,13 @@ describe('pageLanguagePaths', () => {
     expect(api.getCmsPageBySlug).not.toHaveBeenCalled();
   });
 
+  it('answers the blog index and a tag with each language\'s own blog prefix', async () => {
+    readBlogRouting.mockResolvedValue(routing);
+    expect(await visit('/news')).toEqual({ ...pair('/pl/aktualnosci', '/en/news'), 'x-default': '/aktualnosci' });
+    expect(await visit('/news/tag/diy')).toMatchObject(pair('/pl/aktualnosci/tag/diy', '/en/news/tag/diy'));
+    expect(api.getBlogBySlug).not.toHaveBeenCalled();
+  });
+
   it('answers a nested content page with its own path per language', async () => {
     api.getCmsPageBySlug.mockResolvedValue({
       alternates: [
