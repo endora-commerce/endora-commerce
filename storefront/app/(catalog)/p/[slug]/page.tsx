@@ -35,7 +35,8 @@ const PDP_API_BASE = publicApiBaseUrl();
 import { ParametryTab } from '../../../../components/attributes/ParametryTab';
 import { Hook } from '../../../../components/Hook';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
-import { JsonLd } from '../../../../lib/seo/JsonLd';
+import { ProductJsonLd, ProductReviewsSection, ProductReviewsSummaryLink } from '../../../../components/reviews/ProductReviews';
+import { startProductReviews } from '../../../../lib/reviews/product-reviews-read';
 import { ViewItemTracker } from '../../../../components/analytics/EcommerceTrackers';
 import { getStorefrontQuoteRequestSettings } from '../../../../lib/api/rfq';
 import { getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
@@ -75,7 +76,7 @@ interface PageProps {
    * `variant` — a preselected variant SKU. The page language is the path's
    * (feature 167, OR-4); 163's interim `?lang=` is no longer read.
    */
-  searchParams?: Promise<{ variant?: string | string[] }>;
+  searchParams?: Promise<{ variant?: string | string[]; reviewsPage?: string | string[] }>;
 }
 
 /**
@@ -167,6 +168,9 @@ export default async function ProductPage({
   // where it moved (FR-071, FR-072); then the product, read by id.
   const productId = await productIdForKey(slug, ctx);
   const product = await productById(productId, ctx);
+
+  // Started here and never awaited: the page is sent without waiting for its reviews.
+  const reviews = startProductReviews(product.id, search.reviewsPage, { ctx, modules });
 
   const primaryCategory = product.categories[0];
   const rfqSettings = await getStorefrontQuoteRequestSettings();
@@ -348,6 +352,7 @@ export default async function ProductPage({
             <span className="inline-flex gap-[6px]">
               {t('commerce.pdp.sku')} <strong className="font-medium text-fg">{product.sku}</strong>
             </span>
+            <ProductReviewsSummaryLink reviews={reviews} locale={locale} />
           </div>
           {/* Give the price extra breathing room (above + below) so it draws the
               eye on the PDP. In both-mode the net/gross switch pins to the price
@@ -574,6 +579,8 @@ export default async function ProductPage({
 
       {productTabs.length > 0 ? <ProductTabs tabs={productTabs} /> : null}
 
+      <ProductReviewsSection reviews={reviews} productPath={product.paths.canonical} variant={selectedVariantSku} locale={locale} />
+
       {product.links ? (
         <ProductLinksSections
           related={product.links.related}
@@ -588,7 +595,7 @@ export default async function ProductPage({
       ) : null}
       <Hook code="product.bottom" />
 
-      <JsonLd data={product.structuredDataJsonLd} />
+      <ProductJsonLd product={product.structuredDataJsonLd} reviews={reviews} />
     </div>
   );
 }

@@ -8,6 +8,8 @@ import type {
   CatalogProductReadPort,
   CustomerAccountReadPort,
   ErrorCode,
+  FilterLandingPageCommandPort,
+  FilterLandingPageReadPort,
   ImportProfile,
   InventoryStockImportPort,
   InventoryStockReadPort,
@@ -60,6 +62,9 @@ export interface ImportExportPorts {
   readonly seoMetaOverrides: Pick<SeoMetaOverrideReadPort, 'exportSheetRows'>;
   /** Spec 216 — the SEO metadata sheet's import: one `seo_meta_override.import` Command per apply. */
   readonly seoMetaOverrideCommands: SeoMetaOverrideCommandPort;
+  /** Spec 218 — the filter landing pages file, exported and imported by its owner. */
+  readonly filterLandingPages: FilterLandingPageReadPort;
+  readonly filterLandingPageCommands: FilterLandingPageCommandPort;
 }
 
 /**

@@ -275,4 +275,39 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
       detail.events = original;
     }
   });
+
+  // `specs/219-quote-base-document/` (FR-050, contracts/ui.md §5, §6) — the new status, the note on a
+  // Superseded quote, the chain's terms and its history entries read in the shop language.
+  it('renders a Superseded quote and its chain in Polish, with no English left', async () => {
+    const newer = { id: 'bbbbbbbb-0000-4000-8000-000000000001', businessId: 'RFQ-0009', status: 'Pending' as const };
+    const base = { id: 'aaaaaaaa-0000-4000-8000-000000000001', businessId: 'RFQ-0005', status: 'Completed' as const };
+    const original = { status: detail.status, events: detail.events };
+    Object.assign(detail, {
+      status: 'Superseded',
+      baseQuote: base,
+      derivedQuotes: [newer],
+      events: [
+        { ...original.events[0]!, id: 'e1', eventType: 'created', relatedQuote: base },
+        { ...original.events[0]!, id: 'e2', eventType: 'derived-quote-created', relatedQuote: newer },
+        { ...original.events[0]!, id: 'e3', eventType: 'superseded', relatedQuote: null },
+      ],
+    });
+    rows = [{ ...summary, status: 'Superseded' }];
+    try {
+      locale = 'pl-PL';
+      const list = await renderList();
+      expect(list).toContain('Zastąpione');
+      expect(list).not.toContain('Superseded');
+
+      const pl = await renderDetail();
+      // Positive control: the page drew the Polish status and the chain.
+      expect(pl).toContain('Zastąpione');
+      expect(pl).toContain('#RFQ-0009');
+      // No English and no raw key left anywhere on the page.
+      expect(pl).not.toMatch(/Superseded|superseded|derived-quote-created|Based on|Newer quote|replaced/);
+      expect(pl).not.toMatch(/account\.quoteRequest|quoteRequests\./);
+    } finally {
+      Object.assign(detail, { ...original, baseQuote: undefined, derivedQuotes: undefined });
+    }
+  });
 });

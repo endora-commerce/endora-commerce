@@ -126,6 +126,9 @@ export interface SearchIndexSyncStore {
   settingsDirty(): Promise<boolean>;
   /** Read and clear the flag in one step (`GETDEL`): a mark after it is seen by the next pass. */
   takeSettingsDirty(): Promise<boolean>;
+  /** Issue #2680 — {@link SearchIndexSync.categoryScope}, kept in `…category_scope` (a hash). */
+  categoryScope(channelId: string): Promise<boolean | undefined>;
+  recordCategoryScope(channelId: string, restricted: boolean): Promise<void>;
 }
 
 /** What a per-product index update does: mark, or (inline) write at once. */
@@ -158,6 +161,16 @@ export interface SearchIndexSync {
    * drain and never defers, so there it does nothing.
    */
   markSettingsDirty(): Promise<void>;
+  /**
+   * Issue #2680 — whether `channelId` had any category assignment when its documents were last
+   * projected, as last recorded; `undefined` when nothing was. Which categories a channel's
+   * documents carry turns on it (a channel with none shows every category), so a category change
+   * that finds it different from the channel's state now re-projects the whole channel. Kept beside
+   * the marks: in Redis queued, in the process inline. A lost value only costs one such re-projection.
+   */
+  categoryScope(channelId: string): Promise<boolean | undefined>;
+  /** Record {@link categoryScope} — only once the marks of the projection it describes are stored. */
+  recordCategoryScope(channelId: string, restricted: boolean): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -291,6 +304,8 @@ export function createQueuedSearchIndexSync(input: {
       await store.markSettingsDirty(now());
       input.wake?.();
     },
+    categoryScope: (channelId) => store.categoryScope(channelId),
+    recordCategoryScope: (channelId, restricted) => store.recordCategoryScope(channelId, restricted),
     async mark(requested, options) {
       const productIds = keepProductIds(requested, log, 'mark');
       if (productIds.length === 0) return;
@@ -319,8 +334,15 @@ export function createInlineSearchIndexSync(input: {
   readonly log?: ErrorLog;
 }): SearchIndexSync {
   const log = input.log ?? consoleErrorLog;
+  const categoryScopes = new Map<string, boolean>();
   return {
     mode: 'inline',
+    async categoryScope(channelId) {
+      return categoryScopes.get(channelId);
+    },
+    async recordCategoryScope(channelId, restricted) {
+      categoryScopes.set(channelId, restricted);
+    },
     async markSettingsDirty() {
       // No drain to defer to; `exclusive` runs at once here and is never busy.
     },
@@ -485,6 +507,7 @@ export function createRedisSearchIndexSyncStore(
     retryAt: `${prefix}retry_at`,
     poison: `${prefix}poison`,
     settingsDirty: `${prefix}settings_dirty`,
+    categoryScope: `${prefix}category_scope`,
   };
   const toEntries = (flat: unknown): PendingEntry[] => {
     const list = flat as string[];
@@ -581,6 +604,13 @@ export function createRedisSearchIndexSyncStore(
     },
     async addChangedChannels(channelIds) {
       if (channelIds.length > 0) await redis.sadd(keys.changedChannels, ...channelIds);
+    },
+    async categoryScope(channelId) {
+      const raw = await redis.hget(keys.categoryScope, channelId);
+      return raw === null ? undefined : raw === '1';
+    },
+    async recordCategoryScope(channelId, restricted) {
+      await redis.hset(keys.categoryScope, channelId, restricted ? '1' : '0');
     },
   };
 }

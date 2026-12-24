@@ -13,6 +13,7 @@ import {
   categoryUrlKeyShadowsRedirectDetailsSchema,
   categoryUrlKeyTakenDetailsSchema,
   categoryUrlKeyWriteOutcomeSchema,
+  categoryFormerSpellingUndoResponseSchema,
   categoryUrlKeysResponseSchema,
   normaliseCategoryUrlKey,
 } from './category-url-keys.js';
@@ -210,6 +211,43 @@ describe('categoryUrlKeysResponseSchema — GET …/categories/:id/url-keys (adm
     expect(parse({ categoryId: 'not-a-uuid', category: null }).success).toBe(false);
     expect(parse({ categoryId: O }).success).toBe(false);
     expect(parse({ categoryId: O, category: { name: {}, slug: 7 } }).success).toBe(false);
+  });
+
+  // FR-030 — a switched-off former spelling says when, and whether the operator can undo it;
+  // additive, so a rename without either field still parses.
+  it('carries when a former spelling was switched off and whether that can be undone', () => {
+    const rename = {
+      id: R,
+      oldSlug: 'Drills',
+      newSlug: 'drills',
+      renamedAt: '2026-12-17T10:00:00.000Z',
+      reason: 'grammar',
+      tie: false,
+      legacyRedirect: false,
+      legacyRedirectPaths: [],
+    };
+    const parse = (extra: Record<string, unknown>) =>
+      categoryUrlKeysResponseSchema.safeParse({ data: { ...base, upgradeRenames: [{ ...rename, ...extra }] } });
+    const off = parse({ legacyRedirectDisabledAt: '2026-12-20T09:00:00.000Z', legacyRedirectUndoable: true });
+    expect(off.success).toBe(true);
+    expect(off.data?.data.upgradeRenames[0]).toMatchObject({ legacyRedirectDisabledAt: '2026-12-20T09:00:00.000Z', legacyRedirectUndoable: true });
+    expect(parse({ legacyRedirectDisabledAt: null, legacyRedirectUndoable: false }).success).toBe(true);
+    expect(parse({}).success).toBe(true);
+    expect(parse({ legacyRedirectDisabledAt: 'yesterday' }).success).toBe(false);
+    expect(parse({ legacyRedirectUndoable: 'yes' }).success).toBe(false);
+  });
+});
+
+describe('categoryFormerSpellingUndoResponseSchema — POST …/former-spellings/:renameId/disable/undo (FR-030)', () => {
+  it('parses the undo result in the shape of the other admin undo routes', () => {
+    expect(categoryFormerSpellingUndoResponseSchema.safeParse({ data: { undoStatus: 'reverted', reverted: 1, conflicts: [] } }).success).toBe(true);
+    expect(
+      categoryFormerSpellingUndoResponseSchema.safeParse({
+        data: { undoStatus: 'none', reverted: 0, conflicts: [{ recordId: R, reason: 'changed_since_operation' }] },
+      }).success,
+    ).toBe(true);
+    expect(categoryFormerSpellingUndoResponseSchema.safeParse({ data: { undoStatus: 'done', reverted: 1, conflicts: [] } }).success).toBe(false);
+    expect(categoryFormerSpellingUndoResponseSchema.safeParse({ data: { undoStatus: 'reverted', reverted: -1, conflicts: [] } }).success).toBe(false);
   });
 });
 

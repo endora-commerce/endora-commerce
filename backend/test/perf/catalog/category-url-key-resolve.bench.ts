@@ -1,6 +1,7 @@
 // perf-weight: heavy — seeds 20 000 categories and 125 000 key rows and times 1 200 resolves.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { CategoryUrlKeyResolutionService } from '../../../../packages/modules/catalog/src/backend/services/category-url-key-resolution.service.js';
 
@@ -144,7 +145,10 @@ describe.runIf(shouldRun)('214 T036 bench — resolving a category key', () => {
   }, 600_000);
 
   it('the service alone (no HTTP) — recorded, for the route\'s overhead', async () => {
-    const service = new CategoryUrlKeyResolutionService(() => h.em().fork());
+    const service = new CategoryUrlKeyResolutionService(
+      () => h.em().fork(),
+      (h.container.cradle as unknown as { salesChannelMembershipPort: SalesChannelMembershipPort }).salesChannelMembershipPort,
+    );
     const durations: number[] = [];
     for (let n = 0; n < 200; n++) {
       const c = n % CHANNELS;

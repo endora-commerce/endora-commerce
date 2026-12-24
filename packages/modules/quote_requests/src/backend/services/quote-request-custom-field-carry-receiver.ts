@@ -6,6 +6,7 @@ import {
 } from '@endora-commerce/contracts';
 import { LockMode } from '@mikro-orm/core';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { QuoteVisibility } from './quote-visibility.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 
@@ -36,17 +37,18 @@ const NOT_FOUND: CustomFieldCarryReceipt = Object.freeze({ outcome: 'not-found',
  */
 export class QuoteRequestCustomFieldCarryReceiver implements CustomFieldCarryReceiverPort {
   constructor(
-    private readonly deps: { commandBus: CommandBus; customFieldCarry: CustomFieldCarryPort },
+    private readonly deps: { commandBus: CommandBus; customFieldCarry: CustomFieldCarryPort; quoteVisibility: Pick<QuoteVisibility, 'sees'> },
   ) {}
 
   async receiveCarriedValues(input: ReceiveInput): Promise<CustomFieldCarryReceipt> {
-    return this.deps.commandBus.run(receiveCarriedValuesCommand(input, this.deps.customFieldCarry));
+    return this.deps.commandBus.run(receiveCarriedValuesCommand(input, this.deps.customFieldCarry, this.deps.quoteVisibility));
   }
 }
 
 function receiveCarriedValuesCommand(
   input: ReceiveInput,
   carryPort: CustomFieldCarryPort,
+  quoteVisibility: Pick<QuoteVisibility, 'sees'>,
 ): Command<CustomFieldCarryReceipt> {
   return {
     action: 'quote_request.custom_fields.carry',
@@ -56,7 +58,7 @@ function receiveCarriedValuesCommand(
       // The Command's EntityManager is a fresh fork, so this is a read of the
       // stored row, taken `for update`: the plan below is made under the lock.
       const quote = await em.findOne(QuoteRequest, { id: input.recordId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
-      if (!quote || quote.organizationId !== input.organizationId) {
+      if (!quote || quote.organizationId !== input.organizationId || !(await quoteVisibility.sees(quote))) {
         return { result: NOT_FOUND, skipAudit: true };
       }
       const current = { ...(quote.customFieldValues ?? {}) };

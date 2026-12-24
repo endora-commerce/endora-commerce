@@ -196,6 +196,9 @@ export function registerModule(ctx: ModuleContext): void {
             mark: (productIds, options) => ctx.cradle<SearchCradle>().searchIndexSync.mark(productIds, options),
             exclusive: (reason, work, options) => ctx.cradle<SearchCradle>().searchIndexSync.exclusive(reason, work, options),
             markSettingsDirty: () => ctx.cradle<SearchCradle>().searchIndexSync.markSettingsDirty(),
+            categoryScope: (channelId) => ctx.cradle<SearchCradle>().searchIndexSync.categoryScope(channelId),
+            recordCategoryScope: (channelId, restricted) =>
+              ctx.cradle<SearchCradle>().searchIndexSync.recordCategoryScope(channelId, restricted),
           },
         }),
       )

@@ -49,8 +49,8 @@ refusals are the endpoints' errors with their codes:
   redirects*;
 - `409 CATEGORY_MOVE_CYCLE` — the new parent is the category itself or one of
   its descendants;
-- `409 CATEGORY_TREE_BUSY` — a move waited 30 seconds for a categories file, or
-  another move, to finish;
+- `409 CATEGORY_TREE_BUSY` — the write waited 30 seconds for a categories file,
+  a move or another write of the same category to finish;
 - `409 CATEGORY_HAS_CHILDREN` — `delete` of a category that still has
   subcategories;
 - `422 CUSTOM_FIELD_VALUE_INVALID` — a custom-field value that the field's
@@ -99,6 +99,13 @@ categories file with a `parent_slug` column, is refused with
 `409 CATEGORY_TREE_BUSY`, writes nothing, and can be sent again in a moment. A
 categories file with that column still waiting for a move or for another such
 file is refused as a whole with `409 CATEGORIES_IMPORT_IN_PROGRESS`.
+
+Every other write of a category — `create`, `update`, `delete`, its content and
+its inventory thresholds — also waits at most 30 seconds for each row that
+another transaction holds, for example a categories file that changes the same
+category. It is then refused with the same `409 CATEGORY_TREE_BUSY` and nothing
+is written. A URL key write keeps its own, shorter wait and its own codes; see
+*URL keys and redirects*.
 
 A category import is held to the same rule over its whole file: its parent
 links, applied together with the rest of the tree, must form no cycle. A file

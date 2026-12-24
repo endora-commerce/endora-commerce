@@ -12,6 +12,8 @@ import type {
   OrganizationRoleReadPort,
   SeoMetaOverrideCommandPort,
   SeoMetaOverrideReadPort,
+  FilterLandingPageCommandPort,
+  FilterLandingPageReadPort,
   UrlRedirectRuleCommandPort,
   UrlRedirectRuleReadPort,
 } from '@endora-commerce/contracts';
@@ -96,6 +98,9 @@ export function registerModule(ctx: ModuleContext): void {
             // Spec 216 — the SEO metadata sheet, read and written through `seo`'s ports.
             seoMetaOverrides: lazyPort<SeoMetaOverrideReadPort>(ctx, 'seoMetaOverrideReadPort'),
             seoMetaOverrideCommands: lazyPort<SeoMetaOverrideCommandPort>(ctx, 'seoMetaOverrideCommandPort'),
+            // Spec 218 — the filter landing pages file.
+            filterLandingPages: lazyPort<FilterLandingPageReadPort>(ctx, 'filterLandingPageReadPort'),
+            filterLandingPageCommands: lazyPort<FilterLandingPageCommandPort>(ctx, 'filterLandingPageCommandPort'),
           }),
       )
       .singleton(),

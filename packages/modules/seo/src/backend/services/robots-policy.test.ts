@@ -4,7 +4,11 @@ import { manifest } from '../../manifest.js';
 import {
   DEFAULT_ROBOTS_SETTING_CODE,
   DEFAULT_ROBOTS_TOKENS,
+  FILTERED_LISTINGS_SETTING_CODE,
+  FILTERED_LISTINGS_TOKENS,
+  UnknownFilteredListingsTokenError,
   UnknownRobotsTokenError,
+  filteredListingPolicyForToken,
   robotsPolicyForToken,
 } from './robots-policy.js';
 
@@ -105,5 +109,32 @@ describe('pageRobotsForToken (220 T008)', () => {
   it.each(['noindex, follow', 'NONE', '', null, 7])('throws for the stored value %j, as the default does', async (token) => {
     const { UnknownPageRobotsTokenError, pageRobotsForToken } = await import('./robots-policy.js');
     expect(() => pageRobotsForToken(token)).toThrow(UnknownPageRobotsTokenError);
+  });
+});
+
+/** `specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §1 (FR-071). */
+describe('filteredListingPolicyForToken', () => {
+  const declared = manifest.settings?.settings.find((setting) => setting.code === FILTERED_LISTINGS_SETTING_CODE);
+
+  it('knows exactly the choices the manifest offers, "two or more filters" by default', () => {
+    expect(declared?.enumOptions).toEqual([...FILTERED_LISTINGS_TOKENS]);
+    expect(declared?.defaultValue).toBe('two_or_more_filters');
+    expect(declared?.salesChannelCodes).toBeUndefined();
+  });
+
+  it.each([
+    ['two_or_more_filters', 2],
+    ['never', null],
+  ])('maps %s', (token, noindexFromFilterCount) => {
+    expect(filteredListingPolicyForToken(token)).toEqual({ noindexFromFilterCount });
+  });
+
+  it.each([['Never'], [''], ['toString'], [2], [null], [undefined]])('refuses %j, naming the setting', (token) => {
+    expect(() => filteredListingPolicyForToken(token)).toThrow(UnknownFilteredListingsTokenError);
+    expect(() => filteredListingPolicyForToken(token)).toThrow(FILTERED_LISTINGS_SETTING_CODE);
+  });
+
+  it('has no setting for search results: their noindex is the storefront routes\u2019 own (ruling C)', () => {
+    expect((manifest.settings?.settings ?? []).filter((setting) => /search|query/.test(setting.code))).toEqual([]);
   });
 });

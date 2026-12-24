@@ -292,6 +292,9 @@ describe('214 T054 — category URL key moves with url_redirects installed', () 
     const id = await create(k('drivers'));
     await patch(id, { channelUrlKeys: [{ channelId: web.id, languageCode: 'en-US', key: k('drivers-en') }] });
     await reconcile();
+    // The create bound the category to the default channel, a membership change that asks for the
+    // whole type (T041c); this case reads what the key change alone asks for.
+    await h.redis.del(`${prefix}reconcile-pending:category`);
     jobs.length = 0;
     const seen: string[] = [];
     const listen = (event: string) =>

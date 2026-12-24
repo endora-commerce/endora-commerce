@@ -8,6 +8,9 @@ import {
   SEO_META_CHANGED_MAX_TARGETS,
   chunkSeoMetaChangedTargets,
   composeCrawlerFile,
+  listingFilterCount,
+  listingHasQuery,
+  listingIsNoindex,
   seoMetaChangedEventSchema,
   sitemapChannelStatusSchema,
   storefrontCrawlerFilesResponseSchema,
@@ -38,6 +41,7 @@ import {
   type SeoSheetCellOp,
 } from './seo.js';
 import { PRODUCT_FIELD_SCOPE_SETS, type FieldScopeSpec } from './product-scope-model.js';
+import { LISTING_ROBOTS_STATES, LISTING_ROBOTS_VECTORS } from './seo-listing-robots.vectors.js';
 
 /**
  * `specs/144-seo-search-engine-robots/contracts/crawler-policy.md` §1 — what
@@ -835,5 +839,51 @@ describe('the SEO metadata sheet (spec 216, seo-meta-sheet.md §2, §2a)', () =>
     } satisfies SeoMetaOverrideCommandPort;
     const row: SeoMetaSheetRow = { entityType: 'anything', language: 'x', cells: { title: { op: 'set', value: 'T' }, robots: { op: 'inherit' } } };
     expect((await port.importOverrides([row], { dryRun: true })).outcomes.created).toBe(1);
+  });
+});
+
+/** `specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §2 and §3. */
+describe('the robots policy of filtered listings', () => {
+  const base = { index: true, follow: true };
+
+  it('is an optional member of the robots policy, and an unknown member of it is dropped', () => {
+    expect(storefrontRobotsPolicySchema.parse(base)).toEqual(base);
+    expect(storefrontRobotsPolicySchema.parse({ ...base, listings: { noindexFromFilterCount: 2, later: 1 } })).toEqual({
+      ...base,
+      listings: { noindexFromFilterCount: 2 },
+    });
+    expect(storefrontRobotsPolicySchema.parse({ ...base, listings: { noindexFromFilterCount: null } }).listings).toEqual({
+      noindexFromFilterCount: null,
+    });
+  });
+
+  it.each([[0], [-1], [1.5], ['2'], [undefined]])('refuses a threshold of %j', (noindexFromFilterCount) => {
+    expect(storefrontRobotsPolicySchema.safeParse({ ...base, listings: { noindexFromFilterCount } }).success).toBe(false);
+  });
+
+  const inputOf = (search: Readonly<Record<string, string | readonly string[]>>) => ({
+    attributeFilters: Object.fromEntries(
+      Object.entries(search).flatMap(([name, value]) => {
+        const key = /^filter\[attr\.([^\]]+)\]$/.exec(name)?.[1];
+        return key === undefined ? [] : [[key, typeof value === 'string' ? [value] : value]];
+      }),
+    ),
+    hasPriceBound: 'minPrice' in search || 'maxPrice' in search,
+    q: search['q'],
+  });
+
+  it.each(LISTING_ROBOTS_STATES)('counts the filters and reads the query of $name', ({ search, filterCount, hasQuery }) => {
+    expect(listingFilterCount(inputOf(search))).toBe(filterCount);
+    expect(listingHasQuery(search['q'])).toBe(hasQuery);
+  });
+
+  it.each(LISTING_ROBOTS_VECTORS)('$name → $noindex', ({ surface, state, policy, noindex }) => {
+    expect(listingIsNoindex({ surface, ...inputOf(state.search) }, policy)).toBe(noindex);
+  });
+
+  it('follows whatever threshold the policy names', () => {
+    const one = { surface: 'category', attributeFilters: { color: ['red'] }, hasPriceBound: false, q: undefined } as const;
+    expect(listingIsNoindex(one, { noindexFromFilterCount: 1 })).toBe(true);
+    expect(listingIsNoindex(one, { noindexFromFilterCount: 3 })).toBe(false);
   });
 });

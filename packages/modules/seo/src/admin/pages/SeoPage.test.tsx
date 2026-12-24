@@ -358,7 +358,7 @@ describe('the problem states of the sitemap card (217 T063b)', () => {
     expect(alert.textContent).toContain('internal:3000');
     expect(alert.textContent).toContain('shop.example');
     expect(alert.textContent).toContain('reported');
-    expect(alert.textContent).toContain('forward the original Host header');
+    expect(alert.textContent).toContain('in the X-Forwarded-Host or the Host header');
     expect(alert.textContent).not.toContain('2026-12-21T09:30');
     expect(alert.textContent).toMatch(/Dec 21, 2026/);
     expect(within(await rowOf('retail')).getByText(tr('sitemap.problem.hostMismatch.title'))).toBeTruthy();

@@ -1,20 +1,22 @@
 /**
  * Pages whose address carries a bearer credential (`specs/181-guest-complaints/` design review
  * F-2): the guest's tracking page, `/returns/track/<token>`, which reads a case's personal
- * data and writes to it, and the verification page, `/returns/guest/verify?token=…`.
+ * data and writes to it, and the verification page, `/returns/guest/verify?token=…`. And the
+ * withdrawal link of an e-mail, `/consent/withdraw/link?token=…` (spec 215): it renders no page of
+ * its own, but the outage notice is answered at the address asked for.
  *
- * Neither address may reach a third party. The root layout renders no analytics script on
+ * No such address may reach a third party. The root layout renders no analytics script on
  * such a document, and a client-side navigation into one — where the scripts are already
  * loaded — reports the redacted path (`PageViewTracker`, `sendPageView`). FR-040's
  * `Referrer-Policy: no-referrer` alone does not stop a tag from reading `location`.
  *
  * Pure, so the server layout and the client tracker share one answer. A path may carry the
- * channel's language prefix: one leading segment is allowed before `/returns`.
+ * channel's language prefix: one leading segment is allowed.
  */
 const TRACK = /^((?:\/[^/?#]+)?\/returns\/track)\/[^?#]*/;
-const VERIFY = /^((?:\/[^/?#]+)?\/returns\/guest\/verify)(?=$|[/?#])/;
+const VERIFY = /^((?:\/[^/?#]+)?\/(?:returns\/guest\/verify|consent\/withdraw\/link))(?=$|[/?#])/;
 
-/** Whether `path` (path, optional query) is the tracking or the verification page. */
+/** Whether `path` (path, optional query) is one of them. */
 export function isSecretBearingPath(path: string | null | undefined): boolean {
   if (!path) return false;
   return TRACK.test(path) || VERIFY.test(path);

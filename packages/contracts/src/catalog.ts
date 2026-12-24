@@ -3173,6 +3173,22 @@ export interface CatalogCategoryReadPort {
     categoryId: string,
     options?: EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<CatalogCategoryRecord>[]>;
+  /**
+   * Which of `categoryIds` the sales channel shows (issue #2680): each one that is reachable —
+   * live, active, every ancestor live and active — and, on a channel with category assignments,
+   * assigned together with every ancestor. A channel with no assignments shows every reachable
+   * category. `channelId` is a resolved channel; ids not shown are simply absent from the set.
+   */
+  servedOnChannel(categoryIds: readonly string[], channelId: string): Promise<Set<string>>;
+
+  /**
+   * Whether the sales channel has any assignment of a live category, that is whether it shows only
+   * its assigned categories (`true`) or every category (`false`) under the rule of
+   * {@link servedOnChannel}. An assignment of a deleted category does not count (ruling on
+   * PR #2921), so a channel whose only assigned categories are deleted answers `false`. A channel id
+   * that names no channel has no assignments and answers `false`.
+   */
+  channelRestrictsCategories(channelId: string): Promise<boolean>;
 
   /**
    * The category assignments of the given products (feature 075 / D-87).
@@ -3273,20 +3289,16 @@ export interface CatalogCategoryReadPort {
   effectiveUrlKeys(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
   /**
    * Feature 218 (`specs/218-filter-landing-pages/contracts/sources-and-events.md` §6) — for each
-   * **reachable** category among the ids (live, active, every ancestor the same — the tree's rule),
-   * its effective logical path (`/c/<key>`) per language of the channel; with `memberOnly`, only
-   * the categories the channel shows — every category on a channel with no category assignment, else
-   * the assigned ones (the rule of #2680, which spec 220 `page-head-resolution.md` §4 names). Unreachable ids, and
-   * every id on an unknown channel, are absent. Spec 214's `categoryStorefrontPaths`, wrapped: the
-   * paths are exactly the ones the category route and its address source answer.
+   * category among the ids that the channel's storefront serves, its effective logical path
+   * (`/c/<key>`) per language of the channel. Served means **reachable** (live, active, every
+   * ancestor the same) and **shown on the channel** (issue #2680): on a channel with category
+   * assignments, the category and every ancestor are assigned; on a channel with none, every
+   * category is shown. Any other id, and every id on an unknown channel, is absent. The paths are
+   * exactly the ones the category route answers (spec 214's `categoryStorefrontPaths`).
    *
    * categoryId → languageCode (the channel's spelling) → logical path.
    */
-  reachableStorefrontPaths(
-    categoryIds: readonly string[],
-    channelId: string,
-    options?: { memberOnly?: boolean },
-  ): Promise<Map<string, Map<string, string>>>;
+  reachableStorefrontPaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
 }
 
 /** One category's live product count — see `countLiveProductsByCategory`. */

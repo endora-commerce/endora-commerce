@@ -35,6 +35,8 @@ const { apiGet, apiGetForViewer, StorefrontApiError } = await import('../lib/api
 const { READ_TIMEOUT_MS, PAGE_READS_TIMEOUT_MS } = await import('../lib/api/read-timeout');
 const { errorSignals } = await import('../lib/api/backend-reachability');
 const { productIdForKey } = await import('../app/(catalog)/p/[slug]/resolution');
+const { landingAddress } = await import('../app/(catalog)/c/[slug]/[landing]/resolution');
+const { getCategoryLandingPages } = await import('../lib/api/filter-landing-pages');
 const { getCmsPageBySlug } = await import('../lib/api/cms');
 const { getHomepageConfig } = await import('../lib/api/homepage');
 const { apiGetAuthed, apiMutate } = await import('../lib/api/mutations');
@@ -142,6 +144,24 @@ describe('the readers with a request of their own', () => {
   it('a write has no limit: it may still succeed after the visitor was told it had not', async () => {
     fetchMock.mockImplementation(never);
     expect(await after(PAGE_READS_TIMEOUT_MS * 3, apiMutate({ method: 'POST', path: '/x' }))).toBe('pending');
+  });
+});
+
+// `specs/218-filter-landing-pages/` — the read that decides whether the address exists, and the one that adds links.
+describe('the landing page reads', () => {
+  const modules = { isPresent: () => true } as never;
+
+  it('fail the address, and never call it missing, when the backend does not answer', async () => {
+    const category = { kind: 'category', categoryId: 'id-1', key: 'drills', globalKey: 'drills', paths: { canonical: '/c/drills', alternates: [], xDefault: null } };
+    fetchMock.mockImplementation((url) => (String(url).includes('/filter-landing-pages/') ? never() : Promise.resolve(json({ data: category }))));
+    const error = await after(READ_TIMEOUT_MS, landingAddress('drills', 'bosch', {}, modules));
+    expect(errorSignals(error)).toContain('TimeoutError');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/filter-landing-pages/resolve'))).toBe(true);
+  });
+
+  it('leave the category without its links', async () => {
+    fetchMock.mockImplementation(never);
+    expect(await after(READ_TIMEOUT_MS, getCategoryLandingPages('id-1', {}, modules))).toEqual({ value: [] });
   });
 });
 

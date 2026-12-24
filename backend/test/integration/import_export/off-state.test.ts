@@ -88,12 +88,13 @@ describe('import_export — off state [integration]', () => {
       'orders',
       'url-redirects',
       'seo-meta',
+      'filter-landing-pages',
     ]);
   });
 
   it('drops the Stock entity while `inventory` is deactivated, and nothing else', async () => {
     await withModuleOff('inventory', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'customers', 'orders', 'url-redirects', 'seo-meta']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'customers', 'orders', 'url-redirects', 'seo-meta', 'filter-landing-pages']);
 
       // The entity this deployment does not have — the same 404 an unknown
       // slug gets, not a 503 an operator has to interpret.
@@ -152,7 +153,7 @@ describe('import_export — off state [integration]', () => {
   it('drops the URL redirects entity while `url_redirects` is deactivated, and nothing else', async () => {
     // `specs/213-url-redirects/` — the rules' CSV is `url_redirects`' entity.
     await withModuleOff('url_redirects', 'deactivated', async () => {
-      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'seo-meta']);
+      expect(await offeredEntities()).toEqual(['products', 'categories', 'stock', 'customers', 'orders', 'seo-meta', 'filter-landing-pages']);
       expect(await exportStatus('url-redirects')).toBe(404);
       expect(await exportStatus('products')).toBe(200);
     });
@@ -165,7 +166,10 @@ describe('import_export — off state [integration]', () => {
     await withModuleOff('catalog', 'platform-unavailable', async () => {
       // Stock goes with them: its sheet is keyed by SKU, which is `catalog`'s. So does the SEO
       // metadata sheet, whose rows name categories.
-      expect(await offeredEntities()).toEqual(['customers', 'orders', 'url-redirects']);
+      // `filter_landing_pages` declares `catalog` a dependency, so a deployment without `catalog` has
+      // no landing pages either; this seam takes `catalog` alone away and does not cascade, so the
+      // landing pages entity, whose only owner is `filter_landing_pages`, is still offered here.
+      expect(await offeredEntities()).toEqual(['customers', 'orders', 'url-redirects', 'filter-landing-pages']);
       expect(await exportStatus('products')).toBe(404);
       expect(await exportStatus('categories')).toBe(404);
       expect(await exportStatus('stock')).toBe(404);
@@ -180,6 +184,7 @@ describe('import_export — off state [integration]', () => {
       'orders',
       'url-redirects',
       'seo-meta',
+      'filter-landing-pages',
     ]);
   });
 });

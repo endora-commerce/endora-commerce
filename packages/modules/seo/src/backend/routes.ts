@@ -15,6 +15,7 @@ import {
   channelLanguageNamed,
   requestScopeLanguage,
   type StorefrontPageDirectivesResponse,
+  type StorefrontListingRobotsPolicy,
 } from '@endora-commerce/contracts';
 import type { PageDirectiveResolver } from './services/page-directive-resolver.service.js';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -26,7 +27,10 @@ import type { SeoMetaImportService } from './services/seo-meta-import.service.js
 import { z } from 'zod';
 import {
   DEFAULT_ROBOTS_SETTING_CODE,
+  FILTERED_LISTINGS_SETTING_CODE,
+  UnknownFilteredListingsTokenError,
   UnknownRobotsTokenError,
+  filteredListingPolicyForToken,
   robotsPolicyForToken,
 } from './services/robots-policy.js';
 import {
@@ -62,6 +66,28 @@ export async function registerSeoRoutes(
 ): Promise<void> {
   const { metaResolver, sitemap, crawlerFilePreview, metaImports, requireAdmin, requireAdminAny, settings, pageDirectives } = deps;
 
+  /**
+   * The channel's rule for filtered listings (`specs/218-filter-landing-pages/contracts/seo-listing-robots.md`
+   * §2). A stored value outside the choices is logged and answered as "never", so that it does not
+   * cost the channel its default robots.
+   */
+  const listingsPolicy = async (
+    request: FastifyRequest,
+    channel: { id: string; code: string },
+  ): Promise<StorefrontListingRobotsPolicy> => {
+    const stored = await settings.get(FILTERED_LISTINGS_SETTING_CODE, channel.id, z.unknown());
+    try {
+      return filteredListingPolicyForToken(stored);
+    } catch (error) {
+      if (!(error instanceof UnknownFilteredListingsTokenError)) throw error;
+      request.log.error(
+        { settingCode: FILTERED_LISTINGS_SETTING_CODE, salesChannelCode: channel.code, storedValue: stored },
+        'seo: the stored filtered-listings value is not one of the declared choices',
+      );
+      return { noindexFromFilterCount: null };
+    }
+  };
+
   // -- Public: a sales channel's default robots policy ----------------------
   //
   // `specs/144-seo-search-engine-robots/contracts/crawler-policy.md` §1. The
@@ -88,7 +114,8 @@ export async function registerSeoRoutes(
     reply.header('Cache-Control', 'no-store');
     const stored = await settings.get(DEFAULT_ROBOTS_SETTING_CODE, channel.id, z.string());
     try {
-      return { data: robotsPolicyForToken(stored) };
+      const policy = robotsPolicyForToken(stored);
+      return { data: { ...policy, listings: await listingsPolicy(request, channel) } };
     } catch (error) {
       if (error instanceof UnknownRobotsTokenError) {
         // The value is a directive spelling, not a secret; it is what an

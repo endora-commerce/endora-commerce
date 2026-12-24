@@ -261,5 +261,10 @@
   "seoMeta.countApplied.unchanged": "Bez zmian",
   "seoMeta.countApplied.refused": "Odrzucone",
   "seoMeta.result.title": "Wynik importu",
-  "entity.seo-meta": "Metadane SEO"
+  "entity.seo-meta": "Metadane SEO",
+  "entity.filter-landing-pages": "Strony filtrów",
+  "filterLandingPages.hint": "Jeden wiersz na stronę i język. Import niczego nie usuwa.",
+  "filterLandingPages.checked": "Sprawdzono: wiersze, które utworzą lub zmienią stronę filtrów: {count}; odrzucone: {refused}.",
+  "filterLandingPages.review.scope": "Jeszcze nic się nie zmieniło. Zastosowanie zapisze poniższe wiersze; odrzucone zostaną pominięte. Importu nie można cofnąć w całości: jeśli obecne strony mogą być potrzebne, najpierw je wyeksportuj.",
+  "filterLandingPages.applied": "Zastosowano: wiersze, które utworzyły lub zmieniły stronę filtrów: {count}; odrzucone: {refused}."
 }

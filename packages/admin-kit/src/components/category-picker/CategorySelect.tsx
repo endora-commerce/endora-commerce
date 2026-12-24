@@ -32,12 +32,18 @@ export interface CategorySelectProps {
   clearable?: boolean;
   disabled?: boolean;
   ariaLabel?: string;
+  /**
+   * Ids of the elements describing the field — its hint and, while `invalid`, its error.
+   * Forwarded to the combobox's `aria-describedby`; inside a `FormField`, pass the render-prop
+   * control's `aria-describedby`.
+   */
+  ariaDescribedBy?: string | undefined;
+  /** The field fails validation: `aria-invalid` and a destructive border on the combobox. */
+  invalid?: boolean;
+  /** The field must be answered: `aria-required` on the combobox. */
+  ariaRequired?: boolean;
   id?: string;
   className?: string;
-  /** The field fails the host's check: `aria-invalid` on it. The message is the host's. */
-  invalid?: boolean | undefined;
-  /** Ids of the host's text that describes the field, such as its error. */
-  ariaDescribedBy?: string | undefined;
 }
 
 export function CategorySelect(props: CategorySelectProps): ReactNode {
@@ -94,10 +100,11 @@ export function CategorySelect(props: CategorySelectProps): ReactNode {
       placeholder={props.placeholder ?? t('categorySelect.placeholder')}
       emptyMessage={emptyMessage}
       ariaLabel={props.ariaLabel ?? t('categorySelect.ariaLabel')}
+      ariaDescribedBy={props.ariaDescribedBy}
+      invalid={props.invalid ?? false}
+      ariaRequired={props.ariaRequired ?? false}
       id={props.id ?? ''}
       className={props.className ?? ''}
-      {...(props.invalid === true ? { invalid: true } : {})}
-      {...(props.ariaDescribedBy !== undefined ? { ariaDescribedBy: props.ariaDescribedBy } : {})}
     />
   );
 }

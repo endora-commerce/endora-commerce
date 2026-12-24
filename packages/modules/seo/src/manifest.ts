@@ -17,7 +17,7 @@ export const manifest = defineModuleManifest({
   // `Sitemap:` line included (`specs/217-sitemap-index/`, FR-074).
   description:
     // Spec 220 adds the page directives: every page's own robots directive and canonical override.
-    "SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again; it also withdraws every channel's sitemap and the Sitemap: line in robots.txt, so search engines lose the shop's sitemap-based discoverability; custom robots.txt instructions, llms.txt and every page's own robots directive and canonical override are withdrawn with it, and nothing is deleted.",
+    "SEO metadata, the generated sitemap, the search engine robots settings and llms.txt. Switching it off withdraws the default robots directive from every storefront response, so a sales channel set to noindex becomes indexable again, and the \"do not index\" directive from filtered listings; it also withdraws every channel's sitemap and the Sitemap: line in robots.txt, so search engines lose the shop's sitemap-based discoverability; custom robots.txt instructions, llms.txt and every page's own robots directive and canonical override are withdrawn with it, and nothing is deleted.",
   version: '1.0.0',
   // `auth` owns the `requireAdmin` port the admin routes are gated by. Feature
   // 072 made it a container resolution rather than a constructor argument.
@@ -101,6 +101,20 @@ export const manifest = defineModuleManifest({
         valueType: 'string',
         enumOptions: ['INDEX, FOLLOW', 'NOINDEX, FOLLOW', 'INDEX, NOFOLLOW', 'NOINDEX, NOFOLLOW'],
         defaultValue: 'INDEX, FOLLOW',
+      },
+      {
+        // `specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §1 — whether a category
+        // or catalogue listing with two or more filters is `noindex, follow`. An all-channels value
+        // and per-channel values. `backend/services/robots-policy.ts` reads the stored tokens.
+        // Search results have no setting: their `noindex` is the storefront routes' own.
+        code: 'seo.noindex_filtered_listings',
+        name: 'Do not index filtered listings',
+        description:
+          'Listings with two or more filters ask search engines not to index them. Applies within minutes.',
+        groupCode: 'seo',
+        valueType: 'string',
+        enumOptions: ['never', 'two_or_more_filters'],
+        defaultValue: 'two_or_more_filters',
       },
       {
         // `specs/144-seo-search-engine-robots/` — text the storefront appends

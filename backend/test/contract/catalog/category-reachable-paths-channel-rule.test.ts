@@ -4,13 +4,13 @@ import type { CatalogCategoryReadPort } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
- * `specs/220-page-robots-canonical/` T010a — `catalogCategoryReadPort.reachableStorefrontPaths` with
- * `memberOnly`, as the composition binds it, follows the decision on issue #2680: a sales channel shows
+ * `specs/220-page-robots-canonical/` T010a — `catalogCategoryReadPort.reachableStorefrontPaths`, as the
+ * composition binds it, follows the decision on issue #2680: a sales channel shows
  * the categories assigned to it in `sales_channel_categories`, and **every** category when it has none
  * assigned (`categoriesShownInChannel`). The storefront and the sitemap read that rule; a canonical
  * override's target is reachable exactly where they show it.
  */
-describe('220 T010a — reachableStorefrontPaths memberOnly follows the channel rule of #2680', () => {
+describe('220 T010a — reachableStorefrontPaths follows the channel rule of #2680', () => {
   let h: BackendServerHandle;
   let reads: CatalogCategoryReadPort;
   const stamp = randomUUID().replace(/-/g, '').slice(0, 8);
@@ -60,7 +60,7 @@ describe('220 T010a — reachableStorefrontPaths memberOnly follows the channel 
     const open = await channel('open');
     const a = await category('a');
     const b = await category('b');
-    const paths = await reads.reachableStorefrontPaths([a, b], open, { memberOnly: true });
+    const paths = await reads.reachableStorefrontPaths([a, b], open);
     expect([...paths.keys()].sort()).toEqual([a, b].sort());
   });
 
@@ -69,10 +69,7 @@ describe('220 T010a — reachableStorefrontPaths memberOnly follows the channel 
     const assigned = await category('assigned');
     const other = await category('other');
     await sql(`insert into "sales_channel_categories" ("sales_channel_id", "category_id") values (?, ?)`, [curated, assigned]);
-    const paths = await reads.reachableStorefrontPaths([assigned, other], curated, { memberOnly: true });
+    const paths = await reads.reachableStorefrontPaths([assigned, other], curated);
     expect([...paths.keys()]).toEqual([assigned]);
-    // Without `memberOnly` both are answered: every channel considers every category (214 ruling OQ-2).
-    const all = await reads.reachableStorefrontPaths([assigned, other], curated);
-    expect([...all.keys()].sort()).toEqual([assigned, other].sort());
   });
 });

@@ -26,6 +26,7 @@ import { categoriesAdapter } from './adapters/categories.adapter.js';
 import { stockAdapter } from './adapters/stock.adapter.js';
 import { customersAdapter } from './adapters/customers.adapter.js';
 import { ordersAdapter } from './adapters/orders.adapter.js';
+import { filterLandingPagesAdapter } from './adapters/filter-landing-pages.adapter.js';
 import { urlRedirectsAdapter } from './adapters/url-redirects.adapter.js';
 import { seoMetaAdapter } from './adapters/seo-meta.adapter.js';
 
@@ -125,6 +126,7 @@ export class ImportExportService {
       ordersAdapter(ports),
       urlRedirectsAdapter(ports),
       seoMetaAdapter(ports),
+      filterLandingPagesAdapter(ports),
     ];
   }
 

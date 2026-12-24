@@ -96,8 +96,8 @@ function world() {
         count('categories.findByIds');
         return ids.filter((cid) => categories.get(cid)?.live).map((cid) => ({ id: cid }) as never);
       },
-      reachableStorefrontPaths: async (ids, channelId, options) => {
-        count(`categories.reachableStorefrontPaths:${options?.memberOnly === true ? 'member' : 'any'}`);
+      reachableStorefrontPaths: async (ids, channelId) => {
+        count('categories.reachableStorefrontPaths');
         const out = new Map<string, Map<string, string>>();
         for (const cid of ids) {
           const paths = categories.get(cid)?.paths[channelId];
@@ -370,7 +370,7 @@ describe('category identity targets (T010a)', () => {
     return w;
   }
 
-  it('is active at its 214 effective path in the language, reachable through memberOnly', async () => {
+  it('is active at its 214 effective path in the language, reachable on the channel', async () => {
     const w = withCategories();
     expect((await stateOf(w, { entityType: 'product', entityId: A }, RETAIL, 'en-US')).canonical).toMatchObject({
       state: 'active',
@@ -378,7 +378,7 @@ describe('category identity targets (T010a)', () => {
       verified: true,
       target: { entityType: 'category', entityId: C },
     });
-    expect(w.calls['categories.reachableStorefrontPaths:member']).toBe(1);
+    expect(w.calls['categories.reachableStorefrontPaths']).toBe(1);
   });
 
   it.each([
@@ -709,7 +709,7 @@ describe('statusWhereServed (review of PR-1 — one evaluation per channel)', ()
       },
     ]);
     expect(w.calls['rows:category']).toBe(1);
-    expect(w.calls['categories.reachableStorefrontPaths:member']).toBe(1);
+    expect(w.calls['categories.reachableStorefrontPaths']).toBe(1);
     expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, ['en-US'])).toEqual([]);
     expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, B2B, ['pl-PL'])).toEqual([]);
     expect(await w.resolver.statusWhereServed({ entityType: 'category', entityId: C }, RETAIL, ['de-DE'])).toEqual([]);
@@ -789,7 +789,7 @@ describe('excludedVersions — one sitemap part at once (PR-5, `sitemap-indexabi
       'products.effectiveKeys': 1,
       'products.describeChannelAvailability': 1,
       'categories.findByIds': 1,
-      'categories.reachableStorefrontPaths:member': 1,
+      'categories.reachableStorefrontPaths': 1,
       pathSources: 1,
       'entitiesAtPaths:product': 1,
       'entitiesAtPaths:category': 1,

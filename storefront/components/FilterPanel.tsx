@@ -5,19 +5,7 @@ import { format } from '../lib/i18n/format';
 import { formatCount } from '../lib/orderMinimum';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 
-/**
- * Industria-themed filter panel. Submits as a plain HTML form so it
- * works without JavaScript (Principle VII / FR-103). Active filter
- * values are highlighted via the `selected` map; the panel auto-renders
- * an "active filters" chip group so customers can see what's applied
- * at a glance.
- *
- * `basePath` is the route this filter panel sits on (e.g. "/catalog"
- * or "/c/lozyska"). It's used to build "Wyczyść" and per-chip ✕ remove
- * links that drop one (or all) filter param from the URL while keeping
- * the rest of `baseQuery` intact.
- */
-export function FilterPanel(props: {
+export interface FilterPanelProps {
   filters: FilterDefinition[];
   selected: Record<string, string[]>;
   baseQuery: Record<string, string>;
@@ -38,7 +26,29 @@ export function FilterPanel(props: {
   priceRange?: boolean;
   /** The bounds currently applied, so the inputs round-trip through the URL. */
   selectedPriceRange?: { min?: number | undefined; max?: number | undefined };
-}): ReactNode {
+  /**
+   * `specs/218-filter-landing-pages/` FR-015 — the address of the page a set of filter values has of its
+   * own, or `null`. Asked for every link the panel builds to a filter state; a link that carries a
+   * price bound is never asked about, no such page having one.
+   */
+  landingHref?: (selected: Record<string, string[]>) => string | null;
+  /** Where the form submits to; the page itself when absent. */
+  formAction?: string;
+}
+
+/**
+ * Industria-themed filter panel. Submits as a plain HTML form so it
+ * works without JavaScript (Principle VII / FR-103). Active filter
+ * values are highlighted via the `selected` map; the panel auto-renders
+ * an "active filters" chip group so customers can see what's applied
+ * at a glance.
+ *
+ * `basePath` is the route this filter panel sits on (e.g. "/catalog"
+ * or "/c/lozyska"). It's used to build "Wyczyść" and per-chip ✕ remove
+ * links that drop one (or all) filter param from the URL while keeping
+ * the rest of `baseQuery` intact.
+ */
+export function FilterPanel(props: FilterPanelProps): ReactNode {
   const t = tForLocale(props.locale);
   const showPriceRange = props.priceRange === true;
   if (props.filters.length === 0 && !showPriceRange) return null;
@@ -46,6 +56,11 @@ export function FilterPanel(props: {
   const inSheet = props.variant === 'sheet';
   const activeChips = collectActiveChips(props.filters, props.selected);
   const clearAllHref = buildHref(props.basePath, props.baseQuery);
+  const hasPriceBound = props.baseQuery['minPrice'] !== undefined || props.baseQuery['maxPrice'] !== undefined;
+  const stateHref = (selected: Record<string, string[]>): string => {
+    const landing = hasPriceBound ? null : (props.landingHref?.(selected) ?? null);
+    return landing === null ? buildHref(props.basePath, props.baseQuery, selected) : buildHref(landing, props.baseQuery);
+  };
 
   return (
     <aside
@@ -64,7 +79,7 @@ export function FilterPanel(props: {
         ) : null}
       </div>
 
-      <form action="" method="GET">
+      <form action={props.formAction ?? ''} method="GET">
         {Object.entries(props.baseQuery)
           // A filter change leads to page 1 (`specs/221-numbered-pagination/`
           // FR-032), so `page` is not replayed.
@@ -90,11 +105,7 @@ export function FilterPanel(props: {
                 >
                   {chip.label}
                   <LocalizedLink
-                    href={buildHref(
-                      props.basePath,
-                      props.baseQuery,
-                      omitFilter(props.selected, chip.attributeKey, chip.value),
-                    )}
+                    href={stateHref(omitFilter(props.selected, chip.attributeKey, chip.value))}
                     aria-label={format(t('commerce.listing.removeFilterNamed'), { filter: chip.label })}
                     title={t('commerce.listing.removeFilter')}
                     className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-full text-accent hover:bg-[var(--brand-100)]"

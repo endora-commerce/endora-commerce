@@ -199,6 +199,8 @@ describe('UTF-8 import bodies (216 T011)', () => {
     const app = Fastify();
     // An inherited string parser, as a root may register one: this module's context replaces it.
     app.addContentTypeParser('text/csv', { parseAs: 'string' }, (_req, body, done) => done(null, body));
+    // The platform's language negotiation (feature 155), which an owner-worded report reads.
+    app.decorateRequest('responseLanguage', async () => 'en-US');
     app.setErrorHandler((err: HttpError, _req, reply) => {
       void reply.status(err.statusCode ?? 500).send({ error: { code: err.code, message: err.message, details: err.details } });
     });
@@ -340,6 +342,56 @@ describe('UTF-8 import bodies (216 T011)', () => {
     expect(res.statusCode, res.body).toBe(200);
     expect(calls).toEqual([[{ slug: 'narzedzia', parentSlug: null, sortOrder: 1, name: { 'en-US': 'Narzędzia, ręczne' } }]]);
     await app.close();
+  });
+
+  // Spec 218's filter landing pages file is one of "every import": refused as a whole when it is not
+  // UTF-8, with the row, before its owner is asked anything; accepted with semicolons (#3006).
+  describe('the filter landing pages file', () => {
+    function landingPorts() {
+      const handed: unknown[][] = [];
+      const ports = {
+        filterLandingPages: { exportRows: async () => ({ rows: [], next: null }) },
+        filterLandingPageCommands: {
+          importRows: async (rows: readonly unknown[]) => {
+            handed.push([...rows]);
+            return { created: rows.length, updated: 0, unchanged: 0, refused: 0, warned: 0, rows: [] };
+          },
+        },
+      } as unknown as ConstructorParameters<typeof ImportExportService>[0];
+      return { ports, handed };
+    }
+    const landingHeader = 'channel;code;language;slug;title;heading\r\n';
+
+    it('refuses a body that is not UTF-8 with not_utf8 and its row, the owner never asked', async () => {
+      const { ports, handed } = landingPorts();
+      const { app } = await server(ports);
+      const body = Buffer.concat([
+        Buffer.from(`${landingHeader}web;bosch;pl-PL;bosch;Bosch;Bosch\r\nweb;makita;pl-PL;makita;Makita;Wiertarki `),
+        Buffer.from([0xb3]),
+        Buffer.from('\r\n'),
+      ]);
+      const res = await post(app, 'filter-landing-pages', body);
+      expect(res.statusCode, res.body).toBe(400);
+      const error = (res.json() as { error: { code: string; message: string; details: unknown[] } }).error;
+      expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(error.message).toMatch(/"CSV UTF-8"/);
+      expect(error.details).toEqual([{ path: 'body', issue: 'row 3: not valid UTF-8', code: 'not_utf8', row: 3 }]);
+      expect(handed).toEqual([]);
+      await app.close();
+    });
+
+    it('imports a semicolon "CSV UTF-8" body with a byte order mark, a bare comma in a cell being text', async () => {
+      const { ports, handed } = landingPorts();
+      const { app } = await server(ports);
+      const res = await post(
+        app,
+        'filter-landing-pages',
+        Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(`${landingHeader}web;bosch;pl-PL;bosch;Wiertarki, Bosch;Wiertarki Bosch\r\n`, 'utf8')]),
+      );
+      expect(res.statusCode, res.body).toBe(200);
+      expect(handed).toEqual([[{ channel: 'web', code: 'bosch', language: 'pl-PL', slug: 'bosch', title: 'Wiertarki, Bosch', heading: 'Wiertarki Bosch' }]]);
+      await app.close();
+    });
   });
 
   it('imports a UTF-8 body with a byte order mark as before, Polish text intact', async () => {

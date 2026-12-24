@@ -15,7 +15,7 @@ których import produktów mapuje języki źródłowe.
 | --- | --- | --- |
 | `GET /api/v1/admin/import-export/entities` | administrator (dowolne uprawnienie encji z tabeli poniżej) | Encje dostępne dla wywołującego, z `canExport` / `canImport` |
 | `GET /api/v1/admin/export/:entity.csv` | administrator (uprawnienie eksportu encji) | Strumieniowe pobranie CSV z nagłówkami załącznika |
-| `POST /api/v1/admin/import/:entity` | administrator (uprawnienie importu encji) | Zastosowanie treści `text/csv` (plik produktów i arkusz metadanych SEO najwyżej 10 MiB, plik przekierowań URL najwyżej 20 MiB; pozostałe encje domyślny limit serwera) |
+| `POST /api/v1/admin/import/:entity` | administrator (uprawnienie importu encji) | Zastosowanie treści `text/csv` (plik produktów i arkusz metadanych SEO najwyżej 10 MiB, pliki przekierowań URL i stron filtrów najwyżej 20 MiB; pozostałe encje domyślny limit serwera) |
 | `GET /api/v1/admin/import-export/profiles?entity=products` | administrator (`catalog:write`) | Lista profili importu |
 | `GET /api/v1/admin/import-export/profiles/:id` | administrator (`catalog:write`) | Jeden profil importu |
 | `POST /api/v1/admin/import-export/profiles` | administrator (`catalog:write`) | Utworzenie profilu importu |
@@ -39,6 +39,7 @@ do których ma uprawnienie.
 | `orders` | ✓ | — | `orders:read` | — | Zamówienia powstają w procesie checkoutu; import historycznych zamówień ominąłby stany magazynowe, płatności i limity kredytowe |
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Dostępna, gdy `url_redirects` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
 | `seo-meta` | ✓ | ✓ | `catalog:write` | `catalog:write` | Metadane SEO kategorii i stron CMS. Dostępna, gdy `seo` jest włączony; odrzucony wiersz nie zatrzymuje pozostałych ([niżej](#arkusz-metadanych-seo)) |
+| `filter-landing-pages` | ✓ | ✓ | `filter_landing_pages:read` | `filter_landing_pages:write` | Dostępna, gdy `filter_landing_pages` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
 
 Import encji, którą można tylko eksportować, daje odpowiedź `405 IMPORT_NOT_SUPPORTED` z
 `details.entity`, a operator czyta komunikat we własnym języku. Uprawnienie jest sprawdzane
@@ -56,7 +57,7 @@ dla ról predefiniowanych *Administrator* i *Member*, własna nazwa roli niestan
 `organization_role_kind` przyjmuje wartość `administrator`, `member` lub `custom`. Zastępują one
 kolumnę `role` (`organization_admin` / `regular_user`) z wcześniejszych wersji.
 
-## Jak działa import (każda encja poza produktami, przekierowaniami URL i arkuszem metadanych SEO)
+## Jak działa import (każda encja poza produktami, przekierowaniami URL, arkuszem metadanych SEO i stronami filtrów)
 
 Import działa w jednej transakcji. Jeśli którykolwiek wiersz nie przejdzie walidacji, cała paczka
 jest wycofywana, a odpowiedź podaje błędy według numerów wierszy (wiersz nagłówka to wiersz 1),
@@ -123,7 +124,8 @@ Zaimportuj go ponownie za chwilę, a duże pliki kategorii importuj po jednym.
 Plik z kolumną `parent_slug`, niezależnie od wielkości, czeka tak samo na inny taki plik albo na
 kategorię, która jest właśnie przenoszona, i po 30 sekundach jest odrzucany z tym samym kodem. Podczas
 jego importu nie można przenieść kategorii: przeniesienie czeka do 30 sekund, a potem jest odrzucane z
-`409 CATEGORY_TREE_BUSY` i nic nie zostaje zmienione.
+`409 CATEGORY_TREE_BUSY` i nic nie zostaje zmienione. Każdy inny zapis kategorii, którą plik zmienia,
+czeka tak samo długo i jest odrzucany z tym samym kodem.
 
 Plik, który zmienia klucze kategorii, gdy trwa inny zapis tej kategorii albo tego samego klucza,
 czeka na niego do 5 sekund. Plik, który nadal czeka, jest odrzucany w całości z
@@ -278,6 +280,14 @@ Po zastosowaniu, które cokolwiek zmieniło, odnośnik *Cofnięcie jest dostępn
 otwiera sekcję **Ostatnie importy** na ekranie SEO, gdzie cały import można cofnąć. Zastosowanie,
 które niczego nie zmieniło, mówi o tym i nie ma czego cofać. **Eksportuj CSV** pobiera arkusz jako
 jeden plik; nie ma wyboru kolumn.
+
+## Import stron filtrów
+
+Plik opisuje strona modułu *Strony docelowe filtrów*. Działa jak import przekierowań URL: najpierw
+sprawdzenie (`POST /api/v1/admin/import/filter-landing-pages?dryRun=true`), potem zastosowanie bez
+odrzuconych wierszy, z takim samym raportem. Nie ma opcji, `rowsTruncated` liczy wiersze ponad 1 000
+wymienionych, a `importId` wskazuje wpis audytu zastosowanego pliku; importu nie można cofnąć w całości.
+Eksport przyjmuje filtry `salesChannelId`, `categoryId` i `isActive`.
 
 ## Import produktów
 

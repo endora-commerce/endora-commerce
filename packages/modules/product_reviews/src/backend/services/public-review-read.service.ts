@@ -13,6 +13,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { ProductReview } from '../entities/product-review.entity.js';
 import { primaryLanguage, type RatingSummary, type RatingSummaryService } from './rating-summary.service.js';
 import { languageFilterOf, type ReviewScope } from './review-scope.js';
+import { verificationStatementFor } from './verification-statement.js';
 
 /**
  * The public reads (`specs/215-product-reviews/` contracts/storefront-api.md §1; FR-030 – FR-034,
@@ -98,8 +99,9 @@ export class PublicReviewReadService {
     const frame = {
       productId,
       moderationMode: settings.moderationMode,
-      // The operator's statement is a later setting; null shows the built-in default (FR-090).
-      verificationStatement: null,
+      // The operator's text for the page language; null shows the built-in default (FR-090). A channel
+      // that offers no reviews shows nothing, so it states nothing either.
+      verificationStatement: settings.offered ? verificationStatementFor(settings.verificationStatement, request.language) : null,
       languageDisplay: settings.languageDisplay,
       page,
       pageSize: settings.pageSize,

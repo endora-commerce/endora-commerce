@@ -97,6 +97,20 @@ describe('SitemapFileBuilder', () => {
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'a' }), expect.any(String));
   });
 
+  // `specs/221-numbered-pagination/` FR-027. Every file, whatever its source, is written here.
+  it.each(['/catalog?page=2', '/c/narzedzia?page=2', '/en/c/tools?sort=name&page=3', '/blog?page=2'])(
+    'never lists a numbered page of a listing: %s',
+    (path) => {
+      const { payload, urlCount } = render([
+        entity('listing', [entry('pl', path.split('?')[0]!)], path.split('?')[0]!),
+        entity('page', [entry('pl', path)], path),
+      ]);
+      expect(urlCount).toBe(1);
+      expect(locs(payload)).toEqual([`${ORIGIN}${path.split('?')[0]!}`]);
+      expect(payload).not.toContain('page=');
+    },
+  );
+
   it('reports the count, the UTF-8 size and the hash of its bytes', () => {
     const { payload, urlCount, byteSize, contentHash } = render([entity('a', [entry('pl', '/p/a'), entry('en', '/en/p/a')])]);
     expect(urlCount).toBe(2);

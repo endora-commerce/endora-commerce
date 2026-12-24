@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { headers } from 'next/headers';
+import { landingAddress } from '../../app/(catalog)/c/[slug]/[landing]/resolution';
 import { RESERVED_TOP_LEVEL_SEGMENTS } from '../../app/reserved-segments';
 import { getBlogBySlug } from '../api/blog';
 import { getProductBySlug, resolveCategoryKey, resolveProductKey } from '../api/catalog';
@@ -15,7 +16,7 @@ export type PageLanguagePaths = Readonly<Record<string, string>>;
  * (issue #2880).
  *
  * Only a page whose address has a key of its own per language is asked for: product, category,
- * blog post or category, content page. On every other page the answer is empty and the switcher
+ * filter landing page, blog post or category, content page. On every other page the answer is empty and the switcher
  * swaps the language prefix, which is the whole difference there.
  *
  * The header renders before the page and cannot be handed what the page read, so this asks the
@@ -28,11 +29,19 @@ export const pageLanguagePaths = cache(async (): Promise<PageLanguagePaths> => {
     const requestHeaders = await headers();
     const logicalPath = requestHeaders.get('x-pathname');
     if (!logicalPath) return {};
-    const { ctx, urlState } = await getServerContext();
+    const { ctx, urlState, modules } = await getServerContext();
     if (urlState.languages.length < 2) return {};
     const segments = segmentsOf(logicalPath);
-    const [first, second] = segments;
+    const [first, second, third] = segments;
     if (first === undefined) return {};
+
+    if (first === 'c' && second !== undefined && third !== undefined && segments.length === 3) {
+      const address = await landingAddress(second, third, ctx, modules);
+      if (address.kind !== 'page') return {};
+      // A language with no version of the landing page has none of its addresses: the category's own
+      // page stands in, where the swapped prefix would lead to "not found".
+      return { ...byLanguage(address.category.paths.alternates), ...byLanguage(address.landing.paths.alternates) };
+    }
 
     if (first === 'p' || first === 'c') {
       if (second === undefined || segments.length !== 2) return {};

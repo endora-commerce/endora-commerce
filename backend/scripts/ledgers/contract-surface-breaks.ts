@@ -84,6 +84,66 @@ export const SANCTIONED_CONTRACT_BREAKS: Readonly<Record<string, SanctionedContr
       'is low, until 2027-01-31) the report warnings become the flat `BulkImportWarning` with an `@extensible` ' +
       'kind in this release, so a later kind is compatible, rather than after a deprecation release.',
   },
+  'port:assetReferenceRegistry#findReferences': {
+    base: 'v0.116.0',
+    finding: 'contract-changed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    why:
+      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
+      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
+      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+  },
+  'port:assetReferenceRegistry#findReferencesMany': {
+    base: 'v0.116.0',
+    finding: 'contract-changed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    why:
+      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
+      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
+      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+  },
+  'port:assetsLibraryPort#upload': {
+    base: 'v0.116.0',
+    finding: 'contract-changed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    why:
+      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
+      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
+      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+  },
+  'port:assetsLibraryPort#getAsset': {
+    base: 'v0.116.0',
+    finding: 'contract-changed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    why:
+      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
+      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
+      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+  },
+  'port:assetsLibraryPort#patchAsset': {
+    base: 'v0.116.0',
+    finding: 'contract-changed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    why:
+      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
+      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
+      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+  },
+  'port:assetsLibraryPort#replace': {
+    base: 'v0.116.0',
+    finding: 'contract-changed-without-deprecation',
+    ruling: 'D-307',
+    upgradeNote: 'after-0-117-0-asset-reference-kind',
+    why:
+      'Feature 218 adds the `filter_landing_page_content` kind, so the library refuses to delete a file a landing ' +
+      'page embeds. Under D-307 (breaking changes while adoption is low, until 2027-01-31) `AssetReferenceKind` gains ' +
+      'it and the `@extensible` marker in this release, rather than after a release that carried the marker alone.',
+  },
   'port:defaultPreferencePort#upsert': {
     base: 'v0.116.0',
     finding: 'contract-changed-without-deprecation',

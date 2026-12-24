@@ -56,7 +56,7 @@ import { PromptModePanel } from './prompt-actions/PromptModePanel.js';
 import { useGlobalSearch } from '../lib/global-search/useGlobalSearch.js';
 import { Badge, Separator } from '@endora-commerce/admin-kit/ui';
 import { SpeechToTextButton } from './SpeechToTextButton.js';
-import type { PromptActionRequestDto } from '@endora-commerce/contracts';
+import { isAdminSearchTextLongEnough, type PromptActionRequestDto } from '@endora-commerce/contracts';
 
 import type { NavItem, NavSection } from './sidebar/nav-types.js';
 import { sidebarGroupItemsId } from './sidebar/group-ids.js';
@@ -2066,7 +2066,7 @@ function CommandPalette(props: CommandPaletteProps): ReactNode {
   // (FR-029); it opens the full results page for the same text.
   const seeAllItem = useMemo<PaletteItem | null>(() => {
     const trimmed = query.trim();
-    if (!records.available || trimmed.length < records.minimumQueryLength) return null;
+    if (!records.available || !isAdminSearchTextLongEnough(trimmed, records.minimumQueryLength)) return null;
     return {
       group: 'SeeAll',
       labelMode: 'literal',

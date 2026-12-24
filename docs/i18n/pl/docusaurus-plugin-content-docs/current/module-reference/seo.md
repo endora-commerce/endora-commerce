@@ -53,6 +53,7 @@ _Brak._
 | `seo.default_robots` | Default robots | `string` |
 | `seo.enabled` | SEO enabled | `boolean` |
 | `seo.llms_txt_additional` | Additional llms.txt content | `string` |
+| `seo.noindex_filtered_listings` | Do not index filtered listings | `string` |
 | `seo.robots_txt_custom` | Custom robots.txt instructions | `string` |
 
 ## Tłumaczenia
