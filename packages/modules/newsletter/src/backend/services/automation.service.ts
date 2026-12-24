@@ -29,6 +29,7 @@ import { NewsletterSuppression } from '../entities/newsletter-suppression.entity
 import type {
   NewsletterContentService,
   EmailBrandingResolver,
+  EmailEmbedsResolver,
   DefaultChannelIdResolver,
 } from './content.service.js';
 import { withEmailBranding } from './content.service.js';
@@ -74,6 +75,8 @@ export interface AutomationServiceDeps {
    */
   commandBus: Pick<CommandBus, 'run'>;
   resolveEmailBranding?: EmailBrandingResolver;
+  /** The active e-mail blocks a composition can embed, by code. */
+  resolveEmbeds?: EmailEmbedsResolver;
   /** Whose branding a campaign or automation with no Sales Channel carries (issue #121). */
   resolveDefaultChannelId?: DefaultChannelIdResolver;
 }
@@ -416,6 +419,8 @@ export class NewsletterAutomationService {
       subject: step.subject,
       content: step.content,
       ...(branded.accentColor !== undefined ? { accentColor: branded.accentColor } : {}),
+      language: automation.language,
+      ...(this.deps.resolveEmbeds ? { embeds: await this.deps.resolveEmbeds(automation.language) } : {}),
       context: {
         variables: branded.variables,
         unsubscribeUrl,

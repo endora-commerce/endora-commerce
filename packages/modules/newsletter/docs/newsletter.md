@@ -115,7 +115,12 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   changed ones keep theirs too. Two steps with one `id` are refused with
   `400 VALIDATION_FAILED`.
 - **Email blocks** — reusable email-safe fragments edited with the same Puck
-  editor and embeddable via `EmailInsertBlock` where configured.
+  editor. The block **Insert block** puts one into a campaign or an automation
+  step by its code; an inactive one is left out. The module comes with
+  `newsletter_default_header` and `newsletter_default_footer`.
+- **Unsubscribe link** — an email whose content holds no unsubscribe link gets a
+  line with one at its end, in Polish when the campaign or automation is in
+  Polish, otherwise in English. The preview shows it.
 - **Variables** — newsletter catalogue includes `subscriber.email`,
   `customFields.*`, `unsubscribeUrl`, `webviewUrl`, `channel.id`, plus branding
   keys; the admin **Insert variable** picker works on subject and content.
@@ -257,6 +262,16 @@ Making a consent required applies to new signups only: subscribers who never
 gave it stay subscribed and keep receiving campaigns. To find them, filter the
 subscriber list by **Missing consent**.
 
+### The confirmation e-mail {#confirmation-email}
+
+The e-mail is written in the language of the page the visitor signed up on, when
+the page's sales channel has that language, otherwise in the channel's default
+language. The page its link opens is in the same language. It is the
+transactional e-mail *Newsletter sign-up confirmation*
+(`newsletter_confirmation`): reword it per sales channel and language under
+*Transactional emails*. It cannot be switched off, because a signup under double
+opt-in could not be completed without it.
+
 ### Evidence: the subscriber detail and the export {#consent-evidence}
 
 Each subscriber in *Newsletter → Subscribers* opens a detail page with every
@@ -290,6 +305,12 @@ the suppression list, so it is not e-mailed again. When a customer account is
 anonymised, the subscribers it owns are deleted the same way, with their
 records, and their addresses stay suppressed. A subscriber who signed up
 without an account is not touched, even with the same address.
+
+Customers who tick the newsletter while registering, or who sign up in the
+footer, are not linked to their account. **Before you anonymise a customer, look
+the address up in the newsletter** (*Subscribers*, search by e-mail). Delete the
+subscriber only if the customer's e-mail is verified or the customer has
+confirmed that the address is theirs.
 
 Deleting a customer account does not end its subscription by itself: until the
 account is anonymised, by default 365 days later, the newsletter goes on. So
