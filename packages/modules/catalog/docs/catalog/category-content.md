@@ -41,6 +41,11 @@ The category page renders the content between the category heading and the
 listing toolbar, on the **first page** of the listing only — a visitor paging
 through products is not shown the introduction again above every page.
 
+Between the heading and the content, the first page also links the categories directly under this
+one that the channel shows, in the order they have in the category tree. Two rows are visible, with
+**Show all** for the rest; on a phone they are one row that scrolls sideways. A listing narrowed by a filter or a price has no such links, and neither
+has a category without subcategories.
+
 The document is resolved to one language in this order: the visitor's language
 as the sales channel offers it, else the channel's default language; then the
 channel's default language, English, and any language that has content. The
