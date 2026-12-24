@@ -20,9 +20,9 @@ describe('the way out of a link that no longer works', () => {
   it('leads a signed-out visitor through sign-in to their consents, in the page’s language', () => {
     expect(landingAction(false, PLAIN)).toEqual({
       labelKey: 'communicationConsents.withdrawInvalid.signIn',
-      href: '/login?next=%2Faccount%2Fcommunication-consents%23consents',
+      href: '/login?next=%2Faccount%2Fcommunication-consents%3Fat%3Dconsents',
     });
-    expect(landingAction(false, POLISH).href).toBe('/pl/login?next=%2Faccount%2Fcommunication-consents%23consents');
+    expect(landingAction(false, POLISH).href).toBe('/pl/login?next=%2Faccount%2Fcommunication-consents%3Fat%3Dconsents');
   });
 
   it('leads a signed-in customer straight to them', () => {

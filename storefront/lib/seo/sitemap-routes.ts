@@ -43,6 +43,7 @@ export const SITEMAP_STATIC_ROUTES: readonly string[] = [
 export const SITEMAP_DYNAMIC_ROUTES: readonly string[] = [
   '/p/[slug]',
   '/c/[slug]',
+  '/c/[slug]/[landing]',
   '/[...slug]',
   '/blog/[[...slug]]',
 ];

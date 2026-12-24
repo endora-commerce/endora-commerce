@@ -589,6 +589,19 @@ export const PORT_CATCHES_TO_DRAIN: Readonly<Record<string, string>> = {
     "re-throws `ModuleDisabledError`, so the `admin_notifications` gate statically escapes to " +
     "this `catch`. It cannot arrive (`presenceAwareRecorder` answers absence first), and " +
     'FR-093 requires the job not to fail here. Retires with the `notifyExhausted` entry.',
+  'packages/modules/seo/src/backend/services/sitemap-channel-triggers.ts:work':
+    'THE TOP OF A LISTENER: nobody waits for this work, so a re-throw would be an unhandled ' +
+    'rejection, which ends the process. It runs after a module was switched on or off and only ' +
+    'writes request rows; `seo` itself is asked for before it (`isPresent`), and the ports of ' +
+    "`cms` and `url_redirects` that the same work object builds through are reached by a build, " +
+    'never by a request. The failure is logged as `seo.sitemap.trigger_failed` and the 6-hour ' +
+    'refresh covers it. `sitemap-channel-triggers.test.ts` holds it. Nothing is: do not drain this.',
+  'packages/modules/seo/src/backend/services/sitemap-source-registry.ts:onChange':
+    'NO GATED PORT IS REACHED HERE. `source.connect` hands a contributor its `notify` and the ' +
+    '`try` covers that hand-over alone: `notify` is called later, from the contributor, and ' +
+    'collects marks without waiting or throwing. The analysis reads the closure passed to ' +
+    '`connect` as if it ran inside the `try`. Retires when a closure handed to a call is told ' +
+    'apart from one that is called there.',
   'packages/modules/search/src/backend/plugin.ts:pollOnce#promise':
     'THE TOP OF A TIMER, and presence is decided before it (issue #126; spec 202, review ' +
     "checkpoint 4). The periodic reindex tick asks `effectiveState.isPresent('search')` first " +

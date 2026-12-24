@@ -1,9 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { SalesChannel, Setting, SettingValue } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { systemDefaultSalesChannel } from '../../helpers/sales-channel-fixtures.js';
 
 /**
@@ -65,7 +67,9 @@ describe('default robots policy — sales-channel scope', () => {
       ...(channel !== null ? { headers: { 'x-sales-channel': channel } } : {}),
     });
     expect(res.statusCode, res.body).toBe(200);
-    return (res.json() as { data: unknown }).data;
+    // The rule for filtered listings is another setting's, held at the end of this file.
+    const { listings: _listings, ...policy } = (res.json() as { data: Record<string, unknown> }).data;
+    return policy;
   };
 
   it('answers each channel its own value and never a neighbour’s', async () => {
@@ -116,4 +120,103 @@ describe('default robots policy — sales-channel scope', () => {
     expect(await policyFor(B)).toEqual({ index: false, follow: false });
     expect(await policyFor(null)).toEqual({ index: false, follow: false });
   });
+});
+
+/**
+ * The rule for filtered listings, per channel (`specs/218-filter-landing-pages/` T104,
+ * `contracts/seo-listing-robots.md` §2; FR-071, FR-072).
+ */
+describe('robots policy of filtered listings — sales-channel scope', () => {
+  let h: BackendServerHandle;
+  const admin = { b2b_session: 'stub-admin-session' };
+  const A = 'pl_retail';
+  const B = 'pl_b2b_vip';
+  const CODE = 'seo.noindex_filtered_listings';
+  const SETTING = `/api/v1/admin/settings/${CODE}`;
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+  });
+
+  const reset = async (): Promise<void> => {
+    for (const url of [`${SETTING}/values?salesChannelCodes=${A},${B}`, `${SETTING}/values`]) {
+      const res = await h.app.inject({ method: 'DELETE', url, cookies: admin });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+  };
+
+  afterEach(reset);
+
+  afterAll(async () => {
+    await teardownBackendServer(h);
+  });
+
+  const store = async (channels: readonly string[] | 'all', value: string): Promise<number> => {
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: `${SETTING}/value`,
+      cookies: admin,
+      payload: channels === 'all' ? { scope: 'all', value } : { scope: 'subset', salesChannelCodes: channels, value },
+    });
+    return res.statusCode;
+  };
+
+  const answerFor = async (channel: string): Promise<unknown> => {
+    const res = await h.app.inject({
+      method: 'GET',
+      url: '/api/v1/storefront/seo/robots-policy',
+      headers: { 'x-sales-channel': channel },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return (res.json() as { data: unknown }).data;
+  };
+  const answer = (noindexFromFilterCount: number | null) => ({ index: true, follow: true, listings: { noindexFromFilterCount } });
+
+  it('answers the default, "two or more filters", where nothing is stored', async () => {
+    expect(await answerFor(A)).toEqual(answer(2));
+  });
+
+  it('answers a channel its own value, else the all-channels value', async () => {
+    expect(await store('all', 'never')).toBe(200);
+    expect(await store([A], 'two_or_more_filters')).toBe(200);
+    expect(await answerFor(A)).toEqual(answer(2));
+    expect(await answerFor(B)).toEqual(answer(null));
+
+    await reset();
+    expect(await store([A], 'never')).toBe(200);
+    expect(await answerFor(A)).toEqual(answer(null));
+    expect(await answerFor(B)).toEqual(answer(2));
+  });
+
+  it('answers the same whether filter landing pages are on or off (FR-072)', async () => {
+    const on = await answerFor(A);
+    for (const axis of ['deactivated', 'platform-unavailable'] as const) {
+      await withModuleOff('filter_landing_pages', axis, async () => {
+        expect(await answerFor(A), axis).toEqual(on);
+      });
+    }
+    expect(on).toEqual(answer(2));
+  });
+
+  it('refuses a value outside the choices when it is saved', async () => {
+    expect(await store([A], 'three_or_more_filters')).toBeGreaterThanOrEqual(400);
+    expect(await answerFor(A)).toEqual(answer(2));
+  });
+
+  it.each([['another word', 'sometimes'], ['a number', 2]])(
+    'answers "never" for a stored value it cannot read (%s), and keeps the default robots',
+    async (_name, value) => {
+      // Written around the settings API, which refuses it.
+      const em = h.em();
+      const setting = await em.findOneOrFail(Setting, { code: CODE });
+      const salesChannel = await em.findOneOrFail(SalesChannel, { code: B });
+      // Saved and reset through the API first, so no cached answer stands in front of the row.
+      expect(await store([B], 'never')).toBe(200);
+      await reset();
+      em.create(SettingValue, { setting, salesChannel, value });
+      await em.flush();
+      expect(await answerFor(B)).toEqual(answer(null));
+      expect(await answerFor(A)).toEqual(answer(2));
+    },
+  );
 });

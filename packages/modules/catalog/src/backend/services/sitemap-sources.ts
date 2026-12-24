@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ANONYMOUS_PRODUCT_AUDIENCE,
+  addressClassKey,
   createSitemapChangeRelay,
   isInsideWindow,
   isProductVisibleTo,
@@ -11,17 +12,20 @@ import {
   sitemapChannelUrlFacts,
   storefrontPagePath,
   type AssetReadPort,
+  type AddressClass,
   type AssetRecord,
   type SitemapChange,
   type SitemapEntity,
   type SitemapSource,
+  type SitemapSourceChannel,
 } from '@endora-commerce/contracts';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { categoriesShownInChannel } from './category-channel-scope.js';
-import { listCategoryStorefrontPaths } from './category-storefront-paths.js';
+import { categoriesAtPaths, listCategoryStorefrontPaths } from './category-storefront-paths.js';
 import { resolvePrimaryAssets, SOCIAL_PREVIEW_ROLES } from './primary-asset-url.js';
 import type { ProductAvailabilityService } from './product-availability.service.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
+import { productsAtPaths } from './url-address-sources.js';
 import { effectiveKeyAt, type KeyRowLike } from './url-key.service.js';
 
 /**
@@ -97,6 +101,11 @@ function publicImageUrl(asset: AssetRecord | null | undefined): string | null {
   return /^https?:\/\//i.test(asset.storageUrl) ? asset.storageUrl : null;
 }
 
+/** The channel's id and URL languages, as the address lookups read them. */
+function urlLanguagesOf(channel: SitemapSourceChannel): { id: string; languages: string[] } {
+  return { id: channel.id, languages: channel.languages.map((language) => language.languageCode) };
+}
+
 export function createProductsSitemapSource(deps: ProductsSitemapSourceDeps): CatalogSitemapSource {
   const now = deps.now ?? (() => new Date());
   return {
@@ -104,6 +113,9 @@ export function createProductsSitemapSource(deps: ProductsSitemapSourceDeps): Ca
     type: 'products',
     seoEntityType: 'product',
     contributorModuleId: 'catalog',
+
+    // Feature 220 (ruling OQ-1): the lookup `classifyPaths` of the `product` address source runs.
+    entitiesAtPaths: (channel, items) => productsAtPaths(deps.emFactory(), urlLanguagesOf(channel), items),
 
     async list(channel, range, limit) {
       const em = deps.emFactory();
@@ -200,6 +212,18 @@ export function createCategoriesSitemapSource(deps: CategoriesSitemapSourceDeps)
     type: 'categories',
     seoEntityType: 'category',
     contributorModuleId: 'catalog',
+
+    // Feature 220 (ruling OQ-1): spec 214's `classifyCategoryPaths` lookup, with the holder. An address
+    // of a category the channel does not show answers 404, so nothing holds it (issue #2680).
+    async entitiesAtPaths(channel, items) {
+      const out = new Map<string, { entityId: string; class: AddressClass }>();
+      const scope = categoriesShownInChannel(deps.membership, channel.id);
+      for (const [index, entityId] of await categoriesAtPaths(deps.emFactory(), urlLanguagesOf(channel), items, { scope })) {
+        const item = items[index]!;
+        out.set(addressClassKey(item.languageCode, item.logicalPath), { entityId, class: 'live' });
+      }
+      return out;
+    },
 
     async list(channel, range, limit) {
       const em = deps.emFactory();

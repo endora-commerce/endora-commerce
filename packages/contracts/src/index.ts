@@ -77,6 +77,11 @@ export * from './webhooks.js';
 export * from './analytics.js';
 export * from './seo.js';
 export * from './seo-sitemap.js';
+// Feature 220 — per-page robots directives and canonical overrides (values, schemas, the change
+// event) and the one resolver of a page's robots, canonical and alternates
+// (`specs/220-page-robots-canonical/`). Also reachable by their own subpaths.
+export * from './seo-page-directives.js';
+export * from './seo-page-head.js';
 export * from './i18n.js';
 export * from './platform-language.js';
 export * from './accept-language.js';
@@ -308,6 +313,8 @@ export * from './storefront-value-overrides.js';
 export * from './product-scopes.js';
 export * from './product-url-keys.js';
 export * from './category-url-keys.js';
+// `specs/221-numbered-pagination/` — the numbered listing-page rules a storefront applies.
+export * from './listing-pages.js';
 export * from './category-channel-visibility.js';
 // Feature 174 — the three-level scope model, the one write encoding, the editor's scoped values
 // and the PIM locale mapping (`specs/174-product-editor-scope-switcher/`).
@@ -416,6 +423,10 @@ export * from './url-redirects.js';
 export * from './url-redirect-matcher.js';
 // The redirect tester's shapes (specs/213-url-redirects/ User Story 7).
 export * from './url-redirect-tester.js';
+// Feature 218 — filter landing pages: the admin and storefront schemas, the change event and the
+// pure signature helpers, which the storefront also imports by their own Zod-free subpath,
+// `@endora-commerce/contracts/filter-landing-page-signature` (specs/218-filter-landing-pages/).
+export * from './filter-landing-pages.js';
 // Product reviews (`specs/215-product-reviews/`): the vocabularies, setting codes and events of the
 // module `product_reviews`.
 export * from './product-reviews.js';

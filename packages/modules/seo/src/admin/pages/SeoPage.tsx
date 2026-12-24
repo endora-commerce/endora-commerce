@@ -87,11 +87,13 @@ function useOfferedEntityTypes(): readonly SeoEntityType[] {
 
 export function SeoPage(): ReactNode {
   const t = useTranslation('core');
+  const { hasPermission } = useAuth();
   return (
     <>
       <PageHeader title={t('seo.page.title')} />
       <div className="space-y-4">
-        <SitemapCard />
+        {/* Issue #2926 — the card's reads take `catalog:write`; a reader gets the meta card alone. */}
+        {hasPermission('catalog:write') ? <SitemapCard /> : null}
         <MetaEditorCard />
       </div>
     </>

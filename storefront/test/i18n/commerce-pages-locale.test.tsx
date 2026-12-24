@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import type { ProductSummary } from '@endora-commerce/contracts';
+import { tForLocale } from '../../lib/i18n/messages';
 
 /**
  * Issue #85 — the commerce area's pages speak the page's language: the catalog
@@ -10,15 +10,16 @@ import type { ProductSummary } from '@endora-commerce/contracts';
  * the request context mocked.
  */
 let locale = 'en-US';
-let products: ProductSummary[] = [];
 
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({ locale, ctx: {}, modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
 }));
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => 'sess' }));
 vi.mock('../../lib/api/catalog', () => ({
-  listProducts: async () => ({ data: products, pagination: { cursor: null, hasMore: false } }),
+  listProducts: async () => ({ data: [], pagination: { cursor: null, hasMore: false } }),
   getFilters: async () => [],
+  // Spec 221 — numbered pages read the product count beside the listing; unknown here.
+  getProductCount: async () => null,
   getCategoryTree: async () => [
     { id: 'c1', slug: 'bolts', urlKey: 'bolts', name: 'Bolts', productCount: 3, children: [] },
   ],
@@ -63,28 +64,12 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/catalog',
 }));
 
-function product(i: number): ProductSummary {
-  return {
-    id: `00000000-0000-4000-8000-00000000000${i}`,
-    sku: `SKU-${i}`,
-    type: 'simple',
-    name: `Widget ${i}`,
-    slug: `widget-${i}`,
-    categorySlugs: [],
-    primaryAssetUrl: null,
-    price: null,
-    stockIndicator: null,
-    stockLevel: null,
-  };
-}
-
 function text(node: React.ReactNode): string {
   return renderToString(<>{node}</>).replaceAll('<!-- -->', '');
 }
 
 beforeEach(() => {
   locale = 'en-US';
-  products = [];
 });
 
 describe('catalog listing', () => {
@@ -93,12 +78,8 @@ describe('catalog listing', () => {
     ['pl-PL', 2, '2 produkty'],
     ['pl-PL', 5, '5 produktów'],
     ['pl-PL', 1, '1 produkt'],
-  ] as const)('counts the products in %s (%i)', async (l, n, count) => {
-    locale = l;
-    products = Array.from({ length: n }, (_, i) => product(i));
-    const { default: CatalogPage } = await import('../../app/(catalog)/catalog/page');
-    const html = text(await CatalogPage({ searchParams: Promise.resolve({}) } as never));
-    expect(html).toContain(`<p>${count}</p>`);
+  ] as const)("a category's count of products in %s (%i)", (l, n, count) => {
+    expect(tForLocale(l).plural('commerce.listing.productCount', n)).toBe(count);
   });
 
   it.each([

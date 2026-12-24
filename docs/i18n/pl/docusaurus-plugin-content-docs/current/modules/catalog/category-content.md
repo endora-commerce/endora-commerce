@@ -39,6 +39,11 @@ Strona kategorii wyświetla treść między nagłówkiem kategorii a paskiem nar
 na **pierwszej stronie** listy — klient przeglądający kolejne strony produktów nie widzi
 wprowadzenia ponownie nad każdą z nich.
 
+Między nagłówkiem a treścią pierwsza strona prowadzi też do kategorii bezpośrednio podrzędnych,
+które kanał pokazuje, w kolejności z drzewa kategorii. Widoczne są dwa rzędy, a resztę odsłania
+**Pokaż wszystkie**; na telefonie jest to jeden rząd przewijany w bok. Lista zawężona filtrem albo ceną nie ma tych linków, podobnie jak kategoria bez
+podkategorii.
+
 Dokument jest dobierany do jednego języka w tej kolejności: język klienta w postaci oferowanej przez kanał
 sprzedaży, a jeśli kanał go nie oferuje — domyślny język kanału; dalej domyślny język kanału,
 angielski, a następnie dowolny język, który ma treść. Językiem klienta jest pierwszy wpis

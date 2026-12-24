@@ -1,5 +1,6 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import type { SeoEntityType, SeoPageRobotsToken } from '@endora-commerce/contracts';
 import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
@@ -36,7 +37,12 @@ export class SeoMetaOverride {
     | 'description'
     | 'ogTitle'
     | 'ogDescription'
-    | 'ogImageUrl';
+    | 'ogImageUrl'
+    | 'robots'
+    | 'canonicalKind'
+    | 'canonicalEntityType'
+    | 'canonicalEntityId'
+    | 'canonicalPath';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -71,6 +77,33 @@ export class SeoMetaOverride {
 
   @Property({ type: 'string', length: 2048, nullable: true })
   ogImageUrl?: string | null;
+
+  /**
+   * Feature 220 (`specs/220-page-robots-canonical/data-model.md`) — the page's robots directive, one of
+   * the four *Default robots* spellings; `null` = inherit. Interpreted only in
+   * `services/robots-policy.ts`. A check in the migration refuses any other value.
+   */
+  @Property({ type: 'string', length: 20, nullable: true })
+  robots?: SeoPageRobotsToken | null;
+
+  /**
+   * Feature 220 — the canonical override: `self`, an identity target (`canonicalEntityType`,
+   * `canonicalEntityId`) or a storefront path as written (`canonicalPath`); `null` = inherit. Exactly
+   * one shape is held — a check in the migration refuses the others.
+   */
+  @Property({ type: 'string', length: 8, nullable: true })
+  canonicalKind?: 'self' | 'entity' | 'path' | null;
+
+  @Property({ type: 'string', length: 32, nullable: true })
+  canonicalEntityType?: SeoEntityType | null;
+
+  /** No foreign key: the target is another module's row, and a deleted target is a reported state. */
+  @Property({ type: 'uuid', nullable: true })
+  canonicalEntityId?: string | null;
+
+  /** Kept as written, language prefix included; never rewritten (ruling OQ-1). */
+  @Property({ type: 'string', length: 2048, nullable: true })
+  canonicalPath?: string | null;
 
   @Property({ type: 'datetime', onCreate: () => new Date() })
   createdAt: Date = new Date();

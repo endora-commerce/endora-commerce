@@ -351,4 +351,19 @@ describe('built-in sitemap sources (217)', () => {
       expect(await list('blog', Y, 100)).toEqual([]);
     });
   });
+
+  it('lists bare paths only, never a numbered page or a cursor (spec 221 FR-027)', async () => {
+    for (const name of ['bare-1', 'bare-2', 'bare-3']) {
+      await product(name);
+      await category(name);
+      await page(name);
+      await blogPost(name);
+    }
+    for (const type of ['products', 'categories', 'cms', 'blog']) {
+      // Two per page of the read, so every source has gone past its own first page.
+      const paths = (await list(type)).flatMap((entity) => entity.entries.map((entry) => entry.path));
+      expect(paths.length, type).toBeGreaterThan(2);
+      expect(paths.filter((path) => /[?#]/.test(path)), type).toEqual([]);
+    }
+  });
 });

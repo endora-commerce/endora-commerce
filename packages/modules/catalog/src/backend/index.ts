@@ -167,6 +167,7 @@ import { CatalogCategoryReadService } from './services/catalog-category-read.ser
 import { CatalogProductFilterService } from './services/catalog-product-filter.service.js';
 import { CatalogProductReadService } from './services/catalog-product-read.service.js';
 import { CatalogQueryService, type CatalogCursorSeal } from './services/catalog-query.service.js';
+import { ProductCountCache, readAllowListedOrganizationIds } from './services/product-count-cache.js';
 import { CatalogQuickSearchService } from './services/catalog-quick-search.service.js';
 import { AttributeValueKeyService } from './services/attribute-value-key.service.js';
 import type { CatalogAttributeValueKeyApi } from '../ports/index.js';
@@ -387,6 +388,8 @@ export interface CatalogCradle {
   readonly catalogCategoryRevalidator: StorefrontRevalidator;
   readonly catalogProductPageRevalidation: ProductPageRevalidation;
   readonly catalog: ReturnType<typeof catalogModule>;
+  /** `specs/221-numbered-pagination/` — the product count's cache, handed to the public routes. */
+  readonly catalogProductCountCache: ProductCountCache;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -818,6 +821,22 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
+    /**
+     * `specs/221-numbered-pagination/` (research R-9) — the product count's cache, on the process
+     * connection `redis` (the cache is a value, not a queue). The allow-listed set it keys an
+     * organisation's count by is read from this module's own tables.
+     */
+    catalogProductCountCache: ctx
+      .asFunction(
+        ({ redis, emFactory }: CatalogCradle) =>
+          new ProductCountCache({
+            redis,
+            allowListedOrganizationIds: (channelId) => readAllowListedOrganizationIds(emFactory(), channelId),
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+
     catalog: ctx
       .asFunction(
         ({
@@ -828,6 +847,7 @@ export function registerModule(ctx: ModuleContext): void {
           moduleQueueRedis,
           catalogRunBulkOperationWorker,
           cursorSeal,
+          catalogProductCountCache,
         }: CatalogCradle) =>
           catalogModule({
             emFactory,
@@ -835,6 +855,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             auditLogService,
             cursorSeal,
+            productCountCache: catalogProductCountCache,
             ...(moduleQueueRedis === undefined ? {} : { redis: moduleQueueRedis }),
             runBulkOperationWorker: catalogRunBulkOperationWorker,
             // `specs/193-admin-form-extensions/` D-300.1, FR-127 — `?extensions=` on the admin
@@ -1162,7 +1183,16 @@ export function registerModule(ctx: ModuleContext): void {
               emFactory,
               eventBus,
               // Feature 174 (T084) — each product row through the scoped import's planner and writers.
-              importDeps: { membership, listAttributes: () => attributes.listAll(), urlKeys: () => urlKeys, governedChannels },
+              importDeps: {
+                membership,
+                listAttributes: () => attributes.listAll(),
+                urlKeys: () => urlKeys,
+                governedChannels,
+                // Spec 216 (FR-005, FR-061) — the products import's SEO cells: checked once per call and
+                // written inside each row's Command through `seo`'s write port, while `seo` is present
+                // (`refuses-without`: absent, its cells are refused `not_supported` and the rest applies).
+                seo: { isPresent: () => effectiveState.isPresent('seo'), port: () => seoProductMetaWrite },
+              },
               // Issue #409 — a products import that wrote asks for the vacuum of the tables it rewrote.
               requestTableMaintenance: () => catalogTableMaintenance.request(),
               // Feature 214 — a categories import posts `catalog:categories` once, however many keys it changed.

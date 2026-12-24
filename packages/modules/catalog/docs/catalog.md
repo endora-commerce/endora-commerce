@@ -24,11 +24,12 @@ otherwise; every price names its currency either way. A malformed code is refuse
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/catalog/products` | storefront / API key | List/search/filter products in the active Sales Channel |
+| `GET /api/v1/catalog/products` | storefront / API key | List/search/filter products in the active Sales Channel; `?page=` reads one numbered page of the default ordering — see [Numbered pages](#numbered-pages) |
 | `GET /api/v1/catalog/products/:idOrSlug` | storefront | Product detail (no amount where the viewer's price display mode is *None*); `?include=content` adds the product's Page Builder content ([Product content](./catalog/product-content.md)) |
 | `GET /api/v1/catalog/categories` | storefront | Nested category tree |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | One category's page content, resolved to the caller's language |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Filterable attributes for the active Sales Channel, with option counts over the products the listing beside them shows: the caller's visible products, narrowed by the same `q`, `filter[category]` and `filter[attr.<key>]` as `GET /api/v1/catalog/products` — see [Facet counts](#facet-counts) |
+| `GET /api/v1/catalog/product-count?filter[category]&filter[attr.<key>]` | storefront | How many products the listing narrowed by the same `filter[category]` and `filter[attr.<key>]` holds for the caller, at most five minutes old: `{ totalItems }`, `null` when it could not be counted in time — see [Product count](#product-count) |
 | `GET /api/v1/catalog/sitemap.xml` | storefront, crawlers | The sitemap index, served by `seo` |
 | `GET /api/v1/admin/catalog/products?status&archived&categoryId&salesChannelId&stock` | admin | Admin product list. `status` is `active` or `inactive` (any other value: `400 VALIDATION_FAILED`); `archived` is `exclude` (default), `include` or `only` — the legacy `includeArchived=1` means `include`. `counts` is `{ all, active, inactive, archived }` — see *Product status and archiving*. `categoryId`, `salesChannelId`, `stock` and `filter[attr.<key>]` narrow the list — see *Filtering the product list* |
 | `GET /api/v1/admin/catalog/products/:id` | admin | Product detail |
@@ -135,6 +136,124 @@ tracked separately:
   base attribute values, while the counts apply the selection to the values effective in the Sales
   Channel. A product whose filterable attribute is overridden for the channel can therefore be
   counted under a value the listing does not return it for, and the other way round.
+
+### Numbered pages {#numbered-pages}
+
+`GET /api/v1/catalog/products` pages with a `cursor`: each answer names the cursor of the next
+page. A storefront that shows page numbers asks for a page by its number instead, with `?page=N`.
+The answer is page N of the listing in its default ordering, newest first, with `limit` products a
+page.
+
+| Parameter | Rule |
+| --- | --- |
+| `page` | An integer from 1 to 25 000. Absent, the listing answers exactly as it did before |
+| `limit` with `page` | From 1 to 96. Absent, 50. Without `page`, `limit` still accepts up to 200 |
+
+`filter[category]` and `filter[attr.<key>]` narrow a numbered page as they narrow the listing. The
+answer is the listing's own, plus `pageInfo`:
+
+```jsonc
+{
+  "data": [ /* the page's products */ ],
+  "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
+  "capabilities": { "priceOrdering": true },
+  "pageInfo": { "page": 3, "pageSize": 24 }
+}
+```
+
+- `hasMore` says whether a product follows the page, and `cursor` continues after its last
+  product, so a client can go on with cursor pages from there.
+- **Past the last page** the answer is `200` with no product, `hasMore: false` and no cursor.
+- `pageInfo` holds no total. The number of pages comes from the [product count](#product-count).
+- **Refusals.** Each is `400 VALIDATION_FAILED`, with `details: [{ path, issue }]`:
+
+| Request | `path` | `issue` |
+| --- | --- | --- |
+| `page` that is not an integer, is below 1 or above 25 000, is empty or is repeated | `page` | `must be an integer between 1 and 25000` |
+| `page` with `cursor`, `q`, `ids` or `changedSince` | `page` | `cannot be combined with <name>` |
+| `page` with a `sort` other than `relevance` or `-createdAt`, or with `minPrice` or `maxPrice` | `page` | `is available with the default ordering only` |
+| `page` with a `limit` above 96 | `limit` | `must be at most 96 with page` |
+
+A page is read from PostgreSQL whatever `CATALOG_SEARCH_BACKEND` says, so the answer carries
+`x-search-backend: postgres`. Its statement runs under a 5-second time limit. A page that reaches it
+fails with the ordinary server error, as any failed listing read does. When the
+[product count](#product-count) for the caller is cached and page N starts at least one full page
+beyond it, the answer is the empty past-the-end answer, given without reading products. A page that
+starts nearer is read, so a listing that has just grown answers its new last page. When no count is
+cached, the page is read as any other, and it never waits for a count. Like every public read, a
+numbered page is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`). Its own
+bounds: the largest page number, the largest page size, the time limit and the cached count.
+
+**Page drift.** Pages are cut by position when they are read. A product added or removed between
+two reads moves every later product by one position. Across a visitor's reads of page N and page
+N + 1, one product can then appear twice or not at all. In a newest-first listing every new
+product moves the others down. Each page is correct at the moment it is read.
+
+After a large import the listing can be more than a page longer than its cached count. The new
+deepest pages then answer empty until that count expires, at most five minutes later.
+
+**What page N tells search engines.** The reference storefront numbers a category page, a landing
+page and `/catalog` when no filter, text query, price bound or other ordering applies, and links
+them at `?page=N`. Page N from 2 on is its own canonical address, at the default page size of 24,
+with no language alternates, and its title and description end with " – page N". At another page
+size its canonical address is the listing without `page`. Page 1 has no `page` in its address, and
+no sitemap lists an address with `page`.
+
+**For engineers.** `CatalogQueryService.listProducts` reads a numbered page with the statement of
+the default listing, `offset (N − 1) × limit` and `limit + 1` rows. Because that statement stops at
+a limit, the availability condition is used in its row-by-row form. The route checks the
+combinations with `productListPageRefusals` from `@endora-commerce/contracts`, using the `limit`
+the request asked for before the cap of 200. It reads the cached count with
+`ProductCountCache.knownTotalItems`, which never computes one.
+
+### Product count {#product-count}
+
+A storefront that numbers its listing pages needs to know how many pages there are.
+`GET /api/v1/catalog/product-count` answers how many products a listing holds for the caller, so the
+storefront can link the last page. It is a read of its own, so a listing page never waits for it.
+
+| Parameter | Narrows the count to |
+| --- | --- |
+| `filter[category]=<slug>` | The category and its active subcategories, as far as the Sales Channel shows them. A slug that names no active category the channel shows counts `0` |
+| `filter[attr.<key>]=<value>`, repeatable | The selected values, with the listing's meaning: values of one attribute are alternatives, different attributes must all match |
+
+Every other parameter is ignored. A `filter[attr.<key>]` naming an attribute that is not filterable
+is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer is
+`{ "totalItems": 240 }`:
+
+- **It is the caller's count.** It counts the products the caller may see in the active Sales
+  Channel and language, under the same rules as the listing. A product restricted to an
+  organization is counted for a signed-in buyer of that organization and for nobody else. A
+  signed-in buyer's answer carries `Cache-Control: private, no-store`.
+- **It is at most five minutes old.** A count is kept for five minutes per listing, Sales Channel,
+  language and audience. The audience is a guest, a signed-in buyer, or one organization that an
+  allow-list names. Nothing clears it early: after products are added or removed, the count, and the
+  last page a storefront links from it, can be off for up to five minutes. The pages themselves are
+  read when they are asked for.
+- **`null` means it could not be counted in time.** The count runs under a 5-second statement time
+  limit. When it reaches the limit the answer is `{ "totalItems": null }`, and that outcome is kept
+  for one minute, so the listing is not counted again for every request. A storefront then shows
+  previous and next links without page numbers.
+- **It is always read from PostgreSQL**, whatever `CATALOG_SEARCH_BACKEND` says.
+
+Like every public read, it is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`).
+Its own bounds: the time limit, the five-minute cache and the one-minute memory of a count that did
+not finish.
+
+**For engineers.** The route reads its parameters with `parseListingFilterQuery`, as the listing
+and the facet counts do. `CatalogQueryService.prepareProductCount` builds the count. It is
+`count(*)` over the listing's own narrowing, with the availability condition in its joined form
+(`product-availability.sql.ts`), because it reads every matching row. `ProductCountCache`
+(`src/backend/services/product-count-cache.ts`) keeps it in Redis under
+`b2b:catalog:product-count:v1:<sha-256>`. The hash is taken over the channel, the language, the
+audience, the sorted category ids and the sorted attribute filters. Concurrent requests for a
+count that is not cached share one computation in each process. Without Redis, or when Redis
+fails, the count is computed for every request and nothing is stored. An organization gets a count
+of its own only when an allow-list in the channel names it: on a product, or on the product's
+settings for the channel. Only an allow-list lets an organization see more than any signed-in
+buyer, so every other organization shares the signed-in buyers' count. The set of named
+organizations is kept per channel for five minutes under `b2b:catalog:allow-listed-orgs:v1:<channel>`,
+so an organization that an allow-list has just named is counted as a signed-in buyer until then.
 
 ## Product status and archiving
 

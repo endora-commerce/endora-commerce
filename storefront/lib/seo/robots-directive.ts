@@ -19,7 +19,7 @@
  * they were before this existed.
  */
 
-import type { RobotsPolicyRead } from './crawler-policy';
+import type { ListingRobotsPolicy, RobotsPolicyRead } from './crawler-policy';
 
 /** The three directives a default can add. */
 export type RobotsDirective = 'noindex' | 'nofollow' | 'noindex, nofollow';
@@ -90,6 +90,30 @@ export function forwardRobotsDefault(headers: Headers, directive: RobotsDirectiv
  */
 export function robotsDirectiveFromHeader(value: string | null | undefined): RobotsDirective | null {
   return typeof value === 'string' && DIRECTIVES.has(value) ? (value as RobotsDirective) : null;
+}
+
+/**
+ * The request header the middleware hands the channel's rule for filtered listings to the render in
+ * (`specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §4): from how many filters a
+ * category or catalogue listing is `noindex, follow`. Absent: no such rule.
+ */
+export const FILTERED_LISTINGS_REQUEST_HEADER = 'x-robots-filtered-listings';
+
+/**
+ * Hand the rule to the render, or make sure nothing is handed to it: written **or deleted** on every
+ * request, as {@link forwardRobotsDefault} does, so a client never chooses it.
+ */
+export function forwardListingPolicy(headers: Headers, read: RobotsPolicyRead): void {
+  const count = read.kind === 'value' ? (read.value.listings?.noindexFromFilterCount ?? null) : null;
+  if (count === null) headers.delete(FILTERED_LISTINGS_REQUEST_HEADER);
+  else headers.set(FILTERED_LISTINGS_REQUEST_HEADER, String(count));
+}
+
+/** The rule a listing's render reads back; `undefined` for anything but a whole number from 1. */
+export function listingPolicyFromHeaders(get: (name: string) => string | null): ListingRobotsPolicy | undefined {
+  const value = get(FILTERED_LISTINGS_REQUEST_HEADER);
+  if (value === null || !/^[1-9][0-9]{0,8}$/.test(value)) return undefined;
+  return { noindexFromFilterCount: Number(value) };
 }
 
 /**

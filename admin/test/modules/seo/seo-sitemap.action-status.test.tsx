@@ -66,7 +66,7 @@ beforeEach(() => {
 describe('SEO sitemap card — regeneration result (SALES-17)', () => {
   it('says the result in the card header, with no success banner', async () => {
     renderWithI18n(
-      <MemoryRouter>{withSession(<SeoPage />, { session: adminSession({ permissions: ['catalog:read'] }), presence: modulePresence({ present: ['cms'] }) })}</MemoryRouter>,
+      <MemoryRouter>{withSession(<SeoPage />, { session: adminSession({ permissions: ['catalog:read', 'catalog:write'] }), presence: modulePresence({ present: ['cms'] }) })}</MemoryRouter>,
       { seo: seoEn as Record<string, string>, core: coreEn as Record<string, string> },
     );
     const title = await screen.findByText(seoEn['sitemap.title']);

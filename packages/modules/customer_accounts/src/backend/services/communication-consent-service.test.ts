@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
@@ -435,7 +436,7 @@ describe('the communication-consent register', () => {
     const mine = await h.inScope(() => h.service.listOwn(ACCOUNT, 'pl-PL'));
     expect(mine.consents.map((consent) => consent.label)).toEqual(['Review requests']);
     expect(mine.offered).toBe(true);
-    expect(h.translate).toHaveBeenCalledWith('product_reviews', 'consentPurpose.reviewRequests.label', 'pl-PL');
+    expect(h.translate).toHaveBeenCalledWith('product_reviews', 'consentPurpose.reviewRequests.label', 'pl');
     expect((await h.inScope(() => h.service.listOwn(OTHER_ACCOUNT, 'pl-PL'))).consents).toEqual([]);
   });
 
@@ -544,5 +545,14 @@ describe('the communication-consent register', () => {
     });
     const states = JSON.stringify(h.audited.map((entry) => [entry.stateBefore, entry.stateAfter]));
     for (const value of ['SENTINEL', SENDER, PRIVACY, hashOf(TEXT), token, ACCOUNT, 'pl-PL']) expect(states).not.toContain(value);
+  });
+});
+
+describe('the notice under a consent', () => {
+  it.each(['en', 'pl'])('reads well with a company whose name ends in a full stop (%s)', (language) => {
+    const bundle = JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+    const notice = bundle['communicationConsents.notice']!.replaceAll('{company}', 'Przykład sp. z o.o.');
+    expect(notice).toContain('Przykład sp. z o.o. ');
+    expect(notice).not.toContain('..');
   });
 });

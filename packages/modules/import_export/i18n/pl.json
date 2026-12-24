@@ -145,6 +145,14 @@
   "fieldError.CATEGORY_SLUG_TAKEN": "Inna kategoria używa już tego klucza URL; klucza nie zapisano.",
   "fieldError.limit_reached": "Plik dodaje więcej nowych kluczy URL, niż pozwala jeden import, więc tego klucza nie zapisano. Zaimportuj ten wiersz ponownie w osobnym pliku.",
   "fieldError.content_attribute": "Treść Page Builder edytuje się na ekranie treści produktu; nie można jej zaimportować.",
+  "fieldError.invalid_robots": "Wpisz INDEX, FOLLOW; NOINDEX, FOLLOW; INDEX, NOFOLLOW albo NOINDEX, NOFOLLOW.",
+  "fieldError.canonical_malformed": "Wpisz self, stronę w postaci typ:id albo ścieżkę zaczynającą się od jednego znaku /.",
+  "fieldError.canonical_unsafe_path": "Tej ścieżki nie można użyć. Wpisz zwykłą ścieżkę, na przykład /en/c/drills.",
+  "fieldError.canonical_has_query": "Usuń część od znaku ? lub #; adres kanoniczny nie ma parametrów.",
+  "fieldError.canonical_protected_path": "Ta ścieżka jest zarezerwowana przez system. Wpisz ścieżkę strony sklepu.",
+  "fieldError.canonical_too_long": "Ścieżka jest dłuższa niż 2048 znaków.",
+  "fieldError.canonical_target_self": "Strona nie może wskazywać samej siebie. Wpisz self.",
+  "fieldError.canonical_target_missing": "Wskazana strona kanoniczna nie istnieje.",
   "settingGroups.import_export.name": "Import / eksport",
   "settingLabels.import_export.enabled.name": "Import / eksport włączony",
   "module.name": "Import / eksport",
@@ -182,5 +190,10 @@
   "productReviews.hint": "Jeden wiersz na opinię, najwyżej 20 000. Wcześniej zaimportowane zostają bez zmian.",
   "productReviews.checked": "Sprawdzono: opinie, które zostaną dodane: {count}; odrzucone wiersze: {refused}.",
   "productReviews.review.scope": "Jeszcze nic się nie zmieniło. Zastosowanie doda nowe opinie; odrzucone wiersze zostaną pominięte, a opinie zaimportowane wcześniej pozostaną bez zmian. Importu nie można cofnąć w całości.",
-  "productReviews.applied": "Zastosowano: dodane opinie: {count}; odrzucone wiersze: {refused}."
+  "productReviews.applied": "Zastosowano: dodane opinie: {count}; odrzucone wiersze: {refused}.",
+  "entity.filter-landing-pages": "Strony filtrów",
+  "filterLandingPages.hint": "Jeden wiersz na stronę i język. Import niczego nie usuwa.",
+  "filterLandingPages.checked": "Sprawdzono: wiersze, które utworzą lub zmienią stronę filtrów: {count}; odrzucone: {refused}.",
+  "filterLandingPages.review.scope": "Jeszcze nic się nie zmieniło. Zastosowanie zapisze poniższe wiersze; odrzucone zostaną pominięte. Importu nie można cofnąć w całości: jeśli obecne strony mogą być potrzebne, najpierw je wyeksportuj.",
+  "filterLandingPages.applied": "Zastosowano: wiersze, które utworzyły lub zmieniły stronę filtrów: {count}; odrzucone: {refused}."
 }

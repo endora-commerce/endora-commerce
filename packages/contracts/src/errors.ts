@@ -1779,6 +1779,11 @@ export const ERROR_CODES = {
    * saved is larger than `CRAWLER_TEXT_MAX_BYTES`; `details.maxBytes` names the limit.
    */
   SEO_CRAWLER_TEXT_TOO_LARGE: 'SEO_CRAWLER_TEXT_TOO_LARGE',
+  /**
+   * 422 — a canonical override cannot be saved (`specs/220-page-robots-canonical/`
+   * `contracts/directives-api.md` §2); `details.reason` (`seoCanonicalInvalidDetailsSchema`) says why.
+   */
+  SEO_CANONICAL_INVALID: 'SEO_CANONICAL_INVALID',
   /** The sales channel's sitemap was never built; a build has been asked for (spec 217). */
   SITEMAP_NOT_BUILT: 'SITEMAP_NOT_BUILT',
   /** The sales channel lists no sitemap (`details.advertised` says why), so a rebuild would build nothing (spec 217). */
@@ -1888,6 +1893,32 @@ export const ERROR_CODES = {
   URL_REDIRECT_OPERATION_NOT_FOUND: 'URL_REDIRECT_OPERATION_NOT_FOUND',
   /** 409 — every rule of the bulk deletion has already been restored (`contracts/admin-api.md` §2a). */
   URL_REDIRECT_OPERATION_ALREADY_UNDONE: 'URL_REDIRECT_OPERATION_ALREADY_UNDONE',
+
+  // Filter landing pages (`specs/218-filter-landing-pages/contracts/storefront-api.md` §6) —
+  // declared by the `filter_landing_pages` module's manifest, with a sentence in its
+  // `i18n/{en,pl}.json` `errors.*`. `details` name the holder wherever another page holds the value.
+  /** 404 — no landing page with this id, or no servable landing page at this address. */
+  FILTER_LANDING_PAGE_NOT_FOUND: 'FILTER_LANDING_PAGE_NOT_FOUND',
+  /** 409 — another landing page of the channel has the same category and filter set (`details.holderId`, `details.holderCode`). */
+  FILTER_LANDING_PAGE_DUPLICATE_FILTERS: 'FILTER_LANDING_PAGE_DUPLICATE_FILTERS',
+  /** 409 — another landing page of the channel and category holds the slug in that language (`details.languageCode`, `details.holderId`). */
+  FILTER_LANDING_PAGE_SLUG_TAKEN: 'FILTER_LANDING_PAGE_SLUG_TAKEN',
+  /** 409 — another landing page of the channel holds the code (`details.holderId`). */
+  FILTER_LANDING_PAGE_CODE_TAKEN: 'FILTER_LANDING_PAGE_CODE_TAKEN',
+  /** 422 — a slug outside the grammar: lower-case words of letters and digits joined by hyphens, at most 160 characters. */
+  FILTER_LANDING_PAGE_SLUG_INVALID: 'FILTER_LANDING_PAGE_SLUG_INVALID',
+  /** 422 — an attribute that is not filterable or not value-based, or a value that is not one of its options (`details.attributeKey`, `details.reason`). */
+  FILTER_LANDING_PAGE_FILTER_INVALID: 'FILTER_LANDING_PAGE_FILTER_INVALID',
+  /** 422 — a version in a language the channel does not offer (`details.languageCode`). */
+  FILTER_LANDING_PAGE_LANGUAGE_NOT_OFFERED: 'FILTER_LANDING_PAGE_LANGUAGE_NOT_OFFERED',
+  /** 422 — the category does not exist (an unknown sales channel answers `UNKNOWN_SALES_CHANNEL`). */
+  FILTER_LANDING_PAGE_CATEGORY_UNKNOWN: 'FILTER_LANDING_PAGE_CATEGORY_UNKNOWN',
+  /** 409 — the channel holds the most landing pages it may (`details.limit`). */
+  FILTER_LANDING_PAGE_LIMIT_REACHED: 'FILTER_LANDING_PAGE_LIMIT_REACHED',
+  /** 409 — the page changed since the caller read it (`expectedVersion`; `details.version`). */
+  FILTER_LANDING_PAGE_VERSION_CONFLICT: 'FILTER_LANDING_PAGE_VERSION_CONFLICT',
+  /** 428 — the save gives the page an address where a URL redirects rule starts, and that rule is not in `acceptedRedirectWarnings` (`details.shadows`). */
+  FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED: 'FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED',
 
   // Forms (`specs/170-forms-module/`, research R-25) — the spellings of
   // `FORMS_ERROR_CODES`. Each is declared by the `forms` module's manifest and

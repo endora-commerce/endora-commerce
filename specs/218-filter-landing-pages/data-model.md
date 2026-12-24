@@ -17,7 +17,7 @@ kernel and of `catalog` by id only, so the module stays detachable (Principle I)
 | `category_id` | uuid | no | fixed after create |
 | `code` | varchar(64) | no | `^[a-z0-9][a-z0-9_-]{0,63}$`; the file's business key |
 | `filters` | jsonb | no | `[{ "attributeKey": string, "values": string[] }]`, canonical order (keys and values sorted by code point, values unique) |
-| `filter_signature` | varchar(1024) | no | `landingFilterSignature(filters)` (contracts, research R-3) |
+| `filter_signature` | text | no | `landingFilterSignature(filters)` (contracts, research R-3); at most 1 867 characters for a filter set that passes validation, which the unique index holds |
 | `is_active` | boolean | no | default `true` |
 | `position` | integer | no | default `0`; order within its category in "popular selections" |
 | `version` | integer | no | optimistic concurrency (`expectedVersion` on update) |
@@ -72,7 +72,8 @@ Indexes and constraints:
   sitemap source's keyset key is the page id as text (`SitemapEntity.key`).
 - **Admin state** of a page: `ok`, `inactive`, `needs_attention` (with reasons:
   `attribute_not_filterable`, `attribute_missing`, `value_missing`), `category_unavailable`
-  (`deleted`, `inactive`, `unreachable`), `channel_unavailable`, `language_not_offered` (per version).
+  (`deleted`, `inactive`, `unreachable` — a parent is off or deleted, `not_assigned` — the channel's
+  category assignments hide it, issue #2680), `channel_unavailable`, `language_not_offered` (per version).
 
 ## 4. State transitions
 
@@ -105,7 +106,7 @@ Settings module stores it). There is no search-results setting (ruling C). See r
 
 | Key / channel | Purpose |
 | --- | --- |
-| `b2b:filter_landing_pages:changed` (pub/sub) | `{ salesChannelIds: uuid[] \| null }` — every API process drops its in-process per-channel index (research R-7) |
+| `b2b:filter_landing_pages:changed` (pub/sub) | `{ salesChannelIds: uuid[] \| null, categoryIds?: uuid[] }` — every API process drops its in-process per-channel index, and the emptiness records of the categories named, or of all when absent (research R-7, R-20) |
 
 ## 7. Limits
 

@@ -79,4 +79,21 @@ describe('AssetDetailDrawer — titled sections inside the one card (DS-03)', ()
     const used = await screen.findByRole('region', { name: en('detail.referencedBy') });
     expect(within(used).getByText(en('detail.notReferenced'))).toBeTruthy();
   });
+
+  it('names a known reference kind, and shows an unknown one by its label alone (218)', async () => {
+    client.current!.getAsset.mockResolvedValue(
+      detail({
+        references: [
+          { kind: 'filter_landing_page_content', entityId: '00000000-0000-4000-8000-000000000001', label: 'Filter landing page "bosch-drills"' },
+          { kind: 'kind_from_a_later_release' as never, entityId: '00000000-0000-4000-8000-000000000002', label: 'Something newer' },
+        ],
+      }),
+    );
+    renderDrawer(<AssetDetailDrawer assetId={ASSET_ID} onChanged={vi.fn()} onClose={vi.fn()} />, ['assets.read']);
+    const used = await screen.findByRole('region', { name: en('detail.referencedBy') });
+    expect(within(used).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Filter landing page content — Filter landing page "bosch-drills"',
+      'Something newer',
+    ]);
+  });
 });

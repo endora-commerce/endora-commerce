@@ -84,6 +84,25 @@ export class RedirectCompileService {
     return this.#read('lazy', channelId);
   }
 
+  /**
+   * Drops the channels' serving copies, so their next read compiles. A compile of this process that
+   * has already started may have read what the drop is about — a module's presence — before it changed,
+   * and would write its result after the drop: its copy is dropped too, once it has finished.
+   */
+  async forget(channelIds: readonly string[]): Promise<void> {
+    const running = channelIds.flatMap((id) => {
+      const run = this.#running.get(id);
+      return run === undefined ? [] : [{ id, run }];
+    });
+    await this.deps.store.forget(channelIds);
+    await Promise.all(
+      running.map(async ({ id, run }) => {
+        await run.catch(() => undefined);
+        await this.deps.store.forget([id]);
+      }),
+    );
+  }
+
   async #read(tier: 'public' | 'lazy', channelId: string): Promise<CompiledRedirectMap> {
     const channel = (await this.deps.channels()).find((c) => c.id === channelId);
     if (channel === undefined || !channel.active) {

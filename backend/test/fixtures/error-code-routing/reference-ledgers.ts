@@ -2972,6 +2972,72 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'reverted — refused 409 by `custom_fields.form_layout.undo`, which records nothing, as the bulk ' +
       'edit\'s BULK_OPERATION_ALREADY_REVERTED does.',
   },
+  FILTER_LANDING_PAGE_NOT_FOUND: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a read, update or delete of a landing page that does not exist.',
+  },
+  FILTER_LANDING_PAGE_DUPLICATE_FILTERS: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: another landing page of the channel already has the same category and filter set.',
+  },
+  FILTER_LANDING_PAGE_SLUG_TAKEN: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: another landing page of the category already uses the slug in that language.',
+  },
+  FILTER_LANDING_PAGE_CODE_TAKEN: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: another landing page of the channel already has the code.',
+  },
+  FILTER_LANDING_PAGE_SLUG_INVALID: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a slug outside the grammar.',
+  },
+  FILTER_LANDING_PAGE_FILTER_INVALID: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a filter whose attribute or value cannot be used on a landing page.',
+  },
+  FILTER_LANDING_PAGE_LANGUAGE_NOT_OFFERED: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a version in a language the sales channel does not offer.',
+  },
+  FILTER_LANDING_PAGE_CATEGORY_UNKNOWN: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a landing page created for a category that does not exist.',
+  },
+  FILTER_LANDING_PAGE_LIMIT_REACHED: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a create over the per-channel count of landing pages.',
+  },
+  FILTER_LANDING_PAGE_VERSION_CONFLICT: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: an update whose `expectedVersion` is no longer the stored one.',
+  },
+  FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/` T072), which did ' +
+      'not exist when the prefix chain was deleted: a landing page save at an address where a URL redirects rule starts, not accepted in `acceptedRedirectWarnings`.',
+  },
   URL_REDIRECT_RULE_NOT_FOUND: {
     to: 'url_redirects',
     reason:
@@ -3402,6 +3468,16 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by feature 217 (`contracts/storefront-sitemap-api.md`) for a sitemap index asked for ' +
       'before the channel’s first build. The noun is a channel’s sitemap, `seo` rows; both raise ' +
       'sites are `seo` routes.',
+  },
+  // `specs/220-page-robots-canonical/` — per-page robots directives and canonical overrides.
+  SEO_CANONICAL_INVALID: {
+    to: 'seo',
+    reason:
+      'Minted by feature 220 (`contracts/directives-api.md` §2) for an admin write of a canonical ' +
+      'override that is refused: a cell with a problem of its own, a page naming itself, or a ' +
+      'named page that does not exist; `details.reason` says which. `VALIDATION_FAILED` is not ' +
+      'reused, because an editor shows each reason inline. The noun is a page’s canonical ' +
+      'override, a `seo_meta_overrides` column; the one raise site is `seo`’s override write.',
   },
   SITEMAP_NOT_ADVERTISED: {
     to: 'seo',

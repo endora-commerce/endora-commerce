@@ -44,6 +44,7 @@ class PermanentRedirect extends Error {
     super(`308 ${path}`);
   }
 }
+vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('not found');
@@ -92,6 +93,8 @@ const catalog = vi.hoisted(() => ({
   getCategoryTree: vi.fn(),
   listProducts: vi.fn(async () => ({ data: [], pagination: { cursor: 'c-2', hasMore: true } })),
   getFilters: vi.fn(async () => []),
+  // Spec 221 — numbered pages read the product count beside the listing; unknown here.
+  getProductCount: async () => null,
   getCategoryPageContent: vi.fn(async () => null),
 }));
 vi.mock('../../lib/api/catalog', () => catalog);

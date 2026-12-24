@@ -7,6 +7,8 @@ import type {
   CatalogProductReadPort,
   CustomerAccountReadPort,
   ErrorCode,
+  FilterLandingPageCommandPort,
+  FilterLandingPageReadPort,
   ImportProfile,
   InventoryStockImportPort,
   InventoryStockReadPort,
@@ -55,6 +57,9 @@ export interface ImportExportPorts {
   readonly urlRedirectRuleCommands: UrlRedirectRuleCommandPort;
   /** Spec 215 — the product reviews file, exported and imported by its owner. */
   readonly productReviews: ProductReviewImportPort;
+  /** Spec 218 — the filter landing pages file, exported and imported by its owner. */
+  readonly filterLandingPages: FilterLandingPageReadPort;
+  readonly filterLandingPageCommands: FilterLandingPageCommandPort;
 }
 
 /**

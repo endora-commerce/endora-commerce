@@ -23,8 +23,9 @@ event loop and can always kill a child.
 
 ## What it does
 
-1. Starts `storefront/server.js` as a child process. The server's output goes to the container log
-   as before.
+1. Empties `.next/cache/fetch-cache`, the backend's answers stored by an earlier start
+   ([why](#what-a-restart-keeps)), then starts `storefront/server.js` as a child process. The
+   server's output goes to the container log as before.
 2. After the start grace, sends an HTTP `GET` to the probe address at a fixed interval, one probe
    at a time.
 3. Treats **any HTTP response** as an answer, whatever its status. A `503` because the backend is
@@ -32,7 +33,7 @@ event loop and can always kill a child.
    Only a refused connection, a reset, or no response within the timeout counts as a failure.
 4. After the configured number of **consecutive** failures, sends `SIGTERM` to the server, then
    `SIGKILL` if it is still running after the kill grace, and exits with code `1`. The restart
-   policy then starts a fresh container.
+   policy then starts the same container again, with the files it had.
 5. Forwards `SIGTERM`, `SIGINT` and `SIGHUP` to the server and exits with the server's own exit
    code, so `docker stop` behaves as before. A server that does not stop within the kill grace is
    killed. No probe runs during a shutdown.
@@ -81,6 +82,34 @@ container.
 With the defaults, a server that stops answering is ended within about
 `FAILURES × (INTERVAL + TIMEOUT) + KILL_GRACE` = 3 × (10 + 5) + 5 = **50 seconds**, plus the time
 the container takes to start again.
+
+## What a restart keeps {#what-a-restart-keeps}
+
+The storefront keeps the backend's answers in `.next/cache/fetch-cache`. When you change a product, a
+price or a page, the backend tells the storefront which answers are out of date, and the storefront
+remembers that in memory only. A storefront that restarts over the same folder therefore forgets it,
+and a page nobody has opened since the change may show the state from before it.
+
+This lasts until the stored answer's own lifetime ends: at most 5 minutes for almost everything and
+10 minutes for the list of languages. The first visit after that can still get the old state; the
+next one gets the new. Prices and other content for a signed-in buyer are not kept, so they are not
+affected.
+
+**Under the supervisor there is nothing to do.** It empties the folder each time it starts, before the
+server runs. If it cannot, it logs `could not empty` with the folder and the reason, and starts the
+server all the same.
+
+**Without the supervisor**, with `pnpm run start` on a server without containers, stop the storefront
+and empty the folder yourself before you start it, in the storefront's own directory.
+`pnpm run build` does not empty it.
+
+```bash
+rm -rf .next/cache/fetch-cache
+```
+
+Each storefront process needs a folder of its own. Do not put `.next/cache` on a volume that several
+storefront containers share: one that starts would remove the answers of the others. The shipped
+compose examples put it on no volume.
 
 ## When the backend is slow or fails
 

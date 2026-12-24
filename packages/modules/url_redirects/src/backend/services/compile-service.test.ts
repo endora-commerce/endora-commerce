@@ -187,6 +187,35 @@ describe('RedirectCompileService ordering (213 T038; PR #2735 review S1, S2)', (
   });
 });
 
+describe('RedirectCompileService.forget (issue #3068)', () => {
+  it('drops the copy, and the one a compile already running writes after the drop', async () => {
+    const db = new FakeDatabase();
+    const store = new FakeStore();
+    const compiles = service(db, store);
+    const held = deferred();
+    db.readGates.push(held.promise);
+
+    const running = compiles.compile(CHANNEL);
+    await tick(); // it has read what it compiles from, and is held
+    const forgotten = compiles.forget([CHANNEL]);
+    held.resolve();
+    await running;
+    await forgotten;
+
+    expect(store.publicMap).toBeNull();
+  });
+
+  it('starts no compile: the next read does, once', async () => {
+    const db = new FakeDatabase();
+    const store = new FakeStore();
+    const compiles = service(db, store);
+    await Promise.all([compiles.forget([CHANNEL]), compiles.forget([CHANNEL]), compiles.forget([CHANNEL])]);
+    expect(db.state).toBeNull();
+    db.rules.push(rule('kept', '/kept'));
+    expect((await compiles.publicMap(CHANNEL)).rules.id).toEqual(['kept']);
+  });
+});
+
 describe('RedirectCompileService and the reconcile warning (213 T089, S5)', () => {
   it("keeps the channel's automatic_overflow warning as the record Command left it, and rewrites its own", async () => {
     const db = new FakeDatabase();

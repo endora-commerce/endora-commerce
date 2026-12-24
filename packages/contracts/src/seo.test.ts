@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { GROWTH, LINEAR_BOUND, growthRatio } from './linear-time.cases.js';
 import {
   CRAWLER_TEXT_MAX_BYTES,
@@ -8,13 +8,26 @@ import {
   SEO_META_CHANGED_MAX_TARGETS,
   chunkSeoMetaChangedTargets,
   composeCrawlerFile,
+  listingFilterCount,
+  listingHasQuery,
+  listingIsNoindex,
   seoMetaChangedEventSchema,
   sitemapChannelStatusSchema,
   storefrontCrawlerFilesResponseSchema,
   storefrontCrawlerFilesSchema,
   storefrontRobotsPolicyResponseSchema,
   storefrontRobotsPolicySchema,
+  SEO_DESCRIPTION_DISPLAY_LENGTH,
+  SEO_PRODUCT_FILE_COLUMNS,
+  SEO_TITLE_DISPLAY_LENGTH,
+  type SeoCellCheckAnswer,
+  type SeoColumnFamily,
+  type SeoFileColumn,
+  type SeoProductCellCheck,
+  type SeoProductMetaWritePort,
 } from './seo.js';
+import { LISTING_ROBOTS_STATES, LISTING_ROBOTS_VECTORS } from './seo-listing-robots.vectors.js';
+import { PRODUCT_FIELD_SCOPE_SETS, type FieldScopeSpec } from './product-scope-model.js';
 
 /**
  * `specs/144-seo-search-engine-robots/contracts/crawler-policy.md` §1 — what
@@ -654,5 +667,115 @@ describe('sitemap members (spec 217)', () => {
     };
     expect(sitemapChannelStatusSchema.parse(row)).toEqual(row);
     expect(sitemapChannelStatusSchema.safeParse({ ...row, state: 'elsewhere' }).success).toBe(false);
+  });
+});
+
+/** `specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §2 and §3. */
+describe('the robots policy of filtered listings', () => {
+  const base = { index: true, follow: true };
+
+  it('is an optional member of the robots policy, and an unknown member of it is dropped', () => {
+    expect(storefrontRobotsPolicySchema.parse(base)).toEqual(base);
+    expect(storefrontRobotsPolicySchema.parse({ ...base, listings: { noindexFromFilterCount: 2, later: 1 } })).toEqual({
+      ...base,
+      listings: { noindexFromFilterCount: 2 },
+    });
+    expect(storefrontRobotsPolicySchema.parse({ ...base, listings: { noindexFromFilterCount: null } }).listings).toEqual({
+      noindexFromFilterCount: null,
+    });
+  });
+
+  it.each([[0], [-1], [1.5], ['2'], [undefined]])('refuses a threshold of %j', (noindexFromFilterCount) => {
+    expect(storefrontRobotsPolicySchema.safeParse({ ...base, listings: { noindexFromFilterCount } }).success).toBe(false);
+  });
+
+  const inputOf = (search: Readonly<Record<string, string | readonly string[]>>) => ({
+    attributeFilters: Object.fromEntries(
+      Object.entries(search).flatMap(([name, value]) => {
+        const key = /^filter\[attr\.([^\]]+)\]$/.exec(name)?.[1];
+        return key === undefined ? [] : [[key, typeof value === 'string' ? [value] : value]];
+      }),
+    ),
+    hasPriceBound: 'minPrice' in search || 'maxPrice' in search,
+    q: search['q'],
+  });
+
+  it.each(LISTING_ROBOTS_STATES)('counts the filters and reads the query of $name', ({ search, filterCount, hasQuery }) => {
+    expect(listingFilterCount(inputOf(search))).toBe(filterCount);
+    expect(listingHasQuery(search['q'])).toBe(hasQuery);
+  });
+
+  it.each(LISTING_ROBOTS_VECTORS)('$name → $noindex', ({ surface, state, policy, noindex }) => {
+    expect(listingIsNoindex({ surface, ...inputOf(state.search) }, policy)).toBe(noindex);
+  });
+
+  it('follows whatever threshold the policy names', () => {
+    const one = { surface: 'category', attributeFilters: { color: ['red'] }, hasPriceBound: false, q: undefined } as const;
+    expect(listingIsNoindex(one, { noindexFromFilterCount: 1 })).toBe(true);
+    expect(listingIsNoindex(one, { noindexFromFilterCount: 3 })).toBe(false);
+  });
+});
+
+/**
+ * Spec 216 (FR-060; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.1, §11.3,
+ * `contracts/products-csv-seo.md` §1a) — the products file's SEO columns are one table of data, and
+ * the per-cell check of `seo`'s write port is a method of its own.
+ */
+describe('SEO_PRODUCT_FILE_COLUMNS (spec 216, FR-060)', () => {
+  it('holds the five columns of products-csv-seo.md §1a and the two of spec 220, by position', () => {
+    expect(SEO_PRODUCT_FILE_COLUMNS).toEqual([
+      { field: 'title', column: 'seo:title', position: 1, nullCell: 'empty_value', displayLength: SEO_TITLE_DISPLAY_LENGTH },
+      { field: 'description', column: 'seo:description', position: 2, nullCell: 'empty_value', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH },
+      { field: 'ogTitle', column: 'seo:ogTitle', position: 3, nullCell: 'empty_value' },
+      { field: 'ogDescription', column: 'seo:ogDescription', position: 4, nullCell: 'empty_value' },
+      { field: 'ogImageUrl', column: 'seo:ogImageUrl', position: 5, nullCell: 'empty_value' },
+      { field: 'robots', column: 'seo:robots', position: 6, nullCell: 'not_emptyable' },
+      { field: 'canonical', column: 'seo:canonical', position: 7, nullCell: 'not_emptyable' },
+    ]);
+    expect(SEO_TITLE_DISPLAY_LENGTH).toBe(60);
+    expect(SEO_DESCRIPTION_DISPLAY_LENGTH).toBe(160);
+  });
+
+  it('spells each column as its family, seo:<field>', () => {
+    for (const row of SEO_PRODUCT_FILE_COLUMNS) expect(row.column).toBe(`seo:${row.field}`);
+  });
+
+  it('accepts NULL exactly where the field scope set of the family takes an empty override', () => {
+    const sets: Record<string, FieldScopeSpec> = PRODUCT_FIELD_SCOPE_SETS;
+    for (const row of SEO_PRODUCT_FILE_COLUMNS) {
+      expect(sets[row.column], row.column).toBeDefined();
+      expect(row.nullCell === 'empty_value', row.column).toBe(sets[row.column]!.emptyable);
+    }
+  });
+
+  it('is typed as rows, not as a literal tuple, so a row added later changes no type', () => {
+    expectTypeOf(SEO_PRODUCT_FILE_COLUMNS).toEqualTypeOf<readonly SeoFileColumn[]>();
+    expectTypeOf<(typeof SEO_PRODUCT_FILE_COLUMNS)[number]['field']>().toEqualTypeOf<string>();
+    const later: SeoFileColumn = { field: 'later', column: 'seo:later', position: 8, nullCell: 'not_emptyable' };
+    expect([...SEO_PRODUCT_FILE_COLUMNS, later]).toHaveLength(8);
+  });
+
+  it('SeoColumnFamily is open: any seo:<x> is one, a bare field is not', () => {
+    const family: SeoColumnFamily = 'seo:anything';
+    expect(family).toBe('seo:anything');
+    // @ts-expect-error — a family carries the seo: prefix.
+    const bare: SeoColumnFamily = 'title';
+    expect(bare).toBe('title');
+  });
+});
+
+describe('SeoProductMetaWritePort.checkCells (spec 216, ports.md §11.3)', () => {
+  it('takes product cells and answers one outcome per cell, its refusal code a plain string', async () => {
+    const cell: SeoProductCellCheck = { productId: 'p', scope: { level: 'global' }, field: 'robots', op: { op: 'set', value: 'x' } };
+    const answers: SeoCellCheckAnswer[] = [{ ok: true, op: { op: 'set', value: 'x' } }, { ok: false, code: 'a_code_spec_220_adds' }];
+    const port = {
+      readWithin: async () => ({}),
+      applyWithin: async () => ({ before: {}, after: {} }),
+      checkCells: async (input: { cells: readonly SeoProductCellCheck[] }) => answers.slice(0, input.cells.length),
+    } satisfies SeoProductMetaWritePort;
+    expectTypeOf<Parameters<SeoProductMetaWritePort['checkCells']>[0]>().toEqualTypeOf<{ cells: readonly SeoProductCellCheck[] }>();
+    expectTypeOf<ReturnType<SeoProductMetaWritePort['checkCells']>>().toEqualTypeOf<Promise<SeoCellCheckAnswer[]>>();
+    expectTypeOf<Extract<SeoCellCheckAnswer, { ok: false }>['code']>().toEqualTypeOf<string>();
+    expect(await port.checkCells({ cells: [cell, cell] })).toEqual(answers);
   });
 });

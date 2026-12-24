@@ -36,6 +36,8 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `catalog` | nie | degrades-without `catalogProductAvailabilityPort` — Centrum importu i eksportu przestaje oferować import produktów; pozostałe encje działają bez zmian. |
 | `catalog` | nie | degrades-without `catalogProductReadPort` — Centrum importu i eksportu przestaje oferować encje produktów i stanów magazynowych; pozostałe encje działają bez zmian. |
 | `customer_accounts` | nie | degrades-without `customerAccountReadPort` — Centrum importu i eksportu przestaje oferować eksport klientów; pozostałe encje działają bez zmian. |
+| `filter_landing_pages` | nie | degrades-without `filterLandingPageCommandPort` — Centrum importu i eksportu przestaje oferować encję stron docelowych filtrów; pozostałe encje działają bez zmian. |
+| `filter_landing_pages` | nie | degrades-without `filterLandingPageReadPort` — Centrum importu i eksportu przestaje oferować encję stron docelowych filtrów; pozostałe encje działają bez zmian. |
 | `inventory` | nie | degrades-without `inventoryStockImportPort` — Centrum importu i eksportu przestaje oferować import stanów magazynowych; pozostałe encje działają bez zmian. |
 | `inventory` | nie | degrades-without `inventoryStockReadPort` — Centrum importu i eksportu przestaje oferować encję stanów magazynowych; pozostałe encje działają bez zmian. |
 | `orders` | nie | degrades-without `orderReadPort` — Centrum importu i eksportu przestaje oferować eksport zamówień; pozostałe encje działają bez zmian. |
