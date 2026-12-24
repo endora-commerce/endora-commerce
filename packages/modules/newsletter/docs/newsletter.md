@@ -88,6 +88,32 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   subscriber**, a subscriber who has completed a run is kept out; after a
   switch to **Every time the trigger matches**, such a subscriber can enter
   again on their next match.
+
+  **Pausing** an automation holds everybody in it. Nobody new enters, no step
+  is sent, and each subscriber already in it stays at the step they wait for.
+  After **Activate** they go on from that step: at once when its delay ended
+  during the pause, otherwise when the delay ends. Only that one e-mail can be
+  late; the wait after it counts from the moment it was sent, so nobody gets
+  several late e-mails at once. No step is sent twice, however often the
+  automation is paused and activated. Many due steps go out at the pace of
+  `newsletter.rate_limit_per_second`. A subscriber who unsubscribes during the
+  pause gets nothing after it.
+
+  Every step has an `id`, so the steps of a paused automation can be changed
+  without anybody losing their place:
+
+  | Changed during the pause | A subscriber waiting for a step |
+  | --- | --- |
+  | That step was edited | gets its new content |
+  | Steps before it were added, removed or moved | goes on from the step they waited for; an added one is not sent to them |
+  | That step was removed | goes on from the step that took its place |
+  | No step is left after their place | the run is completed, after the next activation |
+
+  In the API a step without an `id` is a new one. An update in which no step
+  has an `id` is compared with the stored list instead: unchanged steps at its
+  beginning and end keep their ids, and with the same number of steps the
+  changed ones keep theirs too. Two steps with one `id` are refused with
+  `400 VALIDATION_FAILED`.
 - **Email blocks** — reusable email-safe fragments edited with the same Puck
   editor and embeddable via `EmailInsertBlock` where configured.
 - **Variables** — newsletter catalogue includes `subscriber.email`,
@@ -307,7 +333,8 @@ Dispatch is queue-backed on Redis/BullMQ:
   send-worker rate limiter (`newsletter.rate_limit_per_second`).
 - `newsletter.automation.step` — executes a step; `wait` steps schedule the next
   step as a BullMQ **delayed job**. A run self-cancels if its subscriber
-  unsubscribes mid-sequence.
+  unsubscribes mid-sequence, and holds while its automation is paused.
+  Throttled like the send worker.
 
 Workers run under the separable `worker.ts` entrypoint and pause when the module
 is disabled. Producers only enqueue — never inline-execute — so N≥2 workers
