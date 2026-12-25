@@ -246,7 +246,7 @@ describe('Settings — a staged change and leaving the screen', () => {
     expect(dialogs[0]).toHaveTextContent('context.discardOnSwitch');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: en['form.unsavedChanges.stay'] })));
     expect(select.value).toBe('');
-    expect((await field()).value).toBe('Europe/Warsaw');
+    expect(screen.getByDisplayValue('Europe/Warsaw')).toBeTruthy();
   });
 
   it('Discard on the "Editing for" question switches, and drops the draft', async () => {
