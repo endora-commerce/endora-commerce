@@ -43,6 +43,7 @@ import {
   type QuoteRequestBuyerLine,
 } from '../commands/quote-request-buyer-commands.js';
 import type { AssigneeEligibility } from './assignee-eligibility.js';
+import { readQuoteVat, type QuoteVat, type QuoteVatDeps, type QuoteVatSource } from './quote-vat.js';
 import { readRowUnderLock } from './transition-lock.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
@@ -241,6 +242,8 @@ export interface RfqServiceDeps {
    * Required since issue #124 — see `QuoteRequestsModuleOptions.resolveTaxRate`.
    */
   resolveTaxRate: (organizationId: string) => Promise<number>;
+  /** `orders`' lines, for the VAT of a quote that became an order (issue #3166). */
+  orders: QuoteVatDeps['orders'];
   /**
    * Issue #1906 — the buyer's create-and-submit and submit-again run as the
    * Commands `quote_request.create` and `.resubmit` (Principle XIII), declared
@@ -499,8 +502,20 @@ export class RfqService {
     return this.deps.businessId ? this.deps.businessId.generate(em) : undefined;
   }
 
+  /** The VAT each quote shows, by its id (issue #3166): its order's once it has one, else the present rate. */
+  async vatOfQuotes(
+    quotes: readonly QuoteVatSource[],
+    productIdsOf: (quoteId: string) => readonly string[],
+  ): Promise<Map<string, QuoteVat>> {
+    return readQuoteVat(
+      { orders: this.deps.orders, currentRate: (organizationId) => this.taxRateForOrganization(organizationId) },
+      quotes,
+      productIdsOf,
+    );
+  }
+
   /**
-   * Resolves the VAT rate applied to a quote's net prices for an Organization.
+   * Resolves the present VAT rate applied to a quote's net prices for an Organization.
    *
    * No unwired branch (issue #124): the resolver is required, and an absent
    * `taxes` module surfaces through it as `MODULE_DISABLED` rather than as a
@@ -578,15 +593,14 @@ export class RfqService {
     const requesters = await this.deps.customerAccounts.findByIds(requesterIds);
     const requesterById = new Map(requesters.map((r) => [r.id, r]));
 
-    // Every RFQ in a customer listing belongs to the same Organization
-    // (the caller's), so the VAT rate is resolved once for the page.
-    const taxRate = await this.taxRateForOrganization(ctx.organizationId);
+    // The present rate once per Organization, the ordered quotes' order lines in one read.
+    const vatByRfq = await this.vatOfQuotes(rfqs, (id) => (itemsByRfq.get(id) ?? []).map((it) => it.productId));
     return rfqs.map((rfq) => {
       const rfqItems = itemsByRfq.get(rfq.id) ?? [];
       const requester = requesterById.get(rfq.customerAccountId);
       return summarize(rfq, rfqItems, {
         requesterDisplayName: requester ? customerDisplayName(requester) : null,
-        taxRate,
+        vat: vatByRfq.get(rfq.id)!,
       });
     });
   }
@@ -1646,7 +1660,7 @@ export class RfqService {
     const arranged = await loadArrangedQuoteLines(em, rfq.id);
     const items = arranged.lines;
     const separators = orderSeparators(await loadQuoteSeparators(em, rfq.id), arranged.groups);
-    const taxRate = await this.taxRateForOrganization(rfq.organizationId);
+    const vat = (await this.vatOfQuotes([rfq], () => items.map((it) => it.productId))).get(rfq.id)!;
     const events = await em.find(
       QuoteRequestEvent,
       { quoteRequestId: rfq.id },
@@ -1738,7 +1752,7 @@ export class RfqService {
           lineDescription: it.lineDescription ?? null,
           lineCurrency: it.lineCurrency,
           discountPercent: it.discountPercent != null ? Number(it.discountPercent) : null,
-          taxRate,
+          taxRate: vat.rateOf(it.productId),
           packagingUnitName: it.packagingUnitName ?? null,
           packagingUnitBaseQuantity: it.packagingUnitBaseQuantity ?? null,
           // Feature 155 — the resolved catalogue unit; both replies (analyze F14).
@@ -1793,7 +1807,8 @@ export class RfqService {
       expiredAt: rfq.expiredAt?.toISOString() ?? null,
       expiresAt: rfq.expiresAt?.toISOString() ?? null,
       convertedOrderId: rfq.convertedOrderId ?? null,
-      taxRate,
+      taxRate: vat.taxRate,
+      taxRateStatus: vat.status,
       // `specs/199-quote-request-parties/` T034 (FR-020, data-model §4) — the stored document
       // currency, and the parties: the payer reaches a customer only once fixed (I-5).
       currency: rfq.currency,

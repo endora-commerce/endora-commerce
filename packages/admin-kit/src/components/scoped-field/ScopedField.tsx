@@ -392,12 +392,15 @@ export function ScopedField<T>(props: ScopedFieldProps<T>): ReactNode {
             <span>{missing}</span>
           </p>
         ) : null}
-        {error ? (
-          <p id={errId} className="m-0 inline-flex items-center gap-1 text-destructive">
-            <TriangleAlert className="size-3" aria-hidden="true" />
-            <span>{error}</span>
-          </p>
-        ) : null}
+        {/* Always there: an error set while the operator is elsewhere, on leaving the field, is announced. */}
+        <div aria-live="polite" className="empty:-mt-0.5">
+          {error ? (
+            <p id={errId} className="m-0 inline-flex items-center gap-1 text-destructive">
+              <TriangleAlert className="size-3" aria-hidden="true" />
+              <span>{error}</span>
+            </p>
+          ) : null}
+        </div>
       </div>
     </div>
   );

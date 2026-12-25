@@ -30,7 +30,7 @@ import { tForLocale } from '../../../../lib/i18n/messages';
 import { parseCatalogPriceQuery } from '../../../../lib/catalog-price-query';
 import { getCategoryLandingPages } from '../../../../lib/api/filter-landing-pages';
 import { routeSegment } from '../../../../lib/route-segment';
-import { categoryNodeById } from '../../../../lib/catalog/category-tree';
+import { categoryAncestorCrumbs, categoryNodeById } from '../../../../lib/catalog/category-tree';
 import { landingHrefOf, landingRedirectFor } from '../../../../lib/catalog/landing-pages';
 import { collectAttributeFilters, parseChromeQuery } from '../../../../lib/catalog/listing-query';
 import { localizedPath } from '../../../../lib/i18n/navigation';
@@ -42,6 +42,7 @@ import {
   withListingQuery,
 } from '../../../../lib/catalog/listing-page';
 import { categoryAlternateLanguages, categoryForKey } from './resolution';
+import { pageOrigin } from '../../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -129,11 +130,10 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   const pageHead = pageHeadMetadata({ canonical: ownCanonical, languages }, { listingNoindex: filtersNoindex, directives });
   // A category has a description only when an override gives it one, on every page number: `null`
   // keeps the layout's general sentence about the shop off a page about one category (issue #2955).
+  // Issue #3213 — and a sharing card of its own, its name and its address, as a filter landing page
+  // has, whatever is overridden: the SEO screen lists the name as its effective Open Graph title.
   const head = listingPageHeadFields(
-    withSeoMetaOverrides({ title: node.name, description: null }, overrides, {
-      title: node.name,
-      url: ownCanonical,
-    }),
+    withSeoMetaOverrides({ title: node.name, description: null, openGraph: { title: node.name, url: ownCanonical } }, overrides),
     page,
     t,
   );
@@ -280,12 +280,14 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   return (
     <CategoryListing
       locale={locale}
+      origin={(await pageOrigin()).toString()}
       urlState={urlState}
       salesChannelCode={ctx.salesChannelCode}
       modules={modules}
       heading={node.name}
       productCount={node.productCount}
-      trail={[{ href: basePath, label: node.name }]}
+      // Issue #3213 — every category above this one, then this one.
+      trail={[...categoryAncestorCrumbs(tree, node.id), { href: basePath, label: node.name }]}
       products={products}
       ratings={ratings}
       filters={filters}

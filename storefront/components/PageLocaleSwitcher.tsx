@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { pageLanguagePaths } from '../lib/i18n/page-languages';
+import { pageHasOwnPages, pageLanguagePaths } from '../lib/i18n/page-languages';
 import { LocaleSwitcher } from './HeaderPreferenceSwitchers';
 
 /**
@@ -8,5 +8,6 @@ import { LocaleSwitcher } from './HeaderPreferenceSwitchers';
  * loaded, goes straight there instead of through a redirect.
  */
 export async function PageLocaleSwitcher({ label }: { label: string }): Promise<ReactNode> {
-  return <LocaleSwitcher label={label} paths={await pageLanguagePaths()} />;
+  const [paths, ownPages] = await Promise.all([pageLanguagePaths(), pageHasOwnPages()]);
+  return <LocaleSwitcher label={label} paths={paths} ownPages={ownPages} />;
 }

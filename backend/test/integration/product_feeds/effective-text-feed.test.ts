@@ -138,4 +138,16 @@ describe('174 — feed lines at the feed (channel, language) [integration]', () 
     expect(await feedDocument(vipId)).not.toContain(HIDDEN_MARK);
     expect(await feedDocument(retailId)).toContain(HIDDEN_MARK);
   });
+
+  it('links the product by the URL key set for the whole channel, and by the global key elsewhere', async () => {
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: `/api/v1/admin/catalog/products/${DRILL_ID}/url-keys`,
+      payload: { channelKeys: [{ channelId: vipId, key: 's170-feed-drill-vip' }] },
+      ...ADMIN,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await feedDocument(vipId)).toMatch(/\/p\/s170-feed-drill-vip</u);
+    expect(await feedDocument(retailId)).toMatch(/\/p\/s170-feed-drill</u);
+  });
 });

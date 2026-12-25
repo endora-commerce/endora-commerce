@@ -1,9 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import {
   PushSubscriptionInputSchema,
+  PWA_ICON_SIZES,
+  PwaPublicConfigSchema,
   PushSubscriptionDeleteSchema,
   UpdatePushPreferencesRequestSchema,
   type PwaIconPurpose,
+  type PwaPublicConfig,
 } from '@endora-commerce/contracts';
 import type { PwaConfigResolver } from './services/pwa-config-resolver.js';
 import type { PwaIconService } from './services/pwa-icon-service.js';
@@ -46,20 +49,26 @@ export async function registerPwaStorefrontRoutes(
   deps: PwaStorefrontRoutesDeps,
 ): Promise<void> {
   // GET config — manifest identity + toggles + public VAPID key (FR-001/011).
-  app.get('/api/v1/storefront/pwa/config', async (request, reply) => {
+  // Open on a closed channel too (issue #3146): a browser reads the manifest without a session.
+  app.get('/api/v1/storefront/pwa/config', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const channelId = getResolvedChannel(request).id;
     const config = await deps.configResolver.getPublicConfig(channelId);
     reply.header('Cache-Control', 'public, max-age=60');
-    return reply.send(config);
+    // Only the contract's fields, so a setting the resolver may add does not become public by itself.
+    const fields = Object.keys(PwaPublicConfigSchema.shape) as (keyof PwaPublicConfig)[];
+    return reply.send(Object.fromEntries(fields.map((field) => [field, config[field]])));
   });
 
   // GET icon rendition — redirect to the stored asset URL (FR-005).
   app.get<{ Params: { spec: string } }>(
     '/api/v1/storefront/pwa/icons/:spec',
+    { config: { salesChannelAccess: 'open' } },
     async (request, reply) => {
       const match = /^(\d+)-(any|maskable)\.png$/.exec(request.params.spec);
       if (!match) return reply.code(404).send();
       const size = Number(match[1]);
+      // Only the sizes the module derives itself; the id of a library file is never taken from the caller.
+      if (!(PWA_ICON_SIZES as readonly number[]).includes(size)) return reply.code(404).send();
       const purpose = match[2] as PwaIconPurpose;
       const channelId = getResolvedChannel(request).id;
       const assetId = await deps.iconService.resolveRenditionAssetId(channelId, size, purpose);

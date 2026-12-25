@@ -51,7 +51,18 @@ function responsiveColumnSpan(tabletSpan: number): number | ResponsiveProp<numbe
   return { base: 12, tablet: tabletSpan, desktop: tabletSpan };
 }
 
-function buildColumns(spans: number[], preserved: PuckItem[][]): PuckItem[] {
+/**
+ * The blocks of each column, one list per column of the new layout: a layout
+ * with fewer columns than the row has keeps the blocks of the columns it has no
+ * place for in its last column, in order, rather than dropping them.
+ */
+function fitColumnContents(count: number, preserved: PuckItem[][]): PuckItem[][] {
+  if (preserved.length <= count) return preserved;
+  return [...preserved.slice(0, count - 1), preserved.slice(count - 1).flat()];
+}
+
+function buildColumns(spans: number[], existing: PuckItem[][]): PuckItem[] {
+  const preserved = fitColumnContents(spans.length, existing);
   return spans.map((span, index) => {
     const col = createDefaultColumnItem(`col-${crypto.randomUUID()}`);
     return {

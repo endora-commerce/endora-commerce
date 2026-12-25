@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isTestableAddress,
   URL_REDIRECT_LIVE_OUTCOMES,
   URL_REDIRECT_SIMULATE_OUTCOMES,
   URL_REDIRECT_TEST_ADDRESSES_MAX,
@@ -89,19 +90,28 @@ describe('the tester answers', () => {
   };
 
   it('names the outcomes of each mode', () => {
-    expect(URL_REDIRECT_SIMULATE_OUTCOMES).toEqual(['pass', 'fail', 'loop', 'too_many_hops', 'restricted']);
-    expect(URL_REDIRECT_LIVE_OUTCOMES).toEqual(['pass', 'fail', 'loop', 'too_many_hops', 'left_allowed_hosts', 'restricted_not_checked', 'error']);
+    expect(URL_REDIRECT_SIMULATE_OUTCOMES).toEqual(['pass', 'fail', 'redirected', 'gone', 'no_rule', 'not_an_address', 'loop', 'too_many_hops', 'restricted']);
+    expect(URL_REDIRECT_LIVE_OUTCOMES).toEqual(['pass', 'fail', 'redirected', 'not_redirected', 'loop', 'too_many_hops', 'left_allowed_hosts', 'restricted_not_checked', 'error']);
+  });
+
+  it('tells an address from a line that is none (issue #3131)', () => {
+    for (const url of ['/old', '/', '/stary adres', '/caf\u00e9?x=1#y', 'https://shop.example.com', 'HTTP://shop.example.com:8080/a?b', 'https://shop.example.com?x']) {
+      expect(isTestableAddress(url), url).toBe(true);
+    }
+    for (const url of ['zle adres', 'old-page.html', 'shop.example.com/a', '?x=1', 'mailto:a@example.com', 'https://', 'https:///a', '/a/../b', '/%E0%A4%A', '/a\u0000b']) {
+      expect(isTestableAddress(url), url).toBe(false);
+    }
   });
 
   it('answers a simulate inline, with counts', () => {
-    const answer = { data: { channelId: CHANNEL, rows: [simulated, { ...simulated, rowNumber: 2, tier: 'lazy', outcome: 'restricted', formerKey: null }], counts: { total: 2, passed: 1, failed: 0, restricted: 1, loops: 0 } } };
+    const answer = { data: { channelId: CHANNEL, rows: [simulated, { ...simulated, rowNumber: 2, tier: 'lazy', outcome: 'restricted', formerKey: null }], counts: { total: 2, passed: 1, failed: 0, redirected: 0, gone: 0, noRule: 0, notAddresses: 0, restricted: 1, loops: 0 } } };
     expect(urlRedirectSimulateResponseSchema.parse(answer)).toEqual(answer);
     expect(urlRedirectSimulateResponseSchema.safeParse({ data: { ...answer.data, rows: [{ ...simulated, outcome: 'left_allowed_hosts' }] } }).success).toBe(false);
   });
 
   it('answers a former key the owner keeps by its type', () => {
-    const row = { ...simulated, tier: 'none', firstStatus: null, hops: 0, finalUrl: '/p/old', outcome: 'pass', chain: [], formerKey: { entityType: 'product' } };
-    expect(urlRedirectSimulateResponseSchema.safeParse({ data: { channelId: CHANNEL, rows: [row], counts: { total: 1, passed: 1, failed: 0, restricted: 0, loops: 0 } } }).success).toBe(true);
+    const row = { ...simulated, tier: 'none', firstStatus: null, hops: 0, finalUrl: '/p/old', outcome: 'no_rule', chain: [], formerKey: { entityType: 'product' } };
+    expect(urlRedirectSimulateResponseSchema.safeParse({ data: { channelId: CHANNEL, rows: [row], counts: { total: 1, passed: 0, failed: 0, redirected: 0, gone: 0, noRule: 1, notAddresses: 0, restricted: 0, loops: 0 } } }).success).toBe(true);
   });
 
   const run = {

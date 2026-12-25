@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Metadata } from 'next';
 import type { ChannelUrlLanguage } from '@endora-commerce/contracts';
 import type { UrlLanguageState } from '../../lib/i18n/locale-path';
+import { resolvedAddresses } from './resolved-head';
 
 /**
  * Feature 167 (US5, FR-030, url-shape §8) — every indexable page declares its canonical
@@ -106,4 +108,48 @@ describe('which pages declare localized alternates', () => {
       expect(text).not.toMatch(/alternates:\s*\{/);
     },
   );
+});
+
+/**
+ * Every canonical, alternate and `og:url` a route declares is a path; the root layout's
+ * `metadataBase` is the channel's storefront origin, the one its sitemap lists. So on a channel
+ * served from its own host, the resolved head names that host and the sitemap entry for the same
+ * page is the same address. An absolute canonical an operator typed is left as written.
+ */
+describe('the resolved head on a channel with its own storefront origin', () => {
+  const product: Metadata = {
+    alternates: {
+      canonical: '/pl/p/demo-drills-x',
+      languages: { 'pl-PL': '/pl/p/demo-drills-x', 'en-US': '/en/p/demo-drills-x', 'x-default': '/p/demo-drills-x' },
+    },
+    openGraph: { url: '/pl/p/demo-drills-x' },
+  };
+
+  it('names the channel host in the canonical, every alternate and og:url', async () => {
+    const head = await resolvedAddresses(product, new URL('http://vip.localhost:3000'));
+    expect(head.canonical).toBe('http://vip.localhost:3000/pl/p/demo-drills-x');
+    expect(head.languages).toEqual({
+      'pl-PL': 'http://vip.localhost:3000/pl/p/demo-drills-x',
+      'en-US': 'http://vip.localhost:3000/en/p/demo-drills-x',
+      'x-default': 'http://vip.localhost:3000/p/demo-drills-x',
+    });
+    expect(head.ogUrl).toBe('http://vip.localhost:3000/pl/p/demo-drills-x');
+  });
+
+  it('two channels on two hosts: each canonical equals that channel’s sitemap entry for the product', async () => {
+    // The sitemap stamps `configuredStorefrontOrigin` on the localized path; the storefront's
+    // `metadataBase` is the same value, served as `storefrontOrigin` (the backend half is
+    // `backend/test/contract/seo/sitemap-page-origin-parity.contract.test.ts`).
+    for (const origin of ['https://a.example.com', 'http://b.localhost:3000']) {
+      const sitemapEntry = new URL('/pl/p/demo-drills-x', origin).toString();
+      expect((await resolvedAddresses(product, new URL(origin))).canonical).toBe(sitemapEntry);
+    }
+  });
+
+  it('keeps an absolute canonical an operator typed as written', async () => {
+    const typed: Metadata = { alternates: { canonical: 'https://elsewhere.example.org/landing' } };
+    expect((await resolvedAddresses(typed, new URL('http://vip.localhost:3000'))).canonical).toBe(
+      'https://elsewhere.example.org/landing',
+    );
+  });
 });

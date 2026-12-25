@@ -43,7 +43,7 @@ describe('ruleStanding (213 T154)', () => {
     expect(ruleStanding(rule('pub'), snapshot({ active: false }))).toEqual({ tier: 'none', health: 'channel_inactive' });
   });
 
-  it.each(['language_not_served', 'unsafe_target', 'shadowed_by_live_page', 'dropped_loop', 'channel_inactive'] as const)(
+  it.each(['language_not_served', 'unsafe_target', 'shadowed_by_live_page', 'behind_redirect_to_live_page', 'dropped_loop', 'channel_inactive'] as const)(
     'answers a rule the compile dropped with %s',
     (code) => {
       expect(ruleStanding(rule('gone'), snapshot({ warnings: new Map([['gone', [code]]]) }))).toEqual({ tier: 'none', health: code });

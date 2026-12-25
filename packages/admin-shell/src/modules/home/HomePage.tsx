@@ -173,7 +173,7 @@ interface QuickAction extends GatedSurface {
 const QUICK_ACTIONS: QuickAction[] = [
   { labelKey: 'home.quickActions.newProduct', icon: Plus, to: '/catalog/products/new', requiredPermission: 'catalog:write', module: 'catalog' },
   { labelKey: 'home.quickActions.editPricing', icon: CircleDollarSign, to: '/price-lists', requiredPermission: 'price_lists:read', module: 'price_lists' },
-  { labelKey: 'home.quickActions.importInventory', icon: Upload, to: '/import-export', requiredPermission: 'catalog:write', module: 'import_export' },
+  { labelKey: 'home.quickActions.importInventory', icon: Upload, to: '/import-export#stock', requiredPermission: 'catalog:write', module: 'import_export' },
   { labelKey: 'home.quickActions.convertQuote', icon: FileText, to: '/quote-requests', requiredPermission: 'rfqs:handle', module: 'quote_requests' },
 ];
 

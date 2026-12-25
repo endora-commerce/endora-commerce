@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-filter-landing-pages",
-  "version": "0.116.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "Filter landing pages: chosen filter combinations of a category, each with its own address and content.",

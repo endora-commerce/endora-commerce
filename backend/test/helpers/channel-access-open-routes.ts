@@ -146,6 +146,19 @@ export const CHANNEL_ACCESS_OPEN_ROUTES: Readonly<Record<string, OpenRouteEntry>
     reason:
       "The storefront middleware maps the blog's address before it knows who asks; the answer names address prefixes and no content (#3146).",
   },
+  'GET /api/v1/storefront/pwa/config': {
+    owner: 'pwa',
+    reason:
+      "A browser reads the web app manifest without a session; the answer is the app's name, colours, icons and switches, presentation like the brand tokens (#3146).",
+  },
+  'GET /api/v1/storefront/pwa/icons/:spec': {
+    owner: 'pwa',
+    reason: 'The icons the web app manifest names, fetched without a session (#3146).',
+  },
+  'GET /api/v1/storefront/speculation-rules': {
+    owner: 'settings',
+    reason: 'Every storefront page reads whether links are prefetched; the answer is one switch and its strength (#3146).',
+  },
   'GET /api/v1/storefront/seo/robots-policy': {
     owner: 'seo',
     reason: "A closed store's crawler policy is still served.",

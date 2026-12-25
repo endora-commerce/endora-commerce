@@ -14,6 +14,7 @@ import type {
   CartWritePort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CatalogProductUrlKeyReadPort,
   CreditLimitReadPort,
   CustomerAccountReadPort,
   CustomFieldCarryPort,
@@ -628,6 +629,7 @@ export function registerModule(ctx: ModuleContext): void {
             cartPlacementApply: lazyPort<CartPlacementApplyPort>(ctx, 'cartPlacementApplyPort'),
             cartRead: lazyPort<CartReadPort>(ctx, 'cartReadPort'),
             catalogProductRead: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            catalogUrlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
             catalogProductAvailability: lazyPort<CatalogProductAvailabilityPort>(
               ctx,
               'catalogProductAvailabilityPort',
@@ -950,6 +952,10 @@ export function registerModule(ctx: ModuleContext): void {
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             invoiceRead: () =>
               effectiveState.isPresent('invoices') ? lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') : null,
+            lineLinks: {
+              availability: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
+              urlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
+            },
           }),
       )
       .singleton(),

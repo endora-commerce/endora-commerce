@@ -33,6 +33,7 @@ function harness(options: {
   /** Definition id → the channels it is bound to; absent = unbound (every channel). */
   bindings?: Record<string, string[]>;
   defaultLanguage?: string | null;
+  policyUrls?: Record<string, string>;
 }) {
   const em = {
     async find(entity: unknown, where: Record<string, unknown>) {
@@ -58,7 +59,12 @@ function harness(options: {
       return defaultLanguage === null ? null : ({ code: defaultLanguage } as LanguageRecord);
     },
   };
-  const catalog = new NewsletterConsentCatalog({ emFactory: () => em, membership, languages });
+  const catalog = new NewsletterConsentCatalog({
+    emFactory: () => em,
+    membership,
+    languages,
+    privacyPolicyUrl: async (channelId) => options.policyUrls?.[channelId] ?? null,
+  });
   return { catalog, calls };
 }
 
@@ -209,5 +215,36 @@ describe('assertConsentsGiven (FR-008)', () => {
       code: 'NEWSLETTER_CONSENT_REQUIRED',
       details: { missingConsentCodes: ['privacy_policy', 'newsletter_marketing'] },
     });
+  });
+});
+
+describe('the link of a consent nobody has reviewed yet (issue #3179)', () => {
+  const linked = (href?: string): InlineRichText => ({
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'Privacy Policy', ...(href ? { marks: [{ type: 'link' as const, attrs: { href } }] } : {}) }],
+      },
+    ],
+  });
+  const own = (reviewedAt: Date | null) => definition({ ...MARKETING, reviewedAt, texts: { 'en-US': linked('/privacy-policy') } });
+  const policyUrls = { [CHANNEL_A]: 'https://shop.example/pp' };
+
+  it('leads to the privacy policy of the channel, and is no link where the channel has none', async () => {
+    const { catalog } = harness({ definitions: [own(null)], policyUrls });
+    expect((await catalog.publicList(CHANNEL_A, undefined))[0]!.text).toEqual(linked('https://shop.example/pp'));
+    expect((await catalog.publicList(CHANNEL_B, undefined))[0]!.text).toEqual(linked());
+  });
+
+  it('is recorded with a consent as it was shown', async () => {
+    const { catalog } = harness({ definitions: [own(null)], policyUrls });
+    const { grants } = await catalog.resolveSubmission({ channelId: CHANNEL_A, language: undefined, codes: [MARKETING.code], enforce: true });
+    expect(grants[0]!.text).toEqual(linked('https://shop.example/pp'));
+  });
+
+  it('is the operator\'s own once they have saved the consent', async () => {
+    const { catalog } = harness({ definitions: [own(new Date())], policyUrls });
+    expect((await catalog.publicList(CHANNEL_A, undefined))[0]!.text).toEqual(linked('/privacy-policy'));
   });
 });

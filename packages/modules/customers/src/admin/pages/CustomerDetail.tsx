@@ -379,6 +379,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
    * (FR-016).
    */
   const canManage = hasPermission('customers:manage');
+  // Issue #3239 — what the last detach did; cleared by an assignment or a new detach.
+  const [orgNotice, setOrgNotice] = useState<string | null>(null);
   // T138 (D-300.56) — while a stored customer field is keyed `extensions`, the route refuses every
   // slot value, so the page does not offer that save: the slot fields are read-only, and a notice
   // in their section says why. Unknown (still reading, or the read failed) is not taken: the
@@ -847,8 +849,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               <OrganizationAssignmentField
                 key={c.organizationId ?? 'none'}
                 customerId={id}
+                customerName={`${c.firstName} ${c.lastName}`.trim() || c.email}
+                customerEmail={c.email}
                 organizationId={c.organizationId}
                 organizationName={c.organizationName}
+                canManage={canManage}
+                onNotice={setOrgNotice}
                 onChanged={(): void => void refresh()}
               />
               <CustomerGroupField
@@ -858,6 +864,11 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                 onChanged={(): void => void refresh()}
               />
             </div>
+            {/* Issue #3239 — outside the organization field, which remounts on the new
+                organization: this live region stays mounted, so the change is announced. */}
+            <p id="customer-organization-status" role="status" className="text-sm text-muted-foreground">
+              {orgNotice ?? ''}
+            </p>
           </EditorSection>
           <AddressesPanel customerId={id} onChanged={(): void => void refresh()} />
           {/* Feature 091 / P7b — the twin of `organization.detail.after`. **One mount**: the

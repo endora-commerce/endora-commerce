@@ -355,8 +355,19 @@ function rawSegments(path: string): string[] {
 }
 
 /**
+ * One spelling of a decoded text: a letter written as a base letter and a combining mark (`e` +
+ * U+0301) becomes the composed letter (`é`), so the two ways of writing one address compare equal.
+ * Case-folded unless `caseSensitive`; composed again after folding, which can leave a pair that has a
+ * composed letter only in lower case (`J` + U+030C).
+ */
+function oneSpelling(decoded: string, caseSensitive: boolean): string {
+  const composed = decoded.normalize('NFC');
+  return caseSensitive ? composed : composed.toLowerCase().normalize('NFC');
+}
+
+/**
  * Normalises a request path (research R-5): path only, percent-decoded and re-encoded in one
- * canonical spelling, repeated slashes and backslashes collapsed, the trailing slash dropped,
+ * canonical spelling (accented letters composed, {@link oneSpelling}), repeated slashes and backslashes collapsed, the trailing slash dropped,
  * case-folded unless `caseSensitive`. `null` — no match — on invalid encoding or a `.`/`..`
  * segment.
  */
@@ -369,9 +380,9 @@ export function normalizeRequestPath(rawPath: string, options: { readonly caseSe
     const decoded = percentDecode(raw);
     if (decoded === null || decoded === '.' || decoded === '..') return null;
     if (hasControlCharacter(decoded)) return null;
-    const kept = percentEncodeSegment(decoded);
+    const kept = percentEncodeSegment(oneSpelling(decoded, true));
     preserved.push(kept);
-    folded.push(options.caseSensitive ? kept : percentEncodeSegment(decoded.toLowerCase()));
+    folded.push(options.caseSensitive ? kept : percentEncodeSegment(oneSpelling(decoded, false)));
   }
   return { folded, preserved };
 }
@@ -402,7 +413,7 @@ export type QueryPair = readonly [string, string];
 
 function normalizeQueryComponent(text: string): string | null {
   const decoded = percentDecode(text);
-  return decoded === null ? null : percentEncodeSegment(decoded);
+  return decoded === null ? null : percentEncodeSegment(oneSpelling(decoded, true));
 }
 
 /** Parses `'?a=b&c'` (or `'a=b'`) into canonically encoded pairs, in request order, keeping the raw pieces. */
@@ -516,7 +527,7 @@ export function normalizeSource(
     if (decoded === null) return invalid('encoding');
     if (decoded === '.' || decoded === '..') return invalid('dot_segment');
     if (hasControlCharacter(decoded)) return invalid('control_character');
-    segments.push(percentEncodeSegment(options.caseSensitive ? decoded : decoded.toLowerCase()));
+    segments.push(percentEncodeSegment(oneSpelling(decoded, options.caseSensitive)));
   }
   if (segments.length === 0) return invalid('root');
   if (options.matchType === 'pattern') {
@@ -546,7 +557,7 @@ export function normalizeSource(
 function normalizeLiteral(text: string, caseSensitive: boolean): string | null {
   const decoded = percentDecode(text);
   if (decoded === null || hasControlCharacter(decoded)) return null;
-  return percentEncodeSegment(caseSensitive ? decoded : decoded.toLowerCase());
+  return percentEncodeSegment(oneSpelling(decoded, caseSensitive));
 }
 
 /** Whether normalised segments are a technical address or below one (§3). */
@@ -850,13 +861,37 @@ export function redirectMapKey(languageCode: string | null, path: string): strin
   return languageCode === null ? path : `${languageCode}${LANGUAGE_KEY_SEPARATOR}${path}`;
 }
 
+/** A stored source as {@link normalizeSource} spells it now: one stored in another spelling matches too. */
+function composedSource(rule: RedirectRuleDescriptor): RedirectRuleDescriptor {
+  const sourcePath = composed(rule.sourcePath);
+  const sourceQuery = rule.sourceQuery.map(([key, value]) => [composed(key), composed(value)] as const);
+  return { ...rule, sourcePath, sourceQuery };
+}
+
+/** An encoded path, pattern or query component with its accented letters composed; `/`, `*` and case as they are. */
+function composed(encoded: string): string {
+  if (!encoded.includes('%')) return encoded;
+  return encoded
+    .split('/')
+    .map((segment) =>
+      segment
+        .split('*')
+        .map((part) => {
+          const decoded = percentDecode(part);
+          return decoded === null ? part : percentEncodeSegment(oneSpelling(decoded, true));
+        })
+        .join('*'),
+    )
+    .join('/');
+}
+
 /**
  * Builds a compiled map from rule descriptors, in the total order of §3.1 whatever order they
  * arrive in. An `entity` target becomes an `entityTargets` entry (the lazy set); the caller
  * resolves the public map's entity targets to paths before it calls this.
  */
 export function buildRedirectMap(header: RedirectMapHeader, rules: readonly RedirectRuleDescriptor[]): CompiledRedirectMap {
-  const ordered = [...rules].sort(compareRedirectRules);
+  const ordered = rules.map(composedSource).sort(compareRedirectRules);
   const targets: string[] = [];
   const targetIndex = new Map<string, number>();
   const id: string[] = [];

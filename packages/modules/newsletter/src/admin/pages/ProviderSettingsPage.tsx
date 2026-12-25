@@ -60,7 +60,8 @@ export function ProviderSettingsPage(): React.ReactElement {
     setNotice(null);
     try {
       const r = await newsletterClient.testProvider();
-      setNotice(r.ok ? t('provider.ok') : t('provider.error', { error: r.error }));
+      if (r.ok) setNotice(t('provider.ok'));
+      else setError(r.reason === 'not_configured' ? t('provider.notConfigured') : t('provider.error', { error: r.error }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }

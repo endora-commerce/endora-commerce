@@ -21,6 +21,7 @@ import {
   customFieldValuesSchema,
 } from './custom-fields.js';
 import { vatStatusSchema } from './organizations.js';
+import type { ProductAudience } from './catalog.js';
 import {
   savedListViewColumnsSchema,
   savedListViewFiltersSchema,
@@ -76,6 +77,14 @@ export const orderItemSchema = z.object({
   groupId: uuidSchema.nullable().default(null),
   /** Feature 159 — 0-based order within the line's section. */
   position: z.number().int().nonnegative().default(0),
+  /**
+   * The product's URL key now, on the sales channel and in the language of the
+   * request: `/p/<key>` opens it. `null` when the product cannot be opened
+   * there (deleted, switched off, not in the channel or not for this customer);
+   * a reader then prints the name without a link. Answered by the customer's
+   * order detail and paid-order detail only; absent on every other reply.
+   */
+  productSlug: z.string().nullable().optional(),
 });
 export type OrderItem = z.infer<typeof orderItemSchema>;
 
@@ -1531,6 +1540,13 @@ export interface OrderReadPort {
   /** The order's lines, in insertion order. */
   listItems(orderId: string): Promise<OrderItemRecord[]>;
   /**
+   * The lines of many orders in one read, each order's in insertion order. An
+   * order with no line, or that does not exist, has none in the answer. For a
+   * list that shows a figure per order, where {@link listItems} would be a read
+   * per row (issue #3166).
+   */
+  listItemsForOrders(orderIds: readonly string[]): Promise<OrderItemRecord[]>;
+  /**
    * Ids of orders whose business id contains `fragment`, case-insensitively,
    * capped at `limit`. An empty `fragment` returns no ids.
    *
@@ -2296,6 +2312,16 @@ export const paidOrderDetailSchema = paidOrderSummarySchema.extend({
 export type PaidOrderDetail = z.infer<typeof paidOrderDetailSchema>;
 
 /**
+ * Who opens an order's product links, and where: the request's sales channel,
+ * its language resolved against that channel, and the reader's audience.
+ */
+export interface OrderLineReader {
+  channelId: string;
+  languageCode: string;
+  audience: ProductAudience;
+}
+
+/**
  * Container name: `paidOrderReadPort`. Owner: `orders`. Consumer: `related_payers` only.
  * Implemented under `withSystemScope('orders: orders billed to a related payer', …)` with the predicate `payer_organization_id = payerOrganizationId`. The
  * caller has already checked the reader's `related_payers.view_paid_orders`; the
@@ -2307,6 +2333,9 @@ export type PaidOrderDetail = z.infer<typeof paidOrderDetailSchema>;
  */
 export interface PaidOrderReadPort {
   list(payerOrganizationId: string, query: PaidOrderListQuery): Promise<PaidOrderListPage>;
-  /** `null` when the order does not name this payer — the caller answers 404. */
-  find(payerOrganizationId: string, orderId: string): Promise<PaidOrderDetail | null>;
+  /**
+   * `null` when the order does not name this payer — the caller answers 404.
+   * With `reader` the lines carry `productSlug`, for a page that links them.
+   */
+  find(payerOrganizationId: string, orderId: string, reader?: OrderLineReader): Promise<PaidOrderDetail | null>;
 }

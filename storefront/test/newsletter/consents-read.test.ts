@@ -1,54 +1,87 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** Who reads the consent texts, and where the public sign-up is offered. */
-const apiGet = vi.fn();
-const apiGetForViewer = vi.fn();
-vi.mock('../../lib/api/client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../lib/api/client')>()),
-  apiGet: (...args: unknown[]) => apiGet(...args),
-  apiGetForViewer: (...args: unknown[]) => apiGetForViewer(...args),
+/**
+ * Who reads the consent texts, and where the public sign-up is offered (issue #3178). The backend is a
+ * stand-in that applies the channel's rule: a closed channel answers a session only.
+ */
+vi.mock('react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react')>()),
+  // Outside a render nothing is shared between two reads.
+  cache: <T,>(fn: T): T => fn,
 }));
 
-const { getAccountNewsletterConsents, getNewsletterConsents, offersNewsletterSignup } = await import('../../lib/api/newsletter');
+const { getNewsletterConsents, offersNewsletterSignup, subscribeNewsletter } = await import('../../lib/api/newsletter');
 
-const CTX = { salesChannelCode: 'trade', locale: 'pl-PL', viewerSession: 'session' };
+const BUYER = { salesChannelCode: 'trade', locale: 'pl-PL', viewerSession: 'sess' };
+const VISITOR = { salesChannelCode: 'trade', locale: 'pl-PL' };
 const present = { isPresent: () => true };
-const answer = { data: { items: [{ code: 'newsletter_marketing' }] } };
+const ITEMS = [{ code: 'newsletter_marketing' }];
+
+let closed = false;
+let down = false;
+const sent: { url: string; cookie: string | undefined; cached: boolean }[] = [];
 
 beforeEach(() => {
-  apiGet.mockReset().mockResolvedValue(answer);
-  apiGetForViewer.mockReset().mockResolvedValue(answer);
+  closed = false;
+  down = false;
+  sent.length = 0;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit & { next?: unknown }) => {
+    const cookie = (init.headers as Record<string, string>)['Cookie'];
+    sent.push({ url: new URL(url).pathname, cookie, cached: init.next !== undefined });
+    if (down) return Response.json({ error: { code: 'INTERNAL', message: 'down' } }, { status: 500 });
+    if (closed && !cookie) return Response.json({ error: { code: 'SALES_CHANNEL_SIGN_IN_REQUIRED', message: 'sign in' } }, { status: 403 });
+    return Response.json({ data: init.method === 'POST' ? { status: 'pending' } : { items: ITEMS } });
+  });
 });
+afterEach(() => vi.unstubAllGlobals());
 
-describe('the consents of the customer account', () => {
-  it('are the public ones on an open channel, read without the session', async () => {
-    expect(await getAccountNewsletterConsents(CTX, true)).toEqual(answer.data.items);
-    expect(apiGet.mock.calls[0]![1]).toEqual({ salesChannelCode: 'trade', locale: 'pl-PL' });
-    expect(apiGetForViewer).not.toHaveBeenCalled();
+describe('getNewsletterConsents', () => {
+  it('is one shared read without the session on an open channel, for a signed-in buyer too', async () => {
+    expect(await getNewsletterConsents(BUYER)).toEqual(ITEMS);
+    expect(sent).toEqual([{ url: '/api/v1/newsletter/consents', cookie: undefined, cached: true }]);
   });
 
-  it('are read as the customer on a closed channel', async () => {
-    expect(await getAccountNewsletterConsents(CTX, false)).toEqual(answer.data.items);
-    expect(apiGetForViewer).toHaveBeenCalledWith('/api/v1/newsletter/consents?language=pl-PL', CTX);
-    expect(apiGet).not.toHaveBeenCalled();
+  it('is read as the buyer on a closed channel, and stored nowhere', async () => {
+    closed = true;
+    expect(await getNewsletterConsents(BUYER)).toEqual(ITEMS);
+    expect(sent.at(-1)).toEqual({ url: '/api/v1/newsletter/consents', cookie: 'b2b_session=sess', cached: false });
+  });
+
+  it('tells a failed read from a channel that asks for no consent', async () => {
+    closed = true;
+    expect(await getNewsletterConsents(VISITOR)).toBeNull();
+    down = true;
+    expect(await getNewsletterConsents(BUYER)).toBeNull();
   });
 });
 
 describe('offersNewsletterSignup', () => {
-  it('offers it where the consents are readable, none included', async () => {
-    apiGet.mockResolvedValue({ data: { items: [] } });
-    expect(await offersNewsletterSignup(CTX, { anonymousAccess: true, modules: present })).toBe(true);
+  const on = (ctx: typeof VISITOR, anonymousAccess: boolean, modules: { isPresent(): boolean } = present): Promise<boolean> =>
+    offersNewsletterSignup(ctx, { anonymousAccess, modules });
+
+  it('offers it on an open channel to anyone, on a closed one to a signed-in buyer', async () => {
+    expect(await on(VISITOR, true)).toBe(true);
+    closed = true;
+    expect(await on(BUYER, false)).toBe(true);
+    sent.length = 0;
+    expect(await on(VISITOR, false)).toBe(false);
+    expect(sent).toEqual([]);
   });
 
-  it('does not where the read fails, which leaves the other surfaces with no consent to show', async () => {
-    apiGet.mockRejectedValue(new Error('down'));
-    expect(await offersNewsletterSignup(CTX, { anonymousAccess: true, modules: present })).toBe(false);
-    expect(await getNewsletterConsents(CTX)).toEqual([]);
+  it('does not where the consents cannot be read, or while the newsletter is off', async () => {
+    expect(await on(VISITOR, true, { isPresent: () => false })).toBe(false);
+    down = true;
+    expect(await on(VISITOR, true)).toBe(false);
   });
+});
 
-  it('asks nothing on a closed channel or while the newsletter is off', async () => {
-    expect(await offersNewsletterSignup(CTX, { anonymousAccess: false, modules: present })).toBe(false);
-    expect(await offersNewsletterSignup(CTX, { anonymousAccess: true, modules: { isPresent: () => false } })).toBe(false);
-    expect(apiGet).not.toHaveBeenCalled();
+describe('subscribeNewsletter', () => {
+  it('sends the session it is given, which a closed channel asks for, and none otherwise', async () => {
+    const input = { email: 'buyer@example.com', channelCode: 'trade' };
+    await subscribeNewsletter(input);
+    expect(sent.at(-1)!.cookie).toBeUndefined();
+    closed = true;
+    await subscribeNewsletter(input, { sessionCookie: 'sess' });
+    expect(sent.at(-1)).toMatchObject({ url: '/api/v1/newsletter/subscribe', cookie: 'b2b_session=sess' });
   });
 });

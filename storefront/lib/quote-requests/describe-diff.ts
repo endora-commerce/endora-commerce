@@ -12,8 +12,8 @@ import { formatMoney } from '../i18n/money';
  * N-32) — *Other items* for an ungrouped one.
  *
  * Issue #2000 — a price is money in the quote's `currency`, formatted as the
- * page formats its totals (the currency's own conventions), at a unit price's
- * significant places; it read as a bare decimal (`10.00`) beside `30,00 zł`.
+ * page formats its totals (in the page's language), at a unit price's significant
+ * places. Issue #3222 — and says it is net, as every price of a quote is.
  */
 export function describeRfqDiff(d: RfqDiffEntry, locale: string, currency: string): string {
   const t = tForLocale(locale);
@@ -22,7 +22,9 @@ export function describeRfqDiff(d: RfqDiffEntry, locale: string, currency: strin
       ? entry.productName
       : `${entry.productName} (${entry.groupName ?? t('lineGroups.otherItems')})`;
   const price = (value: number | null): string =>
-    value !== null ? formatMoney(value, currency, undefined, { unitPrice: true }) : '\u2014';
+    value !== null
+      ? `${formatMoney(value, currency, locale, { unitPrice: true })} ${t('commerce.common.net')}`
+      : '\u2014';
   switch (d.kind) {
     case 'header_note':
       return format(t('quoteRequest.diff.headerNote'), {

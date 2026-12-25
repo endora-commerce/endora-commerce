@@ -90,8 +90,9 @@ describe('storefront category links on the tree\'s urlKey (feature 214)', () => 
     expect(out).not.toContain('href="/c/fasteners"');
   });
 
-  it('the product page\'s breadcrumb links its primary category on categoryLogicalPath(urlKey)', () => {
+  // Issue #3213 — the trail names every category down to the primary one, each on its urlKey.
+  it('the product page\'s breadcrumb links its categories on categoryLogicalPath(urlKey)', () => {
     const source = readFileSync(resolve(import.meta.dirname, '../../app/(catalog)/p/[slug]/page.tsx'), 'utf8');
-    expect(source).toMatch(/href: categoryLogicalPath\(primaryCategory\.urlKey\)/);
+    expect(source).toMatch(/categoryCrumbs\.map\(\(category\) => \(\{ href: categoryLogicalPath\(category\.urlKey\)/);
   });
 });

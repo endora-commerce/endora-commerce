@@ -36,6 +36,7 @@ export function channel(extra: Partial<ChannelIdentity> = {}): ChannelIdentityRe
     kind: 'value',
     value: {
       code: 'b2b',
+      storefrontOrigin: null,
       anonymousAccess: true,
       prefixDefaultLanguage: true,
       urlLanguages: PL_EN,

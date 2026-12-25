@@ -331,8 +331,12 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     // what makes the sum a reading of two populations rather than one.
     const deployment = new Set(contributedNames(productionPath));
 
-    expect(deployment.size, 'the reference deployment contributes nothing — the walk broke')
-      .toBeGreaterThan(0);
+    // **Issue #3112 drained the last of them, so the claim is now the opposite one**: the reference
+    // deployment contributes nothing, because a name it filled was a part every shop made with
+    // `endora new instance` lacked. That the walk still sees contributions is proved by the case above, which
+    // reads the platform's own list with it, and that it reads this file by the call the file still holds.
+    expect(readFileSync(productionPath, 'utf8')).toContain('composedModules.contribute({');
+    expect([...deployment], 'a shop made with `endora new instance` lacks these parts').toEqual([]);
     // **53 since feature 120's `salesChannelBridgeRegistry` arrived, and the
     // number below is re-derived on this tree rather than incremented from the
     // one above.** It was 52 while `invoicesBridge` was the last movement; the
@@ -398,7 +402,10 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     //
     // **41 -> 39, issue #3111.** `cartShoppingListBridge` and `shoppingListServiceSink` left the reference
     // deployment: `shopping_lists` registers itself in `carts`' `cartShoppingListRegistry`.
-    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(39);
+    //
+    // **39 -> 35, issue #3112.** `promotionRuleTargets`, `auditActorResolver`, `transactionalEmailAssetUrl` and
+    // `newsletterEmailBranding` left the reference deployment: each module fills its own.
+    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(35);
   });
 
   it('contributes before the caller’s callback, so a deployment can still override', () => {

@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import type { CustomField } from '@puckeditor/core';
 import { Button, Input, Textarea } from '@endora-commerce/admin-kit/ui';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { insertAtCursor } from './insert-at-cursor.js';
 import { useEmailVariables } from './EmailVariablesProvider.js';
 
@@ -19,6 +20,7 @@ function VariableFieldShell({
   field,
 }: FieldProps & { multiline: boolean }): React.ReactElement {
   const ref = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
+  const t = useTranslation('core');
   const { openPicker } = useEmailVariables();
 
   const insert = (snippet: string): void => {
@@ -39,7 +41,7 @@ function VariableFieldShell({
       <div className="flex items-center justify-between gap-2">
         {field.label ? <span className="text-sm font-medium">{field.label}</span> : <span />}
         <Button type="button" variant="outline" size="sm" disabled={readOnly} onClick={() => openPicker(insert)}>
-          Variable
+          {t('pageBuilder.emailVariables.insert')}
         </Button>
       </div>
       {multiline ? (
@@ -96,6 +98,7 @@ export function EmailSubjectWithVariables({
   describedBy?: string | undefined;
 }): React.ReactElement {
   const ref = useRef<HTMLInputElement | null>(null);
+  const t = useTranslation('core');
   const { openPicker } = useEmailVariables();
 
   const insert = (snippet: string): void => {
@@ -124,7 +127,7 @@ export function EmailSubjectWithVariables({
         className="flex-1"
       />
       <Button type="button" variant="outline" disabled={disabled} onClick={() => openPicker(insert)}>
-        Variable
+        {t('pageBuilder.emailVariables.insert')}
       </Button>
     </div>
   );

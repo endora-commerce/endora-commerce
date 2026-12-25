@@ -5,7 +5,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { ProductLink } from '../../helpers/package-entities.js';
+import { Product, ProductLink, Tax } from '../../helpers/package-entities.js';
 import {
   SEED_PRODUCT_101_ID,
   SEED_PRODUCT_102_ID,
@@ -28,11 +28,20 @@ describe('GET /api/v1/cart/upsells', () => {
   let h: BackendServerHandle;
   let createdLinkIds: string[] = [];
 
+  // A rate no seed uses, so the answer can only come from this rule.
+  const UPSELL_RATE = 0.07;
+  const taxCode = `upsell-3164-${Date.now()}`;
+
   beforeAll(async () => {
     h = await setupBackendServer();
+    const em = h.em();
+    const target = await em.findOneOrFail(Product, { id: SEED_PRODUCT_103_ID });
+    em.create(Tax, { code: taxCode, name: taxCode, rate: '0.0700', productType: target.type, priority: 1000 });
+    await em.flush();
   });
 
   afterAll(async () => {
+    await h.em().nativeDelete(Tax, { code: taxCode });
     await teardownBackendServer(h);
   });
 
@@ -81,9 +90,11 @@ describe('GET /api/v1/cart/upsells', () => {
       cookies: { b2b_cart_anon: anonToken },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { data: Array<{ productId: string; matchCount: number }> };
+    const body = res.json() as { data: Array<{ productId: string; matchCount: number; vatRate?: number | null }> };
     expect(body.data.find((d) => d.productId === SEED_PRODUCT_103_ID)).toBeDefined();
     expect(body.data.find((d) => d.productId === SEED_PRODUCT_103_ID)?.matchCount).toBe(1);
+    // Issue #3164 — the rate the basket is charged for this product's type.
+    expect(body.data.find((d) => d.productId === SEED_PRODUCT_103_ID)?.vatRate).toBe(UPSELL_RATE);
     // The reply is the published shape and nothing beside it (issue #599 §3).
     expect(disagreements(deepStrict(upsellsResponseSchema), body)).toEqual([]);
   });

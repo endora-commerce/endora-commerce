@@ -110,7 +110,11 @@ export class NewsletterProviderRegistry {
    * development or test instance only — the console sink.
    */
   async isConfigured(): Promise<boolean> {
-    if (this.allowsConsoleSink) return true;
+    return this.allowsConsoleSink || (await this.hasCredential());
+  }
+
+  /** Whether a usable e-mail credential is chosen, whatever stands in for a missing one. */
+  async hasCredential(): Promise<boolean> {
     return (await this.resolveCredentialSmtp()) !== null;
   }
 

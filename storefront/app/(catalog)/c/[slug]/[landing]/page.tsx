@@ -10,7 +10,7 @@ import { getCategoryTree, getFilters, getProductCount, listProducts } from '../.
 import type { RequestContext } from '../../../../../lib/api/client';
 import { getCategoryLandingPages } from '../../../../../lib/api/filter-landing-pages';
 import { routeSegment } from '../../../../../lib/route-segment';
-import { categoryNodeById } from '../../../../../lib/catalog/category-tree';
+import { categoryAncestorCrumbs, categoryNodeById } from '../../../../../lib/catalog/category-tree';
 import { landingHrefOf, narrowedLandingState } from '../../../../../lib/catalog/landing-pages';
 import {
   listingPageCanonical,
@@ -29,6 +29,7 @@ import { readProductRatings } from '../../../../../lib/reviews/product-reviews-r
 import { getServerContext } from '../../../../../lib/server-context';
 import type { ResolvedCategory } from '../resolution';
 import { landingAddress, landingAlternateLanguages, landingAttributeFilters, type LandingAddress, type LandingPage } from './resolution';
+import { pageOrigin } from '../../../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string; landing: string }>;
@@ -163,12 +164,15 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   return (
     <CategoryListing
       locale={locale}
+      origin={(await pageOrigin()).toString()}
       urlState={urlState}
       salesChannelCode={ctx.salesChannelCode}
       modules={modules}
       heading={landing.heading}
       productCount={null}
+      // Issue #3213 — every category above the page's category, as on the category page.
       trail={[
+        ...categoryAncestorCrumbs(tree, node.id),
         { href: categoryPath, label: node.name },
         { href: landing.paths.canonical, label: landing.heading },
       ]}

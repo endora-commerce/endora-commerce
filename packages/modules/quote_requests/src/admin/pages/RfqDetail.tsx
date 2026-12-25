@@ -100,7 +100,7 @@ import {
   useQuoteSplitLineLabels,
   useSectionSummaryText,
 } from '../line-groups.js';
-import { quoteTotals } from '../quote-totals.js';
+import { lineTaxRate, quoteTotals } from '../quote-totals.js';
 import { rfqStatusLabels } from '../lib/labels.js';
 import { activeRfqTab } from '../lib/rfq-detail-tabs.js';
 import { QuoteRequestPdfDialog, type QuoteRequestPdfMode } from '../components/QuoteRequestPdfDialog.js';
@@ -278,6 +278,8 @@ interface AdminRfqDetail {
   shareValidityDays?: QuoteRequest['shareValidityDays'];
   /** Flat VAT rate (fraction) applied to this quote's net prices. */
   taxRate?: number;
+  /** Issue #3166 — how to read the rate; absent on an older backend. */
+  taxRateStatus?: QuoteRequest['taxRateStatus'];
   /** `specs/199-quote-request-parties/` (FR-020) — the document currency; absent on older replies. */
   currency?: QuoteRequest['currency'];
   /** `specs/199-quote-request-parties/` — payer, branch and contact; absent on older replies. */
@@ -725,12 +727,12 @@ export function RfqDetail(): ReactNode {
   // predates it falls back to the first line's, as before.
   const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
   // Quote prices are net; surface VAT + gross so the total matches the order
-  // it converts into. `rfq.taxRate` is the flat rate resolved server-side.
-  // Exact decimal arithmetic (issue #417): the VAT on the net total, half-up.
-  const taxRate = rfq.taxRate ?? 0;
-  const totals = quoteTotals(rfq.items, taxRate);
+  // it converts into. The rates are resolved server-side: the buyer's present
+  // one, or the order's own once the quote became one (issue #3166).
+  // Exact decimal arithmetic (issue #417): the VAT per rate, half-up.
+  const totals = quoteTotals(rfq.items, rfq);
   const total = totals?.net ?? null;
-  const taxTotal = totals?.tax ?? null;
+  const vatRows = totals?.vatRows ?? [];
   const grossTotal = totals?.gross ?? null;
 
   // The operator's validity deadline, read once per render against the same
@@ -1313,8 +1315,9 @@ export function RfqDetail(): ReactNode {
                                     section.items.map((it) => ({
                                       net: it.agreedUnitPrice !== null ? Number(lineAmountHalfUp(it.agreedUnitPrice, it.quantity)) : null,
                                       reference: referenceTotalOf(referenceViewOf(it, currentPrices), it.quantity),
+                                      taxRate: lineTaxRate(rfq, it),
                                     })),
-                                    taxRate,
+                                    null,
                                   ),
                                   currency,
                                 )}
@@ -1326,7 +1329,7 @@ export function RfqDetail(): ReactNode {
                     </TableBody>
                     {total !== null ? (
                       <tfoot className="border-t [&_td]:p-2 [&_th]:p-2">
-                        {taxRate > 0 ? (
+                        {vatRows.length > 0 ? (
                           <>
                             <tr>
                               <th colSpan={6} className="text-right">
@@ -1336,19 +1339,25 @@ export function RfqDetail(): ReactNode {
                                 {format.money(total, currency)}
                               </td>
                             </tr>
-                            <tr>
-                              <th colSpan={6} className="text-right">
-                                {t('rfq.detail.taxLabel', { rate: (taxRate * 100).toFixed(0) })}
-                              </th>
-                              <td className="tabular-nums text-right">
-                                {format.money(taxTotal ?? 0, currency)}
-                              </td>
-                            </tr>
+                            {vatRows.map((row) => (
+                              <tr key={row.rate}>
+                                <th colSpan={6} className="text-right">
+                                  {t('rfq.detail.taxLabel', { rate: (row.rate * 100).toFixed(0) })}
+                                </th>
+                                <td className="tabular-nums text-right">
+                                  {format.money(row.vat, currency)}
+                                </td>
+                              </tr>
+                            ))}
                           </>
                         ) : null}
                         <tr>
                           <th colSpan={6} className="text-right font-semibold">
-                            {taxRate > 0 ? t('rfq.detail.grossLabel') : t('rfq.detail.totalLabel')}
+                            {grossTotal === null
+                              ? t('rfq.detail.netLabel')
+                              : vatRows.length > 0
+                                ? t('rfq.detail.grossLabel')
+                                : t('rfq.detail.totalLabel')}
                           </th>
                           <td className="tabular-nums text-right font-semibold">
                             {format.money(grossTotal ?? total, currency)}

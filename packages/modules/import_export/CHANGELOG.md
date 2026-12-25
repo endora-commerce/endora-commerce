@@ -1,5 +1,270 @@
 # @endora-commerce/mod-import-export
 
+## 0.117.0
+
+### Minor Changes
+
+- 3bee2d4: The import/export centre offers URL redirects while `url_redirects` is present, as the `url-redirects` entity: export with `url_redirects:read`, import with `url_redirects:write`. With the module off the entity is not listed and its slug answers `404`, as an unknown one does.
+
+  - The export takes the rule list's filters (`channelId`, `languageCode`, `origin`, `enabled`) and reports in `X-Export-Omitted-Not-Visible` how many rules it left out because the administrator may not see their target. A note beginning with `=`, `+`, `-` or `@` is written so a spreadsheet shows it as text, and the import reads every cell back, so an exported file re-imports unchanged.
+  - `POST /api/v1/admin/import/url-redirects` takes `dryRun`, `flattenChains` and `fileName`, and accepts files of up to 20 MiB. A refused row does not stop the run: the report carries `summary` (created, updated, unchanged, deleted, skipped, refused), `rows` (each listed row's outcome, code, details and sentence by its spreadsheet row number, and each warning's code and sentence in `warningMessages`), `rowsTruncated` and, for an applied file, `importId`; `errors` stays empty. The sentences are in the language the request is answered in, the one the error envelope resolves; the codes are the same in every language.
+  - The centre's screen checks a URL redirects file first and shows that report before "Apply", with the choice to point chains at their final page. It shows each row's sentence with its code beside it, and labels only the outcomes, the counts and the column refusal itself.
+  - Entity slugs may contain a hyphen. `ImportExportService.exportFile(entity, query)` answers the file and the omitted count; `exportToCsv` is unchanged.
+
+- 9192f49: While `product_reviews` is on, the import/export centre offers **Product reviews** (`GET /api/v1/admin/export/product-reviews.csv`, `POST /api/v1/admin/import/product-reviews`, up to 20,000 rows and 10 MiB).
+
+  - The import is checked first and applied second. A refused row is reported with its number and reason and does not stop the others. A review with the same `source` and `external_id` is never imported twice.
+  - An imported `approved` review is shown at once, without the check for links and words that hold a review. Import reviews nobody has moderated as `pending`.
+  - An imported review keeps its date, has no customer account and is shown as _Verified purchase (previous shop)_ or _Imported, not verified_.
+  - The export needs `product_reviews:read`; the import needs the new permission `product_reviews:import`, which only a role with every permission holds after the upgrade. An administrator limited to some products is refused both, and one limited to some organizations is refused the import with `403 PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY`.
+  - `product_reviews` publishes the port `productReviewImportPort`. Each batch of 500 rows is one audited Command `product_review.import`, whose entry holds counts only.
+
+- 005a6a2: The products import can write the robots directive and the canonical page (spec 220). No import file has these columns yet: the file adapter that reads `SEO_PRODUCT_FILE_COLUMNS` comes with spec 216.
+
+  - `@endora-commerce/contracts`: `SEO_PRODUCT_FILE_COLUMNS` has the rows `seo:robots` and `seo:canonical`, both refusing `NULL`. `readSeoPageRobotsCell(cell)` reads a robots token in any letter case.
+  - `@endora-commerce/mod-seo`: a check for each column, refusing one cell at a time as `invalid_robots` or `canonical_*`. The SEO screen, the product save and a file refuse a canonical cell through the same check. `seoProductMetaWritePort` stores `robots` and `canonical` beside the five metadata fields. A product change drops the cached directives of the product's page only when its robots directive or canonical changed, not on every SEO change.
+  - `@endora-commerce/mod-import-export`: the import report has a sentence for each of these refusals (English and Polish).
+
+- 16f6eaa: The import/export files carry each page's robots directive and canonical page (specs 216 and 220).
+
+  - `@endora-commerce/contracts`: `SEO_META_SHEET_VALUE_COLUMNS` has the rows `robots` and `canonical`, after `ogImageUrl`; both refuse `NULL`.
+  - `@endora-commerce/mod-import-export`: the SEO metadata sheet exports and imports the two columns, and the products file's `seo:robots` and `seo:canonical` are documented.
+  - `@endora-commerce/mod-seo`: an import of the sheet and its undo write the two values, restore them, and announce the pages they changed, with every page that names one of them as its canonical page, through `SEO_PAGE_DIRECTIVES_CHANGED_EVENT`. An undo made while CMS is off names no key for a CMS page instead of failing.
+  - `@endora-commerce/mod-seo`: the storefront is told of up to 1 000 changed pages in one call instead of 200, which shortens a large import.
+
+- 00fed78: The import/export centre offers **Filter landing pages** while that module is on: `filter_landing_pages:read` exports and `filter_landing_pages:write` imports. The file is checked before it is applied, as URL redirects are, and may be 20 MiB.
+- 77e1d33: **Breaking.** Issue #2670 — the categories file carries each category's URL keys per sales channel and language, and matches rows by `id`.
+
+  - **`@endora-commerce/mod-import-export`**: the categories export writes `id` first, then the existing columns, then one `urlKey@<channel code>` column per sales channel followed by one `urlKey@<channel code>/<language>` column per language the channel offers, channels by code. A cell holds the category's own key at that scope and is empty where the category inherits. On import the same columns are read with the products file's header grammar (channel codes and languages compared ignoring case): a key sets it, `INHERIT` removes the own key, an empty cell changes nothing and `NULL` or a key outside the grammar is a row error. An unknown channel code, a language the channel does not offer, a scope named twice, or `slug` together with `urlKey` refuses the whole file with `400 VALIDATION_FAILED`. A bare `urlKey` column is accepted as the Global key column in place of `slug`, and a refused Global key is then reported under `urlKey`. `ProductsFileError` now extends the new `ImportFileError`, which every file-level refusal of an adapter throws.
+  - **`@endora-commerce/mod-catalog`**: `catalogBulkImportPort.importCategories` writes every key through the category URL-key writer, inside the file's one `catalog.categories.import` Command. A row with `id` is matched by it (an unknown id is a row error) and its `slug` renames the Global key; any other row is matched by its slug after normalisation (NFC, lower case), among live categories only. A taken Channel or Channel × language key, a rename to a taken Global key, and each new key beyond the file's 1 000th are reported in `fieldErrors` (`CATEGORY_URL_KEY_TAKEN`, `CATEGORY_SLUG_TAKEN`, `limit_reached`) and the rest of the file applies; a slug outside the key grammar, or a new category whose Global key another live category holds (`CATEGORY_SLUG_TAKEN`), is a row error and the file applies nothing. New categories are created before the file's renames and key changes. A key equal to the stored one is not written, so a file exported and imported unchanged writes no key and announces nothing. The audit entry's after-state gains `urlKeys: { written, skipped }` when the file wrote or refused a key. Each category whose keys changed emits `category.url_keys.updated.v1` once, and `category.updated.v1` too when its Global key changed. New `exportCategoryUrlKeys()` answers every live category's own Channel and Channel × language keys.
+  - **`@endora-commerce/contracts`**: `CategoryImportRow` gains the optional `id` and `urlKeys` (`CategoryImportUrlKey[]`: a `CategoryUrlKeyWrite` on a channel, with the file `column` echoed in `fieldErrors`). `CatalogBulkImportPort` gains `exportCategoryUrlKeys(): Promise<CategoryUrlKeyExportRow[]>`. The doc comment of `BulkImportReport.fieldErrors` names the categories codes.
+
+  **Breaking change.** A categories file is now held to the URL-key grammar: a `slug` that is not lower-case words joined by hyphens (at most 160 characters) after NFC and lower-casing — `akcesoria_ogrod`, `wiertarki.html` — is a row error, and the file applies nothing; rename such a row's slug in the file before importing it. A slug in another case names the existing category instead of creating a second one, and a row no longer matches a deleted category. The export has more columns than before, so a tool that reads it by position must read it by header. An implementation of `CatalogBulkImportPort` outside this repository must add `exportCategoryUrlKeys`. The upgrade note is _Categories get URL keys per sales channel and language_ on the 0.117.0 upgrade page.
+
+- c23145e: Issue #2670 — a category URL key whose new address is where a URL redirects rule starts is asked about or reported, while the URL redirects module is on.
+
+  - **`@endora-commerce/mod-catalog`**: before a category key write, catalog asks `urlRedirectRuleReadPort.rulesAtSources` which enabled exact-address rules start at the addresses the write gives the category (a new key at its scope, a new Global key on every channel), on that channel or on all channels, in that language or in none, leaving out rules that lead to the category itself. The admin `POST` and `PATCH …/catalog/categories` refuse such a write with `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT`, `details.shadows[]` listing `{ channelId, channelCode, languageCode, key, path, ruleId, applies }`, and write nothing; the same request with the keys in `confirmRedirectShadows` saves, and its audit entry's after-state carries `confirmedRedirectShadows: [{ key, ruleIds }]`. `catalogCategoryCommandPort.setUrlKeys` writes the key and adds `warnings: [{ kind: 'shadows_redirect', ruleId, applies }]` to its outcome. The categories file writes the key and adds `{ kind: 'url_key_shadows_redirect', index, column, key, ruleIds }` to the report's `warnings`, asking once per sales channel for the whole file, in lookups of at most 1,000 addresses; in the file, a rule that leads to the row's own category is reported too. The category editor turns the refusal into a confirmation naming each address with its sales channel and whether its rule applies always or only when no page is found, and says that a rule that always redirects gives way to the category on a channel that requires signing in or when its target is not public: Cancel saves nothing, Save anyway sends the request again with the keys confirmed. The manifest declares `urlRedirectRuleReadPort` as a `degrades-without` edge on `url_redirects`: while that module is off the port is not resolved, nothing is asked and nothing is reported. The error code `CATEGORY_URL_KEY_SHADOWS_REDIRECT` has an English and a Polish message.
+  - **`@endora-commerce/mod-import-export`**: a categories file that names its Global key column `urlKey` reads that column in a redirect warning too.
+  - **`@endora-commerce/contracts`**: `ERROR_CODES.CATEGORY_URL_KEY_SHADOWS_REDIRECT`; `categoryUrlKeyShadowsRedirectDetailsSchema` entries carry `channelCode`.
+
+  **Behaviour change.** With URL redirects on, an admin category save whose new key lands on a redirect rule's address answers `409 CATEGORY_URL_KEY_SHADOWS_REDIRECT` until it is sent again with `confirmRedirectShadows`. An API client that saves category keys should read `details.shadows` and confirm, or choose another key.
+
+- b0f26ca: Issue #2670 — the import screen shows the whole import report, for every entity, not only the number of imported rows.
+
+  - **`@endora-commerce/mod-import-export`**: after a one-step import (every entity except products and URL redirects), the sentence beside the upload button says whether the file was imported, imported with warnings, imported with refused cells, had no data rows, or was rolled back. Below it the screen lists the refused rows, the refused cells (`fieldErrors`) by row, column and reason, and the warnings, each with its spreadsheet row number (the header is row 1). A warning's 0-based `index` is converted to that row number, so the same row has the same number in every list. Each list shows its first 100 entries, then how many more the whole list holds. The outcome sentence is the one thing announced to screen readers; the lists are not live regions. The categories file's refused URL keys (`CATEGORY_URL_KEY_TAKEN`, `CATEGORY_SLUG_TAKEN`, `limit_reached`) and the `url_key_shadows_redirect` warning have their own sentences, in English and Polish, on the products import too. A warning kind the screen does not know is shown with its row and column where it has them, otherwise as a generic warning; a refusal code it does not know is shown as it came. The translation keys `products.warning.generic*` and `products.fieldErrors.*` are renamed `report.warning.generic*` and `report.fieldErrors.*`.
+
+- dd80c03: Every import refuses a file that is not UTF-8 (`specs/216-seo-metadata-import-export/`, FR-027 and FR-045). This is a change of behaviour for every entity's import, products, categories, stock and URL redirects alike, and for API callers as well as the admin. It is not part of the SEO columns.
+
+  - `@endora-commerce/mod-import-export`: `POST /api/v1/admin/import/:entity` with a `text/csv` body decodes it as strict UTF-8. A body holding a byte that is not valid UTF-8 is refused as a whole with `400 VALIDATION_FAILED` and one detail, `{ path: 'body', issue: 'row N: not valid UTF-8', code: 'not_utf8', row: N }`. `row` is the first CSV row holding such a byte; the header is row 1, and a line break inside a quoted cell does not start a new row. The message says to save the file as "CSV UTF-8" and upload it again. Before, a Windows-1250 file was imported with its non-ASCII letters replaced. A byte order mark is still accepted. The character U+FFFD inside a cell is valid UTF-8 and is accepted, so an export of data that an earlier import left holding it imports again unchanged. A body sent as a JSON string is read as text, as before. A JSON body that is not a string is now `400 VALIDATION_FAILED`, `details: [{ path: 'body', issue: 'expected the CSV file itself as a text/csv body' }]`; before, it was a `500`.
+  - `@endora-commerce/mod-import-export`: the admin import screens send the chosen file as its bytes with `Content-Type: text/csv` instead of reading it as text in the browser, and word a `not_utf8` refusal in the operator's language with its row and the remedy: save the file in Excel as "CSV UTF-8 (Comma delimited)" and upload it again.
+  - `@endora-commerce/admin-kit`: `apiClient` sends a `Blob` body, a `File` included, as it is, under the content type the caller sets, instead of JSON-encoding it. Every other body is still sent as JSON.
+
+- 5d83479: The admin screens for SEO metadata in the products file (`specs/216-seo-metadata-import-export/`, PR-4a). Products only: no other entity gains SEO columns or controls.
+
+  - `@endora-commerce/mod-import-export`: the import profile dialog has an **Allow SEO metadata columns** checkbox with help text, saved as `allowSeoColumns`. It is off for a new profile. The profiles list shows an **SEO** badge on profiles that allow SEO columns. While `seo` is off, neither the checkbox nor the badge is shown, and saving a profile leaves out `allowSeoColumns`, so the stored setting is kept.
+  - `@endora-commerce/mod-import-export`: the products export on the Import / Export screen offers **Columns to export**: **Catalog only** (preselected, sends no `columns`, the file as before), **Catalog and SEO** (`columns=all`) and **SEO only** (`columns=seo`). The two files with SEO columns are read through the admin kit's `getBlob`, so an expired session sends the operator to sign in, and they are named `products-catalog-seo-<date>.csv` and `products-seo-<date>.csv` with the local date. A `422 IMPORT_EXPORT_TOO_MANY_COLUMNS` is shown as a sentence with buttons for the partial exports, instead of being downloaded as a file, with the column count in the language's plural form. While `seo` is off there is no choice, and the export link is the catalog file, as before.
+  - `@endora-commerce/mod-import-export`: the refusal of a file with SEO columns through a profile that allows them while `seo` is off now advises removing the SEO columns from the file or switching the SEO module on. The Polish `errors.IMPORT_EXPORT_TOO_MANY_COLUMNS` sentence no longer puts the column count before a noun form that fits only some numbers.
+  - `@endora-commerce/mod-import-export`: while `seo` is off, the products import report words `seo_columns_ignored` without pointing at the profile setting, which the dialog does not show then.
+
+- 76c7bfd: SEO metadata columns in the products file (`specs/216-seo-metadata-import-export/`, PR-1 step B and the products export). Products only: no other entity gains SEO columns.
+
+  - `@endora-commerce/mod-import-export`: a products file can carry `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription` and `seo:ogImageUrl` at every scope of the products grammar (`seo:<field>`, `seo:<field>@<channel>`, `seo:<field>@<channel>/<language>`, `seo:<field>[<locale>]`). They are imported only through a profile with `allowSeoColumns` (**Allow SEO metadata columns**). The setting defaults to `false`, and every existing profile reads `false` after the migration, so an existing profile imports no SEO value until it is switched on. Through a profile without it, the columns are ignored and the report carries one `seo_columns_ignored` warning. Through a profile with it while `seo` is off, the whole file is refused with `400 VALIDATION_FAILED`, one header issue per SEO column. Each issue carries `code: 'seo_switched_off'` and its `column` beside `path` and `issue`, and the admin import screen words the refusal in the operator's language. A refused SEO cell is a field error with its own code (`too_long`, `unsafe_url`, `inherit_at_global`, `not_supported`), and the rest of the row is imported. These are new codes for new columns: no code the API already returned changes from `invalid`. A title over 60 characters or a description over 160 characters is imported with a `seo_display_length` warning (`column`, `limit`, `rows`, `firstRows`).
+  - `@endora-commerce/mod-import-export`: the products import hands rows to `catalogBulkImportPort.importProducts` in calls of at most 1 000 rows instead of one call per row. Each product is still its own transaction, so a refused row is reported on its own and the other rows are written.
+  - `@endora-commerce/mod-import-export`: `GET /api/v1/admin/export/products.csv?columns=all|catalog|seo` (default `catalog`). Existing callers see no byte change: the default export is the file as before, with no SEO column and no byte order mark, whether `seo` is on or off. `all` adds the SEO columns where any product holds its own SEO value, and `seo` is `sku` plus the SEO columns only. Both start with a UTF-8 byte order mark. The Global SEO columns come after the fixed columns, and a product without a Global value gets an empty cell there, not `INHERIT`. The scoped ones come after the catalog columns. `seo` answers `400` while `seo` is off, and `all` then carries no SEO column. When the SEO columns would take the file past 500 columns, the export answers `422 IMPORT_EXPORT_TOO_MANY_COLUMNS`, `details: { columns, limit }`. `catalog` is never refused for its width.
+  - `@endora-commerce/mod-import-export`: import profiles carry `allowSeoColumns: boolean` in every answer, and `POST` / `PATCH …/import-export/profiles` take it. The setting is audited like the profile's other settings.
+  - `@endora-commerce/contracts`: `importProfileSchema` gains `allowSeoColumns: boolean`. `createImportProfileRequestSchema` takes it as optional, default `false`, and `updateImportProfileRequestSchema` takes it alone. Code that builds an `ImportProfile` value by hand has to add the field. New exports: `importExportImportReportSchema` and `ImportExportImportReport` for the import centre's report, `importExportReportWarningSchema` for its warning kinds (`unmapped_locale`, `url_key_shadows_redirect`, `seo_columns_ignored`, `seo_display_length`), `IMPORT_REPORT_FIRST_ROWS_MAX`, `productsExportQuerySchema`, `PRODUCTS_EXPORT_COLUMNS_MAX` (500), `importExportTooManyColumnsDetailsSchema`, and `ERROR_CODES.IMPORT_EXPORT_TOO_MANY_COLUMNS`.
+  - `@endora-commerce/contracts`: `CatalogBulkImportPort.importProducts(rows, { dryRun, writeSeo })` adds the optional `writeSeo` option, and `exportScopedValues({ columns })` adds the optional `columns` option (`'all' | 'catalog' | 'seo'`). `ScopedValuesExport` gains the optional `globalColumns` and `seoScopedColumns`. Existing callers and implementations compile unchanged.
+  - `@endora-commerce/contracts`: `SeoMetaOverrideReadPort` (container name `seoMetaOverrideReadPort`) with `listProductOverrides(cursor, limit)`, and `SeoProductOverrideRow`.
+  - `@endora-commerce/contracts`: the product editor's save body (`scopedValueChangesSchema.seo.ogImageUrl`) uses `ogImageUrlSchema`. It now accepts a path on the site, such as `/media/drill.jpg`, and refuses writing an address with a user name or password, such as `https://user:pw@host/x`, which it accepted before. That address is refused with `400 VALIDATION_FAILED`, as other invalid values are. Only a save that writes `ogImageUrl` is checked: a value already stored like that does not block saving the product's other fields.
+  - `@endora-commerce/mod-seo`: provides `seoMetaOverrideReadPort`. `listProductOverrides` pages every stored product override, own values only, in (product, channel, language) order, using a keyset cursor of at most 1 000 rows a page. Resolving it while `seo` is off throws `ModuleDisabledError`.
+  - `@endora-commerce/mod-catalog`: `exportScopedValues` adds each product's own SEO values from `seoMetaOverrideReadPort` while `seo` is present. Values at a channel the product left, or in a language the channel dropped, are not exported. The new `degrades-without` edge on `seoMetaOverrideReadPort` reads: "the products export carries no SEO columns".
+
+- 0520d29: The admin screens of the SEO metadata sheet of categories and CMS pages (`specs/216-seo-metadata-import-export/`, PR-4b).
+
+  - `@endora-commerce/mod-seo`: the SEO screen gains a **Recent imports** section at `/seo#recent-imports`. It lists the 20 most recent sheet imports with the time, the file, who imported it, the created, updated and removed counts and the status. **Undo import** asks first, stating the counts it is about to undo, then lists the overrides it left as they are because they changed since the import, each linking to the SEO editor of its page, which it brings into view. A link is named by the page's key in the sheet, or by its type and id once the page is deleted. An undo that restored nothing keeps the import undoable, and its button stays. A refused undo (`409 SEO_META_IMPORT_NOT_REVERTIBLE`, or `404` for an import that is gone) closes the dialog, shows the server's sentence in the section and reads the list again. On a phone, Undo sits among each card's actions. The section needs `catalog:write` and says so to an administrator without it. It keeps working while `import_export` is off; only its link to the import centre goes. English and Polish.
+  - `@endora-commerce/mod-import-export`: the import/export centre's _SEO metadata_ card imports the sheet in two steps. **Check CSV** posts the file's bytes to `POST /api/v1/admin/import/seo-meta?dryRun=true` with its name as `fileName` (trimmed, cut to 255 UTF-16 units without splitting a character, and left out when nothing remains), and the review's heading names the checked file. The report shows the overrides to create, change and remove, the unchanged and refused counts, the refused rows worded by their code (`not_found`, `ambiguous_key`, `invalid_entity_type`, `product_in_products_file`, `invalid_language`, `ambiguous_language`, `missing_identity`, `DUPLICATE_IN_FILE`), the refused cells and the warnings, `language_not_offered` and `key_differs` included. **Apply import** posts the same file again. After an apply that changed anything, a link opens Recent imports on the SEO screen. A file that is not UTF-8 is worded as on the other import screens, and a refused header names its unknown, missing and duplicate columns. The sheet's export is one plain download with no column choice. `RowErrorsTable` and `RefusedCellsTable` take an optional `title`; the sheet's lists say the refused rows and cells are left out while the rest applies. In the shared report lists a refused row carrying one of these codes is worded by it, whichever entity sends it; any other row shows its reason as before.
+  - `@endora-commerce/mod-seo` and `@endora-commerce/mod-import-export`: the command palette finds the SEO screen and the import/export centre by "SEO import", "SEO export" and "meta", and in Polish by "import SEO", "eksport SEO" and "metadane".
+  - `@endora-commerce/mod-seo` and `@endora-commerce/mod-import-export`: the module pages document undoing an import and the sheet's admin import steps, in English and Polish.
+
+- faf4824: The SEO metadata of categories and CMS pages can be exported and imported as a CSV file in the import/export centre (`specs/216-seo-metadata-import-export/`, PR-3).
+
+  - `@endora-commerce/mod-import-export`: a new entity, `seo-meta`, offered to holders of `catalog:write` while `seo` is on. `GET /api/v1/admin/export/seo-meta.csv` writes one row per override, with a UTF-8 byte order mark. `POST /api/v1/admin/import/seo-meta?dryRun=&fileName=` takes at most 10 MiB and 50 000 rows. A row names its page by `id` or `key` and its `language`; an empty cell changes nothing, `INHERIT` removes a value and `NULL` is refused. A refused row or cell does not stop the rest. The other entities' files and reports do not change.
+  - `@endora-commerce/mod-import-export`: two new `degrades-without` edges on `seo`, `seoMetaOverrideReadPort` and `seoMetaOverrideCommandPort`. While `seo` is off, the entity is not offered and answers `404`.
+  - `@endora-commerce/contracts`: `importExportImportReportSchema` gains the optional `outcomes`, which only this entity answers, and two warning kinds, `language_not_offered` and `key_differs`. `importId` may now be `null`, for this entity only: **code that reads `ImportExportImportReport.importId` as `string | undefined` has to handle `null`.** New exports: `seoMetaImportQuerySchema` and `SeoMetaImportQuery`.
+  - `@endora-commerce/contracts`: `SeoMetaOverrideReadPort` gains `exportSheetRows(cursor, limit)`, every stored override of a category or CMS page. **A class that implements the port outside `@endora-commerce/mod-seo`, such as a test double, no longer compiles until it adds the method.** A caller is unaffected.
+  - `@endora-commerce/mod-seo`: an undo of an SEO sheet import no longer inserts an override beside one of the same page that spells its language in another case; it lists a conflict. An undo that restored nothing leaves no audit entry and can be tried again. A page saved while a file is being imported is no longer counted as unchanged.
+
+- 3360bab: An import file refused as a whole is explained in the operator's language: an empty file, missing, unknown or repeated columns, too many rows, and the `verified` column of a reviews file. The `details` of the refusal carry a `code` (`empty_file`, `missing_column`, `unknown_column`, `duplicate_column`, `too_many_rows`, `verified_not_accepted`), and a file that lacks several required columns names all of them at once. A file that names a column twice is refused with `400 VALIDATION_FAILED`; for every entity but SEO metadata it used to end in a server error. `/import-export#<entity>` opens the import centre at that entity's card (#3130).
+
+### Patch Changes
+
+- The URL redirects and filter landing pages imports in the admin send the chosen file as it is, with `Content-Type: text/csv`, for the check and for the apply, as the other import screens do. A file that is not UTF-8 is refused before anything is checked, and the screen names its row and asks to save the file as "CSV UTF-8". Until now these two screens read the file as text first, so such a file was checked and applied with its letters replaced.
+- cd58730: **Breaking.** Issue #2670 — categories get URL keys per sales channel and language, the model products already have. A category's `slug` is its **Global key**; a new `category_url_keys` table holds its **Channel** key and its **Channel × language** keys, and the effective key at a channel and language is the narrowest one present. One writer holds the rules: a key text names at most one live category — among Global keys everywhere, among a channel's keys on that channel, and never another category's Global key. The admin create and update (`POST /api/v1/admin/catalog/categories`, `PATCH …/categories/:id`) accept `channelUrlKeys` (and `confirmRedirectShadows`, reserved for the URL redirects warning); `GET …/categories/:id/url-keys` answers the Global key, the own keys, the effective key and its path for every sales channel and language, and what the upgrade changed on the category; `POST …/categories/:id/former-spellings/:renameId/disable` switches off one old spelling's redirect without deleting its record. `catalogCategoryCommandPort.setUrlKeys` writes keys in integration mode (a taken key is skipped and reported, the rest written) and `catalogCategoryReadPort.effectiveUrlKeys` reads effective keys per channel language. Both are required methods: an implementation or a test double of `CatalogCategoryCommandPort` or `CatalogCategoryReadPort` outside this repository must add them. A key write emits the new internal event `category.url_keys.updated.v1`, and `category.updated.v1` as well when the Global key changed. New error codes: `CATEGORY_URL_KEY_TAKEN` and `CATEGORY_NOT_FOUND`; `BulkImportReport.warnings` gains the `url_key_shadows_redirect` kind (see the second breaking change below). New contracts: `category-url-keys` (the key grammar, `categoryPath` and `categoryLogicalPath`, the resolve, admin and write-outcome shapes).
+
+  **Breaking change.** A Global key is now unique among **all** live categories, not per parent: a slug equal to another live category's slug, or to one of its Channel or Channel × language keys, is refused `409 CATEGORY_SLUG_TAKEN` where a duplicate under another parent used to be accepted (the admin routes and the command port; `details.conflicts[]` names each holder, `details.slug` is kept, and **`details.parentCategoryId` is removed** — the key is no longer unique per parent, so a client that read it must read `details.conflicts[]` instead). The upgrade migration renames duplicate live slugs — the category the storefront showed at that address keeps it, every other one becomes `<parent slug>-<slug>` (then `-2`, `-3` …) — and those renamed duplicates were unreachable at their address before, since the storefront showed the first match. It also respells every live slug outside the key grammar (upper case, `_`, `.`, diacritics) with the platform's one slug builder; the old spelling keeps answering a permanent redirect to the category once the storefront resolve ships. Every change is recorded in `category_upgrade_slug_renames` (category, old and new slug, reason, whether the storefront's order between two holders was undefined) and raised as a migration `NOTICE`; after the upgrade, catalog announces each changed category once, so search, menus and sitemaps catch up. Rolling the migration back keeps the renamed slugs and the record.
+
+  **Breaking change (ruling D-307).** The import report that `CatalogBulkImportPort.importCategories`, `CatalogBulkImportPort.importProducts` and `InventoryStockImportPort.importStockLevels` return carries its `warnings` as the new `BulkImportWarning[]`: a `kind` and the optional fields `index`, `column`, `locale`, `sourceChannel`, `products`, `key` and `ruleIds`, each kind filling the fields it names. Before, each kind was its own object type with required fields, so code that read a field after narrowing on `kind` must now handle `undefined`. The kinds gain `url_key_shadows_redirect` (a categories import wrote a URL key whose address is the exact source of an enabled URL redirects rule; it carries `index`, `column`, `key` and `ruleIds`), so a consumer switching exhaustively over the warning kinds must handle it. `BulkImportWarningKind` is now marked `@extensible`: a later release may add a kind without a break, and a consumer keeps a default branch that shows the row and column a warning names, otherwise a generic warning, and ignores fields it does not know. The admin products import screen does the same for a kind it has no sentence for. The upgrade note is _Import report warnings are one flat type with an extensible kind_ on the 0.117.0 upgrade page.
+
+- daaeb60: - `@endora-commerce/mod-seo`: a conflict link under **Recent imports** opens the SEO editor in the conflict's language (`/seo?entityType=…&entityId=…&language=…`). A missing or malformed language keeps the editor's default, `en-US`. Every click on such a link moves to the editor again, the same link twice and another language of the same page included. The module page says so, in English and Polish.
+  - `@endora-commerce/mod-import-export`: on the products import, the refused cells of a check are titled in the future tense in Polish; after the import, in the past tense as before. The English title is unchanged.
+- 69369f9: The documentation says how to bring product, category and CMS page SEO metadata over from Magento 2, with a query for each, and how to split a large file.
+- 302800b: Saving a category no longer waits without limit while another transaction, usually a categories file, holds the same category (#2949). Every category write waits up to 30 seconds and is then refused with `409 CATEGORY_TREE_BUSY`, whose message now covers any change of the category or the tree; nothing is changed, and the write can be repeated. URL key writes keep their shorter wait and their own codes.
+- 5bb4750: The import centre accepts a CSV file whose cells are separated by semicolons, for every entity it imports: products, categories, URL redirects and the SEO metadata sheet. That is how Excel saves "CSV UTF-8 (Comma delimited)" on a Windows set to Polish, and to other languages that write a decimal comma. The header row decides: a header with semicolons and no comma is read as semicolon-separated, anything else as comma-separated, exactly as before. A leading byte order mark is skipped. In a semicolon file a comma inside a cell is plain text. The row named when a file is not UTF-8 is counted by the same separator, so a quoted line break after a semicolon no longer moves it. Exports stay comma-separated.
+
+  `@endora-commerce/contracts` exports `delimiterOf(csv)`, beside `parseCsv`: `';'` when the file's header row holds a semicolon and no comma, else `','`. It does not read quotes, so a semicolon header holding a quoted comma answers `','`. The translations import and the URL redirect tester read the separator through it; what they accept is unchanged.
+
+- 451f7a1: The imports of product reviews, URL redirects and filter landing pages offer no _Apply_ when the check found nothing to create, change or delete, and say why.
+- 6916ca9: Wordings of the admin:
+
+  - _URL redirects_: the target type of a filter landing page is named _Filter landing page_ / _Strona filtrów_; its code was shown. The Polish Modules screen calls the module _Przekierowania URL_, as every other screen does.
+  - _Import profiles_: the examples of a file locale read `en-US` and `pl-PL`. `en_US` is accepted as before.
+  - Counts that read _product(s)_ or _produkt(ów)_ (undoing a bulk edit, the prompt actions panel, two messages of _Settings → Cache_) name the thing and give its number. The keys are the same, so an operator's own text for them still applies.
+  - Page builder: the hint under _Scope settings_ says what it refers to, and three Polish labels are clearer.
+
+- 6cdd229: A URL redirects file no longer needs a `target_type` column: without it, a target beginning with `/` is read as a path and one beginning with `http://` or `https://` as a full address, with the checks a row that names the type meets. Any other target is refused for its row with `TARGET_TYPE_REQUIRED` and a sentence that names the column and its values; before, every such row was refused for its `target`. `urlRedirectCsvRowSchema` accepts a row without `target_type`, and `importRules` reads the type. An explicit `target_type` is read as before.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

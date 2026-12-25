@@ -141,7 +141,7 @@ const holderKey = (channelId: string | null, languageCode: string | null, folded
  * `channelUrlLanguages`). `null` for a channel or language not known here: the move is then counted
  * as held, so a manual rule is never overtaken by an automatic one.
  */
-function browserSourceFolded(address: TrackedAddress, sourcePath: string, channelLanguages: ReadonlyMap<string, HopChannelLanguages>): string | null {
+export function browserSourceFolded(address: TrackedAddress, sourcePath: string, channelLanguages: ReadonlyMap<string, HopChannelLanguages>): string | null {
   const languages = channelLanguages.get(address.salesChannelId);
   if (languages === undefined) return null;
   const browserPath = underLanguage(sourcePath, address.languageCode, languages);

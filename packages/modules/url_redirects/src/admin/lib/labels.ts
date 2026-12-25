@@ -107,6 +107,7 @@ export const healthLabels = defineEnumLabels<UrlRedirectRule['health']>({
   in_force: 'health.in_force',
   in_force_lazy: 'health.in_force_lazy',
   shadowed_by_live_page: 'health.shadowed_by_live_page',
+  behind_redirect_to_live_page: 'health.behind_redirect_to_live_page',
   shadows_live_page: 'health.shadows_live_page',
   lazy_only_when_not_found: 'health.lazy_only_when_not_found',
   target_moved: 'health.target_moved',
@@ -134,6 +135,7 @@ export function healthTone(health: string): 'success' | 'warning' | 'destructive
     case 'lazy_only_when_not_found':
     case 'target_moved':
     case 'shadowed_by_live_page':
+    case 'behind_redirect_to_live_page':
       return 'warning';
     case 'target_unavailable':
     case 'target_missing':
@@ -159,12 +161,13 @@ export const targetKindLabels = defineEnumLabels<UrlRedirectRule['target']['kind
  * offered is `GET /target-entity-types`' answer (T157), and a type with no name here — one a later
  * module registers — is shown as registered.
  */
-export const entityTypeLabels = defineEnumLabels<'product' | 'category' | 'cms_page' | 'blog_post' | 'blog_category'>({
+export const entityTypeLabels = defineEnumLabels<'product' | 'category' | 'cms_page' | 'blog_post' | 'blog_category' | 'filter_landing_page'>({
   product: 'entityType.product',
   category: 'entityType.category',
   cms_page: 'entityType.cms_page',
   blog_post: 'entityType.blog_post',
   blog_category: 'entityType.blog_category',
+  filter_landing_page: 'entityType.filter_landing_page',
 });
 
 /** The channel-level compile warning, beside the per-rule ones that are health values. */
@@ -176,6 +179,11 @@ export const channelWarningLabels = defineEnumLabels<'automatic_overflow'>({
 export const testOutcomeLabels = defineEnumLabels<UrlRedirectSimulatedRow['outcome'] | UrlRedirectTestResult['outcome']>({
   pass: 'tester.outcome.pass',
   fail: 'tester.outcome.fail',
+  redirected: 'tester.outcome.redirected',
+  gone: 'tester.outcome.gone',
+  no_rule: 'tester.outcome.no_rule',
+  not_redirected: 'tester.outcome.not_redirected',
+  not_an_address: 'tester.outcome.not_an_address',
   loop: 'tester.outcome.loop',
   too_many_hops: 'tester.outcome.too_many_hops',
   restricted: 'tester.outcome.restricted',
@@ -194,13 +202,14 @@ export const testRunStatusLabels = defineEnumLabels<UrlRedirectTestRun['status']
 });
 
 /** Why a live tester row ended `error`. */
-export const testErrorLabels = defineEnumLabels<'timeout' | 'destination_refused' | 'response_too_large' | 'network' | 'invalid_location' | 'request_limit'>({
+export const testErrorLabels = defineEnumLabels<'timeout' | 'destination_refused' | 'response_too_large' | 'network' | 'invalid_location' | 'request_limit' | 'not_an_address'>({
   timeout: 'tester.error.timeout',
   destination_refused: 'tester.error.destination_refused',
   response_too_large: 'tester.error.response_too_large',
   network: 'tester.error.network',
   invalid_location: 'tester.error.invalid_location',
   request_limit: 'tester.error.request_limit',
+  not_an_address: 'tester.error.not_an_address',
 });
 
 /** A bulk deletion's undo state (`contracts/admin-api.md` §2a). */

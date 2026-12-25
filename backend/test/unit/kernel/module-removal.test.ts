@@ -95,8 +95,8 @@ const SUBJECT = 'google_tag_manager';
  * candidate: `admin_users/plugin.ts` imported both its route files and
  * constructed its service. It owns no entity (`AuditLogEntry` moved to the
  * kernel in T016) and no migration, so neither central registry named it, and
- * the `auditActorResolver` a root contributes is a closure over `admin_users`'
- * own service — it imports nothing from `audit_logs`. Deleting the directory
+ * `audit_logs` reads the administrators' names through `admin_users`' port, so
+ * nothing outside the module imports from it. Deleting the directory
  * really was all there was to it.
  *
  * That used to be the exceptional shape, reached by three modules out of 65,

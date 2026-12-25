@@ -414,6 +414,18 @@ describe('address reconcile — rules already at the source (213 T086, FR-024)',
     expect(h.recorded()).toEqual([]);
   });
 
+  it('sees a manual rule at the other spelling of an accented former address (issue #3147)', async () => {
+    const h = harness();
+    h.db.rules.push({ ...manualRule('chan', '/caf%C3%A9', A, 'en-US'), sourcePathFolded: '/caf%C3%A9' });
+    h.move(E1, address(E1, '/cafe\u0301'));
+    h.move(E2, address(E2, '/ko\u0301'));
+    await h.service.periodic();
+    h.move(E1, address(E1, '/moved-1'));
+    h.move(E2, address(E2, '/moved-2'));
+    await h.service.periodic();
+    expect(h.automaticRules().map((r) => [r.sourcePath, r.targetEntityId])).toEqual([['/k%C3%B3', E2]]);
+  });
+
   // Review of #2769: where the move's language has no prefix on its channel, the automatic rule's
   // browser address is its source as written, so a language-less manual rule there holds it too.
   it('creates no rule over a language-less manual rule for all channels at the former address of an unprefixed language', async () => {
