@@ -239,6 +239,26 @@ describe('CustomerDetail — detaching a customer from the organization (#3239)'
     expect(screen.queryByRole('button', { name: DETACH })).toBeNull();
   });
 
+  it('is not offered while it is still unknown whether the organization is a personal one', async () => {
+    renderDetail({ start: 'personal' });
+    const answer = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation((path: string) =>
+      path === `/api/v1/admin/organizations/${PERSONAL_ID}` ? new Promise(() => undefined) : answer(path),
+    );
+    await screen.findByText(BUNDLE.customers['detail.field.organization'] as string);
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith(`/api/v1/admin/organizations/${PERSONAL_ID}`));
+    expect(screen.queryByRole('button', { name: DETACH })).toBeNull();
+  });
+
+  it('is offered as before when the organization cannot be read', async () => {
+    renderDetail({ start: 'company' });
+    const answer = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation((path: string) =>
+      path === `/api/v1/admin/organizations/${COMPANY_ID}` ? Promise.reject(new Error('unavailable')) : answer(path),
+    );
+    expect(await screen.findByRole('button', { name: DETACH })).toBeInTheDocument();
+  });
+
   it('is not offered to a role that may not manage customers', async () => {
     renderDetail({ start: 'company', permissions: ['customers:read'] });
     await screen.findByText(BUNDLE.customers['detail.field.organization'] as string);
