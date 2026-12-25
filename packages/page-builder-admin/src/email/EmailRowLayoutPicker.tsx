@@ -7,7 +7,7 @@ import {
 } from '@endora-commerce/email-components';
 import { Button } from '@endora-commerce/admin-kit/ui';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 
 /**
  * The column-layout question asked when a row is dropped on the e-mail canvas.
@@ -26,7 +26,8 @@ export function EmailRowLayoutPicker({
   onOpenChange: (open: boolean) => void;
   onSelect: (presetId: EmailRowLayoutPresetId) => void;
 }): ReactElement | null {
-  const t = useTranslation('core');
+  const { t: translate, tPlural } = useTranslationContext();
+  const t = (key: string): string => translate('core', key);
   const descriptionId = useId();
   if (!open) return null;
 
@@ -58,7 +59,7 @@ export function EmailRowLayoutPicker({
               onOpenChange(false);
             }}
           >
-            <span className="font-medium">{preset.label}</span>
+            <span className="font-medium">{tPlural('core', 'pageBuilder.rowLayout.columns', preset.spans.length)}</span>
           </Button>
         ))}
       </div>

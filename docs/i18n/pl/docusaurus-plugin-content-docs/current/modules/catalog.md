@@ -1215,7 +1215,7 @@ widok — i dodają:
 | Odstęp wokół tekstu | Odstęp nad tekstem pod zdjęciem i po jego bokach, dla każdego progu. Próg bez wartości zachowuje odstęp właściwy stylowi karty (12 px; 8 px na karcie kompaktowej; 16 px nad tekstem i brak po bokach na karcie showcase). |
 | Ikona, wyrównanie i grubość linku „Czytaj więcej” | Na karcie showcase: **Strzałka** albo **Plus** za tekstem linku, link przy **lewej** (domyślnie) albo **prawej** krawędzi karty oraz jego grubość. Dostępna nazwa linku pozostaje jego tekstem i nazwą produktu. |
 | Odstęp (siatka) | Stopień skali odstępów albo **Własny odstęp (px)**, dla każdego progu. Siatka zapisana z odstępem w pikselach otwiera się z wartością własną o tej liczbie i wygląda jak dotąd. Odstęp siatki kategorii działa tak samo. |
-| Równa wysokość elementów (siatka) | Dla każdego progu, obok kolumn i widoku, na karcie **Responsive**; wartość zapisana wcześniej obowiązuje na każdej szerokości. Tak samo działa w siatce kategorii. |
+| Równa wysokość elementów (siatka) | Dla każdego progu, obok kolumn i widoku, na karcie **Responsywność**; wartość zapisana wcześniej obowiązuje na każdej szerokości. Tak samo działa w siatce kategorii. |
 | Przycisk pod produktami | Opcjonalny przycisk pod siatką lub sliderem. |
 
 Slider przejmuje opcje karuzeli Page Buildera: liczbę slajdów w widoku dla
