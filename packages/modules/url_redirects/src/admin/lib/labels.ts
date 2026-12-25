@@ -176,6 +176,11 @@ export const channelWarningLabels = defineEnumLabels<'automatic_overflow'>({
 export const testOutcomeLabels = defineEnumLabels<UrlRedirectSimulatedRow['outcome'] | UrlRedirectTestResult['outcome']>({
   pass: 'tester.outcome.pass',
   fail: 'tester.outcome.fail',
+  redirected: 'tester.outcome.redirected',
+  gone: 'tester.outcome.gone',
+  no_rule: 'tester.outcome.no_rule',
+  not_redirected: 'tester.outcome.not_redirected',
+  not_an_address: 'tester.outcome.not_an_address',
   loop: 'tester.outcome.loop',
   too_many_hops: 'tester.outcome.too_many_hops',
   restricted: 'tester.outcome.restricted',
@@ -194,13 +199,14 @@ export const testRunStatusLabels = defineEnumLabels<UrlRedirectTestRun['status']
 });
 
 /** Why a live tester row ended `error`. */
-export const testErrorLabels = defineEnumLabels<'timeout' | 'destination_refused' | 'response_too_large' | 'network' | 'invalid_location' | 'request_limit'>({
+export const testErrorLabels = defineEnumLabels<'timeout' | 'destination_refused' | 'response_too_large' | 'network' | 'invalid_location' | 'request_limit' | 'not_an_address'>({
   timeout: 'tester.error.timeout',
   destination_refused: 'tester.error.destination_refused',
   response_too_large: 'tester.error.response_too_large',
   network: 'tester.error.network',
   invalid_location: 'tester.error.invalid_location',
   request_limit: 'tester.error.request_limit',
+  not_an_address: 'tester.error.not_an_address',
 });
 
 /** A bulk deletion's undo state (`contracts/admin-api.md` §2a). */

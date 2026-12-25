@@ -66,9 +66,13 @@ Sources and requests are compared in one normalised form, so every spelling of a
 reaches its target in one hop:
 
 - percent-encoding is canonical (`/żółw` and `/%C5%BC%C3%B3%C5%82w` are one address);
+- an accented letter written as one character and the same letter written as a base letter followed
+  by its accent (Unicode NFC and NFD) are one letter;
 - repeated slashes collapse and one trailing slash is dropped;
 - letters are compared without case unless `url_redirects.case_sensitive` is on;
 - `.` and `..` segments are refused in a source.
+
+A target is an address to send, so it stays exactly as it was typed.
 
 A source is stored with its case as typed, so `/Old-Page` and `/old-page` are two rules. On a channel
 that compares letters without case, both would answer the same request, so the second is refused
@@ -138,6 +142,20 @@ An `always` rule whose source is a live page would hide that page, and is refuse
 `URL_REDIRECT_SHADOWS_LIVE_PAGE` until the save confirms it with `confirmShadowing`. An
 `if_not_found` rule over a live page is saved with the warning `SHADOWED_BY_LIVE_PAGE`: it applies
 only once the page is gone.
+
+A rule is over a live page when it would answer the request for that page. A rule without a
+language, at `/en/lamps`, is over the English page; at `/lamps` it is over the page of the default
+language when that language's addresses have no prefix. Where the storefront itself only sends an
+address on to its page — `/lamps` while the default language has a prefix, or that language's prefix
+while it has none — an `always` rule at that address answers before the storefront does and hides no
+page. An `if_not_found` rule there waits, and is saved with the warning
+`BEHIND_REDIRECT_TO_LIVE_PAGE`.
+
+The rule form also warns when a path target leads to no page (`TARGET_NOT_A_PAGE`): no product,
+category, CMS page or blog page of the channel has that address in any language the visitor may
+see it in, and it is not one of the storefront's own pages. The rule can be saved, for a page still
+to come. An import does not check this. A target with `$1`, one that keeps the rest of the address,
+and a file such as `/robots.txt` are not checked.
 
 ### Limits
 
@@ -494,8 +512,19 @@ The **Tester** screen checks a list of old addresses before a migration goes liv
 pasted or read from a file: one address per line, or a CSV with a `url` column and an optional
 `expected` column for the address each one should end at. A list holds at most 10 000 addresses.
 Each row of the report shows the first status, the number of redirects followed, the final address
-and status, and whether the final address is the expected one; addresses are compared after the
-same normalisation the rules use. The report downloads as a CSV.
+and status, and a result; addresses are compared after the same normalisation the rules use. The
+report downloads as a CSV.
+
+| Result | Meaning |
+| --- | --- |
+| *Passed*, *Not as expected* | The row names an expected address, and the final address is that one, or is not |
+| *Redirected* | No expected address; at least one redirect was followed |
+| *Removed (410)* | Simulate, no expected address: a rule answers `410` |
+| *No redirect rule* | Simulate, no expected address: no rule applies to the address |
+| *Not redirected* | Live, no expected address: the storefront answered without a redirect; see the final status |
+| *Not an address* | The line starts with neither `/` nor `https://`; a live run reports it as an error and sends no request |
+
+Only rows with an expected address count as passed or not as expected.
 
 - **Simulate** (`url_redirects:read`) checks the list against the channel's rules as last
   compiled, following rule to rule, with no request to a storefront and nothing saved. An address
@@ -667,7 +696,8 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   another rule already has, shows at that field; the rest are listed under the form, each marked
   as blocking the save or as a warning. A rule that would hide a live page, or chain with another
   redirect, asks to confirm the page or to flatten the chain; changing the rule withdraws the
-  confirmation. A loop is named by the old addresses of its rules, with their languages. The
+  confirmation. A loop is described once, by the old addresses of its rules, with their languages.
+  The
   entity types offered are those the modules switched on register. A product, category or CMS
   page target is picked from its list; any other type by its id, and a saved target shows the
   address it leads to, and a saved blog post or category its name when the operator may see it. Query

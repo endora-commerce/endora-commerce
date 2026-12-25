@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROTECTED_STOREFRONT_SEGMENTS, URL_LANGUAGE_PREFIX_PATTERN } from '@endora-commerce/contracts';
+import { ENTITY_ADDRESSED_SEGMENTS, PROTECTED_STOREFRONT_SEGMENTS, STOREFRONT_PAGE_SEGMENTS, URL_LANGUAGE_PREFIX_PATTERN } from '@endora-commerce/contracts';
 import { LANGUAGE_NEUTRAL_SEGMENTS, RESERVED_TOP_LEVEL_SEGMENTS } from '../../app/reserved-segments';
 
 /**
@@ -30,5 +30,10 @@ describe('the storefront areas protected from URL redirects', () => {
   it('are all segments this storefront serves', () => {
     const served = new Set(RESERVED_TOP_LEVEL_SEGMENTS);
     expect(PROTECTED_STOREFRONT_SEGMENTS.filter((segment) => !served.has(segment))).toEqual([]);
+  });
+
+  it('together with the areas a rule may send visitors to, name every segment this storefront serves', () => {
+    const named = [...PROTECTED_STOREFRONT_SEGMENTS, ...STOREFRONT_PAGE_SEGMENTS, ...ENTITY_ADDRESSED_SEGMENTS, 'blog'];
+    expect([...named].sort()).toEqual([...RESERVED_TOP_LEVEL_SEGMENTS].sort());
   });
 });

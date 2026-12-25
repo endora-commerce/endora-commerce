@@ -15,7 +15,7 @@ import { setMobileViewport } from '../../setup';
  * no picker for, the debounced live check through `POST /rules/validate` with its refusals and
  * warnings, the shadowing and flattening confirmations, the version conflict, the query and
  * "applies" fields with their explanations, the 301 default and the prefill from
- * `?notFoundEntryId=`. A loop refusal names each rule by its source and language, in cycle order.
+ * `?notFoundEntryId=`. A loop refusal is one sentence, which names its rules.
  * The bundle is empty, so every string renders as its `url_redirects.<key>` placeholder.
  *
  * T067 (designer review): a refusal about one field is shown at that field only; each issue says
@@ -371,7 +371,7 @@ describe('RuleForm (T065)', () => {
     expect(await within(check).findByText('Use /en/old or the language en-US.')).toBeInTheDocument();
   });
 
-  it('names each rule of a loop by its source followed by its language, in cycle order', async () => {
+  it('describes a loop once, in its sentence (issue #3131)', async () => {
     state.validate = {
       refusals: [
         {
@@ -392,9 +392,21 @@ describe('RuleForm (T065)', () => {
     await fillPathRule();
     const check = await screen.findByRole('region', { name: k('form.check.title') });
     expect(await within(check).findByText(k('errors.URL_REDIRECT_LOOP'))).toBeInTheDocument();
-    const loop = within(check).getByRole('list', { name: k('refusal.loopSources') });
-    expect(within(loop).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['/sommer de', '/summer']);
+    expect(within(within(check).getByText(k('errors.URL_REDIRECT_LOOP')).closest('li')!).queryByRole('list')).toBeNull();
     expect(check.textContent).not.toContain('[object Object]');
+  });
+
+  it('does not repeat a refusal the check already lists when the save is refused for it (issue #3131)', async () => {
+    const loop = { ruleIds: [RULE_ID], sources: [{ source: '/a', languageCode: null }], sourceList: '/a' };
+    state.validate = { refusals: [{ code: 'URL_REDIRECT_LOOP', details: loop }], warnings: [], normalizedSource: '/old', resolvedTarget: [] };
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    await fillPathRule();
+    await screen.findByText(k('errors.URL_REDIRECT_LOOP'));
+    state.refuseSave = { status: 409, code: 'URL_REDIRECT_LOOP', details: loop };
+    clickSave();
+    expect(await screen.findByText(k('form.saveRefusedAbove'))).toBeInTheDocument();
+    expect(screen.getAllByText(k('errors.URL_REDIRECT_LOOP'))).toHaveLength(1);
   });
 
   it('says a loop already exists when the refusal is marked preexisting (T143)', async () => {
