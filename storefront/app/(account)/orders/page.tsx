@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { listMyOrders, resolveOrderStatusLabel } from '../../../lib/api/orders';
 import { getSessionCookie } from '../../../lib/session';
 import { getServerContext } from '../../../lib/server-context';
+import { amountLabel } from '../../../lib/i18n/amount-label';
 import { formatMoney } from '../../../lib/i18n/money';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../lib/i18n/navigation';
@@ -58,7 +59,7 @@ export default async function OrdersListPage(): Promise<ReactNode> {
               <th>{t('account.orders.col.placed')}</th>
               <th>{t('account.common.status')}</th>
               <th>{t('account.orders.col.payment')}</th>
-              <th className="text-right">{t('account.common.total')}</th>
+              <th className="text-right">{amountLabel(t, 'account.common.total', 'gross')}</th>
             </tr>
           </thead>
           <tbody>

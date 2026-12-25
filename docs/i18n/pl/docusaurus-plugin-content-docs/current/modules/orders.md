@@ -890,6 +890,11 @@ z zamówieniem — dla administratora, klienta i zewnętrznego API zamówień �
 (`{ id, name, position }`) oraz dla każdej pozycji `groupId` i `position`, z pozycjami w kolejności
 wyświetlania; integracja, która je pomija, działa dalej.
 
+**Netto i brutto na zamówieniu kupującego.** Cena jednostkowa i suma częściowa są netto,
+wartość pozycji i suma do zapłaty są brutto, i każda z tych kwot jest tak podpisana,
+niezależnie od tego, w których cenach sklep pokazuje swoją ofertę. Tak samo wygląda
+zamówienie, za które płaci organizacja kupującego, oraz zamówienie bez VAT.
+
 **Co nie przenosi grup.** Faktury, zwroty, ponowne zamówienie (wypełnia koszyk), *zamów ponownie
 jako zapytanie ofertowe*, koszyk i checkout, e-maile, webhooki i przyjmowanie zamówień przez
 zewnętrzne API. Nie ma PDF zamówienia.

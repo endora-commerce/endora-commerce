@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { listRfqs, type RfqStatus, type RfqSummary } from '../../../lib/api/rfq';
 import { getSessionCookie } from '../../../lib/session';
 import { getServerContext } from '../../../lib/server-context';
+import { amountLabel } from '../../../lib/i18n/amount-label';
 import { formatMoney } from '../../../lib/i18n/money';
 import { RfqValidityMeta } from '../../../components/rfq/RfqValidityMeta';
 import type { Metadata } from 'next';
@@ -76,7 +77,7 @@ export default async function QuoteRequestsPage(): Promise<ReactNode> {
                   <th>{t('account.quoteRequests.col.number')}</th>
                   <th>{t('account.quoteRequests.col.date')}</th>
                   <th>{t('account.quoteRequests.col.lines')}</th>
-                  <th>{t('account.quoteRequests.col.value')}</th>
+                  <th>{amountLabel(t, 'account.quoteRequests.col.value', 'net')}</th>
                   <th>{t('account.common.status')}</th>
                   <th></th>
                 </tr>
@@ -89,7 +90,7 @@ export default async function QuoteRequestsPage(): Promise<ReactNode> {
                     </td>
                     <td>{new Date(r.createdAt).toLocaleDateString(locale)}</td>
                     <td>{r.lineCount}</td>
-                    <td style={{ fontWeight: 600 }}>{formatTotal(r)}</td>
+                    <td style={{ fontWeight: 600 }}>{formatTotal(r, locale)}</td>
                     <td>
                       <RfqStatusBadge
                         status={r.status}
@@ -122,10 +123,10 @@ export default async function QuoteRequestsPage(): Promise<ReactNode> {
   );
 }
 
-function formatTotal(r: RfqSummary): string {
+function formatTotal(r: RfqSummary, locale: string): string {
   const total = r.totalAtAgreedPrice ?? r.totalAtCustomerPrice;
   if (total === null) return '—';
-  return formatMoney(total, r.currency);
+  return formatMoney(total, r.currency, locale);
 }
 
 function RfqStatusBadge({
