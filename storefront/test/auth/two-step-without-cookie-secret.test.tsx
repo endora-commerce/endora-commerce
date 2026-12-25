@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cloneElement, isValidElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { visibleText } from '../account/i18n/text';
 import { actionsOf, form, redirectOf } from '../url-errors/actions';
@@ -82,8 +83,19 @@ const { default: SecurityPage } = await import('../../app/account/security/page'
 const { default: LoginPage } = await import('../../app/(auth)/login/page');
 
 type Page = (props: { searchParams: Promise<Record<string, string>> }) => unknown;
+/**
+ * The page's tree with its synchronous panels rendered: `StartPanel` and `ActivePanel` hold the
+ * forms whose actions `actionsOf` looks for, and an unrendered component shows it no props of theirs.
+ */
+function expand(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(expand);
+  if (!isValidElement(node)) return node;
+  if (typeof node.type === 'function') return expand((node.type as (props: unknown) => unknown)(node.props));
+  const props = node.props as { children?: ReactNode };
+  return props.children === undefined ? node : cloneElement(node, {}, expand(props.children) as ReactNode);
+}
 async function tree(page: Page, sp: Record<string, string> = {}): Promise<unknown> {
-  return page({ searchParams: Promise.resolve(sp) });
+  return expand(await page({ searchParams: Promise.resolve(sp) }));
 }
 async function text(page: Page, sp: Record<string, string>): Promise<string> {
   return visibleText(renderToString(<>{(await tree(page, sp)) as React.ReactNode}</>));
