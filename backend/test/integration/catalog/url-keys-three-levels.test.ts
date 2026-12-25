@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, productPath, type CatalogProductCommandPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, productPath, type CatalogProductCommandPort, type ProductUrlRedirect } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ADMIN, scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/scoped-values-fixture.js';
@@ -31,7 +31,7 @@ describe('174 US2 — URL keys at G, C and C×L (T030)', () => {
   const ok = async (productId: string, body: object) => {
     const res = await putKeys(productId, body);
     expect(res.statusCode, res.body).toBe(200);
-    return res.json() as { data: { redirects?: Array<{ channelId: string; languageCode: string; key: string }> } };
+    return res.json() as { data: { redirects?: ProductUrlRedirect[] } };
   };
   const errorOf = (res: Awaited<ReturnType<typeof putKeys>>) => (res.json() as { error: { code: string; details: Record<string, unknown> } }).error;
 
@@ -201,8 +201,7 @@ describe('174 US2 — URL keys at G, C and C×L (T030)', () => {
       const p = await fx.product({ channels: [channel] });
       await ok(p, { channelKeys: [at(null, `${base}-c`)] });
       const covered = await ok(p, { channelKeys: [at('pl-PL', `${base}-pl`), at('en-US', `${base}-en`)] });
-      const redirects = (covered.data.redirects ?? []) as Array<{ id: string; key: string }>;
-      for (const { id } of redirects.filter((row) => row.key === key(`${base}-c`))) {
+      for (const { id } of (covered.data.redirects ?? []).filter((row) => row.key === key(`${base}-c`))) {
         const res = await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/catalog/products/${p}/url-redirects/${id}`, ...ADMIN });
         expect(res.statusCode, res.body).toBeLessThan(300);
       }
