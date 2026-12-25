@@ -56,10 +56,10 @@ export interface ReturnNotifierEmailOptions {
   resolveLanguage?: (salesChannelId: string) => Promise<string>;
   log?: ReturnEmailLog;
   /**
-   * `specs/181-guest-complaints/` FR-044 — a guest case's current tracking link,
-   * `<storefront>/returns/track/<token>`, re-derived at send time; `''` without a base.
+   * `specs/181-guest-complaints/` FR-044 — a guest case's current tracking link on the
+   * case's channel, `<storefront>/returns/track/<token>`, re-derived at send time; `''` without a base.
    */
-  guestTrackingUrl?: (returnCaseId: string, trackingVersion: number) => string;
+  guestTrackingUrl?: (rc: { id: string; salesChannelId: string }, trackingVersion: number) => Promise<string>;
 }
 
 /** Where one of the two e-mails goes: the account's address, or a guest's (181 research R-7). */
@@ -195,7 +195,7 @@ export class ReturnEmailNotifier implements ReturnNotifier {
       return to ? { to, guest: null } : null;
     }
     const trackingUrl =
-      rc.trackingVersion != null ? (this.emailOptions.guestTrackingUrl?.(rc.id, rc.trackingVersion) ?? '') : '';
+      rc.trackingVersion != null ? ((await this.emailOptions.guestTrackingUrl?.(rc, rc.trackingVersion)) ?? '') : '';
     if (trackingUrl === '') return null;
     return { to: message.to, guest: { code: message.code, trackingUrl } };
   }

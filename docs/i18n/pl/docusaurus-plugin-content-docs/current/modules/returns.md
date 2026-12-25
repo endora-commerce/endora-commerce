@@ -173,6 +173,9 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   Tłumaczenia; w przeciwnym razie jest po angielsku. Status jest nazywany w języku wiadomości, potem
   nazwą zapisaną dla tego samego języka głównego, potem swoją nazwą domyślną, a na końcu nazwą
   angielską.
+- **Odnośniki** — odnośnik w wiadomości do klienta albo gościa otwiera sklep kanału sprzedaży tej
+  sprawy: jego **Storefront URL** (`sales_channels.storefront_url`), a gdy kanał go nie ma albo
+  wartość nie jest adresem http(s), `STOREFRONT_BASE_URL`.
 - **Dzwonek w panelu** — każdy aktywny administrator, który może przeglądać zwroty (`returns:read`),
   dostaje jeden wpis na nową sprawę z jej rodzajem, oznaczeniem i datą złożenia oraz odnośnikiem do
   niej. Wpis nie podaje klienta ani organizacji. Gdy moduł **Admin notifications** (`admin_notifications`) jest
