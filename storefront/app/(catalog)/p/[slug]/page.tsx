@@ -250,8 +250,11 @@ export default async function ProductPage({
     }
   }
 
-  // A linked product or a set line carries its net price alone: beside a gross price it says so.
-  const netLabel = resolved?.displayMode === 'gross_only' ? t('commerce.common.net') : undefined;
+  // Issue #3164 — a linked product or a set line shows the gross on a store that shows gross prices, at
+  // its own rate. Where it shows the net on a store that shows gross prices too, it says so.
+  const showsGross = resolved?.displayMode === 'gross_only' || resolved?.displayMode === 'both';
+  const netLabel = showsGross ? t('commerce.common.net') : undefined;
+  const grossLabel = resolved?.displayMode === 'gross_only' ? t('commerce.common.gross') : undefined;
 
   // The "Add to compare" toggle rides in the ProductBuyActions second row when
   // that row renders; otherwise it's shown on its own below the action zone.
@@ -570,6 +573,7 @@ export default async function ProductPage({
               addToCartAction={addGroupedToCartAction}
               locale={locale}
               netLabel={netLabel}
+              grossLabel={grossLabel}
             />
           ) : null}
 
@@ -604,6 +608,7 @@ export default async function ProductPage({
           }}
           locale={locale}
           netLabel={netLabel}
+          grossLabel={grossLabel}
         />
       ) : null}
       <Hook code="product.bottom" />

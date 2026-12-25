@@ -19,6 +19,7 @@ import { GroupedItem } from '../entities/grouped-item.entity.js';
 import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.js';
 import { BundleSlot } from '../entities/bundle-slot.entity.js';
 import { BundleSlotOption } from '../entities/bundle-slot-option.entity.js';
+import { vatRateFieldFor, type BuyerVatRates } from './product-vat-rates.js';
 import { resolvePrimaryAssetUrls } from './primary-asset-url.js';
 import { effectiveGallery, loadGalleryScopes } from './gallery-scopes.js';
 import { loadAttachmentsAtScope, loadPackagingUnitNamesAtScope } from './attachment-packaging-scopes.js';
@@ -221,6 +222,8 @@ export interface CatalogQueryContext {
    * by nobody. Two route files pass it; `tsc` names the third.
    */
   audience: ProductAudience;
+  /** Issue #3164 — the buyer's VAT rates, for the products a product answers with it. */
+  vatRates?: BuyerVatRates | undefined;
   /**
    * Language preference — BCP-47. Used to pick the right string out of the
    * multilingual JSONB blobs. Falls back to the Sales Channel's default language,
@@ -2619,6 +2622,7 @@ export class CatalogQueryService {
         {
           resolvedChannel: ctx.resolvedChannel,
           audience: ctx.audience,
+          ...(ctx.vatRates ? { vatRates: ctx.vatRates } : {}),
           ...(ctx.preferredLanguage ? { preferredLanguage: ctx.preferredLanguage } : {}),
         },
       );
@@ -2754,6 +2758,7 @@ export class CatalogQueryService {
         name: string;
         primaryAssetUrl: string | null;
         price: { amount: number; currency: string } | null;
+        vatRate?: number | null;
       }
     >
   > {
@@ -2764,6 +2769,7 @@ export class CatalogQueryService {
       name: string;
       primaryAssetUrl: string | null;
       price: { amount: number; currency: string } | null;
+      vatRate?: number | null;
     }>();
     if (ids.length === 0) return result;
     // Feature 163 — a child or option off at (C, L), outside its window or
@@ -2790,6 +2796,7 @@ export class CatalogQueryService {
     const overrideCtx = this.#overrideContext(channel, ctx.preferredLanguage);
     // Feature 163 (R28) — a child's link is its effective key at (C, L).
     const effectiveKeys = await this.#effectiveKeysAt(em, products, ctx);
+    const vatRateOf = await vatRateFieldFor(ctx.vatRates, products);
     for (const p of products) {
       const price = this.#summaryPrice(resolvedPrices, p.id);
       result.set(p.id, {
@@ -2804,6 +2811,7 @@ export class CatalogQueryService {
         ) ?? '',
         primaryAssetUrl: assetUrlByProduct.get(p.id) ?? null,
         price,
+        ...vatRateOf(p),
       });
     }
     return result;

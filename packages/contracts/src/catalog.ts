@@ -426,6 +426,8 @@ const productLinkSummarySchemaInline = z.object({
     name: z.string(),
     primaryAssetUrl: z.string().nullable(),
     price: moneySchema.nullable(),
+    /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+    vatRate: z.number().finite().nonnegative().nullable().optional(),
   }),
 });
 
@@ -516,6 +518,8 @@ export const productDetailSchema = productSummarySchema.extend({
           name: z.string(),
           primaryAssetUrl: z.string().nullable(),
           price: moneySchema.nullable(),
+          /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+          vatRate: z.number().finite().nonnegative().nullable().optional(),
         }),
       }),
     )
@@ -540,6 +544,8 @@ export const productDetailSchema = productSummarySchema.extend({
               name: z.string(),
               primaryAssetUrl: z.string().nullable(),
               price: moneySchema.nullable(),
+              /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+              vatRate: z.number().finite().nonnegative().nullable().optional(),
             }),
           }),
         ),
@@ -2510,6 +2516,8 @@ export const productLinkSummarySchema = z.object({
     name: z.string(),
     primaryAssetUrl: z.string().nullable(),
     price: moneySchema.nullable(),
+    /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+    vatRate: z.number().finite().nonnegative().nullable().optional(),
   }),
 });
 export type ProductLinkSummary = z.infer<typeof productLinkSummarySchema>;

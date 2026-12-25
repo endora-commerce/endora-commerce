@@ -421,6 +421,12 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   produktu. Gdy odpowiedź nie zawiera stawki (`null`, gdy nie udało się jej odczytać, albo brak pola
   w starszym backendzie), sklep pokazuje cenę netto z oznaczeniem „netto” i nigdy nie wylicza
   brutto według przyjętej z góry stawki.
+- **Własną stawkę `vatRate` ma też każdy produkt powiązany, droższy zamiennik i pozycja zestawu.** W
+  sklepie pokazującym tylko ceny brutto ich ceny na stronie produktu są cenami brutto, każda według
+  własnej stawki. W sklepie pokazującym obie ceny te małe kafelki mają miejsce na jedną: cenę netto z
+  oznaczeniem „netto”. Tak samo jest w blokach produktów na stronach z treścią i w podpowiedziach
+  pod polem wyszukiwania. Podpowiedź nie zawiera stawki, więc w sklepie pokazującym tylko ceny brutto
+  pozostaje przy niej cena netto z oznaczeniem „netto”.
 
 Dla programistów: ścieżki list wyceniają całą stronę jednym zbiorczym wywołaniem —
 `resolveListingPrices` albo `resolveListingPriceDetails` tam, gdzie strona pokazuje podział

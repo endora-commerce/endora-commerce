@@ -79,7 +79,7 @@ export interface SearchAutocompleteProps {
    *  suggestion whose buyer price is below the catalogue price. */
   listPriceLabel: string;
   yourPriceLabel: string;
-  /** The word "net", shown beside a suggestion's price on a store that shows gross prices. */
+  /** The word "net", shown beside a suggestion's price on a store that shows gross prices, alone or beside the net. */
   netLabel?: string | undefined;
   /**
    * Translated "see all results" link label. Kept as a plain string so
@@ -388,7 +388,7 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
  *   - a resolved sale price → show it, with the base price struck through.
  *   - otherwise → the resolved base price, falling back to the legacy
  *     `ProductSummary.price` projection when the resolver wasn't wired.
- *   - `gross_only` → a suggestion carries no VAT rate, so its price stays the net and says so.
+ *   - `gross_only`, `both` → a suggestion shows the net alone, so it says that it is net.
  *   - `listPrice` present (feature 161, FR-026) → the catalogue price above
  *     the buyer's, both labelled; whether it is present is the backend's call.
  *
@@ -416,7 +416,7 @@ export function renderSuggestionPrice(
     : null;
 
   const netTag =
-    p.priceDisplayMode === 'gross_only' && labels.net ? (
+    (p.priceDisplayMode === 'gross_only' || p.priceDisplayMode === 'both') && labels.net ? (
       <span className="text-[10px] font-normal text-muted"> {labels.net}</span>
     ) : null;
 
