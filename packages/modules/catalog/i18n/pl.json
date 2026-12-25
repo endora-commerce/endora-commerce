@@ -1730,6 +1730,7 @@
   "productEditor.save.error.requiredEmptyScoped": "Ta wartość nie może być tutaj pusta. Wpisz wartość albo zaznacz „Użyj wartości z zakresu: {scope}”.",
   "productEditor.save.error.seoOff": "SEO jest wyłączone, więc zmian SEO nie można zapisać. Nic nie zapisano. Usuń zmiany SEO albo włącz SEO.",
   "productEditor.save.error.subjectGone": "Nic nie zapisano: element, do którego odnosiła się zmiana, został w międzyczasie usunięty. Ta zmiana została odrzucona; zapisz ponownie.",
+  "productEditor.save.error.urlKeyInvalid": "Użyj małych liter a–z (bez polskich znaków), cyfr i myślników, np. sruba-plaska-0161.",
   "productEditor.save.noChanges": "Brak niezapisanych zmian",
   "productEditor.save.reloadDiscarding": "Przeładuj (odrzuca niezapisane zmiany)",
   "productEditor.save.reloaded": "Załadowano aktualne wartości. Niezapisane zmiany zostały odrzucone.",

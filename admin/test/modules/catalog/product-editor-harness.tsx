@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import type { ScopeRef, ScopedValuesResponse } from '@endora-commerce/contracts';
 import catalogEn from '../../../../packages/modules/catalog/i18n/en.json';
+import catalogPl from '../../../../packages/modules/catalog/i18n/pl.json';
 import { adminSession, everyDeclaredModule, modulePresence, withSession } from '../../helpers/render-with-session';
 import { shippedCoreBundle } from '../../helpers/core-bundle';
 import { scopedField, scopedValuesResponse } from '../../helpers/scoped-values-fixtures';
@@ -111,13 +112,18 @@ export function renderEditor(
     absent?: readonly string[];
     /** Test-only modules to report present beside every declared one (feature 180, SC-006). */
     present?: readonly string[];
+    /** The operator's language; the shipped catalog and core bundles of it are served. */
+    language?: 'en' | 'pl';
   } = {},
 ): RenderResult {
   return render(
     <StrictMode>
       <TranslationProvider
-        language="en"
-        initialBundle={{ catalog: catalogEn as Record<string, string>, ...shippedCoreBundle('en') }}
+        language={options.language ?? 'en'}
+        initialBundle={{
+          catalog: (options.language === 'pl' ? catalogPl : catalogEn) as Record<string, string>,
+          ...shippedCoreBundle(options.language ?? 'en'),
+        }}
       >
         {withSession(
           <MemoryRouter initialEntries={[options.url ?? `/catalog/products/${PRODUCT_ID}`]}>
@@ -149,6 +155,7 @@ export function renderEditor(
 }
 
 export const en = catalogEn as Record<string, string>;
+export const pl = catalogPl as Record<string, string>;
 
 /** The kit's "Applies immediately" badge as it ships in the `core` bundle (feature 180, #407). */
 export const IMMEDIATE_BADGE = (shippedCoreBundle('en').core as Record<string, string>)['saveSession.immediateBadge']!;
