@@ -128,14 +128,18 @@ Klient prywatny dostaje e-mail `customer_email_verification`:
   adres nie jest zweryfikowany,
 - po zmianie adresu przez administratora, bo nowy adres wymaga własnego potwierdzenia.
 
-E-mail wychodzi na kanale sprzedaży i w języku żądania. Po zmianie przez administratora są to kanał
-organizacji klienta i język e-maili zapisany na koncie. Treść jest szablonem w **E-mailach
+E-mail wychodzi na kanale sprzedaży i w języku żądania. Po zmianie przez administratora są to kanał, na
+którym organizacja klienta się zarejestrowała, a bez niego jej jedyny kanał albo domyślny, oraz język
+e-maili zapisany na koncie. Treść jest szablonem w **E-mailach
 transakcyjnych**, po angielsku i po polsku; tego e-maila nie można wyłączyć, a bez definicji szablonu
-wysyłana jest zwykła wiadomość po angielsku. Link otwiera stronę `/verify` i działa przez 48 godzin.
+wysyłana jest zwykła wiadomość po angielsku. Link otwiera stronę `/verify`, na której adres
+weryfikuje jeden przycisk; samo otwarcie strony niczego nie weryfikuje. Link działa przez 48 godzin
+albo do wysłania nowszego. Dziennik dostarczania nie przechowuje linku.
 Klient, którego prośba o dołączenie do firmy czeka na potwierdzenie adresu, dostaje zamiast niego
 wiadomość o tej prośbie, z linkiem tego samego rodzaju.
 
-*Wyślij ponownie* jest ograniczone do 5 e-maili na godzinę dla jednego konta i 5 dla jednego adresu.
+*Wyślij ponownie* jest ograniczone do 5 e-maili na godzinę dla jednego konta i dla jednego adresu oraz
+do 10 na dobę dla jednego adresu.
 Odpowiedź jest taka sama niezależnie od tego, czy e-mail wychodzi, a strona mówi, ile odczekać.
 
 E-mail wychodzi z kolejki `organizations.email_verification.request` w procesie roboczym, w najwyżej

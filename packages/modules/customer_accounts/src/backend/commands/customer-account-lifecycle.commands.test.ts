@@ -16,7 +16,7 @@
  * refused before anything is read.
  */
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
 import { EventBus } from '@endora-commerce/platform/events';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
@@ -771,7 +771,9 @@ describe('customer_account.update_profile / .email_verified', () => {
     expect(account.emailVerifiedAt).toBeNull();
     expect(h.entries).toEqual([]);
 
+    const read = vi.spyOn(h.em, 'findOne');
     await stamp('now@example.test');
+    expect(read.mock.calls.at(-1)![2 as never], 'the address compared is the one in the database').toMatchObject({ refresh: true });
     expect(account.emailVerifiedAt).toBeInstanceOf(Date);
     expect(await refusal(stamp('before@example.test'))).toEqual(refused);
   });

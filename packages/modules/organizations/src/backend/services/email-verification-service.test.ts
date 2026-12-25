@@ -239,6 +239,21 @@ describe('EmailVerificationService.verify — the address the link was sent to (
   });
 });
 
+describe('EmailVerificationService.verify — a link that a newer one retired (issue #3174)', () => {
+  it('is refused while the address is not verified', async () => {
+    const h = harness('active');
+    Object.assign(h.token, { consumedAt: new Date() });
+    await expect(h.service.verify(RAW_TOKEN)).rejects.toMatchObject({ statusCode: 400, code: 'TOKEN_INVALID_OR_EXPIRED' });
+    expect(h.runs).toEqual([]);
+  });
+
+  it('is refused when it was sent to another address, though the account is verified', async () => {
+    const h = harness('active', { emailVerifiedAt: STAMP });
+    Object.assign(h.token, { consumedAt: new Date(), recipientProof: recipientProofOf(RAW_TOKEN, 'old@example.test') });
+    await expect(h.service.verify(RAW_TOKEN)).rejects.toMatchObject({ statusCode: 400, code: 'TOKEN_INVALID_OR_EXPIRED' });
+  });
+});
+
 describe('EmailVerificationService.verify — the Organization status (issue #1893)', () => {
   it('leaves a pending organization pending: the operator, not the link, approves it', async () => {
     const h = harness('pending_verification');

@@ -241,7 +241,7 @@ export const account = defineMessages({
       'Open the link in our verification email to confirm this address. You can use your account in the meantime.',
     'account.profile.verification.resend': 'Send again',
     'account.profile.verification.sent':
-      'We are sending a new link to {email}. If it does not arrive, check your spam folder. After several requests, wait an hour before the next one.',
+      'We are sending a new link to {email}. If it does not arrive, check your spam folder. Only the newest link works. After several requests, wait at least an hour before the next one.',
     'account.profile.verification.error': 'The message could not be sent. Try again.',
     'account.profile.twoFactor': 'Two-step verification',
     'account.profile.twoFactorEnabled': 'Enabled',
@@ -1240,7 +1240,7 @@ export const account = defineMessages({
       'Otwórz link z naszej wiadomości weryfikacyjnej, aby potwierdzić ten adres. Do tego czasu możesz korzystać z konta.',
     'account.profile.verification.resend': 'Wyślij ponownie',
     'account.profile.verification.sent':
-      'Wysyłamy nowy link na adres {email}. Jeśli nie dotrze, sprawdź folder ze spamem. Po kilku prośbach odczekaj godzinę przed następną.',
+      'Wysyłamy nowy link na adres {email}. Jeśli nie dotrze, sprawdź folder ze spamem. Działa tylko najnowszy link. Po kilku prośbach odczekaj co najmniej godzinę przed następną.',
     'account.profile.verification.error': 'Nie udało się wysłać wiadomości. Spróbuj ponownie.',
     'account.profile.twoFactor': 'Weryfikacja dwuetapowa',
     'account.profile.twoFactorEnabled': 'Włączone',

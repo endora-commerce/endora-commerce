@@ -128,6 +128,7 @@ import { PasswordResetDelivery } from './services/password-reset-delivery.js';
 import { PasswordResetThrottleNotices, type ThrottleNoticeStore } from './services/password-reset-throttle-notices.js';
 import { InvitationCreateLimit, type InvitationCreateLimitStore } from './services/invitation-create-limit.js';
 import { EmailVerificationDelivery } from './services/email-verification-delivery.js';
+import { ownMailChannelId } from './services/mail-channel.js';
 import { EmailVerificationResendLimit } from './services/email-verification-resend-limit.js';
 import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import {
@@ -1622,13 +1623,11 @@ export function registerModule(ctx: ModuleContext): void {
           new EmailVerificationDelivery({
             emFactory,
             accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
-            organizationChannelIds: async (organizationId) =>
-              (
-                await lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity(
-                  'organization',
-                  organizationId,
-                )
-              ).map((channel) => channel.id),
+            accountChannelId: async (organizationId) => {
+              const organization = await emFactory().findOne(Organization, { id: organizationId });
+              const own = organization ? ownMailChannelId(organization, await connectedChannels(organizationId)) : null;
+              return own ?? (await cradle().salesChannelResolutionPort.getSystemDefault()).id;
+            },
             channelById: (salesChannelId) => cradle().salesChannelResolutionPort.getById(salesChannelId),
             originFor: createStorefrontOriginResolver(
               (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),

@@ -33,6 +33,8 @@ interface SentMessage {
   subject?: string;
   text?: string;
   kind?: string;
+  messageId?: string;
+  meta?: object;
 }
 
 describe('organizations — a customer proves their e-mail address (issue #3174)', () => {
@@ -180,6 +182,27 @@ describe('organizations — a customer proves their e-mail address (issue #3174)
     expect(sent).toEqual([]);
   });
 
+  it('a message that went out is not sent again because its progress could not be recorded', async () => {
+    const customer = await register();
+    const processor = h.container.resolve<(job: unknown) => Promise<void>>('organizationsEmailVerificationProcessor');
+    await processor({
+      data: jobs[0]!,
+      progress: undefined,
+      updateProgress: async () => {
+        throw new Error('queue unreachable');
+      },
+    });
+    expect(sent.map((message) => message.to)).toEqual([customer.email]);
+  });
+
+  it('the delivery log keeps no link', async () => {
+    const customer = await register();
+    const token = await linkTokenOf(customer.email);
+    const { meta, messageId } = sent.at(-1)!;
+    expect(meta).toMatchObject({ customerAccountId: customer.id });
+    expect(JSON.stringify({ meta, messageId })).not.toContain(token);
+  });
+
   it.each([
     ['verified meanwhile', { emailVerifiedAt: new Date() }],
     ['blocked', { blockedAt: new Date() }],
@@ -192,7 +215,7 @@ describe('organizations — a customer proves their e-mail address (issue #3174)
   });
 
   describe('Send again', () => {
-    it('sends another message, in the language of the page; the first link still works', async () => {
+    it('sends another message, in the language of the page; the link before it works no longer', async () => {
       const customer = await register();
       const first = await linkTokenOf(customer.email);
 
@@ -201,9 +224,11 @@ describe('organizations — a customer proves their e-mail address (issue #3174)
       expect(res.body).toBe('');
       expect(jobs).toEqual([{ customerAccountId: customer.id, salesChannelId: channel.id, language: 'en-US' }]);
 
-      expect(await linkTokenOf(customer.email)).not.toBe(first);
+      const second = await linkTokenOf(customer.email);
       expect(sent.at(-1)!.subject).toContain('Verify your email address');
-      expect((await verify(first)).statusCode).toBe(200);
+      expect(await verify(first)).toMatchObject({ statusCode: 400 });
+      expect((await account(customer.id)).emailVerifiedAt ?? null).toBeNull();
+      expect((await verify(second)).statusCode).toBe(200);
     });
 
     it('answers the same over the limit, for a verified account and without a queue, and sends nothing', async () => {
@@ -274,6 +299,37 @@ describe('organizations — a customer proves their e-mail address (issue #3174)
       expect(sent[0]!.text).toContain(`${ORIGIN}/en/verify?token=`);
       expect((await verify(token)).statusCode).toBe(200);
       expect((await account(customer.id)).emailVerifiedAt).toBeInstanceOf(Date);
+    });
+
+    it.each([
+      ['the channel the customer belongs to, not the first of several', true],
+      ['the default channel when it belongs to several and registered on none', false],
+    ])('links to %s', async (_what, recorded) => {
+      const customer = await register();
+      const { organizationId } = await account(customer.id);
+      const em = h.em().fork();
+      const other = em.create(SalesChannel, {
+        code: `verify_other_${stamp}_${seq++}`,
+        name: { 'en-US': 'Other', 'pl-PL': 'Inny' },
+        defaultLanguage: 'pl-PL',
+        languages: ['pl-PL', 'en-US'],
+        defaultCurrency: 'PLN',
+        currencies: ['PLN'],
+      });
+      await em.persist(other).flush();
+      await h.salesChannels.cache.invalidateAll();
+      await em.getConnection().execute(
+        `insert into sales_channel_organizations (sales_channel_id, organization_id) values (?, ?)`,
+        [other.id, organizationId],
+      );
+      await em.getConnection().execute(`update organizations set registered_sales_channel_id = ? where id = ?`, [
+        recorded ? channel.id : null,
+        organizationId,
+      ]);
+      const email = `verify-channel-${stamp}-${seq++}@example.test`;
+      expect((await patchEmail(customer, email)).statusCode).toBe(200);
+      await linkTokenOf(email);
+      expect(sent.at(-1)!.text!.includes(ORIGIN)).toBe(recorded);
     });
 
     it('is not proven by the link sent to the address before it', async () => {

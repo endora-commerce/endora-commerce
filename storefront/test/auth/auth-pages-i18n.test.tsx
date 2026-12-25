@@ -21,7 +21,6 @@ const mfa = {
   recoveryFlash: null as string[] | null,
   setup: null as { secret: string; otpauthUri: string } | null,
 };
-const verify = { fails: false };
 const session = { cookie: 'session' as string | null };
 
 vi.mock('../../lib/server-context', () => ({
@@ -58,9 +57,6 @@ vi.mock('../../lib/api/mfa', () => ({
   getMfaStatus: vi.fn(async () => mfa.status),
 }));
 vi.mock('../../lib/api/auth', () => ({
-  verifyEmail: vi.fn(async () => {
-    if (verify.fails) throw new Error('network');
-  }),
   registerOrganization: vi.fn(),
 }));
 // Feature 173 — the registration page renders the registry lookup when it is on.
@@ -77,7 +73,6 @@ const { default: RegisterCustomerPage } = await import('../../app/(auth)/registe
 const { default: InvitationPage } = await import('../../app/(auth)/invitations/[token]/accept/page');
 const { default: ResetRequestPage } = await import('../../app/(auth)/password-reset/request/page');
 const { default: ResetConfirmPage } = await import('../../app/(auth)/password-reset/confirm/page');
-const { verifyEmail } = await import('../../lib/api/auth');
 const { default: VerifyPage } = await import('../../app/(auth)/verify/page');
 const { default: SecurityPage } = await import('../../app/account/security/page');
 const { default: OrganizationSecurityPage } = await import(
@@ -129,7 +124,6 @@ beforeEach(() => {
   };
   mfa.recoveryFlash = null;
   mfa.setup = null;
-  verify.fails = false;
   session.cookie = 'session';
 });
 
@@ -235,35 +229,34 @@ inBoth('the password updated page', () => render(ResetConfirmPage, { status: 'do
   'pl-PL': ['Hasło zostało zmienione', 'Przejdź do logowania'],
 });
 
-const verifiedSignedOut = () => {
+const verifySignedOut = (params: Record<string, string>) => () => {
   session.cookie = null;
-  return render(VerifyPage, { token: 'abc' });
+  return render(VerifyPage, params);
 };
 
-inBoth('the verified e-mail', verifiedSignedOut, {
+inBoth('the page of a verification link', () => render(VerifyPage, { token: 'abc' }), {
+  'en-US': ['Email verification', 'Confirm that this email address is yours.', 'Confirm address'],
+  'pl-PL': ['Weryfikacja adresu e-mail', 'Potwierdź, że ten adres e-mail należy do Ciebie.', 'Potwierdź adres'],
+});
+
+inBoth('a verification that failed for want of an answer', () => render(VerifyPage, { token: 'abc', error: 'failed' }), {
+  'en-US': ['Verification failed. Try again.', 'Confirm address'],
+  'pl-PL': ['Weryfikacja nie powiodła się. Spróbuj ponownie.', 'Potwierdź adres'],
+});
+
+inBoth('the verified e-mail', verifySignedOut({ status: 'done' }), {
   'en-US': ['Email verification', 'Your email is verified.', 'Sign in to continue'],
   'pl-PL': ['Weryfikacja adresu e-mail', 'Twój adres e-mail został zweryfikowany.', 'Zaloguj się, aby kontynuować'],
 });
 
-inBoth('the verified e-mail of a signed-in customer', () => render(VerifyPage, { token: 'abc' }), {
+inBoth('the verified e-mail of a signed-in customer', () => render(VerifyPage, { status: 'done' }), {
   'en-US': ['Your email is verified.', 'Go to your account'],
   'pl-PL': ['Twój adres e-mail został zweryfikowany.', 'Przejdź do swojego konta'],
 });
 
-it('the verification asks for the page’s language and sales channel, which the refusal is written in', async () => {
-  context.locale = 'en-US';
-  await render(VerifyPage, { token: 'abc' });
-  expect(vi.mocked(verifyEmail)).toHaveBeenLastCalledWith('abc', { salesChannelCode: 'trade', locale: 'en-US' });
-});
-
-describe('a verification that failed for want of an answer', () => {
-  it('says so in the page language', async () => {
-    verify.fails = true;
-    context.locale = 'pl-PL';
-    const html = await render(VerifyPage, { token: 'abc' });
-    expect(html).toContain('Weryfikacja nie powiodła się.');
-    expect(html).toContain('Potrzebujesz nowego linku?');
-  });
+inBoth('a verification link that was refused', () => render(VerifyPage, { status: 'invalid' }), {
+  'en-US': ['This link is invalid or has expired.', 'Send it again from your account'],
+  'pl-PL': ['Ten link jest nieprawidłowy lub wygasł.', 'Wyślij go ponownie ze swojego konta'],
 });
 
 inBoth('the account security page with 2FA off', () => render(SecurityPage), {

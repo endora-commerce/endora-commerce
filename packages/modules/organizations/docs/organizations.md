@@ -132,16 +132,19 @@ A private customer gets the `customer_email_verification` e-mail:
   of its own.
 
 It goes out on the sales channel and in the language of the request. After an
-administrator's change these are the channel of the customer's organization and
-the e-mail language of the account. The wording is a template under
+administrator's change these are the channel the customer's organization
+registered on, or else its only channel or the default one, and the e-mail
+language of the account. The wording is a template under
 **Transactional emails**, in English and Polish; the e-mail cannot be switched
 off, and without a template definition it falls back to a plain English message.
-Its link opens `/verify` and works for 48 hours. A customer whose request to join
+Its link opens `/verify`, where one button verifies the address; opening the page
+alone verifies nothing. It works for 48 hours, or until a newer link is sent.
+The delivery log keeps no link. A customer whose request to join
 a company waits for the address gets the message about that request instead, with
 a link of the same kind.
 
-*Send again* is limited to 5 e-mails an hour for one account and 5 for one
-address. The answer is the same whether or not an e-mail goes out, and the page
+*Send again* is limited to 5 e-mails an hour for one account and for one
+address, and 10 a day for one address. The answer is the same whether or not an e-mail goes out, and the page
 says how long to wait.
 
 The e-mail is sent from the `organizations.email_verification.request` queue in

@@ -73,11 +73,12 @@ export class EmailVerificationService {
     if (!customer.organizationId) throw verificationTokenRefused('Verification flow requires an Organization.');
     const organization = await em.findOne(Organization, { id: customer.organizationId });
     if (!organization) throw verificationTokenRefused('Associated organization was removed.');
-    if (token.consumedAt) return alreadyVerified(customer, organization.id);
-    // The link proves the address it was sent to, which must be the account's own today.
+    // The link proves the address it was sent to, which must be the account's own today:
+    // for a link followed again and for one that a newer link retired as well.
     if (token.recipientProof !== recipientProofOf(rawToken, customer.email)) {
       throw verificationTokenRefused('Verification token was issued for another address.');
     }
+    if (token.consumedAt) return alreadyVerified(customer, organization.id);
 
     try {
       return await this.deps.commandBus.run(
