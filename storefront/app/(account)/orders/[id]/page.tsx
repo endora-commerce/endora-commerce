@@ -17,7 +17,7 @@ import { mayStartReturn, orderReturnAction, type OrderReturnAction } from '../..
 import { getMe } from '../../../../lib/api/account';
 import { memberSession } from '../../../../lib/commerce-permissions';
 import { orderBuyerActions } from '../../../../lib/orders/order-actions';
-import { listMyOrderInvoices, invoiceDownloadUrl } from '../../../../lib/api/invoices';
+import { getOrderTransferDetails, listMyOrderInvoices, invoiceDownloadUrl } from '../../../../lib/api/invoices';
 import { getSessionCookie } from '../../../../lib/session';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
@@ -25,6 +25,7 @@ import { isRecordId } from '../../../../lib/record-id';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
 import { OrderItemsTable } from '../../../../components/orders/OrderItemsTable';
+import { TransferDetails } from '../../../../components/checkout/TransferDetails';
 import { OrderPayerLine } from '../../../../components/account/PaidOrders';
 import { PurchaseTracker } from '../../../../components/analytics/EcommerceTrackers';
 import { purchaseTrackingPayload } from '../../../../lib/analytics/purchase-eligibility';
@@ -130,6 +131,10 @@ export default async function OrderConfirmationPage({
   // order is always a gateway order and `canRetryPayment` is always true for
   // it. Widening this would print both.
   const awaitingPayment = !isTerminal && order.paymentStatus === 'awaiting_payment';
+  // Issue #3291 — read from the order's payment method: `nextAction` is only on the reply to the
+  // placement, so a page that reads the order never saw it.
+  const byTransfer = order.paymentMethod.kind === 'bank_transfer';
+  const transfer = byTransfer && awaitingPayment ? await getOrderTransferDetails(session, order.id) : null;
   // Issue #264 — deliberately not gated on `isTerminal`. It was written when
   // the settlement ingress applied a `status_on_failure` seeded `cancelled`
   // everywhere, so a declined card left a terminal-looking order the buyer
@@ -205,9 +210,7 @@ export default async function OrderConfirmationPage({
       {/* `specs/182-related-payers/` FR-073 — who is billed, when it is not the buyer. */}
       <OrderPayerLine payer={order.payer} locale={locale} />
 
-      {order.nextAction?.kind === 'awaiting_transfer' ? (
-        <p>{t('account.order.bankTransfer')}</p>
-      ) : null}
+      {transfer ? <TransferDetails details={transfer} total={order.total} currency={order.currency} locale={locale} /> : null}
 
       {canRetryPayment ? (
         <div className="mb-6">
@@ -297,8 +300,10 @@ export default async function OrderConfirmationPage({
       {awaitingPayment ? (
         <p className="b2b-auth__hint">
           {t('account.order.awaitingPayment')}{' '}
-          {order.nextAction?.kind === 'awaiting_transfer'
-            ? t('account.order.awaitingTransfer')
+          {byTransfer
+            ? transfer?.kind === 'account'
+              ? t('account.order.awaitingTransfer')
+              : null
             : t('account.order.completePayment')}
         </p>
       ) : null}
