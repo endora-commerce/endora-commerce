@@ -193,13 +193,16 @@ describe('GET /returns/track/[token]/files/[attachmentId]', () => {
   });
 });
 
+/** The language prefix as the header rules name it: `/c/…` and `/p/…` are pages of the shop. */
+const LANGUAGE = '/:lang([a-z]{2,3}(?:-[a-z0-9]{1,8})*)';
+
 describe('the secret-bearing pages’ headers (F-5)', () => {
   it('sends no-referrer and noindex on the tracking and verification pages, prefixed or not', async () => {
     const { default: config } = (await import('../../next.config.js')) as { default: { headers: () => Promise<Array<{ source: string; headers: Array<{ key: string; value: string }> }>> } };
     const rules = await config.headers();
     const headersFor = (source: string): Record<string, string> =>
       Object.fromEntries((rules.find((r) => r.source === source)?.headers ?? []).map((h) => [h.key, h.value]));
-    for (const source of ['/returns/track/:path*', '/:lang/returns/track/:path*', '/returns/guest/verify', '/:lang/returns/guest/verify']) {
+    for (const source of ['/returns/track/:path*', `${LANGUAGE}/returns/track/:path*`, '/returns/guest/verify', `${LANGUAGE}/returns/guest/verify`]) {
       expect(headersFor(source)).toMatchObject({ 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' });
     }
     // The later rule wins: the specific ones come after the catch-all.
@@ -224,7 +227,8 @@ describe('the other pages an e-mail links to', () => {
     expect(redactSecretPath(path)).toBe(reported);
   });
 
-  it.each(['/password-reset/request', '/register', '/register?status=done', '/register-customer', '/newsletter/subscribed', '/invitations', '/p/payerInvitation=1'])(
+  it.each(['/password-reset/request', '/register', '/register?status=done', '/register-customer', '/newsletter/subscribed', '/invitations', '/p/payerInvitation=1',
+    '/c/invitations/tools', '/c/register?payerInvitation=1', '/blog/newsletter/unsubscribe', '/p/returns/track/x'])(
     '%s is reported as it is',
     (path) => {
       expect(isSecretBearingPath(path)).toBe(false);
@@ -238,12 +242,29 @@ describe('the other pages an e-mail links to', () => {
     const rules = await config.headers();
     const catchAll = rules.findIndex((rule) => rule.source === '/:path*');
     for (const path of ['/password-reset/confirm', '/invitations/:path*', '/newsletter/unsubscribe', '/auth/email-verification', '/register']) {
-      for (const source of [path, `/:lang${path}`]) {
+      for (const source of [path, `${LANGUAGE}${path}`]) {
         const at = rules.findIndex((rule) => rule.source === source);
         expect(at, source).toBeGreaterThan(catchAll);
         expect(rules[at]!.headers).toContainEqual({ key: 'Referrer-Policy', value: 'no-referrer' });
         expect(rules[at]!.has).toEqual(path === '/register' ? [{ type: 'query', key: 'payerInvitation' }] : undefined);
       }
+    }
+  });
+});
+
+describe('a shop page whose address looks like one of them', () => {
+  it('keeps its own headers: only a language prefix may stand before the path', async () => {
+    const { pathToRegexp } = (await import('next/dist/compiled/path-to-regexp' as string)) as { pathToRegexp: (source: string) => RegExp };
+    const { default: config } = (await import('../../next.config.js')) as {
+      default: { headers: () => Promise<Array<{ source: string; headers: Array<{ value: string }> }>> };
+    };
+    const secret = (await config.headers()).filter((rule) => rule.headers.some((header) => header.value === 'no-referrer'));
+    const covered = (path: string) => secret.some((rule) => pathToRegexp(rule.source).test(path));
+    for (const path of ['/invitations/t/accept', '/pl/invitations/t/accept', '/en-us/password-reset/confirm', '/pl/returns/track/t']) {
+      expect(covered(path), path).toBe(true);
+    }
+    for (const path of ['/c/invitations/tools', '/c/register', '/c/verify', '/p/verify', '/blog/verify', '/c/returns/track/x']) {
+      expect(covered(path), path).toBe(false);
     }
   });
 });

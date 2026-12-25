@@ -259,8 +259,9 @@ document reference and attempt time stay. Each scrubbed record gets one
 
 The record keeps neither the message nor its links and tokens: a sender puts ids
 into the envelope, and names a message by a digest where one link means one
-message. The console driver is different: it writes the whole message to the
-server log, links included, so it is for development only.
+message. The console driver is different: it writes whole messages, links
+included, to the server log, so it fits only a local or demo shop that holds no
+real customer data.
 
 ## Permissions
 

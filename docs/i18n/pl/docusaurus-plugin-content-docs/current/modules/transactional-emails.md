@@ -248,8 +248,8 @@ zostają. Każdy wyczyszczony zapis dostaje jeden wpis audytu `email_delivery.an
 
 Zapis nie przechowuje ani wiadomości, ani jej linków i tokenów: nadawca wpisuje do koperty
 identyfikatory, a tam, gdzie jeden link to jedna wiadomość, nazywa ją skrótem. Inaczej działa
-sterownik konsolowy: zapisuje całą wiadomość w logu serwera, razem z linkami, więc służy tylko do
-pracy deweloperskiej.
+sterownik konsolowy: zapisuje w logu serwera całe wiadomości, razem z linkami, więc nadaje się tylko
+do sklepu lokalnego albo demo bez prawdziwych danych klientów.
 
 ## Uprawnienia
 

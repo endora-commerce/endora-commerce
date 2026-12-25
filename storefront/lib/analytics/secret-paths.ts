@@ -11,10 +11,12 @@
  * `Referrer-Policy: no-referrer` alone does not stop a tag from reading `location`.
  *
  * Pure, so the server layout and the client tracker share one answer. A path may carry the
- * channel's language prefix: one leading segment is allowed.
+ * channel's language prefix: one leading segment of a prefix's form is
+ * allowed, and no other: `/c/invitations/…` is a category.
  */
-const TRACK = /^((?:\/[^/?#]+)?\/returns\/track)\/[^?#]*/;
-const VERIFY = /^((?:\/[^/?#]+)?\/(?:returns\/guest\/verify|consent\/withdraw\/link))(?=$|[/?#])/;
+const LANGUAGE = '(?:/[a-z]{2,3}(?:-[a-z0-9]{1,8})*)?';
+const TRACK = new RegExp(`^(${LANGUAGE}/returns/track)/[^?#]*`);
+const VERIFY = new RegExp(`^(${LANGUAGE}/(?:returns/guest/verify|consent/withdraw/link))(?=$|[/?#])`);
 
 /** Whether `path` (path, optional query) is one of them. */
 export function isSecretBearingPath(path: string | null | undefined): boolean {
@@ -36,10 +38,11 @@ export function redactSecretPath(path: string): string {
  * newsletter's unsubscribe page, the older address of the e-mail verification, and the
  * registration form when an invitation to register opened it.
  */
-const MAILED_PATH =
-  /^((?:\/[^/?#]+)?\/(?:password-reset\/confirm|newsletter\/unsubscribe|auth\/email-verification))(?=$|[/?#])/;
-const INVITATION = /^((?:\/[^/?#]+)?\/invitations)\/[^?#]*/;
-const INVITED_REGISTRATION = /^((?:\/[^/?#]+)?\/register)\/?\?(?:[^#]*&)?payerInvitation=/;
+const MAILED_PATH = new RegExp(
+  `^(${LANGUAGE}/(?:password-reset/confirm|newsletter/unsubscribe|auth/email-verification))(?=$|[/?#])`,
+);
+const INVITATION = new RegExp(`^(${LANGUAGE}/invitations)/[^?#]*`);
+const INVITED_REGISTRATION = new RegExp(`^(${LANGUAGE}/register)/?\\?(?:[^#]*&)?payerInvitation=`);
 
 /** What such a page is reported as; `null` for any other path. */
 function mailedPage(path: string): string | null {

@@ -25,6 +25,7 @@ describe('email_deliveries — links and tokens of earlier rows', () => {
       [id, messageId, kind, context && JSON.stringify(context)],
     );
     return {
+      id,
       messageId,
       read: async () =>
         (
@@ -53,7 +54,14 @@ describe('email_deliveries — links and tokens of earlier rows', () => {
     ] as const;
     const token = `${'eyJwIjoiY29uZmlybSJ9'}.${randomUUID()}`;
     const confirmation = await row('newsletter_confirmation', null, `newsletter-confirm-${token}`);
+    const account = randomUUID();
+    const resets = [
+      [await row('customer_password_reset', null, 'customer-pwd-reset.ab_-1234'), 'customer-pwd-reset.'],
+      [await row('customer_password_reset_by_admin', null, `admin-pwd-reset.${account}.ab_-1234`), `admin-pwd-reset.${account}.`],
+    ] as const;
     const others = [
+      await row('customer_password_reset', null, 'customer-pwd-reset.0123456789abcdef'),
+      await row('customer_password_reset_by_admin', null, `admin-pwd-reset.${account}.0123456789abcdef`),
       await row('organization_invitation', null),
       await row('organization_invitation', { invitationId: 'i' }),
       await row('order_confirmation', { orderId: 'o', confirmUrl: 'kept' }),
@@ -69,6 +77,10 @@ describe('email_deliveries — links and tokens of earlier rows', () => {
       expect((await confirmation.read()).message_id).toBe(
         `newsletter-confirm-${createHash('sha256').update(token, 'utf8').digest('hex')}`,
       );
+      for (const [reset, start] of resets) {
+        const digest = createHash('sha256').update(reset.id, 'utf8').digest('hex').slice(0, 16);
+        expect((await reset.read()).message_id).toBe(`${start}${digest}`);
+      }
       expect(await Promise.all(others.map((other) => other.read()))).toEqual(before);
     }
   });

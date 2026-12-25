@@ -15,6 +15,12 @@ import { GENERATOR_MARKER_VAR, generatorMarker } from './lib/generator-marker.mj
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
+ * The channel's language prefix in a header rule's `source`, by its form (`URL_LANGUAGE_PREFIX_PATTERN`):
+ * any one segment would take in a category, `/c/<address>`, as well.
+ */
+const LANGUAGE = '/:lang([a-z]{2,3}(?:-[a-z0-9]{1,8})*)';
+
+/**
  * The build refuses a storefront that does not know where its backend is.
  *
  * **This is the earliest moment the answer is decidable, and it is the only
@@ -272,9 +278,9 @@ const nextConfig = {
       // page and the verification page carry a bearer token in their address. No referrer
       // leaves them and no crawler indexes them. After the catch-all, so these win; with and
       // without the channel's language prefix.
-      ...['/returns/track/:path*', '/:lang/returns/track/:path*', '/returns/guest/verify', '/:lang/returns/guest/verify',
+      ...['/returns/track/:path*', `${LANGUAGE}/returns/track/:path*`, '/returns/guest/verify', `${LANGUAGE}/returns/guest/verify`,
         // Spec 215 — the withdrawal link of an e-mail and the pages it leads to.
-        '/consent/withdraw/:path*', '/:lang/consent/withdraw/:path*'].map(
+        '/consent/withdraw/:path*', `${LANGUAGE}/consent/withdraw/:path*`].map(
         (source) => ({
           source,
           headers: [
@@ -285,9 +291,9 @@ const nextConfig = {
       ),
       // The other pages an e-mail links to (`lib/analytics/secret-paths.ts`).
       ...['/password-reset/confirm', '/invitations/:path*', '/newsletter/unsubscribe', '/auth/email-verification']
-        .flatMap((path) => [{ source: path }, { source: `/:lang${path}` }])
+        .flatMap((path) => [{ source: path }, { source: `${LANGUAGE}${path}` }])
         .concat(
-          ['/register', '/:lang/register'].map((source) => ({ source, has: [{ type: 'query', key: 'payerInvitation' }] })),
+          ['/register', `${LANGUAGE}/register`].map((source) => ({ source, has: [{ type: 'query', key: 'payerInvitation' }] })),
         )
         .map((page) => ({
           ...page,
