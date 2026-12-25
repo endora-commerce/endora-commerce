@@ -19,6 +19,8 @@ interface RegistryResponse {
 }
 
 export async function listCountries(ctx: RequestContext = {}): Promise<StorefrontCountry[]> {
-  const payload = await apiGet<RegistryResponse>('/api/v1/dictionary', ctx, { revalidate: 3600 });
+  // The endpoint takes the language of the names from the query; the header does not reach it.
+  const query = ctx.locale ? `?${new URLSearchParams({ locale: ctx.locale }).toString()}` : '';
+  const payload = await apiGet<RegistryResponse>(`/api/v1/dictionary${query}`, ctx, { revalidate: 3600 });
   return countriesInOrder(payload.data.countries, ctx.locale).map((c) => ({ code: c.code, label: c.label }));
 }

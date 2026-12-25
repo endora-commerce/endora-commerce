@@ -42,6 +42,12 @@ describe('the order of a country list', () => {
     expect([...html.matchAll(/value="([A-Z]{2})"/g)].map((m) => m[1])).toEqual(expected);
   });
 
+  it("asks the dictionary for the names in the page's language, which it reads from the query alone", async () => {
+    apiGet.mockClear();
+    await listCountries({ locale: 'en-US' });
+    expect(apiGet).toHaveBeenCalledWith('/api/v1/dictionary?locale=en-US', { locale: 'en-US' }, expect.anything());
+  });
+
   it("names the checkout's empty choice as a choice, not as a code to type", () => {
     const select = (locale: string): string =>
       /<select[^>]*name="delivery_country".*?<\/option>/s.exec(
