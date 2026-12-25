@@ -495,9 +495,11 @@ search page, which is never indexed. A listed page that is not there at the mome
 the blog link is not written while the `blog` module is switched off or the channel has no blog.
 The blog link names the address the blog is served at in the channel's default language, with its
 language prefix and blog prefix, so it answers without a redirect.
-The page links use the storefront's one public origin: a storefront that serves several sales
-channels names that origin in every channel's file, with each channel's own shop name. The
-sitemap link is the channel's sitemap as the backend advertises it, on the channel's own
+The page links use the channel's storefront address: its **Storefront URL** setting, else the
+backend's `STOREFRONT_BASE_URL`, reduced to its origin — the same origin the channel's sitemap
+lists and its pages name in their canonical links. A storefront that serves several sales
+channels on several hosts names each channel's own host in its file. Only when neither is set do
+the links use the storefront's build-time `NEXT_PUBLIC_SITE_URL`. The sitemap link is the channel's sitemap as the backend advertises it, on the channel's own
 storefront address, and the *Sitemap* section is left out when the channel advertises none. The
 generated part is in English, and cannot be edited on the Settings
 screen.
