@@ -633,7 +633,10 @@ list is filtered by, otherwise on the default channel.
 
 `origin=product` and `origin=blog` list the former keys products and blog keep themselves, read-only:
 they answer with a permanent redirect when the key is no longer a live one, cannot be edited here,
-and have the health `kept_by_owner`.
+and have the health `kept_by_owner`. While the `seo` module is off they do not redirect, although
+they are still listed, exported and named by the tester with that health. After `seo` is switched
+off or on, the storefront can keep the previous answer for a product's former key for a little over
+a minute, the time it caches that answer.
 
 A `health` filter, and `origin=product` or `origin=blog`, are applied after the rows are read, so
 one request reads a bounded part of them: at most 5 000 rules, or 10 pages of 200 former keys. A

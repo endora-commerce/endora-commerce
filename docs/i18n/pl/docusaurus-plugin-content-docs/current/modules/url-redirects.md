@@ -654,7 +654,10 @@ odczytywana w kanale, którym filtrowana jest lista, a w przeciwnym razie w kana
 
 `origin=product` i `origin=blog` wyświetlają dawne klucze, które produkty i blog przechowują same, tylko
 do odczytu: odpowiadają stałym przekierowaniem, gdy klucz nie jest już aktualny, nie można ich tu
-edytować i mają stan `kept_by_owner`.
+edytować i mają stan `kept_by_owner`. Gdy moduł `seo` jest wyłączony, nie przekierowują, choć nadal
+są wyświetlane, eksportowane i wskazywane przez tester z tym stanem. Po wyłączeniu lub włączeniu `seo`
+storefront może jeszcze przez nieco ponad minutę zwracać poprzednią odpowiedź dla dawnego klucza
+produktu, bo tyle ją przechowuje.
 
 Filtr `health` oraz `origin=product` i `origin=blog` są stosowane po odczytaniu wierszy, więc jedno
 żądanie odczytuje ograniczoną ich część: najwyżej 5000 reguł albo 10 stron po 200 dawnych kluczy.
