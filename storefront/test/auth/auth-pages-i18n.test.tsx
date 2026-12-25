@@ -22,6 +22,7 @@ const mfa = {
   setup: null as { secret: string; otpauthUri: string } | null,
 };
 const verify = { fails: false };
+const session = { cookie: 'session' as string | null };
 
 vi.mock('../../lib/server-context', () => ({
   getServerContext: vi.fn(async () => ({
@@ -38,7 +39,7 @@ vi.mock('../../lib/api/federated-sign-in', () => ({ getFederatedSignInProviders:
 vi.mock('../../components/newsletter/NewsletterConsent', () => ({ NewsletterConsent: () => null }));
 vi.mock('../../lib/dictionary/pickers/CountryPicker', () => ({ CountryPicker: () => null }));
 vi.mock('../../lib/session', () => ({
-  getSessionCookie: vi.fn(async () => 'session'),
+  getSessionCookie: vi.fn(async () => session.cookie),
   getMfaChallengeCookie: vi.fn(async () => 'challenge'),
   getMfaSetupTicketCookie: vi.fn(async () => ({
     setupTicket: 'ticket',
@@ -128,6 +129,7 @@ beforeEach(() => {
   mfa.recoveryFlash = null;
   mfa.setup = null;
   verify.fails = false;
+  session.cookie = 'session';
 });
 
 inBoth('the sign-in page', () => render(LoginPage), {
@@ -232,9 +234,19 @@ inBoth('the password updated page', () => render(ResetConfirmPage, { status: 'do
   'pl-PL': ['Hasło zostało zmienione', 'Przejdź do logowania'],
 });
 
-inBoth('the verified e-mail', () => render(VerifyPage, { token: 'abc' }), {
+const verifiedSignedOut = () => {
+  session.cookie = null;
+  return render(VerifyPage, { token: 'abc' });
+};
+
+inBoth('the verified e-mail', verifiedSignedOut, {
   'en-US': ['Email verification', 'Your email is verified.', 'Sign in to continue'],
   'pl-PL': ['Weryfikacja adresu e-mail', 'Twój adres e-mail został zweryfikowany.', 'Zaloguj się, aby kontynuować'],
+});
+
+inBoth('the verified e-mail of a signed-in customer', () => render(VerifyPage, { token: 'abc' }), {
+  'en-US': ['Your email is verified.', 'Go to your account'],
+  'pl-PL': ['Twój adres e-mail został zweryfikowany.', 'Przejdź do swojego konta'],
 });
 
 describe('a verification that failed for want of an answer', () => {

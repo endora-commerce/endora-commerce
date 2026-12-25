@@ -20,7 +20,8 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
 | `POST /api/v1/organizations/register` | anonimowy | Rejestracja organizacji i jej pierwszego członka; przenosi pola niestandardowe otwarte przy rejestracji (zob. *Pola niestandardowe przy rejestracji* niżej). Zawsze `202 { outcome: 'registration_received' }`, jakikolwiek jest NIP; wynik trafia e-mailem na podany adres (zob. *Jedna odpowiedź dla każdego NIP-u* niżej) |
-| `POST /api/v1/auth/email-verification/verify` | anonimowy | Użycie tokenu weryfikacyjnego. Ten sam link otwarty ponownie w okresie ważności daje tę samą odpowiedź co za pierwszym razem i niczego nie zapisuje |
+| `POST /api/v1/auth/email-verification/verify` | anonimowy | Użycie tokenu weryfikacyjnego. Ten sam link otwarty ponownie w okresie ważności daje tę samą odpowiedź co za pierwszym razem i niczego nie zapisuje. Link potwierdza tylko adres, na który został wysłany: gdy konto ma już inny, odpowiedzią jest `400 TOKEN_INVALID_OR_EXPIRED` |
+| `POST /api/v1/me/email-verification/resend` | klient | *Wyślij ponownie*: kolejny e-mail weryfikacyjny na adres własnego konta (zob. *Weryfikacja adresu e-mail klienta* niżej). Zawsze puste 202; `403 IMPERSONATION_NOT_PERMITTED` w sesji otwartej w imieniu klienta |
 | `POST /api/v1/auth/customer/login` | anonimowy | Logowanie klienta → ustawia ciasteczko `b2b_session`; łączy koszyk anonimowy |
 | `POST /api/v1/auth/customer/logout` | klient | Zakończenie sesji |
 | `POST /api/v1/auth/password-reset/request` | anonimowy | Zawsze pusta odpowiedź 202 (ochrona przed sprawdzaniem, czy konto istnieje). Po sprawdzeniu limitu żądanie trafia do kolejki dla każdego adresu i w samym żądaniu nic więcej się nie dzieje; proces roboczy wyszukuje adres i, gdy należy on do konta, tworzy token i wysyła e-mail `customer_password_reset` z linkiem do resetu hasła — w sklepie kanału sprzedaży, z którego przyszło żądanie, pod prefiksem jego języka |
@@ -118,12 +119,43 @@ organizacji był `deferred`, nowy nie jest, a organizacja nadal czeka na weryfik
 tego modułu ponownie ocenia na nim politykę moderacji, gdy bierze w niej udział co najmniej jedna
 dodana reguła).
 
+## Weryfikacja adresu e-mail klienta
+
+Klient prywatny dostaje e-mail `customer_email_verification`:
+
+- po rejestracji w sklepie,
+- po kliknięciu *Wyślij ponownie* obok adresu na stronie `/account`; przycisk jest widoczny, dopóki
+  adres nie jest zweryfikowany,
+- po zmianie adresu przez administratora, bo nowy adres wymaga własnego potwierdzenia.
+
+E-mail wychodzi na kanale sprzedaży i w języku żądania. Po zmianie przez administratora są to kanał
+organizacji klienta i język e-maili zapisany na koncie. Treść jest szablonem w **E-mailach
+transakcyjnych**, po angielsku i po polsku; tego e-maila nie można wyłączyć, a bez definicji szablonu
+wysyłana jest zwykła wiadomość po angielsku. Link otwiera stronę `/verify` i działa przez 48 godzin.
+Klient, którego prośba o dołączenie do firmy czeka na potwierdzenie adresu, dostaje zamiast niego
+wiadomość o tej prośbie, z linkiem tego samego rodzaju.
+
+*Wyślij ponownie* jest ograniczone do 5 e-maili na godzinę dla jednego konta i 5 dla jednego adresu.
+Odpowiedź jest taka sama niezależnie od tego, czy e-mail wychodzi, a strona mówi, ile odczekać.
+
+E-mail wychodzi z kolejki `organizations.email_verification.request` w procesie roboczym, w najwyżej
+pięciu próbach. Zadanie zawiera konto, kanał sprzedaży i język, nigdy adres, token ani link.
+
+**Niezweryfikowany klient prywatny może wszystko to, co zweryfikowany**: logować się, zamawiać i
+korzystać z konta. Konta niezweryfikowane przed tą wersją nie dostają e-maila same z siebie; ich
+właściciele używają *Wyślij ponownie*. Pierwsze logowanie przez zewnętrznego dostawcę tożsamości,
+który zweryfikował adres, tworzy konto od razu zweryfikowane.
+
 ## Punkty rozszerzenia
 
 - **Wysyłka weryfikacji** — trasa rejestracji wysyła e-mail weryfikacyjny szablonem
   `email_verification`, gdy jest zdefiniowany, a w przeciwnym razie przez skomponowany `emailMailer`
   (`EmailMailerPort`, z modułu `email`); `SMTP_URL` (albo `SMTP_HOST` + `SMTP_PORT`) decyduje, czy
   jest to SMTP, czy wypisywanie do konsoli.
+- **Prośba o weryfikację** — `customerEmailVerificationPort.request({ customerAccountId,
+  salesChannelId, language })` umieszcza w kolejce e-mail weryfikacyjny istniejącego konta, po
+  zatwierdzeniu własnego zapisu wywołującego. Port nie ma limitu: trasa, z której może skorzystać
+  człowiek, sama liczy prośby.
 - **Wysyłka resetu hasła** — samodzielne żądanie resetu wysyła szablon `customer_password_reset`
   w języku kanału sprzedaży, z którego przyszło żądanie, z linkiem do `/password-reset/confirm`
   pod adresem `sales_channels.storefront_url` tego kanału (w przeciwnym razie
