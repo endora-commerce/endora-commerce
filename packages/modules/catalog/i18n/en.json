@@ -1730,6 +1730,7 @@
   "productEditor.save.error.requiredEmptyScoped": "This value can't be empty here. Enter a value, or tick “Use value from {scope}”.",
   "productEditor.save.error.seoOff": "SEO is switched off, so the SEO changes can't be saved. Nothing was saved. Remove the SEO changes or switch SEO on.",
   "productEditor.save.error.subjectGone": "Nothing was saved: something a change referred to was removed meanwhile. That change was discarded; save again.",
+  "productEditor.save.error.urlKeyInvalid": "Use lower-case letters a–z, digits and hyphens, e.g. sruba-plaska-0161.",
   "productEditor.save.noChanges": "No unsaved changes",
   "productEditor.save.reloadDiscarding": "Reload (discards your unsaved changes)",
   "productEditor.save.reloaded": "Reloaded the latest values. Your unsaved changes were discarded.",
