@@ -7,6 +7,7 @@
 // start serving (called from composition.ts), and inside the migration
 // (035_cms_init.ts) so first boot doesn't race.
 
+import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { CmsHook } from '../entities/cms-hook.entity.js';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
@@ -114,20 +115,35 @@ export async function reconcileSeededHooks(
   const em = emFactory();
   const existing = await em.find(CmsHook, { isSystem: true });
   const existingByCode = new Map(existing.map((h) => [h.code, h]));
+  const missing = SEEDED_HOOKS.filter((seed) => !existingByCode.has(seed.code));
   let inserted = 0;
-  for (const seed of SEEDED_HOOKS) {
-    if (existingByCode.has(seed.code)) continue;
-    const hook = em.create(CmsHook, {
-      name: seed.name,
-      code: seed.code,
-      active: true,
-      description: seed.description ?? null,
-      isSystem: true,
-    });
-    em.persist(hook);
-    inserted += 1;
+  if (missing.length > 0) {
+    // The server and the worker both run this at boot, so on a database that has
+    // never booted both read the hooks as missing. `on conflict do nothing` lets
+    // the slower one go on; one statement in list order cannot deadlock.
+    // The rows travel as one JSON parameter, so `check:command-coverage` can
+    // read the statement as a write.
+    const rows = (await em.execute(
+      `insert into "cms_hooks"
+         ("id","name","code","active","description","is_system","version","created_at","updated_at")
+       select t."id", t."name", t."code", true, t."description", true, 1, now(), now()
+         from jsonb_to_recordset(?::jsonb)
+           as t("id" uuid, "name" text, "code" text, "description" text)
+       on conflict ("code") do nothing
+       returning "id"`,
+      [
+        JSON.stringify(
+          missing.map((seed) => ({
+            id: randomUUID(),
+            name: seed.name,
+            code: seed.code,
+            description: seed.description ?? null,
+          })),
+        ),
+      ],
+    )) as Array<{ id: string }>;
+    inserted = rows.length;
   }
-  if (inserted > 0) await em.flush();
 
   /**
    * The channel ids come from the kernel's own entity, not from a
@@ -149,7 +165,9 @@ export async function reconcileSeededHooks(
          and not exists (
            select 1 from "cms_hook_sales_channels" x
            where x."hook_id" = h."id" and x."sales_channel_id" = c."id"
-         )`,
+         )
+       order by h."id", c."id"
+       on conflict do nothing`,
       channelIds,
     );
   }

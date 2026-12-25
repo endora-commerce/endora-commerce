@@ -564,26 +564,42 @@ async function reconcileExistingModules(
 ): Promise<ReadonlyMap<string, RegistryState>> {
   const em = emFactory();
   const existing = await em.find(ModuleRegistration, {});
-  const existingIds = new Set(existing.map((r) => r.moduleId));
-  const now = new Date();
-  for (const { manifest } of entries) {
-    if (existingIds.has(manifest.id)) continue;
-    em.create(ModuleRegistration, {
-      moduleId: manifest.id,
-      state: 'installed',
-      version: manifest.version,
-      installedAt: now,
-      lastStateChangeAt: now,
-      lastInstallFailedAt: null,
-      lastInstallError: null,
-      // The marker, on the row and on the same timestamp as the rest of it.
-      bootConvergedAt: now,
-    });
+  const states = new Map(existing.map((row) => [row.moduleId, row.state]));
+  const missing = entries
+    .map((entry) => entry.manifest)
+    .filter((manifest) => !states.has(manifest.id))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (missing.length === 0) return states;
+
+  // The server and the worker both compose, so two processes started together
+  // both read these rows as missing. `on conflict do nothing` lets the slower
+  // one go on instead of ending its boot on `module_registrations_pkey`; one
+  // statement in id order, so two of them cannot deadlock on each other's rows.
+  // The rows travel as one JSON parameter, so the statement stays a literal
+  // `check:command-coverage` can read as a write.
+  const inserted = (await em.execute(
+    `insert into "module_registrations"
+       ("module_id","state","version","installed_at","last_state_change_at",
+        "boot_converged_at","created_at","updated_at")
+     select t."moduleId", 'installed', t."version", now(), now(), now(), now(), now()
+       from jsonb_to_recordset(?::jsonb) as t("moduleId" text, "version" text)
+     on conflict ("module_id") do nothing
+     returning "module_id"`,
+    [JSON.stringify(missing.map((manifest) => ({ moduleId: manifest.id, version: manifest.version })))],
+  )) as Array<{ module_id: string }>;
+
+  // A row another process wrote in between is an existing row like any other: it
+  // is read back, so this process judges the state that is really stored.
+  const insertedIds = new Set(inserted.map((row) => row.module_id));
+  const lost = missing.map((manifest) => manifest.id).filter((id) => !insertedIds.has(id));
+  if (lost.length > 0) {
+    for (const row of await em.find(ModuleRegistration, { moduleId: { $in: lost } })) {
+      states.set(row.moduleId, row.state);
+    }
   }
-  await em.flush();
-  // The rows as they were **before** this converged them, which is what D-101's
-  // second trigger asks about: a row it just inserted says `installed` by
+  // Every row this process did **not** write, which is what D-101's second
+  // trigger asks about: a row it just inserted says `installed` by
   // construction, and a row it left alone is the one the reconciler will not
   // repair.
-  return new Map(existing.map((row) => [row.moduleId, row.state]));
+  return states;
 }
