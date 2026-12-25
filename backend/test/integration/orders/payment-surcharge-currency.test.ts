@@ -162,18 +162,54 @@ describe('order surcharge currency guard at the payment read boundary (#2467)', 
 
   it.each(['preview', 'create'])('refuses incompatible admin %s and cleans up any temporary basket', async (operation) => {
     const cart = await basket();
-    await configure('10.00', 'EUR');
+    const em = h.em().fork();
+    const method = em.create(PaymentMethod, { code: `admin-surcharge-credit-${Date.now()}`,
+      name: { 'en-US': 'Admin surcharge credit probe' }, kind: 'credit_limit', adapter: 'credit_limit',
+      additionalPrice: '10.00', currency: 'EUR', statusOnPending: 'new', statusOnSuccess: 'paid', statusOnFailure: 'on_hold' });
+    await em.persist(method).flush();
+    const existingLimit = await em.findOne(CreditLimit, { organizationId: TEST_ORGANIZATION_ID });
+    if (!existingLimit) {
+      await em.persist(em.create(CreditLimit, {
+        organizationId: TEST_ORGANIZATION_ID, grantedAmount: '10000.00', currency: 'PLN',
+      })).flush();
+    }
+    const cradle = h.container.cradle as unknown as {
+      inventoryReservationApplyPort: InventoryReservationApplyPort;
+      paymentPlacementApplyPort: PaymentPlacementApplyPort;
+      creditLimitService: CreditLimitPort;
+    };
+    const reserveStock = vi.spyOn(cradle.inventoryReservationApplyPort, 'reserveForPlacement');
+    const openPayment = vi.spyOn(cradle.paymentPlacementApplyPort, 'openForOrder');
+    const reserveCredit = vi.spyOn(cradle.creditLimitService, 'reserve');
     const before = await state(cart.id);
     const basketsBefore = await sql('select id from carts where customer_account_id = ? order by id', [TEST_CUSTOMER_ID]);
+    const effectsBefore = {
+      payments: await sql('select id from payments order by id'),
+      creditReservations: await sql('select id from credit_limit_reservations order by id'),
+    };
     const result = await h.app.inject({ method: 'POST',
       url: operation === 'preview' ? '/api/v1/admin/orders/preview' : '/api/v1/admin/orders', cookies: ADMIN,
       payload: { customerAccountId: TEST_CUSTOMER_ID, salesChannelId: channelId,
-        items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2 }], ...(operation === 'preview' ? methods : placement) },
+        items: [{ productId: SEED_PRODUCT_101_ID, quantity: 2 }], ...(operation === 'preview' ? methods : placement),
+        paymentMethodId: method.id },
     });
     expect.soft(result.statusCode, result.body).toBe(409);
-    expect.soft(result.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH' } });
+    expect.soft(result.json()).toMatchObject({ error: {
+      code: 'ORDER_CURRENCY_MISMATCH',
+      details: {
+        code: 'payment_surcharge_currency_mismatch', methodType: 'payment',
+        orderCurrency: 'PLN', paymentCurrency: 'EUR', lineCurrencies: ['PLN'],
+      },
+    } });
+    expect.soft(reserveStock).not.toHaveBeenCalled();
+    expect.soft(openPayment).not.toHaveBeenCalled();
+    expect.soft(reserveCredit).not.toHaveBeenCalled();
     expect.soft(await state(cart.id)).toEqual(before);
     expect.soft(await sql('select id from carts where customer_account_id = ? order by id', [TEST_CUSTOMER_ID])).toEqual(basketsBefore);
+    expect.soft({
+      payments: await sql('select id from payments order by id'),
+      creditReservations: await sql('select id from credit_limit_reservations order by id'),
+    }).toEqual(effectsBefore);
   });
 
   it('keeps the unpriced and unavailable diagnostics without quoting a foreign surcharge', async () => {
