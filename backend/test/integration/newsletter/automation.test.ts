@@ -3,6 +3,7 @@
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { Migration20261224T221500NewsletterAutomationStepIds } from '@endora-commerce/mod-newsletter/migrations';
+import { NewsletterEmailBlockService } from '../../../../packages/modules/newsletter/dist/backend/services/email-block.service.js';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
@@ -65,7 +66,9 @@ describe('newsletter automations (US4)', () => {
     provider = new InMemoryNewsletterProvider();
     pending = [];
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
+    const blocks = new NewsletterEmailBlockService(() => db.em(), newsletterTestCommandBus(() => db.em()));
     svc = new NewsletterAutomationService({
+      resolveEmbeds: (language) => blocks.resolveEmbeds(language),
       emFactory: () => db.em(),
       commandBus: newsletterTestCommandBus(() => db.em()),
       content: new NewsletterContentService(),
@@ -138,6 +141,26 @@ describe('newsletter automations (US4)', () => {
       steps: [{ type: 'wait', days: 1 }],
     });
     await expect(svc.activate(bad.id, bad.version)).rejects.toMatchObject({ statusCode: 422 });
+  });
+
+  it('sends the default footer with the newsletter subscription reason', async () => {
+    const content = {
+      root: { props: {} },
+      content: [{ type: 'transactional_emails.EmailInsertBlock', props: { id: 'f', code: 'newsletter_default_footer' } }],
+      zones: {},
+    };
+    const aid = await makeActive('once', [{ type: 'send', subject: 'Welcome', content }]);
+    const sub = db.em().create(NewsletterSubscriber, { email: 'a@x.test', status: 'active' });
+    await db.em().flush();
+    const runId = await svc.enrol(aid, sub.id);
+    await svc.processStep(runId!, 0);
+
+    expect(provider.sent).toHaveLength(1);
+    const [message] = provider.sent;
+    expect(message?.html).toContain('<hr');
+    expect(message?.html).toContain('this address is subscribed to our newsletter');
+    expect(message?.text).toContain('this address is subscribed to our newsletter');
+    expect(message?.text).toContain('Unsubscribe: u?');
   });
 
   it('runs send -> wait N days -> send, honouring the delay', async () => {
