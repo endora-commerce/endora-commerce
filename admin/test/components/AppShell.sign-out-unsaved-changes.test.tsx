@@ -65,7 +65,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const loggedOut = (): boolean => post.mock.calls.some(([path]) => path === LOGOUT);
+const loggedOut = (): boolean => post.mock.calls.some((call: unknown[]) => call[0] === LOGOUT);
 
 describe('AppShell — Sign out and unsaved changes (#3201)', () => {
   it('asks before signing out of a screen with unsaved changes; Stay keeps the session and the draft', async () => {
