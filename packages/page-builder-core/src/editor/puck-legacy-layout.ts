@@ -26,10 +26,18 @@ export const PUCK_LEGACY_VIEWPORTS: Viewports = [
 
 export const PUCK_LEGACY_DND: DndConfig = { behavior: 'fluid' };
 
-/** One instance for the process — a new plugin object per render remounts the side bar. */
-const LEGACY_SIDE_BAR: Plugin = legacySideBarPlugin();
+/** One instance per label for the process — a new plugin object per render remounts the side bar. */
+const SIDE_BARS = new Map<string | undefined, Plugin>();
 
-/** The host's plugins behind the 0.20 side bar. */
-export function withPuckLegacySideBar(plugins: readonly Plugin[]): Plugin[] {
-  return [LEGACY_SIDE_BAR, ...plugins];
+function sideBar(label: string | undefined): Plugin {
+  const known = SIDE_BARS.get(label);
+  if (known) return known;
+  const created: Plugin = { ...legacySideBarPlugin(), ...(label === undefined ? {} : { label }) };
+  SIDE_BARS.set(label, created);
+  return created;
+}
+
+/** The host's plugins behind the 0.20 side bar; without a `label` Puck shows the plugin's own name. */
+export function withPuckLegacySideBar(plugins: readonly Plugin[], label?: string): Plugin[] {
+  return [sideBar(label), ...plugins];
 }

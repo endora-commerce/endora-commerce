@@ -22,6 +22,7 @@ import {
   organizationPermissionPreHandler,
   type OrganizationPermissionPort,
   type ProductTaxRateResolver,
+  type ProductType,
   type CatalogProductAvailabilityPort,
   type CatalogProductUrlKeyReadPort,
   type CatalogProductReadPort,
@@ -1011,7 +1012,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     const candidates = await deps.cartUpsellService.forCart(cart.id, limit, productAudienceOf(request), {
       channelId: actor.salesChannelId,
       languageCode: basketScopeLanguage(actor.salesChannelId, actor.languageTag),
-    });
+    }, (productTypes) => basketTaxRates(deps, request, cart, productTypes));
     return { data: candidates };
   });
 }
@@ -1274,19 +1275,32 @@ async function lineTaxRates(
   records: readonly CatalogProductRecord[],
 ): Promise<Map<string, number> | null> {
   if (items.length === 0) return null;
+  const typeOf = new Map(records.map((p) => [p.id, p.type]));
+  const lineTypes = new Map(items.map((it) => [it.id, typeOf.get(it.productId) ?? ('simple' as const)]));
+  const byType = await basketTaxRates(deps, request, cart, [...lineTypes.values()]);
+  return byType === null ? null : new Map([...lineTypes].map(([itemId, type]) => [itemId, byType.get(type) ?? 0]));
+}
+
+/**
+ * The rate of each product type for this basket — its lines and, since issue
+ * #3164, its up-sells. `null` when the resolution failed.
+ */
+async function basketTaxRates(
+  deps: Pick<CartsDeps, 'cartTaxRates'>,
+  request: FastifyRequest,
+  cart: Cart,
+  productTypes: readonly ProductType[],
+): Promise<Map<ProductType, number> | null> {
   try {
-    const typeOf = new Map(records.map((p) => [p.id, p.type]));
-    const lineTypes = new Map(items.map((it) => [it.id, typeOf.get(it.productId) ?? ('simple' as const)]));
-    const byType = await deps.cartTaxRates({
+    return await deps.cartTaxRates({
       // `specs/182-related-payers/` RP-14 — on the payer's terms the VAT is the payer's (its
       // status and country), the rate checkout charges (FR-064).
       organizationId:
         cart.buyingForTerms === 'payer' && cart.buyingForOrganizationId
           ? cart.buyingForOrganizationId
           : (cart.organizationId ?? null),
-      productTypes: [...lineTypes.values()],
+      productTypes,
     });
-    return new Map([...lineTypes].map(([itemId, type]) => [itemId, byType.get(type) ?? 0]));
   } catch (err) {
     rethrowIfModuleDisabled(err);
     request.log.warn({ err, cartId: cart.id }, 'cart VAT resolution failed; answering no VAT');

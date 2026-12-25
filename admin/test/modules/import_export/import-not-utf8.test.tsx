@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
 import { adminSession, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 
@@ -106,7 +107,7 @@ async function card(language: 'en' | 'pl', entity: string): Promise<ReturnType<t
 }
 
 function render(language: 'en' | 'pl'): void {
-  renderWithSession(<ImportExportPage />, {
+  renderWithSession(<MemoryRouter><ImportExportPage /></MemoryRouter>, {
     session: adminSession({ permissions: ['catalog:write', 'catalog:read', 'inventory:write', 'inventory:read', 'url_redirects:write', 'url_redirects:read'] }),
     bundle: bundles(language),
     // The screen reads module presence since PR-4a (the products export's SEO column choice).

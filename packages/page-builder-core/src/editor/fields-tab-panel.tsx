@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { FieldLabel } from '@puckeditor/core';
 import type { Field } from '@puckeditor/core';
-import { SETTINGS_SCOPE_LABELS, type SettingsScope } from '../types/responsive.js';
+import type { SettingsScope } from '../types/responsive.js';
 import {
   fieldTabForName,
   componentHasAdvancedFields,
@@ -29,17 +29,10 @@ import {
 } from './settings-tab-store.js';
 import { useComponentScope } from './use-component-scope.js';
 import { usePageBuilderPuck } from './use-page-builder-puck.js';
+import { useFieldText } from '../fields/field-text.js';
 import { PB_FIELD_INPUT_CLASS } from '../fields/field-classes.js';
 
 const SCOPE_OPTIONS: SettingsScope[] = ['base', 'tablet', 'desktop'];
-
-const TAB_LABELS: Record<SettingsTab, string> = {
-  general: 'General',
-  data: 'Data',
-  items: 'Items',
-  responsive: 'Responsive',
-  advanced: 'Advanced',
-};
 
 function visibleTabs(hasData: boolean, hasItems: boolean, hasResponsive: boolean, hasAdvanced: boolean): SettingsTab[] {
   const tabs: SettingsTab[] = ['general'];
@@ -115,15 +108,16 @@ function tabButtonStyle(active: boolean): React.CSSProperties {
 }
 
 function ScopeSelectorControl(): ReactElement {
+  const text = useFieldText();
   const componentId = usePageBuilderPuck((s) => s.selectedItem?.props.id as string | undefined);
   const scope = useComponentScope(componentId);
 
   return (
     <div style={scopePanelStyle}>
-      <FieldLabel label="Scope settings" />
+      <FieldLabel label={text('panel.scope')} />
       <select
         id="pb-settings-scope"
-        aria-label="Scope settings"
+        aria-label={text('panel.scope')}
         className={PB_FIELD_INPUT_CLASS}
         style={{ width: '100%', boxSizing: 'border-box', marginTop: '4px' }}
         value={scope}
@@ -133,12 +127,12 @@ function ScopeSelectorControl(): ReactElement {
       >
         {SCOPE_OPTIONS.map((option) => (
           <option key={option} value={option}>
-            {SETTINGS_SCOPE_LABELS[option]}
+            {text(`tier.${option}`)}
           </option>
         ))}
       </select>
       <p style={{ margin: '8px 0 0', paddingInline: '2px', fontSize: '12px', color: 'var(--puck-color-grey-04, #5a6b7d)' }}>
-        Fields below apply to the selected scope. Switch Puck viewports (Mobile / Tablet / Desktop) to preview each breakpoint.
+        {text('panel.scope.hint')}
       </p>
     </div>
   );
@@ -188,6 +182,7 @@ function FieldsTabPanelInner({
   isLoading: boolean;
   itemSelector?: unknown;
 }): ReactElement {
+  const text = useFieldText();
   const componentId = usePageBuilderPuck((s) => s.selectedItem?.props.id as string | undefined);
   const itemType = usePageBuilderPuck((s) => s.selectedItem?.type as string | undefined);
   const config = usePageBuilderPuck((s) => s.config);
@@ -212,7 +207,7 @@ function FieldsTabPanelInner({
   return (
     <div style={panelStyle}>
       {hasTabs ? (
-        <div style={{ ...tabBarStyle, paddingInline: '16px' }} role="tablist" aria-label="Component settings">
+        <div style={{ ...tabBarStyle, paddingInline: '16px' }} role="tablist" aria-label={text('panel.tabs')}>
           {tabs.map((tab) => (
             <button
               key={tab}
@@ -222,7 +217,7 @@ function FieldsTabPanelInner({
               style={tabButtonStyle(activeTab === tab)}
               onClick={(): void => setStoredSettingsTab(componentId, tab)}
             >
-              {TAB_LABELS[tab]}
+              {text(`panel.tab.${tab}`)}
             </button>
           ))}
         </div>

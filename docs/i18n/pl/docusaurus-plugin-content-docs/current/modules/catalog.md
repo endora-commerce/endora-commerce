@@ -421,6 +421,12 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   produktu. Gdy odpowiedź nie zawiera stawki (`null`, gdy nie udało się jej odczytać, albo brak pola
   w starszym backendzie), sklep pokazuje cenę netto z oznaczeniem „netto” i nigdy nie wylicza
   brutto według przyjętej z góry stawki.
+- **Własną stawkę `vatRate` ma też każdy produkt powiązany, droższy zamiennik i pozycja zestawu.** W
+  sklepie pokazującym tylko ceny brutto ich ceny na stronie produktu są cenami brutto, każda według
+  własnej stawki. W sklepie pokazującym obie ceny te małe kafelki mają miejsce na jedną: cenę netto z
+  oznaczeniem „netto”. Tak samo jest w blokach produktów na stronach z treścią i w podpowiedziach
+  pod polem wyszukiwania. Podpowiedź nie zawiera stawki, więc w sklepie pokazującym tylko ceny brutto
+  pozostaje przy niej cena netto z oznaczeniem „netto”.
 
 Dla programistów: ścieżki list wyceniają całą stronę jednym zbiorczym wywołaniem —
 `resolveListingPrices` albo `resolveListingPriceDetails` tam, gdzie strona pokazuje podział
@@ -1209,7 +1215,7 @@ widok — i dodają:
 | Odstęp wokół tekstu | Odstęp nad tekstem pod zdjęciem i po jego bokach, dla każdego progu. Próg bez wartości zachowuje odstęp właściwy stylowi karty (12 px; 8 px na karcie kompaktowej; 16 px nad tekstem i brak po bokach na karcie showcase). |
 | Ikona, wyrównanie i grubość linku „Czytaj więcej” | Na karcie showcase: **Strzałka** albo **Plus** za tekstem linku, link przy **lewej** (domyślnie) albo **prawej** krawędzi karty oraz jego grubość. Dostępna nazwa linku pozostaje jego tekstem i nazwą produktu. |
 | Odstęp (siatka) | Stopień skali odstępów albo **Własny odstęp (px)**, dla każdego progu. Siatka zapisana z odstępem w pikselach otwiera się z wartością własną o tej liczbie i wygląda jak dotąd. Odstęp siatki kategorii działa tak samo. |
-| Równa wysokość elementów (siatka) | Dla każdego progu, obok kolumn i widoku, na karcie **Responsive**; wartość zapisana wcześniej obowiązuje na każdej szerokości. Tak samo działa w siatce kategorii. |
+| Równa wysokość elementów (siatka) | Dla każdego progu, obok kolumn i widoku, na karcie **Responsywność**; wartość zapisana wcześniej obowiązuje na każdej szerokości. Tak samo działa w siatce kategorii. |
 | Przycisk pod produktami | Opcjonalny przycisk pod siatką lub sliderem. |
 
 Slider przejmuje opcje karuzeli Page Buildera: liczbę slajdów w widoku dla

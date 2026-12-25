@@ -63,6 +63,7 @@ import {
 import { PageBuilderColorPaletteProvider } from '../chrome/ColorPaletteProvider.js';
 import { PageBuilderHeaderActions } from '../chrome/PageBuilderHeaderActions.js';
 import { useLoadCompletionFilter } from '../chrome/load-completion.js';
+import { usePuckChrome, withRootNameLabel } from '../chrome/puck-chrome.js';
 import { PageBuilderOverlayBridge } from '../chrome/PageBuilderOverlayBridge.js';
 import {
   getPageBuilderColorPalette,
@@ -96,7 +97,7 @@ export type EmailPreviewWidth = 600 | 320;
 const emptyData: Data = { root: { props: {} }, content: [] };
 const NO_PREVIEW_MESSAGES: Readonly<Record<string, string>> = {};
 const CANVAS_WIDTH: EmailPreviewWidth = 600;
-const emailBuilderPlugins = withPuckLegacySideBar([createEmailBuilderEditorPlugin()]);
+const emailBuilderPlugin = createEmailBuilderEditorPlugin();
 
 /** A contribution that was ignored or failed is the operator's console's to know. */
 function reportBlockContribution(message: string): void {
@@ -749,6 +750,9 @@ export function EmailEditorPane({
   // `core`, not `cms` — the page-builder chrome this pane renders owns no module
   // knowledge and its copy ships in `_i18n`'s bundle (feature 091 P5a, R-1).
   const tChrome = useTranslation('core');
+  const chrome = usePuckChrome('email');
+  const plugins = useMemo(() => withPuckLegacySideBar([emailBuilderPlugin], chrome.sideBarLabel), [chrome.sideBarLabel]);
+  const viewports = useMemo(() => chrome.nameViewports(PUCK_LEGACY_VIEWPORTS), [chrome]);
   const [embeds, setEmbeds] = useState<EmailEmbeds>(embedsProp ?? { blocks: {}, templates: {} });
   const [embedTrees, setEmbedTrees] = useState<EmailRenderEmbeds>(
     embedTreesProp ?? { blocks: {}, templates: {} },
@@ -995,6 +999,11 @@ export function EmailEditorPane({
       declared,
       renderers: contributed?.renderers ?? {},
       owners: contributed?.owners ?? {},
+      labelOf: (entry) => {
+        if (!entry.labelKey) return undefined;
+        const label = translateInScope(entry.ownerModule, entry.labelKey);
+        return label === `${entry.ownerModule}.${entry.labelKey}` ? undefined : label;
+      },
       previewSentence: translateInScope(previewScope, 'pageBuilder.blockPreview.unavailable'),
       language: previewLanguage || 'en-US',
       report: reportBlockContribution,
@@ -1041,11 +1050,12 @@ export function EmailEditorPane({
             filtered,
             storedBlockNamesKey === '' ? [] : storedBlockNamesKey.split('\n'),
           );
-    return { config: degraded, blockRenderers: blocks.blockRenderers };
+    return { config: withRootNameLabel(degraded, chrome.rootNameLabel), blockRenderers: blocks.blockRenderers };
   }, [
     blockOptions,
     builderContext,
     canvasLanguage,
+    chrome.rootNameLabel,
     contributed,
     declared,
     descriptor,
@@ -1107,8 +1117,9 @@ export function EmailEditorPane({
                   data={data ?? emptyData}
                   onChange={handleEditorChange}
                   onAction={handlePuckAction}
-                  plugins={emailBuilderPlugins}
-                  viewports={PUCK_LEGACY_VIEWPORTS}
+                  dictionary={chrome.dictionary}
+                  plugins={plugins}
+                  viewports={viewports}
                   dnd={PUCK_LEGACY_DND}
                   overrides={{
                     drawerItem: ({

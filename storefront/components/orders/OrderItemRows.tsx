@@ -27,7 +27,6 @@ export function OrderItemRows(props: {
       currency={order.currency}
       moneyLocale={locale}
       // Unused: the order's own rule below totals every section.
-      taxRate={0}
       totals={orderSectionTotals}
       renderRow={(it) => (
         <tr key={it.id}>

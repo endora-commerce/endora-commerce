@@ -24,11 +24,11 @@ export default async function NewsletterConfirmPage({
   const t = tForLocale(locale);
   const ok = status === 'ok';
   return (
-    <main className="mx-auto max-w-lg px-4 py-16 text-center">
+    <div className="mx-auto max-w-lg px-4 py-16 text-center">
       <h1 className="text-2xl font-semibold">{t('content.newsletter.heading')}</h1>
       <p className="mt-4 text-muted-foreground">
         {ok ? t('content.newsletter.confirm.ok') : t('content.newsletter.confirm.invalid')}
       </p>
-    </main>
+    </div>
   );
 }

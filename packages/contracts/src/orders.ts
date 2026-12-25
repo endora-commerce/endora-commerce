@@ -1531,6 +1531,13 @@ export interface OrderReadPort {
   /** The order's lines, in insertion order. */
   listItems(orderId: string): Promise<OrderItemRecord[]>;
   /**
+   * The lines of many orders in one read, each order's in insertion order. An
+   * order with no line, or that does not exist, has none in the answer. For a
+   * list that shows a figure per order, where {@link listItems} would be a read
+   * per row (issue #3166).
+   */
+  listItemsForOrders(orderIds: readonly string[]): Promise<OrderItemRecord[]>;
+  /**
    * Ids of orders whose business id contains `fragment`, case-insensitively,
    * capped at `limit`. An empty `fragment` returns no ids.
    *

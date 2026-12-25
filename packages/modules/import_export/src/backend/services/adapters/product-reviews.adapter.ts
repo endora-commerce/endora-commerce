@@ -7,7 +7,7 @@ import {
   type ProductReviewImportRow,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { ImportFileError, type AdapterImportReport, type ImportExportAdapter, type ImportExportPorts } from '../adapter.js';
+import { ImportFileError, tooManyRows, type AdapterImportReport, type ImportExportAdapter, type ImportExportPorts } from '../adapter.js';
 
 const ENTITY = 'product-reviews';
 /** The most refused rows one report lists; the others are counted, as in a URL redirects report. */
@@ -41,17 +41,22 @@ export function productReviewsAdapter(ports: ImportExportPorts): ImportExportAda
         column: 'verified',
         code: ERROR_CODES.VALIDATION_FAILED,
         message: 'The "verified" column is not accepted. Use "verified_at_source" for a purchase the previous shop verified.',
+        issueCode: 'verified_not_accepted',
       },
     ],
 
     async importRows(records, options = {}): Promise<AdapterImportReport> {
       const unknown = (options.header ?? []).filter((column) => !(PRODUCT_REVIEW_CSV_COLUMNS as readonly string[]).includes(column));
       if (unknown.length > 0) {
-        throw new ImportFileError(ENTITY, unknown.map((column) => `the column "${column}" is not accepted`));
+        throw new ImportFileError(
+          ENTITY,
+          unknown.map((column) => `the column "${column}" is not accepted`),
+          unknown.map((column) => ({ code: 'unknown_column', column })),
+        );
       }
       if (records.length > PRODUCT_REVIEW_IMPORT_ROWS_MAX) {
         throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `A product reviews file holds at most ${PRODUCT_REVIEW_IMPORT_ROWS_MAX} rows.`, [
-          { path: 'rows', issue: `the file has ${records.length} rows` },
+          tooManyRows(records.length, PRODUCT_REVIEW_IMPORT_ROWS_MAX),
         ]);
       }
       const rows = records.map(

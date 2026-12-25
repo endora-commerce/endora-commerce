@@ -80,6 +80,8 @@ import {
   isEmptyPageBuilderData,
   PageBuilderLoadingSkeleton,
   PageBuilderOverlayBridge,
+  usePuckChrome,
+  withRootNameLabel,
 } from '@endora-commerce/page-builder-admin';
 import { AdminCatalogPreviewProvider } from './AdminCatalogPreviewProvider.js';
 import { createAdminBackgroundField, withAdminSectionAssetInput } from './BackgroundFields.js';
@@ -625,7 +627,8 @@ export function buildPageBuilderEditorConfig(input: PageBuilderEditorConfigInput
   // R17 (T200): the fields the page builder owns are translated once, in the `core` bundle.
   const sharedFieldLabel = (key: string): string | undefined =>
     scopedOrUndefined(translateInScope, 'core', `pageBuilder.sharedFields.${key}`);
-  const translated = applyPageBuilderTranslations(rooted, t, blockLabel, fieldLabel, sharedFieldLabel);
+  const named = withRootNameLabel(rooted, translateInScope('core', 'pageBuilder.rootName'));
+  const translated = applyPageBuilderTranslations(named, t, blockLabel, fieldLabel, sharedFieldLabel);
   return withContentDefaultProps(translated, input.contentLocale, CMS_CONTENT_DEFAULT_PROPS, input.contentDefault);
 }
 
@@ -867,8 +870,10 @@ export function PageBuilderEditor({
     };
   }, []);
 
-  const viewports = useMemo(() => buildViewports(descriptor), [descriptor]);
-  const plugins = useMemo(() => withPuckLegacySideBar([createPageBuilderEditorPlugin()]), []);
+  const chrome = usePuckChrome('page');
+  const viewports = useMemo(() => chrome.nameViewports(buildViewports(descriptor)), [chrome, descriptor]);
+  const editorPlugin = useMemo(() => createPageBuilderEditorPlugin(), []);
+  const plugins = useMemo(() => withPuckLegacySideBar([editorPlugin], chrome.sideBarLabel), [editorPlugin, chrome.sideBarLabel]);
   /** Holds canvas data across remount until parent `data` catches up (clear / copy-from). */
   const pendingSeedRef = useRef<Data | null>(null);
   const editorData = pendingSeedRef.current ?? data ?? emptyData;
@@ -1289,6 +1294,7 @@ export function PageBuilderEditor({
                 {...(readOnly ? { permissions: READ_ONLY_PERMISSIONS } : {})}
                 viewports={viewports}
                 iframe={{ enabled: true, waitForStyles: true }}
+                dictionary={chrome.dictionary}
                 plugins={plugins}
                 dnd={PUCK_LEGACY_DND}
                 overrides={puckOverrides}

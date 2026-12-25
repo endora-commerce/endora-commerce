@@ -206,6 +206,19 @@ describe('migration registry round-trip', () => {
     ).toEqual([]);
   });
 
+  // An instance that installs the module from its package does not read this repository's registry. It
+  // reads the `migrations` array of the package's `./migrations` entry point (D-168), so a class that is
+  // exported there but not in the array runs here and is skipped there without a word.
+  it('every module package lists all of its migrations in its own `migrations` array', async () => {
+    const packages = migrationDirs().flatMap(({ dir, moduleId, owner }) => (owner ? [{ dir, moduleId, name: owner.name }] : []));
+    expect(packages.length).toBeGreaterThan(0);
+    for (const { moduleId, name } of packages) {
+      const { migrations } = (await import(`${name}/migrations`)) as { migrations: ReadonlyArray<{ name: string }> };
+      const committed = onDisk.filter((migration) => migration.moduleId === moduleId).map((migration) => migration.className);
+      expect(migrations.map((migration) => migration.name), `the \`migrations\` array of ${name}`).toEqual(committed.sort());
+    }
+  });
+
   it('registers every migration exactly once', () => {
     const seen = new Set<string>();
     const duplicates = registeredNames.filter((name) => !seen.add(name) && true);

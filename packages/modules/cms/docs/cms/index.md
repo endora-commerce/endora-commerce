@@ -189,7 +189,7 @@ The **Section** block (`cms.Section`) carries the section settings — anchor,
 colour scheme, background, spacing, width, content position and an entrance
 reveal — and a slot that holds any other blocks. Each setting is a field of
 its own. Width, Space above, Space below, Content position and Overlap with the
-previous section are set per breakpoint on the editor's **Responsive** tab: choose Base (mobile), Tablet or Desktop in
+previous section are set per breakpoint on the editor's **Responsive** tab: choose Mobile, Tablet or Desktop in
 its **Scope settings** and edit the value for that breakpoint, as on a Row. The
 other settings are on the **General** tab, with the anchor and the entrance
 reveal last. No other block carries section settings; a block outside a
@@ -1192,8 +1192,8 @@ pointing on.
 ### Box margins and padding per breakpoint
 
 **Outer spacing** (margin) and **Inner spacing** (padding) of every block that
-has them are set per breakpoint on the **Responsive** tab: choose Base
-(mobile), Tablet or Desktop in its **Scope settings** and enter the values for
+has them are set per breakpoint on the **Responsive** tab: choose Mobile,
+Tablet or Desktop in its **Scope settings** and enter the values for
 that breakpoint, for example 16 px below a heading on phones and 32 px on the
 desktop. A breakpoint without its own value takes the one below it.
 

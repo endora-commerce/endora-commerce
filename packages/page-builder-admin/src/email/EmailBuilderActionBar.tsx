@@ -22,6 +22,7 @@ import {
   type EmailRowProps,
 } from '@endora-commerce/email-components';
 import { usePageBuilderPuck } from '@endora-commerce/page-builder-core/editor';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { useActionBarTarget } from '../chrome/action-bar-target.js';
 import { QuickTooltip, wrapQuickTooltip } from '../chrome/QuickTooltip.js';
 
@@ -34,6 +35,7 @@ function EmailRowLayoutFlyout({
   onClose: () => void;
   onSelect: (presetId: EmailRowLayoutPresetId) => void;
 }): ReactElement | null {
+  const { t, tPlural } = useTranslationContext();
   const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' });
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -76,7 +78,7 @@ function EmailRowLayoutFlyout({
 
   return createPortal(
     <div ref={menuRef} className="pb-row-action-flyout" style={style} role="menu">
-      <p className="pb-row-action-flyout__heading">Layout</p>
+      <p className="pb-row-action-flyout__heading">{t('core', 'pageBuilder.rowActions.heading')}</p>
       {EMAIL_ROW_LAYOUT_PRESETS.map((preset) => (
         <button
           key={preset.id}
@@ -84,7 +86,7 @@ function EmailRowLayoutFlyout({
           className="pb-row-action-flyout__item"
           onClick={(): void => onSelect(preset.id)}
         >
-          {preset.label}
+          {tPlural('core', 'pageBuilder.rowLayout.columns', preset.spans.length)}
         </button>
       ))}
     </div>,
@@ -95,6 +97,7 @@ function EmailRowLayoutFlyout({
 function EmailRowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
   const dispatch = usePageBuilderPuck((s) => s.dispatch);
   const getItemById = usePageBuilderPuck((s) => s.getItemById);
+  const t = useTranslation('core');
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchorRef = useRef<HTMLSpanElement>(null);
 
@@ -122,9 +125,9 @@ function EmailRowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
   return (
     <>
       <span ref={layoutAnchorRef} className="pb-row-action-bar__layout-anchor">
-        <QuickTooltip text="Column layout">
+        <QuickTooltip text={t('pageBuilder.rowActions.layout')}>
           <ActionBar.Action
-            label="Column layout"
+            label={t('pageBuilder.rowActions.layout')}
             onClick={(): void => setLayoutOpen((open) => !open)}
           >
             <LayoutGrid size={16} />
@@ -140,9 +143,9 @@ function EmailRowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
           }
         />
       ) : null}
-      <QuickTooltip text="Add column (max 6)">
+      <QuickTooltip text={t('pageBuilder.rowActions.addColumnMax', { max: 6 })}>
         <ActionBar.Action
-          label="Add column"
+          label={t('pageBuilder.rowActions.addColumn')}
           onClick={(): void => applyRow(addEmailColumnFitRow)}
         >
           <Plus size={16} />
@@ -164,12 +167,16 @@ export function EmailBuilderActionBar({
 }): ReactElement {
   const target = useActionBarTarget();
   const selectedItem = usePageBuilderPuck((s) => s.selectedItem);
+  /** The bar is a row's when it carries the row block's name, in whatever language that is. */
+  const rowLabel = usePageBuilderPuck((s) => s.config.components['transactional_emails.EmailRow']?.label);
   const selectedRowId =
     selectedItem?.type === 'transactional_emails.EmailRow' && typeof selectedItem.props.id === 'string'
       ? selectedItem.props.id
       : null;
   const rowId =
-    label === 'Row' ? (target?.type === 'transactional_emails.EmailRow' ? target.id : selectedRowId) : null;
+    label !== undefined && label === rowLabel
+      ? (target?.type === 'transactional_emails.EmailRow' ? target.id : selectedRowId)
+      : null;
 
   return (
     <ActionBar>

@@ -17,7 +17,7 @@ const report = {
   imported: 1,
   errors: [],
   dryRun: true,
-  summary: { created: 1, updated: 0, unchanged: 3, refused: 1 },
+  summary: { created: 1, updated: 0, unchanged: 3, deleted: 0, skipped: 0, refused: 1 },
   rows: [
     { rowNumber: 2, outcome: 'created', warnings: ['no_matching_products'], warningMessages: [{ code: 'no_matching_products', message: 'Żaden produkt nie pasuje.' }] },
     { rowNumber: 4, outcome: 'refused', code: 'slug_taken', details: { holderCode: 'a' }, message: 'Klucz URL jest zajęty.' },

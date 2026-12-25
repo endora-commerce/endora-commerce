@@ -404,6 +404,11 @@ buyer pays is chosen.
   and the product page — from this rate. Where a reply carries no rate (`null` when the rate could
   not be read, or no field from an older backend), the storefront shows the net price, labelled
   net, and never a gross at an assumed rate.
+- **A related or up-sell product and a line of a set carry their own `vatRate` too.** On a store
+  that shows gross prices only, their prices on the product page are gross, each at its own rate. On a
+  store that shows both, these small tiles have room for one price: the net, labelled net. The same
+  goes for the product blocks of a content page and for the suggestions under the search field; a
+  suggestion carries no rate, so on a store that shows gross prices only it stays net, labelled net.
 
 For developers: the listing paths price a whole page in one batched call —
 `resolveListingPrices`, or `resolveListingPriceDetails` where the page renders the split

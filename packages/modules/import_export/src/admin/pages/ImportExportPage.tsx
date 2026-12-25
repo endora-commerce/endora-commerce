@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Download, Upload } from 'lucide-react';
 import type { BulkImportWarning, ImportProfile } from '@endora-commerce/contracts';
 import { ApiError, apiBaseUrl, apiClient, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
@@ -276,8 +277,20 @@ function EntityCard({
 
   const exportHref = `${apiBaseUrl}/api/v1/admin/export/${entity.name}.csv`;
 
+  // Issue #3130 — `/import-export#<entity>` opens the centre at that entity's card. The router does not
+  // scroll to a fragment, so the card does, once, and takes focus for a keyboard or screen-reader user.
+  const { hash } = useLocation();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const addressed = hash === `#${entity.name}`;
+  useEffect(() => {
+    if (!addressed) return;
+    // `scrollIntoView` is absent from some non-browser DOMs (jsdom).
+    if (typeof cardRef.current?.scrollIntoView === 'function') cardRef.current.scrollIntoView({ block: 'start' });
+    cardRef.current?.focus({ preventScroll: true });
+  }, [addressed]);
+
   return (
-    <Card data-entity={entity.name}>
+    <Card ref={cardRef} id={entity.name} tabIndex={-1} className="scroll-mt-4 focus:outline-none" data-entity={entity.name}>
       <CardHeader>
         {/* The label is a translation of the slug the server named; an entity
             with no key of its own renders the raw key rather than disappearing. */}

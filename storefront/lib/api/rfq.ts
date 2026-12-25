@@ -1,6 +1,7 @@
 import {
   storefrontQuoteRequestNegotiationSchema,
   type QuoteRequestParties,
+  type QuoteTaxRateStatus,
   type RelatedQuote,
 } from '@endora-commerce/contracts';
 import { apiGetAuthed, apiMutate } from './mutations';
@@ -155,6 +156,11 @@ export interface RfqDetail {
   convertedOrderId: string | null;
   /** Flat VAT rate (fraction) applied to this quote's net prices. */
   taxRate?: number;
+  /**
+   * Issue #3166 — how to read the rate: `mixed` = each line's own, `unknown` = show no VAT (the
+   * quote became an order whose rates cannot be read); absent on an older backend = one rate.
+   */
+  taxRateStatus?: QuoteTaxRateStatus;
   /** `specs/199-quote-request-parties/` (FR-023) — the document currency; absent on an older backend. */
   currency?: string;
   /**
@@ -191,6 +197,7 @@ export interface RfqSummary {
   totalAtAgreedPrice: number | null;
   /** Flat VAT rate (fraction) applied to this quote's net totals. */
   taxRate?: number;
+  taxRateStatus?: QuoteTaxRateStatus;
   currency: string;
   submittedAt: string | null;
   expiresAt: string | null;

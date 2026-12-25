@@ -364,6 +364,7 @@
   "provider.test": "Testuj",
   "provider.ok": "Dostawca działa.",
   "provider.error": "Dostawca zwrócił błąd: {error}",
+  "provider.notConfigured": "Dla newslettera nie wybrano danych dostępowych e-mail, więc nie ma czego testować. Wybierz je w Ustawieniach.",
   "provider.section": "Nadawca i limit",
   "provider.field.fromEmail": "E-mail nadawcy",
   "provider.field.fromName": "Nazwa nadawcy",
