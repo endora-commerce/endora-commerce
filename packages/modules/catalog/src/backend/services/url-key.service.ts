@@ -27,6 +27,7 @@ import type { ProductUrlKeysHookData } from '../commands/product-hook-data.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
+import { findProductUrlKeys, toProductUrlKeyRow } from './product-url-key-rows.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { bumpScopeVersion } from './scoped-values-state.js';
 import { pendingChannelsFor, type GovernedChannelsSource } from './governed-pending.js';
@@ -189,7 +190,7 @@ function isKeyViolation(err: unknown): boolean {
 }
 
 const keyRowsOf = (rows: readonly ProductUrlKey[]): KeyRowLike[] =>
-  rows.map((row) => ({ salesChannelId: row.salesChannelId, languageCode: row.languageCode ?? null, key: row.key }));
+  rows.map(toProductUrlKeyRow).map(({ salesChannelId, languageCode, key }) => ({ salesChannelId, languageCode, key }));
 
 const keyList = (list: readonly KeyRowLike[]): KeyList =>
   list
@@ -501,7 +502,7 @@ export class UrlKeyService {
       for (const holder of slugHolders) {
         if (!members.has(holder.id)) continue;
         const channel = (await this.membership.listChannelsForEntity('product', holder.id)).find((c) => c.id === channelId);
-        const holderRows = keyRowsOf(await em.find(ProductUrlKey, { productId: holder.id, salesChannelId: channelId }));
+        const holderRows = await findProductUrlKeys(em, { productId: holder.id, salesChannelId: channelId });
         if (keysInChannel(holderRows, holder.slug, channel ? toScopeChannel(channel) : undefined, channelId).has(key)) {
           out.push({ holderId: holder.id, languageCode: null, kind: 'current' });
         }
@@ -535,13 +536,12 @@ export class UrlKeyService {
     const em = this.emFactory();
     const product = await em.findOne(Product, { id: productId, deletedAt: null });
     if (!product) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
-    const [members, keyRows, redirects] = await Promise.all([
+    const [members, rows, redirects] = await Promise.all([
       this.membership.listChannelsForEntity('product', productId),
-      em.find(ProductUrlKey, { productId }),
+      findProductUrlKeys(em, { productId }),
       em.find(ProductUrlRedirect, { productId }),
     ]);
     const memberById = new Map(members.map((channel) => [channel.id, channel]));
-    const rows = keyRowsOf(keyRows);
     const effective: ProductUrlKeysResponse['data']['effective'] = [];
     for (const channel of [...members].sort((a, b) => a.code.localeCompare(b.code))) {
       for (const languageCode of toScopeChannel(channel).languages) {
