@@ -13,6 +13,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { Order } from '../entities/order.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
+import { paymentSurchargeOf } from '../payment-surcharge.js';
 import { withProductSlugs, type OrderLineLinkDeps } from './order-line-links.js';
 
 const SCOPE_REASON = 'orders: orders billed to a related payer';
@@ -122,6 +123,7 @@ export class PaidOrderReadService implements PaidOrderReadPort {
         taxTotal: Number(order.taxTotal),
         discountTotal: Number(order.discountTotal ?? 0),
         deliveryTotal: Number(order.deliveryTotal),
+        paymentSurcharge: paymentSurchargeOf(order),
         billingAddress: order.billingAddress,
         payer: {
           organizationId: order.payerSnapshot.organizationId,

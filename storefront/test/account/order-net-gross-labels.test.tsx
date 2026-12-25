@@ -92,13 +92,29 @@ describe('the order table names net and gross (issue #3222)', () => {
     expect(totals.slice(0, -1).reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(totals.at(-1)!, 2);
   });
 
+  it.each([
+    ['en-US', 'Payment surcharge'],
+    ['pl-PL', 'Dopłata za płatność'],
+  ])('gives the payment surcharge a row, so the rows add up (issue #3253), %s', (locale, label) => {
+    const all = table({ ...WITH_VAT, paymentSurcharge: 4.5, total: 72.93 }, locale);
+    expect(all.at(-2)![0]).toBe(label);
+    if (locale === 'en-US') {
+      const totals = all.slice(3).map((row) => figure(row[1]!));
+      expect(totals.slice(0, -1).reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(totals.at(-1)!, 2);
+    }
+    for (const none of [0, undefined]) {
+      expect(table({ ...WITH_VAT, paymentSurcharge: none }, locale).flat()).not.toContain(label);
+    }
+  });
+
   it('on an order the Organization pays for, the same table', () => {
+    const order = { ...WITH_VAT, paymentSurcharge: 4.5, total: 72.93 };
     const paid = {
-      ...WITH_VAT,
+      ...order,
       billingAddress: { recipientName: 'P', street: 'S 1', city: 'K', postalCode: '30-001', country: 'PL' },
       invoices: [],
       placedAt: '2026-11-18T10:00:00.000Z',
     } as unknown as PaidOrderDetail;
-    expect(rows(<PaidOrderDetailView order={paid} locale="pl-PL" />).slice(-8)).toEqual(table(WITH_VAT, 'pl-PL'));
+    expect(rows(<PaidOrderDetailView order={paid} locale="pl-PL" />).slice(-9)).toEqual(table(order, 'pl-PL'));
   });
 });

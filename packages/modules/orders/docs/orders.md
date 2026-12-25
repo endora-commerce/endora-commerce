@@ -957,7 +957,12 @@ working.
 **Net and gross on the buyer's order.** The unit price and the subtotal are net, the
 line total and the total are gross, and each says so, whichever of the two the shop
 shows its prices in. An order the buyer's Organization pays for reads the same, and so
-does an order without VAT.
+does an order without VAT. The order confirmation e-mail names them the same way.
+
+**The payment surcharge.** When the payment method had an *Additional price*, the buyer's
+order, the order paid for by another Organization, the admin's order and the confirmation
+e-mail show it in a row of its own, so the rows add up to the total. Without one there is no
+row. Every order reply carries it as `paymentSurcharge`, `0` when there is none.
 
 **What does not carry groups.** Invoices, returns, reorder (it fills a basket),
 *order again as a quote request*, the cart and checkout, e-mails, webhooks and
