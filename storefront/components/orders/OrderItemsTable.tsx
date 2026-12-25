@@ -4,7 +4,7 @@ import { amountLabel } from '../../lib/i18n/amount-label';
 import { tForLocale } from '../../lib/i18n/messages';
 import { formatMoney } from '../../lib/i18n/money';
 import { TableScroll } from '../TableScroll';
-import { OrderItemRows } from './OrderItemRows';
+import { FOLDED_ON_PHONE, OrderItemRows } from './OrderItemRows';
 
 /**
  * The *Items* table of an order with its totals: on the buyer's order and on an
@@ -40,8 +40,8 @@ export function OrderItemsTable(props: {
         <thead>
           <tr>
             <th>{t('account.common.product')}</th>
-            <th>{t('account.common.quantity')}</th>
-            <th>{amountLabel(t, 'account.order.items.unitPrice', 'net')}</th>
+            <th className={FOLDED_ON_PHONE}>{t('account.common.quantity')}</th>
+            <th className={FOLDED_ON_PHONE}>{amountLabel(t, 'account.order.items.unitPrice', 'net')}</th>
             <th className="text-right">{amountLabel(t, 'account.order.items.lineTotal', 'gross')}</th>
           </tr>
         </thead>

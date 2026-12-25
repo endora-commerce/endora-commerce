@@ -24,6 +24,7 @@ import { StorefrontApiError } from '../../../../lib/api/client';
 import { isRecordId } from '../../../../lib/record-id';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
+import { isJustPlaced, justPlacedOrderHref } from '../../../../lib/orders/just-placed';
 import { OrderItemsTable } from '../../../../components/orders/OrderItemsTable';
 import { OrderPayerLine } from '../../../../components/account/PaidOrders';
 import { PurchaseTracker } from '../../../../components/analytics/EcommerceTrackers';
@@ -44,8 +45,8 @@ import { TableScroll } from '../../../../components/TableScroll';
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 /**
- * Order confirmation page (T158). Renders the order the buyer just placed
- * (or any prior order they own). The page also surfaces the `nextAction`
+ * A buyer's order (T158): the one just placed, which the page thanks for, or any
+ * prior one, headed by its number (issue #3286). The page also surfaces the `nextAction`
  * the backend returned — for the bank-transfer driver this is
  * `awaiting_transfer` and the page tells the buyer what to do next.
  */
@@ -62,17 +63,21 @@ export default async function OrderConfirmationPage({
    * said nothing. Issue #264 needed the same channel for a refused payment.
    *
    * Issue #274 then made this page where every payment gateway returns the
-   * buyer, so it also reads why they are back (`payment`).
+   * buyer, so it also reads why they are back (`payment`). Issue #3286 —
+   * `placed` says the order was placed a moment ago (`lib/orders/just-placed.ts`).
    *
    * Kept optional: Next.js always passes it to a page, but the fallback costs
    * nothing and the destructure cannot throw on a caller that does not.
    */
-  searchParams?: Promise<{ payment?: string; error?: string }>;
+  searchParams?: Promise<{ payment?: string; error?: string; placed?: string }>;
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
   const { id } = await params;
-  const { payment: paymentReturn, error: actionError } = (await searchParams) ?? {};
-  if (!session) return await localeRedirect(`/login?next=/orders/${id}`);
+  const { payment: paymentReturn, error: actionError, placed } = (await searchParams) ?? {};
+  if (!session) {
+    // The marker comes back from the sign-in, so its query is encoded.
+    return await localeRedirect(`/login?next=${placed === '1' ? encodeURIComponent(justPlacedOrderHref(id)) : `/orders/${id}`}`);
+  }
 
   const { locale, modules } = await getServerContext();
   const t = tForLocale(locale);
@@ -188,10 +193,16 @@ export default async function OrderConfirmationPage({
     <div className="b2b-auth max-w-[720px]">
       {/* Feature 049 — GA4 purchase (no-op unless Enhanced Ecommerce is on). */}
       {purchase ? <PurchaseTracker order={purchase} orderId={order.id} /> : null}
-      <h1>{t('account.order.heading')}</h1>
-      <p className="b2b-auth__success">
-        {richText(t('account.order.received'), { number: <strong>{order.businessId}</strong> })}
-      </p>
+      {isJustPlaced({ placed, payment: paymentReturn }, order) ? (
+        <>
+          <h1>{t('account.order.heading')}</h1>
+          <p className="b2b-auth__success">
+            {richText(t('account.order.received'), { number: <strong>{order.businessId}</strong> })}
+          </p>
+        </>
+      ) : (
+        <h1>{format(t('account.paidOrders.heading.detail'), { number: order.businessId })}</h1>
+      )}
 
       {/* Issue #745 — `?error=` is a code; one this page does not know reads as its generic failure. */}
       {actionErrorKey ? (

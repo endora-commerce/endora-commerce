@@ -170,8 +170,9 @@ describe('account orders — the shop language (issue #85)', () => {
     const { default: Page } = await import('../../../app/(account)/orders/[id]/page');
     locale = 'en-US';
     const text = await render(Page({ params: Promise.resolve({ id: order.id }), searchParams: Promise.resolve({}) }));
-    expect(text).toContain('Thank you — order placed');
-    expect(text).toContain('Order ORD-2001-2026 has been received.');
+    // Issue #3286 — an order opened later is headed by its number; the thank-you has tests of its own.
+    expect(text).toContain('Order ORD-2001-2026');
+    expect(text).not.toContain('Thank you');
     expect(text).toContain('Pay by bank transfer using the reference printed on the proforma invoice');
     expect(text).toContain('Order again → cart');
     expect(text).toContain('Download invoice FV/1/2026');
@@ -190,8 +191,8 @@ describe('account orders — the shop language (issue #85)', () => {
     const { default: Page } = await import('../../../app/(account)/orders/[id]/page');
     locale = 'pl-PL';
     const text = await render(Page({ params: Promise.resolve({ id: order.id }), searchParams: Promise.resolve({}) }));
-    expect(text).toContain('Dziękujemy — zamówienie zostało złożone');
-    expect(text).toContain('Otrzymaliśmy zamówienie ORD-2001-2026.');
+    expect(text).toContain('Zamówienie ORD-2001-2026');
+    expect(text).not.toContain('Dziękujemy');
     expect(text).toContain('Zamów ponownie → koszyk');
     expect(text).toContain('Pobierz fakturę FV/1/2026');
     expect(text).toContain('Status płatności Oczekuje na płatność');
