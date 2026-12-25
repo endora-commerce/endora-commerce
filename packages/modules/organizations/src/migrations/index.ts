@@ -73,6 +73,7 @@ export const migrations = [
   Migration20261130T221738OrganizationsModerationEvaluations,
   Migration20261201T090839OrganizationsJoinRequests,
   Migration20261201T154728OrganizationsJoinRequestDeciderKindLength,
+  Migration20261224T141309OrganizationsPersonalVatStatus,
 ];
 
 export {
