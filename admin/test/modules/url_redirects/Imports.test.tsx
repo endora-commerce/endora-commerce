@@ -134,6 +134,29 @@ describe('Imports (T081)', () => {
     expect(within(row).getByTestId('import-created-at').textContent).not.toBe('');
   });
 
+  // Issue #3130 — the button opens the centre at the redirects card, and only a role that finds an import there has it.
+  it('sends an operator who may write to the redirects card, with and without imports', async () => {
+    const { unmount } = render();
+    await rowOf('migration.csv');
+    expect(screen.getByRole('link', { name: k('imports.openImportCentre') }).getAttribute('href')).toBe('/import-export#url-redirects');
+    unmount();
+    state.imports = [];
+    render();
+    await screen.findByText(k('imports.empty'));
+    expect(screen.getByRole('link', { name: k('imports.openImportCentre') }).getAttribute('href')).toBe('/import-export#url-redirects');
+  });
+
+  it('offers no import to an operator who may only read, with and without imports', async () => {
+    const { unmount } = render(['url_redirects:read']);
+    await rowOf('migration.csv');
+    expect(screen.queryByRole('link', { name: k('imports.openImportCentre') })).toBeNull();
+    unmount();
+    state.imports = [];
+    render(['url_redirects:read']);
+    await screen.findByText(k('imports.empty'));
+    expect(screen.queryByRole('link', { name: k('imports.openImportCentre') })).toBeNull();
+  });
+
   it('says an import was undone, or can no longer be undone, instead of offering the undo', async () => {
     render();
     const undone = await rowOf('old.csv');
@@ -186,7 +209,7 @@ describe('Imports (T081)', () => {
     render();
     const title = await screen.findByText(k('imports.empty'));
     expect(title.closest('[data-empty-state="no-data"]')).not.toBeNull();
-    expect(screen.getByRole('link', { name: k('imports.openImportCentre') })).toHaveAttribute('href', '/import-export');
+    expect(screen.getByRole('link', { name: k('imports.openImportCentre') })).toHaveAttribute('href', '/import-export#url-redirects');
   });
 
   it('offers a retry when the list cannot be read', async () => {
