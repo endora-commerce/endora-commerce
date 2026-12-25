@@ -3083,5 +3083,6 @@
   "seededHooks.register.top.name": "Register Page Top",
   "seededHooks.register.bottom.name": "Register Page Bottom",
   "module.name": "CMS",
-  "module.description": "Pages, blocks, templates, and hooks for content management."
+  "module.description": "Pages, blocks, templates, and hooks for content management.",
+  "pageEditor.readOnly": "You can view this page but not change it. Changing CMS pages takes the permission to edit CMS content."
 }

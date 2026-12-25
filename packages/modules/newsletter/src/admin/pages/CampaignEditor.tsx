@@ -34,6 +34,7 @@ import {
   loadEmailTemplateCanvas,
   saveCanvasAsEmailTemplate,
 } from '@endora-commerce/page-builder-admin/email';
+import { ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { campaignTargetLabels } from '../lib/labels.js';
@@ -482,6 +483,8 @@ export function CampaignEditor(): React.ReactElement {
         <EditorSection chrome="card" title={t('campaign.content.title')}>
           <EmailEditorPane
             editorKey={`campaign:${id ?? 'new'}:${language}`}
+            // Issue #3034 — what the canvas completes while it loads is no edit.
+            onLoadNormalized={ignoreLoadCompletion}
             data={content}
             onChange={setContent}
             builderContext="newsletter"

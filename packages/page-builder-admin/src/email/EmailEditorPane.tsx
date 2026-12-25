@@ -62,6 +62,7 @@ import {
 } from '../chrome/CatalogPickers.js';
 import { PageBuilderColorPaletteProvider } from '../chrome/ColorPaletteProvider.js';
 import { PageBuilderHeaderActions } from '../chrome/PageBuilderHeaderActions.js';
+import { useLoadCompletionFilter } from '../chrome/load-completion.js';
 import { usePuckChrome, withRootNameLabel } from '../chrome/puck-chrome.js';
 import { PageBuilderOverlayBridge } from '../chrome/PageBuilderOverlayBridge.js';
 import {
@@ -131,6 +132,14 @@ export interface EmailEmbedCodeOption {
 export interface EmailEditorPaneProps {
   data: Data;
   onChange: (data: Data) => void;
+  /**
+   * Issue #3034 — takes the document the canvas completes by itself while it
+   * loads (a block's `resolveData`: the logo's address, a table's padded rows).
+   * Nobody edited anything, so a host that compares its draft with the stored
+   * document must not hear it as an edit. Without this handler it reaches
+   * `onChange`, as it always has.
+   */
+  onLoadNormalized?: (data: Data) => void;
   editorKey: string;
   builderContext?: PageBuilderContext;
   blockOptions?: EmailEmbedCodeOption[];
@@ -724,6 +733,7 @@ export function buildPreviewHtml(
 export function EmailEditorPane({
   data,
   onChange,
+  onLoadNormalized,
   editorKey,
   builderContext = 'email',
   blockOptions = [],
@@ -792,7 +802,10 @@ export function EmailEditorPane({
   const knownRowIdsRef = useRef<Set<string>>(collectEmailRowIds(data ?? emptyData));
   const lastValidDataRef = useRef(data ?? emptyData);
 
+  const loadCompletion = useLoadCompletionFilter(`${editorKey}:${canvasEpoch}`);
+
   const applyCanvasData = (next: Data): void => {
+    loadCompletion.markEdited();
     knownRowIdsRef.current = collectEmailRowIds(next);
     lastValidDataRef.current = next;
     onChange(next);
@@ -817,6 +830,10 @@ export function EmailEditorPane({
       }
       knownRowIdsRef.current = nextRowIds;
       lastValidDataRef.current = next;
+      if (onLoadNormalized && loadCompletion.isLoadCompletion()) {
+        onLoadNormalized(next);
+        return;
+      }
       onChange(next);
 
       if (newRowId) {
@@ -824,15 +841,16 @@ export function EmailEditorPane({
         window.setTimeout(() => setRowLayoutPickerForId(rowId), 0);
       }
     },
-    [onChange],
+    [onChange, onLoadNormalized, loadCompletion],
   );
 
-  const handlePuckAction = useCallback((action: PuckAction, appState: { data: Data }): PuckAction | false => {
+  const handlePuckAction = useCallback((action: PuckAction, appState: { data: Data; ui: { itemSelector?: unknown } }): PuckAction | false => {
+    loadCompletion.noteAction(action);
     if (shouldRevertPuckAction(action, appState.data, lastValidDataRef.current)) {
       return false;
     }
     return action;
-  }, []);
+  }, [loadCompletion]);
 
   const applyRowLayout = useCallback(
     (rowId: string, presetId: EmailRowLayoutPresetId): void => {
@@ -848,11 +866,12 @@ export function EmailEditorPane({
       });
       lastValidDataRef.current = next;
       knownRowIdsRef.current = collectEmailRowIds(next);
+      loadCompletion.markEdited();
       onChange(next);
       setCanvasEpoch((n) => n + 1);
       setRowLayoutPickerForId(null);
     },
-    [onChange],
+    [onChange, loadCompletion],
   );
 
   useEffect(() => {
@@ -1045,7 +1064,9 @@ export function EmailEditorPane({
     translateInScope,
     variables,
   ]);
-  const config = composed.config;
+  // Issue #3034 — every resolver reports why it ran, so the canvas's own completion on load is
+  // told from an edit.
+  const config = useMemo(() => loadCompletion.wrapConfig(composed.config), [composed.config, loadCompletion]);
 
   const previewHtml = useMemo(
     () =>
