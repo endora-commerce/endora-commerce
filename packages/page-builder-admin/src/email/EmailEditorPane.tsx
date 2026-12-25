@@ -801,6 +801,19 @@ export function EmailEditorPane({
   >([]);
   const knownRowIdsRef = useRef<Set<string>>(collectEmailRowIds(data ?? emptyData));
   const lastValidDataRef = useRef(data ?? emptyData);
+  // A host mounts the pane before the document has arrived and hands it over
+  // under a new `editorKey` (and again on a language switch). Puck remounts on
+  // that key; what the pane knows about the document has to follow it in the
+  // same render, before Puck reports anything — or the rows already in the
+  // document read as new at the first change, and an action is judged against
+  // the empty canvas.
+  const seededKeyRef = useRef(editorKey);
+  if (seededKeyRef.current !== editorKey) {
+    seededKeyRef.current = editorKey;
+    knownRowIdsRef.current = collectEmailRowIds(data ?? emptyData);
+    lastValidDataRef.current = data ?? emptyData;
+    if (rowLayoutPickerForId !== null) setRowLayoutPickerForId(null);
+  }
 
   const loadCompletion = useLoadCompletionFilter(`${editorKey}:${canvasEpoch}`);
 
