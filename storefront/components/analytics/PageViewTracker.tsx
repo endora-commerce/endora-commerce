@@ -27,9 +27,11 @@ export function PageViewTracker(): null {
   useEffect(() => {
     // 181 design review F-2 — a guest token in the path or the query is never reported:
     // the tracking and verification pages report their redacted path and no query.
-    const secret = isSecretBearingPath(pathname);
-    const query = secret ? '' : searchParams?.toString();
-    const url = secret ? redactSecretPath(pathname ?? '') : query ? `${pathname}?${query}` : pathname;
+    const search = searchParams?.toString();
+    const full = search ? `${pathname}?${search}` : pathname;
+    const secret = isSecretBearingPath(full);
+    const query = secret ? '' : search;
+    const url = secret ? redactSecretPath(full) : full;
     if (url === lastUrl.current) return;
     lastUrl.current = url;
     sendPageView(url);

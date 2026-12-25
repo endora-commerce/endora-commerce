@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildInvitationEmail } from './invitation.js';
+import { invitationLinkOf } from './invitation.js';
 import { buildVerificationEmail } from './verification.js';
 
 /**
@@ -24,19 +24,8 @@ describe('organization e-mail links', () => {
   });
 
   it('the invitation link is the prefixed accept page', () => {
-    const message = buildInvitationEmail({
-      invitationId: 'i-1',
-      rawToken: 'tok',
-      inviteeEmail: 'b@example.com',
-      inviterName: 'Ann',
-      organizationName: 'Acme',
-      roleLabel: 'Member',
-      organizationRoleId: '00000000-0000-4000-8000-000000000170',
-      expiresAt: new Date('2026-11-05T00:00:00Z'),
-      acceptBaseUrl: 'https://shop.example.com',
-      pagePath: enPrefix,
-    });
-    expect((message.meta as { acceptUrl: string }).acceptUrl).toBe('https://shop.example.com/en/invitations/tok/accept');
+    const link = invitationLinkOf({ rawToken: 'tok', acceptBaseUrl: 'https://shop.example.com', pagePath: enPrefix });
+    expect(link).toBe('https://shop.example.com/en/invitations/tok/accept');
   });
 
   it('keeps the logical path without a composer', () => {

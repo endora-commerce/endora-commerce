@@ -283,6 +283,19 @@ const nextConfig = {
           ],
         }),
       ),
+      // The other pages an e-mail links to (`lib/analytics/secret-paths.ts`).
+      ...['/password-reset/confirm', '/invitations/:path*', '/newsletter/unsubscribe', '/auth/email-verification']
+        .flatMap((path) => [{ source: path }, { source: `/:lang${path}` }])
+        .concat(
+          ['/register', '/:lang/register'].map((source) => ({ source, has: [{ type: 'query', key: 'payerInvitation' }] })),
+        )
+        .map((page) => ({
+          ...page,
+          headers: [
+            { key: 'Referrer-Policy', value: 'no-referrer' },
+            { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          ],
+        })),
     ];
   },
 };

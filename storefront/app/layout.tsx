@@ -229,8 +229,10 @@ export default async function RootLayout({
   const { config, locale, currency, ctx, theme, modules, brandTokens, urlState, anonymousAccess } = await getServerContext();
   const t = tForLocale(locale);
   // `specs/181-guest-complaints/` design review F-2 — the guest's tracking and verification
-  // pages carry a bearer token in their address: no third-party tag is loaded on them.
-  const trackers = !isSecretBearingPath((await headers()).get('x-pathname'));
+  // pages carry a bearer token in their address, as every page an e-mail links to does: no
+  // third-party tag is loaded on them.
+  const requestHeaders = await headers();
+  const trackers = !isSecretBearingPath(`${requestHeaders.get('x-pathname') ?? ''}${requestHeaders.get('x-search') ?? ''}`);
   // Feature 036 US5 — checkout uses a minimal, logo-only header. The full vs
   // minimal switch is decided per-route by the <HeaderSwitch> client component
   // (`usePathname`), because this Server-Component layout is NOT re-run on

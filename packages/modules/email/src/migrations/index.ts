@@ -23,11 +23,14 @@
  */
 
 import { Migration20260817T070014EmailDeliveryRecord } from './20260817T070014_email_delivery_record.js';
+import { Migration20261225T223301EmailDeliveryLogLinks } from './20261225T223301_email_delivery_log_links.js';
 
 export const migrations = [
   Migration20260817T070014EmailDeliveryRecord,
+  Migration20261225T223301EmailDeliveryLogLinks,
 ];
 
 export {
   Migration20260817T070014EmailDeliveryRecord,
+  Migration20261225T223301EmailDeliveryLogLinks,
 };

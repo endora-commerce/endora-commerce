@@ -208,6 +208,46 @@ describe('the secret-bearing pages’ headers (F-5)', () => {
   });
 });
 
+describe('the other pages an e-mail links to', () => {
+  const pages: Array<[string, string]> = [
+    ['/password-reset/confirm?token=tok&error=RESET_FAILED', '/password-reset/confirm'],
+    ['/pl/password-reset/confirm', '/pl/password-reset/confirm'],
+    ['/invitations/tok_abc/accept?error=X', '/invitations/[token]'],
+    ['/en/invitations/tok_abc/accept', '/en/invitations/[token]'],
+    ['/newsletter/unsubscribe?token=tok&valid=true', '/newsletter/unsubscribe'],
+    ['/auth/email-verification?token=tok', '/auth/email-verification'],
+    ['/register?payerInvitation=tok', '/register'],
+    ['/pl/register?a=1&payerInvitation=tok', '/pl/register'],
+  ];
+  it.each(pages)('%s is reported as %s', (path, reported) => {
+    expect(isSecretBearingPath(path)).toBe(true);
+    expect(redactSecretPath(path)).toBe(reported);
+  });
+
+  it.each(['/password-reset/request', '/register', '/register?status=done', '/register-customer', '/newsletter/subscribed', '/invitations', '/p/payerInvitation=1'])(
+    '%s is reported as it is',
+    (path) => {
+      expect(isSecretBearingPath(path)).toBe(false);
+      expect(redactSecretPath(path)).toBe(path);
+    },
+  );
+
+  it('sends no-referrer on them, and on the registration form only when an invitation opened it', async () => {
+    type Rule = { source: string; has?: Array<{ type: string; key: string }>; headers: Array<{ key: string; value: string }> };
+    const { default: config } = (await import('../../next.config.js')) as { default: { headers: () => Promise<Rule[]> } };
+    const rules = await config.headers();
+    const catchAll = rules.findIndex((rule) => rule.source === '/:path*');
+    for (const path of ['/password-reset/confirm', '/invitations/:path*', '/newsletter/unsubscribe', '/auth/email-verification', '/register']) {
+      for (const source of [path, `/:lang${path}`]) {
+        const at = rules.findIndex((rule) => rule.source === source);
+        expect(at, source).toBeGreaterThan(catchAll);
+        expect(rules[at]!.headers).toContainEqual({ key: 'Referrer-Policy', value: 'no-referrer' });
+        expect(rules[at]!.has).toEqual(path === '/register' ? [{ type: 'query', key: 'payerInvitation' }] : undefined);
+      }
+    }
+  });
+});
+
 describe('analytics never sees a token (F-2)', () => {
   it('recognises the secret-bearing paths, with or without a language prefix', () => {
     for (const path of ['/returns/track/tok', '/pl/returns/track/tok', '/returns/guest/verify', '/en/returns/guest/verify?token=x', '/returns/track/tok/files/1']) {
