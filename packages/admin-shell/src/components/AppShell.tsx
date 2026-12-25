@@ -1240,7 +1240,7 @@ export function AppShell(): ReactNode {
     };
     window.addEventListener('keydown', onKey);
     return (): void => window.removeEventListener('keydown', onKey);
-  }, [toggleRailMode, isMobile, navDrawerOpen]);
+  }, [toggleRailMode, isMobile, navDrawerOpen, setPaletteOpen]);
 
   useEffect(() => {
     setNavDrawerOpen(false);
