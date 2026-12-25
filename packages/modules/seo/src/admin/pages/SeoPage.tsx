@@ -1093,9 +1093,11 @@ function EntityPicker(props: {
 }): ReactNode {
   const value = props.value || null;
   const onChange = (v: string | null): void => props.onChange(v ?? '');
+  const tSeo = useTranslation('seo');
   switch (props.type) {
     case 'product':
-      return <ProductPicker mode="select" value={value} onChange={onChange} includeArchived />;
+      // The other two name themselves; without a name here the placeholder is read as one.
+      return <ProductPicker mode="select" value={value} onChange={onChange} ariaLabel={seoEntityTypeLabels.label(tSeo, 'product')} includeArchived />;
     case 'category':
       return <CategorySelect value={value} onChange={onChange} />;
     case 'cms_page':

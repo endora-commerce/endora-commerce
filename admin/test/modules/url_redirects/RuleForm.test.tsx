@@ -334,6 +334,14 @@ describe('RuleForm (T065)', () => {
     expect(screen.getByText(k('form.hint.applies.if_not_found'))).toBeInTheDocument();
   });
 
+  it('says in the help of the old address how it is normalised, and in the hint only its shape', async () => {
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    expect(descriptionOf(field('form.field.source'))).toContain(k('form.hint.source'));
+    fireEvent.click(screen.getByLabelText(k('form.field.source'), { exact: false, selector: 'button' }));
+    expect(await screen.findByText(k('form.help.source'))).toBeInTheDocument();
+  });
+
   it('says that a rule without a language covers one address, not every language', async () => {
     render('/url-redirects/new');
     await screen.findByRole('heading', { name: k('pages.newRule.title') });

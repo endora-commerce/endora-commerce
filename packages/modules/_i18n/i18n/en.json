@@ -803,7 +803,7 @@
   "pageBuilder.fieldText.ratio.auto": "Auto (own ratio)",
   "pageBuilder.fieldText.ratio.custom": "Custom (w:h)",
   "pageBuilder.fieldText.ratio.customValue": "{label} (w:h)",
-  "productPicker.searchPlaceholder": "Search products by name, SKU, or slug…",
+  "productPicker.searchPlaceholder": "Search by name, SKU, or slug…",
   "productPicker.searching": "Searching…",
   "productPicker.empty": "No matching products.",
   "productPicker.searchFailed": "Search failed.",

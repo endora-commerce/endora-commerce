@@ -581,6 +581,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               required
               error={errorOf('source')}
               hint={check?.normalizedSource ? t('form.hint.normalizedSource', { source: check.normalizedSource }) : t('form.hint.source')}
+              help={t('form.help.source')}
             >
               <Input
                 ref={sourceRef}
