@@ -62,6 +62,7 @@ export async function registerUrlRedirectStatusRoutes(app: FastifyInstance, deps
       return {
         salesChannelId: channel.id,
         code: channel.code,
+        name: channel.name,
         active: channel.active,
         anonymousAccess: channel.anonymousAccess,
         revision: state === undefined ? null : Number(state.revision),

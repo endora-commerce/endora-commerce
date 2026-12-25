@@ -3,16 +3,16 @@ import { orderSummaryColumnLabels, orderTotalsLabels, sampleOrderSummaryText } f
 
 describe('order-labels', () => {
   it('returns English totals by default', () => {
-    expect(orderTotalsLabels('en-US').subtotal).toBe('Subtotal');
+    expect(orderTotalsLabels('en-US').subtotal).toBe('Subtotal net');
     expect(orderTotalsLabels(undefined).tax).toBe('Tax');
   });
 
   it('returns Polish totals for pl locales', () => {
     expect(orderTotalsLabels('pl-PL')).toMatchObject({
-      subtotal: 'Suma częściowa',
+      subtotal: 'Suma częściowa netto',
       tax: 'VAT',
       delivery: 'Dostawa',
-      total: 'Razem',
+      total: 'Razem brutto',
       none: 'brak',
     });
   });
@@ -23,7 +23,7 @@ describe('order-labels', () => {
   });
 
   it('builds a sample summary in the requested language', () => {
-    expect(sampleOrderSummaryText('pl-PL')).toContain('Suma częściowa:');
-    expect(sampleOrderSummaryText('en-US')).toContain('Subtotal:');
+    expect(sampleOrderSummaryText('pl-PL')).toContain('Suma częściowa netto:');
+    expect(sampleOrderSummaryText('en-US')).toContain('Subtotal net:');
   });
 });

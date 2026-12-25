@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
 import {
   SYSTEM_DEFAULT_CHANNEL,
   reloadCrawlerPreviews,
+  useChannelNameByCode,
   usePreviewChannels,
   useRobotsPreviews,
 } from './preview-client.js';
@@ -46,6 +47,7 @@ export function DefaultRobotsStorefrontNotice({
   const t = useTranslation('seo');
   const allChannels = channelCode === null;
   const channels = usePreviewChannels(allChannels);
+  const channelName = useChannelNameByCode(channels.items);
   const asked = !allChannels
     ? [channelCode]
     : channels.status === 'loading'
@@ -84,7 +86,7 @@ export function DefaultRobotsStorefrontNotice({
             <span className="font-medium">{t('crawlerPreview.notice.warningPrefix')} </span>
             {allChannels
               ? t('crawlerPreview.defaultRobots.storefrontOutdatedChannels', {
-                  channels: outdated.join(', '),
+                  channels: outdated.map(channelName).join(', '),
                 })
               : t('crawlerPreview.defaultRobots.storefrontOutdated')}
           </AlertDescription>
