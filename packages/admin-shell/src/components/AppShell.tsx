@@ -1509,7 +1509,9 @@ export function AppShell(): ReactNode {
               className="icon-btn"
               title={t('appShell.profileMenu.signOut')}
               aria-label={t('appShell.profileMenu.signOut')}
-              onClick={(): void => void logout()}
+              // Issue #3201 — the question about unsaved changes a link and the palette ask (#3152):
+              // signing out does not reload the page, so no `beforeunload` asks on its behalf.
+              onClick={(): void => confirmLeaveScreen(() => void logout())}
             >
               <LogOut size={14} />
             </button>

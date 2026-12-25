@@ -5,7 +5,7 @@ import { slugify, type CmsBlockDetail } from '@endora-commerce/contracts';
 import { Alert, AlertDescription, EditorSection, FormField, Input, PageHeader, SaveButtonGroup, Textarea } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { ContentLanguageTabs, ScopePicker, UnsavedChangesHint, type ScopePickerValue } from '@endora-commerce/admin-kit/components';
-import { isDraftEqual } from '@endora-commerce/admin-kit/lib';
+import { isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
 import { PageBuilderEditor } from '../components/PageBuilderEditor.js';
 import { CanvasLanguagePanel } from '../components/CanvasLanguagePanel.js';
 import {
@@ -70,6 +70,8 @@ const LANGUAGE_TABS_ID = 'cms-block-content-language';
 
 export function BlockEditor(): ReactNode {
   const t = useTranslation('cms');
+  // Issue #3201 — as the page editor (#3134): without `cms.write` the editor is read-only.
+  const canWrite = useAuth().hasPermission('cms.write');
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
@@ -162,6 +164,7 @@ export function BlockEditor(): ReactNode {
   };
 
   const save = async (): Promise<boolean> => {
+    if (!canWrite) return false;
     if (scope.salesChannelIds.length === 0) {
       setError(t('blockEditor.errors.selectChannel'));
       settingsPanel.reveal();
@@ -240,8 +243,8 @@ export function BlockEditor(): ReactNode {
   return (
     <PageBuilderEditorLayout
       settingsPanel={settingsPanel}
-      dirty={dirty}
-      onSave={save}
+      dirty={canWrite && dirty}
+      onSave={canWrite ? save : undefined}
       onDiscard={discard}
       header={
         <>
@@ -250,18 +253,25 @@ export function BlockEditor(): ReactNode {
             title={isNew ? t('blockEditor.title.new') : form.name || t('blockEditor.title.edit')}
             actions={
               <div className="flex items-center gap-2">
-                <UnsavedChangesHint dirty={dirty} />
-                <SaveButtonGroup
-                  onSave={() => void save()}
-                  onSaveAndExit={() => void saveAndExit()}
-                  saving={saving}
-                  saveLabel={t('common.save')}
-                  savingLabel={t('common.saving')}
-                  saveAndExitLabel={t('common.saveAndExit')}
-                />
+                {canWrite ? <UnsavedChangesHint dirty={dirty} /> : null}
+                {canWrite ? (
+                  <SaveButtonGroup
+                    onSave={() => void save()}
+                    onSaveAndExit={() => void saveAndExit()}
+                    saving={saving}
+                    saveLabel={t('common.save')}
+                    savingLabel={t('common.saving')}
+                    saveAndExitLabel={t('common.saveAndExit')}
+                  />
+                ) : null}
               </div>
             }
           />
+          {canWrite ? null : (
+            <Alert>
+              <AlertDescription>{t('blockEditor.readOnly')}</AlertDescription>
+            </Alert>
+          )}
           {error ? (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -275,7 +285,8 @@ export function BlockEditor(): ReactNode {
         </>
       }
       settings={
-        <>
+        // A disabled fieldset locks every control inside it, the pickers' own buttons included.
+        <fieldset disabled={!canWrite} className="contents">
           <EditorSection as="h3" title={t('blockEditor.metadata')}>
             <FormField label={t('fields.name')}>
               <Input
@@ -317,7 +328,7 @@ export function BlockEditor(): ReactNode {
             </FormField>
           </EditorSection>
           <ScopePicker value={scope} onChange={setScope} titleAs="h3" />
-        </>
+        </fieldset>
       }
       canvasBar={
         <ContentLanguageTabs
@@ -341,6 +352,7 @@ export function BlockEditor(): ReactNode {
           <PageBuilderEditor
             data={currentData}
             onChange={setDraftData}
+            readOnly={!canWrite}
             // Issue #2961 — what the canvas completes while it loads is no draft: the first edit carries it.
             onLoadNormalized={ignoreLoadCompletion}
             contentKey={`${id ?? 'new'}:${activeLanguage ?? ''}`}
