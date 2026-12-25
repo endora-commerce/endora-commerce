@@ -461,7 +461,8 @@ empty by default, and the file is then the generated part alone.
 
 1. **The part the storefront generates**: the shop's name as a heading, links to its main public
    pages — the home page, the catalog, the contact page, the blog — and a link to the channel's
-   sitemap, each with a full address.
+   sitemap, each with a full address. When the channel's default language has a path prefix, the
+   pages are linked under it (`/pl/catalog`), so no link answers with a redirect.
 2. **A blank line.**
 3. **Your text**, as you wrote it — a description of the shop, links to the pages you most want
    an assistant to read, anything the convention allows.
@@ -633,8 +634,13 @@ of whatever row decides, and are listed below the table. Each row links to its f
 - A page set **not to follow links** adds "do not follow my links" and changes nothing else.
 
 When a language version is left out, the version in the default language included, the others no
-longer name it, and they name no `x-default` when it was the default language's. A page left with
-only its own language names no other.
+longer name it, and they name no `x-default` when it was the default language's. A page in only one
+language, from the start or once the others are left out, names no language versions at all, neither
+itself nor `x-default`, as its sitemap entry names none.
+
+An address in a language the page does not have, such as a CMS page, a product, a blog post or a filter
+landing page asked for under the prefix of a language it has no version in, answers "not found": the
+sitemap lists no such address, and the page is never served there as a second copy.
 
 **When `seo` is switched off**, the page's own settings, *Default robots* and *Do not index filtered
 listings* are withdrawn, there is no sitemap, and former addresses of products, categories and posts
@@ -934,9 +940,17 @@ scope on the caller's transaction, without an audit entry of its own; `catalog`'
 duplicate are its callers, and they check the scope first.
 
 **The product page serves them.** The storefront's product page takes its title, description and
-Open Graph tags from this resolution at the request's sales channel and language. While `seo` is
-switched off the page shows the derived metadata, and every override comes back when the module
-is switched on.
+Open Graph tags from this resolution at the request's sales channel and language, with its own
+address as `og:url`. While `seo` is switched off the page shows the derived metadata, and every
+override comes back when the module is switched on.
+
+**Only an image a link preview can fetch.** Every storefront page names an Open Graph image only
+when its address is an `http(s)` address, after a relative address is resolved against the page's
+origin, as the sitemap lists images. A product whose resolved image is not one, such as an inline
+SVG placeholder (`data:image/svg+xml,…`), names its next image that is: its other gallery images in
+order, then its other images. With none, the page has no `og:image` and no `twitter:image`. The
+product's structured data names the same images, and its own address, and leaves out an empty
+description.
 
 ### Categories and CMS pages
 
@@ -956,7 +970,9 @@ as it is chosen (**Load** reads it again). Leaving a language with unsaved chang
 **The storefront serves them.** A category page and a CMS page take their title, description and
 Open Graph title, description and image from these overrides at the language the page is served
 in, field by field; a field without an override keeps the page's own value — the category's name
-as the title, the CMS page's own meta title, description and sharing image. A category without a
+as the title and the Open Graph title, the CMS page's own meta title, description and sharing image.
+A category page always has Open Graph tags: its name and address, with or without an override. A
+category without a
 description override, and a CMS page with neither an override nor a meta description, has no
 description: the shop's general sentence is never shown as theirs. A CMS page selected as
 the home page carries its overrides at `/`, and there the general sentence fills a missing
