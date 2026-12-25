@@ -180,8 +180,7 @@ describe('passwordResetService.confirmReset — the customer_account.password_re
 
   it.each([
     ['the address the link was sent to', EMAIL, EMAIL],
-    ['none when the account has another address since', 's3174-earlier@example.test', null],
-    ['none for a token bound to no address', null, null],
+    ['none for a token that names no address', null, null],
   ])('answers what the link proved: %s', async (_label, sentTo, provenEmail) => {
     const w = await world();
     w.token.recipientProof = sentTo === null ? null : resetRecipientProof(RAW_TOKEN, sentTo);
@@ -190,6 +189,33 @@ describe('passwordResetService.confirmReset — the customer_account.password_re
       provenEmail,
     });
     expect(await verifyPassword(w.account.passwordHash, NEXT)).toBe(true);
+  });
+
+  it('refuses a link sent to an address the account no longer has, writing and ending nothing', async () => {
+    const w = await world();
+    const previousHash = w.account.passwordHash;
+    w.token.recipientProof = resetRecipientProof(RAW_TOKEN, 's3174-earlier@example.test');
+    await expect(asAnonymousRequest(() => w.service.redeemReset(RAW_TOKEN, NEXT))).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'TOKEN_INVALID_OR_EXPIRED',
+    });
+    expect(w.account.passwordHash).toBe(previousHash);
+    expect(w.steps).toEqual([]);
+  });
+
+  it('refuses the link when the address changes after the check', async () => {
+    const w = await world();
+    const previousHash = w.account.passwordHash;
+    w.beforeCommand(() => {
+      w.account.email = 's3174-new@example.test';
+    });
+    await expect(asAnonymousRequest(() => w.service.redeemReset(RAW_TOKEN, NEXT))).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'TOKEN_INVALID_OR_EXPIRED',
+    });
+    expect(w.account.passwordHash).toBe(previousHash);
+    expect(w.entries).toEqual([]);
+    expect(w.withdrawn).toEqual([]);
   });
 
   it('records no e-mail, token, token hash, password or hash, and only keys the module allows', async () => {

@@ -773,8 +773,9 @@ export interface CustomerPasswordResetPort {
   ): Promise<{ recorded: boolean }>;
   /**
    * Sets the new password and answers what the link proved: whoever opened it
-   * reads the mailbox it was sent to, so `provenEmail` is that address while the
-   * account still has it, and `null` otherwise (issue #3174). This port does not
+   * reads the mailbox it was sent to, so `provenEmail` is that address (issue
+   * #3174). A link works only while the account has that address; otherwise it
+   * is refused as an expired one is (400 `TOKEN_INVALID_OR_EXPIRED`). This port does not
    * stamp the account; the caller has the address verified, naming
    * `provenEmail` as the expected one.
    */
@@ -786,7 +787,7 @@ export interface CustomerPasswordResetPort {
 /** What a completed password reset proved. */
 export interface CustomerPasswordResetResult {
   readonly customerAccountId: string;
-  /** The account's address, when the link was sent to it; `null`: the account has another one since. */
+  /** The account's address, when the link was sent to it; `null`: the token names no address. */
   readonly provenEmail: string | null;
 }
 

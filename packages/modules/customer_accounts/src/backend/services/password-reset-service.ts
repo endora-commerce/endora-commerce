@@ -192,18 +192,24 @@ export class PasswordResetService {
     }
     const customer = await em.findOne(CustomerAccount, { id: token.customerAccountId });
     if (!customer) throw resetTokenRefusal('Associated account no longer exists.');
+    // The link belongs to the address it was sent to. A token without a proof was
+    // issued before the column existed: it sets the password and proves nothing.
+    const bound = token.recipientProof != null;
+    if (bound && token.recipientProof !== resetRecipientProof(rawToken, customer.email)) {
+      throw resetTokenRefusal();
+    }
     const passwordHash = await hashPassword(newPassword);
     await commandBus.run(
       makeConfirmCustomerAccountPasswordResetCommand({
         customerAccountId: customer.id,
         tokenId: token.id,
+        accountEmail: customer.email,
         passwordHash,
       }),
     );
     // After the commit. Whoever redeems a token holds no session, so there is none to keep.
     await withdrawCustomerCredentials(this.sessions, this.getMfaLoginPort?.(), customer.id);
-    const proven = token.recipientProof === resetRecipientProof(rawToken, customer.email);
-    return { customerAccountId: customer.id, provenEmail: proven ? customer.email : null };
+    return { customerAccountId: customer.id, provenEmail: bound ? customer.email : null };
   }
 
   async confirmReset(rawToken: string, newPassword: string): Promise<void> {

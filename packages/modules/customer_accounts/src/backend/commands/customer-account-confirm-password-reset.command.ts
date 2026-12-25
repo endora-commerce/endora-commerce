@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -9,6 +10,8 @@ export interface ConfirmCustomerAccountPasswordResetInput {
   readonly customerAccountId: string;
   /** The reset token the caller checked, by id — never the raw token or its hash. */
   readonly tokenId: string;
+  /** The account's address when the caller checked the token against it. */
+  readonly accountEmail: string;
   /** The new password, hashed by the caller before the Command's transaction opens. */
   readonly passwordHash: string;
 }
@@ -26,7 +29,7 @@ export function resetTokenRefusal(message = 'Reset token is invalid or has expir
  * present) and hashed the new password before this runs, so a refusal opens no
  * transaction and records nothing. The Command reads the token again on its
  * transaction and refuses with the same 400 when another redemption consumed it
- * meanwhile; otherwise it writes the hash, stamps `passwordSetAt` (issue #222),
+ * meanwhile, or when the account got another address; otherwise it writes the hash, stamps `passwordSetAt` (issue #222),
  * consumes the token and retires the account's other outstanding tokens, and the
  * Command Bus writes its one audit entry on the same transaction. Ending the
  * account's sessions and pending logins is the caller's, after the commit.
@@ -54,8 +57,14 @@ export function makeConfirmCustomerAccountPasswordResetCommand(
       ) {
         throw resetTokenRefusal();
       }
-      const account = await em.findOne(CustomerAccount, { id: input.customerAccountId });
+      const account = await em.findOne(
+        CustomerAccount,
+        { id: input.customerAccountId },
+        { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
+      );
       if (!account) throw resetTokenRefusal('Associated account no longer exists.');
+      // A change of the address that committed since the check ends the link.
+      if (account.email !== input.accountEmail) throw resetTokenRefusal();
       account.passwordHash = input.passwordHash;
       // Issue #222 — the holder proved control of the address and chose the
       // password themselves, so the account has one on record from here on. This

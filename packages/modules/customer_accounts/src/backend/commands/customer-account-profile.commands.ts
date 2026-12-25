@@ -10,6 +10,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { retireResetTokens } from '../services/credential-withdrawal.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { changedKeys } from '../services/customer-account-audit-state.js';
 
@@ -89,6 +90,8 @@ export function makeUpdateCustomerAccountProfileCommand(input: {
           }
           account.email = nextEmail;
           account.emailVerifiedAt = null;
+          // Open reset links were sent to the address the account no longer has.
+          await retireResetTokens(em, account.id);
         }
       }
       if (patch.firstName !== undefined) account.firstName = patch.firstName;

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { CustomerPasswordResetPort } from '@endora-commerce/contracts';
+import type { CustomerAccountCommandPort, CustomerPasswordResetPort } from '@endora-commerce/contracts';
+import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 
@@ -7,7 +8,7 @@ import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
  * Issue #3174 — a completed password reset verifies the address its link was
  * sent to, as the verification link of that address does: the same Command, so
  * a request to join a company that waits for the address is submitted with it.
- * Only while the address is still the account's.
+ * A link works only while the account has the address it was sent to.
  */
 const POLICY = 'organizations.registration.conflict_policy';
 const PASSWORD = 'a-very-strong-password-3174!';
@@ -105,19 +106,40 @@ describe('a completed password reset verifies the e-mail address (issue #3174)',
     expect((await state(account)).verified).toBe(true);
   });
 
-  it.each([
-    ['the account has another address by then', `update "customer_accounts" set "email" = 'moved-' || "email" where "id" = ?`],
-    ['the link was issued before it was bound to an address', `update "password_reset_tokens" set "recipient_proof" = null where "customer_account_id" = ?`],
-  ])('verifies nothing when %s', async (_label, change) => {
+  it('sets the password and verifies nothing through a link that names no address', async () => {
     const account = await registrant();
     const { rawToken } = await resets().issueResetToken(account.email);
-    await sql(change, [account.id]);
+    await sql(`update "password_reset_tokens" set "recipient_proof" = null where "customer_account_id" = ?`, [account.id]);
     expect(await confirm(rawToken!)).toBe(200);
     expect(await state(account)).toEqual({
       verified: false,
       requests: ['awaiting_email_confirmation'],
       entries: ['customer_account.password_reset'],
     });
+  });
+
+  it('refuses the link once the account has another address, and accepts one sent to the new address', async () => {
+    const account = await registrant();
+    const { rawToken } = await resets().issueResetToken(account.email);
+    const moved = `moved-${account.email}`;
+    await enterSystemScope('test: an administrator changes the address', () =>
+      h.container.resolve<CustomerAccountCommandPort>('customerAccountCommandPort').updateProfile(account.id, { email: moved }),
+    );
+    const [row] = await sql<Array<{ consumed_at: Date | null }>>(
+      `select "consumed_at" from "password_reset_tokens" where "customer_account_id" = ?`,
+      [account.id],
+    );
+    expect(row!.consumed_at).not.toBeNull();
+    expect(await confirm(rawToken!)).toBe(400);
+
+    // The digest refuses it by itself as well.
+    await sql(`update "password_reset_tokens" set "consumed_at" = null where "customer_account_id" = ?`, [account.id]);
+    expect(await confirm(rawToken!)).toBe(400);
+    expect((await state(account)).entries).toEqual([]);
+
+    const next = await resets().issueResetToken(moved);
+    expect(await confirm(next.rawToken!)).toBe(200);
+    expect((await state(account)).verified).toBe(true);
   });
 
   it('stores and records neither the address nor the token beside the proof', async () => {

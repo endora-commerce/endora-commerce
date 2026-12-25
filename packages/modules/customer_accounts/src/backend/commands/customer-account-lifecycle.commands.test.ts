@@ -48,6 +48,13 @@ class FakeEm {
   pendingAudit: RecordAuditInput[] = [];
   readonly committedAudit: RecordAuditInput[] = [];
 
+  /** Open reset links, by account. */
+  resetTokens: Array<{ customerAccountId: string; consumedAt: Date | null }> = [];
+
+  async find(_entity: unknown, where: Row): Promise<Array<{ consumedAt: Date | null }>> {
+    return this.resetTokens.filter((t) => t.customerAccountId === where['customerAccountId'] && t.consumedAt === null);
+  }
+
   async findOne(_entity: unknown, where: Row): Promise<CustomerAccount | null> {
     return (
       this.accounts.find((row) =>
@@ -721,6 +728,21 @@ describe('customer_account.update_profile / .email_verified', () => {
       stateAfter: { changedFields: ['email', 'emailVerifiedAt', 'firstName'] },
     });
     expect(h.handAudits).toEqual([]);
+  });
+
+  it('ends the open reset links of an account that gets another address, and only then', async () => {
+    const h = harness();
+    const account = seed(h.em);
+    const link = { customerAccountId: account.id, consumedAt: null as Date | null };
+    const other = { customerAccountId: randomUUID(), consumedAt: null };
+    h.em.resetTokens.push(link, other);
+
+    await asAdmin(() => h.port.updateProfile(account.id, { email: account.email, firstName: 'Grace' }));
+    expect(link.consumedAt).toBeNull();
+
+    await asAdmin(() => h.port.updateProfile(account.id, { email: 'new@example.test' }));
+    expect(link.consumedAt).toBeInstanceOf(Date);
+    expect(other.consumedAt).toBeNull();
   });
 
   it('refuses an address another live account holds', async () => {
