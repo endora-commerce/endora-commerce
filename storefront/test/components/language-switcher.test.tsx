@@ -39,10 +39,11 @@ function render(
   languages: ChannelUrlLanguage[] = plEn,
   current = 'pl-PL',
   paths: Record<string, string> = {},
+  ownPages = false,
 ): string {
   return renderToString(
     <LocalePathProvider value={{ languages, aliases: [], current }}>
-      <LocaleSwitcher label="Language" paths={paths} />
+      <LocaleSwitcher label="Language" paths={paths} ownPages={ownPages} />
     </LocalePathProvider>,
   );
 }
@@ -109,6 +110,16 @@ describe('LocaleSwitcher', () => {
     const html = render(plEn, 'en-US', paths);
     expect(html).toMatch(/href="\/pl\/c\/wiertarki\?color=red&amp;page=2"[^>]*>Polski</);
     expect(html).toMatch(/href="\/en\/c\/drill-drivers\?color=red&amp;page=2"[^>]*>English</);
+  });
+
+  // Issue #3042 — page 5 of the English blog is no page of the Polish one.
+  it('leads from a page of a blog list to its first page in the other language, the rest of the query kept', () => {
+    currentPath = '/en/news';
+    currentSearch = 'page=5&ref=mail';
+    const html = render(plEn, 'en-US', { 'pl-PL': '/pl/aktualnosci', 'en-US': '/en/news' }, true);
+    expect(html).toMatch(/href="\/pl\/aktualnosci\?ref=mail"[^>]*>Polski</);
+    currentSearch = 'page=5';
+    expect(render(plEn, 'en-US', {}, true)).toMatch(/href="\/pl\/news"[^>]*>Polski</);
   });
 
   it('swaps the prefix only for a language the page names no address in', () => {

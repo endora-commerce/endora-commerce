@@ -319,18 +319,16 @@ const LANG_COOKIE = 'lang';
 
 /**
  * A language redirect with the headers of `url-shape.md` §3: a 307 depends on the
- * visitor, so it varies on what chose it and is never stored by a shared cache; a
- * 308 is a property of the URL, cached for a bounded hour because the channel
- * setting can be flipped (research R-5).
+ * visitor, so it varies on what chose it. Neither is stored: a 308 follows the
+ * channel's settings, and a browser that kept `/pl/x` → `/x` would loop on the
+ * opposite answer once the default language's prefix is switched on (issue #3050).
  */
 function languageRedirect(request: NextRequest, parsed: Extract<LocaleParse, { kind: 'redirect' }>): NextResponse {
   const response = NextResponse.redirect(new URL(parsed.location, request.url), parsed.status);
   if (parsed.varyOnLanguageInputs) {
     response.headers.set('Vary', 'Accept-Language, Cookie');
-    response.headers.set('Cache-Control', 'private, no-store');
-  } else {
-    response.headers.set('Cache-Control', 'public, max-age=3600');
   }
+  response.headers.set('Cache-Control', 'private, no-store');
   return response;
 }
 

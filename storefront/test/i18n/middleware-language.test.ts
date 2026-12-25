@@ -98,11 +98,20 @@ describe('setting off', () => {
     state.identity = channel(false);
   });
 
-  it('answers the default prefix with 308 and a bounded cache', async () => {
+  // Issue #3050 — a kept 308 loops with the opposite one once the prefix is switched on.
+  it('answers the default prefix with 308 that no browser keeps', async () => {
     const response = await middleware(request('/pl/c/x?a=1'));
     expect(response.status).toBe(308);
     expect(response.headers.get('location')).toBe('http://shop.test/c/x?a=1');
-    expect(response.headers.get('cache-control')).toBe('public, max-age=3600');
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+  });
+
+  it('keeps neither side of a switched setting: each address is answered by the setting of now', async () => {
+    const off = await middleware(request('/pl/c/x'));
+    state.identity = channel(true);
+    const on = await middleware(request('/c/x', { cookie: 'lang=pl-PL' }));
+    expect(on.headers.get('location')).toBe('http://shop.test/pl/c/x');
+    for (const answer of [off, on]) expect(answer.headers.get('cache-control')).toBe('private, no-store');
   });
 
   it('renders the default language unprefixed, ignoring the cookie and Accept-Language', async () => {

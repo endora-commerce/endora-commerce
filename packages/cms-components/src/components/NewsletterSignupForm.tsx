@@ -63,7 +63,8 @@ import { resolveCmsIcon } from './icon-catalog.js';
  * (narrowed to the page's channel, in the page language) — one checkbox per definition, posting its
  * code. The block holds no consent text of its own: it selects and orders definitions, and every
  * required definition it does not select follows. A legacy `consentLabel` stays in storage and is
- * never rendered (FR-021).
+ * never rendered (FR-021). Definitions that cannot be read leave no form: the block says that the
+ * sign-up is not available (issue #3178), since a sign-up without them gives no consent.
  */
 
 /** The storefront handler the form posts to (contracts/storefront-and-admin-api.md §4). */
@@ -311,7 +312,7 @@ function SignupBody({
   // Feature 196: the consent codes the last refusal named.
   const [missingConsents, setMissingConsents] = useState<readonly string[]>(() => missingFromQuery(location?.query, blockId));
   const signupText = useCmsRenderNewsletterSignupText();
-  const { data: consentData } = useBlockData<NewsletterConsentBlockData>(newsletterConsentsDataRequest());
+  const { data: consentData, loading: consentsLoading } = useBlockData<NewsletterConsentBlockData>(newsletterConsentsDataRequest());
   const consents = orderedNewsletterConsents(props.consents, consentData?.items ?? []);
   const ids = {
     email: `${baseId}-email`,
@@ -427,6 +428,8 @@ function SignupBody({
     }
   }
 
+  // Issue #3178: no sign-up without the consents it needs. The editor keeps its preview.
+  const consentsUnread = !editing && !consentsLoading && consentData === null;
   const errorText = (key: Exclude<SignupError, 'fields'>) => message(props.messages, key, signupText);
   // The block's own message, else the page language's, else English.
   const pageLanguageText = (key: PageLanguageMessage, english: string): string => {
@@ -490,177 +493,183 @@ function SignupBody({
         tier={null}
       />
       <RichBody value={props.text} className="cmsc-pb-signup__text cmsc-pb-rich" />
-      <form
-        className="cmsc-pb-signup__form"
-        method="post"
-        action={subscribePath}
-        noValidate={enhanced}
-        onSubmit={(event) => void onSubmit(event)}
-      >
-        <input type="hidden" name="returnTo" value={returnTo} />
-        {anchor ? <input type="hidden" name="anchor" value={anchor} /> : null}
-        <input type="hidden" name="blockId" value={blockId} />
-        {props.topicsRequired === true && topics.length > 0 ? <input type="hidden" name="topicsRequired" value="on" /> : null}
-        <div className="cmsc-pb-signup__row">
-          <div className="cmsc-pb-signup__field">
-            <label
-              {...lookAttrs(labelLook, props.hideEmailLabel === true ? 'cmsc-pb-signup__label cmsc-sr-only' : 'cmsc-pb-signup__label')}
-              htmlFor={ids.email}
-            >
-              {props.emailLabel?.trim() || 'E-mail address'}
-            </label>
-            {inside ? <div className="cmsc-pb-signup__control">{emailInput}{submitButton}</div> : emailInput}
-            {error === 'email' ? (
-              <p id={ids.emailError} className="cmsc-pb-signup__error">
-                {errorText('email')}
-              </p>
-            ) : null}
+      {consentsUnread ? (
+        <p className="cmsc-pb-signup__message" role="status">
+          {done ? message(props.messages, done, signupText) : errorText('unavailable')}
+        </p>
+      ) : (
+        <form
+          className="cmsc-pb-signup__form"
+          method="post"
+          action={subscribePath}
+          noValidate={enhanced}
+          onSubmit={(event) => void onSubmit(event)}
+        >
+          <input type="hidden" name="returnTo" value={returnTo} />
+          {anchor ? <input type="hidden" name="anchor" value={anchor} /> : null}
+          <input type="hidden" name="blockId" value={blockId} />
+          {props.topicsRequired === true && topics.length > 0 ? <input type="hidden" name="topicsRequired" value="on" /> : null}
+          <div className="cmsc-pb-signup__row">
+            <div className="cmsc-pb-signup__field">
+              <label
+                {...lookAttrs(labelLook, props.hideEmailLabel === true ? 'cmsc-pb-signup__label cmsc-sr-only' : 'cmsc-pb-signup__label')}
+                htmlFor={ids.email}
+              >
+                {props.emailLabel?.trim() || 'E-mail address'}
+              </label>
+              {inside ? <div className="cmsc-pb-signup__control">{emailInput}{submitButton}</div> : emailInput}
+              {error === 'email' ? (
+                <p id={ids.emailError} className="cmsc-pb-signup__error">
+                  {errorText('email')}
+                </p>
+              ) : null}
+            </div>
+            {inside ? null : submitButton}
           </div>
-          {inside ? null : submitButton}
-        </div>
-        {attributes.length > 0 ? (
-          <div className="cmsc-pb-signup__attributes">
-            {attributes.map((attribute, index) => {
-              const id = `${baseId}-attr-${index}`;
-              const invalid = attributeInvalid(attribute.key);
-              const label = (
-                <label {...(attribute.type === 'boolean' ? {} : lookAttrs(labelLook, 'cmsc-pb-signup__label'))} htmlFor={id}>
-                  {attribute.label}
-                  {attribute.required ? (
+          {attributes.length > 0 ? (
+            <div className="cmsc-pb-signup__attributes">
+              {attributes.map((attribute, index) => {
+                const id = `${baseId}-attr-${index}`;
+                const invalid = attributeInvalid(attribute.key);
+                const label = (
+                  <label {...(attribute.type === 'boolean' ? {} : lookAttrs(labelLook, 'cmsc-pb-signup__label'))} htmlFor={id}>
+                    {attribute.label}
+                    {attribute.required ? (
+                      <span className="cmsc-pb-signup__required" aria-hidden="true">
+                        {' *'}
+                      </span>
+                    ) : null}
+                  </label>
+                );
+                const common = {
+                  id,
+                  name: `attr.${attribute.key}`,
+                  ...(attribute.required ? { required: true } : {}),
+                  ...(invalid ? { 'aria-invalid': true, 'aria-describedby': ids.fieldsError } : {}),
+                };
+                return (
+                  <div
+                    key={`${attribute.key}-${index}`}
+                    className={attribute.type === 'boolean' ? 'cmsc-pb-signup__check cmsc-pb-signup__attribute' : 'cmsc-pb-signup__field cmsc-pb-signup__attribute'}
+                  >
+                    <input type="hidden" name="attrSpec" value={`${attribute.key}|${attribute.type}|${attribute.required ? 1 : 0}`} />
+                    {attribute.type === 'boolean' ? (
+                      <>
+                        <input {...common} type="checkbox" value="on" />
+                        {label}
+                      </>
+                    ) : (
+                      <>
+                        {label}
+                        <input
+                          {...common}
+                          className="cmsc-pb-signup__input"
+                          type={attribute.type}
+                          {...(attribute.type === 'text' ? { maxLength: ATTRIBUTE_TEXT_MAX } : {})}
+                          {...(attribute.placeholder ? { placeholder: attribute.placeholder } : {})}
+                        />
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+              {error === 'fields' ? (
+                <p id={ids.fieldsError} className="cmsc-pb-signup__error">
+                  {fieldsText()}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {topics.length > 0 ? (
+            <fieldset
+              className={['cmsc-pb-signup__topics', ...(columns ? ['cmsc-pb-signup__topics--columns'] : [])].join(' ')}
+              {...(Object.keys(topicsStyle).length > 0 ? { style: topicsStyle as CSSProperties } : {})}
+              {...(error === 'topics' ? { 'aria-describedby': ids.topicsError } : {})}
+            >
+              <legend {...lookAttrs(labelLook, 'cmsc-pb-signup__legend')}>
+                {props.topicsLegend?.trim() || 'Topics'}
+                {/* Feature 200: a required choice carries the consents' asterisk; screen readers hear the word. */}
+                {props.topicsRequired === true ? (
+                  <>
+                    <span className="cmsc-pb-signup__required" aria-hidden="true">
+                      {' *'}
+                    </span>
+                    <span className="cmsc-sr-only">{` (${signupText?.required?.trim() || 'required'})`}</span>
+                  </>
+                ) : null}
+              </legend>
+              {topics.map((topic, index) => (
+                <div key={`${topic.tagCode}-${index}`} className="cmsc-pb-signup__check">
+                  <input id={`${baseId}-topic-${index}`} type="checkbox" name="topics" value={topic.tagCode} />
+                  <label htmlFor={`${baseId}-topic-${index}`} {...lookAttrs(topicLook)}>
+                    {topic.label}
+                  </label>
+                </div>
+              ))}
+              {error === 'topics' ? (
+                <p id={ids.topicsError} className="cmsc-pb-signup__error">
+                  {errorText('topics')}
+                </p>
+              ) : null}
+            </fieldset>
+          ) : null}
+          {consents.map((consent, index) => {
+            const id = consentIdOf(index);
+            const invalid = consentInvalid(consent);
+            return (
+              <div key={consent.code} className="cmsc-pb-signup__check cmsc-pb-signup__consent">
+                <input
+                  id={id}
+                  type="checkbox"
+                  name="consents"
+                  value={consent.code}
+                  {...(consent.required ? { required: true, 'aria-required': true as const } : {})}
+                  {...(invalid ? { 'aria-invalid': true as const, 'aria-describedby': `${id}-error` } : {})}
+                />
+                <label htmlFor={id} {...lookAttrs(consentLook)}>
+                  <InlineRich value={consent.text as InlineRichText} />
+                  {consent.required ? (
                     <span className="cmsc-pb-signup__required" aria-hidden="true">
                       {' *'}
                     </span>
                   ) : null}
                 </label>
-              );
-              const common = {
-                id,
-                name: `attr.${attribute.key}`,
-                ...(attribute.required ? { required: true } : {}),
-                ...(invalid ? { 'aria-invalid': true, 'aria-describedby': ids.fieldsError } : {}),
-              };
-              return (
-                <div
-                  key={`${attribute.key}-${index}`}
-                  className={attribute.type === 'boolean' ? 'cmsc-pb-signup__check cmsc-pb-signup__attribute' : 'cmsc-pb-signup__field cmsc-pb-signup__attribute'}
-                >
-                  <input type="hidden" name="attrSpec" value={`${attribute.key}|${attribute.type}|${attribute.required ? 1 : 0}`} />
-                  {attribute.type === 'boolean' ? (
-                    <>
-                      <input {...common} type="checkbox" value="on" />
-                      {label}
-                    </>
-                  ) : (
-                    <>
-                      {label}
-                      <input
-                        {...common}
-                        className="cmsc-pb-signup__input"
-                        type={attribute.type}
-                        {...(attribute.type === 'text' ? { maxLength: ATTRIBUTE_TEXT_MAX } : {})}
-                        {...(attribute.placeholder ? { placeholder: attribute.placeholder } : {})}
-                      />
-                    </>
-                  )}
-                </div>
-              );
-            })}
-            {error === 'fields' ? (
-              <p id={ids.fieldsError} className="cmsc-pb-signup__error">
-                {fieldsText()}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        {topics.length > 0 ? (
-          <fieldset
-            className={['cmsc-pb-signup__topics', ...(columns ? ['cmsc-pb-signup__topics--columns'] : [])].join(' ')}
-            {...(Object.keys(topicsStyle).length > 0 ? { style: topicsStyle as CSSProperties } : {})}
-            {...(error === 'topics' ? { 'aria-describedby': ids.topicsError } : {})}
-          >
-            <legend {...lookAttrs(labelLook, 'cmsc-pb-signup__legend')}>
-              {props.topicsLegend?.trim() || 'Topics'}
-              {/* Feature 200: a required choice carries the consents' asterisk; screen readers hear the word. */}
-              {props.topicsRequired === true ? (
-                <>
-                  <span className="cmsc-pb-signup__required" aria-hidden="true">
-                    {' *'}
-                  </span>
-                  <span className="cmsc-sr-only">{` (${signupText?.required?.trim() || 'required'})`}</span>
-                </>
-              ) : null}
-            </legend>
-            {topics.map((topic, index) => (
-              <div key={`${topic.tagCode}-${index}`} className="cmsc-pb-signup__check">
-                <input id={`${baseId}-topic-${index}`} type="checkbox" name="topics" value={topic.tagCode} />
-                <label htmlFor={`${baseId}-topic-${index}`} {...lookAttrs(topicLook)}>
-                  {topic.label}
-                </label>
-              </div>
-            ))}
-            {error === 'topics' ? (
-              <p id={ids.topicsError} className="cmsc-pb-signup__error">
-                {errorText('topics')}
-              </p>
-            ) : null}
-          </fieldset>
-        ) : null}
-        {consents.map((consent, index) => {
-          const id = consentIdOf(index);
-          const invalid = consentInvalid(consent);
-          return (
-            <div key={consent.code} className="cmsc-pb-signup__check cmsc-pb-signup__consent">
-              <input
-                id={id}
-                type="checkbox"
-                name="consents"
-                value={consent.code}
-                {...(consent.required ? { required: true, 'aria-required': true as const } : {})}
-                {...(invalid ? { 'aria-invalid': true as const, 'aria-describedby': `${id}-error` } : {})}
-              />
-              <label htmlFor={id} {...lookAttrs(consentLook)}>
-                <InlineRich value={consent.text as InlineRichText} />
-                {consent.required ? (
-                  <span className="cmsc-pb-signup__required" aria-hidden="true">
-                    {' *'}
-                  </span>
+                {invalid ? (
+                  <p id={`${id}-error`} className="cmsc-pb-signup__error">
+                    {errorText('consent')}
+                  </p>
                 ) : null}
-              </label>
-              {invalid ? (
-                <p id={`${id}-error`} className="cmsc-pb-signup__error">
-                  {errorText('consent')}
-                </p>
-              ) : null}
-            </div>
-          );
-        })}
-        {editing && consentData === null
-          ? // The editor with no preview data: a neutral line per selected code.
-            selectedCodes.map((code, index) => (
-              <div key={`${code}-${index}`} className="cmsc-pb-signup__check cmsc-pb-signup__consent cmsc-pb-signup__consent--placeholder">
-                <input type="checkbox" disabled aria-hidden="true" tabIndex={-1} />
-                <span>{code}</span>
               </div>
-            ))
-          : null}
-        <RichBody
-          value={props.footnote}
-          className={['cmsc-pb-signup__footnote cmsc-pb-rich', ...footnoteLook.classes].join(' ')}
-          {...(Object.keys(footnoteLook.style).length > 0 ? { style: footnoteLook.style } : {})}
-        />
-        {consentReload ? (
-          <p className="cmsc-pb-signup__error cmsc-pb-signup__consent-reload" role="alert">
-            {pageLanguageText('consentReload', DEFAULT_CONSENT_RELOAD_MESSAGE)}
+            );
+          })}
+          {editing && consentData === null
+            ? // The editor with no preview data: a neutral line per selected code.
+              selectedCodes.map((code, index) => (
+                <div key={`${code}-${index}`} className="cmsc-pb-signup__check cmsc-pb-signup__consent cmsc-pb-signup__consent--placeholder">
+                  <input type="checkbox" disabled aria-hidden="true" tabIndex={-1} />
+                  <span>{code}</span>
+                </div>
+              ))
+            : null}
+          <RichBody
+            value={props.footnote}
+            className={['cmsc-pb-signup__footnote cmsc-pb-rich', ...footnoteLook.classes].join(' ')}
+            {...(Object.keys(footnoteLook.style).length > 0 ? { style: footnoteLook.style } : {})}
+          />
+          {consentReload ? (
+            <p className="cmsc-pb-signup__error cmsc-pb-signup__consent-reload" role="alert">
+              {pageLanguageText('consentReload', DEFAULT_CONSENT_RELOAD_MESSAGE)}
+            </p>
+          ) : null}
+          <p
+            className={['cmsc-pb-signup__message', error === 'unavailable' ? 'cmsc-pb-signup__message--error' : ''].filter(Boolean).join(' ')}
+            role="status"
+            aria-live="polite"
+          >
+            {done ? message(props.messages, done, signupText) : error === 'unavailable' ? errorText('unavailable') : null}
           </p>
-        ) : null}
-        <p
-          className={['cmsc-pb-signup__message', error === 'unavailable' ? 'cmsc-pb-signup__message--error' : ''].filter(Boolean).join(' ')}
-          role="status"
-          aria-live="polite"
-        >
-          {done ? message(props.messages, done, signupText) : error === 'unavailable' ? errorText('unavailable') : null}
-        </p>
-      </form>
+        </form>
+      )}
     </div>
   );
 }

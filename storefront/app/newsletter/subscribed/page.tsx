@@ -36,7 +36,7 @@ export default async function NewsletterSubscribedPage({
   const channelCode = ctx.salesChannelCode;
   const form =
     failed && channelCode && (await offersNewsletterSignup(ctx, { anonymousAccess, modules }))
-      ? await NewsletterSignup({ channelCode, locale, returnTo: '/newsletter/subscribed?status=error', outcome })
+      ? await NewsletterSignup({ channelCode, ctx, locale, returnTo: '/newsletter/subscribed?status=error', outcome })
       : null;
   return (
     <main className="mx-auto max-w-lg px-4 py-16 text-center">

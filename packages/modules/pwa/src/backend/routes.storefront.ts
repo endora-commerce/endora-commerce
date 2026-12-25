@@ -46,7 +46,8 @@ export async function registerPwaStorefrontRoutes(
   deps: PwaStorefrontRoutesDeps,
 ): Promise<void> {
   // GET config — manifest identity + toggles + public VAPID key (FR-001/011).
-  app.get('/api/v1/storefront/pwa/config', async (request, reply) => {
+  // Open on a closed channel too (issue #3146): a browser reads the manifest without a session.
+  app.get('/api/v1/storefront/pwa/config', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const channelId = getResolvedChannel(request).id;
     const config = await deps.configResolver.getPublicConfig(channelId);
     reply.header('Cache-Control', 'public, max-age=60');
@@ -56,6 +57,7 @@ export async function registerPwaStorefrontRoutes(
   // GET icon rendition — redirect to the stored asset URL (FR-005).
   app.get<{ Params: { spec: string } }>(
     '/api/v1/storefront/pwa/icons/:spec',
+    { config: { salesChannelAccess: 'open' } },
     async (request, reply) => {
       const match = /^(\d+)-(any|maskable)\.png$/.exec(request.params.spec);
       if (!match) return reply.code(404).send();

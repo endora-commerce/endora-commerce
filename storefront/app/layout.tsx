@@ -386,7 +386,8 @@ export default async function RootLayout({
             {/* Feature 046 — PWA install prompt + push opt-in. Both render to
                 null unless supported and enabled (graceful degradation). */}
             <InstallPrompt locale={locale} />
-            <PushOptIn locale={locale} />
+            {/* A closed channel takes a subscription from a signed-in buyer only. */}
+            {anonymousAccess || ctx.viewerSession ? <PushOptIn locale={locale} /> : null}
             <Hook code="page.top" />
             {refusal === 'not_permitted' ? (
               <ChannelAccessDenied locale={locale} access={access} signOut={signOutAction} />
@@ -407,6 +408,7 @@ export default async function RootLayout({
                 <NewsletterSignup
                   place="footer"
                   channelCode={ctx.salesChannelCode}
+                  ctx={ctx}
                   locale={locale}
                   returnTo="/newsletter/subscribed?status=error"
                 />
