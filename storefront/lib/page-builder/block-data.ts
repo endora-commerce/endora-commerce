@@ -91,7 +91,12 @@ function blockDataSource(ctx: RequestContext, modules: ModulePresenceSet | undef
     fetchBlogPosts: async (query) => await listBlogPosts(query, ctx),
     // Feature 170 — a form's public read is the same for every viewer: anonymous, shared, tagged.
     fetchForm: async (formId) => await getPublicForm(formId, ctx),
-    // Feature 196 — the newsletter's consent definitions of the channel, in the page language: anonymous, shared, tagged.
-    fetchNewsletterConsents: async () => ({ items: await getNewsletterConsents(ctx) }),
+    // Feature 196 — the newsletter's consent definitions of the channel, in the page language: shared, tagged.
+    // A failed read is left out, and the block says that signing up is not possible (issue #3178).
+    fetchNewsletterConsents: async () => {
+      const items = await getNewsletterConsents(ctx);
+      if (items === null) throw new Error('The newsletter consents could not be read.');
+      return { items };
+    },
   };
 }

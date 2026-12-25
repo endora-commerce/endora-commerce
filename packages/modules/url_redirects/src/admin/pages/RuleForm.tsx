@@ -504,6 +504,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   };
 
   const disabled = !canWrite || saving;
+  // A refusal the check already lists above the buttons is not told twice: the save only says it was not done.
+  const listedAbove = saveError?.issue !== undefined && saveError?.issue !== null && formRefusals.some((issue) => issue.code === saveError.issue?.code);
   const versionConflict = saveError?.issue?.code === 'URL_REDIRECT_VERSION_CONFLICT';
 
   if (initialLoading) {
@@ -832,7 +834,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
             error={
               saveError === null || saveField !== null ? null : (
                 <div className="space-y-2">
-                  {saveError.issue === null ? <p>{saveError.message}</p> : <RefusalItem issue={saveError.issue} />}
+                  {saveError.issue === null ? <p>{saveError.message}</p> : listedAbove ? <p>{t('form.saveRefusedAbove')}</p> : <RefusalItem issue={saveError.issue} />}
                   {versionConflict ? (
                     <Button
                       type="button"

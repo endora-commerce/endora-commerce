@@ -578,6 +578,19 @@ describe('importRules — apply (213 T075)', () => {
     expect(rowOf(S_SAME)).toBeUndefined();
   });
 
+  it('finds one rule in the two spellings of an accented source, in the file and in the store (issue #3147)', async () => {
+    const w = world();
+    const row = (source: string, target: string) => csvRow({ source, target_type: 'path', target });
+    const first = await run(w, [row('/cafe\u0301', '/one')], { dryRun: false });
+    expect(first).toMatchObject({ created: 1, refused: 0 });
+    const again = await run(w, [row('/caf\u00e9', '/two')], { dryRun: false });
+    expect(again).toMatchObject({ created: 0, updated: 1, refused: 0 });
+    const twice = await run(w, [row('/ko\u0301', '/one'), row('/k\u00f3', '/two')], { dryRun: true });
+    expect(twice).toMatchObject({ created: 1, refused: 1 });
+    const removed = await run(w, [csvRow({ source: '/cafe%CC%81', action: 'delete' })], { dryRun: false });
+    expect(removed).toMatchObject({ deleted: 1, refused: 0 });
+  });
+
   it('upserts by natural key and deletes with action=delete', async () => {
     const w = world();
     const report = await run(w, fixtureRows(), { dryRun: false });

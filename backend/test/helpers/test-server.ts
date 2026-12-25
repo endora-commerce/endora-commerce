@@ -1,6 +1,5 @@
 import type { AssetsLibraryCradle } from '../../../packages/modules/assets_library/src/backend/index.js';
 import type {
-  CartShoppingListBridge,
   CartsCradle,
 } from '../../../packages/modules/carts/src/backend/index.js';
 import type { ConfigurationTypeRegistry } from '../../../packages/modules/credentials/src/backend/services/configuration-type-registry.js';
@@ -116,11 +115,8 @@ import type {
 // replaced were the reason a conversion of `composition.ts` alone would have
 // proved nothing: every mail-sending suite runs against this root.
 import type { EmailCradle } from '../../../packages/modules/email/src/backend/index.js';
-import type { AdminUsersCradle } from '@endora-commerce/mod-admin-users/backend';
-import type { ShoppingListService } from '../../../packages/modules/shopping_lists/src/backend/services/shopping-list-service.js';
 // Feature 155 — the shopping-list bridge's skipped → droppedLines mapping, the
 // same function `composition.ts` calls.
-import { toCartDroppedLines } from '@endora-commerce/contracts';
 // `dist`, not `src`, and it is the type that matches the object (feature 080,
 // T040b, batch four). The container holds the **composed** cradle, which the
 // platform built out of `@endora-commerce/mod-invoices/backend` — i.e. out of
@@ -143,7 +139,6 @@ import type { MegamenuCradle } from '@endora-commerce/mod-megamenu/backend';
 // the same generated list production does; only the host values differ.
 import type { BlogCradle } from '../../../packages/modules/blog/src/backend/index.js';
 import type { DictionariesCradle } from '../../../packages/modules/dictionaries/src/backend/index.js';
-import type { CustomerAccountsCradle } from '@endora-commerce/mod-customer-accounts/backend';
 import type { PromotionsCradle } from '@endora-commerce/mod-promotions/backend';
 import type { SettingsKernel } from '@endora-commerce/platform/composition';
 import type { SettingsCradle } from '../../../packages/modules/settings/src/backend/index.js';
@@ -675,16 +670,6 @@ function refusingDeliveryAdapters(): Map<FeedDeliveryProtocol, FeedDeliveryAdapt
     ['ftp', refuse('ftp')],
     ['http', refuse('http')],
   ]);
-}
-
-/** Pick a display label from a possibly-multilingual (jsonb) name value. */
-function testAnyLabel(name: unknown): string {
-  if (typeof name === 'string') return name;
-  if (name && typeof name === 'object') {
-    const values = Object.values(name as Record<string, string>);
-    return values[0] ?? '';
-  }
-  return '';
 }
 
 /**
@@ -1675,9 +1660,6 @@ export async function setupBackendServer(
 
       // CartService is exposed by the commerce module so the login handler in
       // organizations can merge anonymous baskets after sign-in.
-      let shoppingListServiceRef:
-        | import('../../../packages/modules/shopping_lists/src/backend/services/shopping-list-service.js').ShoppingListService
-        | null = null;
       // Feature 039 — late-bound OrderService for the quick_order one-click flow.
       let orderServiceForOneClick:
         | import('../../../packages/modules/orders/src/backend/services/order-service.js').OrderService
@@ -1833,10 +1815,8 @@ export async function setupBackendServer(
       // Taxes (T128 / FR-051) + Promotions (T129 / FR-052).
       // Feature 072 (T119) — `taxes` owns its service and routes now.
       // Feature 072 (T115) — `promotions` owns its services and routes now.
-      // These three stay here: the org-status gate and the Rule Builder picker
-      // sources read `organizations`, `categories`, `payment_methods` and
-      // `delivery_methods` directly, and the catalog read port is `catalog`'s.
-      // Registered after `composeModules`, where the module declares its defaults.
+      // Issue #3112 — the Rule Builder's picker sources are its own too, so the
+      // tests read the ones an instance runs.
       composedModules.contribute({
         organizationStatusResolver: async (orgId: string) => {
           const row = await em().execute<Array<{ status: string }>>(
@@ -1844,49 +1824,6 @@ export async function setupBackendServer(
             [orgId],
           );
           return row[0]?.status ?? null;
-        },
-        promotionRuleTargets: {
-          salesChannels: async () => {
-            const { items } = await (
-              container.cradle as unknown as SalesChannelsCradle
-            ).salesChannelsService.list({});
-            return items.map((c) => ({ id: c.id, code: c.code, name: testAnyLabel(c.name) }));
-          },
-          customerGroups: async () => {
-            const groups = await (
-              container.cradle as unknown as CustomerAccountsCradle
-            ).customerGroupService.list();
-            return groups.map((g) => ({ id: g.id, code: g.code, name: g.name }));
-          },
-          organizations: async () => {
-            const res = await em().execute<Array<{ id: string; name: string; tax_id: string | null }>>(
-              `select "id", "name", "tax_id" from "organizations" where "deleted_at" is null order by "name" asc limit 200`,
-            );
-            return res.map((r) => ({ id: r.id, name: r.name, taxId: r.tax_id ?? null }));
-          },
-          categories: async () => {
-            const res = await em().execute<Array<{ id: string; slug: string; name: unknown; parent_category_id: string | null }>>(
-              `select "id", "slug", "name", "parent_category_id" from "categories" where "deleted_at" is null order by "sort_order" asc`,
-            );
-            return res.map((r) => ({
-              id: r.id,
-              slug: r.slug,
-              name: testAnyLabel(r.name),
-              parentCategoryId: r.parent_category_id ?? null,
-            }));
-          },
-          paymentMethods: async () => {
-            const res = await em().execute<Array<{ id: string; code: string; name: unknown }>>(
-              `select "id", "code", "name" from "payment_methods" where "status" = 'active' order by "code" asc`,
-            );
-            return res.map((r) => ({ id: r.id, code: r.code, name: testAnyLabel(r.name) }));
-          },
-          deliveryMethods: async () => {
-            const res = await em().execute<Array<{ id: string; code: string; name: unknown }>>(
-              `select "id", "code", "name" from "delivery_methods" where "status" = 'active' order by "code" asc`,
-            );
-            return res.map((r) => ({ id: r.id, code: r.code, name: testAnyLabel(r.name) }));
-          },
         },
       });
       promotionsCradle = container.cradle as unknown as PromotionsCradle;
@@ -2121,9 +2058,8 @@ export async function setupBackendServer(
           (await salesChannels.resolver.getSystemDefault()).id,
         blogStorefrontDeps: undefined,
       });
-      // `audit_logs` registers its own empty default for `auditActorResolver`, so a
-      // value written before `composeModules` would be overwritten by it (the same
-      // trap `prompt_actions` hit).
+      // `audit_logs` names the administrators itself since issue #3112, so nothing is
+      // contributed for it here.
       composedModules.contribute({
         // Feature 072 (T117) — composition-specific sitemap tuning: regeneration is
         // deterministic with no staleness window, and a fixed base URL gives the
@@ -2139,23 +2075,6 @@ export async function setupBackendServer(
           options.deployment === undefined
             ? harnessManifestRegistry()
             : deploymentManifestRegistry(options.deployment, resolvedRegistry),
-        // Feature 072 (T121) — the gate is the port's own now: `adminUserService`
-        // is provided by `admin_users` and raises `ModuleDisabledError` when that
-        // module is off, so no root hard-codes `isPresent('admin_users')` here.
-        // The contribution itself stays a root's: `audit_logs` owns the name and
-        // defaults it absent, and it composes after `admin_users`, so a
-        // registration from the module would be overwritten by that default.
-        auditActorResolver: async (ids: string[]) => {
-          const users = await (
-            container.cradle as unknown as AdminUsersCradle
-          ).adminUserService.listByIds(ids);
-          return users.map((u) => ({
-            id: u.id,
-            firstName: u.firstName,
-            lastName: u.lastName,
-            email: u.email,
-          }));
-        },
       });
       // Feature 072 (T137) — contributed in the one slot, between `composeModules`
       // and `runBootHooks()`. Before `composeModules` is too early (the module
@@ -2205,28 +2124,8 @@ export async function setupBackendServer(
       // files now. What stays a composition's: who is asking (production reads
       // `request.actor`, the harness `request.testActor`), and the bridge into
       // `shopping_lists`, which points outward and so cannot be a port.
-      // Feature 072 (T120) — how an asset id becomes a public URL inside an
-      // e-mail, mirroring `composition.ts`.
-      //
-      // **This was `async () => null` until D-223**, with a note saying the
-      // harness deliberately resolved no asset URLs. The cost of that decision
-      // was not visible from it: the module's own default is the same `null`,
-      // so contributing it changed nothing and the production closure — the one
-      // an operator's branded e-mail actually runs through — was exercised by no
-      // test in the tree. A logo that renders as a broken image in every mail
-      // client is exactly the defect this contribution exists to prevent, so the
-      // harness composes the real thing now.
-      composedModules.contribute({
-        transactionalEmailAssetUrl: async (assetId: string): Promise<string | null> => {
-          try {
-            // The embed form (specs/156-asset-stable-url/ R-8): an e-mail is a cached
-            // copy the platform never sees again, so the logo carries its marker.
-            return await assetsLibrary.handle.service.resolveEmbedUrl(assetId);
-          } catch {
-            return null;
-          }
-        },
-      });
+      // Issue #3112 — `transactional_emails` asks `assets_library` itself how an
+      // asset id becomes a URL in an e-mail, so the tests run what an instance runs.
 
       // Feature 072 (T142) — mirrors `composition.ts`. The harness runs no
       // bulk-operation consumer and must not reindex Meilisearch, which is exactly
@@ -2285,46 +2184,6 @@ export async function setupBackendServer(
           if (anon) return { anonymousToken: anon };
           return {};
         },
-        cartShoppingListBridge: {
-          pushLineToShoppingList: async (input) => {
-            if (!shoppingListServiceRef) {
-              throw new Error('shopping_lists module not initialized');
-            }
-            await shoppingListServiceRef.addItem(
-              {
-                customerAccountId: input.customerAccountId,
-                organizationId: input.organizationId ?? '',
-              },
-              input.shoppingListId,
-              {
-                productId: input.productId,
-                ...(input.variantId ? { variantId: input.variantId } : {}),
-                quantity: input.quantity,
-              },
-            );
-          },
-          appendShoppingListToCart: async (input) => {
-            if (!shoppingListServiceRef) {
-              throw new Error('shopping_lists module not initialized');
-            }
-            const res = await shoppingListServiceRef.convertToCart(
-              {
-                customerAccountId: input.customerAccountId,
-                organizationId: input.organizationId ?? '',
-              },
-              input.shoppingListId,
-              undefined,
-              input.salesChannelId,
-              input.languageTag !== undefined ? { languageTag: input.languageTag } : {},
-            );
-            return {
-              cartId: '',
-              appendedLineCount: res.added,
-              // Feature 155 — the shared mapping, as `composition.ts`.
-              droppedLines: toCartDroppedLines(res.skipped),
-            };
-          },
-        } satisfies CartShoppingListBridge,
       });
 
       // Feature 043 / 072 — the assistant's contribution points, mirroring
@@ -2605,9 +2464,6 @@ export async function setupBackendServer(
       // manifest default in every test while production read it per channel.
       composedModules.contribute({
         oneClickOrderServiceGetter: () => orderServiceForOneClick,
-        shoppingListServiceSink: (svc: ShoppingListService) => {
-          shoppingListServiceRef = svc;
-        },
       });
 
       if (options.extraModules) harnessScopedPlugins.push(...options.extraModules);

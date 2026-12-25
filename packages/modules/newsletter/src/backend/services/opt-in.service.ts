@@ -63,8 +63,11 @@ export class NewsletterOptInService {
     );
   }
 
-  /** Unsubscribe tokens are long-lived (1 year) so links in old mail keep working. */
-  mintUnsubscribeToken(subscriberId: string): string {
-    return this.tokens.mint('unsubscribe', { id: subscriberId }, 365 * 24 * 3600);
+  /**
+   * Unsubscribe tokens are long-lived (1 year) so links in old mail keep
+   * working. `language` is the e-mail's: the link opens its page in it.
+   */
+  mintUnsubscribeToken(subscriberId: string, language: string): string {
+    return this.tokens.mint('unsubscribe', { id: subscriberId, language }, 365 * 24 * 3600);
   }
 }

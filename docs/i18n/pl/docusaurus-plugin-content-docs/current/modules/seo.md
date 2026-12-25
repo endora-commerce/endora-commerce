@@ -28,13 +28,13 @@ kanału sprzedaży.
 | `GET /api/v1/admin/seo/sitemap/:channelCode/files` | administrator (`catalog:write`) | Pliki mapy witryny tego kanału, każdy z typem, modułem, liczbą adresów, rozmiarem i datą ostatniej zmiany; plik wyłączonego modułu ma oznaczenie `withheld` |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | administrator (`catalog:write`) | Indeks map witryny tego kanału albo jeden z jego plików (`?file=`), do podglądu lub pobrania (`?download=1`); przed pierwszym zbudowaniem `409 SITEMAP_NOT_BUILT` |
 | `GET /api/v1/admin/seo/meta/product/:id` | administrator (`catalog:read`) | Metadane produktu w danym zakresie (`?channelId=`, `?languageCode=`): własna albo dziedziczona wartość każdego pola, wyznaczone metadane i źródło każdej wartości; `directives` zawiera dyrektywę dla robotów i stronę kanoniczną w tym zakresie oraz informację, gdzie strona kanoniczna obowiązuje |
-| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:read` lub `catalog:write`; strona CMS wymaga też `cms.read` lub `catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku; `directives` zawiera obowiązującą tam dyrektywę dla robotów i stronę kanoniczną oraz, dla każdego kanału sprzedaży, informację, gdzie strona kanoniczna obowiązuje |
+| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:read` lub `catalog:write`; strona CMS wymaga też `cms.read` lub `catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku; `overrideLanguages` wymienia wszystkie języki, w których jest nadpisanie; `directives` zawiera obowiązującą tam dyrektywę dla robotów i stronę kanoniczną oraz, dla każdego kanału sprzedaży, informację, gdzie strona kanoniczna obowiązuje |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Utworzenie lub aktualizacja nadpisania kategorii lub strony CMS w danym języku (`locale` w treści żądania), łącznie z `robots` i `canonical`; odrzucona strona kanoniczna daje odpowiedź `422 SEO_CANONICAL_INVALID`, a produkt — `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Usunięcie nadpisania kategorii lub strony CMS w danym języku (`?locale=`); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
 | `GET /api/v1/admin/seo/meta-imports` | administrator (`catalog:write`) | 20 ostatnich importów arkusza metadanych SEO, od najnowszego: kiedy, nazwa pliku, kto, liczby i czy import można jeszcze cofnąć |
 | `POST /api/v1/admin/seo/meta-imports/:id/revert` | administrator (`catalog:write`) | Cofnięcie jednego z nich: każde nadpisanie kategorii lub strony CMS wraca do stanu sprzed importu, z wyjątkiem zmienionych później i tych, których stronę usunięto; te zostają i trafiają na listę konfliktów. Dla importu już cofniętego albo spoza 20 ostatnich odpowiedź to `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
 
-## Roboty wyszukiwarek
+## Roboty wyszukiwarek {#search-engine-robots}
 
 **Ustawienia → SEO → Domyślna dyrektywa dla robotów** decyduje o tym, co wyszukiwarki dowiadują się o każdej
 stronie sklepu danego kanału sprzedaży. To przełącznik, którym można wyłączyć cały sklep
@@ -516,8 +516,12 @@ nigdy nie jest indeksowana. Strona z listy, której w danej chwili nie ma, jest 
 bloga nie jest wpisywany, gdy moduł `blog` jest wyłączony albo kanał nie ma bloga. Link do bloga
 podaje adres, pod którym blog jest dostępny w domyślnym języku kanału, z prefiksem języka i
 prefiksem bloga, więc otwiera się bez przekierowania. Linki do stron
-używają jednego publicznego adresu sklepu: sklep obsługujący kilka kanałów sprzedaży podaje ten sam
-adres w pliku każdego kanału, z nazwą sklepu właściwą dla kanału. Link do mapy witryny to mapa
+używają adresu sklepu danego kanału: jego ustawienia **Storefront URL**, a gdy go nie ma —
+`STOREFRONT_BASE_URL` backendu, sprowadzonego do samego originu. To ten sam origin, który podaje
+mapa witryny kanału i który strony kanału wskazują w linkach kanonicznych. Sklep obsługujący kilka
+kanałów sprzedaży pod różnymi hostami podaje w pliku każdego kanału jego własny host. Dopiero gdy
+żadna z tych wartości nie jest ustawiona, linki używają `NEXT_PUBLIC_SITE_URL` z czasu budowania
+sklepu. Link do mapy witryny to mapa
 kanału w postaci, w jakiej udostępnia ją backend, pod adresem sklepu tego kanału, a sekcji
 *Sitemap* nie ma, gdy kanał nie udostępnia żadnej mapy. Część generowana jest po angielsku i nie można jej edytować na ekranie
 Ustawień.
@@ -623,6 +627,45 @@ otwartego i — jak w każdym sklepie — serwuje generowany `robots.txt` i nie 
 Podglądy na ekranie Ustawień nie uwzględniają jeszcze zamkniętego sklepu: pokazują Twój tekst
 połączony z częścią generowaną, a zamknięty sklep serwuje powyższy plik bez niego.
 
+## Co decyduje o tym, co strona mówi wyszukiwarkom {#page-head-order}
+
+O tym, co strona sklepu mówi wyszukiwarkom, decyduje kilka ustawień i modułów: czy wolno ją
+umieścić w wynikach (dyrektywa dla robotów), który adres wskazuje jako kanoniczny, jakie inne wersje
+językowe wskazuje (`hreflang`) i czy mapa witryny ją zawiera. Ta tabela zbiera je w jednym miejscu.
+Znajdź swój przypadek, czytając od góry: **decyduje pierwszy pasujący wiersz**. Dwa ustawienia
+dochodzą ponad to, co rozstrzyga wiersz; są opisane pod tabelą. Każdy wiersz prowadzi do pełnych
+zasad.
+
+| Przypadek | Dyrektywa dla robotów | Adres kanoniczny | Inne wersje językowe | Mapa witryny |
+| --- | --- | --- | --- | --- |
+| Kanał sprzedaży jest zamknięty dla anonimowych odwiedzających | — każdy anonimowy odwiedzający, także robot, dostaje stronę logowania | — | — | Brak mapy witryny |
+| Adres jest źródłem reguły przekierowania albo dawnym adresem produktu, kategorii lub wpisu | — odwiedzający zostaje przekierowany albo dostaje `410` z `X-Robots-Tag: noindex` | — | Inne strony nie wskazują tego adresu jako swojej wersji językowej | Pominięta |
+| Strona wyszukiwania albo katalog z frazą wyszukiwania (`/catalog?q=…`) | Bez umieszczania w wynikach, linki śledzone | Brak | Brak | Nigdy w mapie |
+| Kategoria albo katalog z dwoma lub więcej filtrami ([*Nie indeksuj filtrowanych list*](#filtered-listings) z wartością domyślną) | Bez umieszczania w wynikach, linki śledzone | Brak | Brak | Nie ma jej w mapie |
+| Strona docelowa filtrów, która nie zawiera żadnego produktu (strona modułu *Strony filtrów*, *Wyszukiwarki*) | Bez umieszczania w wynikach, linki śledzone | Brak | Brak | Nie ma jej w mapie |
+| Strona ustawiona tak, by nie pojawiała się w wynikach w tym języku ([szczegóły](#page-robots-and-canonical-precedence)) | Bez umieszczania w wynikach | Brak | Brak | Pominięta w tym języku; jej pozostałe języki przestają ją wskazywać |
+| Strona wskazująca stronę kanoniczną, która [obowiązuje](#page-robots-and-canonical-inactive) | W wynikach | Wybrana strona, w tym samym języku | Brak | Pominięta w tym języku; jej pozostałe języki przestają ją wskazywać |
+| Strona 2 lub dalsza kategorii, katalogu albo strony docelowej filtrów, bez filtrów i w domyślnej kolejności (strona modułu *Strony filtrów*, *Numery stron*) | Tak, jak mówią własne ustawienia strony 1 (wiersze wyżej); poza tym w wynikach | Ona sama przy 24 produktach na stronę; strona bez numeru przy innej liczbie produktów na stronę | Brak | W mapie jest tylko strona 1 |
+| Kategoria albo katalog z jednym filtrem, w innej kolejności sortowania albo po *Następna strona* | W wynikach | Lista bez filtrów | Te listy bez filtrów | W mapie jest tylko lista bez filtrów |
+| Każda inna strona | W wynikach | Jej własny adres | Każda wersja językowa, którą da się otworzyć, z wyjątkiem wersji wykluczonej z wyników, wskazującej stronę kanoniczną albo takiej, której adres obejmuje reguła przekierowania (strona modułu *Przekierowania URL*, *Mapy witryny*) | W mapie w każdym takim języku |
+
+**Dochodzi zawsze, niezależnie od wiersza:**
+
+- [*Domyślna dyrektywa dla robotów*](#search-engine-robots), gdy coś ogranicza, dochodzi do każdej
+  strony kanału. Tylko dodaje ograniczenie: żadna strona nie może go znieść i nie usuwa ono adresu
+  kanonicznego ani wersji językowych. Przy `NOINDEX` kanał nie ma mapy witryny.
+- Strona ustawiona tak, by **nie śledzić linków**, dodaje „nie śledź moich linków” i nie zmienia nic
+  więcej.
+
+Gdy wersja językowa zostaje pominięta, także wersja w języku domyślnym, pozostałe przestają ją
+wskazywać, a jeśli była to wersja w języku domyślnym, nie wskazują też `x-default`. Strona, której
+został tylko własny język, nie wskazuje żadnego innego.
+
+**Gdy moduł `seo` jest wyłączony**, własne ustawienia strony, *Domyślna dyrektywa dla robotów* i
+*Nie indeksuj filtrowanych list* przestają działać, nie ma mapy witryny, a dawne adresy produktów,
+kategorii i wpisów przestają przekierowywać; reguły modułu *Przekierowania URL* nadal działają. Strona wyszukiwania, katalog z frazą wyszukiwania i pusta strona
+docelowa filtrów nadal nie trafiają do wyników, bo mówi o tym sama trasa sklepu.
+
 ## Dyrektywa dla robotów i strona kanoniczna pojedynczej strony {#page-robots-and-canonical}
 
 *Domyślna dyrektywa dla robotów* dotyczy całego kanału sprzedaży. Dwa ustawienia dotyczą jednej
@@ -654,7 +697,9 @@ wyszukiwarkom to samo co przed ich wprowadzeniem.
   wpisie co pozostałe zmiany produktu.
 - **Kategoria lub strona CMS**: na ekranie SEO, w sekcji *Indeksowanie* pod meta tagami danego
   języka. Wartość dotyczy tego języka we wszystkich kanałach sprzedaży i jest zapisywana razem z
-  polami powyżej, jako jeden wpis w dzienniku audytu.
+  polami powyżej, jako jeden wpis w dzienniku audytu. Do wyboru są języki kanałów sprzedaży. Język,
+  którego nie używa już żaden kanał, jest dostępny tylko wtedy, gdy ta strona ma w nim nadpisanie,
+  aby można je było usunąć przyciskiem *Użyj dziedziczonego*.
 
 Pod polami lista *Gdzie obowiązuje strona kanoniczna* pokazuje każdy kanał sprzedaży i język, w
 których strona jest dostępna: czy strona kanoniczna tam obowiązuje i czy ta wersja językowa jest
@@ -665,7 +710,9 @@ kanoniczna nie działa.
 ### Co wygrywa, gdy ustawienia się różnią {#page-robots-and-canonical-precedence}
 
 Tabelę czyta się od góry. Decyduje pierwszy pasujący wiersz, z tym że *Domyślna dyrektywa dla
-robotów* i zakaz podążania za linkami dochodzą do tego, co postanowią pozostałe wiersze.
+robotów* i zakaz podążania za linkami dochodzą do tego, co postanowią pozostałe wiersze. Wszystkie
+przypadki, także filtry, numery stron i przekierowania, opisuje sekcja [Co decyduje o tym, co strona
+mówi wyszukiwarkom](#page-head-order).
 
 | Kiedy | Co strona mówi wyszukiwarkom |
 | --- | --- |

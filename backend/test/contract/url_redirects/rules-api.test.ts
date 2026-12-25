@@ -358,6 +358,25 @@ describe('url_redirects rules API (213 T019)', () => {
     expect(loop.json().error.code).toBe('URL_REDIRECT_LOOP');
   });
 
+  it('warns in the form about a target with no page, not about one the chain or loop check answers, and saves the rule (issue #3131)', async () => {
+    const warned = async (payload: Record<string, unknown>) => {
+      const res = await h.app.inject({ method: 'POST', url: `${BASE}/rules/validate`, cookies: READER, payload });
+      expect(res.statusCode, res.body).toBe(200);
+      const answer = urlRedirectValidateResponseSchema.parse(res.json().data);
+      return { refusals: answer.refusals.map((r) => r.code), warnings: answer.warnings.map((w) => w.code) };
+    };
+    const to = (path: string) => ({ kind: 'path', path });
+    live.add(`/there-${tag}`);
+    expect(await warned(body(`/no-page-${tag}`, to(`/nowhere-${tag}`)))).toEqual({ refusals: [], warnings: ['TARGET_NOT_A_PAGE'] });
+    for (const path of [`/there-${tag}`, '/catalog', '/']) {
+      expect(await warned(body(`/no-page-${tag}`, to(path))), path).toEqual({ refusals: [], warnings: [] });
+    }
+    const saved = await create(body(`/no-page-${tag}`, to(`/nowhere-${tag}`)));
+    expect(saved.statusCode, saved.body).toBe(201);
+    expect(await warned(body(`/before-${tag}`, to(`/no-page-${tag}`)))).toEqual({ refusals: ['URL_REDIRECT_CHAIN'], warnings: [] });
+    expect(await warned(body(`/nowhere-${tag}`, to(`/no-page-${tag}`)))).toEqual({ refusals: ['URL_REDIRECT_LOOP'], warnings: [] });
+  });
+
   it('refuses an "always" rule over a live page until confirmed', async () => {
     // A language rule: its source is the logical path the source classifies (the default channel
     // prefixes its default language, so a raw path is not any language's address).

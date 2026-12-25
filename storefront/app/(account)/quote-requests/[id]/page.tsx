@@ -126,14 +126,14 @@ export default async function QuoteRequestDetailPage({
 
   // `specs/199-quote-request-parties/` (FR-023) — the quote's own currency; an older reply's first line's.
   const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
-  // Quote prices are net; surface VAT + gross. `rfq.taxRate` is the flat rate
-  // resolved server-side from the organization's VAT status + tax rules. The
+  // Quote prices are net; surface VAT + gross. The rates are resolved
+  // server-side: the organization's present one, or its order's own once the
+  // quote became one (issue #3166); no VAT is shown when they are not known. The
   // section rule, for the whole quote: agreed prices on every line, else desired
-  // prices on every line, VAT on the net total — exact (issue #417).
-  const taxRate = rfq.taxRate ?? 0;
-  const totals = quoteSectionTotals(rfq.items, taxRate);
+  // prices on every line, VAT per rate — exact (issue #417).
+  const totals = quoteSectionTotals(rfq.items, rfq);
   const total = totals.net;
-  const taxTotal = totals.vat;
+  const vatRows = totals.vatRows;
   const grossTotal = totals.gross;
   const fmt = (n: number): string => formatMoney(n, currency);
   // A unit price as money like the totals (issue #2000): its significant places,
@@ -277,7 +277,7 @@ export default async function QuoteRequestDetailPage({
               columnCount={5}
               locale={locale}
               currency={currency}
-              taxRate={taxRate}
+              taxRates={rfq}
               renderRow={(it) => {
                 const lineTotal =
                   it.agreedUnitPrice !== null
@@ -310,7 +310,7 @@ export default async function QuoteRequestDetailPage({
           </tbody>
           {total !== null ? (
             <tfoot>
-              {taxRate > 0 ? (
+              {vatRows.length > 0 ? (
                 <>
                   <tr>
                     <td colSpan={4} style={{ textAlign: 'right' }}>
@@ -320,19 +320,25 @@ export default async function QuoteRequestDetailPage({
                       {fmt(total)}
                     </td>
                   </tr>
-                  <tr>
-                    <td colSpan={4} style={{ textAlign: 'right' }}>
-                      {format(t('account.quoteRequest.totals.vat'), { rate: (taxRate * 100).toFixed(0) })}
-                    </td>
-                    <td>
-                      {fmt(taxTotal ?? 0)}
-                    </td>
-                  </tr>
+                  {vatRows.map((row) => (
+                    <tr key={row.rate}>
+                      <td colSpan={4} style={{ textAlign: 'right' }}>
+                        {format(t('account.quoteRequest.totals.vat'), { rate: (row.rate * 100).toFixed(0) })}
+                      </td>
+                      <td>
+                        {fmt(row.vat)}
+                      </td>
+                    </tr>
+                  ))}
                 </>
               ) : null}
               <tr>
                 <th colSpan={4} style={{ textAlign: 'right' }}>
-                  {taxRate > 0 ? t('account.quoteRequest.totals.gross') : t('account.common.total')}
+                  {grossTotal === null
+                    ? t('account.quoteRequest.totals.net')
+                    : vatRows.length > 0
+                      ? t('account.quoteRequest.totals.gross')
+                      : t('account.common.total')}
                 </th>
                 <th>
                   {fmt(grossTotal ?? total)}

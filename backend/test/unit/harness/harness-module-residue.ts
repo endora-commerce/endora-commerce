@@ -21,7 +21,7 @@
  * | module-typed `BackendServerOptions` members | 12 | **12** | **4** |
  * | module-typed `BackendServerHandle` members | 29 | **29** | **25** |
  * | module-owned table names in the wipe list | 21 | **20** | **0** |
- * | module-package specifiers (the premise carried no number) | — | **59** | **48** |
+ * | module-package specifiers (the premise carried no number) | — | **59** | **47** |
  *
  * **The wipe list holds no table a module package owns**, and no kind of
  * reference into one of those packages survives in that file either — specifier,
@@ -98,10 +98,7 @@ export const LEDGERED_MODULE_SPECIFIERS: readonly string[] = [
   '../../../packages/modules/sales_channels/src/backend/index.js',
   '../../../packages/modules/search/src/backend/index.js',
   '../../../packages/modules/settings/src/backend/index.js',
-  '../../../packages/modules/shopping_lists/src/backend/services/shopping-list-service.js',
-  '@endora-commerce/mod-admin-users/backend',
   '@endora-commerce/mod-auth/backend',
-  '@endora-commerce/mod-customer-accounts/backend',
   '@endora-commerce/mod-i18n/backend',
   '@endora-commerce/mod-megamenu/backend',
   '@endora-commerce/mod-promotions/backend',

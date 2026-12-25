@@ -71,6 +71,60 @@ describe('normalizeSource — repeated slashes, backslashes, encoding (ruling R1
   });
 });
 
+describe('one spelling of an accented letter (issue #3147)', () => {
+  const header = { channelId: 'c1', revision: 1, caseSensitive: true, notFoundLog: false, allowedHosts: [], languages: ['pl-PL'] };
+  const exact = { matchType: 'exact', queryHandling: 'ignore', caseSensitive: true } as const;
+  const stored = (sourcePath: string, extra: Partial<RedirectRuleDescriptor> = {}): RedirectRuleDescriptor => ({
+    id: 'r1',
+    scope: 'channel',
+    matchType: 'exact',
+    sourcePath,
+    sourceQuery: [],
+    languageCode: null,
+    status: 301,
+    queryHandling: 'ignore',
+    keepRemainder: false,
+    createdAt: '2026-12-24T00:00:00.000Z',
+    target: { kind: 'path', path: '/cel-e\u0301' },
+    ...extra,
+  });
+  const ask = (rules: RedirectRuleDescriptor[], rawPath: string, search = '') => matchRedirect(buildRedirectMap(header, rules), { rawPath, search, language: null });
+  const spellings = ['/caf\u00e9', '/cafe\u0301', '/caf%C3%A9', '/cafe%CC%81'];
+
+  it('normalises every spelling of a source to one', () => {
+    expect(spellings.map((source) => normalizeSource(source, exact)).map((r) => r.ok && r.source.path)).toEqual(Array(4).fill('/caf%C3%A9'));
+    const query = normalizeSource('/list?k=o\u0301', { ...exact, queryHandling: 'match' });
+    expect(query.ok && query.source.queryKey).toBe('k=%C3%B3');
+    const pattern = normalizeSource('/x/o\u0301-*', { ...exact, matchType: 'pattern' });
+    expect(pattern.ok && pattern.source.path).toBe('/x/%C3%B3-*');
+  });
+
+  it('matches every spelling of a request, also with a source stored before it was normalised', () => {
+    for (const source of ['/caf%C3%A9', '/cafe%CC%81']) {
+      for (const path of spellings) {
+        // The target is sent as the operator wrote it.
+        expect(ask([stored(source)], path), `${source} for ${path}`).toMatchObject({ ruleId: 'r1', location: '/cel-e\u0301' });
+      }
+    }
+    expect(ask([stored('/list', { queryHandling: 'match', sourceQuery: [['k', 'o%CC%81']] })], '/list', '?k=%C3%B3')).not.toBeNull();
+    expect(ask([stored('/x/o%CC%81-*', { matchType: 'pattern' })], '/x/%C3%B3-1')).not.toBeNull();
+    expect(ask([stored('/o%CC%81', { matchType: 'prefix' })], '/%C3%B3/1')).not.toBeNull();
+  });
+
+  it('lets the older of two rules that differ in the spelling alone win', () => {
+    const later = stored('/cafe%CC%81', { id: 'r2', createdAt: '2026-12-25T00:00:00.000Z' });
+    expect(ask([later, stored('/caf%C3%A9')], '/caf%C3%A9')).toMatchObject({ ruleId: 'r1' });
+  });
+
+  it('leaves case and percent-encoding as they were', () => {
+    expect(ask([stored('/caf%C3%A9')], '/CAF%C3%89')).toBeNull();
+    expect(normalizeRequestPath('/CAFE\u0301', { caseSensitive: false })).toEqual({ folded: ['caf%C3%A9'], preserved: ['CAF%C3%89'] });
+    expect(normalizeRequestPath('/a%2Fb/%7Ex', { caseSensitive: true })?.preserved).toEqual(['a%2Fb', '~x']);
+    // A pair with a composed letter only in lower case.
+    expect(normalizeRequestPath('/J\u030c', { caseSensitive: false })?.folded).toEqual(normalizeRequestPath('/\u01f0', { caseSensitive: false })?.folded);
+  });
+});
+
 describe('the storefront areas no rule may take over', () => {
   const exact = { matchType: 'exact', queryHandling: 'ignore', caseSensitive: true } as const;
   const header = {

@@ -7,7 +7,7 @@ import { getCategoryTree } from '../lib/api/catalog';
 import { getShopInfo } from '../lib/api/shop';
 import { getServerContext } from '../lib/server-context';
 import { LocalizedLink, LocalizedForm } from '../lib/i18n/localized-link';
-import { tForLocale, type MessageKey } from '../lib/i18n/messages';
+import { tForLocale } from '../lib/i18n/messages';
 import { format } from '../lib/i18n/format';
 import { productCountLabel } from '../lib/i18n/chrome-counts';
 import { reportNotFound } from '../lib/redirects/telemetry';
@@ -28,15 +28,6 @@ interface PopularCategory {
   count: number;
 }
 
-const FALLBACK_CATEGORIES: ReadonlyArray<{ slug: string; nameKey: MessageKey; count: number }> = [
-  { slug: 'fasteners', nameKey: 'chrome.shared.category.fasteners', count: 4218 },
-  { slug: 'tools', nameKey: 'chrome.shared.category.tools', count: 2851 },
-  { slug: 'electronics', nameKey: 'chrome.shared.category.electronics', count: 6104 },
-  { slug: 'safety', nameKey: 'chrome.shared.category.safety', count: 5293 },
-  { slug: 'screws', nameKey: 'chrome.shared.category.screws', count: 3162 },
-  { slug: 'bolts', nameKey: 'chrome.shared.category.bolts', count: 1947 },
-];
-
 export default async function NotFound(): Promise<ReactNode> {
   // Spec 213 US6 — the address nobody found, for the channel's not-found log: only where the
   // middleware stamped that the channel keeps one; sent after the response, at most every minute.
@@ -49,11 +40,10 @@ export default async function NotFound(): Promise<ReactNode> {
     ),
     getShopInfo(ctx),
   ]);
-  const popular: PopularCategory[] =
-    tree.length > 0
-      ? tree.slice(0, 6).map((c) => ({ path: categoryLogicalPath(c.urlKey), name: c.name, count: c.productCount }))
-      : // The demo catalogue's Global keys, which answer on every channel.
-        FALLBACK_CATEGORIES.map((c) => ({ path: categoryLogicalPath(c.slug), name: t(c.nameKey), count: c.count }));
+  // A shop without categories shows none (issue #3042): the list must not lead to further 404s.
+  const popular: PopularCategory[] = tree
+    .slice(0, 6)
+    .map((c) => ({ path: categoryLogicalPath(c.urlKey), name: c.name, count: c.productCount }));
 
   // Support contact lines are settings-driven (Settings → Shop information).
   // Prefer the dedicated support address, fall back to the main contact email.
@@ -120,57 +110,63 @@ export default async function NotFound(): Promise<ReactNode> {
           </div>
         </div>
 
-        <aside
-          className="rounded-lg border border-line bg-surface p-[20px] shadow-sm"
-          aria-label={t('chrome.notFound.popularLabel')}
-        >
-          <h2 className="mb-[14px] font-mono text-[14px] uppercase tracking-[0.06em] text-muted">
-            {t('chrome.notFound.popularHeading')}
-          </h2>
-          <ul className="m-0 mb-[20px] flex list-none flex-col gap-[2px] p-0">
-            {popular.map((c) => (
-              <li key={c.path}>
-                <LocalizedLink
-                  href={c.path}
-                  className="-mx-[12px] flex items-baseline justify-between gap-[12px] rounded-md px-[12px] py-[10px] text-fg transition-colors hover:bg-surface-alt hover:text-accent-text"
-                >
-                  <span className="font-medium">{c.name}</span>
-                  <em className="whitespace-nowrap font-mono text-[11px] not-italic text-muted">
-                    {productCountLabel(c.count, locale)}
-                  </em>
-                </LocalizedLink>
-              </li>
-            ))}
-          </ul>
+        {popular.length > 0 || hasHelpContact ? (
+          <aside
+            className="rounded-lg border border-line bg-surface p-[20px] shadow-sm"
+            aria-label={t(popular.length > 0 ? 'chrome.notFound.popularLabel' : 'chrome.notFound.help')}
+          >
+            {popular.length > 0 ? (
+              <>
+                <h2 className="mb-[14px] font-mono text-[14px] uppercase tracking-[0.06em] text-muted">
+                  {t('chrome.notFound.popularHeading')}
+                </h2>
+                <ul className="m-0 mb-[20px] flex list-none flex-col gap-[2px] p-0">
+                  {popular.map((c) => (
+                    <li key={c.path}>
+                      <LocalizedLink
+                        href={c.path}
+                        className="-mx-[12px] flex items-baseline justify-between gap-[12px] rounded-md px-[12px] py-[10px] text-fg transition-colors hover:bg-surface-alt hover:text-accent-text"
+                      >
+                        <span className="font-medium">{c.name}</span>
+                        <em className="whitespace-nowrap font-mono text-[11px] not-italic text-muted">
+                          {productCountLabel(c.count, locale)}
+                        </em>
+                      </LocalizedLink>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
 
-          {hasHelpContact ? (
-            <div className="border-t border-line pt-[16px]">
-              <h3 className="mb-[10px] font-mono text-[14px] uppercase tracking-[0.06em] text-muted">
-                {t('chrome.notFound.help')}
-              </h3>
-              {supportEmail !== '' ? (
-                <p className="my-[4px] text-[13px]">
-                  <a
-                    href={`mailto:${supportEmail}`}
-                    className="font-medium text-fg hover:text-accent-text"
-                  >
-                    {supportEmail}
-                  </a>
-                </p>
-              ) : null}
-              {phone !== '' ? (
-                <p className="my-[4px] text-[13px]">
-                  <a
-                    href={`tel:${phone.replace(/\s+/g, '')}`}
-                    className="font-medium text-fg hover:text-accent-text"
-                  >
-                    {phone}
-                  </a>
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-        </aside>
+            {hasHelpContact ? (
+              <div className="border-t border-line pt-[16px]">
+                <h3 className="mb-[10px] font-mono text-[14px] uppercase tracking-[0.06em] text-muted">
+                  {t('chrome.notFound.help')}
+                </h3>
+                {supportEmail !== '' ? (
+                  <p className="my-[4px] text-[13px]">
+                    <a
+                      href={`mailto:${supportEmail}`}
+                      className="font-medium text-fg hover:text-accent-text"
+                    >
+                      {supportEmail}
+                    </a>
+                  </p>
+                ) : null}
+                {phone !== '' ? (
+                  <p className="my-[4px] text-[13px]">
+                    <a
+                      href={`tel:${phone.replace(/\s+/g, '')}`}
+                      className="font-medium text-fg hover:text-accent-text"
+                    >
+                      {phone}
+                    </a>
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </aside>
+        ) : null}
       </div>
     </section>
   );

@@ -389,8 +389,8 @@ opublikowane wpisy kanału sprzedaży strony w jej języku:
 | Opcja | Znaczenie |
 | --- | --- |
 | Nagłówek | Opcjonalny tytuł, tekst wstępu i przycisk nad wpisami. |
-| Liczba wpisów | Ile wpisów, 1–12 (domyślnie 6). Na karcie **Data**. |
-| Kategoria | Tylko wpisy z tej kategorii; puste oznacza wszystkie. Na karcie **Data**, wybierana spośród kategorii bloga (blok nadal zapisuje slug kategorii, więc blok zapisany wcześniej się nie zmienia). |
+| Liczba wpisów | Ile wpisów, 1–12 (domyślnie 6). Na karcie **Dane**. |
+| Kategoria | Tylko wpisy z tej kategorii; puste oznacza wszystkie. Na karcie **Dane**, wybierana spośród kategorii bloga (blok nadal zapisuje slug kategorii, więc blok zapisany wcześniej się nie zmienia). |
 | Układ | Karuzela (z opcjami karuzeli: liczba slajdów w widoku dla każdego progu, odstęp, efekt, strzałki i kropki) albo siatka (liczba kolumn dla każdego progu). |
 | Etykieta „czytaj więcej” | Tekst linku na każdej karcie. Nowy blok dostaje go w języku edytowanej treści: „Read more” na stronie angielskiej, „Czytaj więcej” na polskiej. |
 

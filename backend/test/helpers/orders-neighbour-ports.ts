@@ -44,7 +44,7 @@ import { PricingService } from '../../../packages/modules/price_lists/src/backen
 import { PriceListService } from '../../../packages/modules/price_lists/src/backend/services/price-list-service.js';
 import { neighbourReadPorts } from './price-list-neighbour-ports.js';
 // **`dist`, not `src`** — the `Cart` reason above (issue #2501).
-import { CartReadService } from '../../../packages/modules/carts/dist/backend/services/cart-read-port.js';
+import { createCartReadPort } from '../../../packages/modules/carts/dist/backend/services/cart-read-port.js';
 // **`dist`, not `src`** (feature 080, T040b, batch four; D-160.6.1). This
 // specifier's target value-imports `invoices`' `Invoice` entity, so importing it
 // from the package's source evaluates that decorated class a second time, beside
@@ -130,6 +130,27 @@ export function orderServiceNeighbours(
     channelMembership,
   );
   const addressRead: AddressReadPort = new AddressReadService(emFactory);
+  // Use the same pricing check for preview and placement, as the composed server does.
+  const cartPlacementApply = new CartPlacementApplyService(
+    emFactory,
+    new CartLinePricing(
+      new PricingService(
+        emFactory,
+        undefined,
+        neighbourReadPorts(emFactory),
+        new CustomerAccountReadService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer')),
+        { channelBridge: priceListChannelBridge() },
+      ),
+      {
+        resolveDisplayMode: (input) =>
+          new PriceListService(emFactory, undefined, neighbourReadPorts(emFactory)).resolveDisplayMode(input),
+      },
+      base.organizationDetails,
+    ),
+    base.catalogProductRead,
+    // Without the role cache, answer as a Member. The composed tests cover the approval gate.
+    { permissions: { can: async (_subject, code) => code === 'carts.order_without_approval' } },
+  );
   return {
     organizationDetails: base.organizationDetails,
     customerAccountRead: base.customerAccountRead,
@@ -152,44 +173,8 @@ export function orderServiceNeighbours(
     // real service, so a hand-built `OrderService` reads the same link rows
     // the composed one does.
     organizationRestriction: new OrganizationRestrictionService(emFactory),
-    // Feature 080, T048 — the three seams placement used to spell with another
-    // module's entity class. The real implementations, like every other port
-    // here: they are the classes the container registers, so a hand-built
-    // service takes the same statements the composed one does. What the
-    // container adds is the effective-state gate, and a rig that wants the
-    // 503 flips module state against the shared harness.
-    // Its price check runs the engine the composed `carts` resolves, over this
-    // rig's `EntityManager`, so a hand-built placement refuses a stale line
-    // price exactly as the composed one does.
-    cartPlacementApply: new CartPlacementApplyService(
-      emFactory,
-      new CartLinePricing(
-        // D-287 P0 — the engine reads the basket customer's own group, so the
-        // rig hands it `customer_accounts`' read port as the composition does.
-        // Feature 160 — the price-book engine, as the composition runs it.
-        new PricingService(
-          emFactory,
-          undefined,
-          neighbourReadPorts(emFactory),
-          new CustomerAccountReadService(emFactory, twoFactorEnrolmentsFor(emFactory, 'customer')),
-          { channelBridge: priceListChannelBridge() },
-        ),
-        {
-          resolveDisplayMode: (input) =>
-            new PriceListService(emFactory, undefined, neighbourReadPorts(emFactory)).resolveDisplayMode(input),
-        },
-        base.organizationDetails,
-      ),
-      base.catalogProductRead,
-      // Issue #648 — the read the cart-approval gate is judged from: the
-      // owner's `carts.order_without_approval` (`specs/170-organization-roles/`
-      // R-25). A hand-built rig has no role cache to judge it with, and its
-      // buyers hold the *Member* default, so it answers as that default does;
-      // the refusal itself is driven over the composed server
-      // (`test/integration/orders/place-order-cart-approval.test.ts`).
-      { permissions: { can: async (_subject, code) => code === 'carts.order_without_approval' } },
-    ),
-    cartRead: new CartReadService(emFactory),
+    cartPlacementApply,
+    cartRead: createCartReadPort(emFactory, cartPlacementApply),
     // An accessor, because `invoices` is switchable. A rig that wants the
     // degrade returns `null` from it — the same shape `inventory` has below,
     // and the same reason.
@@ -267,4 +252,3 @@ export function orderPlacementCommandBus(h: {
         : withSystemScope('test: an orders suite placing through its own OrderService', () => bus.run(command)),
   };
 }
-

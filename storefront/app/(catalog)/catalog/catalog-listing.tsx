@@ -21,6 +21,7 @@ import { moduleActionPresence } from '../../../lib/module-action-presence';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { readProductRatings } from '../../../lib/reviews/product-reviews-read';
 import { getServerContext } from '../../../lib/server-context';
+import { pageOrigin } from '../../../lib/seo/page-origin';
 
 /**
  * The whole catalogue's listing, as `/catalog` and `/search` render it — SSR, with a hidden-form
@@ -87,7 +88,7 @@ export async function catalogListing(
 
   return (
     <div className="mx-auto max-w-[1360px] px-[24px]">
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={(await pageOrigin()).toString()}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/catalog', label: t('catalog.heading') },

@@ -44,6 +44,8 @@ const state: {
   me: () => Promise<unknown>;
   access: Access | null;
   anonymousAccess: boolean;
+  /** The viewer's session; `null` is a visitor. */
+  session: string | null;
   absent: string[];
   consents: () => Promise<unknown>;
 } = {
@@ -51,6 +53,7 @@ const state: {
   me: async () => ({ customerAccount: { id: 'c1' }, organization: null, impersonation: null }),
   access: TWO_STORES,
   anonymousAccess: false,
+  session: 'session',
   absent: [],
   consents: async () => ({ data: { items: [] } }),
 };
@@ -68,14 +71,14 @@ vi.mock('../../lib/server-context', () => ({
     config: { languages: [], defaultLanguageCode: state.locale },
     locale: state.locale,
     currency: undefined,
-    ctx: { salesChannelCode: 'trade', locale: state.locale, viewerSession: 'session' },
+    ctx: { salesChannelCode: 'trade', locale: state.locale, ...(state.session ? { viewerSession: state.session } : {}) },
     theme: { code: 'industria', unknownRequest: null },
     modules: { isPresent: (id: string) => !state.absent.includes(id), absentIds: state.absent },
     anonymousAccess: state.anonymousAccess,
   }),
 }));
 vi.mock('../../lib/session', () => ({
-  getSessionCookie: async () => 'session',
+  getSessionCookie: async () => state.session,
   getAnonCartCookie: async () => null,
   clearSessionCookie: vi.fn(),
 }));
@@ -117,7 +120,7 @@ vi.mock('../../components/mobile/MobileTabBar', () => ({ MobileTabBar: nothing }
 vi.mock('../../components/Hook', () => ({ Hook: nothing }));
 vi.mock('../../components/PwaRegister', () => ({ PwaRegister: nothing }));
 vi.mock('../../components/pwa/InstallPrompt', () => ({ InstallPrompt: nothing }));
-vi.mock('../../components/pwa/PushOptIn', () => ({ PushOptIn: nothing }));
+vi.mock('../../components/pwa/PushOptIn', () => ({ PushOptIn: () => 'PUSH-OPT-IN' }));
 vi.mock('../../components/SpeculationRules', () => ({ SpeculationRules: nothing }));
 vi.mock('../../components/RouteTransition', () => ({ RouteTransition: through }));
 vi.mock('../../components/NavigationFeedback', () => ({ NavigationFeedback: nothing }));
@@ -149,6 +152,7 @@ beforeEach(() => {
   state.access = TWO_STORES;
   state.anonymousAccess = false;
   state.absent = [];
+  state.session = 'session';
   state.consents = async () => ({ data: { items: [] } });
   footer.mockClear();
   state.me = async () => ({ customerAccount: { id: 'c1' }, organization: null, impersonation: null });
@@ -259,6 +263,15 @@ describe('the root layout', () => {
     });
   });
 
+  // Issue #3146 — a closed store refuses a visitor's notification subscription, so it asks for none.
+  it('offers notifications on a closed store to a signed-in buyer only, on an open one to anyone', async () => {
+    expect(await renderLayout()).toContain('PUSH-OPT-IN');
+    state.session = null;
+    expect(await renderLayout()).not.toContain('PUSH-OPT-IN');
+    state.anonymousAccess = true;
+    expect(await renderLayout()).toContain('PUSH-OPT-IN');
+  });
+
   describe('hands the footer its newsletter form', () => {
     const form = async (): Promise<ReactNode> => {
       await renderLayout();
@@ -270,7 +283,10 @@ describe('the root layout', () => {
       expect(await form()).not.toBeNull();
     });
 
-    it('not on a store closed to anonymous visitors, whoever looks', async () => {
+    // Issue #3178 — the buyer's session answers there; a visitor's sign-up would be refused.
+    it('on a store closed to anonymous visitors, to a signed-in buyer only', async () => {
+      expect(await form()).not.toBeNull();
+      state.session = null;
       expect(await form()).toBeNull();
     });
 

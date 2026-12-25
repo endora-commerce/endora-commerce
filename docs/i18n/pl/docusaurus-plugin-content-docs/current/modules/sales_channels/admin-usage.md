@@ -142,7 +142,9 @@ ostrzeżenie; znika, jeśli przywrócisz poprzednią wartość.
 - **Zmiana języków kanału też zmienia adresy**: nowy język dostaje prefiks, a dodanie drugiego
   wariantu języka (`en-GB` obok `en-US`) przełącza oba na pełne prefiksy (`/en-us`, `/en-gb`),
   podczas gdy `/en` nadal przekierowuje.
-- Przeglądarki mogą pamiętać zapisane trwałe przekierowanie do godziny po zmianie.
+- Przeglądarki nie zapamiętują przekierowań między starymi a nowymi adresami. Każdy serwer sklepu
+  dowiaduje się o zmianie w ciągu około minuty, więc gdy sklep obsługuje ich kilka, przez tę minutę
+  mogą przekierowywać na różne adresy.
 - Operatorzy z dostępem tylko do odczytu kanałów sprzedaży widzą przełącznik wyłączony.
 - Strony CMS, której slug zaczyna się od prefiksu języka (na przykład `en`), nie można
   zapisać; istniejąca jest oznaczona na liście stron CMS jako zasłonięta prefiksem języka.

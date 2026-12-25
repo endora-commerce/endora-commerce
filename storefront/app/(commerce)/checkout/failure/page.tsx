@@ -17,6 +17,8 @@ import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { CHECKOUT_ERRORS } from '../../../../lib/commerce-errors';
 import { urlErrorText } from '../../../../lib/url-error-figures';
 import { ORDER_ERRORS, paymentRetryRefusedHref } from '../../../../lib/orders/order-errors';
+import { currencyMismatchText, isCurrencyMismatchReason, readCurrencyMismatch } from '../../../../lib/checkout/currency-mismatch';
+import { tForLocale } from '../../../../lib/i18n/messages';
 
 /**
  * Checkout Failure Page — **two readers**, told different things (issue #287).
@@ -44,7 +46,7 @@ export default async function CheckoutFailurePage({
   searchParams,
 }: {
   searchParams: Promise<{
-    reason?: string;
+    reason?: string | string[];
     id?: string;
     outcome?: string;
     /** Issue #791 — the figures beside `reason`, typed values read through `lib/url-typed-values.ts`. */
@@ -53,10 +55,10 @@ export default async function CheckoutFailurePage({
     subtotal?: string;
     available?: string;
     total?: string;
-    currency?: string;
+    currency?: string | string[];
   }>;
 }): Promise<ReactNode> {
-  const { reason, id, outcome: rawOutcome, ...figures } = await searchParams;
+  const { reason: rawReason, id, outcome: rawOutcome, currency, ...figures } = await searchParams;
   const { locale } = await getServerContext();
 
   // The placement failure: no order was ever created, so there is nothing to
@@ -65,7 +67,13 @@ export default async function CheckoutFailurePage({
   // Issue #791 — a minimum or credit-limit refusal names its figures when they
   // are in shape, and reads as its bare sentence when they are not.
   if (!id) {
-    return <FailurePanel reason={urlErrorText(CHECKOUT_ERRORS, reason, figures, locale)} locale={locale} />;
+    const reason = Array.isArray(rawReason) ? 'FAILED' : rawReason;
+    const mismatch = readCurrencyMismatch(reason, currency);
+    const fallbackReason = isCurrencyMismatchReason(reason) ? 'ORDER_CURRENCY_MISMATCH' : reason;
+    const text = mismatch
+      ? currencyMismatchText(mismatch, tForLocale(locale))
+      : urlErrorText(CHECKOUT_ERRORS, fallbackReason, { ...figures, currency: Array.isArray(currency) ? undefined : currency }, locale);
+    return <FailurePanel reason={text} locale={locale} />;
   }
 
   const outcome = parseReturnOutcome(rawOutcome);

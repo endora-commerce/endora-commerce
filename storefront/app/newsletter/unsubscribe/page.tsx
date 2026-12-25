@@ -28,19 +28,19 @@ export default async function NewsletterUnsubscribePage({
 
   if (done === '1') {
     return (
-      <main className="mx-auto max-w-lg px-4 py-16 text-center">
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
         <h1 className="text-2xl font-semibold">{t('content.newsletter.heading')}</h1>
         <p className="mt-4 text-muted-foreground">{t('content.newsletter.unsubscribe.done')}</p>
-      </main>
+      </div>
     );
   }
 
   if (!token || valid === 'false') {
     return (
-      <main className="mx-auto max-w-lg px-4 py-16 text-center">
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
         <h1 className="text-2xl font-semibold">{t('content.newsletter.heading')}</h1>
         <p className="mt-4 text-muted-foreground">{t('content.newsletter.unsubscribe.invalid')}</p>
-      </main>
+      </div>
     );
   }
 
@@ -52,7 +52,7 @@ export default async function NewsletterUnsubscribePage({
   }
 
   return (
-    <main className="mx-auto max-w-lg px-4 py-16">
+    <div className="mx-auto max-w-lg px-4 py-16">
       <h1 className="text-center text-2xl font-semibold">{t('content.newsletter.unsubscribe.heading')}</h1>
       <p className="mt-4 text-center text-muted-foreground">{t('content.newsletter.unsubscribe.intro')}</p>
       <form action={action} className="mt-6 flex flex-col gap-3">
@@ -66,6 +66,6 @@ export default async function NewsletterUnsubscribePage({
           {t('content.newsletter.unsubscribe.submit')}
         </button>
       </form>
-    </main>
+    </div>
   );
 }

@@ -238,7 +238,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | `DELETE /api/v1/cart/items/:itemId` | Usunięcie pozycji — jak wyżej |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Przeniesienie pozycji na listę zakupów — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Jawny sygnał otwarcia strony; aktualizuje `last_activity_at` i przywraca porzucony koszyk |
-| `GET /api/v1/cart/upsells?limit=N` | Pasek droższych zamienników z `product_links` katalogu (kind = `up_sell`) |
+| `GET /api/v1/cart/upsells?limit=N` | Pasek droższych zamienników z `product_links` katalogu (kind = `up_sell`); każdy zawiera `vatRate` — stawkę VAT, którą ten koszyk płaci za dany produkt |
 | `POST /api/v1/cart/coupon` | Zastosowanie (albo zamiana, albo usunięcie) aktywnego kodu kuponu; przy odrzuceniu 422 `CART_COUPON_REJECTED` z powodem — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
 | `DELETE /api/v1/cart/coupon` | To samo co `POST {code: null}` — jak wyżej |
 | `POST /api/v1/cart/convert-to-quote-request` | Koszyk → zapytanie ofertowe; koszyk źródłowy przechodzi w stan `completed` z ustawionym `converted_to_quote_request_id` — `quote_requests.create` |
@@ -466,8 +466,11 @@ bierze tylko koszyki, które nadal na to czekają.
   powodu — nieaktywna w nim, poza oknem publikacji, ograniczona do innej organizacji — jest jak
   dotąd niedostępna. Opisana wyżej kopia z ponowną wyceną
   (`POST /api/v1/cart/from-quote-request/:id`) nadal pomija taką pozycję jako `not_purchasable`.
-- **Lista zakupów → koszyk**: przekazywane do istniejącego `ShoppingListService.convertToCart`; moduł
-  koszyków udostępnia port, który kompozycja do niego podłącza.
+- **Lista zakupów → koszyk** oraz *Zapisz na liście* przy pozycji koszyka: pracę wykonuje moduł
+  `shopping_lists`. Przy starcie sam rejestruje się w `cartShoppingListRegistry`, porcie należącym do
+  modułu koszyków, więc każda instalacja ma obie funkcje bez żadnego podłączania. Gdy `shopping_lists`
+  jest wyłączony albo go nie zainstalowano, obie są odrzucane. Kompozycja, która dostarcza własny
+  `cartShoppingListBridge`, zachowuje go.
 
 ## Minimalne ilości zamówienia
 

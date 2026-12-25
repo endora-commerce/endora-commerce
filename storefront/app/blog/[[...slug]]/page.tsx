@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { routeSegment } from '../../../lib/route-segment';
 import { withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import { permanentRedirect } from 'next/navigation';
@@ -24,6 +25,7 @@ import { localizedAlternates } from '../../../lib/i18n/navigation';
 import { stripLocalePrefix } from '../../../lib/i18n/locale-path';
 import { format } from '../../../lib/i18n/format';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { pageOrigin } from '../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug?: string[] }>;
@@ -118,7 +120,7 @@ function listHead(title: string, description: string | null | undefined, page: n
 }
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
+  const slug = (await params).slug?.map(routeSegment);
   const sp = await searchParams;
   const { ctx, locale } = await getServerContext();
   const t = tForLocale(locale);
@@ -182,7 +184,7 @@ export default async function BlogCatchAllPage({
   params,
   searchParams,
 }: PageProps): Promise<ReactNode> {
-  const { slug } = await params;
+  const slug = (await params).slug?.map(routeSegment);
   const sp = await searchParams;
   const { ctx, locale, modules } = await getServerContext();
   const language = ctx.locale ?? locale ?? 'en-US';
@@ -198,7 +200,7 @@ export default async function BlogCatchAllPage({
   if (slug[0] === 'tag' && slug.length === 2) {
     const payload = await getBlogTagByCode(slug[1] as string, ctx, readPage(sp));
     if (!payload || pastLastPage(payload.posts.pagination)) return notFoundOrRedirect();
-    return <BlogTagPage payload={payload} locale={locale} />;
+    return <BlogTagPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
   }
 
   // /blog/<slug> → category | post (one slug only at v1)
@@ -209,7 +211,7 @@ export default async function BlogCatchAllPage({
     if (payload.kind === 'redirect') permanentRedirect(payload.path);
     if (payload.kind === 'category') {
       if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect();
-      return <BlogCategoryPage payload={payload} locale={locale} />;
+      return <BlogCategoryPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
     }
     // Issue #590 — the related products are read as the viewer, here, and not
     // in the post payload, which is cached for every visitor.
@@ -222,6 +224,7 @@ export default async function BlogCatchAllPage({
         relatedProducts={relatedProducts}
         salesChannelCode={ctx.salesChannelCode}
         presence={moduleActionPresence(modules)}
+        origin={(await pageOrigin()).toString()}
       />
     );
   }

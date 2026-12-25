@@ -9,7 +9,7 @@ import {
  *
  * It lived in `admin/src/modules/_shared/email-builder/newsletter-variables.ts`
  * until the e-mail builder became `@endora-commerce/page-builder-admin`. A
- * subscriber's e-mail address, an unsubscribe URL, a web-view URL and a
+ * subscriber's e-mail address, an unsubscribe URL and a
  * newsletter custom field are one module's domain vocabulary, and all three
  * consumers are this module's own screens — so it exits into `newsletter`
  * rather than being published from a package that would then know what a
@@ -28,12 +28,6 @@ export const NEWSLETTER_BASE_VARIABLES: EmailVariableItem[] = [
     label: 'Unsubscribe URL',
     description: 'One-click unsubscribe link for this send',
     sampleValue: 'https://shop.example/newsletter/unsubscribe?token=…',
-  },
-  {
-    key: 'webviewUrl',
-    label: 'Web view URL',
-    description: 'Browser view of this email (when available)',
-    sampleValue: 'https://shop.example/newsletter/view/…',
   },
   {
     key: 'channel.id',

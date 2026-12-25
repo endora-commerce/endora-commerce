@@ -29,6 +29,7 @@ import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { parseCatalogPriceQuery } from '../../../../lib/catalog-price-query';
 import { getCategoryLandingPages } from '../../../../lib/api/filter-landing-pages';
+import { routeSegment } from '../../../../lib/route-segment';
 import { categoryNodeById } from '../../../../lib/catalog/category-tree';
 import { landingHrefOf, landingRedirectFor } from '../../../../lib/catalog/landing-pages';
 import { collectAttributeFilters, parseChromeQuery } from '../../../../lib/catalog/listing-query';
@@ -41,6 +42,7 @@ import {
   withListingQuery,
 } from '../../../../lib/catalog/listing-page';
 import { categoryAlternateLanguages, categoryForKey } from './resolution';
+import { pageOrigin } from '../../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -92,7 +94,7 @@ interface PageProps {
  * backend, a failure) is the head as it was.
  */
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
+  const slug = routeSegment((await params).slug);
   const { ctx, locale, modules } = await getServerContext();
   const t = tForLocale(locale);
   const missing: Metadata = {
@@ -168,7 +170,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
  * Filtered, re-ordered and price-bounded listings keep "Next" by cursor.
  */
 export default async function CategoryPage({ params, searchParams }: PageProps): Promise<ReactNode> {
-  const { slug } = await params;
+  const slug = routeSegment((await params).slug);
   const { ctx, locale, modules, urlState } = await getServerContext();
   const sp = await searchParams;
 
@@ -279,6 +281,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   return (
     <CategoryListing
       locale={locale}
+      origin={(await pageOrigin()).toString()}
       urlState={urlState}
       salesChannelCode={ctx.salesChannelCode}
       modules={modules}

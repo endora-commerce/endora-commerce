@@ -14,6 +14,7 @@ import { CartItem } from '../entities/cart-item.entity.js';
 import type { CartService } from './cart-service.js';
 import type { CartApprovalService } from './cart-approval-service.js';
 import { isUuidShape } from '@endora-commerce/contracts';
+import type { CartPlacementApplyService } from './cart-placement-apply-port.js';
 
 /**
  * The row-level read model `carts` publishes, and the seed operation that goes
@@ -30,7 +31,7 @@ import { isUuidShape } from '@endora-commerce/contracts';
  * reorder and RFQ conversion all already assume; it was spelled out twice, in
  * two modules, and `lastActivityAt` was maintained in neither.
  */
-export class CartReadService implements CartReadPort {
+export class CartReadService implements Pick<CartReadPort, 'findActiveForCustomer' | 'findById'> {
   constructor(private readonly emFactory: () => EntityManager) {}
 
   async findActiveForCustomer(ctx: CartCustomerContext): Promise<CartWithItems | null> {
@@ -61,6 +62,18 @@ export class CartReadService implements CartReadPort {
     const items = await em.find(CartItem, { cartId }, { orderBy: { createdAt: 'asc', id: 'asc' } });
     return items.map(toCartItemRecord);
   }
+}
+
+export function createCartReadPort(
+  emFactory: () => EntityManager,
+  pricing: Pick<CartPlacementApplyService, 'findSnapshotPriceDrift'>,
+): CartReadPort {
+  const read = new CartReadService(emFactory);
+  return {
+    findActiveForCustomer: (ctx) => read.findActiveForCustomer(ctx),
+    findById: (cartId) => read.findById(cartId),
+    findPriceDrift: (input) => pricing.findSnapshotPriceDrift(input),
+  };
 }
 
 /**
@@ -251,6 +264,8 @@ export function toCartItemRecord(item: CartItem): CartItemRecord {
     packagingUnitName: item.packagingUnitName ?? null,
     packagingUnitBaseQuantity: item.packagingUnitBaseQuantity ?? null,
     quoteSeededQuantity: item.agreedQuantity ?? null,
+    agreedUnitPrice: item.agreedUnitPrice ?? null,
+    agreedCurrency: item.agreedCurrency ?? null,
     quoteRequestId: item.quoteRequestId ?? null,
     priceSource: item.priceSource ?? null,
     createdAt: item.createdAt,

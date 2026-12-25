@@ -126,4 +126,30 @@ describe.each(SCREENS)('the $entity import', ({ entity, element }) => {
     expect(await screen.findByText(sentence)).toBeTruthy();
     expect(screen.queryByRole('button', { name: tr('urlRedirects.apply', {}, language) })).toBeNull();
   });
+
+  it('offers no apply when the check found nothing to change (issue #3180)', async () => {
+    postSpy.mockResolvedValue({ data: { ...REPORT, imported: 0, summary: { created: 0, updated: 0, unchanged: 2, deleted: 0, skipped: 0, refused: 1 } } });
+    renderScreen(element);
+    await pick(file());
+    expect((await screen.findByRole('button', { name: tr('urlRedirects.apply') })).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText(tr('urlRedirects.review.nothing'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: tr('urlRedirects.cancel') }).hasAttribute('disabled')).toBe(false);
+  });
+
+  /** Issue #3130 — every refusal of a whole file is worded by the screen, never by the server's English. */
+  it.each([
+    ['an empty file', { path: 'body', issue: 'x', code: 'empty_file' }, 'error.emptyFile', {}],
+    ['too many rows', { path: 'rows', issue: 'x', code: 'too_many_rows', rows: 7, max: 5 }, 'error.tooManyRows', { rows: 7, max: 5 }],
+    ['a missing column', { path: 'header', issue: 'x', code: 'missing_column', column: 'source' }, 'error.header.missing_column', { columns: 'source' }],
+    ['an unknown column', { path: 'regex', issue: 'x', code: 'unknown_column', column: 'regex' }, 'error.header.unknown_column', { columns: 'regex' }],
+    ['a repeated column without a name', { path: 'header', issue: 'x', code: 'duplicate_column', column: '' }, 'error.header.duplicate_column', { columns: '(bez nazwy)' }],
+    ['the verified column', { path: 'verified', issue: 'x', code: 'verified_not_accepted' }, 'error.verifiedNotAccepted', {}],
+  ] as const)('words %s in Polish', async (_name, detail, key, values) => {
+    const server = 'The server says it in English.';
+    postSpy.mockRejectedValue(new ApiError(400, { error: { code: 'VALIDATION_FAILED', message: server, details: [detail] } } as never));
+    renderScreen(element, 'pl');
+    await pick(file(), 'pl');
+    expect((await screen.findByRole('alert')).textContent).toContain(tr(key, values, 'pl'));
+    expect(document.body.textContent).not.toContain(server);
+  });
 });

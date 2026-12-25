@@ -545,6 +545,10 @@ export function registerModule(ctx: ModuleContext): void {
    * contribute rules beside it; `OrganizationModerationService.evaluateModeration`
    * evaluates them all and records the decision.
    */
+  /** The sales channels an Organization is connected to, through the kernel's membership reader, read per call. */
+  const connectedChannels = (organizationId: string) =>
+    lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity('organization', organizationId);
+
   const moderationPolicy = ctx.policyPoint(ORGANIZATION_POLICY_POINTS.moderation, {
     default: moderationDefaultRule(
       async () =>
@@ -885,20 +889,13 @@ export function registerModule(ctx: ModuleContext): void {
             {
               policy: () => moderationPolicy,
               registrationChannelIds: async (organizationId) =>
-                (
-                  await lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity(
-                    'organization',
-                    organizationId,
-                  )
-                ).map((channel) => channel.id),
+                (await connectedChannels(organizationId)).map((channel) => channel.id),
               log: ctx.log,
             },
-            // Where the approval and rejection messages get their language
-            // (`specs/093-backend-delivered-prose/` § the seam-B carve-out).
-            // Until this argument existed both were composed as hard-coded
-            // Polish prose and handed to `emailMailer` directly, so a buyer on
-            // an English sales channel received Polish unconditionally.
+            // The approval and rejection e-mails' templates, and the channel
+            // whose template they use (issue #3107).
             lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
+            connectedChannels,
           ),
       )
       .singleton(),

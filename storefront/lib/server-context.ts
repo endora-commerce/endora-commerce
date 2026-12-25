@@ -31,6 +31,8 @@ export interface ServerContext {
   locale: string;
   /** Buyer-selected display currency (from the `currency` cookie), or undefined. */
   currency: string | undefined;
+  /** The resolved channel's default currency — the authoritative order currency. */
+  defaultCurrency: string | undefined;
   ctx: RequestContext;
   /**
    * The effective enabled-set (feature 073). A page renders a module's
@@ -70,6 +72,14 @@ export interface ServerContext {
    * `languages` when the channel could not be read: links then stay as written.
    */
   urlState: UrlLanguageState;
+  /**
+   * The channel's storefront origin as the backend served it, the origin its
+   * sitemap lists; `null` when it has none or could not be read, and when the
+   * backend predates the member. Read through `pageOrigin()`
+   * (`lib/seo/page-origin.ts`), which validates it and falls back to
+   * `siteUrl()`.
+   */
+  storefrontOrigin: string | null;
 }
 
 export async function getServerContext(): Promise<ServerContext> {
@@ -130,11 +140,13 @@ export async function getServerContext(): Promise<ServerContext> {
     config,
     locale,
     currency,
+    defaultCurrency: channel?.defaultCurrency,
     modules,
     theme,
     anonymousAccess: channel?.anonymousAccess !== false,
     brandTokens,
     urlState: { languages: urlLanguages, aliases: channel?.urlLanguageAliases ?? [], current: locale },
+    storefrontOrigin: channel?.storefrontOrigin ?? null,
     ctx: {
       ...(salesChannelCode !== undefined ? { salesChannelCode } : {}),
       locale,

@@ -66,7 +66,10 @@ const REPO_ROOT = resolve(process.cwd(), '..');
 const CORE: Record<string, string> = JSON.parse(
   readFileSync(join(REPO_ROOT, 'packages/modules/_i18n/i18n/en.json'), 'utf8'),
 ) as Record<string, string>;
-const BUNDLE: Bundle = { core: CORE };
+const ORDERS: Record<string, string> = JSON.parse(
+  readFileSync(join(REPO_ROOT, 'packages/modules/orders/i18n/en.json'), 'utf8'),
+) as Record<string, string>;
+const BUNDLE: Bundle = { core: CORE, orders: ORDERS };
 
 // ---------------------------------------------------------------- fake catalogue
 
@@ -637,6 +640,33 @@ describe('OrderCreatePage — Browse products and the quick search (US1)', () =>
       expect(screen.queryByText(CORE[key]!)).toBeNull();
     }
     expect(screen.queryByText(CORE['orderCreate.summary.title']!)).toBeNull();
+  });
+
+  it('clears a currency-refused preview and allows recovery with a compatible method', async () => {
+    let incompatible = true;
+    postSpy.mockImplementation((path: string, body: unknown) => {
+      if (path.endsWith('/orders/preview')) {
+        return incompatible
+          ? Promise.reject(new ApiError(409, { error: { code: 'ORDER_CURRENCY_MISMATCH', message: 'Currency mismatch' } } as never))
+          : Promise.resolve(servePreview(body as PreviewBody));
+      }
+      return Promise.resolve({ data: { id: 'new-order-1' } });
+    });
+    const user = userEvent.setup();
+    await renderPage();
+    await pickOption(user, byId('paymentMethodId'), 'Payment 1');
+    await pickOption(user, byId('deliveryMethodId'), 'Delivery 1');
+    await addThroughPicker(user, ['Widget 01']);
+    expect(await screen.findByText(ORDERS['admin.preview.currencyMismatch']!)).toBeInTheDocument();
+    await waitFor(() => expect(submitButton()).toBeDisabled());
+    await waitFor(() => expect(summaryTotal()).toBeNull());
+
+    incompatible = false;
+    const qty = screen.getByRole('textbox', { name: 'Quantity Widget 01' });
+    await user.clear(qty);
+    await user.type(qty, '2');
+    await waitFor(() => expect(summaryTotal()).not.toBeNull());
+    expect(submitButton()).toBeEnabled();
   });
 
   it('creates the order with exactly the visible lines and quantities (FR-026)', async () => {

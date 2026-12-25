@@ -82,6 +82,11 @@ function refusalLabel(row: ReportRow, t: Translate): string {
   return row.message ?? row.code ?? '';
 }
 
+/** Whether applying the checked file would create, change or delete a row. A report without counts is taken to. */
+function changesAnything({ summary }: RowReport): boolean {
+  return summary === undefined || summary.created + summary.updated + summary.deleted > 0;
+}
+
 /** A code, as secondary text beside the sentence it stands for. */
 function Code({ code }: { readonly code: string }): ReactNode {
   return <code className="ml-2 font-mono text-xs text-muted-foreground">{code}</code>;
@@ -199,7 +204,9 @@ export function RowReportImport({ entity, messages, counts, params = {}, options
 
       {pending !== null ? (
         <EditorSection as="h3" title={t('urlRedirects.review.title')} className="border-t pt-3">
-          <p className="text-sm text-muted-foreground">{t(`${messages}.review.scope`)}</p>
+          <p className="text-sm text-muted-foreground">
+            {changesAnything(pending.report) ? t(`${messages}.review.scope`) : t('urlRedirects.review.nothing')}
+          </p>
           <Report report={pending.report} entity={entity} counts={counts} />
           {requestError?.step === 'apply' ? (
             <Alert variant="destructive">
@@ -212,7 +219,7 @@ export function RowReportImport({ entity, messages, counts, params = {}, options
             </Button>
             <Button
               type="button"
-              disabled={busy}
+              disabled={busy || !changesAnything(pending.report)}
               aria-busy={busy ? true : undefined}
               onClick={(): void => {
                 void apply();

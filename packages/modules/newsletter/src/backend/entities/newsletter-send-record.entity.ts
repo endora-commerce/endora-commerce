@@ -6,7 +6,7 @@ import { randomUUID } from 'crypto';
 /**
  * NewsletterSendRecord — feature 048. Per-recipient send + the atomic
  * idempotency claim (Principle X). `id` is the stable provider messageId.
- * Unique (campaign_id, subscriber_id) / (automation_run_id, step_index,
+ * Unique (campaign_id, subscriber_id) / (automation_run_id, step_id,
  * subscriber_id) partial indexes are created in the migration.
  */
 @GlobalEntity()
@@ -18,6 +18,7 @@ export class NewsletterSendRecord {
     | 'campaignId'
     | 'automationRunId'
     | 'stepIndex'
+    | 'stepId'
     | 'status'
     | 'providerMessageId'
     | 'error'
@@ -37,6 +38,10 @@ export class NewsletterSendRecord {
 
   @Property({ type: 'integer', fieldName: 'step_index', nullable: true })
   stepIndex: number | null = null;
+
+  /** The automation step that was sent; `stepIndex` is where it stood then. */
+  @Property({ type: 'uuid', fieldName: 'step_id', nullable: true })
+  stepId: string | null = null;
 
   @Property({ type: 'uuid', fieldName: 'subscriber_id' })
   subscriberId!: string;

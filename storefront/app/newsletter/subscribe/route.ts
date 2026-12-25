@@ -202,7 +202,7 @@ export async function POST(request: Request): Promise<Response> {
   if (attributes.missing) return answer({ error: 'fields' });
 
   const channelCode = request.headers.get(SALES_CHANNEL_REQUEST_HEADER) || 'default';
-  const { locale } = await getServerContext();
+  const { locale, ctx, anonymousAccess } = await getServerContext();
   try {
     const result = await subscribeNewsletter({
       email: email.data,
@@ -212,7 +212,7 @@ export async function POST(request: Request): Promise<Response> {
       source: 'cms-block',
       ...(consents.length > 0 ? { consents } : {}),
       language: locale,
-    });
+    }, anonymousAccess ? {} : { sessionCookie: ctx.viewerSession });
     return answer({ status: result.status });
   } catch (error) {
     if (error instanceof NewsletterConsentRequiredError) {

@@ -424,12 +424,49 @@ describe('RuleValidator — live pages and warnings (213 T016)', () => {
     expect(codes(result.warnings)).toEqual(['OVERRIDES_ENTITY_REDIRECT']);
   });
 
+  it('finds one rule in the two spellings of an accented source (issue #3147)', async () => {
+    const taken = new Map([
+      [naturalKeyHash({ salesChannelId: CHANNEL_A, languageCode: null, matchType: 'exact', sourcePath: '/z%C5%BC%C3%B3%C5%82te', sourceQueryKey: '' }), 'stored'],
+    ]);
+    for (const source of ['/z\u017c\u00f3\u0142te', '/zz\u0307o\u0301\u0142te', '/zz%CC%87o%CC%81%C5%82te']) {
+      const result = await validator({ taken }).validate(rule({ source }));
+      expect(result.refusals, source).toEqual([{ code: 'URL_REDIRECT_SOURCE_TAKEN', details: { ruleId: 'stored' } }]);
+    }
+    // The operator's own text and the target stay as they were written.
+    const kept = await validator().validate(rule({ source: '/cafe\u0301', target: { kind: 'path', path: '/nowe\u0301' } }));
+    expect(kept.normalized).toMatchObject({ sourcePath: '/caf%C3%A9', sourceDisplay: '/cafe\u0301', targetPath: '/nowe\u0301' });
+  });
+
   it('warns TARGET_UNAVAILABLE for an entity the channel does not offer', async () => {
     const result = await validator().validate(
       rule({ salesChannelId: CHANNEL_B, target: { kind: 'entity', entityType: 'product', entityId: GONE_PRODUCT.replace('f3', 'f4') } }),
     );
     expect(result.refusals).toEqual([]);
     expect(codes(result.warnings)).toEqual(['TARGET_UNAVAILABLE']);
+  });
+});
+
+describe('RuleValidator.targetIsNoPage (issue #3131)', () => {
+  const none = (path: string, options: FakeOptions = {}, overrides: Partial<UrlRedirectRuleInput> = {}) =>
+    validator(options).targetIsNoPage(rule({ target: { kind: 'path', path }, ...overrides }));
+
+  it('is true for an address no owner has a page at', async () => {
+    expect(await none('/new-page')).toBe(true);
+    expect(await none('/p/unknown')).toBe(true);
+    expect(await none('/blog/unknown')).toBe(true);
+  });
+
+  it('is false for a live page, a former key, and a page on any channel an all-channels rule covers', async () => {
+    expect(await none('/new-page', { classes: { [`${CHANNEL_A}|en-US|/new-page`]: 'live' } })).toBe(false);
+    expect(await none('/new-page', { classes: { [`${CHANNEL_A}|en-US|/new-page`]: 'former' } })).toBe(false);
+    expect(await none('/new-page', { classes: { [`${CHANNEL_B}|de-DE|/new-page`]: 'live' } }, { salesChannelId: null })).toBe(false);
+    expect(await none('/new-page', { classes: { [`${CHANNEL_B}|de-DE|/new-page`]: 'live' } })).toBe(true);
+  });
+
+  it('is false for what the storefront serves itself, for the deployment\'s own areas, and where it cannot be said', async () => {
+    for (const path of ['/', '/cart', '/catalog', '/search?q=x', '/returns/new', '/blog', '/pl/catalog', '/robots.txt']) expect(await none(path), path).toBe(false);
+    expect(await none('/dealers/list', { reserved: ['dealers'] })).toBe(false);
+    expect(await none('/p/$1', {}, { matchType: 'pattern', source: '/old/*' })).toBe(false);
   });
 });
 

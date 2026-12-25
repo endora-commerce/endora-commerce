@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { routeSegment } from '../../../../lib/route-segment';
 import { withoutRedirectedAlternates } from '../../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import { categoryLogicalPath } from '@endora-commerce/contracts';
@@ -65,11 +66,12 @@ import { tForLocale } from '../../../../lib/i18n/messages';
 import { cartActionFailure } from '../../../../lib/cart-action-failure';
 import { CART_ERRORS } from '../../../../lib/commerce-errors';
 import { errorFiguresQuery } from '../../../../lib/url-error-figures';
-import { isSignInRequired, withoutViewer } from '../../../../lib/api/client';
+import { withoutViewer } from '../../../../lib/api/client';
 import { getPageDirectives } from '../../../../lib/api/seo-directives';
 import { pageHeadMetadata } from '../../../../lib/seo/page-head';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
+import { pageOrigin } from '../../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -91,25 +93,21 @@ export async function generateMetadata({
   params,
   searchParams,
 }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
+  const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const variantSku = typeof search.variant === 'string' ? search.variant : null;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, anonymousAccess } = await getServerContext();
   // Deliberately the anonymous answer, even for a signed-in buyer (issue
   // #265): this output is the crawler's and the social card's, it carries no
   // price to personalise, and asking it as the buyer would cost the shared
   // Data Cache entry every visitor to this page reuses.
   // Only a channel closed to anonymous visitors is asked as the buyer: it has no crawler, and the
   // buyer's tab must name the product.
-  let reader = withoutViewer(ctx);
+  const reader = anonymousAccess === false ? ctx : withoutViewer(ctx);
   try {
     // Feature 163 — the key first (K1). A redirect key has no metadata of its
     // own: the page answers the permanent redirect, so nothing here is indexed.
-    const resolution = await resolveProductKey(slug, reader).catch((err: unknown) => {
-      if (!isSignInRequired(err) || !ctx.viewerSession) throw err;
-      reader = ctx;
-      return resolveProductKey(slug, reader);
-    });
+    const resolution = await resolveProductKey(slug, reader);
     if (resolution.kind === 'redirect') return { robots: { index: false, follow: true } };
     // Spec 220 — the product's own robots directive and canonical override, read beside the
     // product (it never rejects; `null` leaves the head as it was).
@@ -167,7 +165,7 @@ export default async function ProductPage({
   params,
   searchParams,
 }: PageProps): Promise<ReactNode> {
-  const { slug } = await params;
+  const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const selectedVariantSku = typeof search.variant === 'string' ? search.variant : null;
   const { ctx, locale, modules } = await getServerContext();
@@ -253,8 +251,11 @@ export default async function ProductPage({
     }
   }
 
-  // A linked product or a set line carries its net price alone: beside a gross price it says so.
-  const netLabel = resolved?.displayMode === 'gross_only' ? t('commerce.common.net') : undefined;
+  // Issue #3164 — a linked product or a set line shows the gross on a store that shows gross prices, at
+  // its own rate. Where it shows the net on a store that shows gross prices too, it says so.
+  const showsGross = resolved?.displayMode === 'gross_only' || resolved?.displayMode === 'both';
+  const netLabel = showsGross ? t('commerce.common.net') : undefined;
+  const grossLabel = resolved?.displayMode === 'gross_only' ? t('commerce.common.gross') : undefined;
 
   // The "Add to compare" toggle rides in the ProductBuyActions second row when
   // that row renders; otherwise it's shown on its own below the action zone.
@@ -323,7 +324,7 @@ export default async function ProductPage({
           ...(price?.currency ? { currency: price.currency } : {}),
         }}
       />
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={(await pageOrigin()).toString()}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/catalog', label: t('catalog.heading') },
@@ -573,6 +574,7 @@ export default async function ProductPage({
               addToCartAction={addGroupedToCartAction}
               locale={locale}
               netLabel={netLabel}
+              grossLabel={grossLabel}
             />
           ) : null}
 
@@ -607,6 +609,7 @@ export default async function ProductPage({
           }}
           locale={locale}
           netLabel={netLabel}
+          grossLabel={grossLabel}
         />
       ) : null}
       <Hook code="product.bottom" />

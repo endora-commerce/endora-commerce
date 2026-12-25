@@ -38,6 +38,7 @@ import {
   type PermissionRequirement,
   resolveIcon,
   useAdminPreference,
+  confirmLeaveScreen,
 } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
@@ -1142,7 +1143,16 @@ export function AppShell(): ReactNode {
   const [storedRailMode, setStoredRailMode] = useAdminPreference('sidebarRailMode');
   const platformVersion = usePlatformVersion();
   const feedbackOffered = isModulePresent('admin_feedback');
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteOpen, setPaletteOpenState] = useState(false);
+  // Issue #3152 — where focus was before the palette opened: a question about unsaved changes
+  // asked after a row is chosen hands it back there when the operator stays.
+  const paletteOpenerRef = useRef<HTMLElement | null>(null);
+  const setPaletteOpen = useCallback((next: boolean): void => {
+    if (next && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      paletteOpenerRef.current = document.activeElement;
+    }
+    setPaletteOpenState(next);
+  }, []);
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const topbarRef = useRef<HTMLDivElement | null>(null);
@@ -1230,7 +1240,7 @@ export function AppShell(): ReactNode {
     };
     window.addEventListener('keydown', onKey);
     return (): void => window.removeEventListener('keydown', onKey);
-  }, [toggleRailMode, isMobile, navDrawerOpen]);
+  }, [toggleRailMode, isMobile, navDrawerOpen, setPaletteOpen]);
 
   useEffect(() => {
     setNavDrawerOpen(false);
@@ -1640,8 +1650,15 @@ export function AppShell(): ReactNode {
         open={paletteOpen}
         onClose={(): void => setPaletteOpen(false)}
         onNavigate={(to): void => {
-          navigate(to);
           setPaletteOpen(false);
+          const opener = paletteOpenerRef.current;
+          paletteOpenerRef.current = null;
+          // Before the question opens, so its dialog returns focus there on Stay.
+          if (opener?.isConnected) opener.focus();
+          // Issue #3152 — the same question about unsaved changes a sidebar link gets; a row
+          // that leads to the screen already open leaves nothing behind.
+          if (to === location.pathname + location.search) navigate(to);
+          else confirmLeaveScreen(() => void navigate(to));
         }}
       />
     </div>
