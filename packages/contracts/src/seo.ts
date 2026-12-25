@@ -70,6 +70,15 @@ export const seoMetaScopeQuerySchema = z.object({
 });
 export type SeoMetaScopeQuery = z.infer<typeof seoMetaScopeQuerySchema>;
 
+/** SEO field lengths, a product's and a page's (`contracts/seo-ports.md` §2). Also exported from `product-scoped-values.ts`. */
+export const SEO_PRODUCT_META_MAX = {
+  title: 160,
+  description: 400,
+  ogTitle: 160,
+  ogDescription: 400,
+  ogImageUrl: 2048,
+} as const;
+
 /**
  * Feature 163 (checkpoint E security review, I5) — an Open Graph image URL: an
  * absolute `http(s)` URL or a site-relative path (`/…`, never `//…` or `/\…`). It is
@@ -77,7 +86,7 @@ export type SeoMetaScopeQuery = z.infer<typeof seoMetaScopeQuerySchema>;
  */
 export const ogImageUrlSchema = z
   .string()
-  .max(2048)
+  .max(SEO_PRODUCT_META_MAX.ogImageUrl)
   .refine(
     (value) => /^https?:\/\/[^\s/?#\\@]+(?:[/?#][^\s\\]*)?$/i.test(value) || /^\/(?![/\\])[^\s\\]*$/.test(value),
     { message: 'an http(s) URL or a path starting with a single /' },
@@ -99,10 +108,10 @@ export const upsertSeoMetaOverrideRequestSchema = z.object({
   locale: z.string().min(2).max(10).optional(),
   /** Feature 163 — the sales channel scope of a product override. */
   channelId: uuidSchema.optional(),
-  title: z.string().min(1).max(160).nullable().optional(),
-  description: z.string().min(1).max(400).nullable().optional(),
-  ogTitle: z.string().min(1).max(160).nullable().optional(),
-  ogDescription: z.string().min(1).max(400).nullable().optional(),
+  title: z.string().min(1).max(SEO_PRODUCT_META_MAX.title).nullable().optional(),
+  description: z.string().min(1).max(SEO_PRODUCT_META_MAX.description).nullable().optional(),
+  ogTitle: z.string().min(1).max(SEO_PRODUCT_META_MAX.ogTitle).nullable().optional(),
+  ogDescription: z.string().min(1).max(SEO_PRODUCT_META_MAX.ogDescription).nullable().optional(),
   ogImageUrl: ogImageUrlSchema.nullable().optional(),
   /** Feature 220 — the page's robots directive; `null` = inherit. */
   robots: seoPageRobotsTokenSchema.nullable().optional(),
