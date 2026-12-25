@@ -89,7 +89,7 @@ function blockDataSource(ctx: RequestContext, modules: ModulePresenceSet | undef
     fetchCategoryTree: async () => await getCategoryTree(ctx),
     // Cards carry no price and nothing about the viewer: the channel and language ride on the read.
     fetchBlogPosts: async (query) => await listBlogPosts(query, ctx),
-    // Feature 170 — a form's public read is the same for every viewer: anonymous, shared, tagged.
+    // Feature 170 — a form's public read is the same for every viewer: shared and tagged on an open store.
     fetchForm: async (formId) => await getPublicForm(formId, ctx),
     // Feature 196 — the newsletter's consent definitions of the channel, in the page language: shared, tagged.
     // A failed read is left out, and the block says that signing up is not possible (issue #3178).

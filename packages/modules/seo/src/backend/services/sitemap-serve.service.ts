@@ -73,7 +73,10 @@ export class SitemapNotAdvertisedError extends Error {
 }
 
 const HOST_CHECK_WRITE_EVERY_MS = 60_000;
+/** How long a mismatch, or a match with no mismatch, is reported at all. */
 const HOST_CHECK_WINDOW_MS = 24 * 60 * 60_000;
+/** How long after the last mismatch a later match clears it (FR-065, ruling of 2026-12-25). */
+const HOST_CHECK_CLEAR_AFTER_MS = 60 * 60_000;
 const HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?)*\.?|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?$/;
 
 export class SitemapServeService {
@@ -345,10 +348,18 @@ export class SitemapServeService {
     };
   }
 
+  /**
+   * FR-065 as ruled on 2026-12-25. A mismatch is reported first, because traffic can be mixed: some
+   * requests on the configured host and some on another. It clears once a match has been seen after
+   * it and no mismatch for {@link HOST_CHECK_CLEAR_AFTER_MS}; with no later match it stands for the
+   * whole window.
+   */
   private hostCheckState(state: AdminStateRow | undefined): SitemapHostCheckState {
-    const recent = (at: Date | string | null | undefined) => at != null && this.now() - new Date(at).getTime() < HOST_CHECK_WINDOW_MS;
-    if (recent(state?.mismatch_at)) return 'mismatch';
-    return recent(state?.match_at) ? 'ok' : 'unchecked';
+    const age = (at: Date | string | null | undefined) => (at == null ? Number.POSITIVE_INFINITY : this.now() - new Date(at).getTime());
+    const mismatchAge = age(state?.mismatch_at);
+    const matchAge = age(state?.match_at);
+    if (mismatchAge < HOST_CHECK_WINDOW_MS && (mismatchAge < HOST_CHECK_CLEAR_AFTER_MS || matchAge >= mismatchAge)) return 'mismatch';
+    return matchAge < HOST_CHECK_WINDOW_MS ? 'ok' : 'unchecked';
   }
 
   /**
