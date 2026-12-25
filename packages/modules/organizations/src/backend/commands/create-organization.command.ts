@@ -16,7 +16,7 @@ import { Organization } from '../entities/organization.entity.js';
 import type { OrganizationTreeService } from '../services/organization-tree-service.js';
 import { taxIdConflictOf } from '../services/tax-id-conflict.js';
 import { TaxIdScopeService } from '../services/tax-id-scope-service.js';
-import { taxIdExistsRefusal } from '../services/organization-write.js';
+import { assertTaxIdAcceptable, taxIdExistsRefusal } from '../services/organization-write.js';
 import { ORGANIZATION_CREATED_FIELDS, presentFields } from '../services/organization-audit-state.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 
@@ -126,6 +126,8 @@ export function makeCreateOrganizationCommand(
       status: organization.status,
     }),
     run: async ({ em, actor }) => {
+      // Issue #3292 — before anything is read or written.
+      assertTaxIdAcceptable({ taxId: input.taxId, country: input.registeredAddress.country }, 'taxId');
       let parent: Organization | null = null;
       if (input.parentId !== undefined) {
         parent = await em.findOne(Organization, { id: input.parentId, deletedAt: null });

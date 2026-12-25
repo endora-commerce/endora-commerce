@@ -8,6 +8,8 @@ import {
   moneySum,
   organizationCompanyTaxId,
   resolveScopeLanguage,
+  sameTaxId,
+  taxIdProblem,
   roundHalfUp,
   type CartSnapshot,
   type CustomFieldCarryPort,
@@ -568,6 +570,31 @@ export function billingCompanyData(
     ...(companyName ? { companyName } : {}),
     ...(taxId ? { taxId } : {}),
   };
+}
+
+/**
+ * Issue #3292 — `422 ORDER_BILLING_TAX_ID_INVALID` when the buyer typed a Polish tax id at checkout
+ * whose check digit does not match (`taxIdProblem`, the rule the checkout form runs too), before
+ * anything is written. Never checked: an empty field (the Organization's default applies), the
+ * Organization's stored id re-sent as that default however it is written, and the id of a named
+ * payer, which is the payer's stored one. The country is the billing address's.
+ */
+export function assertBillingTaxId(
+  org: Pick<OrganizationRecord, 'isPersonal' | 'taxId'>,
+  req: Pick<PlaceOrderRequest, 'billingTaxId'>,
+  payerNamed: boolean,
+  billingCountry: string,
+): void {
+  if (payerNamed) return;
+  const typed = req.billingTaxId?.trim();
+  if (!typed) return;
+  if (sameTaxId(organizationCompanyTaxId(org) ?? null, typed)) return;
+  const problem = taxIdProblem({ taxId: typed, country: billingCountry });
+  if (problem === null) return;
+  throw new HttpError(422, ERROR_CODES.ORDER_BILLING_TAX_ID_INVALID, 'Check the tax ID: the last digit does not match.', {
+    field: 'billingTaxId',
+    problem,
+  });
 }
 
 /** A basket with no claim, or a claim nothing can vouch for: no source, no exemption. */
@@ -2425,6 +2452,7 @@ export class OrderService {
         if (!delivery || !billing) {
           throw new HttpError(403, ERROR_CODES.ADDRESS_NOT_OWNED, 'Address does not belong to the caller organization.');
         }
+        assertBillingTaxId(org, req, payer !== null, billing.country);
 
         // The Organization's method allow-lists. The storefront catalogues list
         // only the allowed methods; this is the refusal behind that listing, for

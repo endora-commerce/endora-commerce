@@ -350,6 +350,12 @@ export const ERROR_CODES = {
 
   // Organizations / customer accounts
   ORGANIZATION_TAX_ID_EXISTS: 'ORGANIZATION_TAX_ID_EXISTS',
+  /**
+   * Issue #3292 — 422, a new Polish tax id whose check digit does not match (`taxIdProblem`).
+   * `details: { field: 'taxId' | 'organization.taxId', problem: 'tax_id_checksum' }`. A stored id
+   * re-sent unchanged is never refused.
+   */
+  ORGANIZATION_TAX_ID_INVALID: 'ORGANIZATION_TAX_ID_INVALID',
   // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
   // 429 — the target's daily limit of join requests is reached.
   ORGANIZATION_JOIN_REQUEST_LIMIT: 'ORGANIZATION_JOIN_REQUEST_LIMIT',
@@ -516,6 +522,12 @@ export const ERROR_CODES = {
   ORGANIZATION_SUSPENDED: 'ORGANIZATION_SUSPENDED',
   ORDER_NOT_FOUND: 'ORDER_NOT_FOUND',
   ORDER_NOT_CANCELLABLE: 'ORDER_NOT_CANCELLABLE',
+  /**
+   * Issue #3292 — 422, a Polish tax id typed at checkout whose check digit does not match.
+   * `details: { field: 'billingTaxId', problem: 'tax_id_checksum' }`. The Organization's stored id,
+   * re-sent as the default, and a payer's id are never refused.
+   */
+  ORDER_BILLING_TAX_ID_INVALID: 'ORDER_BILLING_TAX_ID_INVALID',
   // Issue #86 — order-path refusals raised as `VALIDATION_FAILED` with an
   // English sentence until then.
   /**

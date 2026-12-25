@@ -10,6 +10,7 @@
   "errors.ORGANIZATION_HAS_CHILDREN.has_children": "This organization has sub-organizations, so it cannot be deleted. Reassign or delete them first.",
   "errors.ORGANIZATION_SUSPENDED": "This organization is not active, so orders cannot be placed. Contact your sales representative to have it reactivated.",
   "errors.ORGANIZATION_TAX_ID_EXISTS": "An organization with this tax ID is already registered. Sign in instead, or ask its administrator to invite you.",
+  "errors.ORGANIZATION_TAX_ID_INVALID": "Check the tax ID: the last digit does not match.",
   "errors.ORGANIZATION_JOIN_REQUEST_LIMIT": "This company has received too many requests to join today. Try again tomorrow.",
   "errors.ORGANIZATION_JOIN_REQUEST_OPEN": "You already have a request to join a company that is waiting for a decision.",
   "errors.REGISTRATION_CONFLICT_CHANGED": "Something changed while you were registering. Please submit the form again.",
