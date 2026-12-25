@@ -21,6 +21,7 @@ import {
 import type { ErrorEnvelopeOptions } from './error-envelope.js';
 import { LOG_REDACT_CENSOR, LOG_REDACT_PATHS, LOG_SERIALIZERS } from './log-redaction.js';
 import { prettyTransport } from './pretty-transport.js';
+import { DEFAULT_REQUEST_LIMIT, parseRequestLimit } from './request-limit.js';
 import { parseTrustedProxy, toFastifyTrustProxy, type TrustedProxy } from './trusted-proxy.js';
 import { makeRequestOriginHook, normaliseBrowserOrigins } from './request-origin.js';
 import {
@@ -67,14 +68,17 @@ export interface BuildServerOptions {
   sessionCookieSecret: string;
   /** Visible in the generated OpenAPI document. */
   openApi: OpenApiMetadata;
-  /** Test overrides — bypass rate limits so contract tests are not flaky. */
+  /**
+   * Switches the request limiter off (`true`) or keeps it on (`false`). For tests
+   * and harnesses: **with this and `rateLimitMax` both omitted, the server reads
+   * `BACKEND_RATE_LIMIT_DISABLED` / `BACKEND_RATE_LIMIT_MAX` itself**, so an entry
+   * point has nothing to wire. With either given, neither variable is read.
+   */
   disableRateLimit?: boolean;
   /**
-   * Optional per-IP request budget (requests per minute). When omitted, the
-   * default is 1000/min — high enough that local SSR dev (which can fire
-   * 10+ backend calls per page render across layout hooks, cart, /me,
-   * upsells, etc.) does not trip the limiter on every navigation.
-   * Production composition can pass a tighter ceiling via env.
+   * Requests one client address may make a minute, over both variables above.
+   * 1000 when neither an option nor a variable names it. Every page the
+   * storefront renders is read from its server's one address.
    */
   rateLimitMax?: number;
   /** Business-module route registrations, invoked after cross-cutting hooks are installed. */
@@ -202,11 +206,17 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   // registers is outside it.
   app.addHook('onRequest', makeRequestOriginHook(normaliseBrowserOrigins(corsOrigins)));
 
-  if (options.disableRateLimit !== true) {
-    await app.register(rateLimit, {
-      max: options.rateLimitMax ?? 1000,
-      timeWindow: '1 minute',
+  let requestLimit = options.disableRateLimit === true ? null : (options.rateLimitMax ?? DEFAULT_REQUEST_LIMIT);
+  if (options.disableRateLimit === undefined && options.rateLimitMax === undefined) {
+    const fromEnv = parseRequestLimit({
+      max: process.env['BACKEND_RATE_LIMIT_MAX'],
+      disabled: process.env['BACKEND_RATE_LIMIT_DISABLED'],
     });
+    requestLimit = fromEnv.max;
+    for (const warning of fromEnv.warnings) app.log.warn(warning);
+  }
+  if (requestLimit !== null) {
+    await app.register(rateLimit, { max: requestLimit, timeWindow: '1 minute' });
   }
 
   // Stamp X-Request-Id on every response so clients and the audit log can correlate.
