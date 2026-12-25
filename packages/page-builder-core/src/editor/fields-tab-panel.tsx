@@ -48,13 +48,13 @@ const tabBarStyle: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: '6px',
-  overflowX: 'auto',
+  // A tab past the panel's edge was cut off with nothing to say there is more: the names differ in length by language.
+  flexWrap: 'wrap',
   flexShrink: 0,
   paddingTop: '8px',
   paddingBottom: '8px',
   marginBottom: '8px',
   borderBottom: '1px solid var(--puck-color-grey-09, #dce3ea)',
-  WebkitOverflowScrolling: 'touch',
 };
 
 const panelStyle: React.CSSProperties = {

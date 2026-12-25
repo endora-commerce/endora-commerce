@@ -3295,7 +3295,7 @@
   "pageBuilder.puck.field-richtext-listselect-ordered": "Lista numerowana",
   "pageBuilder.puck.viewport-zoom-in": "Powiększ podgląd",
   "pageBuilder.puck.viewport-zoom-out": "Pomniejsz podgląd",
-  "pageBuilder.puck.viewport-zoom-auto": "{zoom}% (automatycznie)",
+  "pageBuilder.puck.viewport-zoom-auto": "{zoom}% (auto)",
   "pageBuilder.puck.viewport-toggle-menu": "Pokaż lub ukryj menu szerokości podglądu",
   "pageBuilder.puck.viewport-switch": "Pokaż podgląd: {label}",
   "pageBuilder.puck.viewport-switch-default": "Zmień szerokość podglądu",
