@@ -151,6 +151,12 @@ while it has none — an `always` rule at that address answers before the storef
 page. An `if_not_found` rule there waits, and is saved with the warning
 `BEHIND_REDIRECT_TO_LIVE_PAGE`.
 
+The path target of a rule with a language is written without the language prefix, like its source:
+the storefront adds the prefix, so `/en/c/tools` in an English rule would send to
+`/en/en/c/tools`. A save and an import accept such a target with the warning
+`TARGET_REPEATS_LANGUAGE_PREFIX`, which names the path to write (`/c/tools`). There is no warning
+where the rule's language has no prefix.
+
 The rule form also warns when a path target leads to no page (`TARGET_NOT_A_PAGE`): no product,
 category, CMS page or blog page of the channel has that address in any language the visitor may
 see it in, and it is not one of the storefront's own pages. The rule can be saved, for a page still

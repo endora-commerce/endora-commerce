@@ -157,6 +157,11 @@ tego języka nie mają prefiksu. Tam, gdzie sklep sam tylko odsyła z adresu na 
 reguła `always` odpowiada wcześniej niż sklep i nie ukrywa żadnej strony. Reguła `if_not_found` pod
 takim adresem czeka i zostaje zapisana z ostrzeżeniem `BEHIND_REDIRECT_TO_LIVE_PAGE`.
 
+Cel będący ścieżką w regule z językiem zapisuje się bez prefiksu języka, tak jak jej stary adres:
+prefiks dodaje sklep, więc `/en/c/tools` w regule dla angielskiego prowadziłoby do `/en/en/c/tools`.
+Zapis i import przyjmują taki cel z ostrzeżeniem `TARGET_REPEATS_LANGUAGE_PREFIX`, które podaje
+ścieżkę do wpisania (`/c/tools`). Ostrzeżenia nie ma tam, gdzie język reguły nie ma prefiksu.
+
 Formularz reguły ostrzega też, gdy cel będący ścieżką nie prowadzi do żadnej strony
 (`TARGET_NOT_A_PAGE`): żaden produkt, kategoria, strona CMS ani strona bloga kanału nie ma tego
 adresu w żadnym języku, w którym odwiedzający może go zobaczyć, i nie jest to jedna z własnych stron

@@ -114,6 +114,12 @@ export const URL_REDIRECT_WARNING_CODES = [
    */
   'BEHIND_REDIRECT_TO_LIVE_PAGE',
   /**
+   * A path target of a language rule that starts with a language prefix, on a channel where the
+   * storefront puts the rule's language in front of it: the visitor would be sent to `/en/en/x`.
+   * `details`: `salesChannelId`, `targetPath` (the target without the prefix) and `languageCode`.
+   */
+  'TARGET_REPEATS_LANGUAGE_PREFIX',
+  /**
    * A path target at which no page is found on any channel the rule covers; the form's check alone
    * answers it, never an import. Never for a target in an
    * area the storefront serves itself, one with `$1`, or a prefix rule that keeps the rest.
