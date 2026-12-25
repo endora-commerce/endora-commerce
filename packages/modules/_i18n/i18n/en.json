@@ -3327,7 +3327,7 @@
   "pageBuilder.fieldText.panel.tab.responsive": "Responsive",
   "pageBuilder.fieldText.panel.tab.advanced": "Advanced",
   "pageBuilder.fieldText.panel.scope": "Scope settings",
-  "pageBuilder.fieldText.panel.scope.hint": "Applies to the selected scope. Switch the preview to see each breakpoint.",
+  "pageBuilder.fieldText.panel.scope.hint": "Fields below apply to this scope. Switch the preview to see each breakpoint.",
   "pageBuilder.slides.previousPage": "Previous slide page",
   "pageBuilder.slides.nextPage": "Next slide page",
   "pageBuilder.slides.position": "Page {page} / {pages}",

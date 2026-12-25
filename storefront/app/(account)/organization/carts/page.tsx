@@ -15,6 +15,7 @@ import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { organizationAreaAccess } from '../../../../lib/account/organization-area';
 import { NetMoney, OrgCartOwner } from '../../../../components/account/OrgCartParts';
 import { orgCartOrderHref } from '../../../../lib/account/org-cart-order';
+import { TableScroll } from '../../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -115,77 +116,79 @@ export default async function OrganizationCartsPage({
       {carts.length === 0 ? (
         <p>{t(onlyPending ? 'account.orgCarts.emptyPending' : 'account.orgCarts.empty')}</p>
       ) : (
-        <table className="b2b-account__table">
-          <thead>
-            <tr>
-              <th>{t('account.orgCarts.col.owner')}</th>
-              <th>{t('account.common.status')}</th>
-              <th>{t('account.orgCarts.col.approval')}</th>
-              <th>{t('account.common.items')}</th>
-              <th>{t('account.common.total')}</th>
-              <th>{t('account.orgCarts.col.lastActivity')}</th>
-              <th>{t('account.orgCarts.col.submitted')}</th>
-              <th>{t('account.orgCarts.col.cart')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {carts.map((cart) => {
-              const orderHref = orgCartOrderHref(cart, me.customerAccount);
-              return (
-                <tr key={cart.id}>
-                  <td>
-                    <OrgCartOwner name={cart.ownerDisplayName} email={cart.ownerEmail} />
-                  </td>
-                  <td>
-                    <span className={`b2b-cart-status b2b-cart-status--${cart.status}`}>
-                      {codeLabel(t, 'account.cartStatus', cart.status)}
-                    </span>
-                  </td>
-                  <td>
-                    <span
-                      className={`b2b-cart-approval b2b-cart-approval--${cart.approvalStatus}`}
-                    >
-                      {codeLabel(t, 'account.cartApprovalStatus', cart.approvalStatus)}
-                    </span>
-                  </td>
-                  {/* Issue #751 — an order empties the cart it was placed from, so a
-                      completed cart's count and total are not zero: they are the
-                      order's, linked for a viewer the order page answers, and
-                      otherwise not here. */}
-                  {orderHref ? (
-                    <td colSpan={2}>
-                      <LocalizedLink href={orderHref} className="b2b-account__link">{t('account.orgCart.viewOrder')}</LocalizedLink>
+        <TableScroll label={t('account.orgCarts.heading')}>
+          <table className="b2b-account__table">
+            <thead>
+              <tr>
+                <th>{t('account.orgCarts.col.owner')}</th>
+                <th>{t('account.common.status')}</th>
+                <th>{t('account.orgCarts.col.approval')}</th>
+                <th>{t('account.common.items')}</th>
+                <th>{t('account.common.total')}</th>
+                <th>{t('account.orgCarts.col.lastActivity')}</th>
+                <th>{t('account.orgCarts.col.submitted')}</th>
+                <th>{t('account.orgCarts.col.cart')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {carts.map((cart) => {
+                const orderHref = orgCartOrderHref(cart, me.customerAccount);
+                return (
+                  <tr key={cart.id}>
+                    <td>
+                      <OrgCartOwner name={cart.ownerDisplayName} email={cart.ownerEmail} />
                     </td>
-                  ) : (
-                    <>
-                      <td>{cart.status === 'completed' ? '—' : cart.itemCount}</td>
-                      <td>
-                        {cart.status === 'completed' ? (
-                          '—'
-                        ) : (
-                          <NetMoney money={cart.total} netLabel={t('commerce.common.net')} />
-                        )}
+                    <td>
+                      <span className={`b2b-cart-status b2b-cart-status--${cart.status}`}>
+                        {codeLabel(t, 'account.cartStatus', cart.status)}
+                      </span>
+                    </td>
+                    <td>
+                      <span
+                        className={`b2b-cart-approval b2b-cart-approval--${cart.approvalStatus}`}
+                      >
+                        {codeLabel(t, 'account.cartApprovalStatus', cart.approvalStatus)}
+                      </span>
+                    </td>
+                    {/* Issue #751 — an order empties the cart it was placed from, so a
+                        completed cart's count and total are not zero: they are the
+                        order's, linked for a viewer the order page answers, and
+                        otherwise not here. */}
+                    {orderHref ? (
+                      <td colSpan={2}>
+                        <LocalizedLink href={orderHref} className="b2b-account__link">{t('account.orgCart.viewOrder')}</LocalizedLink>
                       </td>
-                    </>
-                  )}
-                  <td>{new Date(cart.lastActivityAt).toLocaleString(locale)}</td>
-                  <td>
-                    {cart.submittedForApprovalAt
-                      ? new Date(cart.submittedForApprovalAt).toLocaleString(locale)
-                      : '—'}
-                  </td>
-                  <td>
-                    <LocalizedLink href={`/organization/carts/${encodeURIComponent(cart.id)}`} className="b2b-account__link">
-                      {cart.approvalStatus === 'pending'
-                        ? t('account.orgCarts.review')
-                        : t('account.common.open')}
-                    </LocalizedLink>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    ) : (
+                      <>
+                        <td>{cart.status === 'completed' ? '—' : cart.itemCount}</td>
+                        <td>
+                          {cart.status === 'completed' ? (
+                            '—'
+                          ) : (
+                            <NetMoney money={cart.total} netLabel={t('commerce.common.net')} />
+                          )}
+                        </td>
+                      </>
+                    )}
+                    <td>{new Date(cart.lastActivityAt).toLocaleString(locale)}</td>
+                    <td>
+                      {cart.submittedForApprovalAt
+                        ? new Date(cart.submittedForApprovalAt).toLocaleString(locale)
+                        : '—'}
+                    </td>
+                    <td>
+                      <LocalizedLink href={`/organization/carts/${encodeURIComponent(cart.id)}`} className="b2b-account__link">
+                        {cart.approvalStatus === 'pending'
+                          ? t('account.orgCarts.review')
+                          : t('account.common.open')}
+                      </LocalizedLink>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </>
   );

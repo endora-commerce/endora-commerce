@@ -244,7 +244,7 @@ export function ImportProfileDialog({ profile, onClose, onSaved }: ImportProfile
             ref={globalRef}
             {...invalid('global')}
             value={sourceLanguageForGlobal}
-            placeholder="en_US"
+            placeholder="en-US"
             onChange={(event): void => setSourceLanguageForGlobal(event.target.value)}
           />
           <p className="text-xs text-muted-foreground">{t('importProfiles.field.sourceLanguageForGlobalHint')}</p>
@@ -316,7 +316,7 @@ export function ImportProfileDialog({ profile, onClose, onSaved }: ImportProfile
                           aria-label={t('importProfiles.mapping.rowLabel', { label: t('importProfiles.mapping.sourceLocale'), row: rowNumber })}
                           {...invalid('sourceLocale', row.key)}
                           value={row.sourceLocale}
-                          placeholder="pl_PL"
+                          placeholder="pl-PL"
                           onChange={(event): void => updateRow(row.key, { sourceLocale: event.target.value })}
                         />
                       </TableCell>
