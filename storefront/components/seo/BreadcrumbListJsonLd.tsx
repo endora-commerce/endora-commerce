@@ -10,7 +10,8 @@ import { useLocalizedPath } from '../../lib/i18n/localized-link';
  * the visitor sees, the page's language prefix included (issue #2879). It is still rendered on the
  * server like the rest of the page.
  *
- * `origin` comes from the server, the only side that knows `siteUrl()` in every deployment.
+ * `origin` comes from the server, the only side that knows the page's origin (`pageOrigin()`: the
+ * channel's storefront origin, else `siteUrl()`).
  */
 export function BreadcrumbListJsonLd({
   crumbs,

@@ -14,6 +14,7 @@
  * must neither prerender it at build time nor keep one answer for the address.
  */
 
+import { readChannelIdentity } from '../../lib/channel/channel-identity';
 import { readCrawlerFiles } from '../../lib/seo/crawler-policy';
 import { llmsTxtResponse } from '../../lib/seo/llms-txt';
 import { readUnservedPages } from '../../lib/seo/llms-txt-pages';
@@ -21,5 +22,11 @@ import { readUnservedPages } from '../../lib/seo/llms-txt-pages';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request): Promise<Response> {
-  return llmsTxtResponse(request, { readCrawlerFiles, readUnservedPages });
+  return llmsTxtResponse(request, { readCrawlerFiles, readUnservedPages, readStorefrontOrigin });
+}
+
+/** The channel's storefront origin from the per-process channel identity, or `null`. */
+async function readStorefrontOrigin(channelCode: string | undefined): Promise<string | null> {
+  const read = await readChannelIdentity(channelCode);
+  return read.kind === 'value' ? read.value.storefrontOrigin : null;
 }

@@ -42,6 +42,7 @@ import {
   withListingQuery,
 } from '../../../../lib/catalog/listing-page';
 import { categoryAlternateLanguages, categoryForKey } from './resolution';
+import { pageOrigin } from '../../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -280,6 +281,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   return (
     <CategoryListing
       locale={locale}
+      origin={(await pageOrigin()).toString()}
       urlState={urlState}
       salesChannelCode={ctx.salesChannelCode}
       modules={modules}

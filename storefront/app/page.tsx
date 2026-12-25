@@ -26,7 +26,8 @@ import { productCountLabel } from '../lib/i18n/chrome-counts';
 /**
  * Indexable (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010/FR-012). The
  * canonical is the route pattern itself; `metadataBase` in the root layout
- * turns it into an absolute URL.
+ * (the channel's storefront origin, else `siteUrl()`) turns it into an
+ * absolute URL.
  *
  * Feature 163 (FR-033, FR-034): a CMS-backed home page carries the same title,
  * description and sharing card as that page has at its own route, at `/`. The

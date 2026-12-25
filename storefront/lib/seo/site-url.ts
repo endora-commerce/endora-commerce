@@ -1,13 +1,22 @@
 /**
- * The origin this deployment serves, for canonicals, the sitemap and robots.
+ * The storefront's build-time origin, and the fallback for a page's origin.
  *
- * One value in one place (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-012).
- * Every canonical in the tree is a **path**; the root layout stamps this as
- * Next's `metadataBase` and Next resolves the two. A route that spelled an
- * absolute URL would keep working after the deployment moved and would keep
- * pointing at where it used to be, which is the failure mode a canonical has:
- * silent, and worse than having none.
+ * Every canonical, `hreflang` alternate and `og:url` in the tree is a **path**
+ * (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-012); the root layout stamps
+ * the page's origin as Next's `metadataBase` and Next resolves the two. That
+ * origin is the request channel's storefront origin, the one its sitemap lists
+ * (`page-origin.ts`); `siteUrl()` is what it falls back to when the channel
+ * has none, cannot be read, or is answered by a backend that predates it. A
+ * route that spelled an absolute URL would keep pointing at where the
+ * storefront used to be after a move, which is the failure mode a canonical
+ * has: silent, and worse than having none.
+ *
+ * `siteUrl()` also still answers for this deployment's own transport (the
+ * session cookie's `Secure` flag) and for the legacy `robots.txt` sitemap line
+ * of a backend that advertises no sitemap address.
  */
+
+import { storefrontOriginOf } from '@endora-commerce/contracts/storefront-address';
 
 /** The fallback, used only when nothing declares an origin. */
 const DEVELOPMENT_ORIGIN = 'http://localhost:3000';
@@ -32,7 +41,18 @@ export function siteUrl(): URL {
   }
 }
 
-/** An absolute URL for `path`, for the sitemap, which cannot use a path. */
+/**
+ * A channel's storefront origin as the backend served it, or `null`: only an
+ * `http(s)` origin with nothing after it (no path, query, fragment or
+ * credentials) is taken. Anything else is not a usable base for a canonical,
+ * and the caller falls back to {@link siteUrl}.
+ */
+export function servedStorefrontOrigin(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return storefrontOriginOf(value) === value ? value : null;
+}
+
+/** An absolute URL for `path` on the build-time origin. A page uses `pageAbsoluteUrl` instead. */
 export function absoluteUrl(path: string): string {
   return new URL(path, siteUrl()).toString();
 }

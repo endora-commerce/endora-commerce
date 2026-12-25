@@ -97,9 +97,18 @@ describe('the generated llms.txt base', () => {
     expect(renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [] })).not.toContain('/search');
   });
 
-  it('names the deployment’s one origin — whatever `siteUrl()` answers — in every address', () => {
-    // In a built storefront that origin is fixed by the build and is the same
-    // for every sales channel, as in the sitemap.
+  it("names the channel's storefront origin in every address: pages, the legacy sitemap and the heading host", () => {
+    // The origin the channel's sitemap lists, passed in by the route; the build-time origin
+    // (`siteUrl()`, here https://shop.example) is not named.
+    const origin = new URL('http://vip.localhost:3000');
+    expect(linkedAddresses(renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [], origin }))).toEqual([
+      ...LLMS_TXT_PAGES.map((path) => `http://vip.localhost:3000${path}`),
+      'http://vip.localhost:3000/sitemap.xml',
+    ]);
+    expect(renderLlmsTxtBase({ shopName: '', unservedPaths: [], origin }).split('\n')[0]).toBe('# vip.localhost:3000');
+  });
+
+  it('falls back to `siteUrl()` when no origin is given', () => {
     process.env['NEXT_PUBLIC_SITE_URL'] = 'https://other.example:8443';
     expect(linkedAddresses(renderLlmsTxtBase({ shopName: 'Shop', unservedPaths: [] }))).toEqual([
       ...LLMS_TXT_PAGES.map((path) => `https://other.example:8443${path}`),

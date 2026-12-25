@@ -44,8 +44,9 @@ function setPreferenceCookie(name: string, value: string): void {
 
 /**
  * The path, query and fragment of an alternate's `href`. The head's alternates are
- * absolute on the configured site URL (`metadataBase`); the switcher keeps the visitor
- * on the origin they are on, which may be another host serving the channel.
+ * absolute on the page's origin (`metadataBase`: the channel's storefront origin, else
+ * the build-time site URL); the switcher keeps the visitor on the origin they are on,
+ * which may be another host serving the channel.
  */
 export function alternatePath(href: string): string | null {
   try {

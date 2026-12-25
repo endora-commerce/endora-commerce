@@ -29,6 +29,7 @@ import { readProductRatings } from '../../../../../lib/reviews/product-reviews-r
 import { getServerContext } from '../../../../../lib/server-context';
 import type { ResolvedCategory } from '../resolution';
 import { landingAddress, landingAlternateLanguages, landingAttributeFilters, type LandingAddress, type LandingPage } from './resolution';
+import { pageOrigin } from '../../../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string; landing: string }>;
@@ -163,6 +164,7 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   return (
     <CategoryListing
       locale={locale}
+      origin={(await pageOrigin()).toString()}
       urlState={urlState}
       salesChannelCode={ctx.salesChannelCode}
       modules={modules}
