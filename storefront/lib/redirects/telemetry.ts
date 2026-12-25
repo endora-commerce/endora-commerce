@@ -11,14 +11,14 @@ import { NOT_FOUND_LOG_REQUEST_HEADER } from './internal-headers';
 
 /**
  * The storefront's URL-redirect telemetry (`specs/213-url-redirects/contracts/storefront-map.md`
- * §5; FR-035; research R-10): the middleware's count of rule hits, the not-found page's count of
+ * §5; FR-035; research R-10): the middleware's count of rule hits, the render's count of
  * addresses nobody found, and the flush of both to
  * `POST /api/v1/storefront/url-redirects/telemetry`.
  *
  * One of each per runtime, in module scope: the middleware's runtime counts hits and flushes them
  * through `event.waitUntil` ({@link scheduleTelemetryFlush}); the render runtime counts not-found
  * paths and flushes them through `after()` ({@link reportNotFound}). Neither reads a map — the
- * render holds none (review 13); the not-found page reports only behind the header the middleware
+ * render holds none (review 13); it reports only behind the header the middleware
  * stamps from its map. A flush runs at most every {@link TELEMETRY_FLUSH_EVERY_MS}, drains both
  * counters, and posts one body per channel, split so no body exceeds the route's 64 KB. A failed
  * post drops its batch: counts are operational telemetry, approximate by design, and a process that
@@ -299,7 +299,7 @@ export function createTelemetryFlusher(deps: TelemetryFlusherDeps): TelemetryFlu
   };
 }
 
-/** What `app/not-found.tsx` reports for a request, or `null` when it reports nothing. */
+/** What is reported for a request that answers not-found, or `null` when it reports nothing. */
 export interface NotFoundReport {
   readonly channelCode: string | undefined;
   /** As the browser had it: the language prefix and the logical path, without the query. */
@@ -311,7 +311,7 @@ interface HeaderSource {
 }
 
 /**
- * The address the not-found page reports, read from the headers the middleware stamps: only behind
+ * The address a not-found answer reports, read from the headers the middleware stamps: only behind
  * `x-endora-not-found-log: 1`, and only a path `notFoundPathAdmissible` admits on the logical path
  * (research R-10; review 4) — reserved storefront areas apart from the entity-addressed ones and the
  * blog, any `@`, any secret-looking segment are never reported.
@@ -356,16 +356,37 @@ export function scheduleTelemetryFlush(event: { waitUntil(promise: Promise<unkno
   if (due !== null) event.waitUntil(due);
 }
 
+let pendingFlush: ReturnType<typeof setTimeout> | null = null;
+
+/** One flush a minute from now, unless one is waiting. It never keeps the process alive. */
+function flushWithinTheMinute(): void {
+  if (pendingFlush !== null) return;
+  pendingFlush = setTimeout(() => {
+    pendingFlush = null;
+    void flusher.flush();
+  }, TELEMETRY_FLUSH_EVERY_MS);
+  pendingFlush.unref?.();
+}
+
+/** The requests already reported, by the headers object Next hands every reader of one request. */
+const reportedRequests = new WeakSet<HeaderSource>();
+
 /**
- * The not-found page's report: counts the request's address when {@link notFoundReportOf} admits
- * one, and hands `after` the flush, which runs only when due.
+ * The report of a request that answers not-found, called where a route has decided on the 404
+ * (`notFoundOrRedirect`), never from `app/not-found.tsx`, which Next renders for found pages too.
+ * Counts the request's address when {@link notFoundReportOf} admits one, once however often the
+ * request's metadata and page ask, and hands `after` the flush: at once when due, otherwise when
+ * the minute is up, since no later not-found may come to carry it.
  */
 export function reportNotFound(headers: HeaderSource, after: (task: () => Promise<void>) => void): void {
   const report = notFoundReportOf(headers);
-  if (report === null) return;
+  if (report === null || reportedRequests.has(headers)) return;
+  reportedRequests.add(headers);
   notFoundCounter.record(report.channelCode, report.path);
   after(async () => {
-    await flusher.flushIfDue();
+    const due = flusher.flushIfDue();
+    if (due === null) flushWithinTheMinute();
+    else await due;
   });
 }
 
