@@ -143,8 +143,8 @@ import {
  * module's state, because the configuration change is static.
  *
  * A product's former URL keys are kept by `catalog`, not by a rule, so the map does not
- * know them. Before a `/p/<key>` address is sent to a language, the product resolve is
- * asked in that language, and a permanent answer is sent instead, in one hop
+ * know them. Before any language redirect to a `/p/<key>` address, the product resolve is
+ * asked in the language it leads to, and a permanent answer is sent instead, in one hop
  * (`lib/redirects/product-key-hop.ts`). That follows `seo`'s switch, as the product's
  * own redirect does, whatever URL redirects' state.
  */
@@ -201,7 +201,8 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   });
   // Asked together: none waits for another, so a document costs one round of
   // latency however many questions the middleware has for the backend. One is asked later, on
-  // its own: a product address without a language prefix (`lib/redirects/product-key-hop.ts`).
+  // its own: whether the product a language redirect leads to has moved
+  // (`lib/redirects/product-key-hop.ts`).
   const [policy, reachability, identity, blogRouting, heldMap] = await Promise.all([
     readRobotsPolicy(channelCode),
     decision === 'ask' ? backendReachability() : Promise.resolve(null),

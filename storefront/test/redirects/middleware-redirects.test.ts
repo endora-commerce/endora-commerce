@@ -4,7 +4,7 @@ import type { CompiledRedirectMap, RedirectDecision } from '@endora-commerce/con
 import type { RobotsPolicyRead } from '../../lib/seo/crawler-policy';
 import type { ReachabilityVerdict } from '../../lib/api/backend-reachability';
 import type { ChannelIdentityRead } from '../../lib/channel/channel-identity';
-import { channel, mapOf, request, rule, wire } from './middleware-wire';
+import { PL_EN, channel, mapOf, request, rule, wire } from './middleware-wire';
 
 /**
  * `specs/213-url-redirects/` T048 — the middleware's redirect step
@@ -396,12 +396,14 @@ describe('a product key without a language prefix', () => {
   });
 
   it('asks about the key as the product page would: decoded, then encoded once', async () => {
-    resolveAnswer = (key) => (key === 'żółw' ? redirectTo('/pl/p/zolw') : Response.json({}, { status: 404 }));
-    const got = await answer('/p/%C5%BC%C3%B3%C5%82w', { 'accept-language': 'pl' });
-    expect(got).toMatchObject({ status: 308, location: '/pl/p/zolw' });
-    expect(resolveCalls[0]!.url).toBe('http://api.test/api/v1/catalog/products/resolve/%C5%BC%C3%B3%C5%82w');
+    resolveAnswer = (key) => (key === 'demo-bolts' ? redirectTo('/pl/p/sruba') : Response.json({}, { status: 404 }));
+    const got = await answer('/p/%64emo-bolts', { 'accept-language': 'pl' });
+    expect(got).toMatchObject({ status: 308, location: '/pl/p/sruba' });
+    expect(resolveCalls[0]!.url).toBe('http://api.test/api/v1/catalog/products/resolve/demo-bolts');
     resolveCalls.length = 0;
+    // No key at all, or none a product can have: the language redirect, without a question.
     expect((await answer('/p/%E0%A4%A', { 'accept-language': 'pl' })).status).toBe(307);
+    expect((await answer('/p/%C5%BC%C3%B3%C5%82w', { 'accept-language': 'pl' })).status).toBe(307);
     expect(resolveCalls).toHaveLength(0);
   });
 
@@ -436,6 +438,45 @@ describe('a product key without a language prefix', () => {
     const got = await answer('/p/old', { 'accept-language': 'pl' });
     expect(got).toMatchObject({ status: 308, location: '/pl/p/from-rule' });
     expect(resolveCalls).toHaveLength(0);
+  });
+
+  describe('every other language redirect to a product address asks too', () => {
+    const PREFIX_OFF = {
+      prefixDefaultLanguage: false,
+      urlLanguages: PL_EN.map((language) => ({ ...language, prefixed: !language.isDefault })),
+    };
+
+    it('the default language’s own prefix on a channel that does not use it: a former key', async () => {
+      state.identity = channel(PREFIX_OFF);
+      resolveAnswer = () => redirectTo('/p/new');
+      expect(await answer('/pl/p/old')).toMatchObject({ status: 308, location: '/p/new' });
+      expect(resolveCalls[0]!.headers['accept-language']).toBe('pl-PL');
+    });
+
+    it('there, a live key still gets the redirect that removes the prefix, query kept', async () => {
+      state.identity = channel(PREFIX_OFF);
+      resolveAnswer = () => Response.json({ data: { kind: 'product', productId: 'p-1', key: 'drill' } });
+      const got = await answer('/pl/p/drill?utm_source=x');
+      expect(got).toMatchObject({ status: 308, location: '/p/drill?utm_source=x' });
+      expect(got.headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('there, an address that renders asks nothing', async () => {
+      state.identity = channel(PREFIX_OFF);
+      expect((await answer('/p/old')).status).toBe(200);
+      expect(resolveCalls).toHaveLength(0);
+    });
+
+    it.each([
+      ['a prefix in upper case', '/PL/p/old', {}, 'pl-PL'],
+      ['a language named in the query', '/p/old?lang=en', PREFIX_OFF, 'en-US'],
+      ['a split alias', '/x/p/old', { urlLanguageAliases: [{ alias: 'x', languageCodes: ['en-US'] }] }, 'en-US'],
+    ])('%s', async (_label, path, extra, language) => {
+      state.identity = channel(extra);
+      resolveAnswer = () => redirectTo('/en/p/new');
+      expect(await answer(path)).toMatchObject({ status: 308, location: '/en/p/new' });
+      expect(resolveCalls[0]!.headers['accept-language']).toBe(language);
+    });
   });
 
   it('asks nothing for an address that renders, or for one that is not a product page', async () => {

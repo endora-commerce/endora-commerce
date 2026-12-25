@@ -115,17 +115,22 @@ kluczem ani przekierowaniem istniejących produktów.
 - klucz żadnego produktu w tym miejscu i produkt, który nie jest tam dostępny dla wywołującego, dają
   tę samą odpowiedź `404 PRODUCT_NOT_FOUND`; produkt zarchiwizowany daje `410 PRODUCT_ARCHIVED`.
 
-W kanale sprzedaży, którego język domyślny ma prefiks ścieżki, adres produktu bez prefiksu — taki
-jak adres `x-default` `/p/<klucz>` — jest przekierowywany do języka wybranego na podstawie
-ciasteczka języka odwiedzającego albo nagłówka `Accept-Language`. Sklep referencyjny najpierw pyta
-o klucz w tym języku: gdy odpowiedzią jest przekierowanie z `permanent: true`, odwiedzający trafia
-od razu na adres produktu w tym języku jednym przekierowaniem **308**, a nie najpierw do języka, a
-potem do produktu. Tak jak przekierowanie do języka, ta odpowiedź zależy od odwiedzającego i nigdy
-nie jest przechowywana we współdzielonej pamięci podręcznej. Każda inna odpowiedź, albo brak
-odpowiedzi w ciągu pół sekundy, pozostawia przekierowanie do języka bez zmian. Sklep pamięta przez
-minutę, że klucz nie ma takiego przekierowania dla anonimowych odwiedzających, więc klucz zmieniony w
-tym czasie prowadzi do jej końca przez dwa przekierowania, a po błędzie nie pyta przez pięć sekund. Gdy `seo` jest
-wyłączony, dawny klucz jest więc przekierowywany do języka, gdzie nie zostaje znaleziony.
+Niektóre adresy produktów są najpierw przekierowywane do języka. W kanale sprzedaży, którego język
+domyślny ma prefiks ścieżki, adres bez prefiksu — taki jak adres `x-default` `/p/<klucz>` — prowadzi
+do języka wybranego na podstawie ciasteczka języka odwiedzającego albo nagłówka `Accept-Language`. W
+kanale, którego język domyślny prefiksu nie ma, `/pl/p/<klucz>` z prefiksem tego języka prowadzi do
+`/p/<klucz>`. Tak samo przekierowywane są adres z `?lang=`, prefiks wielkimi literami i prefiks
+wspólny dla kilku języków kanału. Przed każdym takim przekierowaniem sklep referencyjny pyta o klucz
+w języku, do którego ono prowadzi: gdy odpowiedzią jest przekierowanie z `permanent: true`,
+odwiedzający trafia od razu na adres produktu w tym języku jednym przekierowaniem **308**, a nie
+najpierw do języka, a potem do produktu. Ta odpowiedź nigdy nie jest przechowywana we współdzielonej
+pamięci podręcznej. Każda inna odpowiedź, albo brak odpowiedzi w ciągu pół sekundy, pozostawia
+przekierowanie do języka bez zmian. O adres, który nie wymaga przekierowania do języka, sklep w ten
+sposób nie pyta.
+
+Sklep pamięta przez minutę, że klucz nie ma takiego przekierowania dla anonimowych odwiedzających,
+więc klucz zmieniony w tym czasie prowadzi do jej końca przez dwa przekierowania. Po trzech błędach z
+rzędu nie pyta przez pięć sekund. Gdy `seo` jest wyłączony, dawny klucz jest więc przekierowywany do języka, gdzie nie zostaje znaleziony.
 
 `GET /api/v1/catalog/products/:idOrSlug` przyjmuje identyfikator, bieżący klucz w kanale i języku
 żądania albo klucz globalny produktu — nigdy przekierowanie. Szczegóły produktu zawierają

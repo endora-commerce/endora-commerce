@@ -19,15 +19,23 @@ import { channelHeaders } from '../channel/channel-header';
  * product, an error, a slow backend — leaves the language redirect as it was. The resolve serves a
  * former key only while `seo` is on, so this follows the switch the product's own redirect follows.
  *
- * It is the one backend read of the middleware made after the others, and only for a product address
- * without a prefix, so it is kept cheap (issue #3205):
+ * It is asked before **every** language redirect that lands on a product address, not only for an
+ * address without a prefix: also for the default language's own prefix on a channel that does not use
+ * it (`/pl/p/<key>`), a prefix in upper case, a split alias and `?lang=`. An address that renders
+ * asks nothing.
  *
+ * It is the one backend read of the middleware made after the others, so it is kept cheap
+ * (issue #3205):
+ *
+ * - **A key no product can have** ({@link canBeProductKey}) is not asked about.
  * - **An anonymous visitor's "no"** — a live key above all — is remembered for
  *   {@link PRODUCT_KEY_HOP_NEGATIVE_TTL_MS} per channel, language and key. A signed-in buyer is
  *   always asked about: the answer depends on who they are. A redirect is never remembered, as a
  *   former key can be taken again.
- * - **A slow or failing backend** costs one wait of {@link PRODUCT_KEY_HOP_TIMEOUT_MS}, after which
- *   nobody asks for {@link PRODUCT_KEY_HOP_BACKOFF_MS}; the language redirect is sent at once.
+ * - **A slow or failing backend** costs a wait of {@link PRODUCT_KEY_HOP_TIMEOUT_MS} at most. After
+ *   {@link PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE} failures in a row nobody asks for
+ *   {@link PRODUCT_KEY_HOP_BACKOFF_MS} and the language redirect is sent at once; then one question
+ *   decides whether the pause goes on. A single failure pauses nobody.
  * - **The visitor's `x-forwarded-for`** goes along as received, so the backend's request limit counts
  *   the visitor and not this server.
  */
@@ -38,7 +46,10 @@ export const PRODUCT_RESOLVE_PATH = '/api/v1/catalog/products/resolve/';
 /** How long the middleware waits for it before it sends the language redirect as before. */
 export const PRODUCT_KEY_HOP_TIMEOUT_MS = 500;
 
-/** How long nobody asks after a timeout, a connection error or a 5xx. */
+/** How many timeouts, connection errors or 5xx answers in a row make everybody stop asking. */
+export const PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE = 3;
+
+/** How long nobody asks then. */
 export const PRODUCT_KEY_HOP_BACKOFF_MS = 5_000;
 
 /** How long an anonymous visitor's "no" is remembered. */
@@ -86,6 +97,16 @@ function productKeyOf(logicalPath: string): string | null {
   }
 }
 
+/**
+ * Whether a product can have `key`: the grammar of `productSlugSchema` in
+ * `@endora-commerce/contracts/product-url-keys`, in any letter case, as the resolve redirects a key
+ * that differs only in that. Repeated here because that module would bring `zod` into the
+ * middleware's bundle; `product-key-hop.test.ts` holds the two together.
+ */
+export function canBeProductKey(key: string): boolean {
+  return key.length <= 160 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key.normalize('NFC').toLowerCase());
+}
+
 /** The path of a permanent redirect in the resolve's body, or `null`. */
 function permanentPathOf(body: unknown): string | null {
   if (typeof body !== 'object' || body === null) return null;
@@ -104,6 +125,7 @@ export function createProductKeyHop(deps: ProductKeyHopDeps): (request: ProductK
   /** Question → when its "no" stops counting. Insertion order is age order. */
   const negatives = new Map<string, number>();
   let pausedUntil = 0;
+  let failuresInARow = 0;
 
   function remember(question: string): void {
     negatives.delete(question);
@@ -112,9 +134,15 @@ export function createProductKeyHop(deps: ProductKeyHopDeps): (request: ProductK
     negatives.set(question, deps.now() + PRODUCT_KEY_HOP_NEGATIVE_TTL_MS);
   }
 
+  function failed(): null {
+    failuresInARow += 1;
+    if (failuresInARow >= PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE) pausedUntil = deps.now() + PRODUCT_KEY_HOP_BACKOFF_MS;
+    return null;
+  }
+
   return async (request) => {
     const key = productKeyOf(request.logicalPath);
-    if (key === null || deps.now() < pausedUntil) return null;
+    if (key === null || !canBeProductKey(key) || deps.now() < pausedUntil) return null;
     const anonymous = !request.sessionCookie;
     const question = JSON.stringify([request.channelCode ?? null, request.languageCode, key]);
     if (anonymous && deps.now() < (negatives.get(question) ?? 0)) return null;
@@ -131,16 +159,13 @@ export function createProductKeyHop(deps: ProductKeyHopDeps): (request: ProductK
         cache: 'no-store',
         signal: AbortSignal.timeout(PRODUCT_KEY_HOP_TIMEOUT_MS),
       });
-      if (response.status >= 500) {
-        pausedUntil = deps.now() + PRODUCT_KEY_HOP_BACKOFF_MS;
-        return null;
-      }
+      if (response.status >= 500) return failed();
       const moved = response.status === 200 ? permanentPathOf(await response.json()) : null;
+      failuresInARow = 0;
       if (moved === null && anonymous && [200, 404, 410].includes(response.status)) remember(question);
       return moved;
     } catch {
-      pausedUntil = deps.now() + PRODUCT_KEY_HOP_BACKOFF_MS;
-      return null;
+      return failed();
     }
   };
 }

@@ -1,9 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PRODUCT_URL_KEY_MAX, normaliseUrlKey, productSlugSchema } from '@endora-commerce/contracts/product-url-keys';
 import {
   PRODUCT_KEY_HOP_BACKOFF_MS,
   PRODUCT_KEY_HOP_CACHE_MAX,
+  PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE,
   PRODUCT_KEY_HOP_NEGATIVE_TTL_MS,
   PRODUCT_KEY_HOP_TIMEOUT_MS,
+  canBeProductKey,
   createProductKeyHop,
   type ProductKeyHopRequest,
 } from '../../lib/redirects/product-key-hop';
@@ -88,17 +93,36 @@ describe('a slow or failing backend', () => {
     ['a timeout', async () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
     ['a refused connection', async () => Promise.reject(new TypeError('fetch failed'))],
     ['a 5xx', async () => new Response('down', { status: 502 })],
-  ])('after %s nobody waits for it again until the pause is over', async (_label, fail) => {
+  ])('after %s several times in a row nobody waits for it again until the pause is over', async (_label, fail) => {
     fetch.mockImplementation(fail);
-    expect(await ask()).toBeNull();
+    for (let i = 0; i < PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE; i += 1) expect(await ask()).toBeNull();
     fetch.mockImplementation(async () => MOVED());
     now += PRODUCT_KEY_HOP_BACKOFF_MS - 1;
     expect(await ask({ logicalPath: '/p/saw' })).toBeNull();
     expect(await ask({ sessionCookie: 'abc' })).toBeNull();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE);
     now += 1;
     // The failure itself was not remembered as a "no".
     expect(await ask()).toBe('/pl/p/new');
+  });
+
+  it('one bad answer pauses nobody, and an answer in between starts the count again', async () => {
+    for (let i = 0; i < 3; i += 1) {
+      fetch.mockImplementation(async () => new Response('down', { status: 500 }));
+      for (let n = 1; n < PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE; n += 1) expect(await ask()).toBeNull();
+      fetch.mockImplementation(async () => MOVED());
+      expect(await ask({ logicalPath: '/p/saw' })).toBe('/pl/p/new');
+    }
+  });
+
+  it('while it still fails after a pause, one visitor waits per pause and not several', async () => {
+    fetch.mockImplementation(async () => Promise.reject(new TypeError('fetch failed')));
+    for (let i = 0; i < PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE; i += 1) await ask();
+    now += PRODUCT_KEY_HOP_BACKOFF_MS;
+    fetch.mockClear();
+    await ask();
+    await ask();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('a refusal for asking too often is that visitor\'s alone: no pause, and nothing remembered', async () => {
@@ -108,8 +132,35 @@ describe('a slow or failing backend', () => {
     expect(await ask()).toBe('/pl/p/new');
   });
 
-  it('is given half a second at most', () => {
-    expect(PRODUCT_KEY_HOP_TIMEOUT_MS).toBeLessThanOrEqual(500);
+  describe('over a real connection', () => {
+    let server: Server;
+
+    afterEach(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+
+    it.each([
+      ['never answers', false],
+      ['sends its headers and never its body', true],
+    ])('one that %s is left after half a second', async (_label, headers) => {
+      server = createServer((_request, response) => {
+        if (headers) response.writeHead(200, { 'content-type': 'application/json' }).write('{');
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const { port } = server.address() as AddressInfo;
+      hop = createProductKeyHop({
+        fetch: (input, init) => globalThis.fetch(input, init),
+        baseUrl: () => `http://127.0.0.1:${port}`,
+        now: () => now,
+      });
+      const started = performance.now();
+      expect(await ask()).toBeNull();
+      const waited = performance.now() - started;
+      expect(PRODUCT_KEY_HOP_TIMEOUT_MS).toBe(500);
+      expect(waited).toBeGreaterThan(PRODUCT_KEY_HOP_TIMEOUT_MS - 50);
+      expect(waited).toBeLessThan(PRODUCT_KEY_HOP_TIMEOUT_MS + 1_000);
+    });
   });
 });
 
@@ -118,4 +169,26 @@ it('forwards the visitor\'s address as received, and none when there was none', 
   await ask({ logicalPath: '/p/saw' });
   const sent = fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get('x-forwarded-for'));
   expect(sent).toEqual(['203.0.113.7, 10.0.0.1', null]);
+});
+
+describe('a key no product can have', () => {
+  it.each(['%00', 'a%00b', 'a%0Ab', 'a%20b', 'a_b', '%2F', '%C5%BC', '-a', 'a--b', 'a'.repeat(161)])('%s is not asked about', async (key) => {
+    expect(await ask({ logicalPath: `/p/${key}` })).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('the grammar is the one product keys are written in', () => {
+    const letters = ['a', 'Z', '9', '-', '_', ' ', '/', '.', 'ż', 'K', '\0', '\n'];
+    const keys = ['', ...letters, ...letters.flatMap((a) => letters.flatMap((b) => [a + b, `a${a}${b}`, `${a}${b}9`]))];
+    keys.push('a'.repeat(PRODUCT_URL_KEY_MAX), 'a'.repeat(PRODUCT_URL_KEY_MAX + 1), `drill\n`);
+    for (const key of keys) {
+      expect(canBeProductKey(key), JSON.stringify(key)).toBe(productSlugSchema.safeParse(normaliseUrlKey(key)).success);
+    }
+  });
+
+  it('a key in other letter case is: the backend redirects it to the product', async () => {
+    fetch.mockImplementation(async () => MOVED());
+    expect(await ask({ logicalPath: '/p/Drill-10' })).toBe('/pl/p/new');
+    expect(fetch.mock.calls[0]![0]).toBe('http://api.test/api/v1/catalog/products/resolve/Drill-10');
+  });
 });
