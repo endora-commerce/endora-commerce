@@ -179,7 +179,8 @@ describe('oneClickAction success still redirects', () => {
     placed = { order: { id: 'ord-9' }, nextAction: null };
     const action = await oneClickAction();
     await expect(redirectOf(() => action(ONE_CLICK_IDLE, form({ productId: 'p1' })))).resolves.toBe(
-      '/orders/ord-9',
+      // Issue #3286 — the marker the order page thanks for.
+      '/orders/ord-9?placed=1',
     );
   });
 
