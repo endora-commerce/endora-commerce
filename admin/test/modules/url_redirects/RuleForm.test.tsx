@@ -213,7 +213,7 @@ function render(path: string, permissions: readonly string[] = WRITE, bundle: Re
   );
 }
 
-/** A field's control, never the ⓘ beside its label, which the label names too. */
+/** A field's control, never the help button beside its label, which the label names too. */
 const field = (key: string): HTMLElement => screen.getByLabelText(k(key), { exact: false, selector: ':not(button)' });
 /** The text of everything a control is described by — where `FormField` puts its error. */
 const descriptionOf = (element: HTMLElement): string =>
