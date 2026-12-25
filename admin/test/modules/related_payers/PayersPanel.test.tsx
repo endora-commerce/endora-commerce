@@ -280,6 +280,27 @@ describe('PayersPanel', () => {
     expect((post.body as { link: unknown }).link).toMatchObject({ commercialTerms: 'buyer', notifyPayerOnOrders: true });
   });
 
+  // Issue #3292 — a new payer's Polish tax id is checked by the backend's own rule before it is sent.
+  it('says a Polish tax id with a wrong last digit at the field and sends nothing', async () => {
+    permissions.add('related_payers:manage');
+    permissions.add('customers:manage');
+    renderPanel();
+    await screen.findByText('Payer Y');
+    fireEvent.click(screen.getByRole('button', { name: 'related_payers.panel.actions.create' }));
+    const form = screen.getByRole('form', { name: 'related_payers.panel.create.title' });
+    const taxId = within(form).getByLabelText('related_payers.panel.field.taxId');
+    fireEvent.change(taxId, { target: { value: '123-456-78-90' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(taxId).toHaveAccessibleDescription('related_payers.panel.field.taxIdChecksum'));
+    expect(taxId).toHaveAttribute('aria-invalid', 'true');
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+
+    fireEvent.change(taxId, { target: { value: 'PL 526-000-00-05' } });
+    expect(taxId).not.toHaveAttribute('aria-invalid');
+    fireEvent.submit(form);
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+  });
+
   // Issue #1881 — the validity window is read in the admin UI language, whatever the
   // browser's: a Polish admin types day first, and the link is sent as the start and the end
   // of those days.
