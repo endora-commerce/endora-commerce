@@ -803,7 +803,7 @@
   "pageBuilder.fieldText.ratio.auto": "Automatyczne (własne proporcje)",
   "pageBuilder.fieldText.ratio.custom": "Własne (szer.:wys.)",
   "pageBuilder.fieldText.ratio.customValue": "{label} (szer.:wys.)",
-  "productPicker.searchPlaceholder": "Szukaj produktów po nazwie, SKU lub slugu…",
+  "productPicker.searchPlaceholder": "Szukaj po nazwie, SKU lub slugu…",
   "productPicker.searching": "Szukanie…",
   "productPicker.empty": "Brak pasujących produktów.",
   "productPicker.searchFailed": "Wyszukiwanie nie powiodło się.",
