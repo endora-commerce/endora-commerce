@@ -27,6 +27,7 @@ import type { ProductUrlKeysHookData } from '../commands/product-hook-data.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
+import { findProductUrlKeys, toProductUrlKeyRow } from './product-url-key-rows.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { bumpScopeVersion } from './scoped-values-state.js';
 import { pendingChannelsFor, type GovernedChannelsSource } from './governed-pending.js';
@@ -107,13 +108,18 @@ export interface ProductUrlKeyWrite {
 /**
  * Take the advisory lock of every key, in sorted order, with a 5 s `lock_timeout`. Must run inside
  * the caller's transaction: the locks are released when it ends.
+ *
+ * `prefix` names the key space: the product keys' by default; feature 214's category writer passes
+ * its own (`catalog.category-url-key:`), so a product and a category key of one text never wait
+ * on each other — they live under different first path segments (FR-006). `timeout` is the wait per
+ * lock, 5 s; only the category writer's tests shorten it.
  */
-export async function lockUrlKeys(em: EntityManager, keys: readonly string[]): Promise<void> {
+export async function lockUrlKeys(em: EntityManager, keys: readonly string[], prefix: string = LOCK_PREFIX, timeout: string = '5s'): Promise<void> {
   const sorted = [...new Set(keys)].sort();
   if (sorted.length === 0) return;
-  await em.execute(`set local lock_timeout = '5s'`);
+  await em.execute(`select set_config('lock_timeout', ?, true)`, [timeout]);
   for (const key of sorted) {
-    await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`${LOCK_PREFIX}${key}`]);
+    await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`${prefix}${key}`]);
   }
 }
 
@@ -184,7 +190,7 @@ function isKeyViolation(err: unknown): boolean {
 }
 
 const keyRowsOf = (rows: readonly ProductUrlKey[]): KeyRowLike[] =>
-  rows.map((row) => ({ salesChannelId: row.salesChannelId, languageCode: row.languageCode ?? null, key: row.key }));
+  rows.map(toProductUrlKeyRow).map(({ salesChannelId, languageCode, key }) => ({ salesChannelId, languageCode, key }));
 
 const keyList = (list: readonly KeyRowLike[]): KeyList =>
   list
@@ -496,7 +502,7 @@ export class UrlKeyService {
       for (const holder of slugHolders) {
         if (!members.has(holder.id)) continue;
         const channel = (await this.membership.listChannelsForEntity('product', holder.id)).find((c) => c.id === channelId);
-        const holderRows = keyRowsOf(await em.find(ProductUrlKey, { productId: holder.id, salesChannelId: channelId }));
+        const holderRows = await findProductUrlKeys(em, { productId: holder.id, salesChannelId: channelId });
         if (keysInChannel(holderRows, holder.slug, channel ? toScopeChannel(channel) : undefined, channelId).has(key)) {
           out.push({ holderId: holder.id, languageCode: null, kind: 'current' });
         }
@@ -530,13 +536,12 @@ export class UrlKeyService {
     const em = this.emFactory();
     const product = await em.findOne(Product, { id: productId, deletedAt: null });
     if (!product) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
-    const [members, keyRows, redirects] = await Promise.all([
+    const [members, rows, redirects] = await Promise.all([
       this.membership.listChannelsForEntity('product', productId),
-      em.find(ProductUrlKey, { productId }),
+      findProductUrlKeys(em, { productId }),
       em.find(ProductUrlRedirect, { productId }),
     ]);
     const memberById = new Map(members.map((channel) => [channel.id, channel]));
-    const rows = keyRowsOf(keyRows);
     const effective: ProductUrlKeysResponse['data']['effective'] = [];
     for (const channel of [...members].sort((a, b) => a.code.localeCompare(b.code))) {
       for (const languageCode of toScopeChannel(channel).languages) {

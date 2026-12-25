@@ -1,7 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import type { CartSummary } from '../../lib/api/cart';
+import type { DeliveryMethodSummary, PaymentMethodSummary } from '../../lib/api/methods';
+import type { OrderTotalPreview } from '../../lib/api/orders';
 import { StorefrontApiError } from '../../lib/api/client';
+import { formatMoney } from '../../lib/i18n/money';
 import { visibleText } from '../account/i18n/text';
 import { actionsOf, form, redirectOf } from './actions';
 
@@ -15,7 +21,16 @@ import { actionsOf, form, redirectOf } from './actions';
 
 let locale = 'en-US';
 let failure: Error | null = null;
+let methodsAvailable = false;
+let displayMode = 'net_only';
+let cart: CartSummary;
+let deliveryMethods: DeliveryMethodSummary[];
+let paymentMethods: PaymentMethodSummary[];
+let previewReply: (deliveryMethodId: string) => Response | Promise<Response>;
+let placementReply: (() => Response) | null;
 let retry: { opened: boolean; nextAction: { kind: string } } = { opened: true, nextAction: { kind: 'none' } };
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'sess',
@@ -23,16 +38,16 @@ vi.mock('../../lib/session', () => ({
   setAnonCartCookie: async () => undefined,
 }));
 vi.mock('../../lib/server-context', () => ({
-  getServerContext: async () => ({ locale, ctx: { locale }, modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
+  getServerContext: async () => ({ locale, ctx: { locale, salesChannelCode: 'pl-shop', viewerSession: 'sess' }, modules: { isPresent: (id: string) => id !== 'product_reviews', presentIds: [], absentIds: [] } }),
 }));
 vi.mock('../../lib/i18n/navigation', () => ({
   localeRedirect: async (to: string) => {
     throw new Error(`redirect ${to}`);
   },
 }));
-vi.mock('../../lib/api/cart', () => ({
-  CART_UNAVAILABLE: 'cart-unavailable',
-  getCart: async () => ({ cart: basket() }),
+vi.mock('../../lib/api/cart', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/api/cart')>(),
+  getCart: async () => ({ cart }),
   applyCartCoupon: async () => ({ outcome: 'rejected', reason: 'expired' }),
   clearCartCoupon: async () => undefined,
 }));
@@ -43,15 +58,13 @@ vi.mock('../../lib/api/organization', () => ({
 // `specs/182-related-payers/` — no related payers: the checkout without a *Paid by* choice.
 vi.mock('../../lib/api/related-payers', () => ({ listCheckoutPayers: async () => [] }));
 vi.mock('../../lib/api/methods', () => ({
-  listDeliveryMethods: async () => [],
-  listPaymentMethods: async () => [],
+  listDeliveryMethods: async () => methodsAvailable ? deliveryMethods : [],
+  listPaymentMethods: async () => methodsAvailable ? paymentMethods : [],
 }));
+vi.mock('../../lib/api/pricing', () => ({ PRICING_UNAVAILABLE: 'pricing_unavailable', getProductDisplayMode: async () => ({ displayMode }) }));
 vi.mock('../../lib/api/dictionary', () => ({ listCountries: async () => [] }));
-vi.mock('../../lib/api/orders', () => ({
-  placeOrder: async () => {
-    throw failure ?? new Error('fetch failed');
-  },
-  previewOrderTotal: async () => null,
+vi.mock('../../lib/api/orders', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/api/orders')>(),
   getMyOrder: async (_session: string, id: string) => ({
     id,
     businessId: 'ORD-1',
@@ -69,30 +82,72 @@ vi.mock('../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => nul
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
 vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
 vi.mock('../../components/CreditLimitWidget', () => ({ CreditLimitWidget: () => null }));
+vi.mock('../../components/analytics/EcommerceTrackers', () => ({ BeginCheckoutTracker: () => null }));
 
 const { default: CheckoutPage } = await import('../../app/(commerce)/checkout/page');
 const { default: FailurePage } = await import('../../app/(commerce)/checkout/failure/page');
 
-function basket(): CartSummary {
+function basket(currencies: string[] = ['PLN']): CartSummary {
+  const subtotal = 30 * currencies.length;
   return {
     id: 'c1',
     customerAccountId: 'acc-1',
     organizationId: 'org-1',
     anonymousCartToken: null,
-    items: [
-      { id: 'l1', productId: 'p1', variantId: null, quantity: 3, unitPrice: { amount: 10, currency: 'PLN' }, productName: 'Bolt' },
-    ],
-    itemCount: 1,
-    subtotal: { amount: 30, currency: 'PLN' },
+    items: currencies.map((currency, i) => ({ id: `l${i + 1}`, productId: `p${i + 1}`, variantId: null, quantity: 3,
+      unitPrice: { amount: 10, currency }, productName: i === 0 ? 'Bolt' : 'Nut' })),
+    itemCount: currencies.length,
+    subtotal: { amount: subtotal, currency: currencies[0]! },
+    grandTotal: { amount: subtotal, currency: currencies[0]! },
   };
 }
 
-async function checkoutText(sp: Record<string, string>): Promise<string> {
-  const tree = await CheckoutPage({ searchParams: Promise.resolve(sp) });
-  return visibleText(renderToString(<>{tree}</>));
+function delivery(id: string, currency: string): DeliveryMethodSummary {
+  return { id, code: id, name: { default: id }, cost: { amount: 0, currency }, status: 'active', adapter: 'personal_pickup', rendererKey: null };
 }
 
-async function failureText(sp: Record<string, string>): Promise<string> {
+function okPreview(totals: Partial<OrderTotalPreview> = {}): Response {
+  return Response.json({ data: {
+    subtotal: cart.subtotal.amount, taxTotal: 0, deliveryTotal: 0, paymentSurcharge: 0, discountTotal: 0,
+    total: cart.subtotal.amount, currency: 'PLN', belowMinimumLines: [], quoteCommitmentRefusal: null,
+    ...totals,
+  } });
+}
+
+function orderPlaced(): Response {
+  return Response.json({ data: { id: 'o1', nextAction: { kind: 'none' } } }, { status: 201 });
+}
+
+const backendSentence = 'Raw backend explanation must not be shown.';
+function refusal(code: string, details?: StorefrontApiError['details'], status = 409, message = backendSentence): Response {
+  return Response.json({ error: { code, message, details, requestId: 'req_checkout' } }, { status });
+}
+
+const previewPath = '/api/v1/orders/preview-total';
+const placementPath = '/api/v1/orders';
+const requests: Array<{ path: string; method: string | undefined; body: Record<string, unknown> }> = [];
+const fetchBackend = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+  const path = new URL(String(url)).pathname;
+  const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+  requests.push({ path, method: init?.method, body });
+  if (path === previewPath && init?.method === 'POST') return previewReply(String(body.deliveryMethodId));
+  if (path === placementPath && init?.method === 'POST') {
+    if (placementReply) return placementReply();
+    if (failure instanceof StorefrontApiError) return refusal(failure.code, failure.details, failure.status, failure.message);
+    throw failure ?? new Error('fetch failed');
+  }
+  throw new Error(`Unexpected checkout test request: ${init?.method} ${path}`);
+});
+
+function checkoutPage(sp: Record<string, string> = {}) {
+  return CheckoutPage({ searchParams: Promise.resolve(sp) });
+}
+
+async function checkoutText(sp: Record<string, string>): Promise<string> {
+  return visibleText(renderToString(<>{await checkoutPage(sp)}</>));
+}
+
+async function failureText(sp: Record<string, string | string[]>): Promise<string> {
   const tree = await FailurePage({ searchParams: Promise.resolve(sp) });
   return visibleText(renderToString(<>{tree}</>));
 }
@@ -100,7 +155,323 @@ async function failureText(sp: Record<string, string>): Promise<string> {
 beforeEach(() => {
   locale = 'en-US';
   failure = null;
+  methodsAvailable = false;
+  displayMode = 'net_only';
+  cart = basket();
+  deliveryMethods = [delivery('delivery-1', 'PLN')];
+  paymentMethods = [{ id: 'payment-1', code: 'transfer', name: { 'en-US': 'Transfer' }, kind: 'bank_transfer', status: 'active', adapter: 'bank_transfer', additionalPrice: 0, rendererKey: null }];
+  previewReply = () => okPreview();
+  placementReply = null;
+  requests.length = 0;
+  vi.stubEnv('BACKEND_BASE_URL', 'http://backend.test');
+  vi.stubGlobal('fetch', fetchBackend);
   retry = { opened: true, nextAction: { kind: 'none' } };
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+const deliveryMismatch = { orderCurrency: 'PLN', lineCurrencies: ['PLN'], deliveryMethodCurrency: 'EUR' };
+const mixedMismatch = { orderCurrency: 'PLN', lineCurrencies: ['EUR', 'PLN'] };
+const offDefaultMismatch = { orderCurrency: 'PLN', lineCurrencies: ['EUR'] };
+const untrustedDetail = 'UNTRUSTED_CURRENCY_DIAGNOSTIC';
+const malformedMismatchDetails = [
+  { orderCurrency: untrustedDetail, lineCurrencies: ['EUR'], deliveryMethodCurrency: 'EUR' },
+  { ...offDefaultMismatch, deliveryMethodCurrency: untrustedDetail },
+  { ...offDefaultMismatch, lineCurrencies: [untrustedDetail] },
+];
+const lineRefusals = [
+  ['mixed', mixedMismatch],
+  ['homogeneous off-default', offDefaultMismatch],
+] as const;
+const copy = [
+  { language: 'en-US', delivery: /choose (?:a|another) delivery method\b[^.!]*\bPLN/i,
+    chooseDelivery: /(?:choose|select|change)\b[^.!]*delivery method/i,
+    previewFallback: 'The selected delivery method no longer matches your basket’s currency',
+    several: /(?:different|multiple|several) currencies|more than one currency/i, changed: 'The prices in your cart have changed',
+    offDefault: /(?:cannot|can[’']t) (?:be )?order(?:ed)?\b[^.!]*\b(?:shop|store)[^.!]*\bcurrent currency/i,
+    seller: /contact (?:the|your) seller/i, tryAgain: 'Try again', backToCart: 'Back to cart',
+    subtotal: 'Subtotal', netTotal: 'Net total', placeOrder: 'Place order' },
+  { language: 'pl-PL', delivery: /wybierz\b[^.!]*metodę dostawy\b[^.!]*\bPLN/i,
+    chooseDelivery: /(?:wybierz|zmień)\b[^.!]*metodę dostawy/i,
+    previewFallback: 'Wybrana metoda dostawy nie odpowiada już walucie koszyka',
+    several: /(?:różnych|wielu|kilku) walutach|więcej niż jednej walucie/i, changed: 'Ceny w Twoim koszyku uległy zmianie',
+    offDefault: /nie (?:można|możesz)\b[^.!]*(?:zamówić|złożyć zamówienia)[^.!]*\b(?:aktualnej|obecnej|bieżącej) walucie sklepu/i,
+    seller: /skontaktuj się ze? sprzedawcą/i, tryAgain: 'Spróbuj ponownie', backToCart: 'Wróć do koszyka',
+    subtotal: 'Suma częściowa', netTotal: 'Razem netto', placeOrder: 'Złóż zamówienie' },
+] as const;
+
+function expectLineGuidance(out: string, kind: (typeof lineRefusals)[number][0], words: (typeof copy)[number]) {
+  if (kind === 'mixed') {
+    expect.soft(out).toMatch(words.several);
+    expect.soft(out).toMatch(/\bPLN\b/);
+  } else {
+    expect.soft(out).toMatch(words.offDefault);
+    expect.soft(out).toMatch(words.seller);
+    expect.soft(out).not.toMatch(words.several);
+  }
+  expect.soft(out).not.toMatch(words.chooseDelivery);
+  expect.soft(out).not.toContain(backendSentence);
+}
+
+function previewedDeliveryIds() {
+  return requests.filter(({ path }) => path === previewPath).map(({ body }) => body.deliveryMethodId);
+}
+
+function placementRequests() {
+  return requests.filter(({ path }) => path === placementPath);
+}
+
+function placeButton(host: ParentNode, label: string) {
+  return [...host.querySelectorAll<HTMLButtonElement>('button[type="submit"]')].find((button) => button.textContent?.trim() === label);
+}
+
+function pln(amount: number): string {
+  return formatMoney(amount, 'PLN', locale).replace(/\s+/g, ' ');
+}
+
+function markup(tree: ReactNode) {
+  const host = document.createElement('div');
+  host.innerHTML = renderToString(<>{tree}</>);
+  return host;
+}
+
+function checkoutDisplay(host: HTMLElement): string {
+  // DOM serialization writes the formatter's nonbreaking space as &nbsp;.
+  return visibleText(host.innerHTML.replaceAll('&nbsp;', ' '));
+}
+
+async function checkoutMarkup() {
+  return markup(await checkoutPage());
+}
+
+function submitCheckout(page: ReactNode, deliveryMethodId: string): Promise<string> {
+  const action = actionsOf(page).get('submitAction')!;
+  return redirectOf(() => action(form({ deliveryAddressId: 'a1', billingSameAsShipping: 'on',
+    deliveryMethodId, paymentMethodId: 'payment-1' }) as never));
+}
+
+describe.each(copy)('checkout currency recovery ($language)', (words) => {
+  beforeEach(() => {
+    locale = words.language;
+    methodsAvailable = true;
+  });
+
+  it('explains a delivery refusal and rechecks the actual compatible radio selection', async () => {
+    // Simulate an option cached by the buyer just before its currency changed.
+    const formerSelection = 'delivery-old';
+    const compatible = 'delivery-pln';
+    deliveryMethods = [delivery(formerSelection, 'PLN'), delivery(compatible, 'PLN')];
+    previewReply = (methodId) => methodId === compatible
+      ? okPreview({ subtotal: 42.75, total: 42.75 })
+      : refusal('ORDER_CURRENCY_MISMATCH', deliveryMismatch);
+    const page = await checkoutPage();
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(page));
+      expect(previewedDeliveryIds()[0]).toBe(formerSelection);
+      const refused = visibleText(host.innerHTML);
+      expect.soft(refused).toMatch(words.delivery);
+      expect.soft(refused).not.toMatch(words.several);
+      expect.soft(refused).not.toMatch(words.seller);
+      expect.soft(refused).not.toContain(backendSentence);
+      expect.soft(refused).not.toContain(words.subtotal);
+      expect.soft(refused).not.toContain(words.netTotal);
+      expect.soft(placeButton(host, words.placeOrder)?.disabled).toBe(true);
+
+      const radio = host.querySelector<HTMLInputElement>(`input[name="deliveryMethodId"][value="${compatible}"]`);
+      expect(radio?.disabled).toBe(false);
+      await act(async () => radio!.click());
+      expect(radio!.checked).toBe(true);
+      expect.soft(previewedDeliveryIds()).toContain(compatible);
+      const recovered = checkoutDisplay(host);
+      expect.soft(recovered).not.toMatch(words.chooseDelivery);
+      expect.soft(recovered).not.toContain(words.previewFallback);
+      expect.soft(recovered).toContain(words.subtotal);
+      expect.soft(recovered).toContain(pln(42.75));
+      expect.soft(placeButton(host, words.placeOrder)?.disabled).toBe(false);
+      expect.soft(placementRequests()).toEqual([]);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  it.each(lineRefusals)('explains %s basket prices without suggesting another delivery method', async (kind, details) => {
+    cart = basket(details.lineCurrencies);
+    previewReply = () => refusal('ORDER_CURRENCY_MISMATCH', details);
+    const host = await checkoutMarkup();
+    const out = visibleText(host.innerHTML);
+    const guidance = [...host.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent).join(' ');
+
+    expect.soft(previewedDeliveryIds()).toContain('delivery-1');
+    expectLineGuidance(guidance, kind, words);
+    expect.soft(guidance).not.toContain(words.previewFallback);
+    expect.soft(out).not.toContain(words.subtotal);
+    expect.soft(out).not.toContain(words.netTotal);
+    expect.soft(placeButton(host, words.placeOrder)?.disabled).toBe(true);
+    expect.soft(placementRequests()).toEqual([]);
+  });
+
+  it('uses successful preview totals for stale mixed snapshots and only places on explicit submission', async () => {
+    cart = basket(['PLN', 'EUR']);
+    cart.grandTotal = { amount: 58, currency: 'PLN' };
+    const priced = { subtotal: 54, taxTotal: 12.42, total: 66.42, currency: 'PLN' };
+    previewReply = () => okPreview(priced);
+    placementReply = orderPlaced;
+    const page = await checkoutPage();
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(page));
+      const out = checkoutDisplay(host);
+      expect.soft(previewedDeliveryIds()).toContain('delivery-1');
+      expect.soft(host.querySelector<HTMLInputElement>('input[name="deliveryMethodId"][value="delivery-1"]')?.checked).toBe(true);
+      expect.soft(out).not.toMatch(words.several);
+      expect.soft(out).not.toMatch(words.chooseDelivery);
+      expect.soft(out).not.toMatch(words.offDefault);
+      expect.soft(out).not.toContain(words.changed);
+      expect.soft(out).not.toContain(words.previewFallback);
+      expect.soft(out).toContain(words.subtotal);
+      expect.soft(out).toContain(pln(priced.subtotal));
+      expect.soft(out).toContain(pln(priced.total));
+      expect.soft(out).not.toContain(pln(cart.subtotal.amount));
+      expect.soft(out).not.toContain(pln(cart.grandTotal.amount));
+      expect.soft(placeButton(host, words.placeOrder)?.disabled).toBe(false);
+      expect(placementRequests()).toEqual([]);
+
+      expect(await submitCheckout(page, 'delivery-1')).toBe('/checkout/success?id=o1');
+      expect(placementRequests()).toMatchObject([{ method: 'POST', body: { deliveryMethodId: 'delivery-1' } }]);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('returns through the localized failure page to the basket refreshed by placement', async () => {
+    cart = basket(['PLN', 'PLN']);
+    const lines = [{ productId: 'p2', variantId: null, quantity: 3,
+      previousUnitPrice: '10.0000', currentUnitPrice: '8.0000', currency: 'PLN' }];
+    previewReply = () => okPreview({ subtotal: 54, total: 54 });
+    placementReply = () => {
+      // The backend refuses the POST, rolls back, and refreshes the stored basket.
+      cart = { ...cart, items: cart.items.map((item) => item.id === 'l2'
+        ? { ...item, unitPrice: { amount: 8, currency: 'PLN' } } : item),
+      subtotal: { amount: 54, currency: 'PLN' }, grandTotal: { amount: 54, currency: 'PLN' } };
+      placementReply = orderPlaced;
+      return refusal('CART_PRICE_CHANGED', { lines });
+    };
+
+    const checkout = await checkoutPage();
+    expect(placementRequests()).toEqual([]);
+    const target = new URL(await submitCheckout(checkout, 'delivery-1'), 'http://store.test');
+    expect(target.pathname).toBe('/checkout/failure');
+    expect(target.searchParams.get('reason')).toBe('CART_PRICE_CHANGED');
+    const failurePage = markup(await FailurePage({ searchParams: Promise.resolve(Object.fromEntries(target.searchParams)) }));
+    expect(visibleText(failurePage.innerHTML)).toContain(words.changed);
+    expect(visibleText(failurePage.innerHTML)).not.toContain(backendSentence);
+    expect(failurePage.querySelector('a[href="/checkout"]')?.textContent).toContain(words.tryAgain);
+    expect(failurePage.querySelector('a[href="/cart"]')?.textContent).toContain(words.backToCart);
+    expect(placementRequests()).toHaveLength(1);
+
+    // Follow Try again: a fresh preview, not a write or an automatic second placement.
+    const retriedPage = await checkoutPage();
+    const retried = markup(retriedPage);
+    expect(previewedDeliveryIds()).toEqual(['delivery-1', 'delivery-1']);
+    expect(checkoutDisplay(retried)).toContain(pln(54));
+    expect(checkoutDisplay(retried)).not.toContain(words.changed);
+    expect(placeButton(retried, words.placeOrder)?.disabled).toBe(false);
+    expect(requests.map(({ path }) => path)).toEqual([previewPath, placementPath, previewPath]);
+    expect(cart.items.map(({ quantity }) => quantity)).toEqual([3, 3]);
+    expect(await submitCheckout(retriedPage, 'delivery-1')).toBe('/checkout/success?id=o1');
+    expect(placementRequests()).toHaveLength(2);
+  });
+});
+
+it.each([undefined, ...malformedMismatchDetails])('hides totals and keeps generic guidance for unusable preview details (%j)', async (details) => {
+  methodsAvailable = true;
+  previewReply = () => refusal('ORDER_CURRENCY_MISMATCH', details);
+  const host = await checkoutMarkup();
+  const out = visibleText(host.innerHTML);
+  expect(out).toContain(copy[0].previewFallback);
+  expect(out).not.toContain(untrustedDetail);
+  expect(out).not.toContain('Subtotal');
+  expect(out).not.toContain('Net total');
+  expect(placeButton(host, 'Place order')?.disabled).toBe(true);
+});
+
+it('labels the review’s line amounts net on a gross-only channel, and only there', async () => {
+  methodsAvailable = true;
+  const amount = formatMoney(cart.items[0]!.unitPrice.amount * cart.items[0]!.quantity, 'PLN', 'en-US').replace(/\s+/g, ' ');
+  for (const [mode, labelled] of [['gross_only', true], ['net_only', false], ['both', false], ['none', false]] as const) {
+    displayMode = mode;
+    const text = (await checkoutText({})).replace(/\s+/g, ' ');
+    expect(text, mode).toContain(amount);
+    expect(text.includes(`${amount} net`), mode).toBe(labelled);
+  }
+});
+
+it('keeps a newer delivery preview when an older selection finishes last', async () => {
+  methodsAvailable = true;
+  deliveryMethods = ['delivery-1', 'delivery-2', 'delivery-3'].map((id) => delivery(id, 'PLN'));
+  let resolveOlder!: (response: Response) => void;
+  const older = new Promise<Response>((resolve) => { resolveOlder = resolve; });
+  previewReply = (id) => id === 'delivery-2' ? older : okPreview({ subtotal: 42.75, total: 42.75 });
+  const page = await checkoutPage();
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const radio = (id: string) => host.querySelector<HTMLInputElement>(`input[name="deliveryMethodId"][value="${id}"]`)!;
+  try {
+    await act(async () => root.render(page));
+    await act(async () => radio('delivery-2').click());
+    expect(previewedDeliveryIds()).toEqual(['delivery-1', 'delivery-2']);
+    expect(placeButton(host, 'Place order')?.disabled).toBe(true);
+    expect(checkoutDisplay(host)).not.toContain('Subtotal');
+
+    await act(async () => radio('delivery-3').click());
+    expect(previewedDeliveryIds()).toEqual(['delivery-1', 'delivery-2', 'delivery-3']);
+    await act(async () => resolveOlder(refusal('ORDER_CURRENCY_MISMATCH', deliveryMismatch)));
+    expect(radio('delivery-3').checked).toBe(true);
+    expect(placeButton(host, 'Place order')?.disabled).toBe(false);
+    expect(checkoutDisplay(host)).toContain(pln(42.75));
+    expect(checkoutDisplay(host)).not.toMatch(copy[0].chooseDelivery);
+    expect(placementRequests()).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('blocks checkout and hides stored totals when preview cannot confirm an orderable price', async () => {
+  methodsAvailable = true;
+  previewReply = () => refusal('CART_PRODUCT_UNPRICED', undefined, 422);
+  const host = await checkoutMarkup();
+  expect(placeButton(host, 'Place order')?.disabled).toBe(true);
+  expect(checkoutDisplay(host)).not.toContain('Subtotal');
+  expect(checkoutDisplay(host)).not.toContain(backendSentence);
+  expect(placementRequests()).toEqual([]);
+});
+
+it('previews when an Apple Pay-only checkout gains a selectable method after hydration', async () => {
+  methodsAvailable = true;
+  paymentMethods = [{ ...paymentMethods[0]!, code: 'acme_apple_pay', kind: 'gateway' }];
+  vi.stubGlobal('ApplePaySession', { canMakePayments: () => true, supportsVersion: () => true });
+  const page = await checkoutPage();
+  expect(previewedDeliveryIds()).toEqual([]);
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(page));
+    expect(requests).toMatchObject([{ path: previewPath, body: { paymentMethodId: 'payment-1' } }]);
+    expect(placeButton(host, 'Place order')?.disabled).toBe(false);
+    expect(placementRequests()).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });
 
 describe('a crafted ?reason= never reaches the checkout failure page', () => {
@@ -125,6 +496,11 @@ describe('each placement code reads in English and Polish on the failure page', 
       'CART_PRICE_CHANGED',
       'The prices in your cart have changed. Review your cart and place the order again.',
       'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',
+    ],
+    [
+      'ORDER_CURRENCY_MISMATCH',
+      'The basket prices and delivery method must use one currency. Review the basket; if its prices match, choose a delivery method in that currency.',
+      'Ceny w koszyku i metoda dostawy muszą być w jednej walucie. Sprawdź koszyk; jeśli ceny są w jednej walucie, wybierz metodę dostawy w tej walucie.',
     ],
     [
       'LIMIT_INSUFFICIENT',
@@ -302,6 +678,81 @@ describe('checkout’s placement redirects with a code, never a sentence', () =>
     expect(await submit()).toBe('/checkout/failure?reason=PLACE_FAILED');
     failure = null;
     expect(await submit()).toBe('/checkout/failure?reason=PLACE_FAILED');
+  });
+});
+
+describe('currency refusals from the placement POST', () => {
+  it.each([undefined, untrustedDetail, ['PLN', 'EUR']])('drops missing, invalid or repeated URL currency hints (%j)', async (currency) => {
+    const figures = currency === undefined ? {} : { currency };
+    const out = await failureText({ reason: 'ORDER_CURRENCY_MISMATCH.off_default_prices', ...figures });
+    expect(out).toContain('The basket prices and delivery method must use one currency.');
+    expect(out).not.toContain(untrustedDetail);
+    expect(out).not.toMatch(copy[0].seller);
+    expect(out).not.toMatch(/\b(?:PLN|EUR)\b/);
+  });
+
+  it('ignores an unknown currency reason even with a valid currency hint', async () => {
+    const out = await failureText({ reason: 'ORDER_CURRENCY_MISMATCH.unknown', currency: 'PLN' });
+    expect(out).not.toContain('ORDER_CURRENCY_MISMATCH');
+    expect(out).not.toContain('PLN');
+  });
+
+  it.each(copy)('preserves a delivery refusal through the localized failure page ($language)', async (words) => {
+    locale = words.language;
+    methodsAvailable = true;
+    // The preview succeeded, but the method changed currency before placement.
+    placementReply = () => refusal('ORDER_CURRENCY_MISMATCH', deliveryMismatch);
+    const target = new URL(await submitCheckout(await checkoutPage(), 'delivery-1'), 'http://store.test');
+    expect(placementRequests()).toMatchObject([{ method: 'POST', body: { deliveryMethodId: 'delivery-1' } }]);
+    expect(target.pathname).toBe('/checkout/failure');
+    expect(target.searchParams.get('reason')).toMatch(/^ORDER_CURRENCY_MISMATCH(?:\.[a-z_]+)?$/);
+    const diagnostics = [...target.searchParams.values()].join(' ');
+    expect(diagnostics).not.toContain(backendSentence);
+    expect(diagnostics).not.toContain('req_checkout');
+    const out = await failureText(Object.fromEntries(target.searchParams));
+    expect.soft(out).toMatch(words.delivery);
+    expect.soft(out).not.toMatch(words.several);
+    expect.soft(out).not.toMatch(words.seller);
+    expect.soft(out).not.toContain(backendSentence);
+  });
+
+  describe.each(copy)('localized line refusals ($language)', (words) => {
+    it.each(lineRefusals)('preserves the %s price refusal through the failure page', async (kind, details) => {
+      locale = words.language;
+      methodsAvailable = true;
+      placementReply = () => refusal('ORDER_CURRENCY_MISMATCH', { ...details, internalNote: untrustedDetail });
+      const target = new URL(await submitCheckout(await checkoutPage(), 'delivery-1'), 'http://store.test');
+      expect(placementRequests()).toHaveLength(1);
+      expect(target.pathname).toBe('/checkout/failure');
+      expect(target.searchParams.get('reason')).toMatch(/^ORDER_CURRENCY_MISMATCH(?:\.[a-z_]+)?$/);
+      const diagnostics = [...target.searchParams.values()].join(' ');
+      expect(diagnostics).not.toContain(backendSentence);
+      expect(diagnostics).not.toContain(untrustedDetail);
+      expect(diagnostics).not.toContain('req_checkout');
+      expectLineGuidance(await failureText(Object.fromEntries(target.searchParams)), kind, words);
+    });
+  });
+
+  it.each([undefined, ...malformedMismatchDetails])('keeps generic currency recovery with unusable placement details (%j)', async (details) => {
+    placementReply = () => refusal('ORDER_CURRENCY_MISMATCH', details);
+    const target = new URL(await submitCheckout(await checkoutPage(), 'delivery-1'), 'http://store.test');
+    expect(target.pathname).toBe('/checkout/failure');
+    expect(target.search).toBe('?reason=ORDER_CURRENCY_MISMATCH');
+    const out = await failureText(Object.fromEntries(target.searchParams));
+    expect(out).toContain('The basket prices and delivery method must use one currency.');
+    expect(out).not.toContain(backendSentence);
+    expect(out).not.toContain(untrustedDetail);
+  });
+
+  it('previews and places a compatible checkout', async () => {
+    methodsAvailable = true;
+    placementReply = orderPlaced;
+    const host = await checkoutMarkup();
+    expect(visibleText(host.innerHTML)).toContain('Net total');
+    expect(placeButton(host, 'Place order')?.disabled).toBe(false);
+    expect(placementRequests()).toEqual([]);
+    expect(await submitCheckout(await checkoutPage(), 'delivery-1')).toBe('/checkout/success?id=o1');
+    expect(placementRequests()).toMatchObject([{ method: 'POST', body: { deliveryMethodId: 'delivery-1' } }]);
   });
 });
 

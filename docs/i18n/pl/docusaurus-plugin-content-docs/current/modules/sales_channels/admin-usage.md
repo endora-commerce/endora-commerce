@@ -142,7 +142,9 @@ ostrzeżenie; znika, jeśli przywrócisz poprzednią wartość.
 - **Zmiana języków kanału też zmienia adresy**: nowy język dostaje prefiks, a dodanie drugiego
   wariantu języka (`en-GB` obok `en-US`) przełącza oba na pełne prefiksy (`/en-us`, `/en-gb`),
   podczas gdy `/en` nadal przekierowuje.
-- Przeglądarki mogą pamiętać zapisane trwałe przekierowanie do godziny po zmianie.
+- Przeglądarki nie zapamiętują przekierowań między starymi a nowymi adresami. Każdy serwer sklepu
+  dowiaduje się o zmianie w ciągu około minuty, więc gdy sklep obsługuje ich kilka, przez tę minutę
+  mogą przekierowywać na różne adresy.
 - Operatorzy z dostępem tylko do odczytu kanałów sprzedaży widzą przełącznik wyłączony.
 - Strony CMS, której slug zaczyna się od prefiksu języka (na przykład `en`), nie można
   zapisać; istniejąca jest oznaczona na liście stron CMS jako zasłonięta prefiksem języka.
@@ -187,6 +189,23 @@ to mechaniczna praca do wykonania później) ma na dole kartę **Sales channels*
   potwierdzisz przepisanie do kanału domyślnego, system przypisze ją do domyślnego kanału
   systemowego, zanim zakończy usuwanie.
 
+Sekcja **Kanały sprzedaży** edytora kategorii działa tak samo i zmienia się od razu, ale przypisania
+kategorii decydują też o tym, co kanał pokazuje: zobacz
+[Wybór kategorii, które pokazuje kanał](#category-assignments).
+
+## Wybór kategorii, które pokazuje kanał {#category-assignments}
+
+Kanał bez żadnej przypisanej kategorii pokazuje wszystkie kategorie. Przypisanie kanałowi pierwszej
+kategorii go ogranicza: od tej chwili pokazuje tylko przypisane do niego kategorie, których wszystkie
+kategorie nadrzędne również są do niego przypisane. Edytor kategorii pyta przed tym pierwszym
+przypisaniem oraz przed usunięciem jedynej kategorii przypisanej do kanału, po którym kanał znowu
+pokazuje wszystkie kategorie. Usunięcie kategorii z kanału ukrywa w nim także jej podkategorie, chyba że
+była jedyną kategorią przypisaną do tego kanału. Przypisania usuniętych kategorii się nie liczą. Sekcja
+wymienia kanały, do których kategoria nie jest przypisana („Nieprzypisana w kanałach: …”), i podaje kategorie nadrzędne, które ją ukrywają tam, gdzie
+jest przypisana.
+
+Strona modułu Catalog opisuje regułę w pełni, w części *Kategorie w kanale sprzedaży*.
+
 ## Kilka storefrontów
 
 Aby uruchomić dwa storefronty na tym samym backendzie (np. `serwisA.com` i `serwisB.com`), ustaw w
@@ -205,7 +224,7 @@ każdym wywołaniu backendu, także w wywołaniach, które jego strony wykonują
 
 W każdym storefroncie:
 
-- **produkty, kategorie, ceny i promocje** to te przypisane do jego kanału;
+- **produkty, ceny i promocje** to te przypisane do jego kanału, a **kategorie** działają tak, jak opisuje [Wybór kategorii, które pokazuje kanał](#category-assignments);
 - **niezalogowani odwiedzający** są obsługiwani tylko wtedy, gdy kanał jest dla nich otwarty;
 - **zalogowani klienci** są obsługiwani tylko wtedy, gdy ich organizacja jest przypisana do kanału;
 - **koszyki** należą do sklepu, w którym je napełniono: klient kupujący w dwóch sklepach ma koszyk w

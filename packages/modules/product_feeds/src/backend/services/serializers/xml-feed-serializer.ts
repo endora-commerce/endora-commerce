@@ -41,9 +41,8 @@ const INVALID_XML_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u00
  * Escapes the five XML predefined entities. Order matters: `&` first, or the
  * ampersands introduced by the later replacements would be escaped again.
  *
- * Same rules as `seo/services/sitemap-generator.service.ts`, re-implemented here
- * rather than imported — that is another module's internal (Principle I) and
- * its `renderSitemap` buffers, which is exactly what this module must not do.
+ * Same rules as `escapeSitemapXml` in `@endora-commerce/contracts`, which
+ * `seo` renders its sitemap files with.
  */
 export function escapeXmlValue(value: string): string {
   return value

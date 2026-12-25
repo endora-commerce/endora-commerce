@@ -272,6 +272,7 @@
   "convertToCompany.field.vatStatus": "VAT status",
   "convertToCompany.field.validate": "Validate the tax ID after converting",
   "vatStatus.vat_payer": "VAT payer",
+  "vatStatus.vat_payer_personal": "VAT charged",
   "vatStatus.vat_exempt": "VAT exempt",
   "vatStatus.reverse_charge": "Reverse charge",
   "detail.orderConfirmationEmails": "Order confirmation e-mails",

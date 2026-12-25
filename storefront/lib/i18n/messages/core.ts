@@ -40,6 +40,7 @@ export const core = defineMessages({
     'catalog.sort.priceAsc': 'Price: lowest first',
     'catalog.sort.priceDesc': 'Price: highest first',
     'catalog.price.heading': 'Price',
+    'catalog.price.headingNet': 'Net price',
     'catalog.price.min': 'From',
     'catalog.price.max': 'To',
     'catalog.price.apply': 'Apply price range',
@@ -169,12 +170,16 @@ export const core = defineMessages({
     'checkout.quoteEnded.heading.lapsed': 'The quote has expired',
     'checkout.quoteEnded.heading.withdrawn': 'The quote is no longer in force',
     'checkout.quoteEnded.heading.unavailable': 'Quote prices cannot be confirmed',
+    // `specs/219-quote-base-document/` (FR-054) — the quote was closed by the share of a newer one.
+    'checkout.quoteEnded.heading.superseded': 'The quote was replaced by a newer one',
     'checkout.quoteEnded.body.lapsed':
       'The prices in your basket were agreed on a quote whose validity date has passed, so the order cannot be placed at them. Ask your sales representative for a new quote, or remove the quoted items from your basket.',
     'checkout.quoteEnded.body.withdrawn':
       'The prices in your basket were agreed on a quote that no longer applies, so the order cannot be placed at them. Ask your sales representative for a new quote, or remove the quoted items from your basket.',
     'checkout.quoteEnded.body.unavailable':
       'The prices in your basket were agreed on a quote that cannot be confirmed at the moment. Remove the quoted items from your basket to order at current prices.',
+    'checkout.quoteEnded.body.superseded':
+      'The prices in your basket were agreed on a quote that was replaced by a newer one, so the order cannot be placed at them. Order from the newer quote, or remove the quoted items from your basket.',
     'checkout.quoteEnded.toQuotes': 'Your quote requests',
     'checkout.quoteEnded.toCart': 'Go to basket',
     'checkout.quoteEnded.blocked': 'The prices in your basket come from a quote that can no longer be ordered.',
@@ -232,6 +237,7 @@ export const core = defineMessages({
     'search.unavailable': 'Search is temporarily unavailable.',
     'search.seeAllResults': 'See all results',
     'common.searchAction': 'Search',
+    'pagination.previous': 'Previous page',
     'pagination.next': 'Next page',
     'product.attributes.tabTitle': 'Specifications',
     'product.attributes.boolean.yes': 'Yes',
@@ -338,7 +344,7 @@ export const core = defineMessages({
     'checkout.address.street': 'Street and number',
     'checkout.address.postalCode': 'Postal code',
     'checkout.address.city': 'City',
-    'checkout.address.country': 'Country (e.g. PL)',
+    'checkout.address.country': 'Choose a country',
     'checkout.address.phone': 'Phone (optional)',
     'checkout.address.billingCompanyTitle': 'Billing company details',
     'checkout.address.billingCompanyHint':
@@ -359,7 +365,7 @@ export const core = defineMessages({
     'checkout.payer.delivery': 'Delivery and payment charges',
     'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Total to pay',
-    'checkout.payer.totalsUnavailable': 'The totals for this payer could not be computed. Placing the order will check them again.',
+    'checkout.payer.totalsUnavailable': 'The totals for this payer could not be computed. You can still place the order: the amounts are checked again when you do.',
     'checkout.shipping.title': 'Delivery method',
     'checkout.shipping.empty':
       'No delivery method is available for your account on this sales channel.',
@@ -552,6 +558,14 @@ export const core = defineMessages({
       'Nothing has been lost. Your cart, your account and any order you have already placed are untouched.',
     'serviceUnavailable.retry': 'Try again',
     'serviceUnavailable.retryHint': 'It is usually worth trying again in about a minute.',
+    // `app/error.tsx` and `app/global-error.tsx`: a page whose render failed (issue #2916).
+    'pageError.status': 'Page not loaded',
+    'pageError.heading': 'We could not load this page.',
+    'pageError.body': 'Something went wrong on our side, or it took too long. Please try again.',
+    'pageError.retry': 'Try again',
+    'pageError.retryHint': 'If it does not help, wait a minute and try once more.',
+    'pageError.reassurance': 'Your cart, your account and any order you have already placed are untouched.',
+    'pageError.referencePrefix': 'Reference: ',
     // Feature 163 (T095): the words a page-builder carousel speaks to assistive
     // technology. `{n}` and `{m}` are filled in by the carousel.
     'cms.carousel.label': 'Carousel',
@@ -572,6 +586,7 @@ export const core = defineMessages({
     /** Feature 196 (FR-018): the newsletter's consents changed since the page was rendered. */
     'newsletter.signup.consentReload': 'The consents have changed. Please reload the page and try again.',
     'newsletter.signup.required': 'required',
+    'newsletter.signup.topicsLegend': 'Topics',
     'newsletter.signup.pending': 'Almost done: check your inbox and confirm your subscription.',
     'newsletter.signup.active': 'Thank you, you are subscribed.',
     'newsletter.signup.consent': 'Please accept the consent to subscribe.',
@@ -630,6 +645,7 @@ export const core = defineMessages({
     'catalog.sort.priceAsc': 'Cena: od najniższej',
     'catalog.sort.priceDesc': 'Cena: od najwyższej',
     'catalog.price.heading': 'Cena',
+    'catalog.price.headingNet': 'Cena netto',
     'catalog.price.min': 'Od',
     'catalog.price.max': 'Do',
     'catalog.price.apply': 'Zastosuj zakres cen',
@@ -758,12 +774,15 @@ export const core = defineMessages({
     'checkout.quoteEnded.heading.lapsed': 'Oferta straciła ważność',
     'checkout.quoteEnded.heading.withdrawn': 'Oferta już nie obowiązuje',
     'checkout.quoteEnded.heading.unavailable': 'Nie można potwierdzić cen z oferty',
+    'checkout.quoteEnded.heading.superseded': 'Oferta została zastąpiona nowszą',
     'checkout.quoteEnded.body.lapsed':
       'Ceny w koszyku uzgodniono w ofercie, której termin ważności upłynął, więc nie można złożyć zamówienia po tych cenach. Poproś opiekuna handlowego o nową ofertę albo usuń z koszyka pozycje z oferty.',
     'checkout.quoteEnded.body.withdrawn':
       'Ceny w koszyku uzgodniono w ofercie, która już nie obowiązuje, więc nie można złożyć zamówienia po tych cenach. Poproś opiekuna handlowego o nową ofertę albo usuń z koszyka pozycje z oferty.',
     'checkout.quoteEnded.body.unavailable':
       'Ceny w koszyku uzgodniono w ofercie, której nie można teraz potwierdzić. Usuń z koszyka pozycje z oferty, aby zamówić po aktualnych cenach.',
+    'checkout.quoteEnded.body.superseded':
+      'Ceny w koszyku uzgodniono w ofercie, która została zastąpiona nowszą, więc nie można złożyć zamówienia po tych cenach. Zamów z nowszej oferty albo usuń z koszyka pozycje z oferty.',
     'checkout.quoteEnded.toQuotes': 'Twoje zapytania ofertowe',
     'checkout.quoteEnded.toCart': 'Przejdź do koszyka',
     'checkout.quoteEnded.blocked': 'Ceny w koszyku pochodzą z oferty, której nie można już zamówić.',
@@ -820,6 +839,7 @@ export const core = defineMessages({
     'search.unavailable': 'Wyszukiwarka chwilowo niedostępna.',
     'search.seeAllResults': 'Pokaż wszystkie wyniki',
     'common.searchAction': 'Szukaj',
+    'pagination.previous': 'Poprzednia strona',
     'pagination.next': 'Następna strona',
     'product.attributes.tabTitle': 'Parametry produktu',
     'product.attributes.boolean.yes': 'Tak',
@@ -903,7 +923,7 @@ export const core = defineMessages({
     'checkout.address.street': 'Ulica i numer',
     'checkout.address.postalCode': 'Kod pocztowy',
     'checkout.address.city': 'Miasto',
-    'checkout.address.country': 'Kraj (np. PL)',
+    'checkout.address.country': 'Wybierz kraj',
     'checkout.address.phone': 'Telefon (opcjonalnie)',
     'checkout.address.billingCompanyTitle': 'Dane firmy do rozliczenia',
     'checkout.address.billingCompanyHint':
@@ -924,7 +944,7 @@ export const core = defineMessages({
     'checkout.payer.delivery': 'Dostawa i opłaty za płatność',
     'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Do zapłaty',
-    'checkout.payer.totalsUnavailable': 'Nie udało się obliczyć kwot dla tego płatnika. Złożenie zamówienia sprawdzi je ponownie.',
+    'checkout.payer.totalsUnavailable': 'Nie udało się obliczyć kwot dla tego płatnika. Możesz mimo to złożyć zamówienie: kwoty zostaną wtedy sprawdzone ponownie.',
     'checkout.shipping.title': 'Metoda dostawy',
     'checkout.shipping.empty':
       'Brak metody dostawy dostępnej dla Twojego konta w tym kanale sprzedaży.',
@@ -1073,6 +1093,13 @@ export const core = defineMessages({
       'Nic nie zginęło. Twój koszyk, konto i wszystkie złożone wcześniej zamówienia są nienaruszone.',
     'serviceUnavailable.retry': 'Spróbuj ponownie',
     'serviceUnavailable.retryHint': 'Zwykle warto spróbować ponownie za około minutę.',
+    'pageError.status': 'Strona się nie wczytała',
+    'pageError.heading': 'Nie udało się wczytać tej strony.',
+    'pageError.body': 'Coś poszło nie tak po naszej stronie albo trwało zbyt długo. Spróbuj ponownie.',
+    'pageError.retry': 'Spróbuj ponownie',
+    'pageError.retryHint': 'Jeśli to nie pomoże, odczekaj minutę i spróbuj jeszcze raz.',
+    'pageError.reassurance': 'Twój koszyk, konto i złożone już zamówienia pozostają bez zmian.',
+    'pageError.referencePrefix': 'Numer referencyjny: ',
     'cms.carousel.label': 'Karuzela',
     'cms.carousel.previous': 'Poprzedni slajd',
     'cms.carousel.next': 'Następny slajd',
@@ -1088,6 +1115,7 @@ export const core = defineMessages({
     'newsletter.signup.fields': 'Uzupełnij wymagane pola.',
     'newsletter.signup.consentReload': 'Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.',
     'newsletter.signup.required': 'wymagane',
+    'newsletter.signup.topicsLegend': 'Tematy',
     'newsletter.signup.pending': 'Prawie gotowe: sprawdź skrzynkę i potwierdź zapis.',
     'newsletter.signup.active': 'Dziękujemy, zapis jest aktywny.',
     'newsletter.signup.consent': 'Zaznacz zgodę, aby się zapisać.',

@@ -27,6 +27,11 @@ describe('newsletter sign-up text in the page language (T179)', () => {
     expect(newsletterSignupText('pl-PL').required).toBe('wymagane');
   });
 
+  it('carries the heading over the topics (issue #3179)', () => {
+    expect(newsletterSignupText('en-US').topicsLegend).toBe('Topics');
+    expect(newsletterSignupText('pl-PL').topicsLegend).toBe('Tematy');
+  });
+
   it('carries the six sign-up messages in the page language (feature 200)', () => {
     const polish = newsletterSignupText('pl-PL');
     expect(polish.email).toBe('Podaj prawidłowy adres e-mail.');

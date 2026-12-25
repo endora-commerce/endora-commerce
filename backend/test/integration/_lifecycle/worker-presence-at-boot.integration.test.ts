@@ -94,8 +94,7 @@ function stubEm(rows: {
         }
         return [];
       },
-      create: (_entity: unknown, data: unknown): unknown => data,
-      flush: async (): Promise<void> => {},
+      execute: async (): Promise<unknown[]> => [],
     }) as unknown as EntityManager;
 }
 

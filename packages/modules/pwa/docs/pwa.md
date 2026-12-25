@@ -20,9 +20,17 @@ abstraction.
   color, upload an icon, and turn caching and push on/off in **Settings → PWA**.
   Each value can be global or overridden per Sales Channel. Changes apply within
   about a minute, no deploy needed.
+  The app's name, colours and icons can be read without signing in, also on a
+  channel closed to anonymous visitors: a browser needs them to install the app.
 - **Faster, offline-resilient storefront** — with caching on, repeat visits load
-  the shell from the device and a clear offline page shows when the network drops.
-  Prices, stock and cart are never cached — they always reflect live data.
+  the shop's script and style files from the device. Pages always come from the
+  shop while there is a connection, so prices, stock and cart are live. When the
+  network drops, the home page, listings, product pages and search results seen
+  before without signing in are shown as they were then, public prices included;
+  any other page is replaced by a clear offline page. This covers addresses
+  without a language prefix; a page under `/en/…` is not kept yet. A page seen by a signed-in
+  customer is never kept on the device, and neither is any page of a channel
+  closed to anonymous visitors.
 - **Push notifications** — when enabled, buyers can opt in to notifications.
   You can send a broadcast or targeted message from the admin; the admin asks
   for confirmation first, with the number of subscribed devices for a
@@ -154,6 +162,16 @@ Cache names are keyed by the build id. Set `NEXT_PUBLIC_BUILD_ID` (storefront)
 and `VITE_BUILD_ID` (admin) per deploy. The storefront SW does not `skipWaiting`
 on its own — `PwaRegister` shows a "new version available" prompt and only
 activates on the user's click, so an update never discards in-progress work.
+A new worker deletes everything an earlier one kept when it is activated.
+
+### Pages kept for offline use
+
+`storefront/public/service-worker.js` answers a navigation from the network and
+uses a kept copy only when the request fails. It keeps a page only when the
+response carries `x-storefront-anonymous-page`, which `storefront/middleware.ts`
+sets on a page requested without a session cookie on a channel open to anonymous
+visitors. The two files belong together: a storefront that takes over the worker
+without the middleware keeps no page for offline use.
 
 ## App-store wrapping checklist
 

@@ -249,6 +249,8 @@ export const subscriberListQuerySchema = z.object({
   q: z.string().optional(),
   /** Feature 196 (FR-024) — subscribers with no non-withdrawn record of this code. */
   missingConsent: newsletterConsentCodeSchema.optional(),
+  /** Subscribers owned by this customer account; never matched by address. */
+  customerAccountId: z.string().uuid().optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(200).default(50),
 });
@@ -354,12 +356,22 @@ export type RenderedEmail = z.infer<typeof renderedEmailSchema>;
 // (5) Automations
 // ---------------------------------------------------------------------------
 
+/**
+ * What tells a step from the others when the list is edited: a subscriber
+ * waiting in a paused automation goes on from the step with this id. Always
+ * present in an answer. In a request, a step without one is new; when no step
+ * of the list has one, the steps are matched with the stored ones instead.
+ */
+const automationStepIdSchema = z.string().uuid().optional();
+
 export const automationSendStepSchema = z.object({
+  id: automationStepIdSchema,
   type: z.literal('send'),
   subject: z.string().min(1),
   content: puckDataTreeSchema,
 });
 export const automationWaitStepSchema = z.object({
+  id: automationStepIdSchema,
   type: z.literal('wait'),
   days: z.number().int().positive().max(365),
 });
@@ -397,7 +409,13 @@ export const createAutomationRequestSchema = z.object({
   salesChannelId: z.string().uuid().optional(),
   language: z.string().min(2).max(12),
   reentryPolicy: reentryPolicySchema.default('once'),
-  steps: z.array(automationStepSchema),
+  steps: z.array(automationStepSchema).refine(
+    (steps) => {
+      const ids = steps.flatMap((step) => (step.id ? [step.id] : []));
+      return new Set(ids).size === ids.length;
+    },
+    { message: 'Two steps have the same id.' },
+  ),
 });
 export type CreateAutomationRequest = z.infer<typeof createAutomationRequestSchema>;
 
@@ -496,7 +514,12 @@ export type TestProviderRequest = z.infer<typeof testProviderRequestSchema>;
 
 export const testProviderResponseSchema = z.union([
   z.object({ ok: z.literal(true) }),
-  z.object({ ok: z.literal(false), error: z.string() }),
+  z.object({
+    ok: z.literal(false),
+    error: z.string(),
+    /** `not_configured`: no usable e-mail credential is chosen, so there was nothing to test. */
+    reason: z.literal('not_configured').optional(),
+  }),
 ]);
 export type TestProviderResponse = z.infer<typeof testProviderResponseSchema>;
 

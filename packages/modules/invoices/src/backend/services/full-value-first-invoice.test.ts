@@ -256,7 +256,7 @@ describe('invoices — a refused parcel stays off the first VAT invoice (#2787)'
   });
 });
 
-describe('invoices — a refused parcel is refunded in full (#2787, until PR 3)', () => {
+describe('invoices — nothing withheld on a refused parcel is charged on the VAT invoice (#2787)', () => {
   it('never charges an amount withheld on a refused line on the VAT invoice: no retained line is composed for it', async () => {
     const withheld: ReturnRefundsLookup = {
       refundsFor: async () => [{ resolutionType: 'refund', amount: '25.70', settlementState: 'issued' }],

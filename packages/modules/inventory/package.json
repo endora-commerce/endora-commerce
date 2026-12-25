@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-inventory",
-  "version": "0.116.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "Multi-warehouse stock levels, fulfilment strategy, and storefront display modes.",
@@ -37,6 +37,10 @@
     "./admin": {
       "types": "./dist/admin/index.d.ts",
       "default": "./dist/admin/index.js"
+    },
+    "./test-support": {
+      "types": "./dist/test-support/index.d.ts",
+      "default": "./dist/test-support/index.js"
     },
     "./tailwind.css": "./tailwind.css",
     "./package.json": "./package.json"

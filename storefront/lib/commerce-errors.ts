@@ -34,6 +34,7 @@ const COMMERCE_API_ERROR_KEYS = {
   'ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending': 'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending',
   'ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected': 'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected',
   ORDER_DELIVERY_METHOD_UNAVAILABLE: 'commerce.error.ORDER_DELIVERY_METHOD_UNAVAILABLE',
+  ORDER_CURRENCY_MISMATCH: 'commerce.error.ORDER_CURRENCY_MISMATCH',
   'ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_allowed_for_organization':
     'commerce.error.ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_allowed_for_organization',
   'ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_in_sales_channel':
@@ -55,6 +56,8 @@ const COMMERCE_API_ERROR_KEYS = {
   'QUOTE_VALIDITY_ENDED.lapsed': 'commerce.error.QUOTE_VALIDITY_ENDED.lapsed',
   'QUOTE_VALIDITY_ENDED.withdrawn': 'commerce.error.QUOTE_VALIDITY_ENDED.withdrawn',
   'QUOTE_VALIDITY_ENDED.unavailable': 'commerce.error.QUOTE_VALIDITY_ENDED.unavailable',
+  // `specs/219-quote-base-document/` (FR-054) — a newer quote replaced the one the basket is priced at.
+  'QUOTE_VALIDITY_ENDED.superseded': 'commerce.error.QUOTE_VALIDITY_ENDED.superseded',
   ORGANIZATION_PERMISSION_REQUIRED: 'commerce.error.ORGANIZATION_PERMISSION_REQUIRED',
   // Issue #628 — a promotion's last use went between the cart and placement. One sentence with
   // or without a coupon: the backend's `with_coupon` names the code, which a URL never carries.

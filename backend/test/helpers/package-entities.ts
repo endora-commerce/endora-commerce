@@ -46,6 +46,7 @@ import type { NewsletterAutomationRun as NewsletterAutomationRunRow } from '../.
 import type { NewsletterCampaign as NewsletterCampaignRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-campaign.entity.js';
 import type { NewsletterCustomField as NewsletterCustomFieldRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-custom-field.entity.js';
 import type { NewsletterEmailBlock as NewsletterEmailBlockRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-email-block.entity.js';
+import type { NewsletterEngagementEvent as NewsletterEngagementEventRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-engagement-event.entity.js';
 import type { NewsletterSendRecord as NewsletterSendRecordRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-send-record.entity.js';
 import type { NewsletterSubscriber as NewsletterSubscriberRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-subscriber.entity.js';
 import type { NewsletterSubscriberTag as NewsletterSubscriberTagRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-subscriber-tag.entity.js';
@@ -90,6 +91,7 @@ import type { FormLayoutOverride as FormLayoutOverrideRow } from '../../../packa
 import type { FormLayoutOperation as FormLayoutOperationRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.js';
 import type { CustomerAddress as CustomerAddressRow } from '../../../packages/modules/customers/src/backend/entities/customer-address.entity.js';
 import type { CustomerAccount as CustomerAccountRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
+import type { CustomerCommunicationConsent as CustomerCommunicationConsentRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent.entity.js';
 import type { CustomerGroup as CustomerGroupRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-group.entity.js';
 import type { PasswordResetToken as PasswordResetTokenRow } from '../../../packages/modules/customer_accounts/src/backend/entities/password-reset-token.entity.js';
 import type { AvailabilityNotification as AvailabilityNotificationRow } from '../../../packages/modules/inventory/src/backend/entities/availability-notification.entity.js';
@@ -167,6 +169,11 @@ import type { Form as FormRow } from '../../../packages/modules/forms/src/backen
 import type { FormVersion as FormVersionRow } from '../../../packages/modules/forms/src/backend/entities/form-version.entity.js';
 import type { FormEntry as FormEntryRow } from '../../../packages/modules/forms/src/backend/entities/form-entry.entity.js';
 import type { FormEntryNote as FormEntryNoteRow } from '../../../packages/modules/forms/src/backend/entities/form-entry-note.entity.js';
+import type { ProductReview as ProductReviewRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review.entity.js';
+import type { ProductReviewReport as ProductReviewReportRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-report.entity.js';
+import type { ProductReviewRatingSummary as ProductReviewRatingSummaryRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-rating-summary.entity.js';
+import type { ProductReviewRequest as ProductReviewRequestRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-request.entity.js';
+import type { ProductReviewAuthorWrite as ProductReviewAuthorWriteRow } from '../../../packages/modules/product_reviews/src/backend/entities/product-review-author-write.entity.js';
 import type { Task as TaskRow } from '../../../packages/modules/tasks/src/backend/entities/task.entity.js';
 import type { TaskAssignee as TaskAssigneeRow } from '../../../packages/modules/tasks/src/backend/entities/task-assignee.entity.js';
 import type { TaskTagAssignment as TaskTagAssignmentRow } from '../../../packages/modules/tasks/src/backend/entities/task-tag-assignment.entity.js';
@@ -567,6 +574,11 @@ export const NewsletterEmailBlock = classNamed<NewsletterEmailBlockRow>(
   'newsletter',
   'NewsletterEmailBlock',
 );
+export const NewsletterEngagementEvent = classNamed<NewsletterEngagementEventRow>(
+  installedModuleEntities,
+  'newsletter',
+  'NewsletterEngagementEvent',
+);
 export const NewsletterSendRecord = classNamed<NewsletterSendRecordRow>(
   installedModuleEntities,
   'newsletter',
@@ -823,6 +835,11 @@ export const CustomerAccount = classNamed<CustomerAccountRow>(
   installedModuleEntities,
   'customer_accounts',
   'CustomerAccount',
+);
+export const CustomerCommunicationConsent = classNamed<CustomerCommunicationConsentRow>(
+  installedModuleEntities,
+  'customer_accounts',
+  'CustomerCommunicationConsent',
 );
 export const CustomerGroup = classNamed<CustomerGroupRow>(
   installedModuleEntities,
@@ -1162,6 +1179,11 @@ export const Form = classNamed<FormRow>(installedModuleEntities, 'forms', 'Form'
 export const FormVersion = classNamed<FormVersionRow>(installedModuleEntities, 'forms', 'FormVersion');
 export const FormEntry = classNamed<FormEntryRow>(installedModuleEntities, 'forms', 'FormEntry');
 export const FormEntryNote = classNamed<FormEntryNoteRow>(installedModuleEntities, 'forms', 'FormEntryNote');
+export const ProductReview = classNamed<ProductReviewRow>(installedModuleEntities, 'product_reviews', 'ProductReview');
+export const ProductReviewReport = classNamed<ProductReviewReportRow>(installedModuleEntities, 'product_reviews', 'ProductReviewReport');
+export const ProductReviewRatingSummary = classNamed<ProductReviewRatingSummaryRow>(installedModuleEntities, 'product_reviews', 'ProductReviewRatingSummary');
+export const ProductReviewRequest = classNamed<ProductReviewRequestRow>(installedModuleEntities, 'product_reviews', 'ProductReviewRequest');
+export const ProductReviewAuthorWrite = classNamed<ProductReviewAuthorWriteRow>(installedModuleEntities, 'product_reviews', 'ProductReviewAuthorWrite');
 export const Task = classNamed<TaskRow>(installedModuleEntities, 'tasks', 'Task');
 export const TaskAssignee = classNamed<TaskAssigneeRow>(installedModuleEntities, 'tasks', 'TaskAssignee');
 export const TaskTagAssignment = classNamed<TaskTagAssignmentRow>(installedModuleEntities, 'tasks', 'TaskTagAssignment');
@@ -1200,6 +1222,11 @@ export type Form = FormRow;
 export type FormVersion = FormVersionRow;
 export type FormEntry = FormEntryRow;
 export type FormEntryNote = FormEntryNoteRow;
+export type ProductReview = ProductReviewRow;
+export type ProductReviewReport = ProductReviewReportRow;
+export type ProductReviewRatingSummary = ProductReviewRatingSummaryRow;
+export type ProductReviewRequest = ProductReviewRequestRow;
+export type ProductReviewAuthorWrite = ProductReviewAuthorWriteRow;
 export type Task = TaskRow;
 export type TaskAssignee = TaskAssigneeRow;
 export type TaskTagAssignment = TaskTagAssignmentRow;

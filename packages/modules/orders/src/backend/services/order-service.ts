@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  ORDER_PAYMENT_STATUS_CHANGED_EVENT,
   compareDecimals,
   lineAmountHalfUp,
   moneySum,
@@ -15,6 +16,7 @@ import {
   type InventoryStockReadPort,
   type NextAction,
   type OrderCreatedEventPayload,
+  type OrderPaymentStatusChangedEventV1,
   type OrderPlaceOrigin,
   type OriginReference,
   type PlaceOrderRequest,
@@ -39,6 +41,7 @@ import {
   sendOrderTransactionalEmail,
   type OrderEmailResult,
 } from './transactional-email-helper.js';
+import { orderEmailLanguage } from './order-email-language.js';
 
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -121,7 +124,7 @@ import { buildCarrySkipNote } from '../order-carry-note.js';
  * `PlacementStockSnapshot`, published records rather than the managed rows this
  * module could have moved any column of.
  */
-import type { CartPlacementApplyPort } from '@endora-commerce/mod-carts/ports';
+import type { CartLinePriceDrift, CartPlacementApplyPort } from '@endora-commerce/mod-carts/ports';
 import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
 import { releaseOrderAllocations } from './order-allocation-release.js';
 import type { OrderTransitionEffectService } from './order-transition-effect-service.js';
@@ -243,6 +246,13 @@ export interface OrderEvents extends Record<string, EventBase> {
     reason: string | null;
     businessId?: string | null;
   };
+  /**
+   * An operator's whole-order payment-status change committed and moved the
+   * status (`specs/215-product-reviews/` §1d). Emitted by
+   * {@link OrderService.transitionPaymentStatus} after the Command returned;
+   * in-process only.
+   */
+  'order.payment_status_changed.v1': OrderPaymentStatusChangedEventV1;
   // Feature 045 (T092) — fired post-commit per finalized promotion redemption.
   'promotion.used.v1': EventBase & {
     orderId: string;
@@ -444,6 +454,41 @@ interface QuoteRequestSourceAssessment {
 }
 
 /**
+ * A basket line's stock identity: product and variant (issue #2898). Lower
+ * case, the spelling PostgreSQL answers a `uuid` in and `inventory` matches by.
+ */
+const stockLineKey = (productId: string, variantId: string | null): string =>
+  `${productId}|${variantId ?? ''}`.toLowerCase();
+/** A line's stock row in one warehouse, as `lockStockForPlacement` answers it. */
+const stockLevelKey = (productId: string, variantId: string | null, warehouseId: string): string =>
+  `${stockLineKey(productId, variantId)}|${warehouseId.toLowerCase()}`;
+
+/**
+ * `specs/219-quote-base-document/` (research R-06) — the quotes a placement locks: the basket's mark
+ * and every quote a line relies on ({@link quotesReliedOn}), each once, in id order. Empty for an
+ * ordinary basket.
+ */
+export function quoteIdsToLock(
+  cart: { sourceQuoteRequestId: string | null },
+  items: ReadonlyArray<QuoteCommitmentLine>,
+): string[] {
+  const ids = new Set(quotesReliedOn(cart, items).quoteRequestIds);
+  if (cart.sourceQuoteRequestId) ids.add(cart.sourceQuoteRequestId);
+  return [...ids].sort();
+}
+
+/**
+ * The one lock helper placement and `lockForSupersession` share: a transaction-scoped advisory lock
+ * per quote, under the key placement has always used, taken one by one in the order given (callers
+ * pass the sorted set). Held to the end of `tx`'s transaction.
+ */
+export async function lockQuoteSources(tx: EntityManager, quoteRequestIds: readonly string[]): Promise<void> {
+  for (const id of quoteRequestIds) {
+    await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`orders.source_quote_request_id:${id}`]);
+  }
+}
+
+/**
  * Issue #167 — the refusal of a basket priced at a quote that no longer binds:
  * `410 QUOTE_VALIDITY_ENDED`, the code `convert-to-order` answers for the same
  * deadline, with the reason in `details.code` — the envelope's refusal token,
@@ -458,7 +503,9 @@ function quoteCommitmentEnded(reason: QuoteCommitmentRefusal): HttpError {
       ? 'The quote these prices were agreed on has expired; ask for a new quote before ordering.'
       : reason === 'withdrawn'
         ? 'The quote these prices were agreed on is no longer in force; ask for a new quote before ordering.'
-        : 'Prices agreed on a quote cannot be confirmed at the moment; remove the quoted items to order at current prices.',
+        : reason === 'superseded'
+          ? 'The quote these prices were agreed on was replaced by a newer one; order from the newer quote.'
+          : 'Prices agreed on a quote cannot be confirmed at the moment; remove the quoted items to order at current prices.',
     { code: reason },
   );
 }
@@ -853,8 +900,7 @@ export class OrderService {
     // admin-editable template; otherwise fall through to the legacy builder.
     const sender = this.getTransactionalEmailSender?.();
     if (sender) {
-      const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
-      const language = channel?.defaultLanguage ?? 'en-US';
+      const language = await orderEmailLanguage(em, order);
       // Issue #2457 — the totals and address labels in the channel's language
       // and wording, as the in-code builder's sentences are below.
       const labels = await resolveOrderTotalsLabels(this.translateCore, language, order.salesChannelId);
@@ -946,8 +992,7 @@ export class OrderService {
       (await this.neighbours.deliveryMethodRead()?.findById(order.deliveryMethodId)) ?? null;
     const shippingRendererKey =
       this.shippingAdapters?.get(deliveryMethod?.adapter ?? '')?.renderers?.email ?? null;
-    const channel = await em.findOne(SalesChannel, { id: order.salesChannelId });
-    const language = channel?.defaultLanguage ?? 'en-US';
+    const language = await orderEmailLanguage(em, order);
     // Spec 206 (FR-008 c) — the buyer's e-mail about an order on a channel:
     // that channel's wording, whatever request (or none) this runs in.
     const prose = await resolveOrderConfirmationProse(this.translate, language, order.salesChannelId);
@@ -1540,10 +1585,8 @@ export class OrderService {
       payerOrganizationId?: string | undefined;
       /**
        * The channel the previewed order would be placed on. The storefront
-       * route passes the request's resolved channel; when it is given, the
-       * preview refuses a method not offered there, exactly as the placement
-       * will (`method-channel-gate.ts`). A caller that names none previews
-       * the totals only.
+       * route passes the request's resolved channel. Like placement, preview
+       * uses the system default when no channel is named.
        */
       salesChannelId?: string | undefined;
     },
@@ -1570,21 +1613,9 @@ export class OrderService {
     belowMinimumLines: OrderPreviewTotalResponse['belowMinimumLines'];
     quoteCommitmentRefusal: QuoteCommitmentRefusal | null;
   }> {
-    // No `EntityManager` for the basket: it is read through a port now
-    // (feature 080, T048). The reads this method makes itself are the
-    // system-default channel, for a caller that names no channel, and — on a
-    // fork of this module's own `Order` table — the "already ordered" count of
-    // the quote-source assessment (feature 155, research R19), never a write seam.
+    // `cartReadPort` reads and prices the preview snapshot (D-169). Only
+    // placement passes its transaction to `cartPlacementApply`.
     const org = await this.neighbours.organizationDetails.findById(ctx.organizationId);
-    // The **standalone** read, through `cartReadPort` — no `EntityManager`,
-    // because this method opens no transaction and a read handed one is a
-    // write seam re-opened to serve a read (D-169). Placement's own read is a
-    // different port for exactly that reason; see `cartPlacementApply` below.
-    //
-    // `CartReadPort`'s own doc block recorded this seam as a port published for
-    // a demand the tree had ruled out, and asked whoever settled the
-    // escalation to write the real consumer down. This is it (feature 080,
-    // T048).
     //
     // `organizationId: null` is deliberate and preserves the query this
     // replaces exactly. `CartReadPort` adds an `organization_id` predicate when
@@ -1598,10 +1629,13 @@ export class OrderService {
     // The basket previewed is the one of the channel previewed
     // (`specs/154-sales-channel-access/`), resolved the way placement resolves
     // the order's: the channel named, else the system default.
-    const basketChannelId =
-      req.salesChannelId ??
-      (await this.emFactory().findOne(SalesChannel, { systemDefault: true }, { fields: ['id'] }))?.id;
-    if (!basketChannelId) throw new NoSystemDefaultChannel();
+    const em = this.emFactory();
+    const basketChannel =
+      (req.salesChannelId ? await em.findOne(SalesChannel, { id: req.salesChannelId }) : null) ??
+      (await em.findOne(SalesChannel, { systemDefault: true }));
+    if (!basketChannel) throw new NoSystemDefaultChannel();
+    const basketChannelId = basketChannel.id;
+    const orderCurrency = basketChannel.defaultCurrency;
     const basket = await this.neighbours.cartRead.findActiveForCustomer({
       customerAccountId: ctx.customerAccountId,
       organizationId: null,
@@ -1632,28 +1666,17 @@ export class OrderService {
     if (!deliveryMethod) throw deliveryMethodNotActive(req.deliveryMethodId);
     const paymentMethod = await this.activePaymentMethod(req.paymentMethodId);
     if (!paymentMethod) throw paymentMethodNotActive(req.paymentMethodId);
-    if (req.salesChannelId) {
-      await assertMethodsOfferedInChannel(this.neighbours, {
-        salesChannelId: req.salesChannelId,
-        deliveryMethodId: deliveryMethod.id,
-        paymentMethodId: paymentMethod.id,
-      });
-    }
+    await assertMethodsOfferedInChannel(this.neighbours, {
+      salesChannelId: basketChannelId,
+      deliveryMethodId: deliveryMethod.id,
+      paymentMethodId: paymentMethod.id,
+    });
+    assertDeliveryCurrency(orderCurrency, deliveryMethod.currency, items);
     // Feature 163 (FR-006) — the lines whose product is no longer available
     // in the basket's channel are reported as placement will refuse them.
     // Issue #1373 — in the request's scope language when it is given, as
     // placement judges them, so the preview and the order agree.
-    const basketChannel = await this.emFactory().findOne(SalesChannel, { id: basketChannelId });
-    const basketLanguage = basketChannel
-      ? resolveScopeLanguage(
-          {
-            id: basketChannel.id,
-            languages: basketChannel.languages,
-            defaultLanguage: basketChannel.defaultLanguage,
-          },
-          options.languageTag ?? options.language,
-        )
-      : null;
+    const basketLanguage = resolveScopeLanguage(basketChannel, options.languageTag ?? options.language);
     // Feature 155 (FR-008, FR-036, FR-037; research R19) — the lines placement
     // will refuse, judged by the same rule with the quote source assessed by the
     // lock-free twin of placement's vouch. Advisory: placement binds.
@@ -1676,7 +1699,7 @@ export class OrderService {
     const productById = new Map(catalogue.products.map((p) => [p.id, p]));
     const namesAtBasket = await this.#namesAt(
       catalogue.products.map((p) => p.id),
-      basketChannel ? basketChannelId : null,
+      basketChannelId,
       basketLanguage,
     );
 
@@ -1691,6 +1714,63 @@ export class OrderService {
       items,
       quoteSource.quoteRequest,
     );
+    // Placement owns the drift refusal and refresh. Preview uses the same
+    // pricing answer without writing: only confirmed snapshots can cause a
+    // line-currency refusal, but its details still describe the stored basket.
+    const priceDrift = await this.neighbours.cartRead.findPriceDrift({
+      cart,
+      items,
+      organizationId: ctx.organizationId,
+    });
+    const driftByItem = new Map(priceDrift.map((line) => [line.cartItemId, line]));
+    if (items.some((item) => !driftByItem.has(item.id) && item.currency !== orderCurrency)) {
+      throw orderCurrencyMismatch(orderCurrency, items);
+    }
+
+    const unavailableItems = new Set(belowMinimumLines
+      .filter((line) => line.kind === 'product_unavailable')
+      .map((line) => line.cartItemId));
+    const previewItems: typeof items = [];
+    const unavailablePriceItemIds: string[] = [];
+    const offCurrencyPriceItemIds: string[] = [];
+    let unpricedProductId: string | undefined;
+    for (const item of items) {
+      const drift = driftByItem.get(item.id);
+      if (!drift) {
+        previewItems.push(item);
+      } else if (drift.currentUnitPrice !== null && drift.currentCurrency === orderCurrency) {
+        previewItems.push({ ...item, unitPrice: drift.currentUnitPrice, currency: drift.currentCurrency });
+      } else if (unavailableItems.has(item.id)) {
+        // The existing unavailable-product diagnostic carries a historical
+        // total alongside its blocker. Keep that response only when the stored
+        // amount is already in the channel currency and no current price exists.
+        if (drift.currentUnitPrice === null && item.currency === orderCurrency) previewItems.push(item);
+        else unavailablePriceItemIds.push(item.id);
+      } else if (drift.currentUnitPrice !== null && drift.currentCurrency !== null) {
+        offCurrencyPriceItemIds.push(item.id);
+      } else {
+        unpricedProductId ??= item.productId;
+      }
+    }
+    // Like placement, prefer availability to pricing when both are refusals.
+    // A historical fallback remains advisory; any refusal suppresses all totals.
+    if (unavailablePriceItemIds.length > 0) {
+      throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.', { cartItemIds: unavailablePriceItemIds });
+    }
+    if (offCurrencyPriceItemIds.length > 0) {
+      const currentPriceCurrencies = items.map((item) => {
+        const drift = driftByItem.get(item.id);
+        return offCurrencyPriceItemIds.includes(item.id) && drift?.currentCurrency
+          ? { currency: drift.currentCurrency }
+          : item;
+      });
+      throw orderCurrencyMismatch(orderCurrency, currentPriceCurrencies);
+    }
+    if (unpricedProductId !== undefined) {
+      throw new HttpError(422, ERROR_CODES.CART_PRODUCT_UNPRICED, 'This product has no orderable price in the channel currency.', {
+        productId: unpricedProductId,
+      });
+    }
 
     // Tax country: prefer the selected billing address (matches placeOrder),
     // else the organization's registered country.
@@ -1708,14 +1788,14 @@ export class OrderService {
     }
 
     const totals = await this.computeMonetaryTotals({
-      items,
+      items: previewItems,
       productById,
       // FR-064 — tax from the payer's VAT status when one is named.
       vatStatus: (payer?.organization ?? org)?.vatStatus ?? 'vat_payer',
       taxCountry,
       deliveryCost: deliveryMethod.cost,
       paymentSurcharge: paymentMethod.additionalPrice ?? '0',
-      currency: deliveryMethod.currency,
+      currency: orderCurrency,
       appliedPromotionCode: cart.appliedPromotionCode ?? null,
       salesChannelId: cart.salesChannelId ?? null,
       // FR-112 — on the payer's terms, promotions are evaluated for the payer.
@@ -1810,20 +1890,31 @@ export class OrderService {
    * makes two concurrent placements take turns: without it both count zero
    * under `read committed`, both stamp, and both keep the exemption.
    *
-   * **Lock order (feature 155, plan I7).** Called right after the basket is
-   * read and before its products are (`specs/202-product-visibility-rules/`
-   * FR-090: the vouched quote decides which lines that read admits) — before
-   * the minimum check, the value gate, the business id, any stock reservation
-   * and the credit reservation — so the
+   * **The lock is not taken here** (`specs/219-quote-base-document/`, research
+   * R-06). Placement takes it, before this is called, in **one** call to
+   * {@link lockQuoteSources} with the distinct, sorted set of the basket's mark
+   * and every quote a line relies on. Taken here, first and alone, the mark's
+   * lock would come before the lines' locks, and two baskets with crossed marks
+   * and lines (mark X with a line of Y, mark Y with a line of X) would wait on
+   * each other for ever.
+   *
+   * **Lock order (feature 155, plan I7; spec 219).** The locks are taken right
+   * after the basket is read and before its products are
+   * (`specs/202-product-visibility-rules/` FR-090: the vouched quote decides
+   * which lines that read admits) — before the minimum check, the value gate,
+   * the business id, any stock reservation and the credit reservation — so the
    * exemption is granted under the same lock that makes "no Order names it yet"
    * true, and the lock is held to commit. A placement therefore takes, in this
-   * order: the request's advisory lock (only for a basket that carries a mark),
-   * then the `stock_levels` row locks (`lockAvailabilityForPlacement`), then the
-   * business-id sequence and its own rows. An ordinary basket never takes the
-   * advisory lock, and no placement takes it after a row lock, so no
-   * transaction waits for the advisory lock while holding a row another one
-   * needs: there is no cycle to deadlock on. Two placements of one request
-   * simply take turns for the whole placement instead of its tail.
+   * order: the quotes' advisory locks, in id order (only for a basket that
+   * relies on a quote), then the `stock_levels` row locks
+   * (`lockStockForPlacement`), then the business-id sequence and its own
+   * rows. A share that closes a quote takes the same advisory lock
+   * (`lockForSupersession`) and only then the quote rows, which placement never
+   * locks. An ordinary basket never takes an advisory lock, and no placement
+   * takes one after a row lock, so no transaction waits for an advisory lock
+   * while holding a row another one needs: there is no cycle to deadlock on.
+   * Two placements of one request simply take turns for the whole placement
+   * instead of its tail.
    */
   async #vouchedQuoteRequestSource(
     tx: EntityManager,
@@ -1834,9 +1925,8 @@ export class OrderService {
     if (!claimedQuoteRequestId) return NO_QUOTE_REQUEST_SOURCE;
     const quoteRequests = this.neighbours.quoteRequestRead();
     if (!quoteRequests) return NO_QUOTE_REQUEST_SOURCE;
-    await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [
-      `orders.source_quote_request_id:${claimedQuoteRequestId}`,
-    ]);
+    // The request's lock is already held: placement took it with every other quote the basket
+    // relies on, in one sorted call (`lockQuoteSources`), before this read.
     return this.#assessQuoteRequestSource(quoteRequests, {
       organizationId,
       claimedQuoteRequestId,
@@ -1891,6 +1981,22 @@ export class OrderService {
       input.basketLines,
     );
     return assessed.honoursExemptions;
+  }
+
+  /**
+   * `specs/219-quote-base-document/` (FR-056, research R-06) — `OrderQuoteSourcePort.lockForSupersession`:
+   * placement's lock on the quote, taken on the caller's transaction, and whether an Order names the
+   * quote, counted under it. A call outside a transaction throws: the lock would end with the
+   * statement and protect nothing.
+   */
+  async lockForSupersession(input: { quoteRequestId: string; tx: unknown }): Promise<{ orderExists: boolean }> {
+    const tx = input.tx as EntityManager;
+    if (typeof tx?.isInTransaction !== 'function' || !tx.isInTransaction()) {
+      throw new Error('lockForSupersession must be called inside a transaction: the lock is held until it ends.');
+    }
+    await lockQuoteSources(tx, [input.quoteRequestId]);
+    const orders = await tx.count(Order, { sourceQuoteRequestId: input.quoteRequestId }, { filters: false });
+    return { orderExists: orders > 0 };
   }
 
   async #assessQuoteRequestSource(
@@ -2141,6 +2247,7 @@ export class OrderService {
         // invariant says this cannot happen after boot — so say so, rather than
         // persisting the `randomUUID()` that used to stand here (issue #85).
         if (orderChannel === null) throw new NoSystemDefaultChannel();
+        const orderCurrency = orderChannel.defaultCurrency;
 
         // The basket, read on **this** transaction through the port `carts`
         // publishes for placement (feature 080, T048). It is the same
@@ -2252,6 +2359,13 @@ export class OrderService {
         // (`quoteBoundProductIds`), and on every line of an admin create (FR-091). The vouch needs
         // only the basket's lines, and the reads it now precedes take no lock (see
         // `#vouchedQuoteRequestSource`), so the lock order is unchanged.
+        //
+        // `specs/219-quote-base-document/` (FR-056, research R-06) — **one** lock call, before any
+        // quote is read: the distinct, sorted set of the basket's mark and every quote a line relies
+        // on. A share that closes a quote takes the same lock (`lockForSupersession`) before its row
+        // locks, so a closure and a placement at that quote's prices take turns; sorted, so two
+        // baskets with crossed marks and lines cannot deadlock. An ordinary basket takes none.
+        await lockQuoteSources(tx, quoteIdsToLock(cart, items));
         const quoteSource = await this.#vouchedQuoteRequestSource(
           tx,
           ctx.organizationId,
@@ -2289,70 +2403,6 @@ export class OrderService {
           quoteSource.quoteRequest,
         );
         if (quoteCommitment !== null) throw quoteCommitmentEnded(quoteCommitment);
-        assertBasketMeetsMinimums(
-          evaluateBasketMinimums(cart, items, catalogue, quoteSource.honoursExemptions),
-          (productId) => this.#productName(productById, productId, namesAtOrder),
-        );
-
-        // A cart line is ordered at its stored unit price — copied onto the order
-        // line below, and the figure every total here is computed from. So the
-        // stored price has to be the price the line may be ordered at **now**: the
-        // price list's bracket for its current quantity, for this Organization, or
-        // the agreed price of an accepted quote at the agreed quantity. `carts`
-        // gives that answer, on this transaction, from the chain it stores prices
-        // from; a line it does not confirm refuses the placement before anything
-        // is reserved or written. The buyer is not charged a price they were not
-        // shown: the basket is brought up to date after the rollback and they
-        // review it before placing again.
-        const priceDrift = await this.neighbours.cartPlacementApply.findPriceDrift(tx, {
-          cartId: cart.id,
-          organizationId: ctx.organizationId,
-        });
-        if (priceDrift.length > 0) {
-          // A working basket is removed below rather than brought up to date:
-          // nobody goes back to review it.
-          if (!workingBasketId) repriceCartId = cart.id;
-          throw new HttpError(
-            409,
-            ERROR_CODES.CART_PRICE_CHANGED,
-            'The prices in the cart have changed; review the cart and place the order again.',
-            {
-              lines: priceDrift.map((line) => ({
-                productId: line.productId,
-                variantId: line.variantId,
-                quantity: line.quantity,
-                previousUnitPrice: line.storedUnitPrice,
-                currentUnitPrice: line.currentUnitPrice,
-                currency: line.currentCurrency ?? line.storedCurrency,
-              })),
-            },
-          );
-        }
-
-        // Feature 038 (FR-035) — minimum order value gate (Checkout + admin
-        // create both reach here). 0 ⇒ no minimum; resolver failures ⇒ no gate.
-        if (this.resolveMinOrderValue) {
-          const min = await this.resolveMinOrderValue(req.salesChannelId ?? null).catch(() => 0);
-          if (min > 0) {
-            const cartSubtotal = moneySum(items.map((it) => lineAmountHalfUp(it.unitPrice, it.quantity)));
-            if (compareDecimals(cartSubtotal, min) < 0) {
-              // Issue #86 — its own code, not `VALIDATION_FAILED` with the token
-              // `order_below_minimum` in `details.code`: the envelope never
-              // replaces that code's message, so the buyer read this sentence
-              // in English. Two-decimal strings rather than numbers, as for
-              // `LIMIT_INSUFFICIENT`: the envelope substitutes a placeholder with
-              // `String(value)`, so `99.5` is what the buyer would read. The
-              // currency is the basket's, which is what the subtotal is in.
-              const minimum = roundHalfUp(min);
-              throw new HttpError(
-                422,
-                ERROR_CODES.ORDER_BELOW_MINIMUM_VALUE,
-                `Order total ${cartSubtotal} is below the minimum ${minimum} for this sales channel.`,
-                { minimum, subtotal: cartSubtotal, currency: items[0]!.currency },
-              );
-            }
-          }
-        }
 
         // `specs/182-related-payers/` — a named payer is vouched for inside this
         // transaction (FR-068: nothing is reserved or written before), and its billing
@@ -2415,15 +2465,43 @@ export class OrderService {
           deliveryMethodId: deliveryMethod.id,
           paymentMethodId: paymentMethod.id,
         });
+        assertDeliveryCurrency(orderCurrency, deliveryMethod.currency, items);
 
-        // `specs/199-quote-request-parties/` T038 (FR-024, research R-09) — a basket made from a
-        // quote is ordered in the quote's currency or not at all. The order's currency is the
-        // delivery method's, and the totals below sum the lines whatever theirs, so a quote's EUR
-        // lines under a PLN method would become a PLN order at EUR amounts. Refused inside the
-        // placement Command's write, before totals and before the first stock reservation, so the
-        // basket survives. Other baskets are unchanged (the broader defect is a public issue of its
-        // own).
-        if (isQuoteSourcedBasket(cart, items)) assertQuoteBasketCurrency(deliveryMethod.currency, items);
+        assertBasketMeetsMinimums(
+          evaluateBasketMinimums(cart, items, catalogue, quoteSource.honoursExemptions),
+          (productId) => this.#productName(productById, productId, namesAtOrder),
+        );
+
+        // Confirm the stored prices on the placement transaction before using
+        // them. A buyer reviews refreshed prices after rollback; a working
+        // basket is discarded instead.
+        const priceDrift = await this.neighbours.cartPlacementApply.findPriceDrift(tx, {
+          cartId: cart.id,
+          organizationId: ctx.organizationId,
+        });
+        if (priceDrift.length > 0) {
+          if (!workingBasketId) repriceCartId = cart.id;
+          throw cartPriceChanged(priceDrift);
+        }
+        assertLineCurrencies(orderCurrency, items);
+
+        // Feature 038 (FR-035) — 0 or a resolver failure means no minimum value.
+        if (this.resolveMinOrderValue) {
+          const min = await this.resolveMinOrderValue(req.salesChannelId ?? null).catch(() => 0);
+          if (min > 0) {
+            const cartSubtotal = moneySum(items.map((it) => lineAmountHalfUp(it.unitPrice, it.quantity)));
+            if (compareDecimals(cartSubtotal, min) < 0) {
+              // Issue #86 — use two-decimal strings so translated messages retain trailing zeroes.
+              const minimum = roundHalfUp(min);
+              throw new HttpError(
+                422,
+                ERROR_CODES.ORDER_BELOW_MINIMUM_VALUE,
+                `Order total ${cartSubtotal} is below the minimum ${minimum} for this sales channel.`,
+                { minimum, subtotal: cartSubtotal, currency: orderCurrency },
+              );
+            }
+          }
+        }
 
         // Reserve stock — feature 010 / US7 strategy-driven multi-warehouse
         // allocation (T079). Replaces the foundation 001 single-bucket
@@ -2436,7 +2514,8 @@ export class OrderService {
         //      which wins over the channel setting and the platform default.
         //   2. Snapshot `available = onHand - reserved` for every
         //      candidate warehouse for the channel under PESSIMISTIC_WRITE
-        //      so concurrent placers can't double-allocate.
+        //      so concurrent placers can't double-allocate — once, for the
+        //      whole basket, before the first line is planned (issue #2898).
         //   3. Ask the same port for the allocation plan.
         //   4. If `ok=false`, raise 409 STOCK_UNAVAILABLE unless the
         //      product allows backorder.
@@ -2526,6 +2605,40 @@ export class OrderService {
             ]),
           );
 
+          // Lock order (`specs/219-erp-stock-sync/`, issue #2898): every stock
+          // row this placement can take is locked first, in **one** read,
+          // ascending by (product, variant, warehouse) — the order a stock
+          // synchronisation's completion and a cancellation's release take
+          // `stock_levels` rows in, so a basket whose lines run opposite to
+          // those rows' order cannot deadlock with either. The read is taken by
+          // the module that owns `stock_levels`, on **this** transaction's
+          // `EntityManager`, so every lock is held until the order commits
+          // (feature 080, T048; D-169); what comes back is a record per line
+          // and warehouse, never a managed row (D-77's first narrowing).
+          // Unmanaged lines (FR-022) are not named, so they lock nothing.
+          const managedLines = new Map<string, { productId: string; variantId: string | null }>();
+          for (const item of items) {
+            const flags = productFlagsById.get(item.productId);
+            if (flags && !flags.manageStock) continue;
+            const variantId = item.variantId ?? null;
+            managedLines.set(stockLineKey(item.productId, variantId), { productId: item.productId, variantId });
+          }
+          const lockedStock =
+            managedLines.size === 0
+              ? []
+              : await inventory.reservationApply.lockStockForPlacement(tx, {
+                  lines: [...managedLines.values()],
+                  warehouseIds: candidateWarehouses.map((row) => row.warehouseId),
+                });
+          // What each line may still take from each warehouse. Read once, so the
+          // loop below takes every line's allocations off it as it goes: a
+          // second line of the same product and variant plans against what the
+          // first one left, exactly as it did when each line re-read its rows
+          // after the one before had raised `reserved`.
+          const availableByStockKey = new Map(
+            lockedStock.map((row) => [stockLevelKey(row.productId, row.variantId, row.warehouseId), row.available]),
+          );
+
           for (const item of items) {
             const flags = productFlagsById.get(item.productId);
             if (flags && !flags.manageStock) {
@@ -2534,26 +2647,12 @@ export class OrderService {
               continue;
             }
 
-            // Snapshot per-candidate availability under a write lock, taken by
-            // the module that owns `stock_levels` and on **this** transaction's
-            // `EntityManager`, so it is held until the order commits (feature
-            // 080, T048; D-169). What comes back is a record per warehouse — no
-            // managed row crosses the seam, which is what stops this module
-            // moving a column of somebody else's aggregate on a transaction it
-            // happens to hold (D-77's first narrowing).
-            const snapshot = await inventory.reservationApply.lockAvailabilityForPlacement(tx, {
-              productId: item.productId,
-              variantId: item.variantId ?? null,
-              warehouseIds: candidateWarehouses.map((row) => row.warehouseId),
-            });
-            const availableByWarehouseId = new Map(
-              snapshot.map((row) => [row.warehouseId, row.available]),
-            );
+            const variantId = item.variantId ?? null;
             const candidates = candidateWarehouses.map((row) => ({
               warehouseId: row.warehouseId,
               warehouseCode: row.warehouseCode,
               isDefault: row.isDefault,
-              available: availableByWarehouseId.get(row.warehouseId) ?? 0,
+              available: availableByStockKey.get(stockLevelKey(item.productId, variantId, row.warehouseId)) ?? 0,
             }));
 
             // Precedence: Product → Organization → Sales Channel → platform default.
@@ -2623,9 +2722,13 @@ export class OrderService {
               }));
             await inventory.reservationApply.reserveForPlacement(tx, {
               productId: item.productId,
-              variantId: item.variantId ?? null,
+              variantId,
               allocations: allocationsForLine,
             });
+            for (const allocation of allocationsForLine) {
+              const key = stockLevelKey(item.productId, variantId, allocation.warehouseId);
+              availableByStockKey.set(key, (availableByStockKey.get(key) ?? 0) - allocation.quantity);
+            }
             allocationPlan.push(allocationsForLine);
           }
         }
@@ -2654,7 +2757,7 @@ export class OrderService {
           taxCountry: billing.country ?? delivery.country ?? null,
           deliveryCost: deliveryMethod.cost,
           paymentSurcharge: paymentMethod.additionalPrice ?? '0',
-          currency: deliveryMethod.currency,
+          currency: orderCurrency,
           appliedPromotionCode: cart.appliedPromotionCode ?? null,
           salesChannelId: cart.salesChannelId ?? null,
           organizationId: promotionBuyer.organizationId,
@@ -3409,12 +3512,31 @@ export class OrderService {
     if (!this.commandBus) {
       throw new Error('OrderService: a payment-status change runs on the Command Bus, and none was supplied.');
     }
-    const { order, owes } = await this.commandBus.run(
+    const { order, owes, from } = await this.commandBus.run(
       withCallerOptions(
         makeOrderPaymentStatusTransitionCommand({ effects: this.transitionEffects }, { orderId, to }),
         caller,
       ),
     );
+
+    // `specs/215-product-reviews/` §1d (review S3) — announced here, once
+    // `run` has returned: a Command has no after-commit step of its own, so a
+    // refused or rolled-back change, which makes `run` throw, announces
+    // nothing. A request for the status the order already has moved nothing
+    // and announces nothing either. Ids, both statuses and the kind of the
+    // ambient actor — never the actor's id.
+    if (from !== order.paymentStatus) {
+      this.events.emit(ORDER_PAYMENT_STATUS_CHANGED_EVENT, {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        orderId: order.id,
+        organizationId: order.organizationId,
+        salesChannelId: order.salesChannelId,
+        from,
+        to: order.paymentStatus,
+        actor: getTenantContext()?.actor.kind === 'admin' ? 'admin' : 'system',
+      });
+    }
 
     if (owes && this.transitionEffects) {
       try {
@@ -3473,8 +3595,7 @@ export class OrderService {
 
 /**
  * `specs/199-quote-request-parties/` checkpoint A — a basket is made from a quote when it is marked
- * so, or when any line carries the quote its agreement came from (a mark cleared while such a line
- * stayed must not let the line past the currency guard).
+ * so, or when any line carries the quote its agreement came from.
  */
 export function isQuoteSourcedBasket(
   cart: { readonly sourceQuoteRequestId: string | null },
@@ -3483,18 +3604,44 @@ export function isQuoteSourcedBasket(
   return cart.sourceQuoteRequestId != null || items.some((item) => item.quoteRequestId != null);
 }
 
-/**
- * `specs/199-quote-request-parties/` T038 — `409 ORDER_CURRENCY_MISMATCH` when any line of a
- * quote-sourced basket is priced in a currency other than the order's (contracts/admin-api.md §8).
- */
-export function assertQuoteBasketCurrency(orderCurrency: string, items: ReadonlyArray<{ readonly currency: string }>): void {
-  const lineCurrencies = [...new Set(items.map((item) => item.currency))].sort();
-  if (lineCurrencies.every((currency) => currency === orderCurrency)) return;
-  throw new HttpError(
+type CurrencyLines = ReadonlyArray<{ readonly currency: string }>;
+
+function orderCurrencyMismatch(orderCurrency: string, items: CurrencyLines, deliveryMethodCurrency?: string): HttpError {
+  return new HttpError(
     409,
     ERROR_CODES.ORDER_CURRENCY_MISMATCH,
-    'This basket holds prices agreed on a quote in another currency than the chosen delivery method. Choose a delivery method in the quote currency.',
-    { orderCurrency, lineCurrencies },
+    'Basket prices and the selected delivery method must use the sales channel currency.',
+    {
+      orderCurrency,
+      lineCurrencies: [...new Set(items.map((item) => item.currency))].sort(),
+      ...(deliveryMethodCurrency !== undefined ? { deliveryMethodCurrency } : {}),
+    },
+  );
+}
+
+export function assertDeliveryCurrency(orderCurrency: string, deliveryMethodCurrency: string, items: CurrencyLines): void {
+  if (deliveryMethodCurrency !== orderCurrency) throw orderCurrencyMismatch(orderCurrency, items, deliveryMethodCurrency);
+}
+
+export function assertLineCurrencies(orderCurrency: string, items: CurrencyLines): void {
+  if (items.some((item) => item.currency !== orderCurrency)) throw orderCurrencyMismatch(orderCurrency, items);
+}
+
+function cartPriceChanged(priceDrift: readonly CartLinePriceDrift[]): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.CART_PRICE_CHANGED,
+    'The prices in the cart have changed; review the cart and place the order again.',
+    {
+      lines: priceDrift.map((line) => ({
+        productId: line.productId,
+        variantId: line.variantId,
+        quantity: line.quantity,
+        previousUnitPrice: line.storedUnitPrice,
+        currentUnitPrice: line.currentUnitPrice,
+        currency: line.currentCurrency ?? line.storedCurrency,
+      })),
+    },
   );
 }
 

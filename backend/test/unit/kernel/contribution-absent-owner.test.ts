@@ -64,6 +64,9 @@ import { registerModule as registerForms } from '@endora-commerce/mod-forms/back
 // (`specs/213-url-redirects/` T042, T043), by their published specifiers like the rest.
 import { registerModule as registerCms } from '@endora-commerce/mod-cms/backend';
 import { registerModule as registerBlog } from '@endora-commerce/mod-blog/backend';
+// `filter_landing_pages` contributes its address source to the same registry (T071), and the `landing`
+// type to `seo`'s sitemap registry (T061, both `specs/218-filter-landing-pages/`).
+import { registerModule as registerFilterLandingPages } from '@endora-commerce/mod-filter-landing-pages/backend';
 
 /**
  * **A contribution to a registry that was never registered is dropped**
@@ -301,7 +304,11 @@ const COMPOSERS: Readonly<
   // `comparisons` pushes the Product comparison document type into
   // `document_templates`' registry (`specs/152-compare-pdf-template/`), from its
   // only boot hook.
-  comparisons: (withOwner, ownerNames) => compose('comparisons', registerComparisons, ownerNames, withOwner),
+  // It also adds its step to `organizations`' sign-in registry (issue #3096), a declared dependency.
+  comparisons: (withOwner, ownerNames) =>
+    compose('comparisons', registerComparisons, ownerNames, withOwner, {
+      customerSignInStepRegistry: { register: () => {} },
+    }),
   // `projects` contributes to `tasks`' context registry and — User Story 11 —
   // `admin_search`'s; it pushes into `settings`' validator registry, — User
   // Story 7 — the asset-reference and audit-reference registries, and — User
@@ -357,6 +364,18 @@ const COMPOSERS: Readonly<
       settingWriteValidatorRegistry: { register: () => {} },
       cmsReservedSegmentRegistry: { register: () => {} },
       languageReferenceRegistry: { register: () => {} },
+    });
+  },
+  // `filter_landing_pages` offers its `filter_landing_page` address source to `url_redirects`'
+  // registry (`specs/218-filter-landing-pages/` T071), and the `landing` type to `seo`'s sitemap
+  // registry (T061). Its other boot hooks push its document
+  // references into `assets_library`'s registry, a module it declares in `dependencies`, and arm
+  // the landing index's cross-process listener — work gated on its own presence, so it is
+  // composed with itself reported off, as `cms` and `blog` are.
+  filter_landing_pages: (withOwner, ownerNames) => {
+    withoutOwnWork('filter_landing_pages');
+    return compose('filter_landing_pages', registerFilterLandingPages, ownerNames, withOwner, {
+      assetReferenceRegistry: { register: () => {} },
     });
   },
   inventory: (withOwner, ownerNames) =>

@@ -1,5 +1,203 @@
 # @endora-commerce/mod-organizations
 
+## 0.117.0
+
+### Minor Changes
+
+- c50ef90: A completed customer sign-in runs the steps modules registered in the new `customerSignInStepRegistry` port, so a generated instance does what this repository's own composition did. A failing step is logged as `customer_sign_in_step_failed` (before: `cart_merge_on_login_failed`) and stops neither the sign-in nor the other steps. The sign-in answers `basketMerge` instead of `cartMerge`. `organizationsLoginHook` is deprecated; a composition that contributes it keeps working, and its basket merge is not repeated (#3096).
+- 240920c: `OrganizationDetailsPort.searchByName` accepts `liveOnly` in its options: deleted and merged Organizations are left out before `limit` counts. Without it the method answers what it did before (#3112).
+- f86a738: The approval and rejection e-mails of a company are written in the language recorded on the buyer's
+  account, with the template of the sales channel the company registered on. They used the default language
+  and the template of the system-default channel. When the company is no longer connected to that channel,
+  or the channel is not active or was deleted, the default channel's template is used (issue #3107).
+
+  The registration records the channel in the new column `organizations.registered_sales_channel_id`. A
+  company registered before the upgrade has no such record: its only channel is used, and with several the
+  default one.
+
+- a1f84dc: **Breaking.** A private person is charged VAT like any other buyer, also on saved baskets, open quotes and quotes accepted but not ordered yet. A personal organization is created with
+  `vatStatus: 'vat_payer'`; it was `vat_exempt`, so a customer who registered privately, or signed in
+  with Google or Microsoft, was shown the net price as gross and placed the order with no VAT.
+
+  A migration makes the existing personal organizations `vat_payer` too. One whose VAT status an operator
+  or an integration set, by the audit log, keeps it. The migration logs how many it changed and how many
+  it left. Saved baskets, open quotes and quotes accepted but not ordered yet show VAT from then on: the
+  agreed net price stays, and the amount to pay grows by the VAT. Placed orders, their invoices and
+  returns are not changed.
+
+  The admin panel labels the status of a private person _VAT charged_ instead of _VAT payer_.
+
+### Patch Changes
+
+- 2602687: _New organization_ says what is missing or malformed in the operator's language instead of in the
+  browser's bubble: under the field for its own fields, and above the form, naming the field, for a
+  custom field. A tax ID is measured without spaces, dots and dashes, as the server reads it. A tax
+  ID that is already in use is answered in the operator's words, with a link to the organizations
+  list searched for that number; a refusal takes focus, so it is never off screen.
+  `/organizations?q=…` opens the organizations list already searched. The form keeps a form's width
+  on a wide screen, and its address fields stay in line when one of them shows a message. On the
+  organization's page the parent, order-confirmation e-mail and fulfilment-strategy fields and the
+  allowed payment, delivery and warehouse checklists no longer stretch over the whole card, and the
+  e-mails placeholder reads as an example.
+- 1b2239d: The migration that makes existing private persons `vat_payer` also runs where the module is installed
+  from its package. It was missing from the package's `migrations` array, so such an instance would have
+  skipped it.
+- 6c40cb0: The e-mails a company registration sends — verify your address, confirm your request to join, this
+  tax ID already has an account — go out on the sales channel and in the language the visitor
+  registered in, and their links open that channel's own shop. They were written in the default
+  language of the system-default channel and linked to the shop the backend is configured with.
+- 99fc3b1: A verification link followed again while it is still valid answers as the first time instead of
+  saying that it is invalid. A browser or a mail program that loads the page twice no longer tells
+  the buyer that an address it has just confirmed was not. Nothing is recorded, sent or submitted a
+  second time. An expired link, an unknown one, and one whose account has changed its address since
+  are refused as before.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [3aa2bd8]
+- Updated dependencies [8221ec4]
+- Updated dependencies [32a4c01]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+  - @endora-commerce/email-components@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

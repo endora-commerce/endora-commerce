@@ -11,7 +11,8 @@
 // `backend/scripts/supervise.mjs`, because each image carries only its own
 // tree and a scaffolded storefront is a repository of its own. The **profile**
 // block below — the service's name, its environment prefix, the port and path
-// it is probed on and how long a stop may take — is the only part the two may
+// it is probed on, how long a stop may take and what is done before the start —
+// is the only part the two may
 // differ in; `backend/test/unit/ci/backend-supervisor.test.ts` holds everything
 // else byte-identical, so a change made to one is made to both.
 //
@@ -30,7 +31,8 @@
 // and it signals a **child** — which is never PID 1, so `SIGKILL` always lands.
 // It asks the child over HTTP whether it still answers; after a run of
 // consecutive unanswered probes it sends `SIGTERM`, then `SIGKILL`, and exits
-// non-zero. `restart: unless-stopped` turns that exit into a fresh container.
+// non-zero. `restart: unless-stopped` turns that exit into a restart of the
+// same container, with the files it had.
 //
 // ## What counts as an answer
 //
@@ -69,6 +71,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // ── profile: the only lines the two copies may differ in ──
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
 //
 // The storefront. `/robots.txt` is a route every storefront serves whose only
 // backend read is bounded and cached (`lib/seo/crawler-policy.ts`), so a slow
@@ -80,6 +85,30 @@ const ENV_PREFIX = 'STOREFRONT_SUPERVISOR_';
 const DEFAULT_PORT = 3000;
 const DEFAULT_PROBE_PATH = '/robots.txt';
 const DEFAULT_KILL_GRACE_SECONDS = 5;
+
+/**
+ * Empty Next's stored backend reads, `.next/cache/fetch-cache` beside the
+ * server, once and before the server runs (issue #3081). Next remembers which
+ * of them a change made out of date in memory only, so a restart over the same
+ * files would show a price or a page as it was before the change. No folder is
+ * the normal case of a new container. A folder that cannot be emptied is
+ * logged: old answers for some minutes are better than no storefront.
+ *
+ * @param {string} server  the server's path, as this script was given it
+ * @param {(message: string) => void} log
+ */
+const beforeStart = (server, log) => {
+  const folder = join(dirname(resolve(server)), '.next', 'cache', 'fetch-cache');
+  try {
+    if (!existsSync(folder)) return;
+    // The entries, not the folder: it may be a mount point.
+    const entries = readdirSync(folder);
+    for (const entry of entries) rmSync(join(folder, entry), { recursive: true, force: true });
+    log(`removed ${String(entries.length)} stored backend answers of an earlier start from ${folder}`);
+  } catch (error) {
+    log(`could not empty ${folder}, so pages may show old answers for some minutes: ${describe(error)}`);
+  }
+};
 // ── end of profile ──
 
 /** What every line this process writes starts with. */
@@ -439,6 +468,7 @@ if (invokedDirectly) {
     write(`${PREFIX}${error instanceof Error ? error.message : String(error)} Refusing to start.`);
     process.exit(1);
   }
+  beforeStart(/** @type {string} */ (args[0]), (message) => write(PREFIX + message));
   supervise({
     config,
     command: process.execPath,

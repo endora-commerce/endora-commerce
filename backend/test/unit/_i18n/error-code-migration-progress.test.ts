@@ -140,6 +140,8 @@ const MIGRATED_MODULES: readonly string[] = [
   // codes were created after the chain was deleted, so `MINTED_ERROR_CODES`
   // accounts for each.
   'url_redirects',
+  // Feature 218 — its codes are minted, so the ledger entries and this line arrived together.
+  'filter_landing_pages',
   // The remaining six receiving modules of Tier A (MR 3), on exactly the terms
   // the MR 2 note below states: the capture says `core` for all seventeen of
   // their codes, so `capture ⊕ rehomed` is what makes these entries answerable,
@@ -245,6 +247,9 @@ const MIGRATED_MODULES: readonly string[] = [
   'payment_methods',
   'payments',
   'price_lists',
+  // Minted (`specs/215-product-reviews/`, contracts/storefront-api.md §3): the module's first
+  // codes were created after the chain was deleted, so `MINTED_ERROR_CODES` accounts for them.
+  'product_reviews',
   // Minted (`specs/202-product-visibility-rules/`): the module's codes were created after the
   // chain was deleted, so `MINTED_ERROR_CODES` accounts for them.
   'product_visibility_rules',

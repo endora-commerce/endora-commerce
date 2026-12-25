@@ -40,13 +40,14 @@ export interface RouteSeo {
    * The route **pattern** this declaration is about, spelled as the Next file
    * tree produces it — `/catalog`, `/c/[slug]`, `/blog/[[...slug]]`.
    *
-   * It is the vocabulary `app/sitemap.ts` speaks, so the reconciliation
+   * It is the vocabulary `lib/seo/sitemap-routes.ts` speaks, so the reconciliation
    * compares like with like, and it is what a static route's `page.tsx` hands
    * straight to `alternates.canonical`. A dynamic route composes its own
    * canonical **path** from its resolved segment; the canonical is always a
-   * path and never an absolute URL, because the deployment's origin is one
-   * value in one place (`metadataBase`) and a route that spelled its own would
-   * go on naming the old origin after a move, silently.
+   * path and never an absolute URL, because the page's origin is one value in
+   * one place (`metadataBase`: the channel's storefront origin, else
+   * `siteUrl()`) and a route that spelled its own would go on naming the old
+   * origin after a move, silently.
    */
   readonly route: string;
   /**

@@ -24,7 +24,7 @@ import {
 describe('resolveCrawlerFiles', () => {
   const CHANNEL = '00000000-0000-4000-8000-000000000001';
   /** The request's resolved channel, open to anonymous visitors. */
-  const OPEN = { id: CHANNEL, anonymousAccess: true };
+  const OPEN = { id: CHANNEL, anonymousAccess: true, sitemapUrl: 'https://shop.example.com/sitemap.xml' };
 
   function settings(
     values: Record<string, unknown>,
@@ -68,6 +68,7 @@ describe('resolveCrawlerFiles', () => {
       llmsTxtAdditional: STORED['seo.llms_txt_additional'],
       shop: { name: 'Endora Demo' },
       anonymousAccess: true,
+      sitemapUrl: 'https://shop.example.com/sitemap.xml',
     });
     // Nothing was unreadable, and the answer does not say otherwise.
     expect(files).not.toHaveProperty('unreadable');
@@ -81,7 +82,7 @@ describe('resolveCrawlerFiles', () => {
     // disallows everything, `llms.txt` lists nothing — so it has to be told.
     // The texts are answered as stored either way: what a closed store does
     // with them is the storefront's to say.
-    const closed = await resolveCrawlerFiles(settings(STORED), { id: CHANNEL, anonymousAccess: false });
+    const closed = await resolveCrawlerFiles(settings(STORED), { id: CHANNEL, anonymousAccess: false, sitemapUrl: null });
     expect(closed).toEqual({
       index: false,
       follow: true,
@@ -89,6 +90,7 @@ describe('resolveCrawlerFiles', () => {
       llmsTxtAdditional: STORED['seo.llms_txt_additional'],
       shop: { name: 'Endora Demo' },
       anonymousAccess: false,
+      sitemapUrl: null,
     });
     expect(storefrontCrawlerFilesSchema.parse(closed)).toEqual(closed);
     expect((await resolveCrawlerFiles(settings(STORED), OPEN)).anonymousAccess).toBe(true);

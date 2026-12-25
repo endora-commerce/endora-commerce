@@ -1,7 +1,7 @@
 import { permanentRedirect, redirect } from 'next/navigation';
 import type { ProductDetail, ProductPagePaths } from '@endora-commerce/contracts';
 import { getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
-import { StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
+import { isClosedToVisitor, StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
 import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 
 /**
@@ -26,6 +26,7 @@ import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
  * product's `410 PRODUCT_ARCHIVED` (T155 finding B4): rethrown, it rendered the
  * error page as an HTTP 500; the shopper is shown the ordinary not-found page,
  * with a 404 status — the App Router page has no way to answer 410 itself.
+ * So does the router's `414` for a key over its parameter limit (issue #2686).
  * Anything else (a backend failure) is the error page.
  *
  * `permanentRedirect` and `notFoundOrRedirect` throw: neither may be called inside a
@@ -38,7 +39,14 @@ export async function productIdForKey(key: string, ctx: RequestContext): Promise
   try {
     resolution = await resolveProductKey(key, ctx);
   } catch (err) {
-    if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410)) return await notFoundOrRedirect();
+    // A 414 is the router refusing a decoded key over its parameter limit (issue #2686): no
+    // product can hold such a key, so it is a key of no product like any other.
+    if (
+      (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410 || err.status === 414)) ||
+      isClosedToVisitor(err, ctx)
+    ) {
+      return await notFoundOrRedirect();
+    }
     throw err;
   }
   if (resolution.kind === 'redirect') {
@@ -80,13 +88,15 @@ function isProductPagePath(path: string): boolean {
 /**
  * The page's `hreflang` links: one per language the product is available in to
  * anonymous visitors, each the path the backend built (FR-074), plus `x-default` —
- * the unprefixed URL (feature 167, url-shape §8) — or `undefined` when there is none. The canonical is `paths.canonical`, written into the metadata
- * literal by the page itself so the indexability check can read it.
+ * the unprefixed URL (feature 167, url-shape §8), when the backend sends one — or
+ * `undefined` when there is none. The canonical is `paths.canonical`, written into the
+ * metadata literal by the page itself so the indexability check can read it.
  */
 export function alternateLanguages(paths: ProductPagePaths): Record<string, string> | undefined {
   if (paths.alternates.length === 0) return undefined;
   return {
     ...Object.fromEntries(paths.alternates.map((alternate) => [alternate.languageCode, alternate.path])),
-    'x-default': paths.xDefault,
+    // Spec 217 — none when the default language is not open to anonymous visitors.
+    ...(paths.xDefault !== null ? { 'x-default': paths.xDefault } : {}),
   };
 }

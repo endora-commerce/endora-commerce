@@ -42,6 +42,10 @@ substitutes at send time.
   palette (legacy trees still render). The seeded system blocks
   `default_email_header` (renders branding via `EmailLogo` / `{{var branding.logoUrl}}`) and `default_email_footer`
   are auto-included in the default content.
+  The default footer is shown in the language of the e-mail, from the `core` texts
+  `emailComponents.defaultFooter.*`; a footer saved with other words is left as it is. In
+  plain text the shop's name (`shop.name`) stands for the logo of the default header, and
+  while no name is set there is nothing in its place.
   A system block or template cannot be deleted:
   `DELETE /api/v1/admin/transactional-emails/blocks/:id` answers
   `409 TRANSACTIONAL_EMAIL_SYSTEM_BLOCK` (`details`: `blockId`, `blockCode`) and
@@ -210,8 +214,9 @@ override and no per-channel customization. A deactivated email answers
 
 Emails required to create an account or to get back into one may not be switched
 off at all: today `email_verification`, `organization_invitation`,
-`customer_password_reset` and `customer_password_reset_by_admin`. The
-declaration lives on the owning module's registry entry
+`customer_password_reset` and `customer_password_reset_by_admin`. Nor may
+`newsletter_confirmation`, without which a newsletter signup under double opt-in
+cannot be completed. The declaration lives on the owning module's registry entry
 (`EmailDefaults.nonDeactivatable`), not in a list held by this module or by the
 Admin UI, and a refused flip answers `409 TRANSACTIONAL_EMAIL_NOT_DEACTIVATABLE`
 carrying that module's own reason — the same shape the module-level refusal uses.

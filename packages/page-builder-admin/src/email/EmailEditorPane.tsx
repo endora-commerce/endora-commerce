@@ -1,7 +1,8 @@
 import '@endora-commerce/cms-components/styles.css';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Puck, type Config, type ComponentConfig, type Data, type PuckAction } from '@puckeditor/core';
-import '@puckeditor/core/puck.css';
+// Not `puck.css`: that one imports a font from a foreign host, which the content policy refuses (#3069).
+import '@puckeditor/core/no-external.css';
 import { Eye, Monitor, Smartphone } from 'lucide-react';
 import {
   applyEmailRowLayoutPreset,
@@ -46,7 +47,7 @@ import {
   toPuckItemArray,
   withPuckLegacySideBar,
 } from '@endora-commerce/page-builder-core/editor';
-import { pickLocalized, type CmsPageBuilderDescriptor } from '@endora-commerce/contracts';
+import { categoryHasSlug, pickLocalized, type CmsPageBuilderDescriptor } from '@endora-commerce/contracts';
 import { Button } from '@endora-commerce/admin-kit/ui';
 import { apiClient, cn, pickLocalizedEntry } from '@endora-commerce/admin-kit/lib';
 import {
@@ -61,6 +62,8 @@ import {
 } from '../chrome/CatalogPickers.js';
 import { PageBuilderColorPaletteProvider } from '../chrome/ColorPaletteProvider.js';
 import { PageBuilderHeaderActions } from '../chrome/PageBuilderHeaderActions.js';
+import { useLoadCompletionFilter } from '../chrome/load-completion.js';
+import { usePuckChrome, withRootNameLabel } from '../chrome/puck-chrome.js';
 import { PageBuilderOverlayBridge } from '../chrome/PageBuilderOverlayBridge.js';
 import {
   getPageBuilderColorPalette,
@@ -94,7 +97,7 @@ export type EmailPreviewWidth = 600 | 320;
 const emptyData: Data = { root: { props: {} }, content: [] };
 const NO_PREVIEW_MESSAGES: Readonly<Record<string, string>> = {};
 const CANVAS_WIDTH: EmailPreviewWidth = 600;
-const emailBuilderPlugins = withPuckLegacySideBar([createEmailBuilderEditorPlugin()]);
+const emailBuilderPlugin = createEmailBuilderEditorPlugin();
 
 /** A contribution that was ignored or failed is the operator's console's to know. */
 function reportBlockContribution(message: string): void {
@@ -129,6 +132,14 @@ export interface EmailEmbedCodeOption {
 export interface EmailEditorPaneProps {
   data: Data;
   onChange: (data: Data) => void;
+  /**
+   * Issue #3034 — takes the document the canvas completes by itself while it
+   * loads (a block's `resolveData`: the logo's address, a table's padded rows).
+   * Nobody edited anything, so a host that compares its draft with the stored
+   * document must not hear it as an edit. Without this handler it reaches
+   * `onChange`, as it always has.
+   */
+  onLoadNormalized?: (data: Data) => void;
   editorKey: string;
   builderContext?: PageBuilderContext;
   blockOptions?: EmailEmbedCodeOption[];
@@ -354,11 +365,12 @@ async function resolveCategoryForGrid(slug: string, language: string): Promise<{
     data: Array<{
       id: string;
       slug: string;
+      formerSlugs?: string[];
       name: Record<string, string> | string;
       mainImageAssetId?: string | null;
     }>;
   }>('/api/v1/admin/catalog/categories');
-  const category = res.data.find((c) => c.slug === slug);
+  const category = res.data.find((c) => categoryHasSlug(c, slug));
   if (!category) {
     return {
       categoryId: '',
@@ -721,6 +733,7 @@ export function buildPreviewHtml(
 export function EmailEditorPane({
   data,
   onChange,
+  onLoadNormalized,
   editorKey,
   builderContext = 'email',
   blockOptions = [],
@@ -737,6 +750,9 @@ export function EmailEditorPane({
   // `core`, not `cms` — the page-builder chrome this pane renders owns no module
   // knowledge and its copy ships in `_i18n`'s bundle (feature 091 P5a, R-1).
   const tChrome = useTranslation('core');
+  const chrome = usePuckChrome('email');
+  const plugins = useMemo(() => withPuckLegacySideBar([emailBuilderPlugin], chrome.sideBarLabel), [chrome.sideBarLabel]);
+  const viewports = useMemo(() => chrome.nameViewports(PUCK_LEGACY_VIEWPORTS), [chrome]);
   const [embeds, setEmbeds] = useState<EmailEmbeds>(embedsProp ?? { blocks: {}, templates: {} });
   const [embedTrees, setEmbedTrees] = useState<EmailRenderEmbeds>(
     embedTreesProp ?? { blocks: {}, templates: {} },
@@ -785,8 +801,24 @@ export function EmailEditorPane({
   >([]);
   const knownRowIdsRef = useRef<Set<string>>(collectEmailRowIds(data ?? emptyData));
   const lastValidDataRef = useRef(data ?? emptyData);
+  // A host mounts the pane before the document has arrived and hands it over
+  // under a new `editorKey` (and again on a language switch). Puck remounts on
+  // that key; what the pane knows about the document has to follow it in the
+  // same render, before Puck reports anything — or the rows already in the
+  // document read as new at the first change, and an action is judged against
+  // the empty canvas.
+  const seededKeyRef = useRef(editorKey);
+  if (seededKeyRef.current !== editorKey) {
+    seededKeyRef.current = editorKey;
+    knownRowIdsRef.current = collectEmailRowIds(data ?? emptyData);
+    lastValidDataRef.current = data ?? emptyData;
+    if (rowLayoutPickerForId !== null) setRowLayoutPickerForId(null);
+  }
+
+  const loadCompletion = useLoadCompletionFilter(`${editorKey}:${canvasEpoch}`);
 
   const applyCanvasData = (next: Data): void => {
+    loadCompletion.markEdited();
     knownRowIdsRef.current = collectEmailRowIds(next);
     lastValidDataRef.current = next;
     onChange(next);
@@ -811,6 +843,10 @@ export function EmailEditorPane({
       }
       knownRowIdsRef.current = nextRowIds;
       lastValidDataRef.current = next;
+      if (onLoadNormalized && loadCompletion.isLoadCompletion()) {
+        onLoadNormalized(next);
+        return;
+      }
       onChange(next);
 
       if (newRowId) {
@@ -818,15 +854,16 @@ export function EmailEditorPane({
         window.setTimeout(() => setRowLayoutPickerForId(rowId), 0);
       }
     },
-    [onChange],
+    [onChange, onLoadNormalized, loadCompletion],
   );
 
-  const handlePuckAction = useCallback((action: PuckAction, appState: { data: Data }): PuckAction | false => {
+  const handlePuckAction = useCallback((action: PuckAction, appState: { data: Data; ui: { itemSelector?: unknown } }): PuckAction | false => {
+    loadCompletion.noteAction(action);
     if (shouldRevertPuckAction(action, appState.data, lastValidDataRef.current)) {
       return false;
     }
     return action;
-  }, []);
+  }, [loadCompletion]);
 
   const applyRowLayout = useCallback(
     (rowId: string, presetId: EmailRowLayoutPresetId): void => {
@@ -842,11 +879,12 @@ export function EmailEditorPane({
       });
       lastValidDataRef.current = next;
       knownRowIdsRef.current = collectEmailRowIds(next);
+      loadCompletion.markEdited();
       onChange(next);
       setCanvasEpoch((n) => n + 1);
       setRowLayoutPickerForId(null);
     },
-    [onChange],
+    [onChange, loadCompletion],
   );
 
   useEffect(() => {
@@ -974,6 +1012,11 @@ export function EmailEditorPane({
       declared,
       renderers: contributed?.renderers ?? {},
       owners: contributed?.owners ?? {},
+      labelOf: (entry) => {
+        if (!entry.labelKey) return undefined;
+        const label = translateInScope(entry.ownerModule, entry.labelKey);
+        return label === `${entry.ownerModule}.${entry.labelKey}` ? undefined : label;
+      },
       previewSentence: translateInScope(previewScope, 'pageBuilder.blockPreview.unavailable'),
       language: previewLanguage || 'en-US',
       report: reportBlockContribution,
@@ -1020,11 +1063,12 @@ export function EmailEditorPane({
             filtered,
             storedBlockNamesKey === '' ? [] : storedBlockNamesKey.split('\n'),
           );
-    return { config: degraded, blockRenderers: blocks.blockRenderers };
+    return { config: withRootNameLabel(degraded, chrome.rootNameLabel), blockRenderers: blocks.blockRenderers };
   }, [
     blockOptions,
     builderContext,
     canvasLanguage,
+    chrome.rootNameLabel,
     contributed,
     declared,
     descriptor,
@@ -1033,7 +1077,9 @@ export function EmailEditorPane({
     translateInScope,
     variables,
   ]);
-  const config = composed.config;
+  // Issue #3034 — every resolver reports why it ran, so the canvas's own completion on load is
+  // told from an edit.
+  const config = useMemo(() => loadCompletion.wrapConfig(composed.config), [composed.config, loadCompletion]);
 
   const previewHtml = useMemo(
     () =>
@@ -1086,8 +1132,9 @@ export function EmailEditorPane({
                   data={data ?? emptyData}
                   onChange={handleEditorChange}
                   onAction={handlePuckAction}
-                  plugins={emailBuilderPlugins}
-                  viewports={PUCK_LEGACY_VIEWPORTS}
+                  dictionary={chrome.dictionary}
+                  plugins={plugins}
+                  viewports={viewports}
                   dnd={PUCK_LEGACY_DND}
                   overrides={{
                     drawerItem: ({

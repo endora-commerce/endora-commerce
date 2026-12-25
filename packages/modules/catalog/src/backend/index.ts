@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
@@ -14,7 +15,8 @@ import {
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
-import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, UrlAddressSourceRegistryPort } from '@endora-commerce/contracts';
+import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
+import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
 import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
 import { toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
@@ -47,6 +49,7 @@ import type {
   CatalogProductAvailabilityPort,
   CatalogProductUrlKeyReadPort,
   SeoProductMetaPort,
+  SeoMetaOverrideReadPort,
   SeoProductMetaWritePort,
   ScopeRef,
   ScopedWriteOp,
@@ -80,7 +83,9 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
 import { CatalogAdminSearchService } from './services/catalog-admin-search.service.js';
-import { createProductAddressSource } from './services/url-address-sources.js';
+import { createCatalogSitemapChanges } from './services/sitemap-changes.js';
+import { createCategoriesSitemapSource, createProductsSitemapSource, type CatalogSitemapSource } from './services/sitemap-sources.js';
+import { createCategoryAddressSource, createProductAddressSource } from './services/url-address-sources.js';
 import { AttachmentType } from './entities/attachment-type.entity.js';
 import { AttributeSetAttribute } from './entities/attribute-set-attribute.entity.js';
 import { AttributeSet } from './entities/attribute-set.entity.js';
@@ -101,6 +106,8 @@ import { ProductChannelLanguageScope } from './entities/product-channel-language
 import { ProductChannelScope } from './entities/product-channel-scope.entity.js';
 import { ProductContentValue } from './entities/product-content-value.entity.js';
 import { ProductUrlKey } from './entities/product-url-key.entity.js';
+import { CategoryUrlKey } from './entities/category-url-key.entity.js';
+import { CategoryUpgradeSlugRename } from './entities/category-upgrade-slug-rename.entity.js';
 import { ProductUrlRedirect } from './entities/product-url-redirect.entity.js';
 import { ProductEditorPreference } from './entities/product-editor-preference.entity.js';
 import { ProductLink } from './entities/product-link.entity.js';
@@ -134,7 +141,19 @@ import {
   startTableMaintenanceWorker,
   type TableMaintenanceProducer,
 } from './services/table-maintenance-queue.js';
-import { CategoryAdminService } from './services/category-admin.service.js';
+import { CategoryAdminService, type CategoryEventBus } from './services/category-admin.service.js';
+import {
+  CATALOG_CATEGORY_CHANNELS_CHANGED_EVENT,
+  revalidateCategories,
+  withCategoryRevalidationBatch,
+} from './services/category-revalidation-batch.js';
+import {
+  CategoryUpgradeAnnouncer,
+  createCategoryUpgradeAnnounceQueue,
+  enqueueCategoryUpgradeAnnounceOnBoot,
+  hasUnannouncedRenames,
+  startCategoryUpgradeAnnounce,
+} from './workers/category-upgrade-announce-worker.js';
 import { CatalogCategoryCommandService } from './services/catalog-category-command-port.js';
 import { AttributeSetService } from './services/attribute-set.service.js';
 import { GalleryService } from './services/gallery.service.js';
@@ -149,6 +168,7 @@ import { CatalogCategoryReadService } from './services/catalog-category-read.ser
 import { CatalogProductFilterService } from './services/catalog-product-filter.service.js';
 import { CatalogProductReadService } from './services/catalog-product-read.service.js';
 import { CatalogQueryService, type CatalogCursorSeal } from './services/catalog-query.service.js';
+import { ProductCountCache, readAllowListedOrganizationIds } from './services/product-count-cache.js';
 import { CatalogQuickSearchService } from './services/catalog-quick-search.service.js';
 import { AttributeValueKeyService } from './services/attribute-value-key.service.js';
 import type { CatalogAttributeValueKeyApi } from '../ports/index.js';
@@ -240,6 +260,8 @@ export interface CatalogCradle {
   readonly processRunsWorkers: boolean;
   /** Issue #409 — the `catalog.table-maintenance` producer; a recorder in a test that asks. */
   readonly catalogTableMaintenance: TableMaintenanceProducer;
+  /** Spec 217 — this module's pages in every channel's sitemap. */
+  readonly catalogSitemapSources: { readonly products: CatalogSitemapSource; readonly categories: CatalogSitemapSource };
   /**
    * The process connection, distinct from `moduleQueueRedis`: the assistant's
    * bulk tools delegate over the same queue in both compositions, which is a
@@ -367,6 +389,8 @@ export interface CatalogCradle {
   readonly catalogCategoryRevalidator: StorefrontRevalidator;
   readonly catalogProductPageRevalidation: ProductPageRevalidation;
   readonly catalog: ReturnType<typeof catalogModule>;
+  /** `specs/221-numbered-pagination/` — the product count's cache, handed to the public routes. */
+  readonly catalogProductCountCache: ProductCountCache;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -553,6 +577,8 @@ export function registerModule(ctx: ModuleContext): void {
    */
   const seoProductMetaRead = lazyPort<SeoProductMetaPort>(ctx, 'seoProductMetaPort');
   const seoProductMetaWrite = lazyPort<SeoProductMetaWritePort<EntityManager>>(ctx, 'seoProductMetaWritePort');
+  // Spec 216 — the stored product overrides for the products export, resolved per call after the probe.
+  const seoMetaOverrideRead = lazyPort<SeoMetaOverrideReadPort>(ctx, 'seoMetaOverrideReadPort');
   const copySeoProductMeta: CatalogSeoProductMetaCopy = async (em, { sourceProductId, targetProductId }) => {
     if (!effectiveState.isPresent('seo')) return 'not-present';
     let copied = 0;
@@ -577,6 +603,18 @@ export function registerModule(ctx: ModuleContext): void {
       copied += 1;
     }
     return { copied };
+  };
+
+  /**
+   * Feature 214, ruling OQ-4a (research R-19) — the redirect-shadow check of a category key write.
+   * `catalog` declares `urlRedirectRuleReadPort` `degrades-without`: presence is decided here, in
+   * front of the resolution — absent, the port is not resolved and no key write asks or warns;
+   * present, a failing read is not caught, so the save fails rather than skipping the warning.
+   */
+  const urlRedirectRules = lazyPort<UrlRedirectRuleReadPort>(ctx, 'urlRedirectRuleReadPort');
+  const redirectShadowSource: RedirectShadowSource = {
+    isPresent: () => effectiveState.isPresent('url_redirects'),
+    port: () => urlRedirectRules,
   };
 
   /**
@@ -786,6 +824,22 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
+    /**
+     * `specs/221-numbered-pagination/` (research R-9) — the product count's cache, on the process
+     * connection `redis` (the cache is a value, not a queue). The allow-listed set it keys an
+     * organisation's count by is read from this module's own tables.
+     */
+    catalogProductCountCache: ctx
+      .asFunction(
+        ({ redis, emFactory }: CatalogCradle) =>
+          new ProductCountCache({
+            redis,
+            allowListedOrganizationIds: (channelId) => readAllowListedOrganizationIds(emFactory(), channelId),
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+
     catalog: ctx
       .asFunction(
         ({
@@ -796,6 +850,7 @@ export function registerModule(ctx: ModuleContext): void {
           moduleQueueRedis,
           catalogRunBulkOperationWorker,
           cursorSeal,
+          catalogProductCountCache,
         }: CatalogCradle) =>
           catalogModule({
             emFactory,
@@ -803,6 +858,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             auditLogService,
             cursorSeal,
+            productCountCache: catalogProductCountCache,
             ...(moduleQueueRedis === undefined ? {} : { redis: moduleQueueRedis }),
             runBulkOperationWorker: catalogRunBulkOperationWorker,
             // `specs/193-admin-form-extensions/` D-300.1, FR-127 — `?extensions=` on the admin
@@ -948,6 +1004,8 @@ export function registerModule(ctx: ModuleContext): void {
             // Read the ruling here rather than re-raising it in review.
             isPageBuilderPresent: () => effectiveState.isPresent('cms'),
             categoryRevalidator: cradle().catalogCategoryRevalidator,
+            // Feature 214, ruling OQ-4a — the admin category saves' redirect-shadow check.
+            redirectShadows: redirectShadowSource,
             copyWarehouseThresholds,
             copySeoProductMeta,
             stockFilter,
@@ -1000,7 +1058,16 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<CatalogCategoryReadPort>(
     'catalogCategoryReadPort',
     ctx
-      .asFunction(({ emFactory }: CatalogCradle) => new CatalogCategoryReadService(emFactory, extensionReads()))
+      .asFunction(
+        // Issue #2680 — the membership port is a gate, read at the point of use rather than captured.
+        ({ emFactory }: CatalogCradle) =>
+          new CatalogCategoryReadService(
+            emFactory,
+            extensionReads(),
+            lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+            lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+          ),
+      )
       .singleton(),
   );
 
@@ -1108,7 +1175,7 @@ export function registerModule(ctx: ModuleContext): void {
     'catalogBulkImportPort',
     ctx
       .asFunction(
-        ({ commandBus, emFactory, eventBus, catalogTableMaintenance }: CatalogCradle) => {
+        ({ commandBus, emFactory, eventBus, catalogTableMaintenance, catalogCategoryRevalidator }: CatalogCradle) => {
           const membership = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
           const attributes = lazyPort<CatalogAttributeReadService>(ctx, 'catalogAttributeReadPort');
           const urlKeys = new UrlKeyService(emFactory, membership, commandBus, undefined, governedChannels);
@@ -1119,12 +1186,32 @@ export function registerModule(ctx: ModuleContext): void {
               emFactory,
               eventBus,
               // Feature 174 (T084) — each product row through the scoped import's planner and writers.
-              importDeps: { membership, listAttributes: () => attributes.listAll(), urlKeys: () => urlKeys, governedChannels },
+              importDeps: {
+                membership,
+                listAttributes: () => attributes.listAll(),
+                urlKeys: () => urlKeys,
+                governedChannels,
+                // Spec 216 (FR-005, FR-061) — the products import's SEO cells: checked once per call and
+                // written inside each row's Command through `seo`'s write port, while `seo` is present
+                // (`refuses-without`: absent, its cells are refused `not_supported` and the rest applies).
+                seo: { isPresent: () => effectiveState.isPresent('seo'), port: () => seoProductMetaWrite },
+              },
               // Issue #409 — a products import that wrote asks for the vacuum of the tables it rewrote.
               requestTableMaintenance: () => catalogTableMaintenance.request(),
+              // Feature 214 — a categories import posts `catalog:categories` once, however many keys it changed.
+              categoryRevalidator: catalogCategoryRevalidator,
+              // Spec 217 — an import announces no product event, so it reports the pages itself.
+              onImported: () => sitemapChanges.imported(),
+              // Spec 216 (`contracts/ports.md` §4) — the products export's SEO columns, read from `seo`
+              // only while it is present (`degrades-without`: absent, the file carries no SEO column).
+              seoRead: { isPresent: () => effectiveState.isPresent('seo'), port: () => seoMetaOverrideRead },
             },
             // Feature 172 (FR-041) — which keys are Page Builder content attributes.
             attributes,
+            // Feature 214 — the one category URL-key writer.
+            undefined,
+            // Feature 214, ruling OQ-4a — the categories file warns about keys at a rule's source.
+            redirectShadowSource,
           );
         },
       )
@@ -1305,16 +1392,24 @@ export function registerModule(ctx: ModuleContext): void {
     'categoryAdminService',
     ctx
       .asFunction(
-        ({ emFactory, commandBus }: CatalogCradle) =>
+        ({ emFactory, commandBus, eventBus, catalogCategoryRevalidator }: CatalogCradle) =>
           new CategoryAdminService(
             emFactory,
             lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
             commandBus,
             lazyPort<CatalogCradle['customFieldValueService']>(ctx, 'customFieldValueService'),
-            // No event bus: the Command Bus dispatches the category's event.
-            undefined,
+            // The Command Bus dispatches each Command's own event; the bus is here for a
+            // Command's second one (feature 214: `category.url_keys.updated.v1` beside
+            // `category.updated.v1` or `category.created.v1`), emitted inside the Command's
+            // scope so it too dispatches on commit and is dropped on rollback.
+            eventBus as unknown as CategoryEventBus,
             // Feature 166 (FR-006) — a main image the caller may not see is not linked.
             lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+            // Feature 214 — a write that announces two category events posts `catalog:categories`
+            // once: catalog's subscribers record the tag inside the write's revalidation scope.
+            catalogCategoryRevalidator,
+            // Feature 214, ruling OQ-4a — the URL redirects rules at a key's new address.
+            redirectShadowSource,
           ),
       )
       .singleton(),
@@ -1551,10 +1646,10 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
-   * `specs/213-url-redirects/` T041 — the `product` address source for `url_redirects`' entity
-   * targets. A **contribution** hook: it pushes an inert source into the ungated registry and does
-   * nothing else, so it carries no presence probe; the registry enumerates only sources whose
-   * contributor is present. The category source waits for spec 214 (tasks.md T041b).
+   * `specs/213-url-redirects/` T041 and T041b — the `product` and `category` address sources for
+   * `url_redirects`' entity targets and, for categories, its automatic redirects. A **contribution**
+   * hook: it pushes inert sources into the ungated registry and does nothing else, so it carries no
+   * presence probe; the registry lists only sources whose contributor is present.
    */
   ctx.onBoot(() => {
     const registry = lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry');
@@ -1568,7 +1663,57 @@ export function registerModule(ctx: ModuleContext): void {
       }),
       'catalog',
     );
+    registry.register(
+      createCategoryAddressSource({
+        emFactory: () => cradle().emFactory(),
+        channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+        membership: lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+        permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+      }),
+      'catalog',
+    );
   });
+
+  ctx.di.register({
+    catalogSitemapSources: ctx
+      .asFunction(({ emFactory }: CatalogCradle) => {
+        const membership = lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort');
+        return {
+          products: createProductsSitemapSource({
+            emFactory,
+            membership,
+            availability: lazyPort<ProductAvailabilityService>(ctx, 'catalogProductAvailabilityPort'),
+            assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+          }),
+          categories: createCategoriesSitemapSource({ emFactory, membership }),
+        };
+      })
+      .singleton(),
+  });
+
+  /**
+   * `specs/217-sitemap-index/` — the `products` and `categories` sources of every channel's
+   * sitemap. A **contribution** hook, like the one above: it pushes inert sources and carries no
+   * presence probe.
+   */
+  ctx.onBoot(() => {
+    const registry = lazyPort<SeoSitemapSourceRegistry>(ctx, 'seoSitemapSourceRegistry');
+    const sources = cradle().catalogSitemapSources;
+    registry.register(sources.products);
+    registry.register(sources.categories);
+  });
+
+  /** `specs/217-sitemap-index/` (research R-4) — what changes those pages, reported by their owner. */
+  const sitemapChanges = createCatalogSitemapChanges(() => cradle().catalogSitemapSources);
+  ctx.subscribe('product.created.v1', sitemapChanges.productChanged);
+  ctx.subscribe('product.updated.v1', sitemapChanges.productChanged);
+  ctx.subscribe('product.archived.v1', sitemapChanges.productChanged);
+  ctx.subscribe('product.deleted.v1', sitemapChanges.productChanged);
+  ctx.subscribe('category.created.v1', sitemapChanges.categoryCreated);
+  ctx.subscribe('category.deleted.v1', sitemapChanges.categoryDeleted);
+  ctx.subscribe('category.updated.v1', sitemapChanges.categoryMoved);
+  ctx.subscribe('category.url_keys.updated.v1', sitemapChanges.categoryMoved);
+  ctx.subscribe('sales_channels.membership_changed', sitemapChanges.membershipChanged);
 
   /**
    * Feature 068's cache flush (issue #107).
@@ -1579,7 +1724,7 @@ export function registerModule(ctx: ModuleContext): void {
    * category surface is gone at that point anyway.
    */
   ctx.subscribe('category.updated.v1', () => {
-    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
   });
 
   /**
@@ -1592,7 +1737,7 @@ export function registerModule(ctx: ModuleContext): void {
    * and a paragraph on a category page is on no product document.
    */
   ctx.subscribe('category.content.updated.v1', () => {
-    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
   });
 
   /**
@@ -1601,10 +1746,46 @@ export function registerModule(ctx: ModuleContext): void {
    * category's products on `category.deleted.v1` in its own subscription.
    */
   ctx.subscribe('category.created.v1', () => {
-    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
   });
   ctx.subscribe('category.deleted.v1', () => {
-    void cradle().catalogCategoryRevalidator.revalidate(['catalog:categories']);
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
+  });
+
+  /**
+   * Feature 214 (`specs/214-category-url-keys/` `contracts/ports-and-events.md` §5) — a change of a
+   * category's Channel or Channel × language URL key announces only `category.url_keys.updated.v1`,
+   * not `category.updated.v1` (it changes no product document, so search has nothing to re-index),
+   * and the storefront's category reads are under the same tag. Internal: not offered to webhooks.
+   */
+  ctx.subscribe('category.url_keys.updated.v1', () => {
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
+  });
+
+  /** Feature 214 (research R-22) — the announcer of the upgrade's renames, its chunks under one revalidation each. */
+  const categoryUpgradeAnnouncer = (): CategoryUpgradeAnnouncer =>
+    new CategoryUpgradeAnnouncer({
+      emFactory: cradle().emFactory,
+      eventBus: cradle().eventBus,
+      batch: (fn) => withCategoryRevalidationBatch(cradle().catalogCategoryRevalidator, fn),
+    });
+
+  /**
+   * Feature 214 (research R-22) — boot only enqueues the upgrade's announcement: one `exists`
+   * select, and the one job with its fixed id when something is unannounced. Not awaited, so boot
+   * never waits on Redis; a failure is logged and the next boot asks again. Where the composition
+   * offers no queue connection (the shared test server) nothing is asked. Its own hook, apart from
+   * every contribution hook (the mixed-boot-hook rule); catalog is non-deactivatable.
+   */
+  ctx.onBoot(() => {
+    // A composition that registers no queue connection at all (a kernel test's) asks nothing; the
+    // queue is opened only once the answer is yes, so an upgraded instance boots with one select.
+    void enqueueCategoryUpgradeAnnounceOnBoot({
+      cradle: cradle(),
+      hasUnannounced: () => hasUnannouncedRenames(cradle().emFactory()),
+      openQueue: (redis) => createCategoryUpgradeAnnounceQueue(redis),
+      log: ctx.log,
+    });
   });
 
   /**
@@ -1638,8 +1819,34 @@ export function registerModule(ctx: ModuleContext): void {
     const formerKeys = Array.isArray(former) ? former.filter((key): key is string => typeof key === 'string') : [];
     cradle().catalogProductPageRevalidation.productRemoved(productId, formerKeys);
   });
+  /**
+   * Issue #2680 — whether a category's channel change waits for the storefront post below. Set by the
+   * first such change and cleared by the signal, which every event of the commit is queued before:
+   * all of a commit's events are queued before the first is dispatched, and one emitted meanwhile is
+   * queued behind them. Internal: nothing outside `catalog` may subscribe to the signal.
+   */
+  let categoryChannelsChanged = false;
+  ctx.subscribe(CATALOG_CATEGORY_CHANNELS_CHANGED_EVENT as never, () => {
+    if (!categoryChannelsChanged) return;
+    categoryChannelsChanged = false;
+    void revalidateCategories(cradle().catalogCategoryRevalidator);
+  });
   ctx.subscribe('sales_channels.membership_changed', (payload) => {
     const change = payload as { entityType?: unknown; entityId?: unknown; channelId?: unknown };
+    // Issue #2680 — which categories a channel shows follows its category assignments, and the
+    // storefront reads the tree per channel under `catalog:categories`: flushed as for a write.
+    // Collected (#2680): a commit assigning many categories posts the tag once, on the signal queued
+    // behind its events, as `search` re-projects them (`CATALOG_CATEGORY_CHANNELS_CHANGED_EVENT`).
+    if (change.entityType === 'category') {
+      if (!categoryChannelsChanged) {
+        categoryChannelsChanged = true;
+        cradle().eventBus.emit(
+          CATALOG_CATEGORY_CHANNELS_CHANGED_EVENT as never,
+          { eventId: randomUUID(), occurredAt: new Date().toISOString() } as never,
+        );
+      }
+      return;
+    }
     if (change.entityType === 'product' && typeof change.entityId === 'string') {
       const revalidation = cradle().catalogProductPageRevalidation;
       if (typeof change.channelId === 'string') revalidation.membershipChanged(change.entityId, change.channelId);
@@ -1676,6 +1883,20 @@ export function registerModule(ctx: ModuleContext): void {
       sweep: new PublicationWindowSweep(c.emFactory, c.redis, (event) =>
         c.eventBus.emit('product.updated.v1', event),
       ),
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
+
+    // Feature 214 (research R-22) — the consumer of the upgrade's announcement, where the host says
+    // this process consumes queues; `ctx.worker` stops it with the module. The boot hook below only
+    // enqueues.
+    await startCategoryUpgradeAnnounce({
+      processRunsWorkers: c.processRunsWorkers,
+      moduleQueueRedis: c.moduleQueueRedis,
+      announcer: categoryUpgradeAnnouncer(),
       log: ctx.log,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
       onClose: (close) => {
@@ -1778,6 +1999,8 @@ export const entities = [
   BundleSlotOption,
   BundleSlot,
   Category,
+  CategoryUpgradeSlugRename,
+  CategoryUrlKey,
   GalleryItemLabel,
   GalleryItemScopeOverride,
   GalleryItem,

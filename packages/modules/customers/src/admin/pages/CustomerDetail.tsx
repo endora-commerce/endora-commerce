@@ -58,6 +58,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { History, UserRound } from 'lucide-react';
+import { DeleteCustomerDialog } from '../components/DeleteCustomerDialog.js';
 import { DEFAULT_TAB_ID, customerTabOf } from '../lib/customer-detail-tabs.js';
 
 interface AdminCustomerDetail {
@@ -133,7 +134,7 @@ type ImpersonationState = { phase: 'idle' } | { phase: 'active' } | { phase: 'en
  * customer, each asked about before it runs: its request, and the bundle prefix
  * of its question (`detail.confirm.<kind>.{title,message,action}`).
  */
-type ConfirmedAction = 'block' | 'resetMfa' | 'delete';
+type ConfirmedAction = 'block' | 'resetMfa';
 
 /**
  * Issue #1517 (UX audit SALES-22) — the screen's two tabs, Profile and Activity, kept in `?tab=` so
@@ -315,6 +316,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const [endingImpersonation, setEndingImpersonation] = useState(false);
   // Issue #1471 — the account action being asked about, its in-flight request and refusal.
   const [confirming, setConfirming] = useState<ConfirmedAction | null>(null);
+  // Deleting has its own dialog: other modules may ask there what else ends with the account.
+  const [deleting, setDeleting] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   // Where focus goes once the dialog or the session closes: the control that held it is
@@ -376,6 +379,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
    * (FR-016).
    */
   const canManage = hasPermission('customers:manage');
+  // Issue #3239 — what the last detach did; cleared by an assignment or a new detach.
+  const [orgNotice, setOrgNotice] = useState<string | null>(null);
   // T138 (D-300.56) — while a stored customer field is keyed `extensions`, the route refuses every
   // slot value, so the page does not offer that save: the slot fields are read-only, and a notice
   // in their section says why. Unknown (still reading, or the read failed) is not taken: the
@@ -526,17 +531,24 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
     actionStatus.clear();
     try {
       if (action === 'block') await apiClient.post(`/api/v1/admin/customers/${id}/block`, {});
-      else if (action === 'resetMfa') await apiClient.post(`/api/v1/admin/customers/${id}/mfa/reset`, {});
-      else await apiClient.delete(`/api/v1/admin/customers/${id}`);
+      else await apiClient.post(`/api/v1/admin/customers/${id}/mfa/reset`, {});
       setConfirming(null);
       await refresh();
       actionStatus.show(t(`detail.done.${action}`));
-      if (action === 'delete') setTimeout(() => restoreButtonRef.current?.focus(), 0);
     } catch (err) {
       setConfirmError(err instanceof ApiError ? err.envelope.error.message : t('detail.actionError'));
     } finally {
       setConfirmBusy(false);
     }
+  };
+
+  /** The delete dialog closed after the account was deleted, whatever became of the choices beside it. */
+  const afterDelete = async (): Promise<void> => {
+    setDeleting(false);
+    actionStatus.clear();
+    await refresh();
+    actionStatus.show(t('detail.done.delete'));
+    setTimeout(() => restoreButtonRef.current?.focus(), 0);
   };
 
   const startImpersonation = async (): Promise<void> => {
@@ -732,7 +744,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               ) : null}
               {!c.deleted ? <RowActionMenuSeparator /> : null}
               {!c.deleted ? (
-                <RowActionMenuItem destructive onSelect={(): void => askToConfirm('delete')}>
+                <RowActionMenuItem destructive onSelect={(): void => setDeleting(true)}>
                   {t('detail.action.delete')}
                 </RowActionMenuItem>
               ) : null}
@@ -837,8 +849,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               <OrganizationAssignmentField
                 key={c.organizationId ?? 'none'}
                 customerId={id}
+                customerName={`${c.firstName} ${c.lastName}`.trim() || c.email}
+                customerEmail={c.email}
                 organizationId={c.organizationId}
                 organizationName={c.organizationName}
+                canManage={canManage}
+                onNotice={setOrgNotice}
                 onChanged={(): void => void refresh()}
               />
               <CustomerGroupField
@@ -848,6 +864,11 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                 onChanged={(): void => void refresh()}
               />
             </div>
+            {/* Issue #3239 — outside the organization field, which remounts on the new
+                organization: this live region stays mounted, so the change is announced. */}
+            <p id="customer-organization-status" role="status" className="text-sm text-muted-foreground">
+              {orgNotice ?? ''}
+            </p>
           </EditorSection>
           <AddressesPanel customerId={id} onChanged={(): void => void refresh()} />
           {/* Feature 091 / P7b — the twin of `organization.detail.after`. **One mount**: the
@@ -968,6 +989,16 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
           error={confirmError}
           onConfirm={(): void => void runConfirmed(confirming)}
           onCancel={(): void => setConfirming(null)}
+        />
+      ) : null}
+
+      {deleting ? (
+        <DeleteCustomerDialog
+          customerId={c.id}
+          name={fullName}
+          email={c.email}
+          onCancel={(): void => setDeleting(false)}
+          onDeleted={(): void => void afterDelete()}
         />
       ) : null}
     </DeclaredFormProvider>

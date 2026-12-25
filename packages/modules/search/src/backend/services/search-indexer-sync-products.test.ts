@@ -150,9 +150,11 @@ interface Fixture {
   availability: Record<string, Record<string, ChannelAvailability>>;
   categories?: Array<{ productId: string; categoryId: string; slug: string }>;
   channels?: Array<typeof CH_A>;
+  /** channel id → the category ids it shows; every category when absent. */
+  served?: Record<string, string[]>;
 }
 
-function build(fixture: Fixture) {
+function build(fixture: Fixture, options: { recordCategoryScope?: (channelId: string, restricted: boolean) => Promise<void> } = {}) {
   const reads = {
     findByIds: [] as string[][],
     findById: 0,
@@ -186,6 +188,8 @@ function build(fixture: Fixture) {
         reads.listAssignmentsForProducts.push([...ids]);
         return (fixture.categories ?? []).filter((c) => ids.includes(c.productId));
       },
+      servedOnChannel: async (ids: readonly string[], channelId: string) =>
+        new Set(ids.filter((id) => fixture.served?.[channelId]?.includes(id) ?? true)),
     } as unknown as CatalogCategoryReadPort,
     channelMembership: {
       filterEntityIdsInChannel: async (channelId: string, entityType: string, ids: readonly string[]) => {
@@ -213,6 +217,7 @@ function build(fixture: Fixture) {
         return answer;
       },
     } as unknown as Pick<CatalogProductAvailabilityPort, 'describeChannelAvailability'>,
+    ...(options.recordCategoryScope !== undefined ? { categoryScope: { recordCategoryScope: options.recordCategoryScope } } : {}),
   });
   const em = { find: async () => fixture.channels ?? [CH_A, CH_B] } as unknown as EntityManager;
   return { indexer, em, reads };
@@ -411,3 +416,95 @@ describe('SearchIndexer.upsertProduct ≡ syncProducts([id])', () => {
     expect(calls.map((c) => [c.indexUid, c.op, c.payload])).toEqual([['products_pl_retail', 'delete', ['p1']]]);
   });
 });
+
+// Issue #2680 — a document's categories are the ones its channel shows: a category the channel
+// does not show is no filter there, as an inactive one is not.
+describe('SearchIndexer — a product’s categories per channel', () => {
+  const fixture: Fixture = {
+    products: [productRecord('p1')],
+    members: { 'ch-a': ['p1'], 'ch-b': ['p1'] },
+    availability: { 'ch-a': { p1: live(['pl-PL']) }, 'ch-b': { p1: live(['pl-PL']) } },
+    categories: [
+      { productId: 'p1', categoryId: 'c-tools', slug: 'tools' },
+      { productId: 'p1', categoryId: 'c-gifts', slug: 'gifts' },
+    ],
+    served: { 'ch-a': ['c-tools', 'c-gifts'], 'ch-b': ['c-tools'] },
+  };
+  const slugsIn = (indexUid: string) =>
+    (byIndex(indexUid, 'add')[0]!.payload as Array<{ categorySlugs: string[]; categoryIds: string[] }>)[0]!;
+
+  it('the incremental sync', async () => {
+    const { indexer, em } = build(fixture);
+    await indexer.syncProducts(em, ['p1']);
+    expect(slugsIn('products_a')).toMatchObject({ categorySlugs: ['tools', 'gifts'], categoryIds: ['c-tools', 'c-gifts'] });
+    expect(slugsIn('products_b')).toMatchObject({ categorySlugs: ['tools'], categoryIds: ['c-tools'] });
+  });
+
+  /** Live category assignments per channel, answered by the category port's fake. */
+  function withCategoryAssignments(indexer: unknown, assigned: Record<string, string[]>): void {
+    (indexer as { categories: { channelRestrictsCategories: unknown } }).categories.channelRestrictsCategories = async (
+      channelId: string,
+    ) => (assigned[channelId] ?? []).length > 0;
+  }
+
+  // Issue #2680 (#2878 review) — the state a channel's documents are projected under: whether it has
+  // any category assignment, read as it is now; the subscriber compares it with the recorded one.
+  it('a channel has category assignments when it has at least one', async () => {
+    const { indexer } = build(fixture);
+    withCategoryAssignments(indexer, { 'ch-a': ['c-tools'], 'ch-b': [] });
+    expect(await indexer.channelHasCategoryAssignments('ch-a')).toBe(true);
+    expect(await indexer.channelHasCategoryAssignments('ch-b')).toBe(false);
+  });
+
+  // Ruling on PR #2921 — an assignment of a deleted category is no assignment, which only the
+  // catalogue can tell: the bridge rows stay. The indexer asks catalog and reads no bridge itself.
+  it('asks the catalogue whether a channel restricts its categories, not the membership rows', async () => {
+    const { indexer } = build(fixture);
+    const asked: string[] = [];
+    (indexer as unknown as { categories: { channelRestrictsCategories: unknown } }).categories.channelRestrictsCategories =
+      async (channelId: string) => {
+        asked.push(channelId);
+        return false;
+      };
+    (indexer as unknown as { channelMembership: { listEntityIdsForChannel: unknown } }).channelMembership.listEntityIdsForChannel =
+      async () => ({ entityIds: ['c-gone'], total: 1 });
+    expect(await indexer.channelHasCategoryAssignments('ch-a')).toBe(false);
+    expect(asked).toEqual(['ch-a']);
+  });
+
+  it('lists the channels a category is assigned to through the membership', async () => {
+    const { indexer } = build(fixture);
+    (indexer as unknown as { channelMembership: { listChannelsForEntity: unknown } }).channelMembership.listChannelsForEntity =
+      async (entityType: string, entityId: string) =>
+        entityType === 'category' && entityId === 'c-tools' ? [{ id: 'ch-a' }, { id: 'ch-b' }] : [];
+    expect(await indexer.categoryChannelIds('c-tools')).toEqual(['ch-a', 'ch-b']);
+  });
+
+  it('a full reindex records each channel’s state after rebuilding it', async () => {
+    const recorded: Array<[string, boolean]> = [];
+    const { indexer, em } = build(fixture, { recordCategoryScope: async (channelId, restricted) => void recorded.push([channelId, restricted]) });
+    withCategoryAssignments(indexer, { 'ch-a': ['c-tools'], 'ch-b': [] });
+    const rebuilt: string[] = [];
+    vi.spyOn(indexer, 'reindexChannel').mockImplementation(async (_em, channel) => {
+      rebuilt.push(channel.id);
+      expect(recorded.map(([id]) => id)).not.toContain(channel.id);
+      return { indexUid: `products_${channel.code}`, documentCount: 1 } as Awaited<ReturnType<typeof indexer.reindexChannel>>;
+    });
+    await indexer.reindexAllChannels(em);
+    expect(rebuilt).toEqual(['ch-a', 'ch-b']);
+    expect(recorded).toEqual([
+      ['ch-a', true],
+      ['ch-b', false],
+    ]);
+  });
+
+  it('a channel whose rebuild fails has nothing recorded', async () => {
+    const recorded: string[] = [];
+    const { indexer, em } = build(fixture, { recordCategoryScope: async (channelId) => void recorded.push(channelId) });
+    withCategoryAssignments(indexer, { 'ch-a': ['c-tools'] });
+    vi.spyOn(indexer, 'reindexChannel').mockRejectedValue(new Error('meilisearch down'));
+    await expect(indexer.reindexAllChannels(em)).rejects.toThrow('meilisearch down');
+    expect(recorded).toEqual([]);
+  });
+});
+

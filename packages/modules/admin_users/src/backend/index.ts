@@ -79,14 +79,8 @@ import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.
  * checklist item 6) — and how the harness came to capture the gate at compose
  * time, so no off-state test could observe `mfa` switched off at all.
  *
- * **`auditActorResolver` stays a root contribution**, against the prediction in
- * `audit_logs/backend.ts` that it would move here. `audit_logs` owns that name
- * and defaults it absent, and the generated composer runs `admin_users` before
- * `audit_logs` — so a registration here would be overwritten by the owner's
- * default a moment later. What the conversion does buy is the gate: the root's
- * adapter now reads the `adminUserService` **port**, whose own gate raises
- * `ModuleDisabledError` when this module is off, so no composition root has to
- * hard-code `isPresent('admin_users')` to decide it.
+ * **`auditActorResolver` is not registered here.** `audit_logs` owns that name and
+ * fills it itself, from this module's `adminUserReadPort` (issue #3112).
  */
 
 /** What `admin_users` resolves from the container, and the names it owns. */

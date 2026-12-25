@@ -19,6 +19,8 @@ The Sales Channels module is the platform's stable handle for "where the sale ha
 
 - **Open to anonymous visitors** — a per-channel flag (`anonymousAccess`, on by default). When it is off, the store serves signed-in customers only. Whether anonymous visitors see *prices* on an open store is not a channel flag: it is the pricing display mode for anonymous visitors (`pricing.unauthenticated_display_mode`), which can be set for one channel — `none` hides prices until sign-in. The channel's former `isPublic` flag, which hid prices from signed-in customers as well, was retired in its favour.
 
+- **Storefront URL** — the per-channel setting `sales_channels.storefront_url`, the address the channel's storefront answers at; `STOREFRONT_BASE_URL` stands in for a channel that has none. Links in e-mails, the SEO screen's `robots.txt` preview and the sitemap use it: every address in the channel's sitemap is on it, and `robots.txt` names the sitemap at it. A channel with neither advertises no sitemap — `/sitemap.xml` answers not found and `robots.txt` names none.
+
 - **Customer access** — the Organizations a channel serves (the `organization` membership) are the channels that Organization's members may sign in to and shop in. No assignment means no access.
 
 - **Attribution** — the M:1 relationship for Orders and Quote Requests. Each row is bound to exactly one channel at placement, and the binding is immutable for audit purposes.
@@ -50,7 +52,7 @@ Once a request is resolved to a channel, one rule decides whether the caller may
 
 The refusal names the channel in `details.channelCode`, and the response still carries `X-Sales-Channel`, so a client can tell which store refused it. An unknown or inactive channel is refused first, as before.
 
-A few routes stay reachable on every active channel, because their caller is not a shopper of the store or has to reach them to become one: sign-in, sign-out, password reset, e-mail verification, business registration, invitations, the channel identity reads, language configuration, the robots policy, product feeds and the newsletter links in e-mails. Individual (B2C) self-registration is not one of them: it signs the new account in at once, so on a store closed to anonymous visitors it is refused.
+A few routes stay reachable on every active channel, because their caller is not a shopper of the store or has to reach them to become one: sign-in, sign-out, password reset, e-mail verification, business registration, invitations, the channel identity reads, language configuration, the blog's address, the robots policy, the settings of the web app manifest with its icons, whether links are prefetched, product feeds and the newsletter links in e-mails. Individual (B2C) self-registration is not one of them: it signs the new account in at once, so on a store closed to anonymous visitors it is refused.
 
 A sign-in is checked against the same rule after the password (or the external identity provider) has confirmed the account and before a session is created, so a customer whose Organization may not use the store is told so on the sign-in form and is not signed in. The storefront shows the three outcomes as a sign-in page with a notice, a sign-in form error, and a "No access to this store" screen listing the stores the account can use.
 

@@ -9,10 +9,11 @@ import {
   type OrganizationPermissionPort,
   type PaidOrderReadPort,
   paidOrderListQuerySchema,
+  requestScopeLanguage,
   type OrganizationRestrictionPort,
   type RelatedPayerPolicyPort,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, productAudienceOf } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 
@@ -132,7 +133,12 @@ export async function registerRelatedPayersCustomerRoutes(
     async (request) => {
       const payerOrganizationId = await payerInScope(request);
       if (!isUuidShape(request.params.id)) throw ORDER_NOT_FOUND();
-      const order = await deps.paidOrders.find(payerOrganizationId, request.params.id);
+      const channel = getResolvedChannel(request);
+      const order = await deps.paidOrders.find(payerOrganizationId, request.params.id, {
+        channelId: channel.id,
+        languageCode: requestScopeLanguage(channel, request.headers['accept-language']),
+        audience: productAudienceOf(request),
+      });
       if (!order) throw ORDER_NOT_FOUND();
       return { data: order };
     },

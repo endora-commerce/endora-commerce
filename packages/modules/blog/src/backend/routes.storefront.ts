@@ -28,8 +28,11 @@ export async function registerBlogStorefrontRoutes(
    * Feature 171 — what the storefront middleware maps the public blog prefix with,
    * for the resolved channel only (Constitution XII). 404 when the blog is disabled
    * there, so the middleware leaves every path alone.
+   *
+   * Reachable on a channel closed to anonymous visitors (#3146): the middleware keeps one
+   * answer per channel for every visitor. It names address prefixes, no content.
    */
-  app.get('/api/v1/blog/routing', async (request) => {
+  app.get('/api/v1/blog/routing', { config: { salesChannelAccess: 'open' } }, async (request) => {
     const routing = await deps.urlPrefixService.routingFor(resolvedChannel(request));
     if (!routing) {
       throw new HttpError(404, ERROR_CODES.BLOG_DISABLED, 'Blog is disabled or not configured.');

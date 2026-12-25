@@ -24,6 +24,7 @@ import type {
   ReturnCaseCreatedEventV1,
   TransactionalEmailStatePort,
   CorrectiveInvoicePort,
+  DebitNotePort,
   CreditTopupPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
@@ -90,6 +91,7 @@ import {
   createGuestRetentionReader,
 } from './services/guest/guest-erasure.js';
 import { trackingUrlOf } from './services/notifications/customer-message.js';
+import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { ReturnsNotificationDispatch, type ReturnsNotificationJob } from './services/notifications/dispatch.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
 import { createNotificationStore } from './services/notifications/store.js';
@@ -196,8 +198,10 @@ export interface ReturnsCradle {
   // --- Notifications (`specs/180-off-platform-complaints/` research R-2) ---
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
-  /** Where a customer's case page lives: `<storefrontBaseUrl>/returns/<id>` (R-5). */
+  /** The deployment's storefront, for a channel without its own **Storefront URL**. */
   readonly storefrontBaseUrl: string;
+  /** Where a customer's case page lives: `<origin of the case's channel>/returns/<id>` (R-5). */
+  readonly returnsStorefrontOrigin: (salesChannelId: string) => Promise<string>;
   readonly returnsNotificationProducer: ReturnsNotificationProducer;
   readonly returnsNotificationDispatch: ReturnsNotificationDispatch;
   readonly returnsNotificationProcessor: (job: ReturnsNotificationJobLike) => Promise<unknown>;
@@ -271,8 +275,11 @@ export function registerModule(ctx: ModuleContext): void {
             resolveLanguage: createChannelLanguageResolver(emFactory),
             // `specs/181-guest-complaints/` FR-044 — the guest twins carry the case's
             // current link, re-derived at send time.
-            guestTrackingUrl: (returnCaseId, trackingVersion) =>
-              trackingUrlOf(cradle().storefrontBaseUrl, cradle().returnsGuestLinks.trackingToken(returnCaseId, trackingVersion)),
+            guestTrackingUrl: async (rc, trackingVersion) =>
+              trackingUrlOf(
+                await cradle().returnsStorefrontOrigin(rc.salesChannelId),
+                cradle().returnsGuestLinks.trackingToken(rc.id, trackingVersion),
+              ),
           },
         );
         return returnsModule({
@@ -327,6 +334,10 @@ export function registerModule(ctx: ModuleContext): void {
           // Issue #2787 — when the first VAT invoice was issued, for the operator's
           // correction; read only where `invoices` is asked to correct anything.
           firstInvoice: createFirstInvoiceReader({ invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') }),
+          // Issue #2787 (PR 3) — the debit note damages are documented by;
+          // asked only while `invoices` is present (`degrades-without`).
+          debitNote: lazyPort<DebitNotePort>(ctx, 'debitNotePort'),
+          debitNoteAvailable: () => effectiveState.isPresent('invoices'),
           notifier,
           // `specs/180-off-platform-complaints/` research R-2: filing, a notifying
           // comment and a transition into a marked status each enqueue a job.
@@ -371,11 +382,20 @@ export function registerModule(ctx: ModuleContext): void {
   // processor is it inside the system scope — what the worker runs, and what a test
   // drives. Modelled on `forms`' notifications.
   ctx.di.register({
+    returnsStorefrontOrigin: ctx
+      .asFunction(({ storefrontBaseUrl }: ReturnsCradle) => {
+        const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
+        return createStorefrontOriginResolver(
+          (salesChannelId) => settings.get('sales_channels.storefront_url', salesChannelId, z.string()),
+          storefrontBaseUrl,
+        );
+      })
+      .singleton(),
     returnsNotificationProducer: ctx
       .asFunction(({ moduleQueueRedis }: ReturnsCradle) => createReturnsNotificationProducer(moduleQueueRedis))
       .singleton(),
     returnsNotificationDispatch: ctx
-      .asFunction(({ emFactory, storefrontBaseUrl, returnsGuestLinks }: ReturnsCradle) => {
+      .asFunction(({ emFactory, returnsStorefrontOrigin, returnsGuestLinks }: ReturnsCradle) => {
         const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
         return new ReturnsNotificationDispatch({
           isPresent: () => effectiveState.isPresent('returns'),
@@ -419,7 +439,7 @@ export function registerModule(ctx: ModuleContext): void {
           // reduces the e-mail's language before it asks.
           bundle: (key, language) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('returns', key, language),
-          storefrontBaseUrl,
+          storefrontOrigin: returnsStorefrontOrigin,
           adminBaseUrl: configuredAdminBaseUrl(),
           log: (message, context) => ctx.log.warn(context, message),
         });

@@ -107,14 +107,57 @@ export const URL_REDIRECT_WARNING_CODES = [
    * `details`: `salesChannelId`, `prefixedSource` and `languageCode` (the language-rule alternative).
    */
   'LAZY_RULE_BEHIND_LANGUAGE_REDIRECT',
+  /**
+   * An "only if not found" rule at an address the storefront's language redirect sends to a live
+   * page (`/c/x` where the page is at `/pl/c/x`): inactive while the page lives. `details`:
+   * `salesChannelId`.
+   */
+  'BEHIND_REDIRECT_TO_LIVE_PAGE',
+  /**
+   * A path target at which no page is found on any channel the rule covers; the form's check alone
+   * answers it, never an import. Never for a target in an
+   * area the storefront serves itself, one with `$1`, or a prefix rule that keeps the rest.
+   */
+  'TARGET_NOT_A_PAGE',
 ] as const;
 export type UrlRedirectWarningCode = (typeof URL_REDIRECT_WARNING_CODES)[number];
+
+/**
+ * The first path segments the reference storefront serves itself, beside
+ * `PROTECTED_STOREFRONT_SEGMENTS` and the addresses of products, categories and the blog: a rule may
+ * send visitors there although no module owns a page at the address. `cms.reserved_slug_segments`
+ * adds the deployment's own. A storefront test holds the list to the storefront's route tree.
+ */
+export const STOREFRONT_PAGE_SEGMENTS: readonly string[] = [
+  'addresses',
+  'catalog',
+  'compare',
+  'forms',
+  'gone',
+  'kontakt',
+  'llms.txt',
+  'manifest.webmanifest',
+  'offline',
+  'orders',
+  'payers',
+  'preferences',
+  'pwa',
+  'quick-order',
+  'returns',
+  'robots.txt',
+  'search',
+  'seo-sitemaps',
+  'service-unavailable',
+  'shopping-lists',
+  'sitemap.xml',
+];
 
 /** The derived health of a rule, read from the last compile (`data-model.md` §1). */
 export const urlRedirectHealthSchema = z.enum([
   'in_force',
   'in_force_lazy',
   'shadowed_by_live_page',
+  'behind_redirect_to_live_page',
   'shadows_live_page',
   'lazy_only_when_not_found',
   'target_moved',
@@ -387,6 +430,7 @@ export const urlRedirectCsvRowSchema = z
     query: urlRedirectQueryHandlingSchema.default('ignore'),
     applies: urlRedirectAppliesSchema.default('always'),
     status: z.enum(['301', '302', '307', '308', '410']).default('301'),
+    /** Absent ⇒ the import reads `path` or `url` from the target, and refuses any other target (issue #3129). */
     target_type: z.string().max(32).optional(),
     target: z.string().max(URL_REDIRECT_TARGET_MAX).optional(),
     keep_remainder: csvBoolean.default('false'),
@@ -400,7 +444,7 @@ export const urlRedirectCsvRowSchema = z
   .strict()
   .superRefine((row, ctx) => {
     if (row.status === '410' || row.action === 'delete') return;
-    if (!row.target_type || !row.target) {
+    if (!row.target) {
       ctx.addIssue({ code: 'custom', path: ['target'], message: 'A target is required unless the status is 410.' });
     }
   });
@@ -634,6 +678,7 @@ const mapShape = {
   prefixes: z.record(z.string(), indexArray),
   patterns: z.record(z.string(), indexArray),
   patternSources: z.record(z.string(), z.string()),
+  automatic: indexArray.optional(),
 };
 
 /**
@@ -946,7 +991,12 @@ export interface UrlAddressSource {
   formerAddresses(channelId: string | null, cursor: string | null, limit: number): Promise<FormerAddressPage>;
   /** `tracksMoves` only: current addresses of these ids, plus — with `includeDependents` — their dependents'. */
   addressesOf?(ids: readonly string[], options: { readonly includeDependents: boolean }): Promise<readonly TrackedAddress[]>;
-  /** `tracksMoves` only: every current address on the channel, paged. */
+  /**
+   * `tracksMoves` only: every current address on the channel, paged. A source may page whole
+   * entities, so that one entity's languages never split across two pages: then a page holds more
+   * than `limit` addresses when `limit` is smaller than an entity's number of languages (catalog's
+   * `category` source pages whole categories, one category per page at the least).
+   */
   listAddresses?(channelId: string, cursor: string | null, limit: number): Promise<{ readonly items: readonly TrackedAddress[]; readonly next: string | null }>;
 }
 
@@ -1044,10 +1094,16 @@ export interface UrlRedirectRuleReadPort {
     limit: number,
   ): Promise<{ readonly rows: UrlRedirectCsvRow[]; readonly omittedNotVisible: number; readonly next: string | null }>;
   /**
-   * Per item, in the order given, the enabled **exact** rules whose source is that logical path on
-   * the channel or on all channels, in the item's language or language-neutral (an item with no
-   * language: language-neutral rules only). Paths compare as the channel's map compares them —
-   * normalised, case-folded unless the channel is case-sensitive. A rule bound to a query
+   * Per item, in the order given, the enabled **exact** rules at that item's address on the
+   * channel or on all channels, in the item's language or language-neutral (an item with no
+   * language: language-neutral rules only). Each rule is compared with the path the storefront
+   * matches it against: a **language rule** with the item's logical path (`/c/akku`); a
+   * **language-neutral rule** with the item's page path in the browser, `storefrontPagePath` of the
+   * logical path in the item's language (`/en/c/akku` where English sits under `/en`, `/c/akku`
+   * for an unprefixed default language) — or with the logical path as given when the item has no
+   * language. An item in a language the channel does not serve is answered by language rules
+   * only. Paths compare as the channel's map compares them — normalised, case-folded unless the
+   * channel is case-sensitive. A rule bound to a query
    * (`queryHandling` `match`) is not answered: it never fires on the bare address. Rules targeting
    * `exceptTarget` are left out. Each list is ordered by rule id; an address no rule sits at is `[]`.
    * Scoped to `salesChannelId`: another channel's rule is never answered. Rules are platform-global

@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- Vite's `?raw` suffix: this package type-checks with no Node or DOM types,
 // so the source is read through the test runner rather than `node:fs`.
 import rawSource from './storefront-address.ts?raw';
-import { LOCAL_DEVELOPMENT_STOREFRONT, pickStorefrontAddress, storefrontOriginOf } from './storefront-address.js';
+import {
+  LOCAL_DEVELOPMENT_STOREFRONT,
+  configuredStorefrontOrigin,
+  pickStorefrontAddress,
+  storefrontOriginOf,
+} from './storefront-address.js';
 
 /**
  * `specs/213-url-redirects/` T102a (research R-9, review 17) — the two pure helpers `seo`'s
@@ -55,6 +60,39 @@ describe('pickStorefrontAddress', () => {
       url: 'https://user:pw@a.example/x?y',
       source: 'setting',
     });
+  });
+});
+
+describe('configuredStorefrontOrigin', () => {
+  it("answers the origin of the channel's setting, stripped of its path, query and fragment", () => {
+    expect(configuredStorefrontOrigin({ setting: 'https://vip.example.com/pl/shop?x=1#top', env: undefined })).toBe(
+      'https://vip.example.com',
+    );
+    expect(configuredStorefrontOrigin({ setting: ' http://vip.localhost:3000/ ', env: undefined })).toBe(
+      'http://vip.localhost:3000',
+    );
+  });
+
+  it('takes the setting over the environment value', () => {
+    expect(configuredStorefrontOrigin({ setting: 'https://a.example/x', env: 'https://b.example' })).toBe('https://a.example');
+  });
+
+  it('takes the origin of the environment value when the setting is blank or absent', () => {
+    for (const setting of [undefined, null, '', '   ']) {
+      expect(configuredStorefrontOrigin({ setting, env: ' https://b.example:8443/base ' })).toBe('https://b.example:8443');
+    }
+  });
+
+  it('answers null when neither is configured: never the local development fallback', () => {
+    expect(configuredStorefrontOrigin({ setting: undefined, env: undefined })).toBeNull();
+    expect(configuredStorefrontOrigin({ setting: ' ', env: '' })).toBeNull();
+  });
+
+  it('answers null for a configured value that is not a usable origin, as the sitemap does', () => {
+    for (const setting of ['https://user:pw@a.example', 'https://user@a.example', 'ftp://a.example', 'a.example', 'javascript:alert(1)']) {
+      expect(configuredStorefrontOrigin({ setting, env: 'https://b.example' })).toBeNull();
+    }
+    expect(configuredStorefrontOrigin({ setting: undefined, env: 'ftp://b.example' })).toBeNull();
   });
 });
 

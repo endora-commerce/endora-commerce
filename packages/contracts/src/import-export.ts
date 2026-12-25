@@ -17,6 +17,7 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { ERROR_CODES } from './errors.js';
+import { seoMetaImportOutcomesSchema } from './seo.js';
 import { pimLocaleMappingEntrySchema, pimLocaleTagSchema, sameSourceLocale } from './pim-locale-mapping.js';
 
 /** One rejected row of a bulk import. `index` is 0-based over the rows the caller passed. */
@@ -47,6 +48,41 @@ export interface BulkImportRowErrorDetail {
 }
 
 /**
+ * What a {@link BulkImportWarning} reports:
+ *
+ * - `unmapped_locale` — feature 174 (FR-041), products imports: a source locale the profile does
+ *   not map, so its columns were skipped. Carries `locale`, `sourceChannel` and `products`.
+ * - `url_key_shadows_redirect` — feature 214, ruling OQ-4a, categories imports: a written URL key
+ *   whose address is the exact source of an enabled URL redirects rule. The key is written; the
+ *   rule is reported, never changed. Carries `index`, `column`, `key` and `ruleIds`.
+ *
+ * @extensible unknown values: show the row and column it names, otherwise a generic warning, and ignore fields you do not know.
+ */
+export type BulkImportWarningKind = 'unmapped_locale' | 'url_key_shadows_redirect';
+
+/**
+ * One run warning of a {@link BulkImportReport}. A warning does not refuse anything; each kind
+ * fills the fields its {@link BulkImportWarningKind} entry names and leaves the others absent.
+ */
+export interface BulkImportWarning {
+  kind: BulkImportWarningKind;
+  /** The 0-based data row the warning is about. */
+  index?: number;
+  /** The file column the warning is about. */
+  column?: string;
+  /** `unmapped_locale`: the source locale. */
+  locale?: string;
+  /** `unmapped_locale`: the source channel, `null` for any. */
+  sourceChannel?: string | null;
+  /** `unmapped_locale`: how many products carried the locale. */
+  products?: number;
+  /** `url_key_shadows_redirect`: the URL key written. */
+  key?: string;
+  /** `url_key_shadows_redirect`: the enabled URL redirects rules whose source is the key's address. */
+  ruleIds?: string[];
+}
+
+/**
  * Either every row landed or none did: `imported` is 0 whenever `errors` is
  * non-empty.
  *
@@ -60,12 +96,17 @@ export interface BulkImportReport {
   errors: BulkImportRowError[];
   /**
    * Feature 174 (`contracts/import-profiles-and-csv.md` §2.3) — products imports only: the
-   * per-column count of `NULL` and `INHERIT` cells (shown before "Apply" after a dry run), the
-   * run warnings (unmapped source locales, FR-041) and the per-row field errors (refusals of the
-   * write encoding; the row's other fields apply).
+   * per-column count of `NULL` and `INHERIT` cells (shown before "Apply" after a dry run).
    */
   cellCounts?: Array<{ column: string; null: number; inherit: number }>;
-  warnings?: Array<{ kind: 'unmapped_locale'; locale: string; sourceChannel: string | null; products: number }>;
+  /** The run warnings of products and categories imports; nothing they name was refused. */
+  warnings?: BulkImportWarning[];
+  /**
+   * Products and categories imports: the cells refused one by one, the row's other fields applying.
+   * Products (feature 174): refusals of the write encoding and `URL_KEY_TAKEN`. Categories (feature
+   * 214): a URL key not written — `CATEGORY_URL_KEY_TAKEN`, `CATEGORY_SLUG_TAKEN` (a rename) or
+   * `limit_reached`.
+   */
   fieldErrors?: Array<{ index: number; column: string; code: string }>;
   /**
    * Feature 174 — products imports only: how many `errors` / `fieldErrors` the report left out
@@ -140,22 +181,38 @@ export const importProfileSchema = z.object({
   /** The source locale written to Global (FR-047); `null` = none. */
   sourceLanguageForGlobal: pimLocaleTagSchema.nullable(),
   localeMapping: importProfileMappingSchema,
+  /**
+   * Spec 216 (FR-010, FR-011) — **Allow SEO metadata columns**: a products import through this
+   * profile writes the file's `seo:*` columns. Off, they are ignored with one
+   * `seo_columns_ignored` warning; every profile existing before the upgrade reads `false`.
+   */
+  allowSeoColumns: z.boolean(),
   createdAt: isoDateTimeSchema,
   updatedAt: isoDateTimeSchema,
 });
 export type ImportProfile = z.infer<typeof importProfileSchema>;
 
+const importProfileRequestFields = {
+  name: z.string().trim().min(1).max(120),
+  entity: importProfileEntitySchema,
+  sourceLanguageForGlobal: pimLocaleTagSchema.nullable(),
+  localeMapping: importProfileMappingSchema,
+};
+
 export const createImportProfileRequestSchema = z
   .object({
-    name: z.string().trim().min(1).max(120),
-    entity: importProfileEntitySchema,
-    sourceLanguageForGlobal: pimLocaleTagSchema.nullable(),
-    localeMapping: importProfileMappingSchema,
+    ...importProfileRequestFields,
+    /** Spec 216 — off unless the create asks for it (FR-010). */
+    allowSeoColumns: z.boolean().optional().default(false),
   })
   .strict();
-export type CreateImportProfileRequest = z.infer<typeof createImportProfileRequestSchema>;
+export type CreateImportProfileRequest = z.input<typeof createImportProfileRequestSchema>;
 
-export const updateImportProfileRequestSchema = createImportProfileRequestSchema.partial().strict();
+/** Every member optional; an absent `allowSeoColumns` leaves the stored choice as it is. */
+export const updateImportProfileRequestSchema = z
+  .object({ ...importProfileRequestFields, allowSeoColumns: z.boolean() })
+  .partial()
+  .strict();
 export type UpdateImportProfileRequest = z.infer<typeof updateImportProfileRequestSchema>;
 
 export const importProfileResponseSchema = z.object({ data: importProfileSchema });
@@ -169,6 +226,20 @@ export const importProfileListQuerySchema = z.object({ entity: importProfileEnti
 export const productsImportQuerySchema = z
   .object({ profileId: uuidSchema.optional(), dryRun: z.enum(['true', 'false']).optional() })
   .strict();
+
+/**
+ * Spec 216 (`contracts/products-csv-seo.md` §6) — `GET /api/v1/admin/export/products.csv` query:
+ * `columns` = `all` (default), `catalog` (no SEO column) or `seo` (`sku` and the SEO columns). Not
+ * strict: the export route ignores every other query parameter, as it always has.
+ */
+export const productsExportQuerySchema = z.object({ columns: z.enum(['all', 'catalog', 'seo']).optional() });
+export type ProductsExportColumns = NonNullable<z.infer<typeof productsExportQuerySchema>['columns']>;
+
+/** Spec 216 — the widest products export the centre writes when its SEO columns would widen it further. */
+export const PRODUCTS_EXPORT_COLUMNS_MAX = 500;
+
+/** `422 IMPORT_EXPORT_TOO_MANY_COLUMNS` details: the file's width and the limit. */
+export const importExportTooManyColumnsDetailsSchema = z.object({ columns: z.number().int(), limit: z.number().int() });
 
 /** `404 IMPORT_PROFILE_NOT_FOUND` / `409 IMPORT_PROFILE_NAME_TAKEN` details. */
 export const importProfileNotFoundDetailsSchema = z.object({ profileId: uuidSchema });
@@ -199,3 +270,122 @@ export const importChannelTargetSchema = z
 export type ImportChannelTarget = z.infer<typeof importChannelTargetSchema>;
 export const importChannelTargetListResponseSchema = z.object({ data: z.array(importChannelTargetSchema) });
 export type ImportChannelTargetListResponse = z.infer<typeof importChannelTargetListResponseSchema>;
+
+// --- The import/export centre's report (spec 216, `contracts/ports.md` §5) ----------------------
+
+/** The most rows a `seo_display_length` warning lists by number; the rest are counted. */
+export const IMPORT_REPORT_FIRST_ROWS_MAX = 20;
+
+/**
+ * One warning of the centre's import report. `unmapped_locale` and `url_key_shadows_redirect` are
+ * the owners' ({@link BulkImportWarning}); `url_key_shadows_redirect`'s `index` stays 0-based, as the
+ * owner answers it. Spec 216 adds the products file's two, which are `import_export`'s own:
+ *
+ * - `seo_columns_ignored` — the run's profile does not allow SEO columns, so the file's `seo:*`
+ *   columns were dropped after the header check: their names, the count of their non-empty cells,
+ *   and the profile setting that would allow them;
+ * - `seo_display_length` — cells of one SEO column longer than the length a search result probably
+ *   shows (`limit`): how many rows, and the first {@link IMPORT_REPORT_FIRST_ROWS_MAX} spreadsheet
+ *   row numbers. Never a refusal.
+ *
+ * and the SEO metadata sheet's, beside `seo_display_length`:
+ *
+ * - `language_not_offered` — rows whose language no sales channel offers; they are written;
+ * - `key_differs` — the row's `id` decided its page and its `key` names another.
+ *
+ * A client renders a kind it does not know generically.
+ */
+export const importExportReportWarningSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('unmapped_locale'), locale: z.string(), sourceChannel: z.string().nullable(), products: z.number().int().nonnegative() }),
+  z.object({
+    kind: z.literal('url_key_shadows_redirect'),
+    index: z.number().int().nonnegative(),
+    column: z.string(),
+    key: z.string(),
+    ruleIds: z.array(z.string()),
+  }),
+  z.object({
+    kind: z.literal('seo_columns_ignored'),
+    columns: z.array(z.string()).min(1),
+    cells: z.number().int().nonnegative(),
+    profileSetting: z.literal('allowSeoColumns'),
+  }),
+  z.object({
+    kind: z.literal('seo_display_length'),
+    column: z.string(),
+    limit: z.number().int().positive(),
+    rows: z.number().int().positive(),
+    firstRows: z.array(z.number().int().min(2)).min(1).max(IMPORT_REPORT_FIRST_ROWS_MAX),
+  }),
+  z.object({ kind: z.literal('language_not_offered'), language: z.string(), rows: z.number().int().positive() }),
+  z.object({ kind: z.literal('key_differs'), rowNumber: z.number().int().min(2) }),
+]);
+export type ImportExportReportWarning = z.infer<typeof importExportReportWarningSchema>;
+
+const importReportRowErrorDetailSchema = z.object({
+  path: z.string(),
+  code: z.string(),
+  params: z.record(z.string(), z.unknown()).optional(),
+  column: z.string().optional(),
+});
+
+/** Spec 213 — one listed row of a URL redirects run (`summary` / `rows`). */
+const importReportRowSchema = z.object({
+  rowNumber: z.number().int().min(2),
+  outcome: z.enum(['created', 'updated', 'unchanged', 'deleted', 'refused', 'skipped_read_only']),
+  code: z.string().optional(),
+  details: z.record(z.string(), z.unknown()).optional(),
+  message: z.string().optional(),
+  warnings: z.array(z.string()).optional(),
+  warningMessages: z.array(z.object({ code: z.string(), message: z.string() })).optional(),
+});
+
+/**
+ * Spec 216 (`contracts/ports.md` §5) — what `POST /api/v1/admin/import/:entity` answers in `data`,
+ * for every entity: row numbers are spreadsheet rows (the first data row is 2). Written down as a
+ * schema for the first time; the products file's SEO warnings are its additions. Not the owner
+ * port's {@link BulkImportReport}, which gains no SEO warning kind.
+ */
+export const importExportImportReportSchema = z.object({
+  imported: z.number().int().nonnegative(),
+  errors: z.array(
+    z.object({
+      rowNumber: z.number().int().min(2),
+      reason: z.string(),
+      code: z.string().optional(),
+      details: z.array(importReportRowErrorDetailSchema).optional(),
+    }),
+  ),
+  dryRun: z.boolean().optional(),
+  cellCounts: z.array(z.object({ column: z.string(), null: z.number().int().nonnegative(), inherit: z.number().int().nonnegative() })).optional(),
+  warnings: z.array(importExportReportWarningSchema).optional(),
+  fieldErrors: z.array(z.object({ rowNumber: z.number().int().min(2), column: z.string(), code: z.string() })).optional(),
+  truncated: z.object({ errors: z.number().int().nonnegative(), fieldErrors: z.number().int().nonnegative() }).optional(),
+  /** Spec 213 — URL redirects only. */
+  summary: z
+    .object({
+      created: z.number().int().nonnegative(),
+      updated: z.number().int().nonnegative(),
+      unchanged: z.number().int().nonnegative(),
+      deleted: z.number().int().nonnegative(),
+      skipped: z.number().int().nonnegative(),
+      refused: z.number().int().nonnegative(),
+    })
+    .optional(),
+  rows: z.array(importReportRowSchema).optional(),
+  rowsTruncated: z.number().int().nonnegative().optional(),
+  /** URL redirects: an applied run's id, else absent. The SEO metadata sheet: always present, `null` when nothing was written. */
+  importId: z.string().nullable().optional(),
+  /** Spec 216 — the SEO metadata sheet only: what became of every row. `imported` is created + updated + removed. */
+  outcomes: seoMetaImportOutcomesSchema.optional(),
+});
+export type ImportExportImportReport = z.infer<typeof importExportImportReportSchema>;
+
+/** `POST /api/v1/admin/import/seo-meta` (spec 216). `dryRun` checks and writes nothing; `fileName` names the import in its list. */
+export const seoMetaImportQuerySchema = z
+  .object({
+    dryRun: z.enum(['true', 'false']).optional(),
+    fileName: z.string().trim().min(1).max(255).optional(),
+  })
+  .strict();
+export type SeoMetaImportQuery = z.infer<typeof seoMetaImportQuerySchema>;

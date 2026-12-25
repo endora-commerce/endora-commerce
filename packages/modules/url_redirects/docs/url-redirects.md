@@ -66,9 +66,13 @@ Sources and requests are compared in one normalised form, so every spelling of a
 reaches its target in one hop:
 
 - percent-encoding is canonical (`/żółw` and `/%C5%BC%C3%B3%C5%82w` are one address);
+- an accented letter written as one character and the same letter written as a base letter followed
+  by its accent (Unicode NFC and NFD) are one letter;
 - repeated slashes collapse and one trailing slash is dropped;
 - letters are compared without case unless `url_redirects.case_sensitive` is on;
 - `.` and `..` segments are refused in a source.
+
+A target is an address to send, so it stays exactly as it was typed.
 
 A source is stored with its case as typed, so `/Old-Page` and `/old-page` are two rules. On a channel
 that compares letters without case, both would answer the same request, so the second is refused
@@ -85,10 +89,22 @@ parameter is carried, and a parameter the target names itself wins.
 
 A source may not be a technical storefront address or anything below one: `/api`, `/_next`,
 `/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`, `/auth/federated`,
-`/service-unavailable` and `/gone`. The first segments listed in `cms.reserved_slug_segments`
-(for example `cart`, `checkout`) are refused as well, except the product and category segments
+`/service-unavailable`, `/gone` and `/seo-sitemaps`, and a sitemap file at the root, such as
+`/sitemap-products-3.xml` or `/sitemap-pages.xml`. Neither may it be in a storefront area
+a buyer cannot do without, by its first segment: `account`, `api`, `auth`, `cart`, `checkout`,
+`consent`, `invitations`, `login`, `newsletter`, `organization`, `paid-orders`, `password-reset`,
+`quote-request`, `quote-requests`, `register`, `register-customer`, `session-expired` and `verify`.
+
+The setting *Reserved page-slug segments* (`cms.reserved_slug_segments`), empty on a fresh
+installation, adds the deployment's own areas to that list, except the product and category segments
 `p` and `c` and the blog's URL prefixes, whose old addresses are exactly what a migration
-redirects.
+redirects. Areas such as `catalog`, `search` or `orders` are not protected unless you list them there:
+another platform's shop may have had such addresses.
+
+Capital letters, a trailing slash and a language prefix of the channel (`/pl/checkout`) make no
+difference. A prefix or pattern rule that covers more, such as `/pl/**`, is accepted and does not
+answer for the built-in areas under it. No automatic redirect is ever written for an address in a
+built-in area.
 
 ### Targets
 
@@ -127,6 +143,20 @@ An `always` rule whose source is a live page would hide that page, and is refuse
 `if_not_found` rule over a live page is saved with the warning `SHADOWED_BY_LIVE_PAGE`: it applies
 only once the page is gone.
 
+A rule is over a live page when it would answer the request for that page. A rule without a
+language, at `/en/lamps`, is over the English page; at `/lamps` it is over the page of the default
+language when that language's addresses have no prefix. Where the storefront itself only sends an
+address on to its page — `/lamps` while the default language has a prefix, or that language's prefix
+while it has none — an `always` rule at that address answers before the storefront does and hides no
+page. An `if_not_found` rule there waits, and is saved with the warning
+`BEHIND_REDIRECT_TO_LIVE_PAGE`.
+
+The rule form also warns when a path target leads to no page (`TARGET_NOT_A_PAGE`): no product,
+category, CMS page or blog page of the channel has that address in any language the visitor may
+see it in, and it is not one of the storefront's own pages. The rule can be saved, for a page still
+to come. An import does not check this. A target with `$1`, one that keeps the rest of the address,
+and a file such as `/robots.txt` are not checked.
+
 ### Limits
 
 A sales channel holds at most 100 000 rules, of which at most 1 000 are prefix or pattern rules.
@@ -137,12 +167,22 @@ A rule for all channels counts against every channel.
 When a CMS page gets a new address — its slug is renamed, or it is moved under another parent — the
 module leaves a rule from the former address, in every sales channel and language the page was
 served in. A child page whose address includes its parent's moves with it and gets its own rule.
-Categories are not tracked yet.
 
-An automatic rule is an exact `308` rule that applies `if_not_found`, its target is the page
-itself, and the list shows it with the origin *Automatic (page moved)*. Because the target is the page, the rule
-follows the page through later moves; if a second page later takes the former address and moves
-away too, the rule is pointed at that second page.
+When a category gets a new address — its Global key, a sales channel's key or a language's key
+changes — the module leaves a rule from the former address, in every sales channel and language
+where that address was the category's. A category has an address on every sales channel that shows
+it: on a channel with no category assigned, every category; on one with categories assigned, a
+category assigned there with all its parent categories. Where the former key is still one of the
+category's keys at that channel and language, the rule does not apply: catalog serves or redirects
+that address itself. A category that a channel stops showing, or shows again, has not moved: it
+leaves no rule there, and a rule you add for its address on that channel applies while the channel
+does not show it.
+
+An automatic rule is an exact `308` rule that applies `if_not_found`, and its target is the CMS page
+or category itself. The list shows it with the origin *Automatic (page moved)*, a category's rule
+too. Because the target is the CMS page or category, the rule follows it through later moves; if a
+second CMS page or category later takes the former address and moves away too, the rule is pointed
+at that second one.
 
 - **When** — a change is picked up a few seconds after it is saved, and a pass every 15 minutes
   compares every tracked address with the one stored, so a move made while the module was off or
@@ -154,6 +194,10 @@ away too, the rule is pointed at that second page.
   a language blocks an automatic redirect when it sits at the same browser address, which is the
   old path under the language's prefix when the language has one. The new address is still
   recorded, so switching the setting back on does not create rules for older moves.
+- **When a page returns to its former address** — or another page takes it — the automatic rule from
+  that address stops within a few seconds. The storefront asks the backend before it follows an
+  automatic rule read more than 2 seconds earlier, and no browser or cache keeps an automatic
+  redirect. A visitor in those few seconds can still be sent to the other address.
 - **Rule limit** — a move that would take the channel past its rule limit is not recorded and the
   channel status shows the warning `automatic_overflow`; the move is retried on every pass and the
   warning goes once a pass records without reaching the limit.
@@ -176,7 +220,7 @@ about six minutes. Switching the setting off records nothing new; what is alread
 until it expires.
 
 - **Never logged** — an address under a storefront area that is not a page of the catalogue, CMS or
-  blog (the areas of `cms.reserved_slug_segments`, such as the account, sign-in or return tracking;
+  blog (the [protected areas](#addresses-a-rule-may-not-use), such as the account or the sign-in;
   product `p/…` and category `c/…` addresses and the blog are logged), an address with `@`, and an
   address with a part that looks like a token or a key: a long string of hexadecimal digits, an id
   such as `0b7c6f1e-…`, or a long mix of letters and digits. The language prefix is removed before
@@ -206,15 +250,22 @@ at 1 000 000 per rule, per path and for the dropped count, and a stored count st
 
 ## Sitemaps
 
-Neither the backend sitemap (`seo`) nor the storefront's own `/sitemap.xml` lists an address that a
-rule in force on the channel would redirect or answer `410` for — in that language only: a rule on
-`/en/old` leaves out the English address, not the Polish one. Both sitemaps ask the same matcher as
-the storefront, over the channel's public rules. A rule whose target only some signed-in buyers may
-see is not one of them: it never applies to a live page, so a live page that is such a rule's
-source stays listed in both sitemaps, and saving the rule answers the warning
-`LAZY_RULE_OVER_LIVE_PAGE`. A rule change, and every change to a channel's compiled map, marks every
-cached backend sitemap stale; the storefront reads the map afresh each time it builds its sitemap.
-While URL redirects is off, both sitemaps list every address as before.
+The sitemap (`seo`) lists no address that a rule in force on the channel would redirect or answer
+`410` for — in that language only: a rule on `/en/old` leaves out the English address, not the
+Polish one. The storefront's fixed pages are checked the same way. The sitemap asks the same matcher
+as the storefront, over the channel's public rules. A rule whose target only some signed-in buyers
+may see is not one of them: it never applies to a live page, so a live page that is such a rule's
+source stays listed, and saving the rule answers the warning `LAZY_RULE_OVER_LIVE_PAGE`. A rule
+change, and switching URL redirects on or off, reaches the sitemap within 2 minutes and one refresh
+of the channel. When the rules cannot be read, the sitemap is not rebuilt: the one built before stays
+served, and the build is tried again by itself. While URL redirects is off, the sitemap lists every
+address.
+
+A page's language links (`hreflang`) follow the same rule: a page names no language whose address a
+public rule covers, so the page and the sitemap name the same languages. When the default language's
+address is covered, the `x-default` link goes with it, and a page left with only its own language
+names no other. These links follow a saved rule within about 15 seconds, as redirects do. A page is
+never held up for the rules: when they cannot be read at once, it names its languages as before.
 
 ## On the storefront
 
@@ -226,7 +277,8 @@ address takes one redirect to its target.
 
 - **Redirects.** A `301`, `302`, `307` or `308` rule answers with that status and the target as
   `Location`. A permanent answer may be kept by a cache for an hour, per channel
-  (`Vary: X-Sales-Channel`); a temporary one is not kept. Nor is any answer to an address the
+  (`Vary: X-Sales-Channel`); a temporary one is not kept, and neither is an automatic redirect (see
+  *When a page returns to its former address*). Nor is any answer to an address the
   storefront would first send to a language chosen by the visitor's `Accept-Language` or language
   cookie, when the channel has a language rule: another visitor's language can meet another rule,
   so such an answer carries `Vary: Accept-Language, Cookie` and `Cache-Control: private, no-store`,
@@ -236,7 +288,8 @@ address takes one redirect to its target.
   if no rule matched. Saving such a target is refused (see *Targets*); this covers rules saved
   before that refusal.
 - **`410`.** A `410` rule answers *This page no longer exists*, with links to the home page and to
-  search, in the visitor's language, with status `410` and `X-Robots-Tag: noindex`. The page lives
+  search, in the page's language — the address's language prefix, else the channel's default
+  language, the same as the document's `lang` and whatever the browser asks for — with status `410` and `X-Robots-Tag: noindex`. The page lives
   at `/gone`, which only a `410` rule reaches: asking for `/gone` itself answers the ordinary
   not-found page, and a CMS page with the slug `gone` cannot be reached, at `/gone` or under a
   language prefix (`/en/gone`).
@@ -358,20 +411,24 @@ entity: `url_redirects:read` exports, `url_redirects:write` imports. One row is 
 | `query` | `ignore`, `pass` or `match` | `ignore` |
 | `applies` | `always` or `if_not_found` | `always` |
 | `status` | `301`, `302`, `307`, `308` or `410` | `301` |
-| `target_type` | `path`, `url`, or an entity type such as `product`, `category`, `cms_page`, `blog_post` | — |
+| `target_type` | `path`, `url`, or an entity type such as `product`, `category`, `cms_page`, `blog_post` | `path` or `url`, read from `target` |
 | `target` | a path, an `https://` address, or the entity's id or business key | — |
 | `keep_remainder` | `true` or `false` (prefix rules) | `false` |
 | `enabled` | `true` or `false` | `true` |
 | `note` | up to 500 characters | empty |
 | `origin`, `id` | written by the export, ignored by the import | — |
 
-`target` and `target_type` are required unless the status is `410`. An entity target may be its
+`target` is required unless the status is `410`. `target_type` may be left out, the whole column
+too: a target beginning with `/` is then a path, and one beginning with `http://` or `https://` a
+full address, so a two-column list of old and new addresses from another shop imports as it is.
+Any other target needs its `target_type`, and a row without it is refused. A `target_type` that is
+given always counts. An entity target may be its
 id or its business key: a product SKU, a category slug path such as `tools/drills` or a bare
 category key such as `drills`, a CMS page or blog slug. A key is looked up only among the
 entities the importing administrator may see, so one they may not see is refused as one that does
 not exist. An administrator sees a product with `catalog:read`, within the product visibility
-rules, a CMS page with `cms.read`, and a blog post or category with `blog.read` — for an id as for
-a key, and in the export. A column the format does not have refuses the whole file; a file holds at most
+rules, a category with `catalog:read`, a CMS page with `cms.read`, and a blog post or blog category
+with `blog.read` — for an id as for a key, and in the export. A column the format does not have refuses the whole file; a file holds at most
 100 000 rows.
 
 A row is matched to a stored rule by its channel, language, match type and old address: a match
@@ -456,8 +513,19 @@ The **Tester** screen checks a list of old addresses before a migration goes liv
 pasted or read from a file: one address per line, or a CSV with a `url` column and an optional
 `expected` column for the address each one should end at. A list holds at most 10 000 addresses.
 Each row of the report shows the first status, the number of redirects followed, the final address
-and status, and whether the final address is the expected one; addresses are compared after the
-same normalisation the rules use. The report downloads as a CSV.
+and status, and a result; addresses are compared after the same normalisation the rules use. The
+report downloads as a CSV.
+
+| Result | Meaning |
+| --- | --- |
+| *Passed*, *Not as expected* | The row names an expected address, and the final address is that one, or is not |
+| *Redirected* | No expected address; at least one redirect was followed |
+| *Removed (410)* | Simulate, no expected address: a rule answers `410` |
+| *No redirect rule* | Simulate, no expected address: no rule applies to the address |
+| *Not redirected* | Live, no expected address: the storefront answered without a redirect; see the final status |
+| *Not an address* | The line starts with neither `/` nor `http://` or `https://`; a live run reports it as an error and sends no request |
+
+Only rows with an expected address count as passed or not as expected.
 
 - **Simulate** (`url_redirects:read`) checks the list against the channel's rules as last
   compiled, following rule to rule, with no request to a storefront and nothing saved. An address
@@ -565,7 +633,10 @@ list is filtered by, otherwise on the default channel.
 
 `origin=product` and `origin=blog` list the former keys products and blog keep themselves, read-only:
 they answer with a permanent redirect when the key is no longer a live one, cannot be edited here,
-and have the health `kept_by_owner`.
+and have the health `kept_by_owner`. While the `seo` module is off they do not redirect, although
+they are still listed, exported and named by the tester with that health. After `seo` is switched
+off or on, the storefront can keep the previous answer for a product's former key for a little over
+a minute, the time it caches that answer.
 
 A `health` filter, and `origin=product` or `origin=blog`, are applied after the rows are read, so
 one request reads a bounded part of them: at most 5 000 rules, or 10 pages of 200 former keys. A
@@ -575,8 +646,8 @@ then offers *Search further* rather than saying nothing matches.
 
 A rule whose target is an entity shows the entity's address in each language (`resolvedTarget`),
 also when the administrator may not see that entity. `targetLabel` is the entity's name, present
-only when the administrator may see the entity: products, CMS pages, blog posts and blog categories
-supply names. It is absent when the module that owns the entity is off, and for an entity the
+only when the administrator may see the entity: products, categories, CMS pages, blog posts and
+blog categories supply names. It is absent when the module that owns the entity is off, and for an entity the
 administrator may not see.
 
 ### Errors
@@ -629,7 +700,8 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   another rule already has, shows at that field; the rest are listed under the form, each marked
   as blocking the save or as a warning. A rule that would hide a live page, or chain with another
   redirect, asks to confirm the page or to flatten the chain; changing the rule withdraws the
-  confirmation. A loop is named by the old addresses of its rules, with their languages. The
+  confirmation. A loop is described once, by the old addresses of its rules, with their languages.
+  The
   entity types offered are those the modules switched on register. A product, category or CMS
   page target is picked from its list; any other type by its id, and a saved target shows the
   address it leads to, and a saved blog post or category its name when the operator may see it. Query
@@ -676,3 +748,11 @@ actions and settings disappear from the admin, and no redirect rule applies: the
 every address as it did without the module, within 15 seconds. The storefront stops reporting to
 the not-found log, and a report that still arrives is refused. Nothing is deleted: the rules apply
 again, and the log and the hit counts carry on, when the module is switched back on.
+
+A rule can also point at an entity of **another** module, such as a CMS page or a blog post. While
+that module is off, the rule does not apply, because its target has no address. It applies again by
+itself when the module is switched back on; nothing needs saving. Both reach the storefront
+within about 15 seconds. This holds as well for a module switched from the command line while no
+backend process runs, as during an upgrade: a process that starts compares the modules each
+channel's redirects were last prepared with against the modules switched on, and prepares them again
+where they differ.

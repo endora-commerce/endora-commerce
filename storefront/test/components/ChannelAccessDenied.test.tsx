@@ -43,10 +43,19 @@ const state: {
   locale: string;
   me: () => Promise<unknown>;
   access: Access | null;
+  anonymousAccess: boolean;
+  /** The viewer's session; `null` is a visitor. */
+  session: string | null;
+  absent: string[];
+  consents: () => Promise<unknown>;
 } = {
   locale: 'en-US',
   me: async () => ({ customerAccount: { id: 'c1' }, organization: null, impersonation: null }),
   access: TWO_STORES,
+  anonymousAccess: false,
+  session: 'session',
+  absent: [],
+  consents: async () => ({ data: { items: [] } }),
 };
 
 const requestHeaders = new Map<string, string>([['x-pathname', '/catalog']]);
@@ -62,18 +71,22 @@ vi.mock('../../lib/server-context', () => ({
     config: { languages: [], defaultLanguageCode: state.locale },
     locale: state.locale,
     currency: undefined,
-    ctx: { salesChannelCode: 'trade', locale: state.locale, viewerSession: 'session' },
+    ctx: { salesChannelCode: 'trade', locale: state.locale, ...(state.session ? { viewerSession: state.session } : {}) },
     theme: { code: 'industria', unknownRequest: null },
-    modules: { isPresent: () => true, absentIds: [] },
-    anonymousAccess: false,
+    modules: { isPresent: (id: string) => !state.absent.includes(id), absentIds: state.absent },
+    anonymousAccess: state.anonymousAccess,
   }),
 }));
 vi.mock('../../lib/session', () => ({
-  getSessionCookie: async () => 'session',
+  getSessionCookie: async () => state.session,
   getAnonCartCookie: async () => null,
   clearSessionCookie: vi.fn(),
 }));
 vi.mock('../../lib/api/account', () => ({ getMe: () => state.me() }));
+vi.mock('../../lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/api/client')>()),
+  apiGet: (path: string) => (path.startsWith('/api/v1/newsletter/consents') ? state.consents() : Promise.reject(new Error(path))),
+}));
 const accessRead = vi.fn(async () => state.access);
 vi.mock('../../lib/api/sales-channel', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api/sales-channel')>()),
@@ -101,12 +114,13 @@ for (const path of [
 const nothing = (): null => null;
 const through = ({ children }: { children?: ReactNode }): ReactNode => children;
 vi.mock('../../components/Header', () => ({ Header: nothing }));
-vi.mock('../../components/Footer', () => ({ Footer: nothing }));
+const footer = vi.fn((_props: { newsletter?: ReactNode }): ReactNode => null);
+vi.mock('../../components/Footer', () => ({ Footer: (props: { newsletter?: ReactNode }) => footer(props) }));
 vi.mock('../../components/mobile/MobileTabBar', () => ({ MobileTabBar: nothing }));
 vi.mock('../../components/Hook', () => ({ Hook: nothing }));
 vi.mock('../../components/PwaRegister', () => ({ PwaRegister: nothing }));
 vi.mock('../../components/pwa/InstallPrompt', () => ({ InstallPrompt: nothing }));
-vi.mock('../../components/pwa/PushOptIn', () => ({ PushOptIn: nothing }));
+vi.mock('../../components/pwa/PushOptIn', () => ({ PushOptIn: () => 'PUSH-OPT-IN' }));
 vi.mock('../../components/SpeculationRules', () => ({ SpeculationRules: nothing }));
 vi.mock('../../components/RouteTransition', () => ({ RouteTransition: through }));
 vi.mock('../../components/NavigationFeedback', () => ({ NavigationFeedback: nothing }));
@@ -136,8 +150,14 @@ async function renderLayout(): Promise<string> {
 beforeEach(() => {
   state.locale = 'en-US';
   state.access = TWO_STORES;
+  state.anonymousAccess = false;
+  state.absent = [];
+  state.session = 'session';
+  state.consents = async () => ({ data: { items: [] } });
+  footer.mockClear();
   state.me = async () => ({ customerAccount: { id: 'c1' }, organization: null, impersonation: null });
   accessRead.mockClear();
+  requestHeaders.set('x-pathname', '/catalog');
 });
 
 describe('ChannelAccessDenied', () => {
@@ -202,6 +222,23 @@ describe('the root layout', () => {
     expect(accessRead).toHaveBeenCalledWith(expect.objectContaining({ viewerSession: 'session' }));
   });
 
+  // `specs/215-product-reviews/` contracts/communication-consents.md §7 — withdrawing a consent by an
+  // e-mail's link needs no access to the store.
+  it.each(['SALES_CHANNEL_NOT_PERMITTED', 'SALES_CHANNEL_SIGN_IN_REQUIRED'])(
+    'renders the page behind a consent’s withdrawal link to a viewer refused with %s',
+    async (code) => {
+      state.me = async () => {
+        throw new StorefrontApiError(403, code, 'no');
+      };
+      for (const path of ['/consent/withdraw', '/consent/withdraw/invalid']) {
+        requestHeaders.set('x-pathname', path);
+        const html = await renderLayout();
+        expect(html, path).toContain('PAGE-CONTENT');
+        expect(html, path).not.toContain('No access to this store');
+      }
+    },
+  );
+
   it('renders the page for a buyer the store serves', async () => {
     const html = await renderLayout();
     expect(html).toContain('PAGE-CONTENT');
@@ -223,6 +260,48 @@ describe('the root layout', () => {
     };
     await expect(renderLayout()).rejects.toMatchObject({
       digest: expect.stringContaining('/session-expired?next=%2Fcatalog'),
+    });
+  });
+
+  // Issue #3146 — a closed store refuses a visitor's notification subscription, so it asks for none.
+  it('offers notifications on a closed store to a signed-in buyer only, on an open one to anyone', async () => {
+    expect(await renderLayout()).toContain('PUSH-OPT-IN');
+    state.session = null;
+    expect(await renderLayout()).not.toContain('PUSH-OPT-IN');
+    state.anonymousAccess = true;
+    expect(await renderLayout()).toContain('PUSH-OPT-IN');
+  });
+
+  describe('hands the footer its newsletter form', () => {
+    const form = async (): Promise<ReactNode> => {
+      await renderLayout();
+      return footer.mock.calls.at(-1)![0].newsletter ?? null;
+    };
+
+    it('on an open store, also when the channel asks for no consent', async () => {
+      state.anonymousAccess = true;
+      expect(await form()).not.toBeNull();
+    });
+
+    // Issue #3178 — the buyer's session answers there; a visitor's sign-up would be refused.
+    it('on a store closed to anonymous visitors, to a signed-in buyer only', async () => {
+      expect(await form()).not.toBeNull();
+      state.session = null;
+      expect(await form()).toBeNull();
+    });
+
+    it('not while the newsletter is off', async () => {
+      state.anonymousAccess = true;
+      state.absent = ['newsletter'];
+      expect(await form()).toBeNull();
+    });
+
+    it('not when the consents cannot be read', async () => {
+      state.anonymousAccess = true;
+      state.consents = async () => {
+        throw new StorefrontApiError(503, 'UNAVAILABLE', 'down');
+      };
+      expect(await form()).toBeNull();
     });
   });
 });

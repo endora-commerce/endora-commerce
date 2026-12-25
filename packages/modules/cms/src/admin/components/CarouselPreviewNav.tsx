@@ -8,6 +8,7 @@ import {
   setEditorCarouselPage,
   useEditorCarouselPage,
 } from '@endora-commerce/page-builder-core/editor';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { QuickTooltip } from '@endora-commerce/page-builder-admin';
 
 export function CarouselPreviewNav({
@@ -25,6 +26,7 @@ export function CarouselPreviewNav({
    */
   onNavigate?: (page: number) => void;
 }): ReactElement | null {
+  const t = useTranslation('core');
   const pageCount = carouselEditorPageCount(slideCount, slidesPerView);
   const page = useEditorCarouselPage(carouselId);
 
@@ -45,14 +47,14 @@ export function CarouselPreviewNav({
 
   return (
     <>
-      <QuickTooltip text="Previous slide page">
-        <ActionBar.Action label="Previous slide page" onClick={(): void => go(-1)}>
+      <QuickTooltip text={t('pageBuilder.slides.previousPage')}>
+        <ActionBar.Action label={t('pageBuilder.slides.previousPage')} onClick={(): void => go(-1)}>
           <ChevronLeft size={16} />
         </ActionBar.Action>
       </QuickTooltip>
-      <ActionBar.Label label={`Page ${page + 1} / ${pageCount}`} />
-      <QuickTooltip text="Next slide page">
-        <ActionBar.Action label="Next slide page" onClick={(): void => go(1)}>
+      <ActionBar.Label label={t('pageBuilder.slides.position', { page: page + 1, pages: pageCount })} />
+      <QuickTooltip text={t('pageBuilder.slides.nextPage')}>
+        <ActionBar.Action label={t('pageBuilder.slides.nextPage')} onClick={(): void => go(1)}>
           <ChevronRight size={16} />
         </ActionBar.Action>
       </QuickTooltip>

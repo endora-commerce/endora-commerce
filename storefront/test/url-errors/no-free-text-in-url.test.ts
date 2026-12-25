@@ -51,11 +51,16 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
     kind: 'code',
     why: 'a join-request withdrawal refusal code, worded by `JOIN_REQUEST_NOTICE_ERRORS` (`specs/191-membership-join-requests/`)',
   },
+  requestsError: {
+    kind: 'code',
+    why: 'a refusal code of the consent to review requests, worded by `REQUEST_CONSENT_ERRORS` (`specs/215-product-reviews/`)',
+  },
   formsReason: { kind: 'code', why: 'a form-submission outcome code' },
   newsletter: { kind: 'code', why: 'a newsletter sign-up outcome code' },
   status: { kind: 'code', why: 'an outcome code (`pending` / `active` / `error`, `created` / `removed` / `default`)' },
   outcome: { kind: 'code', why: 'a payment-return outcome code, read through `parseReturnOutcome`' },
   // Ids and tokens — looked up server-side, or never printed.
+  at: { kind: 'id', why: 'the id of a part of the page, a constant of the source; compared, never printed (`lib/arrived-at.ts`)' },
   id: { kind: 'id', why: 'an order id the page looks up' },
   orderId: { kind: 'id', why: 'an order id the page looks up' },
   rfqId: { kind: 'id', why: 'a quote-request id the page looks up' },
@@ -63,6 +68,10 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   // copied from a validated address only when uuid-shaped (`lib/quote-requests/checkout-url.ts`).
   cartId: { kind: 'id', why: 'the basket id the checkout looks up, uuid-shaped or refused' },
   fromRfq: { kind: 'id', why: 'the quote id the checkout looks up, uuid-shaped or refused' },
+  consent: {
+    kind: 'id',
+    why: 'a consent’s id, written only when it has the shape of a UUID; the list keys its answer on it and never prints it (`specs/215-product-reviews/`)',
+  },
   listAdded: { kind: 'id', why: 'a shopping-list id; the page reads the name of the buyer’s own list (issue #790)' },
   qtyError: { kind: 'id', why: 'the shopping-list line id the refusal sits beside' },
   errorItem: { kind: 'id', why: 'the cart line id the refusal sits beside' },
@@ -103,6 +112,7 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   },
   // Numbers.
   page: { kind: 'number', why: 'a page number' },
+  reviewsPage: { kind: 'number', why: 'a page number of a product’s reviews' },
   attempt: { kind: 'number', why: 'a payment-status poll attempt, parsed as a number' },
   min: {
     kind: 'number',
@@ -148,7 +158,7 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   },
   currency: {
     kind: 'code',
-    why: 'the ISO 4217 code of the amounts beside it, written and read only as `^[A-Z]{3}$` (`lib/url-typed-values.ts`)',
+    why: 'the ISO 4217 code for the figures or a checkout currency refusal, written and read only as `^[A-Z]{3}$` (`lib/url-typed-values.ts`)',
   },
   // A path and a query.
   next: { kind: 'path', why: 'an in-site return path; the login flow refuses anything else' },
@@ -262,6 +272,8 @@ const CODE_CALL =
  * The list stays short: a new entry is a reason to call a vocabulary instead.
  */
 const CODE_IN_TEMPLATE = new Map<string, string>([
+  ['lib/checkout/currency-mismatch.ts:reason=detail.reason', 'a CheckoutCurrencyMismatch reason, classified against the three fixed diagnoses'],
+  ['lib/checkout/currency-mismatch.ts:currency=detail.currency', 'a CheckoutCurrencyMismatch currency validated by writeCurrency before the redirect'],
   ['app/(auth)/login/mfa/page.tsx:error=errorCode', '`signInErrorParam(err, …)`, held to compare against `CHANNEL_NOT_PERMITTED_ERROR`'],
   ['app/account/organization-security/actions.ts:error=code', "`'FORBIDDEN' | 'FAILED'`"],
   ['app/(auth)/invitations/[token]/accept/page.tsx:error=code', 'an `InvitationAcceptCode`, the closed return of `INVITATION_ACCEPT_ERRORS.failureCode` (#808)'],

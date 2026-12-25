@@ -35,10 +35,11 @@ export interface NewsletterStorefrontDeps {
   storefrontBaseUrl: string;
   /**
    * Feature 167 (FR-034) — a storefront page path under the language prefix of the
-   * subscriber's channel (its default language: a subscriber records none). Absent,
+   * subscriber's channel: `language` where the link carries one, else the channel's
+   * default (a subscriber records none). Absent,
    * or for no subscriber: the logical path.
    */
-  subscriberPagePath?: (subscriberId: string | null, path: string) => Promise<string>;
+  subscriberPagePath?: (subscriberId: string | null, path: string, language?: string) => Promise<string>;
 }
 
 /**
@@ -50,8 +51,8 @@ export async function registerNewsletterStorefrontRoutes(
   app: FastifyInstance,
   deps: NewsletterStorefrontDeps,
 ): Promise<void> {
-  const pagePath = (subscriberId: string | null, path: string): Promise<string> =>
-    deps.subscriberPagePath ? deps.subscriberPagePath(subscriberId, path) : Promise.resolve(path);
+  const pagePath = (subscriberId: string | null, path: string, language?: string): Promise<string> =>
+    deps.subscriberPagePath ? deps.subscriberPagePath(subscriberId, path, language) : Promise.resolve(path);
 
   app.get('/api/v1/newsletter/status', async (request, reply) => {
     const { channel } = request.query as { channel?: string };
@@ -83,7 +84,7 @@ export async function registerNewsletterStorefrontRoutes(
         code: 'unknown_channel',
       });
     }
-    const result = await deps.subscribers.subscribe({
+    const result = await deps.subscribers.signUp({
       email: body.email,
       salesChannelId: channelId,
       source: body.source ?? 'storefront',
@@ -106,9 +107,9 @@ export async function registerNewsletterStorefrontRoutes(
   app.get('/api/v1/newsletter/confirm', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const { token } = request.query as { token?: string };
     const claims = token ? deps.tokens.verify(token, 'confirm') : null;
-    if (claims) await deps.subscribers.confirm(claims.id);
-    const status = claims ? 'ok' : 'invalid';
-    const path = await pagePath(claims?.id ?? null, `/newsletter/confirm?status=${status}`);
+    const confirmed = claims !== null && (await deps.subscribers.confirm(claims.id, claims.signupId ?? null)).ok;
+    const status = confirmed ? 'ok' : 'invalid';
+    const path = await pagePath(claims?.id ?? null, `/newsletter/confirm?status=${status}`, claims?.language);
     return reply.redirect(`${deps.storefrontBaseUrl}${path}`);
   });
 
@@ -119,6 +120,7 @@ export async function registerNewsletterStorefrontRoutes(
     const path = await pagePath(
       claims?.id ?? null,
       `/newsletter/unsubscribe?token=${encodeURIComponent(token ?? '')}&valid=${valid}`,
+      claims?.language,
     );
     return reply.redirect(`${deps.storefrontBaseUrl}${path}`);
   });

@@ -1,5 +1,5 @@
-import { SITEMAP_STATIC_ROUTES } from '../../app/sitemap';
-import { absoluteUrl, siteUrl } from './site-url';
+import { SITEMAP_STATIC_ROUTES } from './sitemap-routes';
+import { siteUrl } from './site-url';
 
 /**
  * The part of `llms.txt` this storefront generates
@@ -26,8 +26,9 @@ import { absoluteUrl, siteUrl } from './site-url';
  *
  * ## Which pages, and why exactly these
  *
- * **`SITEMAP_STATIC_ROUTES`, and nothing else.** That list is the storefront's
- * hand-written statement of its public, indexable, static addresses, and
+ * **`SITEMAP_STATIC_ROUTES`, then {@link LLMS_TXT_CONDITIONAL_PAGES}, and nothing
+ * else.** That list is the storefront's hand-written statement of its public,
+ * indexable, static addresses, and
  * `check:storefront-indexability` already reconciles it against the route
  * tree in both directions. Reading it means "only public and indexable
  * addresses" is inherited from an instrument rather than restated here, and
@@ -35,8 +36,10 @@ import { absoluteUrl, siteUrl } from './site-url';
  * `test/seo/llms-txt-base.test.ts` holds every address this file writes
  * against the rule list `robots-system-rules.ts` owns.
  *
- * **Less {@link LLMS_TXT_CONDITIONAL_PAGES} that are not served right now.** A
- * static route is not always a page: `/blog` answers "not found" while the
+ * **Less {@link LLMS_TXT_CONDITIONAL_PAGES} that are not served right now.** The
+ * blog index is not a static sitemap route since `specs/217-sitemap-index/`: the
+ * backend lists it under the channel's blog prefix. It is still a public page
+ * worth naming here, but not always one: `/blog` answers "not found" while the
  * `blog` module is switched off and while the sales channel has no blog. A
  * file that sends a reader to a missing page is worse than one that does not
  * mention it, so the caller says which of those are absent
@@ -46,11 +49,12 @@ import { absoluteUrl, siteUrl } from './site-url';
  * Nothing is computed from the route tree, and nothing is taken from a
  * request.
  *
- * **One origin, for every sales channel.** The addresses are built from
- * `siteUrl()`, the deployment's public origin, which the build fixes
- * (`NEXT_PUBLIC_SITE_URL`). A storefront that serves several channels names
- * that one origin in every channel's file, exactly as its sitemap does; what
- * differs per channel is the shop's name and which pages are there.
+ * **The channel's origin.** The addresses are built on `origin`: the channel's
+ * storefront origin, the one its sitemap lists, which the route reads from the
+ * channel identity, else `siteUrl()` (`NEXT_PUBLIC_SITE_URL`, fixed by the
+ * build). So each channel's file names the host its pages and its sitemap are
+ * on; what else differs per channel is the shop's name and which pages are
+ * there.
  */
 
 /**
@@ -58,16 +62,16 @@ import { absoluteUrl, siteUrl } from './site-url';
  * generated part: the file is read by software, and its operator's own words
  * follow it in whatever language they write.
  *
- * Keyed by the entries of `SITEMAP_STATIC_ROUTES`; the test holds the two sets
+ * Keyed by the entries of {@link LLMS_TXT_PAGES}; the test holds the two sets
  * equal, so a static route added to the sitemap is named here in the same
- * change. A route without a title would still be listed, under its path.
+ * change. A route without a title would still be listed, under its path. No
+ * search page: it is never indexed (owner ruling OQ-13).
  */
 export const LLMS_TXT_PAGE_TITLES: Readonly<Record<string, string>> = {
   '/': 'Home',
   '/catalog': 'Catalog',
-  '/search': 'Search',
-  '/blog': 'Blog',
   '/kontakt': 'Contact',
+  '/blog': 'Blog',
 };
 
 /**
@@ -80,6 +84,12 @@ export const LLMS_TXT_CONDITIONAL_PAGES = {
 } as const satisfies Readonly<Record<string, string>>;
 
 export type LlmsTxtConditionalPath = keyof typeof LLMS_TXT_CONDITIONAL_PAGES;
+
+/** Every page the file can list, in order: the static sitemap routes, then the conditional pages. */
+export const LLMS_TXT_PAGES: readonly string[] = [
+  ...SITEMAP_STATIC_ROUTES,
+  ...Object.keys(LLMS_TXT_CONDITIONAL_PAGES).filter((path) => !SITEMAP_STATIC_ROUTES.includes(path)),
+];
 
 export interface LlmsTxtBaseInput {
   /** The channel's configured shop name, or `''`. */
@@ -95,6 +105,25 @@ export interface LlmsTxtBaseInput {
    * blog under the operator's prefix. Linked there, under the page's own title.
    */
   readonly servedAt?: Readonly<Record<string, string>> | undefined;
+  /**
+   * The channel's sitemap as the backend advertises it (`specs/217-sitemap-index/`):
+   * linked when a string, no section when `null`, this deployment's own
+   * `/sitemap.xml` when `undefined` — a backend older than that member.
+   */
+  readonly sitemapUrl?: string | null | undefined;
+  /**
+   * The origin the pages are linked on: the channel's storefront origin, else
+   * `siteUrl()`, which is also what an absent value means.
+   */
+  readonly origin?: URL | undefined;
+  /**
+   * Issue #3213 — the path prefix of the channel's default language when that
+   * language carries one (`pl`), else `null` or absent. A page linked at its
+   * route is linked under it, so the link answers without the storefront's 307
+   * to the prefixed address; a page in {@link servedAt} is linked where it is
+   * served, which already carries its prefix.
+   */
+  readonly languagePrefix?: string | null | undefined;
 }
 
 /**
@@ -115,30 +144,38 @@ const NOT_NAME_CHARACTERS = /[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u202A-\u20
  * `split` on a single-character class and a filter, rather than a pattern
  * with a quantifier: its cost is the length of the name whatever the name is.
  */
-function headingText(shopName: string): string {
+function headingText(shopName: string, origin: URL): string {
   const words = shopName
     .replace(NOT_NAME_CHARACTERS, '')
     .split(/\s/)
     .filter((word) => word.length > 0);
-  return words.length > 0 ? words.join(' ') : siteUrl().host;
+  return words.length > 0 ? words.join(' ') : origin.host;
 }
 
 /** The generated part, ending in exactly one line break. */
-export function renderLlmsTxtBase({ shopName, unservedPaths, servedAt }: LlmsTxtBaseInput): string {
-  const pages = SITEMAP_STATIC_ROUTES.filter(
+export function renderLlmsTxtBase({
+  shopName,
+  unservedPaths,
+  servedAt,
+  sitemapUrl,
+  origin = siteUrl(),
+  languagePrefix,
+}: LlmsTxtBaseInput): string {
+  const at = (path: string): string => new URL(path, origin).toString();
+  const prefixed = (path: string): string =>
+    languagePrefix ? `/${languagePrefix}${path === '/' ? '' : path}` : path;
+  const sitemap = sitemapUrl === undefined ? at('/sitemap.xml') : sitemapUrl;
+  const pages = LLMS_TXT_PAGES.filter(
     (path) => !(Object.hasOwn(LLMS_TXT_CONDITIONAL_PAGES, path) && unservedPaths.includes(path)),
   );
   return [
-    `# ${headingText(shopName)}`,
+    `# ${headingText(shopName, origin)}`,
     '',
     '## Pages',
     '',
-    ...pages.map((path) => `- [${LLMS_TXT_PAGE_TITLES[path] ?? path}](${absoluteUrl(servedAt?.[path] ?? path)})`),
+    ...pages.map((path) => `- [${LLMS_TXT_PAGE_TITLES[path] ?? path}](${at(servedAt?.[path] ?? prefixed(path))})`),
     '',
-    '## Sitemap',
-    '',
-    `- [Sitemap](${absoluteUrl('/sitemap.xml')})`,
-    '',
+    ...(sitemap === null ? [] : ['## Sitemap', '', `- [Sitemap](${sitemap})`, '']),
   ].join('\n');
 }
 
@@ -152,7 +189,7 @@ export function renderLlmsTxtBase({ shopName, unservedPaths, servedAt }: LlmsTxt
  */
 export function renderClosedStoreLlmsTxt(shopName: string): string {
   return [
-    `# ${headingText(shopName)}`,
+    `# ${headingText(shopName, siteUrl())}`,
     '',
     '> The content of this store is available to signed-in customers only.',
     '',

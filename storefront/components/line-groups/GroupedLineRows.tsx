@@ -4,10 +4,10 @@ import {
   interleaveSeparators,
   lineAmountHalfUp,
   moneySum,
-  taxAmountHalfUp,
   vatByRate,
   type LineGroup,
   type PlaceableSeparator,
+  type QuoteTaxRateStatus,
 } from '@endora-commerce/contracts';
 import { tForLocale, type MessageKey } from '../../lib/i18n/messages';
 import { formatMoney } from '../../lib/i18n/money';
@@ -37,20 +37,51 @@ export interface SectionTotals {
   readonly gross: number | null;
 }
 
+/** What a quote reply says about its VAT (issue #3166); an absent status is one rate. */
+export interface QuoteTaxRates {
+  readonly taxRate?: number;
+  readonly taxRateStatus?: QuoteTaxRateStatus;
+}
+
+export interface QuoteSectionTotals extends SectionTotals {
+  /** The VAT rows to print: one per rate; none on a quote with no VAT, or whose VAT is not known. */
+  readonly vatRows: ReadonlyArray<{ readonly rate: number; readonly vat: number }>;
+}
+
 /** The quote page's rule: agreed prices on every line, else desired prices on every line, else none. */
 export function quoteSectionTotals(
-  lines: ReadonlyArray<{ quantity: number; agreedUnitPrice: number | null; desiredUnitPrice: number | null }>,
-  taxRate: number,
-): SectionTotals {
-  // Exact decimal arithmetic (issue #417): the VAT on the net total, half-up.
-  const sum = (pick: (line: (typeof lines)[number]) => number | null): string | null =>
-    lines.every((line) => pick(line) !== null)
-      ? moneySum(lines.map((line) => lineAmountHalfUp(pick(line)!, line.quantity)))
-      : null;
-  const net = sum((line) => line.agreedUnitPrice) ?? sum((line) => line.desiredUnitPrice);
-  if (lines.length === 0 || net === null) return { count: lines.length, net: null, vat: null, gross: null };
-  const vat = taxAmountHalfUp(net, taxRate, 'fraction');
-  return { count: lines.length, net: Number(net), vat: Number(vat), gross: Number(moneySum([net, vat])) };
+  lines: ReadonlyArray<{
+    quantity: number;
+    agreedUnitPrice: number | null;
+    desiredUnitPrice: number | null;
+    taxRate?: number;
+  }>,
+  quote: QuoteTaxRates,
+): QuoteSectionTotals {
+  const none = { count: lines.length, net: null, vat: null, gross: null, vatRows: [] };
+  // Exact decimal arithmetic (issue #417): the VAT per rate, on the sum of the
+  // nets at that rate, half-up.
+  const amounts = (pick: (line: (typeof lines)[number]) => number | null): string[] | null =>
+    lines.every((line) => pick(line) !== null) ? lines.map((line) => lineAmountHalfUp(pick(line)!, line.quantity)) : null;
+  const nets = amounts((line) => line.agreedUnitPrice) ?? amounts((line) => line.desiredUnitPrice);
+  if (lines.length === 0 || nets === null) return none;
+  const status = quote.taxRateStatus ?? 'single';
+  const rates = lines.map((line) => (status === 'mixed' ? line.taxRate : (quote.taxRate ?? 0)));
+  if (status === 'unknown' || rates.some((rate) => rate === undefined)) {
+    return { ...none, net: Number(moneySum(nets)) };
+  }
+  const totals = vatByRate(
+    nets.map((net, index) => ({ net, rate: rates[index]! })),
+    'fraction',
+  );
+  const rows = totals.rows.map((row) => ({ rate: Number(row.rate), vat: Number(row.vat) }));
+  return {
+    count: lines.length,
+    net: Number(totals.net),
+    vat: Number(totals.vat),
+    gross: Number(totals.gross),
+    vatRows: rows.length > 1 ? rows : rows.filter((row) => row.rate > 0),
+  };
 }
 
 /**
@@ -124,7 +155,8 @@ export interface GroupedLineRowsProps<T extends GroupableLine> {
   readonly columnCount: number;
   readonly locale: string;
   readonly currency: string;
-  readonly taxRate: number;
+  /** The quote's rates, for its own totals rule; unused where `totals` is given. */
+  readonly taxRates?: QuoteTaxRates;
   readonly renderRow: (line: T) => ReactNode;
   /** A section's totals; the quote page's rule when absent. */
   readonly totals?: (lines: readonly T[]) => SectionTotals;
@@ -157,7 +189,7 @@ export function GroupedLineRows<T extends GroupableLine>(props: GroupedLineRowsP
   const totalsOf =
     props.totals ??
     ((sectionLines: readonly T[]): SectionTotals =>
-      quoteSectionTotals(sectionLines as unknown as Parameters<typeof quoteSectionTotals>[0], props.taxRate));
+      quoteSectionTotals(sectionLines as unknown as Parameters<typeof quoteSectionTotals>[0], props.taxRates ?? {}));
   return (
     <>
       {placed.map((section) => (

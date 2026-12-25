@@ -79,11 +79,26 @@ export const MIGRATOR_DRIVING_TESTS: readonly MigratorDrivingTest[] = [
       'replayed directly rather than through migrator.down().',
   },
   {
+    path: 'test/integration/product_reviews/migration.test.ts',
+    reason:
+      'Feature 215 T008: runs the product_reviews init migration down — asserting the four ' +
+      'tables are gone — and up again in place. Nothing references them, so the class is ' +
+      'replayed directly rather than through migrator.down().',
+  },
+  {
     path: 'test/integration/_lifecycle/overlay-tables.integration.test.ts',
     reason:
       'Feature 190 T090: reverts example\'s overlay_notes_fixture migration on the deployment\'s ' +
       'own clone (deploymentDatabase), so module:install has a pending overlay migration to ' +
       'apply, then walks install, status, both off-switches, both uninstalls, boot and migrate. ' +
       'The overlay module\'s lifecycle over its table is the thing under test.',
+  },
+  {
+    path: 'test/integration/quote_requests/base-quote-chain-migration.test.ts',
+    reason:
+      'Spec 219 T006: reverts and re-applies the quote_requests base_quote_chain migration on ' +
+      'committed rows, statement by statement on one connection while others commit resubmits ' +
+      'and hold the table, to prove the backfill, the second pass, the lock timeout and down()\'s ' +
+      'refusal. The migration is the thing under test.',
   },
 ];

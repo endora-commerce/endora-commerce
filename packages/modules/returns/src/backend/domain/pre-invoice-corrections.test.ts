@@ -148,6 +148,27 @@ describe('planPreInvoiceCorrections (#2787)', () => {
     expect(out.documents[0]!.input.total).toBe(19.6);
   });
 
+  // Issue #2787 (PR 3) — damages are outside VAT: the completing return takes
+  // the line to zero, the complaint money folded in, and the debit note
+  // documents the damages. A fee names the operator's reason.
+  it('takes a line returned in full to zero when what was withheld on it is damages', () => {
+    const out = plan([
+      kase('c1', 'complaint', 5, [line('Y', 1, '4.60')]),
+      kase('r1', 'return', 10, [line('Y', 1, '15.00', { withheld: '5.00', deductionKind: 'damages', deductionReason: 'Scratched' })]),
+    ]);
+    expect(out.documents[0]!.input.lines[0]).toEqual(
+      expect.objectContaining({ amount: 24.6, includedComplaints: [{ caseReference: 'RMA-c1', agreedOn: '2026-12-05' }] }),
+    );
+    expect(out.documents[0]!.input.lines[0]).not.toHaveProperty('fee');
+    expect(out.documents[0]!.input.total).toBe(24.6);
+  });
+
+  it("names the operator's reason for a fee", () => {
+    const out = plan([kase('r1', 'return', 10, [line('X', 1, '8.00', { withheld: '2.00', deductionKind: 'fee', deductionReason: 'Opened' })])]);
+    expect(out.documents[0]!.input.lines[0]).toEqual(expect.objectContaining({ amount: 8, fee: { amount: 2, reason: 'Opened' } }));
+    expect(out.documents[0]!.input.total).toBe(8);
+  });
+
   it('carries the order charges and the discount a consumer withdrawal refunds', () => {
     const out = plan([
       kase('r1', 'return', 10, [line('X', 3, '30.00', { discount: '6.90' }), line('Y', 1, '20.00')], {

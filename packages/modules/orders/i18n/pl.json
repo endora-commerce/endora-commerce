@@ -53,7 +53,8 @@
   "errors.ORDER_BELOW_MINIMUM_VALUE": "Wartość zamówienia ({subtotal} {currency}) jest niższa od minimalnej wartości zamówienia w tym sklepie ({minimum} {currency}).",
   "errors.ORDER_COMMENTS_CLOSED": "Komentowanie jest zamknięte dla zamówień zakończonych lub anulowanych.",
   "errors.ORDER_CLONE_NO_LINES": "To zamówienie nie ma pozycji, które można skopiować do zapytania ofertowego.",
-  "errors.ORDER_CURRENCY_MISMATCH": "Ten koszyk powstał z oferty w innej walucie niż wybrana metoda dostawy ({orderCurrency}). Wybierz metodę dostawy w walucie oferty.",
+  "errors.ORDER_CURRENCY_MISMATCH": "Ceny w koszyku i wybrana metoda dostawy muszą używać waluty kanału sprzedaży ({orderCurrency}).",
+  "admin.preview.currencyMismatch": "Waluta wybranej metody dostawy różni się od waluty cen w zamówieniu. Wybierz metodę dostawy w tej samej walucie.",
   "errors.ORDER_STATUS_CODE_TAKEN": "Status o kodzie {statusCode} już istnieje. Wybierz inny kod.",
   "errors.ORDER_STATUS_TERMINAL_HAS_TRANSITIONS": "Status {statusCode} jest końcowy, więc nie może mieć przejść wychodzących.",
   "errors.ORDER_STATUS_TERMINAL_HAS_TRANSITIONS.mark_terminal": "Przejścia wychodzące ze statusu {statusCode}: {outgoingCount}. Usuń je, zanim oznaczysz status jako końcowy.",
@@ -215,6 +216,13 @@
   "transactionalEmails.order_comment.name": "Powiadomienie o komentarzu do zamówienia",
   "transactionalEmails.reorder_created.name": "Utworzenie ponownego zamówienia",
   "transactionalEmails.admin_created_order.name": "Zamówienie utworzone przez administratora",
+  "settingsStatusInput.label": "Status zamówienia",
+  "settingsStatusInput.loading": "Wczytywanie statusów zamówień…",
+  "settingsStatusInput.loadFailed": "Nie udało się wczytać statusów zamówień. Zapisany wybór pozostaje bez zmian.",
+  "settingsStatusInput.retry": "Spróbuj ponownie",
+  "settingsStatusInput.none": "Nie wybrano",
+  "settingsStatusInput.unknown": "Nieznany status",
+  "settingsStatusInput.unknownHint": "Zapisanego statusu nie ma wśród statusów zamówień, więc żadne zamówienie go nie otrzyma. Wybierz inny.",
   "module.description": "Składanie zamówień, ich cykl życia i historia.",
   "module.nonDeactivatableReason": "Zamówienie to transakcja, której zapisywanie jest celem tej platformy."
 }

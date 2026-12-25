@@ -13,6 +13,10 @@ export type NewsletterTokenPurpose = 'confirm' | 'unsubscribe' | 'open' | 'click
 export interface NewsletterTokenClaims {
   /** Subscriber id (confirm/unsubscribe) or send-record id (open/click). */
   id: string;
+  /** The sign-up a confirmation link belongs to, where the subscriber names one. */
+  signupId?: string;
+  /** The language the link opens its page in: of the page the sign-up came from (confirm), or of the e-mail (unsubscribe). */
+  language?: string;
   /** Optional link id for click tracking. */
   linkId?: string;
   /**
@@ -79,6 +83,8 @@ export class NewsletterTokenHelper {
       p: purpose,
       exp: nowSeconds + ttlSeconds,
       id: claims.id,
+      ...(claims.signupId !== undefined ? { signupId: claims.signupId } : {}),
+      ...(claims.language !== undefined ? { language: claims.language } : {}),
       ...(claims.linkId !== undefined ? { linkId: claims.linkId } : {}),
       ...(claims.urlHash !== undefined ? { urlHash: claims.urlHash } : {}),
     };
@@ -126,6 +132,8 @@ export class NewsletterTokenHelper {
 
     return {
       id: payload.id,
+      ...(typeof payload.signupId === 'string' ? { signupId: payload.signupId } : {}),
+      ...(typeof payload.language === 'string' ? { language: payload.language } : {}),
       ...(payload.linkId !== undefined ? { linkId: payload.linkId } : {}),
       ...(typeof payload.urlHash === 'string' ? { urlHash: payload.urlHash } : {}),
     };

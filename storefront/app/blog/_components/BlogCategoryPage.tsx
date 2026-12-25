@@ -11,10 +11,13 @@ import { tForLocale } from '../../../lib/i18n/messages';
 export function BlogCategoryPage({
   payload,
   locale,
+  origin,
 }: {
   payload: BlogBySlugCategoryResponse;
   /** The page language, for the page's own words and the cards' dates. */
   locale: string;
+  /** The page's origin (`pageOrigin()`), for the trail's structured data. */
+  origin: string;
 }): ReactNode {
   const t = tForLocale(locale);
   const { category, posts } = payload;
@@ -25,12 +28,12 @@ export function BlogCategoryPage({
 
   return (
     <div className="space-y-8">
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={origin}
         crumbs={category.breadcrumb.map((c) => ({ href: c.url, label: c.name }))}
       />
 
       <header className="space-y-4">
-        <h1 className="text-4xl font-bold text-[--ink-700]">{category.name}</h1>
+        <h1 className="text-4xl font-bold text-fg">{category.name}</h1>
         {category.mainImageUrl ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
@@ -49,7 +52,7 @@ export function BlogCategoryPage({
       <div className="grid gap-8 lg:grid-cols-[1fr_240px]">
         <main>
           {posts.data.length === 0 ? (
-            <p className="text-[--ink-400]">{t('content.blog.category.empty')}</p>
+            <p className="text-subtle">{t('content.blog.category.empty')}</p>
           ) : (
             <div className="grid gap-6 md:grid-cols-2">
               {posts.data.map((post) => (

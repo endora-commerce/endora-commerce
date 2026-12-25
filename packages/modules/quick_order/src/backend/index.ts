@@ -21,7 +21,7 @@ import type {
   RfqCustomerPort,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { SettingNotRegistered, SettingOutOfScopeForChannel } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -168,9 +168,6 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(() => ({
         resolveForCustomer: (customerAccountId: string) =>
           cradle().quickOrderPreferenceService.resolveForCustomer(customerAccountId),
-        // The third argument, the caller's audit context, is not read: the
-        // write is a Command, and the Command Bus resolves the entry's actor
-        // and request details from the request itself (issue #2474).
         upsert: (
           actor: Parameters<DefaultPreferencePort['upsert']>[0],
           input: Parameters<DefaultPreferencePort['upsert']>[1],
@@ -237,6 +234,7 @@ export function registerModule(ctx: ModuleContext): void {
             deliveryMethods: lazyPort<DeliveryMethodReadPort>(ctx, 'deliveryMethodReadPort'),
             addresses: lazyPort<AddressReadPort>(ctx, 'addressReadPort'),
             restriction: lazyPort<OrganizationRestrictionPort>(ctx, 'organizationRestrictionPort'),
+            salesChannels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
           }),
       )
       .singleton(),

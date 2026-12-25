@@ -7,6 +7,8 @@ import {
   planRefusal,
   readSeoDeclaration,
   ROUTE_TYPES_WITHOUT_A_SUBJECT,
+  servedAt,
+  servingLanguage,
   SUBJECT_KIND_BY_ROUTE,
   type ConformancePlanInput,
   type FixtureManifest,
@@ -51,6 +53,7 @@ function fixtures(without: readonly SubjectKind[] = []): FixtureManifest {
   const all = {
     product: { kind: 'product', segments: ['pump-01'], name: 'Pump 01' },
     category: { kind: 'category', segments: ['pumps'], name: 'Pumps' },
+    filterLandingPage: { kind: 'filterLandingPage', segments: ['pumps', 'acme'], name: 'Acme pumps' },
     blogPost: { kind: 'blogPost', segments: ['hello'], name: 'Hello' },
     contentPage: { kind: 'contentPage', segments: ['terms'], name: 'Terms' },
   } as const satisfies Record<SubjectKind, { kind: SubjectKind; segments: string[]; name: string }>;
@@ -75,7 +78,7 @@ function manifestFor(declarations: readonly RouteDeclaration[]): Record<string, 
 }
 
 /**
- * A ledger of this test's own, because the real one is **empty**.
+ * A ledger of this test's own, because the real one drains.
  *
  * Three refusals below are about what an entry *does* — it excludes a route
  * from the page set, it can leave the set empty, and it goes stale when the
@@ -170,7 +173,8 @@ describe('the absent half of the page set', () => {
       declaration('/', ['Organization'], 'storefront/app/seo.ts'),
       declaration('/catalog', [], 'storefront/app/(catalog)/catalog/seo.ts'),
     ];
-    const plan = buildConformancePlan(input({ declarations, manifest: manifestFor(declarations) }));
+    // No ledger: an entry over a route these declarations do not name is a refusal of its own.
+    const plan = buildConformancePlan(input({ declarations, manifest: manifestFor(declarations) }), {});
     expect(plan.absent).toEqual([]);
     expect(planRefusal(plan)).toBeNull();
   });
@@ -323,12 +327,11 @@ describe('the subjectless-route ledger', () => {
     expect(planRefusal(plan)).toBeNull();
   });
 
-  it('is empty, so the route types this job declares are the ones it measures', () => {
-    // The state a draining two-way ledger is supposed to reach. It is asserted
-    // rather than assumed, because "no entry" and "the entries were not read"
+  it('names every declared route type this job does not measure', () => {
+    // Asserted rather than assumed, because "no entry" and "the entries were not read"
     // look identical from a passing loop — which is why the three proofs above
     // supply their own `LEDGER` instead of resting on this one.
-    expect(Object.keys(ROUTE_TYPES_WITHOUT_A_SUBJECT)).toEqual([]);
+    expect(Object.keys(ROUTE_TYPES_WITHOUT_A_SUBJECT)).toEqual(['/c/[slug]/[landing]']);
   });
 
   it('every entry names a route the subject table knows and carries a retiring condition', () => {
@@ -376,5 +379,38 @@ describe('reading a declaration', () => {
       fixtures: fixtures(),
     });
     expect(planRefusal(plan)?.kind).toBe('unreadable-declaration');
+  });
+});
+
+/**
+ * Issue #2781 — where the channel serves a page. With spec 167's "prefix the default
+ * language" on, every page is served under its language's prefix and an unprefixed document
+ * request is a 307 (`specs/167-storefront-locale-path/contracts/url-shape.md` §8: `url(p, L)`),
+ * so the suite addresses each page where it is served, read from the public channel read
+ * (FR-004) rather than re-derived.
+ */
+describe('the address a page is served at', () => {
+  const pl = { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: true };
+  const en = { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false };
+
+  it('puts a prefixed language in front of the logical path, the root without a trailing slash', () => {
+    expect(servedAt('/catalog', pl)).toBe('/pl/catalog');
+    expect(servedAt('/p/demo-bolts-0001', pl)).toBe('/pl/p/demo-bolts-0001');
+    expect(servedAt('/', pl)).toBe('/pl');
+  });
+
+  it('leaves the logical path alone for a language that is not prefixed', () => {
+    expect(servedAt('/catalog', { ...pl, prefixed: false })).toBe('/catalog');
+    expect(servedAt('/', { ...pl, prefixed: false })).toBe('/');
+  });
+
+  it('serves the run in the channel default language, which has to be the fixtures\' language', () => {
+    expect(servingLanguage([en, pl], 'pl-PL')).toEqual({ language: pl });
+    expect(servingLanguage([en, pl], 'PL-pl')).toEqual({ language: pl });
+  });
+
+  it('refuses when the channel default is not the language the fixtures were seeded in', () => {
+    expect(servingLanguage([en, pl], 'en-US')).toMatchObject({ refusal: expect.stringContaining('pl-PL') });
+    expect(servingLanguage([], 'pl-PL')).toMatchObject({ refusal: expect.stringContaining('no default') });
   });
 });

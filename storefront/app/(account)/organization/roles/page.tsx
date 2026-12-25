@@ -10,6 +10,7 @@ import { tForLocale } from '../../../../lib/i18n/messages';
 import { format } from '../../../../lib/i18n/format';
 import { organizationAreaAccess } from '../../../../lib/account/organization-area';
 import { countParam } from '../../../../lib/account/organization-roles';
+import { TableScroll } from '../../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -83,7 +84,7 @@ export default async function OrganizationRolesPage({
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         {heading}
-        <LocalizedLink href="/organization/roles/new" className="btn btn--dark min-h-11">
+        <LocalizedLink href="/organization/roles/new" className="btn btn--dark min-h-touch">
           {t('account.roles.new')}
         </LocalizedLink>
       </div>
@@ -94,47 +95,49 @@ export default async function OrganizationRolesPage({
         </p>
       ) : null}
 
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>{t('account.roles.col.name')}</th>
-            <th>{t('account.roles.col.kind')}</th>
-            <th>{t('account.roles.col.members')}</th>
-            <th>{t('account.roles.col.invitations')}</th>
-            <th>{t('account.roles.col.permissions')}</th>
-            <th>{t('account.roles.col.actions')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {roles.map((role) => (
-            <tr key={role.id}>
-              <td>{role.name}</td>
-              <td>
-                <span className="industria-status industria-status--draft">
-                  {role.kind === 'custom' ? t('account.roles.kind.custom') : t('account.roles.kind.builtIn')}
-                </span>
-              </td>
-              <td>{role.memberCount.toLocaleString(locale)}</td>
-              <td>{role.pendingInvitationCount.toLocaleString(locale)}</td>
-              <td>
-                {role.kind === 'administrator'
-                  ? t('account.roles.allPermissions')
-                  : role.permissions.length.toLocaleString(locale)}
-              </td>
-              <td>
-                {role.kind === 'administrator' ? null : (
-                  <LocalizedLink
-                    href={`/organization/roles/${encodeURIComponent(role.id)}`}
-                    className="btn btn--outline btn--sm min-h-11"
-                  >
-                    {role.kind === 'member' ? t('account.roles.editPermissions') : t('account.roles.edit')}
-                  </LocalizedLink>
-                )}
-              </td>
+      <TableScroll label={t('account.roles.heading')}>
+        <table className="b2b-account__table">
+          <thead>
+            <tr>
+              <th>{t('account.roles.col.name')}</th>
+              <th>{t('account.roles.col.kind')}</th>
+              <th>{t('account.roles.col.members')}</th>
+              <th>{t('account.roles.col.invitations')}</th>
+              <th>{t('account.roles.col.permissions')}</th>
+              <th>{t('account.roles.col.actions')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {roles.map((role) => (
+              <tr key={role.id}>
+                <td>{role.name}</td>
+                <td>
+                  <span className="industria-status industria-status--draft">
+                    {role.kind === 'custom' ? t('account.roles.kind.custom') : t('account.roles.kind.builtIn')}
+                  </span>
+                </td>
+                <td>{role.memberCount.toLocaleString(locale)}</td>
+                <td>{role.pendingInvitationCount.toLocaleString(locale)}</td>
+                <td>
+                  {role.kind === 'administrator'
+                    ? t('account.roles.allPermissions')
+                    : role.permissions.length.toLocaleString(locale)}
+                </td>
+                <td>
+                  {role.kind === 'administrator' ? null : (
+                    <LocalizedLink
+                      href={`/organization/roles/${encodeURIComponent(role.id)}`}
+                      className="btn btn--outline btn--sm min-h-touch"
+                    >
+                      {role.kind === 'member' ? t('account.roles.editPermissions') : t('account.roles.edit')}
+                    </LocalizedLink>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
     </>
   );
 }

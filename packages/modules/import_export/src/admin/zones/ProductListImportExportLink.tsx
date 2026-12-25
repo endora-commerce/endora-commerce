@@ -21,7 +21,7 @@ export function ProductListImportExportLink(): ReactNode {
   const t = useTranslation('import_export');
   return (
     <Button asChild variant="outline">
-      <Link to="/import-export">
+      <Link to="/import-export#products">
         <ArrowUpDown aria-hidden="true" />
         {t('nav.importExport.label')}
       </Link>

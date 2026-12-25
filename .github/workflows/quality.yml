@@ -166,9 +166,17 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4608
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents, for `docs-only-change.ts`.
+          fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.2'
+      # A change to documentation alone leaves out the steps below that no page can
+      # affect; see `backend/scripts/docs-only-change.ts`. Anything else, and any
+      # failure to tell, runs them.
+      - id: scope
+        run: node backend/scripts/docs-only-change.ts || echo "docs_only=false" >> "$GITHUB_OUTPUT"
       - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
       - id: pnpm-store
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
@@ -183,18 +191,25 @@ jobs:
           name: package-dist
           path: ${{ runner.temp }}
       - run: tar -xzmf "$RUNNER_TEMP/package-dist.tgz"
-      - run: pnpm -r run typecheck
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: pnpm -r run typecheck
       # Typed lint (issue #1027) holds a TypeScript program per process, and
       # `backend`'s `test/{contract,integration,perf}` program is the largest:
       # under Node 22.20 it dies at 2816 and passes at 3072, and it died at
       # 3072 on this runner (PR #1424). 3584 keeps ~512 MB over it. The job's
       # 3072 above stays the type-check's measured value, so lint is a step of
       # its own with its own heap.
-      - env:
+      - if: steps.scope.outputs.docs_only != 'true'
+        env:
           # Raised with the type-check above for MikroORM 7's heavier types (#1866).
           NODE_OPTIONS: --max-old-space-size=5120
         run: pnpm -r run lint
+      # Four at a time: the checks only read the tree and do not depend on each
+      # other. Every one runs even after a failure, and each prints its output in
+      # one piece (`backend/scripts/run-in-parallel.ts`). The list stays here, one
+      # command per line, because the parity test compares it with GitLab's.
       - run: |
+          node backend/scripts/run-in-parallel.ts 4 <<'CHECKS'
           pnpm --filter backend exec tsx scripts/check-entity-tenant-classification.ts
           pnpm --filter backend exec tsx scripts/check-channel-resolution.ts --enforce
           pnpm --filter backend run check:command-coverage -- --strict
@@ -249,6 +264,7 @@ jobs:
           pnpm --filter backend run check:action-pins
           pnpm --filter backend run check:platform-surface
           pnpm --filter backend run manifests:check
+          CHECKS
 
   quality:
     # The required check. See *One build, and the four checks that report for
@@ -361,9 +377,17 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents, for `docs-only-change.ts`.
+          fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.2'
+      # A change to documentation alone leaves out the steps below that no page can
+      # affect; see `backend/scripts/docs-only-change.ts`. Anything else, and any
+      # failure to tell, runs them.
+      - id: scope
+        run: node backend/scripts/docs-only-change.ts || echo "docs_only=false" >> "$GITHUB_OUTPUT"
       - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
       - id: pnpm-store
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
@@ -372,17 +396,21 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.scope.outputs.docs_only != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package-dist
           path: ${{ runner.temp }}
-      - run: tar -xzmf "$RUNNER_TEMP/package-dist.tgz"
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: tar -xzmf "$RUNNER_TEMP/package-dist.tgz"
       # Every workspace member that is neither `backend` nor `admin`: the
       # packages and the storefront. AGENTS.md's working agreement says in as many
       # words that a package's failure that is not a type error is reachable by
       # nothing else an author is told to run.
-      - run: pnpm --filter '!backend' --filter '!admin' run test
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: pnpm --filter '!backend' --filter '!admin' run test
 
   test-frontend-admin:
     # The admin suite is more than half of the frontend tests. `pnpm` runs
@@ -400,9 +428,17 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents, for `docs-only-change.ts`.
+          fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.2'
+      # A change to documentation alone leaves out the steps below that no page can
+      # affect; see `backend/scripts/docs-only-change.ts`. Anything else, and any
+      # failure to tell, runs them.
+      - id: scope
+        run: node backend/scripts/docs-only-change.ts || echo "docs_only=false" >> "$GITHUB_OUTPUT"
       - run: corepack enable && corepack prepare pnpm@9.15.0 --activate
       - id: pnpm-store
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
@@ -411,13 +447,17 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.scope.outputs.docs_only != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package-dist
           path: ${{ runner.temp }}
-      - run: tar -xzmf "$RUNNER_TEMP/package-dist.tgz"
-      - run: pnpm --filter admin run test --shard=${{ matrix.shard }}/2
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: tar -xzmf "$RUNNER_TEMP/package-dist.tgz"
+      - if: steps.scope.outputs.docs_only != 'true'
+        run: pnpm --filter admin run test --shard=${{ matrix.shard }}/2
 
   test-frontend:
     # The required check. See *One build, and the four checks that report for

@@ -1,4 +1,5 @@
 import { permanentRedirect, redirect } from 'next/navigation';
+import { withoutRedirectedAlternates } from '../seo/hreflang-redirects';
 import { getServerContext } from '../server-context';
 import { localizePath, pageAlternates } from './locale-path';
 
@@ -41,5 +42,8 @@ export async function localizedAlternates(
 ): Promise<{ canonical: string; languages?: Record<string, string> }> {
   const { urlState } = await getServerContext();
   if (urlState.languages.length === 0) return { canonical: logicalPath };
-  return pageAlternates(logicalPath, urlState);
+  const alternates = pageAlternates(logicalPath, urlState);
+  // Issue #3041 — no language at an address a public URL redirect rule covers.
+  const languages = await withoutRedirectedAlternates(alternates.languages);
+  return { canonical: alternates.canonical, ...(languages ? { languages } : {}) };
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import type { ComponentConfig, Config, Data, Field } from '@puckeditor/core';
-import '@puckeditor/core/puck.css';
+import type { ComponentConfig, Config, Data, Field, Plugin } from '@puckeditor/core';
+// Not `puck.css`: that one imports a font from a foreign host, which the content policy refuses (#3069).
+import '@puckeditor/core/no-external.css';
 import type {
   DocumentBuilderComponent,
   DocumentBuilderConfig,
@@ -27,7 +28,10 @@ import {
   PageBuilderEditorLayout,
   PageBuilderHeaderActions,
   PageBuilderLoadingSkeleton,
+  PageBuilderFieldText,
   PageBuilderOverlayBridge,
+  useLoadCompletionFilter,
+  usePuckChrome,
 } from '@endora-commerce/page-builder-admin';
 import { countComponentNames, createColorField } from '@endora-commerce/page-builder-core';
 import {
@@ -90,13 +94,11 @@ import { PdfPreviewDialog, usePdfPreview } from '../components/PdfPreviewDialog.
  */
 
 const EMPTY: Data = { root: { props: {} }, content: [] };
-const editorPlugins = withPuckLegacySideBar([
-  {
-    overrides: {
-      outline: ({ children }: { children: ReactNode }) => <PageBuilderOutline>{children}</PageBuilderOutline>,
-    },
+const outlinePlugin: Plugin = {
+  overrides: {
+    outline: ({ children }: { children: ReactNode }) => <PageBuilderOutline>{children}</PageBuilderOutline>,
   },
-]);
+};
 
 /** A descriptor field as a Puck field: colours get the picker, the rest map one to one. */
 function puckField(field: DocumentFieldDescriptor): Field {
@@ -143,6 +145,9 @@ function isEditorConfig(value: unknown): value is DocumentBlockEditorConfig {
 export function DocumentTemplateEditor(): ReactNode {
   const t = useTranslation('document_templates');
   const tCore = useTranslation('core');
+  const chrome = usePuckChrome('document');
+  const editorPlugins = useMemo(() => withPuckLegacySideBar([outlinePlugin], chrome.sideBarLabel), [chrome.sideBarLabel]);
+  const viewports = useMemo(() => chrome.nameViewports(PUCK_LEGACY_VIEWPORTS), [chrome]);
   const { t: translateIn } = useTranslationContext();
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -357,6 +362,14 @@ export function DocumentTemplateEditor(): ReactNode {
    * canvas, so it asks first too — not only a link out of the editor.
    */
   const storedTree = (template?.content.languages[language] as Data | undefined) ?? undefined;
+  const canvasKey = `${id}:${language}:${epoch}`;
+  const loadCompletion = useLoadCompletionFilter(canvasKey);
+  // Issue #3034 — every resolver reports why it ran, so the canvas's own completion on load is
+  // told from an edit.
+  const canvasConfig = useMemo(
+    () => (puckConfig ? loadCompletion.wrapConfig(puckConfig) : null),
+    [puckConfig, loadCompletion],
+  );
   const dirty =
     template !== null &&
     draftOf === language &&
@@ -449,14 +462,22 @@ export function DocumentTemplateEditor(): ReactNode {
               prints it (issue #888), read through `useBlockRenderEnvironment`. */}
           <BlockRenderEnvironmentProvider value={canvasEnvironment}>
             <DocumentSampleProvider value={type.sample}>
+              <PageBuilderFieldText>
               <DocumentCollectionsProvider value={type.collections ?? []} language={language}>
                 <Puck
-                  key={`${id}:${language}:${epoch}`}
-                  config={puckConfig}
+                  key={canvasKey}
+                  config={canvasConfig ?? puckConfig}
                   data={draft}
-                  onChange={setDraft}
+                  onChange={(next): void => {
+                    // Issue #3034 — what the canvas completes while it loads (an image's library
+                    // address) is no edit: the first edit carries it.
+                    if (loadCompletion.isLoadCompletion()) return;
+                    setDraft(next);
+                  }}
+                  onAction={loadCompletion.noteAction}
                   plugins={editorPlugins}
-                  viewports={PUCK_LEGACY_VIEWPORTS}
+                  viewports={viewports}
+                  dictionary={chrome.dictionary}
                   dnd={PUCK_LEGACY_DND}
                   overrides={{
                     headerActions: () => (
@@ -479,6 +500,7 @@ export function DocumentTemplateEditor(): ReactNode {
                   }}
                 />
               </DocumentCollectionsProvider>
+              </PageBuilderFieldText>
             </DocumentSampleProvider>
           </BlockRenderEnvironmentProvider>
         </div>

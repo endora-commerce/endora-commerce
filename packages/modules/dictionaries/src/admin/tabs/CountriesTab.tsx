@@ -501,7 +501,11 @@ function CountryEditor({
                 ))}
               </Select>
             </FormField>
-            <FormField label={t('field.sortOrder')}>
+            <FormField
+              label={t('field.sortOrder')}
+              hint={t('countries.sortOrder.hint')}
+              help={t('countries.sortOrder.help')}
+            >
               <Input
                 type="number"
                 value={form.sortOrder}

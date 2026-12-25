@@ -61,6 +61,30 @@ export const manifest = defineModuleManifest({
     'orders',
     'organizations',
   ],
+  // Issue #3112 — two of the Rule Builder's pickers. `customer_accounts`, the owner of the customer
+  // groups the third one lists, is reached through `orders`.
+  nonBindingDependencies: [
+    {
+      moduleId: 'payment_methods',
+      name: 'paymentMethodReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'The Rule Builder offers no payment method to choose from.',
+      reason:
+        'The payment method picker lists the owner’s active methods. Not `dependencies`: promotions work without ' +
+        'payment methods, and the edge would make their activation control unusable. Every read asks ' +
+        '`effectiveState.isPresent` in front of the port and answers an empty picker without it.',
+    },
+    {
+      moduleId: 'delivery_methods',
+      name: 'deliveryMethodReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'The Rule Builder offers no delivery method to choose from.',
+      reason:
+        'The delivery method picker lists the owner’s active methods. Not `dependencies`: promotions work without ' +
+        'delivery methods, and the edge would make their activation control unusable. Every read asks ' +
+        '`effectiveState.isPresent` in front of the port and answers an empty picker without it.',
+    },
+  ],
   settings: {
     moduleCode: 'promotions',
     groups: [{ code: 'promotions', name: 'Promotions' }],

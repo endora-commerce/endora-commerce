@@ -69,7 +69,8 @@ function serverOnlyChain(entry: string): string[] | null {
       if (SERVER_ONLY.has(spec)) return [...chain, spec];
       if (!spec.startsWith('.')) continue;
       const next = resolveRelative(file, spec);
-      if (next !== null) stack.push({ file: next, chain: [...chain, next] });
+      // A stylesheet a client component imports is no module: it has no imports or directives.
+      if (next !== null && EXTENSIONS.some((ext) => next.endsWith(ext))) stack.push({ file: next, chain: [...chain, next] });
     }
   }
   return null;

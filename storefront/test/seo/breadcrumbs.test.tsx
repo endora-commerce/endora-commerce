@@ -12,17 +12,22 @@ import { DEFAULT_BRAND_TOKENS } from '@endora-commerce/contracts';
  *   resolved for the request's channel; an ancestor that channel does not serve
  *   (`slug: null`) is text, not a link, and has no JSON-LD `item`.
  * - The trail is absent when the page hides it, and wears the page's scheme.
- * - JSON-LD `item` values are absolute (`siteUrl()`), which a `BreadcrumbList`
- *   requires.
+ * - JSON-LD `item` values are absolute, which a `BreadcrumbList` requires, on the
+ *   page's origin: the channel's storefront origin, else `siteUrl()`.
  */
 
-const state: { page: CmsResolvedPage | null; brandTokens: CmsBrandTokens | null } = { page: null, brandTokens: null };
+const state: { page: CmsResolvedPage | null; brandTokens: CmsBrandTokens | null; storefrontOrigin: string | null } = {
+  page: null,
+  brandTokens: null,
+  storefrontOrigin: null,
+};
 
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
     ctx: { locale: 'en-US', salesChannelCode: 'web' },
     locale: 'en-US',
     brandTokens: state.brandTokens,
+    storefrontOrigin: state.storefrontOrigin,
   }),
 }));
 vi.mock('../../lib/api/cms', () => ({
@@ -81,12 +86,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
   state.page = null;
   state.brandTokens = null;
+  state.storefrontOrigin = null;
 });
 
 describe('Breadcrumbs', () => {
   it('renders a crumb without a link as text, and gives it no JSON-LD item', () => {
     const html = renderToString(
-      <Breadcrumbs locale="en-US"
+      <Breadcrumbs locale="en-US" origin={`${ORIGIN}/`}
         crumbs={[
           { href: '/', label: 'Home' },
           { href: null, label: 'Client zone' },
@@ -129,6 +135,19 @@ describe('the CMS page trail', () => {
     expect(html).toContain('href="/audiences"');
     expect(html).not.toMatch(/<a[^>]*>Client zone<\/a>/);
     expect(html).toMatch(/aria-current="page"[^>]*>Buyers</);
+  });
+
+  it("names the channel's storefront origin in every JSON-LD item, links staying paths", async () => {
+    state.storefrontOrigin = 'http://vip.localhost:3000';
+    state.page = page({ visible: true, scheme: 'light', trail: [{ name: 'Audiences', slug: 'audiences' }] });
+    const html = await renderPage();
+    expect(jsonLd(html).itemListElement.map((entry) => entry.item ?? null)).toEqual([
+      'http://vip.localhost:3000/',
+      'http://vip.localhost:3000/audiences',
+      'http://vip.localhost:3000/audience/buyers',
+    ]);
+    expect(html).toContain('href="/audiences"');
+    expect(html).not.toContain('href="http://vip.localhost:3000');
   });
 
   it('renders no breadcrumbs when the page hides them', async () => {
@@ -227,7 +246,7 @@ describe('R22J: the painted trail\'s colours; R23: the band\'s own padding only'
 
   it('on muted and dark, links take the muted text and the current page the scheme text', () => {
     for (const scheme of ['muted', 'dark'] as const) {
-      const html = renderToString(<Breadcrumbs locale="en-US" crumbs={crumbs} scheme={scheme} />);
+      const html = renderToString(<Breadcrumbs locale="en-US" origin={`${ORIGIN}/`} crumbs={crumbs} scheme={scheme} />);
       const ol = /<ol class="([^"]*)"/.exec(html)?.[1] ?? '';
       expect(ol, scheme).not.toContain('--cmsb-link');
       expect(ol, scheme).toContain('[&amp;_a]:text-[color:var(--cmsb-fg-muted,#64748b)]');
@@ -236,7 +255,7 @@ describe('R22J: the painted trail\'s colours; R23: the band\'s own padding only'
   });
 
   it('the light trail keeps its own colours', () => {
-    const html = renderToString(<Breadcrumbs locale="en-US" crumbs={crumbs} />);
+    const html = renderToString(<Breadcrumbs locale="en-US" origin={`${ORIGIN}/`} crumbs={crumbs} />);
     expect(html).toContain('<span aria-current="page">Buyers</span>');
     expect(html).not.toContain('--cmsb-fg');
   });

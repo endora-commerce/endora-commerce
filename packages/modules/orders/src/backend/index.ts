@@ -14,6 +14,7 @@ import type {
   CartWritePort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CatalogProductUrlKeyReadPort,
   CreditLimitReadPort,
   CustomerAccountReadPort,
   CustomFieldCarryPort,
@@ -30,7 +31,9 @@ import type {
   OrderListPort,
   OrderPlacementPort,
   OrderQuoteSourcePort,
+  OrderEmailLanguagePort,
   OrderReadPort,
+  OrderRecord,
   OrderStatusAnnouncePort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -99,6 +102,7 @@ import { OrderCustomFieldCarryReceiver } from './services/order-custom-field-car
 import { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import { emitOrderStatusAfter } from './events/order-status-events.js';
 import { OrderPaymentStatusApplyService } from './services/order-payment-status-apply-port.js';
+import { orderEmailLanguage } from './services/order-email-language.js';
 import { OrderReadService } from './services/order-read-port.js';
 import { PaidOrderReadService } from './services/paid-order-read-port.js';
 import { OrderReturnContextProvider } from './services/order-return-context.js';
@@ -625,6 +629,7 @@ export function registerModule(ctx: ModuleContext): void {
             cartPlacementApply: lazyPort<CartPlacementApplyPort>(ctx, 'cartPlacementApplyPort'),
             cartRead: lazyPort<CartReadPort>(ctx, 'cartReadPort'),
             catalogProductRead: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            catalogUrlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
             catalogProductAvailability: lazyPort<CatalogProductAvailabilityPort>(
               ctx,
               'catalogProductAvailabilityPort',
@@ -947,8 +952,21 @@ export function registerModule(ctx: ModuleContext): void {
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             invoiceRead: () =>
               effectiveState.isPresent('invoices') ? lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') : null,
+            lineLinks: {
+              availability: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
+              urlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
+            },
           }),
       )
+      .singleton(),
+  );
+
+  ctx.di.providePort<OrderEmailLanguagePort>(
+    'orderEmailLanguagePort',
+    ctx
+      .asFunction(({ emFactory }: OrdersCradle) => ({
+        languageOf: (order: OrderRecord) => orderEmailLanguage(emFactory(), order),
+      }))
       .singleton(),
   );
 
@@ -1024,6 +1042,8 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction((): OrderQuoteSourcePort => ({
         quoteSourceHonoursExemptions: (input) =>
           requireExposed(exposed.orderService, 'quote-source confirmation').quoteSourceHonoursExemptions(input),
+        lockForSupersession: (input) =>
+          requireExposed(exposed.orderService, 'quote supersession lock').lockForSupersession(input),
       }))
       .singleton(),
   );

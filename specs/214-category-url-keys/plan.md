@@ -21,7 +21,8 @@ Keys are flat — `/c/<key>`, one segment (R-2).
   channel language ⇒ 307; else 404. The storefront category page uses it and renders by id (R-4).
 - **Emitters** use one seam, `categoryPath` / `categoryLogicalPath` in `@endora-commerce/contracts`.
   Read shapes keep `slug` = Global key (it is an identifier for filters, search and stored links)
-  and **add** `urlKey` and `path`; `seo` and `megamenu` read effective keys through a new
+  and **add** `urlKey`, from which a consumer builds the link with `categoryLogicalPath` (no path on
+  the wire (owner ruling, 2026-12-18)); `seo` and `megamenu` read effective keys through a new
   `catalogCategoryReadPort.effectiveUrlKeys` (R-6).
 - **One writer**, `CategoryUrlKeyService.lockAndCheck`, for the admin create/update, the command
   port's new `setUrlKeys`, and the categories file — advisory locks, invariants under the locks,
@@ -71,7 +72,7 @@ invalidated, not extended).
 **Project Type**: modular monorepo; no new module; touched: `packages/contracts`, `catalog`,
 `import_export`, `seo`, `megamenu`, `packages/cms-components`, `storefront`, docs.
 **Performance Goals**: resolve p95 < 20 ms backend at 20 000 categories × 5 channels × 4 languages;
-tree response ≤ +15 % bytes (SC-003); 5 000-row file with 4 key columns < 30 s (SC-006).
+tree response ≤ +25 % bytes (SC-003, amended 2026-12-18); 5 000-row file with 4 key columns < 30 s (SC-006).
 **Constraints**: zero address change on upgrade for reachable categories (SC-001); no change of any
 existing field's meaning; no dependency on `seo` or `url_redirects` for current-key redirects.
 **Scale/Scope**: ~12 catalog files, 1 migration, 2 contracts files, 1 adapter, 2 small consumers
@@ -132,7 +133,7 @@ specs/214-category-url-keys/
 ```text
 packages/contracts/src/
 ├── category-url-keys.ts            # NEW: key schema, categoryPath, categoryLogicalPath, resolve + admin schemas, write outcome
-├── catalog.ts                      # CategoryNode + productDetail.categories (+urlKey, path); request schemas (+channelUrlKeys);
+├── catalog.ts                      # CategoryNode + productDetail.categories (+urlKey); request schemas (+channelUrlKeys);
 │                                   # CatalogCategoryReadPort.effectiveUrlKeys; CatalogCategoryCommandPort.setUrlKeys;
 │                                   # CategoryImportRow (+id, urlKeys); categoryUrlKeysUpdatedEventSchema
 ├── import-export.ts                # doc comment of fieldErrors widened to categories
@@ -148,7 +149,7 @@ packages/modules/catalog/
 ├── src/backend/services/category-storefront-paths.ts           # NEW (or 213's, same signatures): paths, paged list, live classification
 ├── src/backend/services/category-url-key-resolution.service.ts # NEW: resolve
 ├── src/backend/services/url-key.service.ts                     # lockUrlKeys gains a prefix parameter (no behaviour change)
-├── src/backend/services/catalog-query.service.ts               # tree + product categories carry urlKey/path
+├── src/backend/services/catalog-query.service.ts               # tree + product categories carry urlKey
 ├── src/backend/services/catalog-category-read.service.ts       # effectiveUrlKeys
 ├── src/backend/services/catalog-category-command-port.ts       # setUrlKeys
 ├── src/backend/services/catalog-bulk-import.service.ts         # id identity, urlKeys through the writer
@@ -177,12 +178,12 @@ the new seam.
 | PR | Ships | Depends on |
 | --- | --- | --- |
 | **PR-1** model, migration, writer, admin API | contracts, tables + migration (grammar normalisation, de-dup, tie flag, rename record, index swap), the upgrade announce job, `category.former_spelling.disable` and its route, the shadow 409 / warning shapes (contracts only), `CategoryUrlKeyService`, Commands through the writer, `GET …/url-keys`, `channelUrlKeys` on POST/PATCH, `setUrlKeys`, `effectiveUrlKeys`, events, error codes, docs fragment | — |
-| **PR-2** resolution and emitters | resolve endpoint (with the legacy-spelling 308 and the case redirect), `urlKey`/`path` on reads, storefront page + resolution, every storefront and `cms-components` emitter, the emitter guard, `seo` sitemap, `megamenu` links + cache invalidation, perf bench | PR-1 — **must ship in the same release as PR-1** (PR-1 accepts narrower keys the storefront honours only after PR-2) |
+| **PR-2** resolution and emitters | resolve endpoint (with the legacy-spelling 308 and the case redirect), `urlKey` on reads, storefront page + resolution, every storefront and `cms-components` emitter, the emitter guard, `seo` sitemap, `megamenu` links + cache invalidation, perf bench | PR-1 — **must ship in the same release as PR-1** (PR-1 accepts narrower keys the storefront honours only after PR-2) |
 | **PR-3** admin section | the panel section, the read-only "Former spellings (upgrade)" list with its removal (Command and route land in PR-1), the shadow confirmation dialog (against the 409 shape of PR-1; live once PR-5 lands), the upgrade-rename notice, i18n, a11y | PR-1 (PR-2 for correct previews of storefront behaviour, not for code) |
 | **PR-4** categories file | adapter columns, `urlKey` alias and the both-columns refusal, id identity and the export round trip, conflict reporting | PR-1 |
 | **PR-5** spec 213 interplay | 213's catalog `category` source on 214's three address functions (built in PR-1) with `category.url_keys.updated.v1` in its `changeEvents`, `notFoundOrRedirect` only after the resolve's 404 in `/c/[slug]`, end-to-end tests of observed moves and of the check order; the redirect-shadow check over `urlRedirectRuleReadPort.rulesAtSources` (degrades-without edge, admin 409, port and file warnings — it needs 213's published port type, so it cannot land earlier); the release-gate test | PR-1, PR-2 **and** spec 213's catalog source (213 PR-2) and automatic redirects (213 PR-7) |
 | **PR-6** docs and upgrade note | catalog pages EN + PL, `import_export` page, upgrade note (breaking: renamed categories were unreachable before, the read-only duplicate query, the rename-record query, uniqueness, API fields, storefront) | all |
-| **Integration MR** | `integration/214-category-url-keys` → `master`, one merge request | every PR above **and** the release gate below |
+| **Integration MR** | `integration/214-category-url-keys` → `master`, one merge request | every PR above — PR-4 named by the gate itself — **and** the release gate below |
 
 Every PR above targets `integration/214-category-url-keys`, not `master` (the same delivery shape
 as spec 213's `integration/213-url-redirects`). Each PR carries its own changeset and the docs fragment for what it ships; PR-6 completes and
@@ -194,7 +195,11 @@ manifest field (PR-1; re-checked in the others).
 
 214 **must not ship in a release before spec 213's automatic redirects** (213 PR-7). Without them a
 key change on a live channel loses the old address with no redirect, and the shadow warning has no
-port to call. The gate has two parts, both required:
+port to call. **Nor before PR-4** routes the categories file through the one key writer: until then
+the bulk import assigns a new category's slug itself (research N-1), so an import can create `Buty`
+beside `buty` (`categories_slug_live_unique` is case-sensitive) or a Global key equal to another
+category's key row (I-2) — acceptable on the integration branch only (review of PR #2719, item 5).
+The gate has four parts, all required:
 
 1. **Merge order** — `integration/214-category-url-keys` merges to `master` only after 213's single
    integration MR (`integration/213-url-redirects`) is on `master`; checked on the 214 integration MR
@@ -207,10 +212,34 @@ port to call. The gate has two parts, both required:
    `urlRedirectRuleReadPort` declares `rulesAtSources` (issue #2682, the 213 amendment). It is written in PR-5 (which rebases the
    integration branch onto a `master` holding 213), so the integration branch cannot reach `master`
    green while 213 is absent. Once both are on `master` it stays as a regression guard of the
-   hand-off (contracts/ports-and-events.md §7).
+   hand-off (contracts/ports-and-events.md §7). It also asserts that
+   `backend/test/unit/catalog/category-url-key-writer-ownership.test.ts` names no exception for
+   `catalog-bulk-import.service.ts` (part 3).
+3. **PR-4 is on the integration branch** — T047 merged, so `catalog-bulk-import.service.ts` writes
+   category keys only through `CategoryUrlKeyService` and its writer-ownership exception (N-1) is
+   gone; checked on the 214 integration MR (T062) and by T061.
+4. **Issue #2741 is merged first** (owner ruling, 2026-12-18) — it raises the platform's Fastify `maxParamLength` so a
+   160-character key reaches a named-parameter route. It must be on `master` before 214's
+   integration MR opens (T062). Its consequence: the category resolve route goes back from the
+   wildcard `GET /api/v1/catalog/categories/resolve/*` (T026) to `GET …/resolve/:key`, with the
+   OpenAPI baseline entry renamed to match.
 
 D-198 keeps contract and integration suites off merge requests — so the guard is a **unit** test,
 which `quality` does run.
+
+**Merge order with spec 213 and the release hold** (coordinator ruling, 2026-12-18). Spec 213's
+category address source (its T041b) needs 214's keys and `category.url_keys.updated.v1`, which exist
+only on `integration/214-category-url-keys`, while T061 needs that source on `master`. The ruling
+orders the three merges:
+
+1. spec 213's integration MR merges into `master` **without** its T041b (the category address source);
+2. then 214's integration MR (Phase 9, T062);
+3. then 213's T041b **together with** 214's T061, in the MR right after 214's.
+
+**No release is cut until all three are on `master`.** This amends part 2 above: T061 is not on the
+integration branch when 214's MR merges, so it no longer gates that MR; it lands with T041b in step 3
+and from then on guards the hand-off. Parts 1, 3 and 4 stand; the release hold is what keeps 214 out of
+any release before 213's automatic category moves.
 
 ## Risks
 

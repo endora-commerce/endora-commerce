@@ -12,6 +12,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { lockCategoryTree } from '../../../../packages/modules/catalog/dist/backend/commands/category.commands.js';
 
 /**
  * Issue #1999 (follow-up to #1997) — moves in the category tree are
@@ -169,5 +170,24 @@ describe('category tree moves are serialised (#1999)', () => {
     const outcome = await settle(pending!);
     expect(outcome.ok).toBe(true);
     expect(await parentOf(b.id)).toBe(a.id);
+  });
+
+  // Issue #2811 — the wait had no bound, so a move hung for as long as a categories file ran.
+  it('a wait that runs out is refused, 409 CATEGORY_TREE_BUSY', async () => {
+    const holder = await holdTreeLock();
+    try {
+      const outcome = await settle(h.em().fork().transactional((em) => lockCategoryTree(em, undefined, '200ms')));
+      expect(outcome.ok ? null : outcome.error).toMatchObject({ statusCode: 409, code: ERROR_CODES.CATEGORY_TREE_BUSY });
+    } finally {
+      await holder.rollback();
+    }
+  });
+
+  it('the bound ends with the tree lock: later locks of the transaction keep its own lock_timeout', async () => {
+    await h.em().fork().transactional(async (em) => {
+      await em.execute(`set local lock_timeout = '7s'`);
+      await lockCategoryTree(em);
+      expect(await em.execute(`select current_setting('lock_timeout') as "value"`)).toEqual([{ value: '7s' }]);
+    });
   });
 });

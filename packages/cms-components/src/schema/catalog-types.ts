@@ -6,6 +6,11 @@ export interface CmsProductSummary {
   sku: string;
   primaryAssetUrl: string | null;
   price: { amount: number; currency: string } | null;
+  /**
+   * What the host shows in place of `price`, with the word after it: a store that shows gross prices
+   * answers the gross here. Absent, the card shows `price` alone.
+   */
+  displayPrice?: { amount: number; currency: string; label: string } | undefined;
   stockLevel: number | null;
   /**
    * A plain-text excerpt of the product's description in the request
@@ -19,7 +24,18 @@ export interface CmsProductSummary {
 export interface CmsCategoryNode {
   id: string;
   name: string;
+  /** The Global key — what a block's stored selection names. */
   slug: string;
+  /**
+   * The category's effective URL key at the request's channel and language (feature 214); its link
+   * is `categoryLogicalPath(urlKey)`. Absent from an older backend.
+   */
+  urlKey?: string | undefined;
+  /**
+   * The slugs the 0.117.0 upgrade replaced (issue #3087): a stored selection may still name the
+   * category by one. Absent when there are none, and from an older backend.
+   */
+  formerSlugs?: string[] | undefined;
   sortOrder: number;
   productCount: number;
   children: CmsCategoryNode[];

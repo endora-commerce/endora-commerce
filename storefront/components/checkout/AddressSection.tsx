@@ -107,7 +107,7 @@ function NewAddressFields({
         name={`${prefix}_country`}
         required={required}
         defaultValue=""
-        aria-label={t('checkout.address.country')}
+        aria-label={t('account.addresses.add.country')}
         className={SELECT_CLASS}
       >
         <option value="" disabled>
@@ -122,7 +122,6 @@ function NewAddressFields({
       <input
         name={`${prefix}_phone`}
         placeholder={t('checkout.address.phone')}
-        required={required}
         inputMode="tel"
         autoComplete="tel"
         className={FIELD_CLASS}

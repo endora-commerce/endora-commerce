@@ -124,6 +124,7 @@ export async function registerDeliveryMethodsPublicRoutes(
     // mounted this route without the resolver — and that must stop the request
     // rather than list every method on it.
     const channel = getResolvedChannel(request);
+    rows = rows.filter((method) => method.currency === channel.defaultCurrency);
     const offered = await deliveryMethodIdsAvailableInChannel(
       deps.salesChannelMembership,
       channel.id,

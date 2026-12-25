@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
-import { JsonLd } from '../lib/seo/JsonLd';
-import { absoluteUrl } from '../lib/seo/site-url';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 import { tForLocale } from '../lib/i18n/messages';
+import { BreadcrumbListJsonLd } from './seo/BreadcrumbListJsonLd';
 
 export interface BreadcrumbCrumb {
   /**
@@ -41,27 +40,23 @@ const SCHEME_CURRENT_CLASS = 'text-[color:var(--cmsb-fg,#15202b)]';
  * Renders the navigation trail with `BreadcrumbList` JSON-LD so crawlers
  * pick the structured data up directly (Principle VII / FR-103).
  *
- * The JSON-LD `item` is absolute (`siteUrl()`), as schema.org's `ListItem`
- * expects; the visible links stay paths, like every other link here.
+ * The JSON-LD `item` is absolute, as schema.org's `ListItem` expects, on the
+ * page's origin (`origin`, from `pageOrigin()`: the channel's storefront
+ * origin, else `siteUrl()`), and carries the page's language prefix as the
+ * visible link does (issue #2879); the visible links stay paths, like every
+ * other link here. The origin is a prop, not read here, so the trail stays a
+ * synchronous component and a page that renders it cannot forget to pass it.
  */
 export function Breadcrumbs(props: {
   crumbs: BreadcrumbCrumb[];
   scheme?: BreadcrumbsScheme;
   /** The page's locale, for the trail's landmark name (issue #85). */
   locale: string;
+  /** The page's origin, `(await pageOrigin()).toString()`, for the JSON-LD `item`s. */
+  origin: string;
 }): ReactNode {
   if (props.crumbs.length === 0) return null;
   const painted = props.scheme !== undefined && props.scheme !== 'light';
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: props.crumbs.map((c, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      name: c.label,
-      ...(c.href !== null ? { item: absoluteUrl(c.href) } : {}),
-    })),
-  };
   return (
     <nav aria-label={tForLocale(props.locale)('chrome.breadcrumbs.label')}>
       {/*
@@ -94,7 +89,7 @@ export function Breadcrumbs(props: {
           </li>
         ))}
       </ol>
-      <JsonLd data={jsonLd} />
+      <BreadcrumbListJsonLd crumbs={props.crumbs} origin={props.origin} />
     </nav>
   );
 }

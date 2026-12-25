@@ -1,25 +1,29 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  channelUrlLanguages,
   isUuidShape,
+  type ChannelUrlFacts,
   type CustomerAccountReadPort,
   type EmailMailerPort,
   type NewsletterConsentSource,
   type NewsletterSubscriberHookData,
+  type TemplateEmailPort,
 } from '@endora-commerce/contracts';
 import { randomUUID } from 'node:crypto';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { NEWSLETTER_CONFIRMATION_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
 import { makeConfirmSubscriberCommand } from '../commands/confirm-subscriber.command.js';
-import { makeSubscribeSubscriberCommand } from '../commands/subscribe-subscriber.command.js';
+import { makeSubscribeSubscriberCommand, type SubscribeEntry } from '../commands/subscribe-subscriber.command.js';
 import {
   makeSuppressSubscriberCommand,
   type SuppressionTarget,
 } from '../commands/suppress-subscriber.command.js';
 import { makeUnsubscribeSubscriberCommand } from '../commands/unsubscribe-subscriber.command.js';
 import type { SubscriberEnrolmentTransition } from './automation.service.js';
-import { assertConsentsGiven, type NewsletterConsentCatalog } from './consent-catalog.service.js';
+import { assertConsentsGiven, type ConsentGrant, type NewsletterConsentCatalog } from './consent-catalog.service.js';
 import type { NewsletterOptInService } from './opt-in.service.js';
 import type { ResolvedSubscriberOwner } from './subscriber-fields.js';
 
@@ -59,7 +63,21 @@ export interface SubscribeInput {
   customFields?: Record<string, string | number | boolean | null>;
   source?: string;
   customerAccountId?: string | null;
+  /** Who enters the address ({@link SubscribeEntry}); absent, `public`, which trusts it least. */
+  entry?: SubscribeEntry;
   consents: SubscribeConsentsInput;
+}
+
+/** What a submission resolves to before anything about its address is read. */
+interface ResolvedSubmission {
+  /** The submission time (D8): the records' grant time and `consentAt`. */
+  readonly grantedAt: Date;
+  readonly grants: readonly ConsentGrant[];
+  /** The channel the opt-in mode and the link's lifetime are read for. */
+  readonly settingsChannelId: string | null;
+  /** The channel and the language of the page: what the confirmation e-mail is written for. */
+  readonly page: { readonly channelId: string; readonly language: string | null };
+  readonly mode: 'single' | 'double';
 }
 
 export interface SubscriberServiceDeps {
@@ -98,6 +116,10 @@ export interface SubscriberServiceDeps {
   customerAccounts: CustomerAccountReadPort;
   /** `emailMailer`, owned by `email`, as its published contract (feature 075). */
   mailer?: EmailMailerPort;
+  /** `templateEmailPort`; absent, or without a definition, the plain mailer sends the English text. */
+  templateEmail?: TemplateEmailPort;
+  /** A channel's languages, which the page language is held to. */
+  channelById?: (salesChannelId: string) => Promise<ChannelUrlFacts | null>;
   /**
    * Every subscriber write runs a Command on it (issue #1381, Principle XIII),
    * so the write and its one audit entry commit together. Required: a consent
@@ -120,6 +142,12 @@ export interface SubscriberServiceDeps {
    */
   consentCatalog: Pick<NewsletterConsentCatalog, 'resolveSubmission'>;
 }
+
+/**
+ * The least time {@link NewsletterSubscriberService.signUp} takes to answer. The
+ * writes it covers take a few milliseconds; the e-mail is not waited for.
+ */
+const PUBLIC_ANSWER_MS = 400;
 
 /**
  * Subscriber lifecycle (feature 048, US1/US3). Email is the global identity;
@@ -167,6 +195,32 @@ export class NewsletterSubscriberService {
   }
 
   /**
+   * A public form's sign-up. The answer depends on the opt-in mode alone, and
+   * under double opt-in it always says that a confirmation was sent: the address
+   * is confirmed, or its new consents are recorded, when the link is followed.
+   * The e-mail goes out after the answer, so a failure to send it is logged.
+   */
+  async signUp(input: Omit<SubscribeInput, 'entry' | 'customerAccountId'>): Promise<{ status: 'pending' | 'active' }> {
+    const answerable = new Promise<void>((resolve) => setTimeout(resolve, PUBLIC_ANSWER_MS));
+    const email = input.email.trim().toLowerCase();
+    const submission = await this.#resolveSubmission(input);
+    try {
+      const { confirmation } = await this.#write({ ...input, entry: 'public' }, email, submission);
+      if (confirmation) {
+        void this.sendConfirmation(confirmation, email, submission).catch((err: unknown) => {
+          console.warn('[newsletter] the confirmation e-mail was not sent', {
+            subscriberId: confirmation.subscriberId,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        });
+      }
+    } finally {
+      await answerable;
+    }
+    return { status: submission.mode === 'single' ? 'active' : 'pending' };
+  }
+
+  /**
    * Subscribe (idempotent on email). Returns the resulting status.
    *
    * The write is the `newsletter_subscriber.subscribe` / `.resubscribe` Command
@@ -184,6 +238,14 @@ export class NewsletterSubscriberService {
    */
   async subscribe(input: SubscribeInput): Promise<{ status: 'pending' | 'active' }> {
     const email = input.email.trim().toLowerCase();
+    const submission = await this.#resolveSubmission(input);
+    const { status, confirmation } = await this.#write(input, email, submission);
+    if (confirmation) await this.sendConfirmation(confirmation, email, submission);
+    return { status: status === 'active' ? 'active' : 'pending' };
+  }
+
+  /** The consents given, and the opt-in mode — read before anything about the address. */
+  async #resolveSubmission(input: SubscribeInput): Promise<ResolvedSubmission> {
     // The submission time (D8): the records' grant time and `consentAt`.
     const grantedAt = new Date();
 
@@ -206,7 +268,19 @@ export class NewsletterSubscriberService {
 
     const settingsChannelId = channelId ?? (await systemDefault());
     const mode = await this.deps.optIn.resolveMode(settingsChannelId);
+    const page = { channelId: consentChannelId, language: input.consents.language ?? null };
+    return { grantedAt, grants, settingsChannelId, page, mode };
+  }
 
+  /** The Command, then the enrolment and the event that follow its commit. */
+  async #write(
+    input: SubscribeInput,
+    email: string,
+    { grantedAt, grants, mode }: ResolvedSubmission,
+  ): Promise<{
+    status: NewsletterSubscriberHookData['status'];
+    confirmation: { subscriberId: string; signupId: string | null } | null;
+  }> {
     // D-187 — resolved **before** the write, so a refusal leaves no owned,
     // unattributed subscriber behind.
     const owner = await this.#resolveOwner(input.customerAccountId);
@@ -218,13 +292,14 @@ export class NewsletterSubscriberService {
     const tagIdsBefore = existing
       ? (await em.find(NewsletterSubscriberTag, { subscriberId: existing.id })).map((link) => link.tagId)
       : [];
-    const subscriber = await this.deps.commandBus.run(
+    const { subscriber, applied, confirmation } = await this.deps.commandBus.run(
       makeSubscribeSubscriberCommand({
         subscriberId: existing?.id ?? randomUUID(),
         isNew: existing === null,
         email,
-        salesChannelId: channelId,
+        salesChannelId: input.salesChannelId,
         mode,
+        entry: input.entry ?? 'public',
         owner,
         source: input.source ?? null,
         tags: input.tags,
@@ -233,36 +308,55 @@ export class NewsletterSubscriberService {
       }),
     );
 
-    if (subscriber.status === 'pending') {
-      await this.sendConfirmation(subscriber.subscriberId, email, settingsChannelId);
+    // A sign-up that waits for its link has subscribed nobody to anything yet:
+    // `confirm` enrols the address and emits the event.
+    if (applied) {
+      await this.#enrol({ ...subscriber, tagIdsBefore });
+      this.#emitSubscribed(subscriber, email);
     }
 
-    await this.#enrol({ ...subscriber, tagIdsBefore });
-
-    this.deps.emitEvent?.('newsletter.subscribed.v1', {
-      subscriberId: subscriber.subscriberId,
-      email,
+    return {
       status: subscriber.status,
-    });
-
-    return { status: subscriber.status === 'active' ? 'active' : 'pending' };
+      confirmation: confirmation && { subscriberId: subscriber.subscriberId, signupId: confirmation.signupId },
+    };
   }
 
   /**
-   * Confirm a double opt-in subscriber from a signed token. Idempotent: an
-   * unknown or malformed id answers `{ ok: false }`, a subscriber that is not
-   * `pending` answers `{ ok: true }`, and neither runs a Command — so a
-   * re-clicked link fires no hook (issue #1843). A pending one runs the
-   * `newsletter_subscriber.confirm` Command (issue #1381).
+   * Confirm a sign-up from its signed token: the subscriber's id and, where the
+   * sign-up has one, its own. The `newsletter_subscriber.confirm` Command (issue
+   * #1381) runs only for the sign-up that waits: a `pending` subscriber, or an
+   * active one whose newer consents wait for the link. Any other link changes
+   * nothing and fires no hook (issue #1843) — `{ ok: true }` while the address is
+   * subscribed, so a re-clicked link still answers well, else `{ ok: false }`.
    */
-  async confirm(subscriberId: string): Promise<{ ok: boolean }> {
+  async confirm(subscriberId: string, signupId: string | null = null): Promise<{ ok: boolean }> {
     if (!isUuidShape(subscriberId)) return { ok: false };
-    const subscriber = await this.deps.emFactory().findOne(NewsletterSubscriber, { id: subscriberId });
+    const em = this.deps.emFactory();
+    const subscriber = await em.findOne(NewsletterSubscriber, { id: subscriberId });
     if (!subscriber) return { ok: false };
-    if (subscriber.status !== 'pending') return { ok: true };
-    const confirmed = await this.deps.commandBus.run(makeConfirmSubscriberCommand({ subscriberId }));
-    await this.#enrol({ ...confirmed, tagIdsBefore: confirmed.tagIds });
+    const waits =
+      (subscriber.status === 'pending' || Boolean(subscriber.pendingSignup)) &&
+      (subscriber.pendingSignup?.id ?? null) === signupId;
+    if (subscriber.status !== 'active' && !(subscriber.status === 'pending' && waits)) return { ok: false };
+    if (!waits) return { ok: true };
+    // An address that becomes active is enrolled with every tag it carries; one
+    // that was active, for the tags this sign-up adds.
+    const tagIdsBefore =
+      subscriber.status === 'active'
+        ? (await em.find(NewsletterSubscriberTag, { subscriberId })).map((link) => link.tagId)
+        : null;
+    const { subscriber: confirmed, applied } = await this.deps.commandBus.run(
+      makeConfirmSubscriberCommand({ subscriberId, signupId }),
+    );
+    if (!applied) return { ok: confirmed.status === 'active' };
+    await this.#enrol({ ...confirmed, tagIdsBefore: tagIdsBefore ?? confirmed.tagIds });
+    // A subscriber who was pending had the event with the sign-up.
+    if (confirmed.previousStatus === 'active') this.#emitSubscribed(confirmed, subscriber.email);
     return { ok: true };
+  }
+
+  #emitSubscribed({ subscriberId, status }: NewsletterSubscriberHookData, email: string): void {
+    this.deps.emitEvent?.('newsletter.subscribed.v1', { subscriberId, email, status });
   }
 
   /**
@@ -332,13 +426,24 @@ export class NewsletterSubscriberService {
   }
 
   private async sendConfirmation(
-    subscriberId: string,
+    { subscriberId, signupId }: { subscriberId: string; signupId: string | null },
     email: string,
-    salesChannelId: string | null,
+    { settingsChannelId, page }: Pick<ResolvedSubmission, 'settingsChannelId' | 'page'>,
   ): Promise<void> {
     if (!this.deps.mailer) return;
-    const token = await this.deps.optIn.mintConfirmToken(subscriberId, salesChannelId);
+    const channel = (await this.deps.channelById?.(page.channelId)) ?? null;
+    const language = channel && channelLanguage(channel, page.language);
+    const token = await this.deps.optIn.mintConfirmToken(subscriberId, settingsChannelId, signupId, language);
     const url = this.deps.links.confirm(token);
+    const handled = await this.deps.templateEmail?.trySend({
+      code: NEWSLETTER_CONFIRMATION_EMAIL_CODE,
+      to: email,
+      messageId: `newsletter-confirm-${token}`,
+      variables: { confirmUrl: url },
+      salesChannelId: page.channelId,
+      language,
+    });
+    if (handled) return;
     const outcome = await this.deps.mailer.send({
       messageId: `newsletter-confirm-${token}`,
       to: email,
@@ -360,4 +465,13 @@ export class NewsletterSubscriberService {
       });
     }
   }
+}
+
+/** The channel language a page language names, by its whole tag or its first part; `null`: the channel's default. */
+function channelLanguage(channel: ChannelUrlFacts, requested: string | null): string | null {
+  const wanted = requested?.toLowerCase();
+  if (wanted === undefined) return null;
+  const codes = channelUrlLanguages(channel).map((language) => language.languageCode);
+  const primary = (code: string): string => code.toLowerCase().split('-')[0]!;
+  return codes.find((code) => code.toLowerCase() === wanted) ?? codes.find((code) => primary(code) === primary(wanted)) ?? null;
 }

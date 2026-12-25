@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { LocalizedAnchor, LocalizedForm } from '../lib/i18n/localized-link';
-import { tForLocale } from '../lib/i18n/messages';
+import { LocalizedAnchor } from '../lib/i18n/localized-link';
+import type { FooterLinks, FooterPageSlug } from '../lib/footer-links';
+import { tForLocale, type MessageKey } from '../lib/i18n/messages';
 import type { ModulePresenceSet } from '../lib/api/module-presence';
 import { format } from '../lib/i18n/format';
 import { REFERENCE_BRAND_MARK, REFERENCE_BRAND_NAME } from '../lib/theme/reference-brand';
@@ -16,6 +17,19 @@ import { REFERENCE_BRAND_MARK, REFERENCE_BRAND_NAME } from '../lib/theme/referen
 const COL_HEADING =
   'mb-[14px] font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-[#fafafa]';
 const COL_LINK = 'block py-[5px] text-[13px] text-[#a1a1aa] hover:text-white';
+
+/** The information pages of the "Support" column and of the legal row, each with its label. */
+const SUPPORT_PAGES = [
+  ['reklamacje', 'chrome.footer.support.returns'],
+  ['dostawa', 'chrome.footer.support.delivery'],
+  ['certyfikaty', 'chrome.footer.support.certificates'],
+  ['pomoc', 'chrome.footer.support.help'],
+] as const;
+const LEGAL_PAGES = [
+  ['regulamin', 'chrome.footer.terms'],
+  ['polityka-prywatnosci', 'chrome.footer.privacy'],
+  ['cookies', 'chrome.footer.cookies'],
+] as const;
 
 /**
  * Where the "Built with … Endora Commerce" credit points. The UTM parameters
@@ -64,31 +78,32 @@ export function Footer(props: {
    * footer link (Constitution XVII item 5, issue #666).
    */
   modules: ModulePresenceSet;
-  cmsLinks?: Array<{ path: string; title: string }>;
+  /** The links the shop's data decides (`getFooterLinks`). Required, so no caller renders a guess. */
+  links: FooterLinks;
+  /** The newsletter sign-up (`NewsletterSignup`, `place="footer"`). Without it the column is left out. */
+  newsletter?: ReactNode;
   top?: ReactNode;
   bottom?: ReactNode;
   copyright?: ReactNode;
 }): ReactNode {
   const t = tForLocale(props.locale);
-  const supportLinks = props.cmsLinks && props.cmsLinks.length > 0
-    ? props.cmsLinks
-    : [
-        { path: 'kontakt', title: t('chrome.footer.support.contact') },
-        { path: 'reklamacje', title: t('chrome.footer.support.returns') },
-        { path: 'dostawa', title: t('chrome.footer.support.delivery') },
-        { path: 'certyfikaty', title: t('chrome.footer.support.certificates') },
-        { path: 'pomoc', title: t('chrome.footer.support.help') },
-      ];
+  const linksTo = (entries: ReadonlyArray<readonly [FooterPageSlug, MessageKey]>) =>
+    entries.flatMap(([slug, label]) => {
+      const href = props.links.pages[slug];
+      return href === undefined ? [] : [{ href, label: t(label) }];
+    });
+  const supportPages = linksTo(SUPPORT_PAGES);
+  const legalPages = linksTo(LEGAL_PAGES);
   const [builtWithBefore, builtWithAfter] = t('chrome.footer.builtWith').split('{heart}');
 
   return (
     <footer className="mt-[64px] bg-[#18181b] pt-[56px] pb-[28px] text-[#d4d4d8] dark:bg-[#050507]">
       <div className="mx-auto max-w-[1360px] px-[24px]">
         {props.top}
-        <div className="grid grid-cols-[2fr_repeat(4,1fr)] gap-8 border-b border-white/8 pb-9 max-[920px]:grid-cols-2">
+        <div className={`grid gap-8 border-b border-white/8 pb-9 max-[920px]:grid-cols-2 ${props.newsletter ? 'grid-cols-[2fr_repeat(4,1fr)]' : 'grid-cols-[2fr_repeat(3,1fr)]'}`}>
           <div>
             <div className="flex items-center gap-2.5">
-              <span className="industria-header__mark bg-white text-[var(--ink-900)]">{REFERENCE_BRAND_MARK}</span>
+              <span className="industria-header__mark bg-white text-[#18181b]">{REFERENCE_BRAND_MARK}</span>
               <strong className="text-[16px] text-white">{REFERENCE_BRAND_NAME}</strong>
             </div>
             <p className="mt-[14px] max-w-[280px] leading-[1.5] text-[#a1a1aa]">
@@ -99,14 +114,9 @@ export function Footer(props: {
           <div>
             <h5 className={COL_HEADING}>{t('chrome.footer.shop')}</h5>
             <LocalizedAnchor className={COL_LINK} href="/catalog">{t('nav.catalog')}</LocalizedAnchor>
-            <LocalizedAnchor className={COL_LINK} href="/c/fasteners">
-              {t('chrome.shared.category.fasteners')}
-            </LocalizedAnchor>
-            <LocalizedAnchor className={COL_LINK} href="/c/tools">{t('chrome.shared.category.tools')}</LocalizedAnchor>
-            <LocalizedAnchor className={COL_LINK} href="/c/electronics">
-              {t('chrome.shared.category.electronics')}
-            </LocalizedAnchor>
-            <LocalizedAnchor className={COL_LINK} href="/c/safety">{t('chrome.shared.category.safety')}</LocalizedAnchor>
+            {props.links.categories.map(({ path, name }) => (
+              <LocalizedAnchor key={path} className={COL_LINK} href={path}>{name}</LocalizedAnchor>
+            ))}
             {props.modules.isPresent('quick_order') ? (
               <LocalizedAnchor className={COL_LINK} href="/quick-order">{t('nav.quickOrder')}</LocalizedAnchor>
             ) : null}
@@ -130,49 +140,35 @@ export function Footer(props: {
 
           <div>
             <h5 className={COL_HEADING}>{t('chrome.footer.support')}</h5>
-            {supportLinks.map((l) => (
-              <LocalizedAnchor key={l.path} className={COL_LINK} href={`/${l.path}`}>
-                {l.title}
-              </LocalizedAnchor>
+            <LocalizedAnchor className={COL_LINK} href="/kontakt">{t('chrome.footer.support.contact')}</LocalizedAnchor>
+            {supportPages.map(({ href, label }) => (
+              <LocalizedAnchor key={href} className={COL_LINK} href={href}>{label}</LocalizedAnchor>
             ))}
           </div>
 
-          <div>
-            <h5 className={COL_HEADING}>{t('chrome.footer.newsletter.heading')}</h5>
-            <p className="mb-3 text-[12px] text-[#a1a1aa]">{t('chrome.footer.newsletter.intro')}</p>
-            <LocalizedForm action="/newsletter" method="POST">
-              <input
-                className="mb-2 w-full rounded-md border border-white/12 bg-white/4 px-2.5 py-2 text-[13px] text-white placeholder:text-[#71717a]"
-                type="email"
-                name="email"
-                placeholder={t('chrome.footer.newsletter.placeholder')}
-                required
-              />
-              <button type="submit" className="btn btn--primary btn--block btn--sm">
-                {t('chrome.footer.newsletter.submit')}
-              </button>
-            </LocalizedForm>
-          </div>
+          {props.newsletter ? (
+            <div className="max-[920px]:col-span-2">
+              <h5 className={COL_HEADING}>{t('chrome.footer.newsletter.heading')}</h5>
+              <p className="mb-3 text-[12px] text-[#a1a1aa]">{t('chrome.footer.newsletter.intro')}</p>
+              {props.newsletter}
+            </div>
+          ) : null}
         </div>
 
         {props.bottom}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-[22px] text-[12px] text-[#71717a]">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-[22px] text-[12px] text-[#a1a1aa]">
           <span>{format(t('chrome.footer.legal'), { year: String(new Date().getFullYear()) })}</span>
           {props.copyright}
-          <span className="inline-flex gap-4">
-            <LocalizedAnchor className="text-[#a1a1aa] hover:text-white" href="/regulamin">
-              {t('chrome.footer.terms')}
-            </LocalizedAnchor>
-            <LocalizedAnchor className="text-[#a1a1aa] hover:text-white" href="/polityka-prywatnosci">
-              {t('chrome.footer.privacy')}
-            </LocalizedAnchor>
-            <LocalizedAnchor className="text-[#a1a1aa] hover:text-white" href="/cookies">
-              {t('chrome.footer.cookies')}
-            </LocalizedAnchor>
-          </span>
+          {legalPages.length > 0 ? (
+            <span className="inline-flex gap-4">
+              {legalPages.map(({ href, label }) => (
+                <LocalizedAnchor key={href} className="text-[#a1a1aa] hover:text-white" href={href}>{label}</LocalizedAnchor>
+              ))}
+            </span>
+          ) : null}
         </div>
 
-        <p className="mt-[22px] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 border-t border-white/8 pt-[22px] text-[12px] text-[#71717a]">
+        <p className="mt-[22px] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 border-t border-white/8 pt-[22px] text-[12px] text-[#a1a1aa]">
           <span>
             {builtWithBefore}
             <span aria-hidden="true">❤️</span>

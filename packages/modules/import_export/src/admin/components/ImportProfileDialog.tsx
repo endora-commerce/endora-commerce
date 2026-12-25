@@ -5,6 +5,7 @@ import {
   Alert,
   AlertDescription,
   Button,
+  Checkbox,
   Input,
   Label,
   MultiSelect,
@@ -17,6 +18,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useModulePresence } from '@endora-commerce/admin-kit/lib';
 import {
   createProfile,
   errorMessage,
@@ -31,6 +33,10 @@ import {
  * locale, optional source channel, and the target channel × language pairs from the module's
  * own channel-targets read. A target whose channel no longer exists is kept and flagged (§1: targets are not
  * validated at save; the import reports them per row).
+ *
+ * Spec 216 (FR-010, FR-012, FR-042) — **Allow SEO metadata columns**, sent as `allowSeoColumns`. While
+ * `seo` is not present the checkbox is not rendered and the member is left out of the request, so an
+ * update keeps the stored choice and a create takes the server's default (off).
  */
 
 interface MappingRow {
@@ -67,6 +73,9 @@ export function ImportProfileDialog({ profile, onClose, onSaved }: ImportProfile
   const adminLanguage = useContext(AppLanguageContext)?.language ?? 'en';
   const nameId = useId();
   const globalId = useId();
+  const allowSeoId = useId();
+  const allowSeoHintId = useId();
+  const seoPresent = useModulePresence().isPresent('seo');
   const problemId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const globalRef = useRef<HTMLInputElement>(null);
@@ -75,6 +84,7 @@ export function ImportProfileDialog({ profile, onClose, onSaved }: ImportProfile
   const nextKey = useRef(0);
   const [name, setName] = useState(profile?.name ?? '');
   const [sourceLanguageForGlobal, setSourceLanguageForGlobal] = useState(profile?.sourceLanguageForGlobal ?? '');
+  const [allowSeoColumns, setAllowSeoColumns] = useState(profile?.allowSeoColumns ?? false);
   const [rows, setRows] = useState<MappingRow[]>(() =>
     (profile?.localeMapping ?? []).map((entry) => ({
       key: nextKey.current++,
@@ -176,6 +186,7 @@ export function ImportProfileDialog({ profile, onClose, onSaved }: ImportProfile
         sourceChannel: row.sourceChannel.trim() === '' ? null : row.sourceChannel.trim(),
         targets: row.targets,
       })),
+      ...(seoPresent ? { allowSeoColumns } : {}),
     };
     setSaving(true);
     try {
@@ -233,11 +244,31 @@ export function ImportProfileDialog({ profile, onClose, onSaved }: ImportProfile
             ref={globalRef}
             {...invalid('global')}
             value={sourceLanguageForGlobal}
-            placeholder="en_US"
+            placeholder="en-US"
             onChange={(event): void => setSourceLanguageForGlobal(event.target.value)}
           />
           <p className="text-xs text-muted-foreground">{t('importProfiles.field.sourceLanguageForGlobalHint')}</p>
         </div>
+        {seoPresent ? (
+          // The label beside the checkbox is its hit area (Fitts), one 44 px row on touch screens;
+          // the help text is read with the checkbox through `aria-describedby`.
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2 max-lg:min-h-11">
+              <Checkbox
+                id={allowSeoId}
+                checked={allowSeoColumns}
+                aria-describedby={allowSeoHintId}
+                onChange={(event): void => setAllowSeoColumns(event.target.checked)}
+              />
+              <Label htmlFor={allowSeoId} className="cursor-pointer max-lg:flex max-lg:min-h-11 max-lg:items-center">
+                {t('importProfiles.field.allowSeoColumns')}
+              </Label>
+            </div>
+            <p id={allowSeoHintId} className="pl-6 text-xs text-muted-foreground">
+              {t('importProfiles.field.allowSeoColumnsHint')}
+            </p>
+          </div>
+        ) : null}
 
         <div className="space-y-2">
           <h3 className="text-sm font-semibold">{t('importProfiles.mapping.title')}</h3>
@@ -285,7 +316,7 @@ export function ImportProfileDialog({ profile, onClose, onSaved }: ImportProfile
                           aria-label={t('importProfiles.mapping.rowLabel', { label: t('importProfiles.mapping.sourceLocale'), row: rowNumber })}
                           {...invalid('sourceLocale', row.key)}
                           value={row.sourceLocale}
-                          placeholder="pl_PL"
+                          placeholder="pl-PL"
                           onChange={(event): void => updateRow(row.key, { sourceLocale: event.target.value })}
                         />
                       </TableCell>

@@ -65,7 +65,7 @@ export const AdminSearchGroupSchema = z.object({
 
 export const AdminSearchResponseSchema = z.object({
   data: z.object({
-    query: z.string(),                   // the trimmed text actually searched
+    query: z.string(),                   // the trimmed text asked for, a number's `#` included
     groups: z.array(AdminSearchGroupSchema),
   }),
   meta: z.object({
@@ -81,7 +81,8 @@ Behaviour:
 
 | Case | Answer |
 | --- | --- |
-| trimmed `q` shorter than `minimumQueryLength` | 200, `groups: []`, `belowMinimumLength: true`; no provider runs |
+| trimmed `q` shorter than `minimumQueryLength`, and not `#` with a number | 200, `groups: []`, `belowMinimumLength: true`; no provider runs |
+| trimmed `q` is `#` with a number | only the `number` field is searched, for the number without the `#`; a type without it, or with it not selected, is not searched |
 | `entityTypes` names a type that is absent, not permitted or disabled | silently not searched (no disclosure of what exists) |
 | a provider has no hits | its group is **omitted** |
 | a provider exceeds `PROVIDER_DEADLINE_MS` (1 500) | group with `status: 'timed_out'`, `hits: []` |

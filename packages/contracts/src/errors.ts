@@ -18,6 +18,10 @@ export const ERROR_CODES = {
   // outside this deployment's own origins (`platform/src/http/request-origin.ts`).
   REQUEST_ORIGIN_NOT_ALLOWED: 'REQUEST_ORIGIN_NOT_ALLOWED',
   VERSION_CONFLICT: 'VERSION_CONFLICT',
+  // Issue #2225 — Postgres deadlock (`40P01`) or serialization failure
+  // (`40001`) at the HTTP error boundary: a retryable 409, not an
+  // unclassified 500. Lock order stays the primary fix; this is the safety net.
+  TRANSACTION_CONFLICT: 'TRANSACTION_CONFLICT',
   // Issue #417 — a typed money amount with more than two decimal places
   // (`money-input.ts`). Refused, never rounded.
   AMOUNT_PRECISION_EXCEEDED: 'AMOUNT_PRECISION_EXCEEDED',
@@ -118,6 +122,11 @@ export const ERROR_CODES = {
    * (`details.entity`). Raised as `VALIDATION_FAILED` until issue #644 (#86).
    */
   IMPORT_NOT_SUPPORTED: 'IMPORT_NOT_SUPPORTED',
+  /**
+   * 422 — spec 216: the products export would exceed 500 columns because of its SEO columns
+   * (`details: { columns, limit }`); `?columns=catalog` and `?columns=seo` are the partial exports.
+   */
+  IMPORT_EXPORT_TOO_MANY_COLUMNS: 'IMPORT_EXPORT_TOO_MANY_COLUMNS',
 
   // Catalog 002 — Product Links (US4)
   SELF_LINK_NOT_ALLOWED: 'SELF_LINK_NOT_ALLOWED',
@@ -174,12 +183,55 @@ export const ERROR_CODES = {
    * `minOrderQuantity`, `productType`; per channel also `channelId`).
    */
   MIN_ORDER_QUANTITY_NOT_SUPPORTED_FOR_TYPE: 'MIN_ORDER_QUANTITY_NOT_SUPPORTED_FOR_TYPE',
-  /** 409 — a sibling category already has this slug (`details.slug`, `parentCategoryId`). */
+  /**
+   * 409 — the Global URL key (`slug`) is another live category's Global key or one of its Channel or
+   * Channel × language keys (feature 214; `details.slug`, `conflicts[]`).
+   */
   CATEGORY_SLUG_TAKEN: 'CATEGORY_SLUG_TAKEN',
+  /**
+   * 409 — a Channel or Channel × language category URL key is another live category's key on that
+   * channel or its Global key (feature 214; `details.conflicts[]`).
+   */
+  CATEGORY_URL_KEY_TAKEN: 'CATEGORY_URL_KEY_TAKEN',
+  /**
+   * 409 — an admin category key write would make the category live at the exact source of an
+   * enabled URL redirects rule, and the key is not in `confirmRedirectShadows` (feature 214, ruling
+   * OQ-4a; `details.shadows[]`). Raised only while `url_redirects` is present. Nothing was written;
+   * the same request with the keys confirmed saves.
+   */
+  CATEGORY_URL_KEY_SHADOWS_REDIRECT: 'CATEGORY_URL_KEY_SHADOWS_REDIRECT',
+  /**
+   * 409 — a category URL key write waited its 30 s for the category key namespace, which a categories
+   * file of more than 64 keys holds while it imports (feature 214). Nothing was written; retryable
+   * once the file finishes. No details.
+   */
+  CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS: 'CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS',
+  /**
+   * 409 — a categories file of more than 64 keys waited its 30 s for the category key namespace, held
+   * by another such file or by key writes in flight (feature 214). The whole file is refused and
+   * nothing is imported; retryable. No details.
+   */
+  CATEGORIES_IMPORT_IN_PROGRESS: 'CATEGORIES_IMPORT_IN_PROGRESS',
+  /**
+   * 409 — a category URL key write waited its 5 s for the category row or for one of its key locks,
+   * which another save of the same category or key holds (feature 214). Nothing was written;
+   * retryable. A categories file that meets it is refused as a whole. No details.
+   */
+  CATEGORY_URL_KEY_WRITE_CONTENDED: 'CATEGORY_URL_KEY_WRITE_CONTENDED',
+  /**
+   * 404 — no live, reachable category answers the key or id (feature 214: the storefront resolve and
+   * the former-spelling route).
+   */
+  CATEGORY_NOT_FOUND: 'CATEGORY_NOT_FOUND',
   /** 409 — the category still has subcategories, so it is not deleted (`details.categoryId`, `childCount`). */
   CATEGORY_HAS_CHILDREN: 'CATEGORY_HAS_CHILDREN',
   /** 409 — a category is moved beneath its own descendant (`details.categoryId`, `parentCategoryId`). */
   CATEGORY_MOVE_CYCLE: 'CATEGORY_MOVE_CYCLE',
+  /**
+   * 409 — a category move waited its 30 s for the category tree, which a categories file with parent
+   * categories, or another move, holds (issue #2811). Nothing was written; retryable. No details.
+   */
+  CATEGORY_TREE_BUSY: 'CATEGORY_TREE_BUSY',
   /** 409 — the child is already in the group (`details.parentProductId`, `childProductId`, `childSku`). */
   GROUPED_ITEM_ALREADY_EXISTS: 'GROUPED_ITEM_ALREADY_EXISTS',
   /**
@@ -222,6 +274,17 @@ export const ERROR_CODES = {
   RFQ_SHARE_CUSTOMER_UNAVAILABLE: 'RFQ_SHARE_CUSTOMER_UNAVAILABLE',
   /** 409 — the quote is not shared with its customer yet, so it cannot be sent to them. */
   RFQ_NOT_SHARED: 'RFQ_NOT_SHARED',
+  // The base-document chain (`specs/219-quote-base-document/`, contracts/admin-api.md §2).
+  /** 422 — a quote based on another must be of that quote's Organization. */
+  RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH: 'RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH',
+  /** 409 — the buyer Organization of a quote with a base quote, or with derived quotes, cannot change. */
+  RFQ_BASE_QUOTE_ORGANIZATION_FIXED: 'RFQ_BASE_QUOTE_ORGANIZATION_FIXED',
+  /** 409 — the quote was replaced by a newer one (`Superseded`): it can no longer be changed, answered or ordered. */
+  RFQ_SUPERSEDED: 'RFQ_SUPERSEDED',
+  /** 409 — the base quote was accepted after the share confirmation was shown; confirm again or keep it open. */
+  RFQ_BASE_QUOTE_ACCEPTED: 'RFQ_BASE_QUOTE_ACCEPTED',
+  /** 409 — no choice for the base quote exists: the quote has no base, or the base is closed. */
+  RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE: 'RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE',
   // Issue #1906 — 422: a command hook on the buyer's `quote_request.create`
   // named an assignee who is not an active administrator holding `rfqs:handle`
   // and reaching the request's Organization.
@@ -471,9 +534,10 @@ export const ERROR_CODES = {
   /** The order has no lines, so there is nothing to copy into a quote request. */
   ORDER_CLONE_NO_LINES: 'ORDER_CLONE_NO_LINES',
   /**
-   * 409 — `specs/199-quote-request-parties/` (FR-024): a basket made from a
-   * quote holds a line whose currency is not the order's currency, the
-   * delivery method's (`details.orderCurrency`, `lineCurrencies`).
+   * 409 — the delivery method or a pricing-confirmed line differs from the
+   * sales channel's default currency. `details.orderCurrency` is that default;
+   * `lineCurrencies` lists the distinct, sorted line currencies.
+   * `deliveryMethodCurrency` is present only for a delivery-caused refusal.
    */
   ORDER_CURRENCY_MISMATCH: 'ORDER_CURRENCY_MISMATCH',
   // The admin's order-status configuration and the external API intake (issue
@@ -569,6 +633,20 @@ export const ERROR_CODES = {
    * credit nothing; nothing is issued (`details.originalInvoiceId`).
    */
   INVOICE_CORRECTION_EMPTY: 'INVOICE_CORRECTION_EMPTY',
+  /**
+   * 422 — issue #2787 (PR 3): a return's debit note has no line with an amount
+   * above 0, so nothing is issued (`details.returnCaseId`).
+   */
+  DEBIT_NOTE_EMPTY: 'DEBIT_NOTE_EMPTY',
+  /**
+   * 422 — issue #2903: a debit note is already issued for the return case with
+   * other amounts than asked for now — or a settlement of the case withholds
+   * no damages at all (`requestedTotal` `0.00`) — so nothing is issued. `details` name the
+   * issued note (`debitNoteId`, `number`, `currency`, `total`, `lines`, and
+   * `lineAmounts` for the sentence) beside what was asked (`requestedTotal`,
+   * `requestedLines`), with `returnCaseId`.
+   */
+  DEBIT_NOTE_AMOUNT_CHANGED: 'DEBIT_NOTE_AMOUNT_CHANGED',
   INVALID_TRANSITION: 'INVALID_TRANSITION',
 
   // Returns 155 — a `return`-kind case naming an order line recorded as not
@@ -804,6 +882,16 @@ export const ERROR_CODES = {
    */
   CUSTOMER_AUTHENTICATION_UNAVAILABLE: 'CUSTOMER_AUTHENTICATION_UNAVAILABLE',
 
+  // The communication-consent register (`specs/215-product-reviews/`), owned by customer_accounts.
+  /** 409 — the consent text has changed since it was shown; show the current one and ask again. */
+  COMMUNICATION_CONSENT_TEXT_CHANGED: 'COMMUNICATION_CONSENT_TEXT_CHANGED',
+  /** 422 — no available module declares the purpose, so nobody can agree to it now. */
+  COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE',
+  /** 422 — a withdrawal link that cannot be used; one answer whatever is wrong with it. */
+  COMMUNICATION_CONSENT_LINK_INVALID: 'COMMUNICATION_CONSENT_LINK_INVALID',
+  /** 403 — a session an administrator opened on the customer's behalf: only the customer can agree. */
+  COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED',
+
   // Settings (feature 004)
   SETTING_NOT_REGISTERED: 'SETTING_NOT_REGISTERED',
   SETTING_OUT_OF_SCOPE_FOR_CHANNEL: 'SETTING_OUT_OF_SCOPE_FOR_CHANNEL',
@@ -881,6 +969,18 @@ export const ERROR_CODES = {
   PRODUCT_UNMANAGED_STOCK: 'PRODUCT_UNMANAGED_STOCK',
   AVAILABILITY_NOTIFICATION_NOT_FOUND: 'AVAILABILITY_NOTIFICATION_NOT_FOUND',
   STOCK_IMPORT_INVALID_FILE: 'STOCK_IMPORT_INVALID_FILE',
+  // Full stock synchronisation pushed by an ERP (`specs/219-erp-stock-sync/`).
+  STOCK_SYNC_NOT_FOUND: 'STOCK_SYNC_NOT_FOUND',
+  /** 409 — the synchronisation is completed, superseded or expired (`details.status`). */
+  STOCK_SYNC_NOT_OPEN: 'STOCK_SYNC_NOT_OPEN',
+  /** 409 — a declared batch is missing or one past the count arrived (`details.missingBatches`, `details.unexpectedBatches`). */
+  STOCK_SYNC_INCOMPLETE: 'STOCK_SYNC_INCOMPLETE',
+  /** 422 — the synchronisation recognised no product, so it would zero the whole warehouse. */
+  STOCK_SYNC_EMPTY: 'STOCK_SYNC_EMPTY',
+  /** 422 — one SKU twice in a batch or in two batches (`details.skus`). */
+  STOCK_SYNC_DUPLICATE_SKU: 'STOCK_SYNC_DUPLICATE_SKU',
+  /** 422 — `snapshotAt` lies in the future or not after the last completed one. */
+  STOCK_SYNC_SNAPSHOT_INVALID: 'STOCK_SYNC_SNAPSHOT_INVALID',
 
   // Assets Library (feature 013)
   ASSET_NOT_FOUND: 'ASSET_NOT_FOUND',
@@ -1355,6 +1455,8 @@ export const ERROR_CODES = {
   PRODUCT_FEED_CURRENCY_NOT_OFFERED: 'PRODUCT_FEED_CURRENCY_NOT_OFFERED',
   /** 400 — another feed already uses the slug (`details.field`, `slug`). */
   PRODUCT_FEED_SLUG_TAKEN: 'PRODUCT_FEED_SLUG_TAKEN',
+  /** 422 — `product_feeds.taxonomy_fetch_cron` was given a value that is not a 5-field cron expression. */
+  PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID: 'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID',
 
   /**
    * A price binding named a price list that does not exist. Named after the
@@ -1683,6 +1785,17 @@ export const ERROR_CODES = {
    * saved is larger than `CRAWLER_TEXT_MAX_BYTES`; `details.maxBytes` names the limit.
    */
   SEO_CRAWLER_TEXT_TOO_LARGE: 'SEO_CRAWLER_TEXT_TOO_LARGE',
+  /**
+   * 422 — a canonical override cannot be saved (`specs/220-page-robots-canonical/`
+   * `contracts/directives-api.md` §2); `details.reason` (`seoCanonicalInvalidDetailsSchema`) says why.
+   */
+  SEO_CANONICAL_INVALID: 'SEO_CANONICAL_INVALID',
+  /** The sales channel's sitemap was never built; a build has been asked for (spec 217). */
+  SITEMAP_NOT_BUILT: 'SITEMAP_NOT_BUILT',
+  /** The sales channel lists no sitemap (`details.advertised` says why), so a rebuild would build nothing (spec 217). */
+  SITEMAP_NOT_ADVERTISED: 'SITEMAP_NOT_ADVERTISED',
+  /** 409 — the SEO sheet import was already undone, or is no longer among the 20 most recent (spec 216, FR-032). */
+  SEO_META_IMPORT_NOT_REVERTIBLE: 'SEO_META_IMPORT_NOT_REVERTIBLE',
 
   // Document templates (`specs/152-compare-pdf-template/`,
   // `contracts/document-templates-api.md` § Errors). Declared by the
@@ -1789,6 +1902,32 @@ export const ERROR_CODES = {
   /** 409 — every rule of the bulk deletion has already been restored (`contracts/admin-api.md` §2a). */
   URL_REDIRECT_OPERATION_ALREADY_UNDONE: 'URL_REDIRECT_OPERATION_ALREADY_UNDONE',
 
+  // Filter landing pages (`specs/218-filter-landing-pages/contracts/storefront-api.md` §6) —
+  // declared by the `filter_landing_pages` module's manifest, with a sentence in its
+  // `i18n/{en,pl}.json` `errors.*`. `details` name the holder wherever another page holds the value.
+  /** 404 — no landing page with this id, or no servable landing page at this address. */
+  FILTER_LANDING_PAGE_NOT_FOUND: 'FILTER_LANDING_PAGE_NOT_FOUND',
+  /** 409 — another landing page of the channel has the same category and filter set (`details.holderId`, `details.holderCode`). */
+  FILTER_LANDING_PAGE_DUPLICATE_FILTERS: 'FILTER_LANDING_PAGE_DUPLICATE_FILTERS',
+  /** 409 — another landing page of the channel and category holds the slug in that language (`details.languageCode`, `details.holderId`). */
+  FILTER_LANDING_PAGE_SLUG_TAKEN: 'FILTER_LANDING_PAGE_SLUG_TAKEN',
+  /** 409 — another landing page of the channel holds the code (`details.holderId`). */
+  FILTER_LANDING_PAGE_CODE_TAKEN: 'FILTER_LANDING_PAGE_CODE_TAKEN',
+  /** 422 — a slug outside the grammar: lower-case words of letters and digits joined by hyphens, at most 160 characters. */
+  FILTER_LANDING_PAGE_SLUG_INVALID: 'FILTER_LANDING_PAGE_SLUG_INVALID',
+  /** 422 — an attribute that is not filterable or not value-based, or a value that is not one of its options (`details.attributeKey`, `details.reason`). */
+  FILTER_LANDING_PAGE_FILTER_INVALID: 'FILTER_LANDING_PAGE_FILTER_INVALID',
+  /** 422 — a version in a language the channel does not offer (`details.languageCode`). */
+  FILTER_LANDING_PAGE_LANGUAGE_NOT_OFFERED: 'FILTER_LANDING_PAGE_LANGUAGE_NOT_OFFERED',
+  /** 422 — the category does not exist (an unknown sales channel answers `UNKNOWN_SALES_CHANNEL`). */
+  FILTER_LANDING_PAGE_CATEGORY_UNKNOWN: 'FILTER_LANDING_PAGE_CATEGORY_UNKNOWN',
+  /** 409 — the channel holds the most landing pages it may (`details.limit`). */
+  FILTER_LANDING_PAGE_LIMIT_REACHED: 'FILTER_LANDING_PAGE_LIMIT_REACHED',
+  /** 409 — the page changed since the caller read it (`expectedVersion`; `details.version`). */
+  FILTER_LANDING_PAGE_VERSION_CONFLICT: 'FILTER_LANDING_PAGE_VERSION_CONFLICT',
+  /** 428 — the save gives the page an address where a URL redirects rule starts, and that rule is not in `acceptedRedirectWarnings` (`details.shadows`). */
+  FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED: 'FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED',
+
   // Forms (`specs/170-forms-module/`, research R-25) — the spellings of
   // `FORMS_ERROR_CODES`. Each is declared by the `forms` module's manifest and
   // joins this block in the change that adds its first raise site.
@@ -1831,6 +1970,31 @@ export const ERROR_CODES = {
   TRANSLATION_OVERRIDE_INVALID: 'TRANSLATION_OVERRIDE_INVALID',
   /** 502 — the storefront key catalogue could not be read from the running storefront; the stored copy is kept. */
   STOREFRONT_CATALOGUE_UNAVAILABLE: 'STOREFRONT_CATALOGUE_UNAVAILABLE',
+  // Product reviews (`specs/215-product-reviews/` contracts/storefront-api.md §3). Each is declared by
+  // the `product_reviews` module's manifest and joins this block in the change that adds its first
+  // raise site.
+  /** No review of the caller's with this id — another customer's review answers the same. */
+  PRODUCT_REVIEW_NOT_FOUND: 'PRODUCT_REVIEW_NOT_FOUND',
+  /** The caller has reviewed this product already; `details.reviewId` is that review. */
+  PRODUCT_REVIEW_ALREADY_EXISTS: 'PRODUCT_REVIEW_ALREADY_EXISTS',
+  /** The channel collects reviews from verified buyers only, and the caller has no qualifying order. */
+  PRODUCT_REVIEW_PURCHASE_REQUIRED: 'PRODUCT_REVIEW_PURCHASE_REQUIRED',
+  /** The caller has written reviews too often today; `Retry-After` says when to try again. */
+  PRODUCT_REVIEW_RATE_LIMITED: 'PRODUCT_REVIEW_RATE_LIMITED',
+  /** The request's sales channel does not collect reviews. */
+  PRODUCT_REVIEWS_NOT_OFFERED: 'PRODUCT_REVIEWS_NOT_OFFERED',
+  /** 403 — a review written, edited, deleted or reported from a session an administrator opened on the customer's behalf. */
+  PRODUCT_REVIEW_ON_BEHALF_REFUSED: 'PRODUCT_REVIEW_ON_BEHALF_REFUSED',
+  /** 422 — the author reported their own review. */
+  PRODUCT_REVIEW_OWN_REVIEW: 'PRODUCT_REVIEW_OWN_REVIEW',
+  /** 422 — the operator's decision is not a move the review's status allows (contracts/admin-api.md). */
+  PRODUCT_REVIEW_INVALID_TRANSITION: 'PRODUCT_REVIEW_INVALID_TRANSITION',
+  /** 422 — a rejection for the reason `other` names no internal note (FR-021). */
+  PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED: 'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED',
+  /** 422 — a consent to review requests on a sales channel that sends none. */
+  PRODUCT_REVIEW_REQUESTS_NOT_OFFERED: 'PRODUCT_REVIEW_REQUESTS_NOT_OFFERED',
+  /** 403 — an administrator limited to some organisations imported reviews, which belong to none. */
+  PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY: 'PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

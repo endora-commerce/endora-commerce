@@ -330,7 +330,7 @@ parallel. Outside contributors cannot assign themselves on GitHub, so a bot does
   on it.
 
 Opening a pull request for an issue somebody else has claimed is not blocked — the bot only
-leaves a note, so the two of you can coordinate. Maintainers assign issues directly; the bot
+leaves a note on the pull request, within a day, so the two of you can coordinate. Maintainers assign issues directly; the bot
 never releases a maintainer's assignment.
 
 ---

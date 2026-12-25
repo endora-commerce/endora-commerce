@@ -108,6 +108,15 @@ function downloadText(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+/** Whether a live run can request it; which hosts are allowed is the server's to say. */
+function isStorefrontAddress(value: string): boolean {
+  try {
+    return /^https?:$/.test(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+
 function readFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -134,6 +143,7 @@ export function Tester(): ReactNode {
   const [channelId, setChannelId] = useState('');
   const [mode, setMode] = useState<Mode>('simulate');
   const [baseUrl, setBaseUrl] = useState('');
+  const [baseUrlError, setBaseUrlError] = useState<string | null>(null);
   const [list, setList] = useState('');
   const [listError, setListError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -193,11 +203,11 @@ export function Tester(): ReactNode {
 
   const run = async (): Promise<void> => {
     setError(null);
-    if (list.trim() === '') {
-      setListError(t('tester.empty'));
-      return;
-    }
-    setListError(null);
+    const noList = list.trim() === '';
+    const badBaseUrl = mode === 'live' && !isStorefrontAddress(baseUrl.trim());
+    setListError(noList ? t('tester.empty') : null);
+    setBaseUrlError(badBaseUrl ? t('tester.baseUrlInvalid') : null);
+    if (noList || badBaseUrl) return;
     setBusy(true);
     try {
       if (mode === 'simulate') {
@@ -206,8 +216,9 @@ export function Tester(): ReactNode {
         setLiveRows([]);
         setSimulated(await simulateTest({ channelId, csv: list }));
       } else {
-        setSimulated(null);
         const started = await startLiveTest({ channelId, baseUrl: baseUrl.trim(), csv: list });
+        // A refused start leaves the last report on screen.
+        setSimulated(null);
         following.current = started.id;
         setLiveRows([]);
         setLiveRun(started);
@@ -238,6 +249,8 @@ export function Tester(): ReactNode {
   };
 
   const rows: ReportRow[] = simulated !== null ? simulated.rows.map(fromSimulated) : liveRows.map(fromLive);
+  // Rows with no expected address, and those only some buyers may follow: neither passed nor failed.
+  const uncompared = liveRun?.status === 'completed' ? liveRun.total - liveRun.passed - liveRun.failed - liveRun.errored : 0;
   const liveGoing = liveRun !== null && !FINISHED.has(liveRun.status);
 
   return (
@@ -273,8 +286,17 @@ export function Tester(): ReactNode {
             </p>
           </fieldset>
           {mode === 'live' ? (
-            <FormField label={t('tester.field.baseUrl')} hint={t('tester.hint.baseUrl')}>
-              <Input type="url" value={baseUrl} disabled={busy} placeholder="https://" onChange={(e) => setBaseUrl(e.target.value)} />
+            <FormField label={t('tester.field.baseUrl')} hint={t('tester.hint.baseUrl')} error={baseUrlError ?? undefined}>
+              <Input
+                type="url"
+                value={baseUrl}
+                disabled={busy}
+                placeholder="https://"
+                onChange={(e) => {
+                  setBaseUrl(e.target.value);
+                  setBaseUrlError(null);
+                }}
+              />
             </FormField>
           ) : null}
           <FormField label={t('tester.field.addresses')} hint={t('tester.hint.addresses')} error={listError ?? undefined}>
@@ -336,7 +358,13 @@ export function Tester(): ReactNode {
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={liveRun.status === 'completed' ? 'default' : 'secondary'}>{testRunStatusLabels.label(t, liveRun.status)}</Badge>
             <p className="text-sm">
-              {t('tester.liveSummary', { total: liveRun.total, passed: liveRun.passed, failed: liveRun.failed, errored: liveRun.errored })}
+              {t('tester.liveSummary', {
+                total: liveRun.total,
+                passed: liveRun.passed,
+                failed: liveRun.failed,
+                errored: liveRun.errored,
+              })}
+              {uncompared > 0 ? ` ${t('tester.liveUncompared', { count: uncompared })}` : null}
             </p>
             {FINISHED.has(liveRun.status) ? (
               <Button asChild variant="outline" size="sm">

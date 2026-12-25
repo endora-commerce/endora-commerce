@@ -36,12 +36,17 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `catalog` | nie | degrades-without `catalogProductAvailabilityPort` — Centrum importu i eksportu przestaje oferować import produktów; pozostałe encje działają bez zmian. |
 | `catalog` | nie | degrades-without `catalogProductReadPort` — Centrum importu i eksportu przestaje oferować encje produktów i stanów magazynowych; pozostałe encje działają bez zmian. |
 | `customer_accounts` | nie | degrades-without `customerAccountReadPort` — Centrum importu i eksportu przestaje oferować eksport klientów; pozostałe encje działają bez zmian. |
+| `filter_landing_pages` | nie | degrades-without `filterLandingPageCommandPort` — Centrum importu i eksportu przestaje oferować encję stron docelowych filtrów; pozostałe encje działają bez zmian. |
+| `filter_landing_pages` | nie | degrades-without `filterLandingPageReadPort` — Centrum importu i eksportu przestaje oferować encję stron docelowych filtrów; pozostałe encje działają bez zmian. |
 | `inventory` | nie | degrades-without `inventoryStockImportPort` — Centrum importu i eksportu przestaje oferować import stanów magazynowych; pozostałe encje działają bez zmian. |
 | `inventory` | nie | degrades-without `inventoryStockReadPort` — Centrum importu i eksportu przestaje oferować encję stanów magazynowych; pozostałe encje działają bez zmian. |
 | `orders` | nie | degrades-without `orderReadPort` — Centrum importu i eksportu przestaje oferować eksport zamówień; pozostałe encje działają bez zmian. |
 | `organizations` | nie | degrades-without `organizationDetailsPort` — Centrum importu i eksportu przestaje oferować eksport klientów; pozostałe encje działają bez zmian. |
 | `organizations` | nie | degrades-without `organizationRoleReadPort` — Centrum importu i eksportu przestaje oferować eksport klientów; pozostałe encje działają bez zmian. |
+| `product_reviews` | nie | degrades-without `productReviewImportPort` — Centrum importu i eksportu przestaje oferować encję opinii o produktach; pozostałe encje działają bez zmian. |
 | `product_visibility_rules` | nie | degrades-without `adminProductVisibilityPort` — każdy administrator uprawniony do eksportu lub importu produktów robi to jak przed wprowadzeniem tej funkcji |
+| `seo` | nie | degrades-without `seoMetaOverrideCommandPort` — Centrum przestaje oferować import metadanych SEO i odrzuca plik produktów z kolumnami SEO, gdy zezwala na nie jego profil; pozostałe encje działają bez zmian. |
+| `seo` | nie | degrades-without `seoMetaOverrideReadPort` — Centrum importu i eksportu przestaje oferować encję metadanych SEO; pozostałe encje działają bez zmian. |
 | `url_redirects` | nie | degrades-without `urlRedirectRuleCommandPort` — Centrum importu i eksportu przestaje oferować encję przekierowań URL; pozostałe encje działają bez zmian. |
 | `url_redirects` | nie | degrades-without `urlRedirectRuleReadPort` — Centrum importu i eksportu przestaje oferować encję przekierowań URL; pozostałe encje działają bez zmian. |
 

@@ -1,24 +1,35 @@
 import {
   ERROR_CODES,
+  delimiterOf,
   parseCsv,
   rowsToRecords,
   serializeCsv,
   type BulkImportReport,
   type BulkImportRowErrorDetail,
   type ImportExportEntity,
+  type ImportExportReportWarning,
   type ImportProfile,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { effectiveState } from '@endora-commerce/platform/kernel';
-import type { AdapterImportReport, AdapterReportRow, ImportExportAdapter, ImportExportPorts } from './adapter.js';
+import {
+  ImportFileError,
+  type AdapterImportReport,
+  type AdapterImportWarning,
+  type AdapterReportRow,
+  type ImportExportAdapter,
+  type ImportExportPorts,
+} from './adapter.js';
 import { productsAdapter } from './adapters/products.adapter.js';
-import { ProductsFileError } from './adapters/products-csv-grammar.js';
 import { categoriesAdapter } from './adapters/categories.adapter.js';
 import { stockAdapter } from './adapters/stock.adapter.js';
 import { customersAdapter } from './adapters/customers.adapter.js';
 import { ordersAdapter } from './adapters/orders.adapter.js';
+import { filterLandingPagesAdapter } from './adapters/filter-landing-pages.adapter.js';
+import { productReviewsAdapter } from './adapters/product-reviews.adapter.js';
 import { urlRedirectsAdapter } from './adapters/url-redirects.adapter.js';
+import { seoMetaAdapter } from './adapters/seo-meta.adapter.js';
 
 /**
  * ImportExportService — adapter dispatcher.
@@ -51,7 +62,8 @@ export interface ImportReport {
   /** Feature 174 (`import-profiles-and-csv.md` §2.3) — products imports only. */
   dryRun?: boolean;
   cellCounts?: BulkImportReport['cellCounts'];
-  warnings?: BulkImportReport['warnings'];
+  /** Spec 216 — `importExportImportReportSchema`'s warnings: the owners' and the products file's own. */
+  warnings?: ImportExportReportWarning[];
   fieldErrors?: Array<{ rowNumber: number; column: string; code: string }>;
   /** Present when the lists were cut at their cap: how many row and field errors there were in all. */
   truncated?: { errors: number; fieldErrors: number };
@@ -63,7 +75,9 @@ export interface ImportReport {
   summary?: AdapterImportReport['summary'];
   rows?: Array<Omit<AdapterReportRow, 'index'> & { rowNumber: number }>;
   rowsTruncated?: number;
-  importId?: string;
+  /** Spec 216 — the SEO metadata sheet only, whose `importId` is `null` when nothing was written. */
+  outcomes?: AdapterImportReport['outcomes'];
+  importId?: string | null;
 }
 
 /** Feature 174 — how a products run is asked for (`POST …/import/products?profileId=&dryRun=`). */
@@ -79,6 +93,28 @@ export interface ImportRunOptions {
   readonly language?: TranslationLanguage | undefined;
 }
 
+/**
+ * Spec 216 — an adapter's warning as the centre answers it: unchanged in kind, a displayed-length
+ * warning's 0-based positions as spreadsheet rows (`index + 2`, as every other position here). An
+ * owner's warning is passed through as the owner answered it. The SEO sheet's `key_differs` names its row the same way.
+ */
+function reportWarning(warning: AdapterImportWarning): ImportExportReportWarning {
+  if (warning.kind === 'seo_display_length') {
+    const { firstIndexes, ...rest } = warning;
+    return { ...rest, firstRows: firstIndexes.map((index) => index + 2) };
+  }
+  if (warning.kind === 'key_differs') return { kind: warning.kind, rowNumber: warning.index + 2 };
+  return warning as ImportExportReportWarning;
+}
+
+/** An adapter that checks its own header is asked about a repeated column before the records are built. */
+function recordsOf(parsed: string[][], adapter: ImportExportAdapter): Array<Record<string, string>> {
+  const header = parsed[0]!.map((cell) => cell.trim());
+  if (adapter.checksOwnHeader !== true || new Set(header).size === header.length) return rowsToRecords(parsed);
+  // The adapter refuses the file by its header; it reads no record.
+  return [];
+}
+
 export class ImportExportService {
   private readonly adapters: readonly ImportExportAdapter[];
 
@@ -90,6 +126,9 @@ export class ImportExportService {
       customersAdapter(ports),
       ordersAdapter(ports),
       urlRedirectsAdapter(ports),
+      productReviewsAdapter(ports),
+      filterLandingPagesAdapter(ports),
+      seoMetaAdapter(ports),
     ];
   }
 
@@ -171,18 +210,20 @@ export class ImportExportService {
    */
   async exportFile(entity: string, query: Readonly<Record<string, unknown>> = {}): Promise<{ csv: string; omittedNotVisible: number | null }> {
     const adapter = this.adapterFor(entity);
+    // Spec 216 — an adapter that declares it, or a table that asks for it, gets a UTF-8 byte order mark first.
+    const bom = adapter.exportByteOrderMark === true ? '\uFEFF' : '';
     // An adapter whose columns depend on the data (feature 163 — one scoped-status
     // column per sales channel and language) answers the whole table.
     if (adapter.exportTable) {
       const table = await adapter.exportTable(query);
       return {
-        csv: serializeCsv([table.header, ...table.rows], { neutralise: adapter.guardsOwnCells !== true }),
+        csv: (table.byteOrderMark === true ? '\uFEFF' : bom) + serializeCsv([table.header, ...table.rows], { neutralise: adapter.guardsOwnCells !== true }),
         omittedNotVisible: table.omittedNotVisible ?? null,
       };
     }
     const rows = await adapter.exportRows();
     return {
-      csv: serializeCsv([Array.from(adapter.exportHeader), ...rows], { neutralise: adapter.guardsOwnCells !== true }),
+      csv: bom + serializeCsv([Array.from(adapter.exportHeader), ...rows], { neutralise: adapter.guardsOwnCells !== true }),
       omittedNotVisible: null,
     };
   }
@@ -209,7 +250,9 @@ export class ImportExportService {
 
     let parsed: string[][];
     try {
-      parsed = parseCsv(csv);
+      // Issue #3006 — Excel on a Polish Windows saves "CSV UTF-8" with `;`: the header row says
+      // which separator the file uses, for every entity. Exports stay `,`-separated.
+      parsed = parseCsv(csv, { delimiter: delimiterOf(csv) });
     } catch (err) {
       throw new HttpError(
         400,
@@ -218,23 +261,53 @@ export class ImportExportService {
       );
     }
     if (parsed.length === 0) {
-      throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'CSV is empty.');
+      const detail = { path: 'body', issue: 'the file is empty', code: 'empty_file' };
+      throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'CSV is empty.', [detail]);
     }
     const rawHeader = parsed[0]!.map((h) => h.trim());
-    for (const required of adapter.importHeader) {
-      if (!rawHeader.includes(required)) {
-        throw new HttpError(
-          400,
-          ERROR_CODES.VALIDATION_FAILED,
-          `Missing required header column: ${required}`,
-        );
-      }
+    // An adapter that checks its own header words a repeated column itself.
+    const repeated =
+      adapter.checksOwnHeader === true ? [] : [...new Set(rawHeader.filter((column, at) => rawHeader.indexOf(column) !== at))];
+    if (repeated.length > 0) {
+      throw new HttpError(
+        400,
+        ERROR_CODES.VALIDATION_FAILED,
+        `Duplicate header column: ${repeated.join(', ')}`,
+        repeated.map((column) => ({
+          path: 'header',
+          issue: `the column "${column}" is named more than once`,
+          code: 'duplicate_column',
+          column,
+        })),
+      );
+    }
+    const missing = (adapter.checksOwnHeader === true ? [] : adapter.importHeader).filter(
+      (required) =>
+        ![required, ...(adapter.importHeaderAliases?.[required] ?? [])].some((spelling) => rawHeader.includes(spelling)),
+    );
+    if (missing.length > 0) {
+      // Every missing column at once, with the codes the import screen words them by (issue #3130).
+      throw new HttpError(
+        400,
+        ERROR_CODES.VALIDATION_FAILED,
+        `Missing required header column: ${missing.join(', ')}`,
+        missing.map((column) => ({
+          path: 'header',
+          issue: `the column "${column}" is missing`,
+          code: 'missing_column',
+          column,
+        })),
+      );
     }
 
     for (const refused of adapter.refusedHeader ?? []) {
       if (rawHeader.includes(refused.column)) {
         throw new HttpError(400, refused.code, refused.message, [
-          { path: refused.column, issue: 'this column is not accepted' },
+          {
+            path: refused.column,
+            issue: 'this column is not accepted',
+            ...(refused.issueCode !== undefined ? { code: refused.issueCode } : {}),
+          },
         ]);
       }
     }
@@ -257,7 +330,7 @@ export class ImportExportService {
 
     let report: AdapterImportReport;
     try {
-      report = await adapter.importRows(rowsToRecords(parsed), {
+      report = await adapter.importRows(recordsOf(parsed, adapter), {
         ...(profile ? { profile } : {}),
         dryRun: options.dryRun === true,
         header: rawHeader,
@@ -266,12 +339,17 @@ export class ImportExportService {
         ...(options.language !== undefined ? { language: options.language } : {}),
       });
     } catch (err) {
-      if (err instanceof ProductsFileError) {
+      if (err instanceof ImportFileError) {
         throw new HttpError(
           400,
           ERROR_CODES.VALIDATION_FAILED,
           err.message,
-          err.fileErrors.map((issue) => ({ path: 'header', issue })),
+          err.fileErrors.map((issue, index) => {
+            const detail = err.issueDetails[index];
+            return detail === undefined
+              ? { path: 'header', issue }
+              : { path: 'header', issue, ...detail };
+          }),
         );
       }
       throw err;
@@ -280,9 +358,10 @@ export class ImportExportService {
       imported: report.imported,
       ...(options.dryRun === true ? { dryRun: true } : {}),
       ...(report.cellCounts ? { cellCounts: report.cellCounts } : {}),
-      ...(report.warnings ? { warnings: report.warnings } : {}),
+      ...(report.warnings ? { warnings: report.warnings.map(reportWarning) } : {}),
       ...(report.truncated ? { truncated: report.truncated } : {}),
       ...(report.summary ? { summary: report.summary } : {}),
+      ...(report.outcomes ? { outcomes: report.outcomes } : {}),
       ...(report.rows
         ? { rows: report.rows.map(({ index, ...row }) => ({ rowNumber: index + 2, ...row })) }
         : {}),

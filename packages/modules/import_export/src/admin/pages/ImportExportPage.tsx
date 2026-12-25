@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Download, Upload } from 'lucide-react';
-import type { ImportProfile } from '@endora-commerce/contracts';
-import { ApiError, apiBaseUrl, apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
+import type { BulkImportWarning, ImportProfile } from '@endora-commerce/contracts';
+import { ApiError, apiBaseUrl, apiClient, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -11,26 +12,26 @@ import {
   CardHeader,
   CardTitle,
   PageHeader,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   InlineStatus,
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { listProductProfiles } from '../components/import-profiles-api.js';
+import { issueMessage, listProductProfiles } from '../components/import-profiles-api.js';
 import { ImportProfilesSection, type ImportProfilesSectionHandle } from '../components/ImportProfilesSection.js';
+import { ImportWarningsList, RefusedCellsTable, RowErrorsTable, type RefusedCell } from '../components/ImportReportLists.js';
+import { importOutcome } from '../lib/import-report.js';
+import { ProductsExport } from '../components/ProductsExport.js';
 import { ProductsImport, type ProductsImportProps } from '../components/ProductsImport.js';
+import { RowReportImport } from '../components/RowReportImport.js';
 import { UrlRedirectsImport } from '../components/UrlRedirectsImport.js';
+import { SeoMetaImport } from '../components/SeoMetaImport.js';
 
 /**
  * Entities whose import is a step flow of its own — a dry run first, then "Apply" — rather than
- * the one-step upload: products (feature 174) and URL redirects (spec 213).
+ * the one-step upload: products (feature 174), URL redirects (spec 213), product reviews (spec 215),
+ * filter landing pages (spec 218) and the SEO metadata sheet (spec 216).
  */
-const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects']);
+const STEPPED_IMPORTS: ReadonlySet<string> = new Set(['products', 'url-redirects', 'product-reviews', 'filter-landing-pages', 'seo-meta']);
 
 /**
  * The import/export centre — the first admin screen that lives in the module
@@ -182,6 +183,19 @@ export default function ImportExportPage(): ReactNode {
   );
 }
 
+/**
+ * What a one-step import answers (`ImportReport` of the service): the count, the rows that rolled
+ * the file back, and — `specs/214-category-url-keys/` — the cells refused while the rest of their
+ * row applied and the run's warnings. Every list is optional but `errors`: an entity that has none
+ * of them leaves them out.
+ */
+interface OneStepImportReport {
+  imported: number;
+  errors: Array<{ rowNumber: number; reason: string }>;
+  fieldErrors?: RefusedCell[];
+  warnings?: BulkImportWarning[];
+}
+
 type ProfileLinks = Pick<
   ProductsImportProps,
   'profilesError' | 'onRetryProfiles' | 'onManageProfiles' | 'onCreateProfile'
@@ -199,15 +213,17 @@ function EntityCard({
   profileLinks: ProfileLinks | undefined;
 }): ReactNode {
   const t = useTranslation('import_export');
+  // Spec 216 (FR-040) — the products export's column choice exists only while `seo` is present.
+  const seoPresent = useModulePresence().isPresent('seo');
   const [importing, setImporting] = useState(false);
   // A whole-file success is the result of the action: it goes beside the trigger (DEC-12 a). A
-  // rolled-back file is a refusal and stays a warning banner, with its row errors.
+  // rolled-back file is a refusal and stays a warning banner, with its row errors. Every outcome is
+  // announced once, by the status region mounted before it had text: for a rolled-back file it
+  // carries the banner's sentence unseen, and the banner announces nothing.
   const status = useInlineStatus();
   const { show: showStatus, clear: clearStatus } = status;
   const [importMessage, setImportMessage] = useState<string | null>(null);
-  const [importErrors, setImportErrors] = useState<Array<{ rowNumber: number; reason: string }>>(
-    [],
-  );
+  const [report, setReport] = useState<OneStepImportReport | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
 
   const onFileChange = useCallback(
@@ -219,23 +235,39 @@ function EntityCard({
       setImporting(true);
       clearStatus();
       setImportMessage(null);
-      setImportErrors([]);
+      setReport(null);
       setImportError(null);
       try {
-        const csv = await file.text();
-        const res = await apiClient.post<{
-          data: { imported: number; errors: Array<{ rowNumber: number; reason: string }> };
-        }>(`/api/v1/admin/import/${entity.name}`, csv, {
+        // The file itself, sent as its bytes (spec 216): the server's strict UTF-8 decode sees what the
+        // file holds, so a Windows-1250 file is refused with its row rather than read here lossily.
+        const res = await apiClient.post<{ data: OneStepImportReport }>(`/api/v1/admin/import/${entity.name}`, file, {
           headers: { 'Content-Type': 'text/csv' },
         });
-        if (res.data.errors.length === 0) {
-          showStatus(t('imported', { count: res.data.imported }));
-        } else {
-          setImportMessage(t('rolledBack', { count: res.data.errors.length }));
-          setImportErrors(res.data.errors);
+        const data = res.data;
+        const warnings = data.warnings?.length ?? 0;
+        // Spec 214 — the sentence beside the trigger says which of the four outcomes this was; the
+        // lists below it say which rows.
+        switch (importOutcome(data)) {
+          case 'rolledBack': {
+            const message = t('rolledBack', { count: data.errors.length });
+            setImportMessage(message);
+            showStatus(message, 'warning');
+            break;
+          }
+          case 'partial':
+            showStatus(t('importedPartial', { count: data.imported, refused: data.fieldErrors?.length ?? 0 }), 'warning');
+            break;
+          case 'empty':
+            showStatus(t('importedNone'), 'info');
+            break;
+          case 'imported':
+            showStatus(warnings > 0 ? t('importedWithWarnings', { count: data.imported, warnings }) : t('imported', { count: data.imported }));
+            break;
         }
+        setReport(data);
       } catch (err) {
-        setImportError(err instanceof ApiError ? err.envelope.error.message : t('error.import'));
+        // Spec 216 — a refusal this module words itself (a file that is not UTF-8), else the server's sentence.
+        setImportError(issueMessage(err, t) ?? (err instanceof ApiError ? err.envelope.error.message : t('error.import')));
       } finally {
         setImporting(false);
       }
@@ -245,8 +277,20 @@ function EntityCard({
 
   const exportHref = `${apiBaseUrl}/api/v1/admin/export/${entity.name}.csv`;
 
+  // Issue #3130 — `/import-export#<entity>` opens the centre at that entity's card. The router does not
+  // scroll to a fragment, so the card does, once, and takes focus for a keyboard or screen-reader user.
+  const { hash } = useLocation();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const addressed = hash === `#${entity.name}`;
+  useEffect(() => {
+    if (!addressed) return;
+    // `scrollIntoView` is absent from some non-browser DOMs (jsdom).
+    if (typeof cardRef.current?.scrollIntoView === 'function') cardRef.current.scrollIntoView({ block: 'start' });
+    cardRef.current?.focus({ preventScroll: true });
+  }, [addressed]);
+
   return (
-    <Card data-entity={entity.name}>
+    <Card ref={cardRef} id={entity.name} tabIndex={-1} className="scroll-mt-4 focus:outline-none" data-entity={entity.name}>
       <CardHeader>
         {/* The label is a translation of the slug the server named; an entity
             with no key of its own renders the raw key rather than disappearing. */}
@@ -254,7 +298,9 @@ function EntityCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          {entity.canExport ? (
+          {entity.canExport && entity.name === 'products' && seoPresent ? (
+            <ProductsExport path={`/api/v1/admin/export/${entity.name}.csv`} />
+          ) : entity.canExport ? (
             <Button asChild variant="outline" size="sm">
               <a href={exportHref} download>
                 <Download />
@@ -289,7 +335,7 @@ function EntityCard({
             </Button>
           ) : null}
           {/* Mounted before it has text, so the result is announced (WCAG 2.2 SC 4.1.3). */}
-          <InlineStatus {...status.props} data-testid="entity-import-status" />
+          <InlineStatus {...status.props} visuallyHidden={importMessage !== null} data-testid="entity-import-status" />
         </div>
 
         {/* Feature 174 — products import through a required profile and a dry run first. */}
@@ -299,6 +345,16 @@ function EntityCard({
 
         {/* Spec 213 — URL redirects: checked first; a refused row does not stop the run. */}
         {entity.name === 'url-redirects' && entity.importHeader && entity.canImport ? <UrlRedirectsImport /> : null}
+        {entity.name === 'product-reviews' && entity.importHeader && entity.canImport ? (
+          <RowReportImport entity={entity.name} messages="productReviews" counts={['created', 'unchanged', 'refused']} hint={t('productReviews.hint')} />
+        ) : null}
+        {entity.name === 'filter-landing-pages' && entity.importHeader && entity.canImport ? (
+          <RowReportImport entity={entity.name} messages="filterLandingPages" counts={['created', 'updated', 'unchanged', 'refused']} hint={t('filterLandingPages.hint')} />
+        ) : null}
+
+        {/* Spec 216 — the SEO metadata sheet: checked first; refused rows and cells are left out. Its
+            export is the plain download above: one file, no column choice (`seo-meta-sheet.md` §8). */}
+        {entity.name === 'seo-meta' && entity.importHeader && entity.canImport ? <SeoMetaImport /> : null}
 
         {entity.importHeader && entity.canImport ? (
           <p className="text-xs text-muted-foreground">
@@ -316,28 +372,13 @@ function EntityCard({
           </Alert>
         ) : null}
         {importMessage ? (
-          <Alert variant="warning" live="polite">
+          <Alert variant="warning" live="off">
             <AlertDescription>{importMessage}</AlertDescription>
           </Alert>
         ) : null}
-        {importErrors.length > 0 ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('column.rowNumber')}</TableHead>
-                <TableHead>{t('column.reason')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {importErrors.map((err) => (
-                <TableRow key={`${err.rowNumber}-${err.reason}`}>
-                  <TableCell>{err.rowNumber}</TableCell>
-                  <TableCell>{err.reason}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : null}
+        {report !== null ? <RowErrorsTable errors={report.errors} /> : null}
+        {report !== null ? <RefusedCellsTable fieldErrors={report.fieldErrors ?? []} /> : null}
+        {report !== null ? <ImportWarningsList warnings={report.warnings ?? []} /> : null}
       </CardContent>
     </Card>
   );

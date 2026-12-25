@@ -331,8 +331,12 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     // what makes the sum a reading of two populations rather than one.
     const deployment = new Set(contributedNames(productionPath));
 
-    expect(deployment.size, 'the reference deployment contributes nothing — the walk broke')
-      .toBeGreaterThan(0);
+    // **Issue #3112 drained the last of them, so the claim is now the opposite one**: the reference
+    // deployment contributes nothing, because a name it filled was a part every shop made with
+    // `endora new instance` lacked. That the walk still sees contributions is proved by the case above, which
+    // reads the platform's own list with it, and that it reads this file by the call the file still holds.
+    expect(readFileSync(productionPath, 'utf8')).toContain('composedModules.contribute({');
+    expect([...deployment], 'a shop made with `endora new instance` lacks these parts').toEqual([]);
     // **53 since feature 120's `salesChannelBridgeRegistry` arrived, and the
     // number below is re-derived on this tree rather than incremented from the
     // one above.** It was 52 while `invoicesBridge` was the last movement; the
@@ -386,7 +390,22 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     // **46 -> 45, measured on this tree by issue #2474.** `inventoryAdminAuditContext`
     // left the platform and went nowhere: every inventory admin write is a
     // Command, and the Command Bus names the actor, so nothing read it.
-    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(45);
+    //
+    // **45 -> 44, issue #3096.** `organizationsLoginHook` left the reference deployment: `carts` and
+    // `comparisons` register what a sign-in does, so an instance that contributes nothing does it too.
+    //
+    // **44 -> 42, issue #3109.** `paymentEmailSender` and `shipmentEmailSender` left the reference
+    // deployment: `payments` and `shipments` read `transactional_emails`' sender themselves.
+    //
+    // **42 -> 41, issue #3110.** `mfaSocialAccountResolvers` left the reference deployment: `mfa` asks
+    // `customer_accounts` and `admin_users` itself.
+    //
+    // **41 -> 39, issue #3111.** `cartShoppingListBridge` and `shoppingListServiceSink` left the reference
+    // deployment: `shopping_lists` registers itself in `carts`' `cartShoppingListRegistry`.
+    //
+    // **39 -> 35, issue #3112.** `promotionRuleTargets`, `auditActorResolver`, `transactionalEmailAssetUrl` and
+    // `newsletterEmailBranding` left the reference deployment: each module fills its own.
+    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(35);
   });
 
   it('contributes before the caller’s callback, so a deployment can still override', () => {

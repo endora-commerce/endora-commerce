@@ -38,6 +38,7 @@ import type {
   DocumentTypeRegistryPort,
   EmailDefaultsRegistryPort,
   OrderReadPort,
+  OrderQuoteSourcePort,
   OrganizationDetailsPort,
   AddressReadPort,
   RelatedPayerLinkReadPort,
@@ -61,6 +62,8 @@ import { defaultValidityDaysFromSetting } from './services/operator-quote-sharin
 import { createLineSettingsReaders, type LineSettingsReaders } from './services/line-settings.js';
 import { createLineCatalog } from './services/line-catalog.js';
 import { createAccessorySuggestions } from './services/accessory-suggestions.js';
+import { createQuoteVisibility, type QuoteVisibility, type QuoteVisibilityDeps } from './services/quote-visibility.js';
+import { createVisibilitySettingValidator } from './services/visibility-setting-validator.js';
 import { createLineSettingsValidator } from './services/line-settings-validator.js';
 import { QuoteRequestReadService } from './services/quote-request-read-port.js';
 import { QuoteRequestCustomFieldCarryReceiver } from './services/quote-request-custom-field-carry-receiver.js';
@@ -196,6 +199,8 @@ export interface QuoteRequestsCradle {
    * name, and nobody can assemble it differently.
    */
   readonly organizationSalesRepScopePort: QuoteRequestsModuleOptions['salesRepAssignment'];
+  /** `specs/222-quote-request-visibility/` — which quotes the caller sees, for every read and write here. */
+  readonly quoteRequestVisibility: QuoteVisibility;
   /**
    * Whether this process runs queue consumers (Principle X) — the platform's
    * one module-agnostic answer, `false` in the test kit.
@@ -559,6 +564,7 @@ export function registerModule(ctx: ModuleContext): void {
             ctx,
             'organizationSalesRepScopePort',
           ),
+          quoteVisibility: ctx.cradle<QuoteRequestsCradle>().quoteRequestVisibility,
           // Feature 075, Phase C — the five owners this module read out of
           // directly, and the one it wrote into. Each was an `em.find` /
           // `em.create` against another module's table, which no gate can see;
@@ -580,6 +586,8 @@ export function registerModule(ctx: ModuleContext): void {
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          // `specs/219-quote-base-document/` (research R-06) — acknowledged beside `orderReadPort`.
+          orderQuoteSource: lazyPort<OrderQuoteSourcePort>(ctx, 'orderQuoteSourcePort'),
           // `specs/199-quote-request-parties/` — the payer's address (`addresses` is a binding
           // dependency) and the branch's payer links. `related_payers` is switchable and declared
           // `degrades-without`: its port is asked only while it is present, else no linked payers
@@ -729,6 +737,18 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   });
 
+  ctx.di.register({
+    quoteRequestVisibility: ctx
+      .asFunction(() =>
+        createQuoteVisibility({
+          settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+          permissions: lazyPort<QuoteVisibilityDeps['permissions']>(ctx, 'permissionService'),
+          salesRepAssignment: lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort'),
+        }),
+      )
+      .singleton(),
+  });
+
   // The type parameter is feature 075 Phase P's compile-time proof that the
   // service still satisfies `RfqCustomerPort` — the two methods `carts`,
   // `orders`, `shopping_lists`, `quick_order` and `customers` measurably call.
@@ -737,11 +757,12 @@ export function registerModule(ctx: ModuleContext): void {
     'quoteRequestReadPort',
     ctx
       .asFunction(
-        ({ emFactory }: QuoteRequestsCradle) =>
+        ({ emFactory, quoteRequestVisibility }: QuoteRequestsCradle) =>
           new QuoteRequestReadService(
             emFactory,
             (key, language) =>
               lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('quote_requests', key, language),
+            quoteRequestVisibility,
             // `specs/187-side-table-extensions/` FR-058 — `include` on the
             // record reads; resolved only for a read that names one.
             lazyEntityExtensionReads(() => ctx.cradle<{ entityExtensionReads: EntityExtensionReads }>().entityExtensionReads),
@@ -760,9 +781,10 @@ export function registerModule(ctx: ModuleContext): void {
     'quoteRequestCustomFieldCarryPort',
     ctx
       .asFunction(
-        ({ commandBus }: QuoteRequestsCradle) =>
+        ({ commandBus, quoteRequestVisibility }: QuoteRequestsCradle) =>
           new QuoteRequestCustomFieldCarryReceiver({
             commandBus,
+            quoteVisibility: quoteRequestVisibility,
             customFieldCarry: lazyPort<CustomFieldCarryPort>(ctx, 'customFieldCarryPort'),
           }),
       )
@@ -899,10 +921,11 @@ export function registerModule(ctx: ModuleContext): void {
     quoteRequestPdfMaxAttachmentBytes: ctx.asValue<number>(QUOTE_REQUEST_PDF_LIMITS.maxAttachmentBytes),
     quoteRequestDocumentService: ctx
       .asFunction(
-        ({ emFactory, commandBus }: QuoteRequestsCradle) =>
+        ({ emFactory, commandBus, quoteRequestVisibility }: QuoteRequestsCradle) =>
           new QuoteRequestDocumentService({
             emFactory,
             commandBus,
+            quoteVisibility: quoteRequestVisibility,
             salesRepScope: lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort'),
             // `refuses-without`: resolved per call and never probed, so while
             // document templates are off every quote PDF route answers 503.
@@ -929,7 +952,8 @@ export function registerModule(ctx: ModuleContext): void {
                       .settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
                   salesChannelId,
                 ),
-              taxRate: (organizationId) => ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(organizationId),
+              quoteVat: async (quote, productIds) =>
+                (await ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().rfqService.vatOfQuotes([quote], () => productIds)).get(quote.id)!,
               // `specs/199-quote-request-parties/` T035 — the payer, read as the admin detail reads it.
               parties: (quote) => ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().partyCandidates.partiesOf(quote, 'admin'),
               // Issue #2582 — the yes and no a boolean value prints, in the document's language.
@@ -999,6 +1023,7 @@ export function registerModule(ctx: ModuleContext): void {
     lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
       createLineSettingsValidator(lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort')),
     );
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createVisibilitySettingValidator());
   });
 
   ctx.routes(async (app) => {

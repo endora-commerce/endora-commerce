@@ -1,6 +1,10 @@
 {
   "errors.CANNOT_DEMOTE_LAST_ADMIN": "This is the only administrator in the organization, and an organization always keeps at least one — demoting them would leave nobody able to manage members, addresses or approvals. Promote another member to administrator first, and then this role can be changed.",
   "errors.CANNOT_REMOVE_LAST_ADMIN": "This is the only administrator in the organization, and an organization always keeps at least one — removing them would leave nobody able to manage members, addresses or approvals. Promote another member to administrator first, and then this one can be removed.",
+  "errors.COMMUNICATION_CONSENT_LINK_INVALID": "This link no longer works. Sign in to choose which e-mails you receive.",
+  "errors.COMMUNICATION_CONSENT_ON_BEHALF_REFUSED": "Only the customer can give this consent. It cannot be given from a session opened on their behalf.",
+  "errors.COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE": "This consent cannot be given at the moment. Please try again later.",
+  "errors.COMMUNICATION_CONSENT_TEXT_CHANGED": "The wording of this consent has changed since the page was opened. Read the current wording and agree again.",
   "errors.CUSTOMER_ALREADY_DELETED": "This customer account has already been deleted, so this action is not available for it. A deleted account can be restored until its restore window elapses.",
   "errors.CUSTOMER_AUTHENTICATION_THROTTLED": "Too many attempts were made for this account, so further attempts are paused for a few minutes. Wait a moment and try again.",
   "errors.CUSTOMER_AUTHENTICATION_UNAVAILABLE": "Signing in is temporarily unavailable. Please try again in a moment.",
@@ -40,5 +44,11 @@
   "actions.openCustomerGroups.keywords": "customer, group, segment",
   "module.name": "Customer accounts",
   "module.description": "Customer (B2B) account records, including organization membership and role.",
-  "module.nonDeactivatableReason": "The identity a buyer signs in as; no customer-side path — registration, login, cart, order or account — exists without it."
+  "module.nonDeactivatableReason": "The identity a buyer signs in as; no customer-side path — registration, login, cart, order or account — exists without it.",
+  "communicationConsents.notice": "You can withdraw this consent at any time, with the link in each e-mail or in your account. This does not affect e-mails sent before. {company} is the controller of your personal data.",
+  "settingGroups.customer_accounts.name": "E-mail consents",
+  "settingLabels.customer_accounts.consent_sender_name.name": "Legal name of the sender",
+  "settingLabels.customer_accounts.consent_sender_name.description": "Shown to customers as sender and controller of their data. Empty: nothing is sent. Changed: earlier consents stop.",
+  "settingLabels.customer_accounts.consent_privacy_policy_url.name": "Privacy policy address",
+  "settingLabels.customer_accounts.consent_privacy_policy_url.description": "Full web address, shown under each consent. While it is empty, no consent is asked for and nothing is sent."
 }

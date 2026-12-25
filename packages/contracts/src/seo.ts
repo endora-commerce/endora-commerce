@@ -1,10 +1,19 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { SalesChannelCodeSchema } from './sales-channels.js';
-import type { ScopeRef, ScopedSource, SeoProductMetaField } from './product-scope-model.js';
+import type { ScopeRef, ScopedSource, SeoProductDirectiveField, SeoProductMetaField } from './product-scope-model.js';
 import type { ScopedFieldView } from './product-scoped-values.js';
 import type { ScopedWriteOp } from './scoped-write-encoding.js';
+import type { AggregateCommandOptions } from './aggregate-ports.js';
+import type { SeoDirectiveStatus } from './seo-page-directives.js';
 import { scopeRequestSchema } from './product-scopes.js';
+import {
+  SITEMAP_FILE_NAME_RE,
+  sitemapAdminStateSchema,
+  sitemapAdvertisedSchema,
+  sitemapFailureCodeSchema,
+  sitemapHostCheckStateSchema,
+} from './seo-sitemap.js';
 
 /**
  * SEO meta + sitemap contracts (T235 / FR-101, FR-102).
@@ -61,6 +70,15 @@ export const seoMetaScopeQuerySchema = z.object({
 });
 export type SeoMetaScopeQuery = z.infer<typeof seoMetaScopeQuerySchema>;
 
+/** SEO field lengths, a product's and a page's (`contracts/seo-ports.md` §2). Also exported from `product-scoped-values.ts`. */
+export const SEO_PRODUCT_META_MAX = {
+  title: 160,
+  description: 400,
+  ogTitle: 160,
+  ogDescription: 400,
+  ogImageUrl: 2048,
+} as const;
+
 /**
  * Feature 163 (checkpoint E security review, I5) — an Open Graph image URL: an
  * absolute `http(s)` URL or a site-relative path (`/…`, never `//…` or `/\…`). It is
@@ -68,22 +86,41 @@ export type SeoMetaScopeQuery = z.infer<typeof seoMetaScopeQuerySchema>;
  */
 export const ogImageUrlSchema = z
   .string()
-  .max(2048)
+  .max(SEO_PRODUCT_META_MAX.ogImageUrl)
   .refine(
     (value) => /^https?:\/\/[^\s/?#\\@]+(?:[/?#][^\s\\]*)?$/i.test(value) || /^\/(?![/\\])[^\s\\]*$/.test(value),
     { message: 'an http(s) URL or a path starting with a single /' },
   );
+
+/**
+ * `specs/220-page-robots-canonical/` — a page's robots directive, in the four *Default robots*
+ * spellings; stored as written and interpreted only in
+ * `packages/modules/seo/src/backend/services/robots-policy.ts`. Also exported from
+ * `seo-page-directives.ts`.
+ */
+export const SEO_PAGE_ROBOTS_TOKENS = ['INDEX, FOLLOW', 'NOINDEX, FOLLOW', 'INDEX, NOFOLLOW', 'NOINDEX, NOFOLLOW'] as const;
+export const seoPageRobotsTokenSchema = z.enum(SEO_PAGE_ROBOTS_TOKENS);
+/** A page's robots directive; `null` where it is stored means inherit. */
+export type SeoPageRobotsToken = z.infer<typeof seoPageRobotsTokenSchema>;
 
 export const upsertSeoMetaOverrideRequestSchema = z.object({
   /** Optional since feature 163 — see {@link seoMetaScopeQuerySchema} for the addressing rule. */
   locale: z.string().min(2).max(10).optional(),
   /** Feature 163 — the sales channel scope of a product override. */
   channelId: uuidSchema.optional(),
-  title: z.string().min(1).max(160).nullable().optional(),
-  description: z.string().min(1).max(400).nullable().optional(),
-  ogTitle: z.string().min(1).max(160).nullable().optional(),
-  ogDescription: z.string().min(1).max(400).nullable().optional(),
+  title: z.string().min(1).max(SEO_PRODUCT_META_MAX.title).nullable().optional(),
+  description: z.string().min(1).max(SEO_PRODUCT_META_MAX.description).nullable().optional(),
+  ogTitle: z.string().min(1).max(SEO_PRODUCT_META_MAX.ogTitle).nullable().optional(),
+  ogDescription: z.string().min(1).max(SEO_PRODUCT_META_MAX.ogDescription).nullable().optional(),
   ogImageUrl: ogImageUrlSchema.nullable().optional(),
+  /** Feature 220 — the page's robots directive; `null` = inherit. */
+  robots: seoPageRobotsTokenSchema.nullable().optional(),
+  /**
+   * Feature 220 — the canonical override cell (`self`, `<entityType>:<uuid>` or a storefront path;
+   * `parseSeoCanonicalOverride`); `null` = inherit. Parsed by the route, which refuses a bad cell
+   * with `422 SEO_CANONICAL_INVALID` and its reason.
+   */
+  canonical: z.string().nullable().optional(),
 });
 export type UpsertSeoMetaOverrideRequest = z.infer<typeof upsertSeoMetaOverrideRequestSchema>;
 
@@ -187,21 +224,73 @@ export type SitemapStatus = z.infer<typeof sitemapStatusSchema>;
 /**
  * Per-channel sitemap row returned by the admin list endpoint
  * (`GET /api/v1/admin/seo/sitemap`). One row per active sales channel —
- * each carries its own cache (regenerate, preview and download act on a
- * single channel) and its own resolved storefront URL.
+ * each carries its own sitemap (regenerate, preview and download act on a
+ * single channel) and its own resolved storefront URL. `generatedAt` is when the
+ * served sitemap was built; `urlCount` and `byteSize` are totals over its files.
  */
 export const sitemapChannelStatusSchema = sitemapStatusSchema.extend({
   salesChannelCode: z.string(),
   salesChannelName: z.string(),
   storefrontUrl: z.string(),
   storefrontUrlSource: z.enum(['setting', 'env', 'fallback']),
+  state: sitemapAdminStateSchema,
+  advertised: sitemapAdvertisedSchema,
+  lastFailedAt: isoDateTimeSchema.nullable(),
+  lastError: z.string().nullable(),
+  /** `null` when the last build or refresh succeeded. */
+  failureCode: sitemapFailureCodeSchema.nullable(),
+  /** With `source_missing`: the content type that has no source, and the module that should contribute it. */
+  missingSource: z.object({ type: z.string(), contributorModuleId: z.string() }).nullable(),
+  servedGeneratedAt: isoDateTimeSchema.nullable(),
+  /** Age of the served sitemap in seconds, at the time of the answer. */
+  servedAgeSeconds: z.number().int().nonnegative().nullable(),
+  /** The host storefront sitemap requests reported, against the configured one. */
+  hostCheck: z.object({
+    state: sitemapHostCheckStateSchema,
+    configuredHost: z.string().nullable(),
+    seenHost: z.string().nullable(),
+    lastMismatchAt: isoDateTimeSchema.nullable(),
+    lastMatchAt: isoDateTimeSchema.nullable(),
+  }),
+  fileCount: z.number().int().nonnegative(),
+  indexUrl: z.string().url(),
+  /** Other active channels whose storefront address has the same host. */
+  sharedHostWith: z.array(z.string()),
 });
 export type SitemapChannelStatus = z.infer<typeof sitemapChannelStatusSchema>;
+
+/** One file of a channel's served sitemap (`GET /api/v1/admin/seo/sitemap/:channelCode/files`). */
+export const sitemapChannelFileSchema = z.object({
+  name: z.string().regex(SITEMAP_FILE_NAME_RE),
+  type: z.string(),
+  part: z.number().int().min(1),
+  contributorModuleId: z.string(),
+  urlCount: z.number().int().nonnegative(),
+  byteSize: z.number().int().nonnegative(),
+  lastModified: isoDateTimeSchema,
+  renderedAt: isoDateTimeSchema,
+  /** The contributor is installed but switched off: kept by every build, not served. */
+  withheld: z.boolean(),
+});
+export type SitemapChannelFile = z.infer<typeof sitemapChannelFileSchema>;
+
+export const sitemapChannelFilesResponseSchema = z.object({ data: z.array(sitemapChannelFileSchema) });
+export type SitemapChannelFilesResponse = z.infer<typeof sitemapChannelFilesResponseSchema>;
 
 export const sitemapChannelListResponseSchema = z.object({
   data: z.array(sitemapChannelStatusSchema),
 });
 export type SitemapChannelListResponse = z.infer<typeof sitemapChannelListResponseSchema>;
+
+/** The channel's rule for category and catalogue listings narrowed by filters. */
+export const storefrontListingRobotsPolicySchema = z.object({
+  /**
+   * The number of filters ({@link listingFilterCount}) from which a listing state is
+   * `noindex, follow`; `null` = never.
+   */
+  noindexFromFilterCount: z.number().int().min(1).nullable(),
+});
+export type StorefrontListingRobotsPolicy = z.infer<typeof storefrontListingRobotsPolicySchema>;
 
 /**
  * A sales channel's default robots policy, as the storefront reads it from
@@ -231,6 +320,8 @@ export const storefrontRobotsPolicySchema = z.object({
   index: z.boolean(),
   /** `false` asks search engines not to follow the links on its pages. */
   follow: z.boolean(),
+  /** The rule for filtered listings. Absent from an older backend: no filter-threshold rule. */
+  listings: storefrontListingRobotsPolicySchema.optional(),
 });
 export type StorefrontRobotsPolicy = z.infer<typeof storefrontRobotsPolicySchema>;
 
@@ -238,6 +329,54 @@ export const storefrontRobotsPolicyResponseSchema = z.object({
   data: storefrontRobotsPolicySchema,
 });
 export type StorefrontRobotsPolicyResponse = z.infer<typeof storefrontRobotsPolicyResponseSchema>;
+
+/** A listing whose states the rule for filtered listings covers. */
+export type ListingSurface = 'category' | 'catalog';
+
+/**
+ * How many filters a listing state has: its attribute filter values, each counted once per
+ * attribute, plus one when it has a price bound. The order, the page size, the view, the page and
+ * the cursor are not filters.
+ */
+export function listingFilterCount(input: {
+  readonly attributeFilters: Readonly<Record<string, readonly string[]>>;
+  readonly hasPriceBound: boolean;
+}): number {
+  const values = Object.values(input.attributeFilters).reduce((count, list) => count + new Set(list).size, 0);
+  return values + (input.hasPriceBound ? 1 : 0);
+}
+
+/** Whether a request's `q` is a text query: present and not only blanks, in any of its repetitions. */
+export function listingHasQuery(q: string | readonly string[] | undefined): boolean {
+  if (q === undefined) return false;
+  return (typeof q === 'string' ? [q] : q).some((one) => one.trim() !== '');
+}
+
+/**
+ * Whether a listing state is `noindex, follow`, with no canonical link and no language alternates
+ * (`specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §3):
+ *
+ *  - `/catalog` with a text query always is, whatever the policy and without one: it shows the
+ *    search page's results and follows the search page's rule (FR-075);
+ *  - a category or `/catalog` with at least `noindexFromFilterCount` filters is (FR-070);
+ *  - nothing else is; without a policy only the query rule applies (FR-074).
+ *
+ * A filter landing page is not a listing state: it is indexed whatever its number of filter values,
+ * so a storefront never asks this about one (FR-019).
+ */
+export function listingIsNoindex(
+  input: {
+    readonly surface: ListingSurface;
+    readonly attributeFilters: Readonly<Record<string, readonly string[]>>;
+    readonly hasPriceBound: boolean;
+    readonly q: string | readonly string[] | undefined;
+  },
+  policy: { readonly noindexFromFilterCount: number | null } | undefined,
+): boolean {
+  if (input.surface === 'catalog' && listingHasQuery(input.q)) return true;
+  const threshold = policy?.noindexFromFilterCount ?? null;
+  return threshold !== null && listingFilterCount(input) >= threshold;
+}
 
 /**
  * The most an operator may save as custom `robots.txt` instructions or as
@@ -300,7 +439,7 @@ export const CRAWLER_FILES_UNREADABLE_LLMS_TXT = 'llmsTxtAdditional';
  * through the door that enforces the limit, and a storefront treats the answer
  * as unreadable rather than serve it.
  */
-export const storefrontCrawlerFilesSchema = storefrontRobotsPolicySchema.extend({
+export const storefrontCrawlerFilesSchema = storefrontRobotsPolicySchema.omit({ listings: true }).extend({
   /** The operator's `robots.txt` instructions, or `''`. */
   robotsTxtCustom: z.string().max(CRAWLER_TEXT_MAX_BYTES),
   /** The operator's additional `llms.txt` content, or `''`. */
@@ -322,6 +461,12 @@ export const storefrontCrawlerFilesSchema = storefrontRobotsPolicySchema.extend(
    * channels are all open; a consumer reads its absence as `true`.
    */
   anonymousAccess: z.boolean().optional(),
+  /**
+   * The channel's sitemap index, or `null` when the channel advertises none: it
+   * is closed, its default robots forbids indexing or cannot be read, or nobody
+   * configured its storefront address. Absent from an older backend.
+   */
+  sitemapUrl: z.string().url().nullable().optional(),
 });
 export type StorefrontCrawlerFiles = z.infer<typeof storefrontCrawlerFilesSchema>;
 
@@ -576,14 +721,142 @@ export interface SeoProductMetaPort {
   }): Promise<SeoProductMetaValues & { sources: Record<SeoProductMetaField, SeoProductMetaSource> }>;
   /** Admin: each field's view at one scope; an invalid scope → `422 SCOPE_INVALID`, never an empty view. */
   readScoped(productId: string, scope: ScopeRef): Promise<Record<SeoProductMetaField, ScopedFieldView<string>>>;
-  /** Overview: every scope holding a product row. */
-  listScopesForProduct(
-    productId: string,
-  ): Promise<Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[] }>>;
+  /**
+   * Spec 220 (`contracts/directives-api.md` §3) — the page directives at one scope: each field's view
+   * (the canonical as its §1 cell) and the canonical override's state on the scope's channel(s) —
+   * every active channel serving the product at Global, the channel's languages at Channel, the one
+   * language at Channel × language. An invalid scope → `422 SCOPE_INVALID`, as {@link readScoped}.
+   */
+  readDirectivesScoped(productId: string, scope: ScopeRef): Promise<SeoProductDirectivesScoped>;
+  /**
+   * Overview: every scope holding a product row, with the metadata fields it holds and (spec 220) the
+   * page directives it holds — a list of its own, so `fields` keeps its element type.
+   */
+  listScopesForProduct(productId: string): Promise<
+    Array<{ channelId: string | null; languageCode: string | null; fields: SeoProductMetaField[]; directives: SeoProductDirectiveField[] }>
+  >;
 }
+
+/**
+ * Every product field `seoProductMetaWritePort` writes: the five metadata fields and, since spec 220,
+ * the page directives.
+ */
+export type SeoProductWritableField = SeoProductMetaField | SeoProductDirectiveField;
+
+/** Spec 220 — {@link SeoProductMetaPort.readDirectivesScoped}'s answer, as the product SEO read carries it. */
+export interface SeoProductDirectivesScoped {
+  scoped: Record<SeoProductDirectiveField, ScopedFieldView<string>>;
+  status: SeoDirectiveStatus[];
+}
+
+/**
+ * Spec 216 — the displayed length above which a title (60) or a description (160) is likely cut in a
+ * search result. A file import warns above it (`seo_display_length`) and never refuses.
+ */
+export const SEO_TITLE_DISPLAY_LENGTH = 60;
+export const SEO_DESCRIPTION_DISPLAY_LENGTH = 160;
+
+/**
+ * Spec 216 (FR-060; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.1) — one SEO value
+ * column of an import/export file. Data only: how the column's stored value is read and how an
+ * import cell is checked belong to `seo`, in its binding of the same `field`.
+ */
+export interface SeoFileColumn {
+  /** The value's key in `seo`'s audit projection of an override and in the read port's `values` maps. */
+  readonly field: string;
+  /** As the file spells it: the products file's family (`seo:title`), or the sheet's header (`title`). */
+  readonly column: string;
+  /** 1-based order among the file's SEO value columns; exports write them in this order. */
+  readonly position: number;
+  /** `NULL` in the file: the deliberately empty value, or refused `not_emptyable`. */
+  readonly nullCell: 'empty_value' | 'not_emptyable';
+  /** Above this many characters the import report warns (`seo_display_length`); never a refusal. */
+  readonly displayLength?: number;
+}
+
+/**
+ * Spec 216 (FR-060; `contracts/products-csv-seo.md` §1a) — the products file's SEO columns. Each
+ * exists at Global, Channel and Channel × language and as source-locale columns (the scope suffixes
+ * are the products grammar's). Every rule about "the SEO columns" of the products file — the header
+ * grammar, the text and formula guard, the counts, the warnings, the profile opt-in, the off state,
+ * `catalog`'s import branch and the export order — reads this table, so a column added here needs
+ * no other change. Typed as rows, never `as const`: a row added later changes a value, not a type.
+ */
+export const SEO_PRODUCT_FILE_COLUMNS: readonly SeoFileColumn[] = Object.freeze([
+  Object.freeze({ field: 'title', column: 'seo:title', position: 1, nullCell: 'empty_value', displayLength: SEO_TITLE_DISPLAY_LENGTH }),
+  Object.freeze({ field: 'description', column: 'seo:description', position: 2, nullCell: 'empty_value', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH }),
+  Object.freeze({ field: 'ogTitle', column: 'seo:ogTitle', position: 3, nullCell: 'empty_value' }),
+  Object.freeze({ field: 'ogDescription', column: 'seo:ogDescription', position: 4, nullCell: 'empty_value' }),
+  Object.freeze({ field: 'ogImageUrl', column: 'seo:ogImageUrl', position: 5, nullCell: 'empty_value' }),
+  Object.freeze({ field: 'robots', column: 'seo:robots', position: 6, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'canonical', column: 'seo:canonical', position: 7, nullCell: 'not_emptyable' }),
+] satisfies SeoFileColumn[]);
+
+/**
+ * Spec 216 — a products-file SEO column family: `seo:<field>` for any row of
+ * {@link SEO_PRODUCT_FILE_COLUMNS}. Open, not a closed set: a later row is a family with no type change.
+ */
+export type SeoColumnFamily = `seo:${string}`;
+
+/** Spec 216 (`contracts/ports.md` §11.3) — one product SEO cell for {@link SeoProductMetaWritePort.checkCells}. */
+export interface SeoProductCellCheck {
+  readonly productId: string;
+  readonly scope: ScopeRef;
+  /** A `field` of {@link SEO_PRODUCT_FILE_COLUMNS} (`title`, …). */
+  readonly field: string;
+  readonly op: ScopedWriteOp<string>;
+}
+
+/**
+ * The answer for one checked cell: accepted with the op to write and compare (normalised), or refused
+ * with its reason — a code reported as text (`too_long`, `unsafe_url`, `inherit_at_global`,
+ * `not_supported`, and whatever code a later column's check answers).
+ */
+export type SeoCellCheckAnswer =
+  | { readonly ok: true; readonly op: ScopedWriteOp<string> }
+  | { readonly ok: false; readonly code: string };
 
 /** A field's own value at a scope for an audit before-state: a text, an empty override, or none. */
 export type SeoProductMetaOwnValue = { own: string | { empty: true } } | { inherited: true };
+
+/**
+ * Spec 216 (`contracts/ports.md` §1) — one stored product override row: its address and every value it
+ * holds, keyed by the projection key of `seo`'s audit state of an override (`title`, …, and a later
+ * column's key), as stored; an inherited key is absent. A row holding nothing is still listed, with
+ * `values: {}`. A key the caller has no column for is the caller's to skip.
+ */
+export interface SeoProductOverrideRow {
+  productId: string;
+  channelId: string | null;
+  languageCode: string | null;
+  values: Readonly<Record<string, SeoProductMetaOwnValue>>;
+}
+
+/**
+ * Container name: `seoMetaOverrideReadPort`. Owner: `seo` (spec 216, research R-5).
+ *
+ * The read port of the SEO metadata override aggregate. Reads only; no permission checked — the
+ * caller is the gate.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError` (503).
+ */
+export interface SeoMetaOverrideReadPort {
+  /**
+   * Every product override row, own values only, ordered by (productId, channelId, languageCode) —
+   * a missing channel or language first — and paged by an opaque cursor (`null` for the first page;
+   * `next: null` after the last). At most `limit` rows a page (1 – 1 000). For `catalog`'s products
+   * export: orphan filtering (a channel the product left, a language the channel dropped) is the
+   * caller's, which owns the membership rule.
+   */
+  listProductOverrides(cursor: string | null, limit: number): Promise<{ rows: SeoProductOverrideRow[]; next: string | null }>;
+  /**
+   * The SEO metadata sheet's rows: every stored override of a category that is not deleted, active or
+   * not, and of an existing CMS page, one holding nothing included. Ordered by page type, key and
+   * language and paged by an opaque cursor, `null` for the first page; `next: null` after the last.
+   * Each call reads the keys of every page with an override, so ask for few large pages.
+   */
+  exportSheetRows(cursor: string | null, limit: number): Promise<{ rows: SeoMetaExportRow[]; next: string | null }>;
+}
 
 /**
  * Container name: `seoProductMetaWritePort`. Owner: `seo` (feature 174, FR-091), registered by T121.
@@ -595,9 +868,17 @@ export type SeoProductMetaOwnValue = { own: string | { empty: true } } | { inher
  *
  * Row mapping: G = (no channel, no locale); C = (channel, no locale); C×L = (channel, locale).
  * `set` → the column holds the value; `empty` → `''`; `inherit` → `NULL`, and a row whose every
- * column is `NULL` is deleted. Refuses (`422 SCOPED_VALUE_INVALID`) `inherit` at Global, an
- * over-long value (title 160, description 400, OG title 160, OG description 400, image URL 2048)
- * and an image URL that is not `http:` / `https:` or carries credentials (`unsafe_url`).
+ * column — the page directives included — is `NULL` is deleted. Refuses (`422 SCOPED_VALUE_INVALID`)
+ * `inherit` at Global, an over-long value (title 160, description 400, OG title 160, OG description
+ * 400, image URL 2048) and an image URL that is not `http:` / `https:` or carries credentials
+ * (`unsafe_url`).
+ *
+ * Spec 220 (`specs/220-page-robots-canonical/contracts/directives-api.md` §3) — it also takes the
+ * page directives, `robots` (one of `SEO_PAGE_ROBOTS_TOKENS`) and `canonical` (a §1 cell, read back
+ * as the same cell). Neither takes an empty override (`not_emptyable`); at Global the neutral
+ * *Index, follow* and `self` stand for no directive. A canonical cell with a §1 problem, one naming
+ * the product being written, or one naming a page that does not exist is refused with
+ * `fields[].field = 'seo:canonical'`, reason `invalid`, the message naming the specific reason.
  *
  * **No scope check:** it writes any scope it is given — membership and the channel's languages are
  * the caller's to check (`catalog`'s save resolves the scope first; a duplicate writes the copy's
@@ -610,18 +891,221 @@ export interface SeoProductMetaWritePort<EM = unknown> {
    * The current own values of the named fields at `scope`, for the caller's audit before-state:
    * one entry per named field — `{ own: text }`, `{ own: { empty: true } }` for an empty override,
    * `{ inherited: true }` for no own value there; `own` is never `null`
-   * (`contracts/seo-ports.md` §2).
+   * (`contracts/seo-ports.md` §2). A field this port does not store throws a plain `Error` (a
+   * programming error, never a refusal), rather than answering `{ inherited: true }` (spec 216).
    */
   readWithin(
     em: EM,
-    input: { productId: string; scope: ScopeRef; fields: SeoProductMetaField[] },
-  ): Promise<Partial<Record<SeoProductMetaField, SeoProductMetaOwnValue>>>;
+    input: { productId: string; scope: ScopeRef; fields: SeoProductWritableField[] },
+  ): Promise<Partial<Record<SeoProductWritableField, SeoProductMetaOwnValue>>>;
+  /**
+   * Applies `changes` at `scope` inside the caller's transaction and answers the own values before
+   * and after. A value it refuses throws `SCOPED_VALUE_INVALID` (422) naming `seo.<field>` and the
+   * reason; an op other than `set`, `empty` or `inherit` is `invalid`. A change to a field this port
+   * does not store throws a plain `Error` (a programming error) rather than being dropped (spec 216).
+   */
   applyWithin(
     em: EM,
     input: {
       productId: string;
       scope: ScopeRef;
-      changes: Partial<Record<SeoProductMetaField, ScopedWriteOp<string>>>;
+      changes: Partial<Record<SeoProductWritableField, ScopedWriteOp<string>>>;
     },
   ): Promise<{ before: Record<string, unknown>; after: Record<string, unknown> }>;
+  /**
+   * Spec 216 (FR-061, FR-062; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.3) —
+   * checks product SEO cells before any write, each on its own: one refusal never refuses another
+   * cell. Reads only and writes nothing, on no transaction of the caller's. Stored data a check needs
+   * is looked up once per page type per call, at most 1 000 ids per read; a page whose owner module
+   * is off does not exist for a check. Answers in input order; a field it does not know is
+   * `not_supported`. {@link applyWithin} keeps its own checks as the defence.
+   *
+   * **If it throws** (a read failing, a binding's bug), the caller's whole call fails before
+   * anything is written: `catalog`'s `importProducts` calls it once, before any row's plan or
+   * Command, so no row of that call is imported, on the dry run as on the import. A refusal of one
+   * cell is an answer, never a throw.
+   */
+  checkCells(input: { cells: readonly SeoProductCellCheck[] }): Promise<SeoCellCheckAnswer[]>;
+}
+
+// ────────────────────────────────────────────────────────────────────
+// The SEO metadata sheet — categories and CMS pages (spec 216, PR-3)
+// ────────────────────────────────────────────────────────────────────
+
+/** The most data rows one SEO sheet import takes; above it the whole file is refused (`400`). */
+export const SEO_META_SHEET_ROWS_MAX = 50_000;
+/** How many of the most recent SEO sheet imports are listed and can still be undone. */
+export const SEO_META_IMPORT_UNDO_DEPTH = 20;
+/** The most entries an SEO sheet report or undo answer lists of one kind; its counts are whole. */
+export const SEO_META_IMPORT_LIST_MAX = 1_000;
+
+/**
+ * Spec 216 (FR-060; `contracts/seo-meta-sheet.md` §2a) — the sheet's value columns, after its four
+ * identity columns. Every rule about "the sheet's SEO columns" reads this table, so a column added
+ * here needs no other change. `NULL` is refused in each: a category or CMS page has no deliberately
+ * empty value. Typed as rows, never `as const`: a row added later changes a value, not a type.
+ */
+export const SEO_META_SHEET_VALUE_COLUMNS: readonly SeoFileColumn[] = Object.freeze([
+  Object.freeze({ field: 'title', column: 'title', position: 5, nullCell: 'not_emptyable', displayLength: SEO_TITLE_DISPLAY_LENGTH }),
+  Object.freeze({ field: 'description', column: 'description', position: 6, nullCell: 'not_emptyable', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH }),
+  Object.freeze({ field: 'ogTitle', column: 'ogTitle', position: 7, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'ogDescription', column: 'ogDescription', position: 8, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'ogImageUrl', column: 'ogImageUrl', position: 9, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'robots', column: 'robots', position: 10, nullCell: 'not_emptyable' }),
+  Object.freeze({ field: 'canonical', column: 'canonical', position: 11, nullCell: 'not_emptyable' }),
+] satisfies SeoFileColumn[]);
+
+/** The sheet's header: the identity columns, then {@link SEO_META_SHEET_VALUE_COLUMNS} by position. */
+export const SEO_META_SHEET_COLUMNS: readonly string[] = Object.freeze([
+  'entity_type',
+  'id',
+  'key',
+  'language',
+  ...[...SEO_META_SHEET_VALUE_COLUMNS].sort((a, b) => a.position - b.position).map((column) => column.column),
+]);
+
+/**
+ * What one value cell of the sheet asks for. An empty cell is not sent, and `NULL` is refused before
+ * the port: a category or a CMS page has no deliberately empty value.
+ */
+export type SeoSheetCellOp = { readonly op: 'set'; readonly value: string } | { readonly op: 'inherit' };
+
+/**
+ * One data row of the sheet, its position the array index. The identity is the file's own text,
+ * unchecked: a page type, id, key or language that names nothing is a refusal in the report
+ * ({@link SeoMetaOverrideCommandPort.importOverrides}), never a thrown error.
+ */
+export interface SeoMetaSheetRow {
+  /** `category` or `cms_page`; anything else refuses the row. */
+  readonly entityType: string;
+  /** The page's id. It wins over `key`. */
+  readonly id?: string;
+  /** The category's Global URL key, or the CMS page's own slug. */
+  readonly key?: string;
+  readonly language: string;
+  /** The non-empty value cells, keyed by the `field` of {@link SEO_META_SHEET_VALUE_COLUMNS}. */
+  readonly cells: Readonly<Record<string, SeoSheetCellOp>>;
+}
+
+/** One stored override as the sheet's export writes it. */
+export interface SeoMetaExportRow {
+  readonly entityType: 'category' | 'cms_page';
+  readonly id: string;
+  /** The category's Global URL key, or the CMS page's own slug. */
+  readonly key: string;
+  readonly language: string;
+  /** Every value of the row, keyed by its field, as stored; `null` = inherits. A reader skips a field it has no column for. */
+  readonly values: Readonly<Record<string, string | null>>;
+}
+
+export const seoMetaImportOutcomesSchema = z.object({
+  created: z.number().int().nonnegative(),
+  updated: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(),
+  refused: z.number().int().nonnegative(),
+});
+export type SeoMetaImportOutcomes = z.infer<typeof seoMetaImportOutcomesSchema>;
+
+/**
+ * What {@link SeoMetaOverrideCommandPort.importOverrides} answers. Positions are 0-based row
+ * indexes. The three lists hold at most {@link SEO_META_IMPORT_LIST_MAX} entries each; `truncated`,
+ * present when a refusal list was cut, says how many refusals there were. The outcomes are whole.
+ */
+export const seoMetaImportReportSchema = z.object({
+  dryRun: z.boolean(),
+  outcomes: seoMetaImportOutcomesSchema,
+  /** The applied import's id; `null` on a dry run or when nothing changed. */
+  importId: uuidSchema.nullable(),
+  errors: z.array(z.object({ index: z.number().int().nonnegative(), code: z.string() })),
+  fieldErrors: z.array(z.object({ index: z.number().int().nonnegative(), column: z.string(), code: z.string() })),
+  truncated: z.object({ errors: z.number().int().nonnegative(), fieldErrors: z.number().int().nonnegative() }).optional(),
+  warnings: z.array(
+    z.discriminatedUnion('kind', [
+      z.object({
+        kind: z.literal('seo_display_length'),
+        column: z.string(),
+        limit: z.number().int().positive(),
+        rows: z.number().int().positive(),
+        firstIndexes: z.array(z.number().int().nonnegative()),
+      }),
+      z.object({ kind: z.literal('language_not_offered'), language: z.string(), rows: z.number().int().positive() }),
+      z.object({ kind: z.literal('key_differs'), index: z.number().int().nonnegative() }),
+    ]),
+  ),
+});
+export type SeoMetaImportReport = z.infer<typeof seoMetaImportReportSchema>;
+
+/** Whether an import was undone: not at all, whole, or all but its conflicts. */
+export const seoMetaImportUndoStatusSchema = z.enum(['none', 'reverted', 'partially_reverted']);
+export type SeoMetaImportUndoStatus = z.infer<typeof seoMetaImportUndoStatusSchema>;
+
+export const seoMetaImportSchema = z.object({
+  id: uuidSchema,
+  createdAt: isoDateTimeSchema,
+  fileName: z.string().nullable(),
+  /** The administrator who imported; `null` when nobody signed in did. */
+  importedByAdminUserId: uuidSchema.nullable(),
+  /** That administrator's name; `null` while `admin_users` is off. */
+  importedByName: z.string().nullable(),
+  counts: seoMetaImportOutcomesSchema,
+  /** `false` once an undo restored anything or met only deleted pages, or beyond the {@link SEO_META_IMPORT_UNDO_DEPTH} most recent. */
+  revertible: z.boolean(),
+  undoStatus: seoMetaImportUndoStatusSchema,
+  revertedAt: isoDateTimeSchema.nullable(),
+});
+export type SeoMetaImport = z.infer<typeof seoMetaImportSchema>;
+
+/** `GET /api/v1/admin/seo/meta-imports` — the most recent imports, newest first. */
+export const seoMetaImportListResponseSchema = z.object({ data: z.array(seoMetaImportSchema) });
+export type SeoMetaImportListResponse = z.infer<typeof seoMetaImportListResponseSchema>;
+
+export const seoMetaImportRevertResultSchema = z.object({
+  /** Overrides back in the state before the import. */
+  reverted: z.number().int().nonnegative(),
+  /** Overrides left as they are; whole, while `conflicts` lists at most {@link SEO_META_IMPORT_LIST_MAX}. */
+  conflictCount: z.number().int().nonnegative(),
+  conflicts: z.array(
+    z.object({
+      entityType: storefrontSeoMetaEntityTypeSchema,
+      entityId: uuidSchema,
+      /** What the export writes into the sheet's `key` column; `null` when the page is gone. */
+      key: z.string().nullable(),
+      language: z.string(),
+      reason: z.enum(['changed_since_operation', 'missing']),
+    }),
+  ),
+  undoStatus: seoMetaImportUndoStatusSchema,
+});
+export type SeoMetaImportRevertResult = z.infer<typeof seoMetaImportRevertResultSchema>;
+
+/** `POST /api/v1/admin/seo/meta-imports/:id/revert`. */
+export const seoMetaImportRevertResponseSchema = z.object({ data: seoMetaImportRevertResultSchema });
+export type SeoMetaImportRevertResponse = z.infer<typeof seoMetaImportRevertResponseSchema>;
+
+/**
+ * Container name: `seoMetaOverrideCommandPort`. Owner: `seo` (spec 216, research R-9).
+ *
+ * The aggregate write port of the category and CMS-page SEO overrides
+ * (`specs/conventions/module-composition.md` item 2a): one audited Command per method with the
+ * ambient actor; no permission is checked, the caller is the gate; called after the caller's own
+ * commit.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError` (503).
+ */
+export interface SeoMetaOverrideCommandPort {
+  /**
+   * Checks the rows against stored data (page, language, values) and, unless `dryRun`, writes the
+   * accepted ones in one `seo_meta_override.import` Command. A refused row or cell is in the report
+   * and never thrown; the row's other cells apply. A dry run reads only, and a run that changes
+   * nothing records nothing (`importId: null`). More than {@link SEO_META_SHEET_ROWS_MAX} rows is
+   * `400 VALIDATION_FAILED`.
+   *
+   * `expectedVersion` is ignored: the aggregate has no version. An override changed while the
+   * import runs keeps every value the file does not name.
+   */
+  importOverrides(
+    rows: readonly SeoMetaSheetRow[],
+    options: AggregateCommandOptions & { readonly dryRun: boolean; readonly fileName?: string },
+  ): Promise<SeoMetaImportReport>;
 }

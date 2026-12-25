@@ -79,6 +79,7 @@ import {
   renderClosedStoreLlmsTxt,
   renderLlmsTxtBase,
 } from './llms-txt-base';
+import { siteUrl } from './site-url';
 
 /** Which listed pages this storefront does not serve for a channel right now. */
 export interface UnservedPages {
@@ -103,6 +104,18 @@ export interface LlmsTxtDeps {
    * on the terms it keeps everything else. A rejection is "could not ask".
    */
   readonly readUnservedPages: (channelCode: string | undefined) => Promise<UnservedPages>;
+  /**
+   * The channel's storefront origin, the one its sitemap lists, through the
+   * per-process channel identity reader (`readChannelIdentity`); `null` when the
+   * channel names none or could not be read. Never rejects.
+   */
+  readonly readStorefrontOrigin: (channelCode: string | undefined) => Promise<string | null>;
+  /**
+   * Issue #3213 — the path prefix of the channel's default language when it carries one, through
+   * the same channel identity reader; `null` when it carries none or the channel could not be read
+   * (the pages are then linked at their routes, as before). Never rejects; absent is `null`.
+   */
+  readonly readDefaultLanguagePrefix?: (channelCode: string | undefined) => Promise<string | null>;
 }
 
 /** Every page that can be absent, counted absent: the answer when none could be asked about. */
@@ -158,15 +171,23 @@ export async function llmsTxtResponse(request: Request, deps: LlmsTxtDeps): Prom
   }
   if (!configuration.index) return notFound();
 
-  const unserved = await deps.readUnservedPages(channelCode).catch(() => NOTHING_CONFIRMED);
+  const [unserved, storefrontOrigin, languagePrefix] = await Promise.all([
+    deps.readUnservedPages(channelCode).catch(() => NOTHING_CONFIRMED),
+    deps.readStorefrontOrigin(channelCode).catch(() => null),
+    (deps.readDefaultLanguagePrefix?.(channelCode) ?? Promise.resolve(null)).catch(() => null),
+  ]);
 
-  // The origin in the addresses is the deployment's one public origin — fixed
-  // when the storefront is built, the same for every sales channel, as in the
-  // sitemap. What varies per channel is the shop's name and the pages.
+  // The addresses are on the channel's storefront origin, the host its sitemap
+  // lists and its pages declare as canonical; `siteUrl()`, fixed by the build,
+  // when the channel names none. What else varies per channel is the shop's
+  // name and the pages.
   const base = renderLlmsTxtBase({
     shopName: configuration.shop.name,
     unservedPaths: unserved.paths,
     servedAt: unserved.servedAt,
+    sitemapUrl: configuration.sitemapUrl,
+    origin: storefrontOrigin !== null ? new URL(storefrontOrigin) : siteUrl(),
+    languagePrefix,
   });
 
   if (new URL(request.url).searchParams.get('part') === 'base') {

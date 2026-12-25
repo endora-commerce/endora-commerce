@@ -153,6 +153,19 @@ describe('productIdForKey', () => {
     expect(navigation.notFound).toHaveBeenCalledTimes(1);
   });
 
+  // Issue #2686 — a decoded key longer than the router's parameter limit (320 UTF-16 code units)
+  // never reaches the resolve: the router answers 414 `FST_ERR_MAX_PARAM_LENGTH`. No product can
+  // hold such a key, so the page answers what any key of no product answers — the redirect set
+  // first, then not-found — instead of the error page.
+  it('answers not-found for a key too long for the router (414), never the error page', async () => {
+    catalogApi.resolveProductKey.mockRejectedValue(
+      new StorefrontApiError(414, 'FST_ERR_MAX_PARAM_LENGTH', 'URI Too Long.'),
+    );
+
+    await expect(productIdForKey('x'.repeat(321), ctx)).rejects.toBeInstanceOf(NotFoundSignal);
+    expect(navigation.notFound).toHaveBeenCalledTimes(1);
+  });
+
   it('lets any other failure through to the error page', async () => {
     const failure = new StorefrontApiError(500, 'INTERNAL', 'Something went wrong.');
     catalogApi.resolveProductKey.mockRejectedValue(failure);
@@ -200,6 +213,16 @@ describe('alternateLanguages', () => {
   it('lists no alternates when the product has none for the anonymous audience', () => {
     expect(alternateLanguages({ canonical: '/p/drill', alternates: [], xDefault: '/p/drill' })).toBeUndefined();
   });
+
+  it('declares no x-default when the backend sends none — the default language is not open to anonymous visitors (217)', () => {
+    const languages = alternateLanguages({
+      canonical: '/en/p/drill',
+      alternates: [{ languageCode: 'en-US', path: '/en/p/drill' }],
+      xDefault: null,
+    });
+    expect(languages).toEqual({ 'en-US': '/en/p/drill' });
+    expect(languages).not.toHaveProperty('x-default');
+  });
 });
 
 describe('the product page composes no product URL of its own', () => {
@@ -209,7 +232,7 @@ describe('the product page composes no product URL of its own', () => {
 
   it('resolves the key before reading, in the page and in its metadata', () => {
     expect(page).toMatch(/productIdForKey\(slug, ctx\)/);
-    expect(page).toMatch(/resolveProductKey\(slug, anonymous\)/);
+    expect(page).toMatch(/resolveProductKey\(slug, reader\)/);
     expect(page).toMatch(/productById\(productId, ctx\)/);
     expect(page).toMatch(/canonical: product\.paths\.canonical/);
   });

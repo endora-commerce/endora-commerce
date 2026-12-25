@@ -75,12 +75,15 @@ function readPort(
     findByIds: unreachable('findByIds') as unknown as OrderReadPort['findByIds'],
     listAll: unreachable('listAll') as unknown as () => Promise<OrderRecord[]>,
     listItems: unreachable('listItems') as unknown as OrderReadPort['listItems'],
+    listItemsForOrders: unreachable('listItemsForOrders') as unknown as OrderReadPort['listItemsForOrders'],
     findIdsByBusinessIdLike:
       unreachable('findIdsByBusinessIdLike') as unknown as OrderReadPort['findIdsByBusinessIdLike'],
     salesChannelIdsForCustomer,
     findStatusDefinition:
       unreachable('findStatusDefinition') as unknown as OrderReadPort['findStatusDefinition'],
     isTerminal: unreachable('isTerminal') as unknown as OrderReadPort['isTerminal'],
+    listPurchasesOfProductForCustomer:
+      unreachable('listPurchasesOfProductForCustomer') as unknown as OrderReadPort['listPurchasesOfProductForCustomer'],
   };
 }
 

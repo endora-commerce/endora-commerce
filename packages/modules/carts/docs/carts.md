@@ -239,7 +239,7 @@ Each approval step sends an e-mail, after the step has been saved:
 | `DELETE /api/v1/cart/items/:itemId` | Remove line — as above |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Push line to a Purchase List — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Explicit page-open ping; bumps `last_activity_at` and reactivates an abandoned cart |
-| `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`) |
+| `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`); each carries `vatRate`, the VAT rate this basket is charged for the product |
 | `POST /api/v1/cart/coupon` | Apply (or replace, or clear) the active coupon code; 422 `CART_COUPON_REJECTED` with reason on rejection — `carts.create` for a signed-in member; a guest is not judged |
 | `DELETE /api/v1/cart/coupon` | Alias for `POST {code: null}` — as above |
 | `POST /api/v1/cart/convert-to-quote-request` | Cart → Quote Request; source cart becomes `completed` with `converted_to_quote_request_id` set — `quote_requests.create` |
@@ -399,8 +399,9 @@ Seeded by the module-lifecycle ManifestReconciler on backend boot (see
 
 ## Merge-on-login
 
-`cart-service.ts#mergeAnonymousIntoCustomer()` is invoked by the
-`organizations` module's `onLogin` hook. Conflicting line items combine
+`cart-service.ts#mergeAnonymousIntoCustomer()` is run by the step this module
+registers for a completed sign-in, `carts.merge_guest_basket`
+([sign-in steps](organizations.md#sign-in-steps)). Conflicting line items combine
 quantities, and merged and moved lines take the price the customer may order
 them at; the anonymous cart cookie is invalidated atomically. The source
 anonymous cart's `status` flips to `'completed'` (not `'abandoned'`) so the
@@ -483,9 +484,12 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   restricted to another organisation — reads unavailable as before. The re-priced
   copy above (`POST /api/v1/cart/from-quote-request/:id`) still drops such a line
   as `not_purchasable`.
-- **Shopping List → Cart**: delegated to the existing
-  `ShoppingListService.convertToCart`; the carts module
-  exposes a port that composition wires to it.
+- **Shopping List → Cart**, and *Save to list* on a cart line: the
+  `shopping_lists` module does the work. It registers itself at boot in
+  `cartShoppingListRegistry`, a port this module owns, so every installation has
+  both without wiring anything. While `shopping_lists` is off or not installed,
+  both are refused. A composition that contributes its own
+  `cartShoppingListBridge` keeps it.
 
 ## Order minimums
 

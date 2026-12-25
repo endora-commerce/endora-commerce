@@ -23,8 +23,9 @@ event loop and can always kill a child.
 
 ## What it does
 
-1. Starts `storefront/server.js` as a child process. The server's output goes to the container log
-   as before.
+1. Empties `.next/cache/fetch-cache` beside `server.js`, the backend's answers stored by an earlier start
+   ([why](#what-a-restart-keeps)), then starts `storefront/server.js` as a child process. The
+   server's output goes to the container log as before.
 2. After the start grace, sends an HTTP `GET` to the probe address at a fixed interval, one probe
    at a time.
 3. Treats **any HTTP response** as an answer, whatever its status. A `503` because the backend is
@@ -32,7 +33,7 @@ event loop and can always kill a child.
    Only a refused connection, a reset, or no response within the timeout counts as a failure.
 4. After the configured number of **consecutive** failures, sends `SIGTERM` to the server, then
    `SIGKILL` if it is still running after the kill grace, and exits with code `1`. The restart
-   policy then starts a fresh container.
+   policy then starts the same container again, with the files it had.
 5. Forwards `SIGTERM`, `SIGINT` and `SIGHUP` to the server and exits with the server's own exit
    code, so `docker stop` behaves as before. A server that does not stop within the kill grace is
    killed. No probe runs during a shutdown.
@@ -81,6 +82,59 @@ container.
 With the defaults, a server that stops answering is ended within about
 `FAILURES × (INTERVAL + TIMEOUT) + KILL_GRACE` = 3 × (10 + 5) + 5 = **50 seconds**, plus the time
 the container takes to start again.
+
+## What a restart keeps {#what-a-restart-keeps}
+
+The storefront keeps the backend's answers in `.next/cache/fetch-cache` beside its `server.js`. In the image that is
+`storefront/.next/cache/fetch-cache`; `pnpm run start` runs the server from
+`.next/standalone/<storefront directory>/`, so there the folder is
+`.next/standalone/<storefront directory>/.next/cache/fetch-cache`. When you change a product, a
+price or a page, the backend tells the storefront which answers are out of date, and the storefront
+remembers that in memory only. A storefront that restarts over the same folder therefore forgets it,
+and a page nobody has opened since the change may show the state from before it.
+
+This lasts until the stored answer's own lifetime ends: at most 5 minutes for almost everything and
+10 minutes for the list of languages. The first visit after that can still get the old state; the
+next one gets the new. Prices and other content for a signed-in buyer are not kept, so they are not
+affected.
+
+**Under the supervisor there is nothing to do**, from release 0.117.0 on. A storefront of your own has the
+supervisor it was created with, and an earlier one does not do this: take over `scripts/supervise.mjs` and build the
+image again. The supervisor empties the folder each time it starts, before the
+server runs. If it cannot, it logs `could not empty` with the folder and the reason, and starts the
+server all the same.
+
+**Without the supervisor**, with `pnpm run start` on a server without containers, stop the storefront
+and empty the folder yourself before you start it, in the storefront's own directory.
+`pnpm run build` replaces `.next/standalone`, this folder included, so a start right after a build needs it only
+when the old storefront was still running.
+
+```bash
+rm -rf .next/standalone/*/.next/cache/fetch-cache
+```
+
+Each storefront process needs a folder of its own. Do not put the server's `.next/cache` on a volume that several
+storefront containers share: one that starts would remove the answers of the others. The shipped
+compose examples put it on no volume.
+
+## When the backend is slow or fails
+
+The supervisor watches the storefront's own process. What a visitor sees when the *backend* is the
+problem is decided page by page:
+
+| State of the backend | Answer |
+| --- | --- |
+| It cannot be reached | `503` with `Retry-After`, and an outage page |
+| It does not answer the page's main read in time, or answers it with an error | `500` marked `noindex`, and a page that says so and offers a retry |
+| It does not answer an optional part in time (stock, related products) | The page without that part |
+| It answers that the page does not exist | `404` |
+
+A page waits 10 seconds for one read and 20 seconds for all its reads together. Neither is
+configurable. Writes, such as placing an order, have no limit: a write that was given up on might
+still succeed. A few pages read the backend in their own way and have no limit yet: the cart,
+product comparisons, returns made without an account and the files attached to a return.
+
+The page with the retry is drawn by JavaScript. Without JavaScript the `500` document is empty.
 
 ## Run it with an init
 

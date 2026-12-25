@@ -21,6 +21,7 @@ import {
   customFieldValuesSchema,
 } from './custom-fields.js';
 import { vatStatusSchema } from './organizations.js';
+import type { ProductAudience } from './catalog.js';
 import {
   savedListViewColumnsSchema,
   savedListViewFiltersSchema,
@@ -76,6 +77,14 @@ export const orderItemSchema = z.object({
   groupId: uuidSchema.nullable().default(null),
   /** Feature 159 — 0-based order within the line's section. */
   position: z.number().int().nonnegative().default(0),
+  /**
+   * The product's URL key now, on the sales channel and in the language of the
+   * request: `/p/<key>` opens it. `null` when the product cannot be opened
+   * there (deleted, switched off, not in the channel or not for this customer);
+   * a reader then prints the name without a link. Answered by the customer's
+   * order detail and paid-order detail only; absent on every other reply.
+   */
+  productSlug: z.string().nullable().optional(),
 });
 export type OrderItem = z.infer<typeof orderItemSchema>;
 
@@ -581,8 +590,10 @@ export type OrderPreviewTotalRequest = z.infer<typeof orderPreviewTotalRequestSc
  * a state whose prices bind (re-opened, cancelled, expired); `unavailable`: the quote desk is
  * switched off, so nothing can confirm the prices. Placement refuses with
  * `410 QUOTE_VALIDITY_ENDED` and this value in `details.code`.
+ * `superseded` (`specs/219-quote-base-document/`, FR-054, research R-07): the quote was replaced
+ * by a newer one, derived from it.
  */
-export const quoteCommitmentRefusalSchema = z.enum(['lapsed', 'withdrawn', 'unavailable']);
+export const quoteCommitmentRefusalSchema = z.enum(['lapsed', 'withdrawn', 'unavailable', 'superseded']);
 export type QuoteCommitmentRefusal = z.infer<typeof quoteCommitmentRefusalSchema>;
 
 export const orderPreviewTotalResponseSchema = z.object({
@@ -1052,6 +1063,37 @@ export interface OrderCreatedEventPayload {
   origin?: OriginReference;
 }
 
+/**
+ * Emitted by `orders` once an operator's whole-order payment-status change (the
+ * `order.payment_status_transition` Command, `refunded` included) has committed, and only when the
+ * status moved: a request for the status the order already has announces nothing, and a refused or
+ * rolled-back change announces nothing either. In-process only, not offered to outbound webhooks.
+ *
+ * The settlement path — a gateway or the `/payments/receive` ingress, through
+ * `orderPaymentStatusApplyPort` — is not announced here: `payments`' own events
+ * (`payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`) already say it.
+ *
+ * Added by `specs/215-product-reviews/` (contracts/ports-and-events.md §1d), additive.
+ */
+export const ORDER_PAYMENT_STATUS_CHANGED_EVENT = 'order.payment_status_changed.v1';
+
+export const OrderPaymentStatusChangedEventV1Schema = z.strictObject({
+  eventId: uuidSchema,
+  occurredAt: isoDateTimeSchema,
+  orderId: uuidSchema,
+  organizationId: uuidSchema,
+  salesChannelId: uuidSchema,
+  from: paymentStatusSchema,
+  to: paymentStatusSchema,
+  /**
+   * The kind of the ambient actor the Command ran under: `admin` for an administrator on
+   * the payment-status route, `system` for anything else: an API key, or a call made under a system
+   * scope. No actor id.
+   */
+  actor: z.enum(['admin', 'system']),
+});
+export type OrderPaymentStatusChangedEventV1 = z.infer<typeof OrderPaymentStatusChangedEventV1Schema>;
+
 // --- External order intake (feature 062, contracts/orders-api-key-intake.md) ---
 
 /**
@@ -1439,6 +1481,17 @@ export interface OrderItemRecord {
 }
 
 /**
+ * Container name: `orderEmailLanguagePort`. Owner: `orders`.
+ *
+ * The language (a BCP-47 tag) of the buyer's e-mails about an order. The order
+ * confirmation asks the same rule, so an e-mail another module sends about the
+ * order — a payment, a shipment — comes in the language of its confirmation.
+ */
+export interface OrderEmailLanguagePort {
+  languageOf(order: OrderRecord): Promise<string>;
+}
+
+/**
  * Container name: `orderReadPort`. Owner: `orders`.
  *
  * Thirty-three of the 42 inbound sites are `em.findOne(Order, { id })` — four
@@ -1486,6 +1539,13 @@ export interface OrderReadPort {
   listAll(options?: EntityExtensionReadOptions): Promise<WithEntityExtensions<OrderRecord>[]>;
   /** The order's lines, in insertion order. */
   listItems(orderId: string): Promise<OrderItemRecord[]>;
+  /**
+   * The lines of many orders in one read, each order's in insertion order. An
+   * order with no line, or that does not exist, has none in the answer. For a
+   * list that shows a figure per order, where {@link listItems} would be a read
+   * per row (issue #3166).
+   */
+  listItemsForOrders(orderIds: readonly string[]): Promise<OrderItemRecord[]>;
   /**
    * Ids of orders whose business id contains `fragment`, case-insensitively,
    * capped at `limit`. An empty `fragment` returns no ids.
@@ -1546,6 +1606,40 @@ export interface OrderReadPort {
    * own words instead of guessing.
    */
   isTerminal(orderId: string): Promise<boolean | null>;
+  /**
+   * The orders this customer may read — the rule {@link findByIdForCustomer} applies — that were
+   * placed no later than `options.placedAtOrBefore`, hold a line of `productId` (the product itself
+   * or any of its variants), are not cancelled (this module's own status definition), and whose
+   * `paymentStatus` is `paid` or `deferred` — so an order awaiting payment, with a failed payment,
+   * or refunded as a whole is not answered, unless `options.includeRefunded` asks for the refunded
+   * ones too, each marked `refunded` (money given back says nothing about the goods).
+   * `options.orderId` asks about that one order by the same terms, however many newer ones there are.
+   * `deferred` is `orders`' own classification of an order
+   * placed on deferred payment terms (assigned at placement from the payment method, e.g.
+   * `credit_limit`). Newest first, at most `options.limit` (1–20); a `limit` outside that range is
+   * refused with a `RangeError`, a programming error rather than an answer.
+   *
+   * Answers `orders`' own facts only: whether goods came back is `returns`' to say
+   * (`ReturnRefundReadPort.listReturnedQuantities`), and a caller that needs it composes the two.
+   *
+   * Published for `product_reviews`' verified-purchase badge (`specs/215-product-reviews/` research
+   * R-5).
+   */
+  listPurchasesOfProductForCustomer(
+    customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
+    productId: string,
+    options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
+  ): Promise<OrderProductPurchase[]>;
+}
+
+/** One candidate order of {@link OrderReadPort.listPurchasesOfProductForCustomer}. */
+export interface OrderProductPurchase {
+  orderId: string;
+  placedAt: Date;
+  /** Refunded as a whole (`paymentStatus` `refunded`): answered only with `options.includeRefunded`. */
+  refunded: boolean;
+  /** The order's lines of the product (itself or any of its variants); at least one. */
+  lines: Array<{ orderItemId: string; quantity: number }>;
 }
 
 /** One configured order status, as a consumer labels it. */
@@ -1772,6 +1866,16 @@ export interface OrderQuoteSourcePort {
     quoteRequestId: string;
     basketLines: readonly QuoteSourceBasketLine[];
   }): Promise<boolean>;
+  /**
+   * `specs/219-quote-base-document/` (FR-056, research R-06) — takes, on the caller's transaction,
+   * the lock placement takes before it relies on a quote, and answers whether an Order names the
+   * quote. Held until that transaction ends: no Order can be placed from the quote, or at its
+   * prices, meanwhile. Call it before locking any quote row.
+   *
+   * `tx` is the caller's entity manager, opaque here as in `RelatedPayerPolicyPort.assertUsable`.
+   * A call outside a transaction throws, since the lock would be released at once.
+   */
+  lockForSupersession(input: { quoteRequestId: string; tx: unknown }): Promise<{ orderExists: boolean }>;
 }
 
 export interface OrderStatusActor {
@@ -1899,6 +2003,34 @@ export interface OrderExternalReferencePort {
   listForOrder(orderId: string): Promise<OrderExternalReference[]>;
   /** The orders whose reference in `system` equals `reference` exactly (normally 0 or 1). */
   findOrderIds(system: string, reference: string): Promise<string[]>;
+  /**
+   * The order lines among `orderItemIds` whose order holds an entry from
+   * `system` in state `synced` that last changed at or before `notAfter`, with
+   * the product and variant each line is for (`specs/219-erp-stock-sync/`
+   * FR-016). An ERP pushing its full stock reads it at `notAfter`; an order it
+   * had accepted by then is already in its figure, so `inventory` releases that
+   * line's stock allocation instead of deducting it a second time.
+   *
+   * Set-based: one answer for the whole list, in no particular order. An
+   * unknown or malformed id, and a line whose order has no such entry, is left
+   * out; a malformed system key answers `[]`.
+   */
+  listItemsSyncedBy(
+    system: string,
+    orderItemIds: readonly string[],
+    notAfter: Date,
+  ): Promise<OrderItemSyncedReference[]>;
+}
+
+/**
+ * An order line whose order an external system reports as `synced` — what
+ * {@link OrderExternalReferencePort.listItemsSyncedBy} answers per line.
+ */
+export interface OrderItemSyncedReference {
+  orderItemId: string;
+  orderId: string;
+  productId: string;
+  variantId: string | null;
 }
 
 /** What {@link OrderCommandPort.applyStatus} moves an order to. */
@@ -2180,6 +2312,16 @@ export const paidOrderDetailSchema = paidOrderSummarySchema.extend({
 export type PaidOrderDetail = z.infer<typeof paidOrderDetailSchema>;
 
 /**
+ * Who opens an order's product links, and where: the request's sales channel,
+ * its language resolved against that channel, and the reader's audience.
+ */
+export interface OrderLineReader {
+  channelId: string;
+  languageCode: string;
+  audience: ProductAudience;
+}
+
+/**
  * Container name: `paidOrderReadPort`. Owner: `orders`. Consumer: `related_payers` only.
  * Implemented under `withSystemScope('orders: orders billed to a related payer', …)` with the predicate `payer_organization_id = payerOrganizationId`. The
  * caller has already checked the reader's `related_payers.view_paid_orders`; the
@@ -2191,6 +2333,9 @@ export type PaidOrderDetail = z.infer<typeof paidOrderDetailSchema>;
  */
 export interface PaidOrderReadPort {
   list(payerOrganizationId: string, query: PaidOrderListQuery): Promise<PaidOrderListPage>;
-  /** `null` when the order does not name this payer — the caller answers 404. */
-  find(payerOrganizationId: string, orderId: string): Promise<PaidOrderDetail | null>;
+  /**
+   * `null` when the order does not name this payer — the caller answers 404.
+   * With `reader` the lines carry `productSlug`, for a page that links them.
+   */
+  find(payerOrganizationId: string, orderId: string, reader?: OrderLineReader): Promise<PaidOrderDetail | null>;
 }

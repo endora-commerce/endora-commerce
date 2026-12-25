@@ -22,6 +22,7 @@ import { readChannelIdentity, type ChannelIdentity } from './lib/channel/channel
 import { blogRouteDecision, readBlogRouting } from './lib/blog/blog-routing';
 import { SALES_CHANNEL_REQUEST_HEADER } from './lib/channel/channel-header';
 import { closedStoreRedirect } from './lib/channel/closed-store';
+import { markAnonymousPage } from './lib/pwa/anonymous-page';
 import {
   LANGUAGE_PREFIX_REQUEST_HEADER,
   LANGUAGE_REQUEST_HEADER,
@@ -34,13 +35,14 @@ import {
 } from './lib/i18n/locale-path';
 import {
   ROBOTS_RESPONSE_HEADER,
+  forwardListingPolicy,
   forwardRobotsDefault,
   isDocumentPath,
   robotsDirective,
   stampRobotsResponse,
   type RobotsDirective,
 } from './lib/seo/robots-directive';
-import { readRedirectMap } from './lib/redirects/redirect-map';
+import { readRecentRedirectMap, readRedirectMap } from './lib/redirects/redirect-map';
 import { recordRedirectHit, scheduleTelemetryFlush } from './lib/redirects/telemetry';
 import {
   GONE_REQUEST_HEADER,
@@ -116,6 +118,12 @@ import {
  * one into an empty shop. Files are never redirected; the outage gate runs
  * first, so a backend that cannot be reached is still answered `503`.
  *
+ * ## It tells the service worker which pages may be kept for offline use
+ *
+ * Only this function sees both the session cookie and the channel's rule, so a page
+ * rendered without a session on a store open to anonymous visitors gets a response
+ * header (`lib/pwa/anonymous-page.ts`), and the worker keeps no page without it.
+ *
  * ## It answers the channel's URL redirect rules, and the trailing slash
  *
  * `specs/213-url-redirects/contracts/storefront-map.md` §4. The channel's
@@ -151,17 +159,18 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
     // A file, not a page. The directive, the channel, and the same care with
     // the request header as below — a missing file is answered by the not-found
     // page, which the root layout renders — and nothing else.
-    const [policy, identity, redirectMap] = await Promise.all([
+    const [policy, identity, heldMap] = await Promise.all([
       readRobotsPolicy(channelCode),
       identityOf(channelCode),
       readRedirectMap(channelCode),
     ]);
     const directive = robotsDirective(policy);
     // Spec 213 §4.1 — a legacy image or download address, on its raw path only.
-    const rule = ruleDecision(request, redirectMap, { rawPath: path, search, language: null });
+    const { rule, map: redirectMap } = await currentRule(request, channelCode, heldMap, { rawPath: path, search, language: null });
     if (rule !== null) return ruleAnswer(request, requestHeaders, rule, channelCode, directive, null, redirectMap);
     if (slash !== null) return trailingSlashAnswer(request, slash);
     forwardRobotsDefault(requestHeaders, directive);
+    forwardListingPolicy(requestHeaders, policy);
     stampChannel(requestHeaders, channelCode, identity);
     // Feature 167 — files carry no language; a client's value is never forwarded.
     requestHeaders.delete(LANGUAGE_REQUEST_HEADER);
@@ -185,7 +194,7 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   });
   // Asked together: none waits for another, so a document costs one round of
   // latency however many questions the middleware has for the backend.
-  const [policy, reachability, identity, blogRouting, redirectMap] = await Promise.all([
+  const [policy, reachability, identity, blogRouting, heldMap] = await Promise.all([
     readRobotsPolicy(channelCode),
     decision === 'ask' ? backendReachability() : Promise.resolve(null),
     identityOf(channelCode),
@@ -196,7 +205,18 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   // Written or deleted on every request, so the layout never reads a value a
   // client supplied.
   forwardRobotsDefault(requestHeaders, directive);
+  forwardListingPolicy(requestHeaders, policy);
   stampChannel(requestHeaders, channelCode, identity);
+
+  // A page the render is about to answer: the service worker keeps it only when it is marked.
+  const page = (response: NextResponse): NextResponse =>
+    withRobots(
+      markAnonymousPage(response, {
+        hasSession: request.cookies.has(SESSION_COOKIE),
+        anonymousAccess: identity?.anonymousAccess ?? null,
+      }),
+      directive,
+    );
 
   const urlLanguages = identity?.urlLanguages ?? [];
   const languageAware = urlLanguages.length > 0 && !isLanguageNeutral(path);
@@ -213,7 +233,7 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
 
   // Spec 213 §4.1 — the channel's rules, raw and in the path's language. A language
   // redirect's target is re-parsed, so a language rule answers in one hop.
-  const rule = ruleDecision(request, redirectMap, {
+  const { rule, map: redirectMap } = await currentRule(request, channelCode, heldMap, {
     rawPath: path,
     search,
     language: ruleLanguage(parsed, urlLanguages, identity?.urlLanguageAliases ?? []),
@@ -244,7 +264,8 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
     if (signIn !== null) {
       return withRobots(NextResponse.redirect(new URL(signIn, request.url), 307), directive);
     }
-    return withRobots(NextResponse.next({ request: { headers: requestHeaders } }), directive);
+    if (pathname === OFFLINE_PATH) keepLanguageCookieOnly(request, requestHeaders);
+    return page(NextResponse.next({ request: { headers: requestHeaders } }));
   }
 
   // Where the visitor is going, in language terms: the redirect's target, or this
@@ -292,41 +313,50 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   if (blog?.kind === 'redirect') {
     const location = localizePath(`${blog.path}${request.nextUrl.search}`, state(parsed.languageCode));
     const response = NextResponse.redirect(new URL(location, request.url), 301);
-    // A property of the channel's settings, which an operator can change: bounded, as a 308 is.
-    response.headers.set('Cache-Control', 'public, max-age=3600');
+    // A property of the channel's settings, which an operator can change and change back: a browser
+    // that kept this answer beside the opposite one would go round in a circle.
+    response.headers.set('Cache-Control', 'private, no-store');
     return withRobots(response, directive);
   }
   if (blog?.kind === 'rewrite') {
     const rewritten = request.nextUrl.clone();
     rewritten.pathname = blog.path;
-    return withRobots(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }), directive);
+    return page(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }));
   }
 
   if (parsed.prefix === '') {
-    return withRobots(NextResponse.next({ request: { headers: requestHeaders } }), directive);
+    return page(NextResponse.next({ request: { headers: requestHeaders } }));
   }
   const rewritten = request.nextUrl.clone();
   rewritten.pathname = parsed.logicalPath;
-  return withRobots(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }), directive);
+  return page(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }));
 }
 
 /** The cookie the language switcher writes; read only to choose a 307's target (OR-11). */
 const LANG_COOKIE = 'lang';
 
+/** The page the service worker keeps for whoever uses the browser next (`app/offline`). */
+const OFFLINE_PATH = '/offline';
+
+/** Has the offline page rendered for nobody in particular: of the visitor's cookies, only the language. */
+function keepLanguageCookieOnly(request: NextRequest, requestHeaders: Headers): void {
+  const language = request.cookies.get(LANG_COOKIE)?.value;
+  if (language === undefined) requestHeaders.delete('cookie');
+  else requestHeaders.set('cookie', `${LANG_COOKIE}=${encodeURIComponent(language)}`);
+}
+
 /**
  * A language redirect with the headers of `url-shape.md` §3: a 307 depends on the
- * visitor, so it varies on what chose it and is never stored by a shared cache; a
- * 308 is a property of the URL, cached for a bounded hour because the channel
- * setting can be flipped (research R-5).
+ * visitor, so it varies on what chose it. Neither is stored: a 308 follows the
+ * channel's settings, and a browser that kept `/pl/x` → `/x` would loop on the
+ * opposite answer once the default language's prefix is switched on (issue #3050).
  */
 function languageRedirect(request: NextRequest, parsed: Extract<LocaleParse, { kind: 'redirect' }>): NextResponse {
   const response = NextResponse.redirect(new URL(parsed.location, request.url), parsed.status);
   if (parsed.varyOnLanguageInputs) {
     response.headers.set('Vary', 'Accept-Language, Cookie');
-    response.headers.set('Cache-Control', 'private, no-store');
-  } else {
-    response.headers.set('Cache-Control', 'public, max-age=3600');
   }
+  response.headers.set('Cache-Control', 'private, no-store');
   return response;
 }
 
@@ -353,6 +383,24 @@ function ruleDecision(
   if (decision === null || decision.kind === 'entity') return null;
   if (decision.kind === 'redirect' && !staysOnSite(request, decision.location)) return null;
   return decision;
+}
+
+/**
+ * {@link ruleDecision} on a map recent enough for the rule. An automatic rule stops applying the
+ * moment a page returns to its former address; answered from a copy read before that, it would send
+ * visitors away from a live page, to an address that is gone. So the copy is checked before such a
+ * rule answers, and the decision is taken again on what the backend says now.
+ */
+async function currentRule(
+  request: NextRequest,
+  channelCode: string | undefined,
+  held: CompiledRedirectMap | null,
+  redirectRequest: RedirectRequest,
+): Promise<{ rule: ReturnType<typeof ruleDecision>; map: CompiledRedirectMap | null }> {
+  const rule = ruleDecision(request, held, redirectRequest);
+  if (rule?.kind !== 'redirect' || rule.automatic !== true) return { rule, map: held };
+  const recent = await readRecentRedirectMap(channelCode);
+  return recent === held ? { rule, map: held } : { rule: ruleDecision(request, recent, redirectRequest), map: recent };
 }
 
 /**
@@ -416,7 +464,8 @@ const VARY_SALES_CHANNEL = 'X-Sales-Channel';
  * (an operator can change it) and varying on the channel header, a temporary one
  * — or any rule matched beside a language redirect chosen by the visitor's
  * Accept-Language or cookie, on a map that holds a language rule — never stored by
- * a shared cache, and a `410` as a rewrite to `/gone` behind its internal header,
+ * a shared cache, an automatic rule's kept by no cache at all (the system takes it back
+ * when the page returns), and a `410` as a rewrite to `/gone` behind its internal header,
  * never indexed. Each answer given is counted for the rule.
  */
 function ruleAnswer(
@@ -437,7 +486,7 @@ function ruleAnswer(
       // cookie chose: another visitor's choice can meet another rule, so the answer
       // depends on the visitor, as that redirect does.
       noStore(response);
-    } else if (permanent) {
+    } else if (permanent && decision.automatic !== true) {
       // The channel is read from this header; a shared cache keys on it beside the URL.
       response.headers.set('Cache-Control', 'public, max-age=3600');
       response.headers.set('Vary', VARY_SALES_CHANNEL);

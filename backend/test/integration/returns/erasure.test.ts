@@ -59,7 +59,10 @@ describe('returns — erasing a customer’s personal data', () => {
     });
     expect(res.statusCode, res.body).toBe(201);
     const pendingId = ((await upload(h, pdf, { cookies })).json() as { data: { uploadId: string } }).data.uploadId;
-    return { member, caseId: (res.json() as { data: { id: string } }).data.id, pendingId };
+    const caseId = (res.json() as { data: { id: string } }).data.id;
+    // Issue #2787 (PR 3, ruling Q-7) — what the operator wrote of a withheld amount may name the customer.
+    await h.em().fork().nativeUpdate(ReturnCaseItem, { returnCaseId: caseId }, { deductionReason: 'Ewa kept the charger' }, { filters: false });
+    return { member, caseId, pendingId };
   }
 
   async function expectErased(caseId: string, customerAccountId: string): Promise<void> {
@@ -71,6 +74,8 @@ describe('returns — erasing a customer’s personal data', () => {
     // Lines, purchase data and comments stay: the case remains workable.
     expect(rc.purchaseDate).toBe('2026-10-01');
     expect(await em.count(ReturnCaseItem, { returnCaseId: caseId })).toBe(1);
+    // Issue #2787 (PR 3, ruling Q-7) — the operator's reason for a withheld amount goes.
+    expect((await em.findOneOrFail(ReturnCaseItem, { returnCaseId: caseId }, { filters: false })).deductionReason ?? null).toBeNull();
     expect(await em.count(ReturnCaseComment, { returnCaseId: caseId })).toBe(1);
     expect(await em.count(ReturnCaseAttachment, { customerAccountId }, { filters: false })).toBe(0);
   }
@@ -89,7 +94,7 @@ describe('returns — erasing a customer’s personal data', () => {
     await vi.waitFor(async () => expect(await auditOf(member.id)).toHaveLength(1), { timeout: 5000 });
     await expectErased(caseId, member.id);
     const entry = (await auditOf(member.id))[0]!;
-    expect(entry.stateAfter).toEqual({ caseCount: 1, attachmentCount: 2, fields: ['contact', 'returnAddress'] });
+    expect(entry.stateAfter).toEqual({ caseCount: 1, attachmentCount: 2, fields: ['contact', 'returnAddress', 'deductionReason'] });
     expect(JSON.stringify(entry)).not.toMatch(/Ewa|Prosta|ewa@example/);
   });
 

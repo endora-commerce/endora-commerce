@@ -3,6 +3,7 @@ import { StorefrontApiError, type RequestContext } from './client';
 import { withModuleAbsence } from './module-absence';
 import { backendBaseUrl } from '../env.mjs';
 import { activeChannelHeaders } from './channel-headers';
+import { withReadTimeout } from './read-timeout';
 import type { CartBuyingFor, CartBuyingForResetReason, CartRepricingSummary, CartVat } from '@endora-commerce/contracts';
 
 /**
@@ -176,21 +177,20 @@ export async function getCartItemCount(
   ctx?: RequestContext,
 ): Promise<number> {
   try {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      ...(await activeChannelHeaders(ctx)),
-    };
-    if (ctx?.locale) headers['Accept-Language'] = ctx.locale;
-    const cookie = combineCookies(jar);
-    if (cookie) headers['Cookie'] = cookie;
-    const response = await fetch(`${backendBaseUrl()}/api/v1/cart?view=mini`, {
-      method: 'GET',
-      headers,
-      cache: 'no-store',
+    const path = '/api/v1/cart?view=mini';
+    return await withReadTimeout(path, async () => {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        ...(await activeChannelHeaders(ctx)),
+      };
+      if (ctx?.locale) headers['Accept-Language'] = ctx.locale;
+      const cookie = combineCookies(jar);
+      if (cookie) headers['Cookie'] = cookie;
+      const response = await fetch(`${backendBaseUrl()}${path}`, { method: 'GET', headers, cache: 'no-store' });
+      if (!response.ok) return 0;
+      const payload = (await response.json()) as { data: { itemCount?: number } };
+      return payload.data?.itemCount ?? 0;
     });
-    if (!response.ok) return 0;
-    const payload = (await response.json()) as { data: { itemCount?: number } };
-    return payload.data?.itemCount ?? 0;
   } catch {
     return 0;
   }
@@ -472,6 +472,8 @@ export interface CartUpsellLine {
   productName: string;
   productSlug: string;
   unitPrice: { amount: number; currency: string } | null;
+  /** The VAT rate this basket is charged for the product, a fraction. */
+  vatRate?: number | null | undefined;
 }
 
 export async function getCartUpsells(

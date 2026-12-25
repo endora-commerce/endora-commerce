@@ -25,7 +25,8 @@
 export { resolveIcon } from './admin-actions/icon-map.js';
 export { preferredContentLanguage, useAdminName } from './admin-name.js';
 export { pickLocalizedEntry } from './localized-entry.js';
-export { ApiError, apiBaseUrl, apiClient, onUnauthorized, postMultipart, storefrontBaseUrl } from './api-client.js';
+export { ApiError, apiBaseUrl, apiClient, getBlob, onUnauthorized, postMultipart, storefrontBaseUrl } from './api-client.js';
+export type { BlobResponse } from './api-client.js';
 export { toAbsoluteAssetUrl } from './asset-url.js';
 export { AuthProvider, useAuth } from './auth.js';
 export {
@@ -104,7 +105,7 @@ export { isSurfaceVisible, satisfiesPermission, satisfiesSurfaceSetting, useSurf
 export type { GatedSurface, PermissionRequirement } from './surface-visibility.js';
 export { normalize } from './text-normalization.js';
 export { usePageSizePreference } from './use-page-size-preference.js';
-export { useUnsavedChangesPrompt } from './use-unsaved-changes-prompt.js';
+export { confirmLeaveScreen, useUnsavedChangesPrompt } from './use-unsaved-changes-prompt.js';
 export { useFocusFirstInvalid } from './use-focus-first-invalid.js';
 // Issue #1447 (UX audit DS-14) — a detail screen's record, first load kept apart from a refresh.
 export { useDetailResource } from './use-detail-resource.js';

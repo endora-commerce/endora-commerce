@@ -24,11 +24,24 @@ const notFound = vi.fn(() => {
 });
 vi.mock('next/navigation', () => ({ notFound: () => notFound() }));
 
+/**
+ * The page language as the root layout stamps it on `<html lang>`: the path's language, else
+ * the channel's default (feature 167). `null` stands for a context that cannot be read.
+ */
+let channelDefault: string | null = 'en-US';
+vi.mock('../../lib/server-context', () => ({
+  getServerContext: async () => {
+    if (channelDefault === null) throw new Error('backend unreachable');
+    return { locale: requestHeaders.get('x-storefront-language') ?? channelDefault };
+  },
+}));
+
 const page = await import('../../app/gone/page');
 
 beforeEach(() => {
   requestHeaders.clear();
   notFound.mockClear();
+  channelDefault = 'en-US';
 });
 
 async function render(): Promise<string> {
@@ -53,6 +66,25 @@ describe('/gone', () => {
     expect(html).toContain('Ta strona już nie istnieje');
     expect(html).toContain('href="/pl"');
     expect(html).toContain('href="/pl/search"');
+  });
+
+  it('is in the language of the document when the address has no language prefix, whatever the browser sends', async () => {
+    // A crawler sends no Accept-Language; the layout stamps the channel default on <html lang>.
+    channelDefault = 'pl-PL';
+    requestHeaders.set(GONE_REQUEST_HEADER, '1');
+    expect(await render()).toContain('Ta strona już nie istnieje');
+    expect((await page.generateMetadata()).title).toBe(
+      (await import('../../lib/i18n/messages')).tForLocale('pl-PL')('content.gone.documentTitle'),
+    );
+    requestHeaders.set('accept-language', 'en-US,en;q=0.9');
+    expect(await render()).toContain('Ta strona już nie istnieje');
+  });
+
+  it('falls back to the path and the browser when the page context cannot be read', async () => {
+    channelDefault = null;
+    requestHeaders.set(GONE_REQUEST_HEADER, '1');
+    requestHeaders.set('accept-language', 'pl-PL,pl;q=0.9');
+    expect(await render()).toContain('Ta strona już nie istnieje');
   });
 
   it('is not indexed', async () => {

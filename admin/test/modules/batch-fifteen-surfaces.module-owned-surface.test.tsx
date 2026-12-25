@@ -269,6 +269,8 @@ const SUBJECTS: readonly Subject[] = [
       ['catalog/src/admin/pages/ProductEditor.tsx', 'product.editor.seo', 1],
       ['catalog/src/admin/components/ProductAttributesTab.tsx', 'product.editor.field.after', 1],
       ['catalog/src/admin/pages/CategoriesTree.tsx', 'category.editor.after', 1],
+      // Issue #2680 part 3b — the sections that write at once, after the editor's Save row.
+      ['catalog/src/admin/pages/CategoriesTree.tsx', 'category.editor.immediate', 1],
     ],
     surfaceDirectories: ['catalog'],
     locked: true,
@@ -305,7 +307,7 @@ const SUBJECTS: readonly Subject[] = [
     ],
     // The one contribution this module already had: P4d declared the standard
     // order-entry tab while these screens were still `App.tsx`'s.
-    zones: ['order.entry.tabs'],
+    zones: ['order.entry.tabs', 'settings.setting.input'],
     mounts: [
       ['orders/src/admin/pages/OrderDetail.tsx', 'order.detail.payment', 1],
       // Issue #1452 (UX audit DS-20) — the sidebar card beside the tabs.

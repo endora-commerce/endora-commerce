@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { routeSegment } from '../../../lib/route-segment';
+import { withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import { permanentRedirect } from 'next/navigation';
 import type { BlogAlternates } from '@endora-commerce/contracts';
@@ -15,12 +17,15 @@ import {
 import { getServerContext } from '../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
+import { blogViewAlternates } from '../../../lib/blog/blog-alternates';
+import { listingPageHeadFields } from '../../../lib/catalog/listing-page';
 import { canonicalPath } from '../../../lib/seo/route-seo';
 import { seo } from './seo';
 import { localizedAlternates } from '../../../lib/i18n/navigation';
 import { stripLocalePrefix } from '../../../lib/i18n/locale-path';
 import { format } from '../../../lib/i18n/format';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { pageOrigin } from '../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug?: string[] }>;
@@ -65,7 +70,8 @@ async function logicalPathOf(
  * Feature 171 (US4, FR-034) — a post's or category's canonical and `hreflang` links
  * are the paths the backend composed per language: its key under each language's
  * blog prefix. A payload cached before them falls back to one logical path with the
- * language prefix swapped.
+ * language prefix swapped. Page 2 on of a category names no other language, as in
+ * `viewAlternates`.
  */
 async function entryAlternates(
   url: string | undefined,
@@ -76,18 +82,45 @@ async function entryAlternates(
   if (url === undefined || alternates === undefined) {
     return localizedAlternates(await logicalPathOf(url, slug, page));
   }
-  const query = page !== undefined && page > 1 ? `?page=${page}` : '';
-  return {
-    canonical: `${url}${query}`,
-    languages: {
-      ...alternates.languages,
-      ...(alternates.xDefault !== null ? { 'x-default': alternates.xDefault } : {}),
-    },
-  };
+  if (page !== undefined && page > 1) return { canonical: `${url}?page=${page}` };
+  // Issue #3041 — no language at an address a public URL redirect rule covers.
+  const languages = await withoutRedirectedAlternates({
+    ...alternates.languages,
+    ...(alternates.xDefault !== null ? { 'x-default': alternates.xDefault } : {}),
+  });
+  return { canonical: url, ...(languages ? { languages } : {}) };
+}
+
+/**
+ * The index's or a tag's canonical and `hreflang` links: the view under each language's
+ * own blog prefix. Page 2 on names no other language: the lists of two languages do not
+ * hold the same posts, so their pages with one number are not versions of each other.
+ */
+async function viewAlternates(
+  url: string | undefined,
+  slug: string[] | undefined,
+  page: number | undefined,
+): Promise<{ canonical: string; languages?: Record<string, string> }> {
+  const { canonical, languages } = await localizedAlternates(await logicalPathOf(url, slug, page));
+  if (page !== undefined && page > 1) return { canonical };
+  const own = await blogViewAlternates(slug ? `/${slug.map(encodeURIComponent).join('/')}` : '');
+  // Issue #3041 — `localizedAlternates` already filtered its own; the blog's per-language view is filtered here.
+  const byLanguage = own !== undefined && own !== null ? await withoutRedirectedAlternates(own) : languages;
+  return { canonical, ...(byLanguage ? { languages: byLanguage } : {}) };
+}
+
+/**
+ * A list's title and description, with the number of its page from page 2 on, so no two pages share
+ * one (`specs/221-numbered-pagination/`, FR-023). A list that gives no description (`undefined`)
+ * shows the layout's, which page 2 on has to name to number it; `null` is a list with none.
+ */
+function listHead(title: string, description: string | null | undefined, page: number | undefined, t: ReturnType<typeof tForLocale>): Pick<Metadata, 'title' | 'description'> {
+  if (page === undefined || page < 2) return { title, ...(description === undefined ? {} : { description }) };
+  return listingPageHeadFields({ title, description: description === undefined ? t('chrome.layout.description') : description }, page, t);
 }
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
+  const slug = (await params).slug?.map(routeSegment);
   const sp = await searchParams;
   const { ctx, locale } = await getServerContext();
   const t = tForLocale(locale);
@@ -99,17 +132,17 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (!slug || slug.length === 0) {
     const payload = await getBlogIndex(ctx, readPage(sp));
     if (!payload) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
-    const alternates = await localizedAlternates(await logicalPathOf(payload.url, undefined, readPage(sp)));
-    return { title: t('content.blog.title'), alternates: { ...alternates, canonical: alternates.canonical } };
+    const alternates = await viewAlternates(payload.url, undefined, readPage(sp));
+    return { ...listHead(t('content.blog.title'), undefined, readPage(sp), t), alternates: { ...alternates, canonical: alternates.canonical } };
   }
 
   if (slug[0] === 'tag' && slug.length === 2) {
     const payload = await getBlogTagByCode(slug[1] as string, ctx, readPage(sp));
     if (!payload) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
-    const alternates = await localizedAlternates(await logicalPathOf(payload.tag.url, slug, readPage(sp)));
+    const alternates = await viewAlternates(payload.tag.url, slug, readPage(sp));
 
     return {
-      title: format(t('content.blog.tagTitle'), { tag: payload.tag.name }),
+      ...listHead(format(t('content.blog.tagTitle'), { tag: payload.tag.name }), undefined, readPage(sp), t),
       alternates: { ...alternates, canonical: alternates.canonical },
     };
   }
@@ -123,8 +156,12 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
       const alternates = await entryAlternates(payload.category.url, payload.category.alternates, slug, readPage(sp));
 
       return {
-        title: payload.category.metaTitle ?? format(t('content.blog.categoryTitle'), { category: payload.category.name }),
-        description: payload.category.metaDescription ?? undefined,
+        ...listHead(
+          payload.category.metaTitle ?? format(t('content.blog.categoryTitle'), { category: payload.category.name }),
+          payload.category.metaDescription ?? null,
+          readPage(sp),
+          t,
+        ),
         keywords: payload.category.metaKeywords ?? undefined,
         alternates: { ...alternates, canonical: alternates.canonical },
       };
@@ -133,7 +170,8 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
 
     return {
       title: payload.post.metaTitle ?? payload.post.name,
-      description: payload.post.metaDescription ?? undefined,
+      // `null`: an entry has its own description or none, never the layout's (issue #2955).
+      description: payload.post.metaDescription ?? null,
       keywords: payload.post.metaKeywords ?? undefined,
       alternates: { ...alternates, canonical: alternates.canonical },
     };
@@ -146,7 +184,7 @@ export default async function BlogCatchAllPage({
   params,
   searchParams,
 }: PageProps): Promise<ReactNode> {
-  const { slug } = await params;
+  const slug = (await params).slug?.map(routeSegment);
   const sp = await searchParams;
   const { ctx, locale, modules } = await getServerContext();
   const language = ctx.locale ?? locale ?? 'en-US';
@@ -162,7 +200,7 @@ export default async function BlogCatchAllPage({
   if (slug[0] === 'tag' && slug.length === 2) {
     const payload = await getBlogTagByCode(slug[1] as string, ctx, readPage(sp));
     if (!payload || pastLastPage(payload.posts.pagination)) return notFoundOrRedirect();
-    return <BlogTagPage payload={payload} locale={locale} />;
+    return <BlogTagPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
   }
 
   // /blog/<slug> → category | post (one slug only at v1)
@@ -173,7 +211,7 @@ export default async function BlogCatchAllPage({
     if (payload.kind === 'redirect') permanentRedirect(payload.path);
     if (payload.kind === 'category') {
       if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect();
-      return <BlogCategoryPage payload={payload} locale={locale} />;
+      return <BlogCategoryPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
     }
     // Issue #590 — the related products are read as the viewer, here, and not
     // in the post payload, which is cached for every visitor.
@@ -186,6 +224,7 @@ export default async function BlogCatchAllPage({
         relatedProducts={relatedProducts}
         salesChannelCode={ctx.salesChannelCode}
         presence={moduleActionPresence(modules)}
+        origin={(await pageOrigin()).toString()}
       />
     );
   }

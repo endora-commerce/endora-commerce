@@ -150,7 +150,6 @@ export default async function CartPage({
       </div>
     );
   }
-  if (result.newAnonCookie) await setAnonCartCookie(result.newAnonCookie);
   const cart = result.cart;
 
   const session = await getSessionCookie();
@@ -203,6 +202,13 @@ export default async function CartPage({
   const upsells = cart.items.length > 0 ? await getCartUpsells(jar).catch(() => []) : [];
 
   const strings = STRINGS(locale);
+
+  // Issue #3164 — an up-sell shows its gross in a basket that shows gross prices, at its own rate; where
+  // it shows the net in a basket that shows gross prices too, it says so.
+  const upsellLabels = {
+    netLabel: displayMode === 'gross_only' || displayMode === 'both' ? tForLocale(locale)('commerce.common.net') : undefined,
+    grossLabel: displayMode === 'gross_only' ? tForLocale(locale)('commerce.common.gross') : undefined,
+  };
 
   // Issue #790 — `?listAdded=` names a list by id; the banner reads the name of the buyer's own
   // list, so a crafted link cannot put text on the page. An id that is not one shows nothing.
@@ -391,7 +397,7 @@ export default async function CartPage({
               </div>
             </div>
 
-            <UpsellStrip upsells={upsells} locale={locale} strings={strings.upsells} />
+            <UpsellStrip upsells={upsells} locale={locale} strings={{ ...strings.upsells, ...upsellLabels }} />
           </div>
 
           <aside className="sticky top-[96px] rounded-md border border-line bg-surface p-[20px]">

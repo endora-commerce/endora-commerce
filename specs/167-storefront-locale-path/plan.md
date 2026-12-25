@@ -72,8 +72,8 @@ emitters (research R-10), ~40 storefront routes covered by the route-table test.
 - **D1 — Middleware rewrite, unchanged route tree** (R-1). `app/[lang]/` rejected.
 - **D2 — Derivation in contracts, answered by the backend** (R-2), with split aliases (FR-015).
 - **D3 — Kernel column + core migration (default `true`, existing rows backfilled `false`, OR-10), identity Command, cache v5** (R-3, R-4, data-model §1–§3).
-- **D4 — Status/caching table** (R-5): 307 private/no-store + `Vary: Accept-Language, Cookie` (OR-11); 308 with
-  `max-age=3600`.
+- **D4 — Status/caching table** (R-5): 307 private/no-store + `Vary: Accept-Language, Cookie` (OR-11); 308 not
+  stored either (issue #3050).
 - **D5 — `localizePath` + adapters, ESLint `no-restricted-syntax`** (R-6, `contracts/storefront-navigation.md`).
 - **D6 — Switcher as links, upgraded from `hreflang` alternates after hydration, writing the `lang` cookie on activation** (R-7, R-12).
 - **D7 — `x-default` = unprefixed URL in both states** (R-8).
@@ -163,7 +163,7 @@ The derivation is a contracts module because both the backend and API consumers 
 | --- | --- |
 | A Next.js rewrite detail (R-1 a–d) differs from expectation | Spike first; the helper isolates the answer in `stripLocalePrefix`. |
 | An unconverted link silently switches language through the 307 | Lint rule + crawl test (SC-003) over the rendered pages. |
-| Browsers caching a 308 and looping after the setting is flipped | Bounded `max-age=3600` on 308s (R-5); admin hint says URL changes take effect for cached redirects within an hour. |
+| Browsers caching a 308 and looping after the setting is flipped | The 308s are `private, no-store` (R-5, issue #3050). |
 | Operators expecting prefixes after upgrade find existing channels off | Upgrade note in docs (EN + PL) and in the changeset says existing channels are unchanged and where to switch them on (OR-10). |
 | Third-party consumers of `productPath` | Changeset with the old and new call; `minor` in `0.x` takes every caret dependent out of range. |
 

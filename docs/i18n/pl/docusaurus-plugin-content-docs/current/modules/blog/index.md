@@ -310,7 +310,7 @@ kolejnych uruchomieniach i odświeża tylko kanoniczną listę uprawnień, gdy s
 | GET    | `/api/v1/blog/by-slug?slug=…`         | `BlogBySlugResponse` w postaci unii rozłącznej (kategoria / wpis)     |
 | GET    | `/api/v1/blog/tag-by-code?code=…`     | `BlogTagByCodeResponse` — stronicowane wpisy z danym tagiem       |
 | GET    | `/api/v1/blog/posts?page=…&perPage=…&categorySlug=…&tagCode=…&authorId=…` | `{ data: BlogPostCard[], pagination }` — opublikowane wpisy, od najnowszego, strona po stronie |
-| GET    | `/api/v1/blog/routing`                | `BlogRoutingResponse` — prefiks kanału dla każdego języka i dawne prefiksy; `404 BLOG_DISABLED`, gdy blog jest w kanale wyłączony |
+| GET    | `/api/v1/blog/routing`                | `BlogRoutingResponse` — prefiks kanału dla każdego języka i dawne prefiksy; `404 BLOG_DISABLED`, gdy blog jest w kanale wyłączony. Odpowiada też w kanale zamkniętym dla niezalogowanych |
 
 W panelu, dla adresów bloga: `GET /api/v1/admin/blog/addresses?salesChannelId=…` (`blog.read`)
 wyświetla bieżące i dawne prefiksy, a `DELETE /api/v1/admin/blog/addresses/:id` (`blog.write`)
@@ -335,6 +335,25 @@ Wszystkie cztery:
 - zwracają `404 BLOG_DISABLED` (albo `BLOG_POST_NOT_FOUND` / `BLOG_TAG_NOT_FOUND`), gdy w danym
   zakresie nie ma pasującej treści — z wyjątkiem `/posts`, które zwraca pustą listę;
 - korzystają z pamięci podręcznej w Redis przez [`BlogCacheService`](#cache-strategy).
+
+## Mapa witryny
+
+Gdy moduł SEO jest włączony, kanał z włączonym blogiem (`blog.enabled`) wymienia w swojej mapie
+witryny, w `sitemap-blog-N.xml`, stronę główną bloga, każdą włączoną kategorię i każdy opublikowany,
+aktywny wpis przypisany do kanału: każdy w tych językach kanału, w których istnieje, pod adresem
+z prefiksem bloga danego języka, z pozostałymi językami jako wersjami alternatywnymi. Strony tagów
+i dalsze strony list (`?page=2`) nie są wymieniane.
+
+`lastmod` to późniejsza z dat ostatniej edycji i publikacji wpisu, ostatnia edycja kategorii, a dla
+strony głównej bloga najnowszy wymieniony na niej wpis; dopóki nie ma na niej żadnego wpisu, strona
+główna nie ma `lastmod`.
+
+Zapis wpisu, kategorii, klucza URL albo ustawienia `blog.*` trafia do mapy witryny w ciągu 2 minut.
+Po zatwierdzeniu zapisu blog publikuje na wewnętrznej szynie zdarzeń `blog.content_changed.v1`
+z kanałami, których zapis dotyczył (`null` oznacza wszystkie kanały), a jego własne źródło mapy
+witryny je zgłasza. Zdarzenie jest wewnętrzne: żaden webhook go nie oferuje. Po wyłączeniu bloga
+jego pliki od razu znikają z indeksu i pozostają zapisane; po ponownym włączeniu znów są serwowane
+i tylko one powstają od nowa.
 
 ## Strategia pamięci podręcznej {#cache-strategy}
 
@@ -370,8 +389,8 @@ opublikowane wpisy kanału sprzedaży strony w jej języku:
 | Opcja | Znaczenie |
 | --- | --- |
 | Nagłówek | Opcjonalny tytuł, tekst wstępu i przycisk nad wpisami. |
-| Liczba wpisów | Ile wpisów, 1–12 (domyślnie 6). Na karcie **Data**. |
-| Kategoria | Tylko wpisy z tej kategorii; puste oznacza wszystkie. Na karcie **Data**, wybierana spośród kategorii bloga (blok nadal zapisuje slug kategorii, więc blok zapisany wcześniej się nie zmienia). |
+| Liczba wpisów | Ile wpisów, 1–12 (domyślnie 6). Na karcie **Dane**. |
+| Kategoria | Tylko wpisy z tej kategorii; puste oznacza wszystkie. Na karcie **Dane**, wybierana spośród kategorii bloga (blok nadal zapisuje slug kategorii, więc blok zapisany wcześniej się nie zmienia). |
 | Układ | Karuzela (z opcjami karuzeli: liczba slajdów w widoku dla każdego progu, odstęp, efekt, strzałki i kropki) albo siatka (liczba kolumn dla każdego progu). |
 | Etykieta „czytaj więcej” | Tekst linku na każdej karcie. Nowy blok dostaje go w języku edytowanej treści: „Read more” na stronie angielskiej, „Czytaj więcej” na polskiej. |
 

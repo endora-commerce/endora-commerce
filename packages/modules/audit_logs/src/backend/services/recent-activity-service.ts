@@ -102,7 +102,7 @@ export class RecentActivityService {
     /** The operator's half of D-163.1, asked per request. */
     private readonly visibility: RecentActivityVisibility,
     /**
-     * The contribution point this module owns and defaults absent. Called per
+     * This module's `auditActorResolver`, behind its one degrade. Called per
      * request, never captured: a resolver held once would go on naming actors
      * after the directory behind it went away.
      */

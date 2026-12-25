@@ -24,10 +24,10 @@ import { ProductChannelLanguageScope } from '../entities/product-channel-languag
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
 import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.js';
 import { ProductPackagingUnitScopeOverride } from '../entities/product-packaging-unit-scope-override.entity.js';
-import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductValueOverride } from '../entities/product-value-override.entity.js';
 import { attributeSetDefinitionIds } from './scope-completeness.js';
 import { governedPendingOf, pendingChannelsFor, type GovernedChannelsSource } from './governed-pending.js';
+import { findProductUrlKeys, type ProductUrlKeyRow } from './product-url-key-rows.js';
 
 /**
  * Feature 174 (`contracts/scoped-values-api.md` §1–§3) — everything the scoped-values read and
@@ -62,7 +62,7 @@ export interface ScopedProductState {
   attachmentOverrides: ProductAttachmentScopeOverride[];
   packagingUnits: ProductPackagingUnit[];
   packagingOverrides: ProductPackagingUnitScopeOverride[];
-  urlKeys: ProductUrlKey[];
+  urlKeys: ProductUrlKeyRow[];
   /**
    * The user attributes of the product's attribute set that hold scoped values, by key. A Page
    * Builder content attribute (`specs/172-product-content-attributes/`) is left out: its document
@@ -108,6 +108,8 @@ export async function loadScopedState(
     listAttributes: () => Promise<CatalogAttributeView[]>;
     governedChannels?: GovernedChannelsSource;
   },
+  /** `subjects: false` leaves out the gallery, attachments and packaging units, for a write that names none. */
+  { subjects = true }: { subjects?: boolean } = {},
 ): Promise<ScopedProductState> {
   assertProductId(productId);
   const product = await em.findOne(Product, { id: productId, deletedAt: null });
@@ -125,15 +127,15 @@ export async function loadScopedState(
   const channelRows = await em.find(ProductChannelScope, { productId });
   const languageRows = await em.find(ProductChannelLanguageScope, { productId });
   const valueOverrides = await em.find(ProductValueOverride, { productId });
-  const galleryItems = await em.find(GalleryItem, { productId }, { orderBy: { position: 'asc', id: 'asc' } });
-  const galleryLabels = await em.find(GalleryItemLabel, { productId });
-  const galleryOverrides = await em.find(GalleryItemScopeOverride, { productId });
-  const roleOverrides = await em.find(GalleryRoleScopeOverride, { productId });
-  const attachments = await em.find(ProductAttachment, { productId }, { orderBy: { position: 'asc', id: 'asc' } });
-  const attachmentOverrides = await em.find(ProductAttachmentScopeOverride, { productId });
-  const packagingUnits = await em.find(ProductPackagingUnit, { productId }, { orderBy: { position: 'asc', id: 'asc' } });
-  const packagingOverrides = await em.find(ProductPackagingUnitScopeOverride, { productId });
-  const urlKeys = await em.find(ProductUrlKey, { productId });
+  const galleryItems = subjects ? await em.find(GalleryItem, { productId }, { orderBy: { position: 'asc', id: 'asc' } }) : [];
+  const galleryLabels = subjects ? await em.find(GalleryItemLabel, { productId }) : [];
+  const galleryOverrides = subjects ? await em.find(GalleryItemScopeOverride, { productId }) : [];
+  const roleOverrides = subjects ? await em.find(GalleryRoleScopeOverride, { productId }) : [];
+  const attachments = subjects ? await em.find(ProductAttachment, { productId }, { orderBy: { position: 'asc', id: 'asc' } }) : [];
+  const attachmentOverrides = subjects ? await em.find(ProductAttachmentScopeOverride, { productId }) : [];
+  const packagingUnits = subjects ? await em.find(ProductPackagingUnit, { productId }, { orderBy: { position: 'asc', id: 'asc' } }) : [];
+  const packagingOverrides = subjects ? await em.find(ProductPackagingUnitScopeOverride, { productId }) : [];
+  const urlKeys = await findProductUrlKeys(em, { productId });
   const views = await deps.listAttributes();
   const setDefinitions = await attributeSetDefinitionIds(em, product.attributeSetId);
   return {

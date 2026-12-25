@@ -1,7 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { isUuidShape, type CampaignStats } from '@endora-commerce/contracts';
-import { NewsletterSendRecord } from '../entities/newsletter-send-record.entity.js';
-import { NewsletterEngagementEvent } from '../entities/newsletter-engagement-event.entity.js';
 
 function rate(n: number, d: number): number {
   return d > 0 ? Math.round((n / d) * 1000) / 1000 : 0;
@@ -14,14 +12,10 @@ export class NewsletterStatsService {
   async campaignStats(campaignId: string): Promise<CampaignStats> {
     const em = this.emFactory();
     // A malformed id names no campaign: nothing was sent, as for an unknown one (issue #781).
-    const records = isUuidShape(campaignId) ? await em.find(NewsletterSendRecord, { campaignId }) : [];
-    const sent = records.filter((r) => r.status === 'sent').length;
-    const failed = records.filter((r) => r.status === 'failed' || r.status === 'bounced' || r.status === 'complained').length;
-    const opened = records.filter((r) => r.openedAt !== null).length;
-    const clicked = records.filter((r) => r.clickCount > 0).length;
-
-    const recordIds = records.map((r) => r.id);
-    const perLinkClicks = recordIds.length > 0 ? await this.perLink(em, recordIds) : [];
+    const known = isUuidShape(campaignId);
+    const { sent, failed, opened, clicked } = known
+      ? await this.counts(em, campaignId)
+      : { sent: 0, failed: 0, opened: 0, clicked: 0 };
 
     return {
       sent,
@@ -31,23 +25,50 @@ export class NewsletterStatsService {
       clicked,
       openRate: rate(opened, sent),
       clickRate: rate(clicked, sent),
-      perLinkClicks,
+      perLinkClicks: known ? await this.perLink(em, campaignId) : [],
     };
   }
 
-  private async perLink(
+  /**
+   * `opened` and `clicked` count sent e-mails only, the ones the rates divide by. An event counts as
+   * an open beside `opened_at`: until 0.117.0 that column stayed empty (issue #3245), and a click
+   * without an open means that the reader's mail client did not load the image.
+   */
+  private async counts(
     em: EntityManager,
-    recordIds: string[],
-  ): Promise<Array<{ url: string; clicks: number }>> {
-    const events = await em.find(NewsletterEngagementEvent, {
-      sendRecordId: { $in: recordIds },
-      type: 'click',
-    });
-    const counts = new Map<string, number>();
-    for (const e of events) {
-      const url = e.url ?? '';
-      counts.set(url, (counts.get(url) ?? 0) + 1);
-    }
-    return [...counts.entries()].map(([url, clicks]) => ({ url, clicks }));
+    campaignId: string,
+  ): Promise<{ sent: number; failed: number; opened: number; clicked: number }> {
+    const rows = (await em.getConnection().execute(
+      `select count(*) filter (where r.status = 'sent')::int as sent,
+              count(*) filter (where r.status in ('failed', 'bounced', 'complained'))::int as failed,
+              count(*) filter (
+                where r.status = 'sent'
+                  and (r.opened_at is not null
+                       or exists (select 1
+                                    from newsletter_engagement_events e
+                                   where e.send_record_id = r.id and e.type in ('open', 'click')))
+              )::int as opened,
+              count(*) filter (where r.status = 'sent' and r.click_count > 0)::int as clicked
+         from newsletter_send_records r
+        where r.campaign_id = ?`,
+      [campaignId],
+      'all',
+      em.getTransactionContext(),
+    )) as Array<{ sent: number; failed: number; opened: number; clicked: number }>;
+    return rows[0]!;
+  }
+
+  private async perLink(em: EntityManager, campaignId: string): Promise<Array<{ url: string; clicks: number }>> {
+    return (await em.getConnection().execute(
+      `select coalesce(e.url, '') as url, count(*)::int as clicks
+         from newsletter_engagement_events e
+         join newsletter_send_records r on r.id = e.send_record_id
+        where r.campaign_id = ? and e.type = 'click'
+        group by coalesce(e.url, '')
+        order by clicks desc, url`,
+      [campaignId],
+      'all',
+      em.getTransactionContext(),
+    )) as Array<{ url: string; clicks: number }>;
   }
 }

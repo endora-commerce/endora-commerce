@@ -5,6 +5,7 @@ import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, type ChannelMemberEntityType } from 
 import { normalizeEmailAddress } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type {
+  AdminI18nTranslatePort,
   AuthSessionPort,
   CustomerAccountAdminSearchPort,
   CustomerAccountCommandPort,
@@ -19,12 +20,14 @@ import type {
   CustomerGroupReadPort,
   CustomerPasswordResetPort,
   CustomerPasswordStatePort,
+  CustomerSocialLoginPort,
   CustomerPasswordVerificationPort,
   CustomerRolePort,
   CustomerRollupScopePort,
   MfaEnrolmentStatePort,
   MfaLoginPort,
   OrganizationRoleReadPort,
+  SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type {
   AttemptCounterStore,
@@ -43,10 +46,11 @@ import {
 } from '@endora-commerce/platform/kernel';
 import { registerCustomerAccountAuditReferences } from './services/audit-references.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type { RequireAdminFactory, RequireCustomerGuard } from '@endora-commerce/platform/kernel';
+import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from './entities/customer-account.entity.js';
+import { CustomerCommunicationConsent } from './entities/customer-communication-consent.entity.js';
 import { CustomerGroup } from './entities/customer-group.entity.js';
 import { PasswordResetToken } from './entities/password-reset-token.entity.js';
 import { prepareCustomerAccountCreate } from './commands/customer-account-create.command.js';
@@ -75,6 +79,15 @@ import { CustomerGroupReadService } from './services/customer-group-read-port.js
 import { CustomerGroupService } from './services/customer-group-service.js';
 import { CustomerRollupScopeService } from './services/customer-rollup-scope.js';
 import { PasswordResetService } from './services/password-reset-service.js';
+import { CommunicationConsentPurposeRegistry } from './services/communication-consent-purpose-registry.js';
+import { CommunicationConsentSenders, createConsentSenderSettingValidator } from './services/communication-consent-sender.js';
+import { CommunicationConsentService } from './services/communication-consent-service.js';
+import {
+  createConsentWithdrawalLinks,
+  type ConsentLinkSeal,
+  type ConsentWithdrawalLinks,
+} from './services/consent-withdrawal-links.js';
+import { registerCommunicationConsentRoutes } from './routes.communication-consents.js';
 import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.js';
 import type { MembershipPort } from '@endora-commerce/contracts';
 import type { RecordMergeService } from '@endora-commerce/platform/kernel';
@@ -90,7 +103,7 @@ import {
  * `customer_accounts` — one customer auth service, where there were two
  * (feature 072, wave 1, T094).
  *
- * The module owns no routes: `organizations` serves customer login and
+ * The module serves no sign-in route: `organizations` serves customer login and
  * registration, `customers` serves the self-service surface. Both built their
  * own `CustomerAuthService`, and the third constructor argument differed:
  *
@@ -171,18 +184,21 @@ export interface CustomerAccountsCradle {
    * a verified provider e-mail to an account, and create one when nothing
    * matches and the platform allows an org-less registration.
    */
-  readonly customerSocialLoginPort: {
-    resolveByEmail(email: string): Promise<{ id: string } | null>;
-    resolveById(id: string): Promise<{ id: string } | null>;
-    autoCreate(
-      email: string,
-      context: { salesChannelId: string | null; preferredLanguage?: string | null },
-    ): Promise<{ id: string } | null>;
-  };
+  readonly customerSocialLoginPort: CustomerSocialLoginPort;
   readonly customerAuthService: CustomerAuthService;
   readonly passwordResetService: PasswordResetService;
   readonly customerAuthenticationThrottle: CustomerAuthenticationThrottle;
   readonly customerGroupService: CustomerGroupService;
+  readonly requireCustomer: RequireCustomerGuard;
+  /**
+   * The platform's purpose-bound seal, named by its shape: a module never imports the platform's
+   * composition subpath (`check:platform-surface`).
+   */
+  readonly cursorSeal: ConsentLinkSeal;
+  readonly consentWithdrawalLinks: ConsentWithdrawalLinks;
+  readonly communicationConsentPurposeRegistry: CommunicationConsentPurposeRegistry;
+  readonly communicationConsentSenders: CommunicationConsentSenders;
+  readonly communicationConsentPort: CommunicationConsentService;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -697,7 +713,7 @@ export function registerModule(ctx: ModuleContext): void {
    * platform-wide question "may an account exist without an Organization" is in
    * any case about *this* table.
    */
-  ctx.di.providePort(
+  ctx.di.providePort<CustomerSocialLoginPort>(
     'customerSocialLoginPort',
     ctx
       .asFunction(({ emFactory }: CustomerAccountsCradle) => ({
@@ -870,13 +886,68 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
-  // The module's only routes. They are the customer-group admin surface and
-  // nothing else — customer login, registration and self-service stay with
+  // The customer-group admin surface. Customer login, registration and self-service stay with
   // `organizations` and `customers`, which own those screens.
   ctx.routes(async (app) => {
     await registerCustomerGroupAdminRoutes(app, {
       customerGroupService: () => ctx.cradle<CustomerAccountsCradle>().customerGroupService,
       requireAdmin: deferRequireAdmin(() => ctx.cradle<CustomerAccountsCradle>().requireAdmin),
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // The communication-consent register
+  // (`specs/215-product-reviews/contracts/communication-consents.md`): consents to e-mails that need one.
+  // It lives in this module because this module cannot be switched off, so a customer can always withdraw,
+  // whether or not the module that sends the e-mail is on. That module declares its purpose in the registry
+  // and is asked for its presence at every read; nothing here names one.
+  // ---------------------------------------------------------------------------
+
+  ctx.di.providePort(
+    'communicationConsentPurposeRegistry',
+    ctx.asFunction(() => new CommunicationConsentPurposeRegistry((id) => effectiveState.isPresent(id))).singleton(),
+  );
+  ctx.di.register({
+    consentWithdrawalLinks: ctx
+      .asFunction(({ cursorSeal }: CustomerAccountsCradle) => createConsentWithdrawalLinks(cursorSeal))
+      .singleton(),
+  });
+  ctx.di.register({
+    communicationConsentSenders: ctx
+      .asFunction(
+        () =>
+          new CommunicationConsentSenders({
+            settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+            channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+          }),
+      )
+      .singleton(),
+  });
+  // A contribution, so no presence probe: the registry asks for the contributor's presence at each write.
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(createConsentSenderSettingValidator());
+  });
+  const messages = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
+  ctx.di.providePort(
+    'communicationConsentPort',
+    ctx
+      .asFunction(
+        ({ emFactory, consentWithdrawalLinks, communicationConsentSenders }: CustomerAccountsCradle) =>
+          new CommunicationConsentService({
+            emFactory,
+            commandBus: () => ctx.cradle<CustomerAccountsCradle>().commandBus,
+            purposes: lazyPort<CommunicationConsentPurposeRegistry>(ctx, 'communicationConsentPurposeRegistry'),
+            senders: communicationConsentSenders,
+            links: consentWithdrawalLinks,
+            translate: (moduleId, key, language) => messages.translate(moduleId, key, language),
+          }),
+      )
+      .singleton(),
+  );
+  ctx.routes(async (app) => {
+    await registerCommunicationConsentRoutes(app, {
+      consents: () => ctx.cradle<CustomerAccountsCradle>().communicationConsentPort,
+      requireCustomer: (request) => ctx.cradle<CustomerAccountsCradle>().requireCustomer(request),
     });
   });
 
@@ -971,7 +1042,7 @@ export function registerModule(ctx: ModuleContext): void {
  * module became a package, so the registered set is the same list in the same
  * sequence.
  */
-export const entities = [CustomerAccount, CustomerGroup, PasswordResetToken];
+export const entities = [CustomerAccount, CustomerGroup, PasswordResetToken, CustomerCommunicationConsent];
 
 /**
  * The sales-channel membership bridge this module owns (feature 120, FR-015).

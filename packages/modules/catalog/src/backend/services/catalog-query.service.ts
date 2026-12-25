@@ -1,4 +1,5 @@
 import { raw } from '@mikro-orm/core';
+import { withProductOfferJsonLd } from './product-structured-data.js';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Product } from '../entities/product.entity.js';
 import { ProductVariant } from '../entities/product-variant.entity.js';
@@ -18,6 +19,7 @@ import { GroupedItem } from '../entities/grouped-item.entity.js';
 import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.js';
 import { BundleSlot } from '../entities/bundle-slot.entity.js';
 import { BundleSlotOption } from '../entities/bundle-slot-option.entity.js';
+import { vatRateFieldFor, type BuyerVatRates } from './product-vat-rates.js';
 import { resolvePrimaryAssetUrls } from './primary-asset-url.js';
 import { effectiveGallery, loadGalleryScopes } from './gallery-scopes.js';
 import { loadAttachmentsAtScope, loadPackagingUnitNamesAtScope } from './attachment-packaging-scopes.js';
@@ -31,6 +33,7 @@ import {
 } from './storefront-value-overrides.js';
 import {
   availabilityCondition,
+  type AvailabilityCondition,
   type ListingCondition,
 } from './product-availability.sql.js';
 import {
@@ -50,7 +53,9 @@ import {
   type ScopedProduct,
 } from './product-availability.service.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
+import type { ProductCountListing, ProductCountOutcome } from './product-count-cache.js';
 import { findCurrentKeyHolder, loadEffectiveKeys } from './url-key-resolution.service.js';
+import { effectiveCategoryKeysAt } from './category-storefront-paths.js';
 import {
   ANONYMOUS_PRODUCT_AUDIENCE,
   ERROR_CODES,
@@ -90,6 +95,7 @@ import {
   type ProductPageContentAttribute,
   type ProductListSort,
   type ProductPagePaths,
+  type ProductListPageInfo,
   type ProductSummary,
   type ProductVariant as VariantDto,
   type SeoProductMetaValues,
@@ -97,11 +103,14 @@ import {
   type ScopeLevel,
 } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { categoriesShownInChannel } from './category-channel-scope.js';
+import { currentCategorySlug, formerCategorySlugs } from './category-former-slugs.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
 import { attributeFilterMatches } from './attribute-filter-match.js';
-import { countFacets, type FacetResult } from './facet-counts.js';
+import { facetResults, type FacetResult } from './facet-counts.js';
+import { facetCountsStatement, type FacetCountsRow, type FacetSqlAttribute } from './facet-counts.sql.js';
 import { productSummaryText } from './product-summary-text.js';
 import { resolvePageBuilderLanguage, type PageBuilderEnvelope } from './page-builder-content.js';
 import { contentAttributeMembers, type SetMemberRow } from './product-content.service.js';
@@ -213,6 +222,8 @@ export interface CatalogQueryContext {
    * by nobody. Two route files pass it; `tsc` names the third.
    */
   audience: ProductAudience;
+  /** Issue #3164 — the buyer's VAT rates, for the products a product answers with it. */
+  vatRates?: BuyerVatRates | undefined;
   /**
    * Language preference — BCP-47. Used to pick the right string out of the
    * multilingual JSONB blobs. Falls back to the Sales Channel's default language,
@@ -289,7 +300,7 @@ export interface FilterNarrowing {
   categorySlug?: string | undefined;
   /**
    * Issue #1380 — the listing's `filter[attr.<key>]` selection. Each facet is
-   * counted under every selected filter **but its own** (see `countFacets`);
+   * counted under every selected filter **but its own** (see `facetResults`);
    * a key that is not filterable is refused as `listProducts` refuses it.
    */
   attributeFilters?: Record<string, string[]> | undefined;
@@ -313,6 +324,22 @@ export interface ListProductsParams {
   /** Feature 086 — inclusive bounds on the viewer's own resolved unit price. */
   minPrice?: number | undefined;
   maxPrice?: number | undefined;
+  /**
+   * `specs/221-numbered-pagination/` FR-041 — page N of the default ordering, `limit` a page: read
+   * by `offset (N − 1) × limit` under {@link LISTING_STATEMENT_TIME_LIMIT}. The route refuses it
+   * beside a cursor, a text query, ids, `changedSince`, another ordering or a price bound
+   * (`productListPageRefusals`); here a cursor beside it is ignored.
+   */
+  page?: number | undefined;
+}
+
+/** `specs/221-numbered-pagination/` — what {@link CatalogQueryService.listProducts} may consult beside its params. */
+export interface ListProductsOptions {
+  /**
+   * FR-043 — the listing's product count as the count cache holds it for this caller, **read from
+   * the cache only**: `undefined` when none is cached. Asked only for a page beyond the first.
+   */
+  knownCount?: ((listing: ProductCountListing) => Promise<number | undefined>) | undefined;
 }
 
 /**
@@ -603,6 +630,17 @@ export type ResolveSeoProductMeta = (input: {
   fallback: SeoProductMetaValues;
 }) => Promise<SeoProductMetaValues | null>;
 
+/**
+ * `specs/221-numbered-pagination/` FR-050 — the statement time limit of a numbered page read and of
+ * the product count. A page read that reaches it fails as any failed listing read does; a count
+ * answers `null`.
+ */
+export const LISTING_STATEMENT_TIME_LIMIT = '5s';
+
+/** PostgreSQL's `query_canceled`, which a reached `statement_timeout` raises; MikroORM copies `code` onto its exception. */
+const isStatementTimeout = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '57014';
+
 export interface ListResult<T> {
   data: T[];
   pagination: { cursor: string | null; hasMore: boolean; limit: number };
@@ -757,6 +795,20 @@ export class CatalogQueryService {
     }
   }
 
+  /**
+   * Issue #2680 — which of `categoryIds` the channel shows, by the one statement of the rule
+   * (`categoriesShownInChannel`). Reachability is the caller's to ask.
+   */
+  async #categoriesShownAmong(em: EntityManager, channelId: string, categoryIds: readonly string[]): Promise<Set<string>> {
+    if (categoryIds.length === 0) return new Set();
+    const shown = categoriesShownInChannel(this.#requireChannelMembership(), channelId);
+    const rows = await em.execute<Array<{ id: string }>>(
+      `select c."id"::text as "id" from "categories" c where c."id" = any(array[?]::uuid[]) and ${shown.sql('c')}`,
+      [[...categoryIds], ...shown.params],
+    );
+    return new Set(rows.map((row) => row.id));
+  }
+
   #requireChannelMembership(): SalesChannelMembershipPort {
     if (!this.channelMembership) {
       throw new Error(
@@ -785,7 +837,7 @@ export class CatalogQueryService {
   }
 
   /** {@link availabilityCondition} for this scope — a description; the caller makes the `raw()` key. */
-  #availabilityNarrowing(scope: PageAvailabilityScope): ListingCondition {
+  #availabilityNarrowing(scope: PageAvailabilityScope): AvailabilityCondition {
     return availabilityCondition(
       {
         channelId: scope.channel.id,
@@ -1055,15 +1107,18 @@ export class CatalogQueryService {
     );
 
     const ids = [...productIds];
-    const catRows = await em.execute<{ product_id: string; slug: string }[]>(
-      `select pc.product_id::text as product_id, c.slug
+    const catRows = await em.execute<{ product_id: string; category_id: string; slug: string }[]>(
+      `select pc.product_id::text as product_id, c.id::text as category_id, c.slug
          from product_categories pc
          join categories c on c.id = pc.category_id
         where pc.product_id in (${ids.map(() => '?').join(',')})
         order by pc.product_id, pc.category_id`,
       ids,
     );
+    // Issue #2680 — a card names only the categories the request's channel shows.
+    const shownCategories = await this.#categoriesShownAmong(em, channelId, [...new Set(catRows.map((row) => row.category_id))]);
     for (const row of catRows) {
+      if (!shownCategories.has(row.category_id)) continue;
       const slugs = categorySlugsByProduct.get(row.product_id) ?? [];
       slugs.push(row.slug);
       categorySlugsByProduct.set(row.product_id, slugs);
@@ -1127,7 +1182,8 @@ export class CatalogQueryService {
   async listProducts(
     params: ListProductsParams,
     ctx: CatalogQueryContext,
-  ): Promise<ListResult<ProductSummary>> {
+    options: ListProductsOptions = {},
+  ): Promise<ListResult<ProductSummary> & { pageInfo?: ProductListPageInfo }> {
     // Issue #420 — refused before anything is read, the cursor included. The
     // answer travels on with the context, so a walk that re-enters this method
     // (`#listUnordered`) does not resolve it again.
@@ -1183,17 +1239,41 @@ export class CatalogQueryService {
     // name, feature 163 D6) for `name`. Decoded here; its `where` fragment is
     // made in the statement below, because under `name` it is a `raw()` key.
     const keyset = this.#keysetFor(params.sort, ctx);
-    const decodedCursor = params.cursor
-      ? keyset.parse(decodeObjectCursor<unknown>(params.cursor))
-      : null;
+    // `specs/221-numbered-pagination/` — a numbered page is cut by position, so it has no cursor to
+    // start from; its answer names the page it is.
+    const pageInfo: ProductListPageInfo | undefined =
+      params.page === undefined ? undefined : { page: params.page, pageSize: params.limit };
+    const decodedCursor =
+      params.cursor && pageInfo === undefined ? keyset.parse(decodeObjectCursor<unknown>(params.cursor)) : null;
+    const nothing = (): ListResult<ProductSummary> & { pageInfo?: ProductListPageInfo } => ({
+      data: [],
+      pagination: { cursor: null, hasMore: false, limit: params.limit },
+      ...(pageInfo !== undefined ? { pageInfo } : {}),
+    });
 
     // Issue #151 — everything that decides whether a row is on the listing is
     // part of the statement the page is cut from. See `#listingNarrowing`.
-    const narrowing = await this.#listingNarrowing(em, params, scope);
+    const categoryIds = await this.#listingCategoryIds(em, params, scope.channel.id);
+    const narrowing = this.#narrowingFor(categoryIds, scope);
     if (narrowing === null) {
       // The category names nothing a storefront may browse, so no row matches
       // and there is no statement worth issuing.
-      return { data: [], pagination: { cursor: null, hasMore: false, limit: params.limit } };
+      return nothing();
+    }
+
+    // FR-043 — a page that starts at least one full page beyond the count cached for this caller is
+    // past the end, and is answered without reading a product. The margin of one page lets a listing
+    // that has just grown answer its new last page. Only the cache is asked: with no count cached
+    // the page is read as any other, and nothing waits for a count.
+    const offset = pageInfo === undefined ? 0 : (pageInfo.page - 1) * params.limit;
+    if (offset > 0 && options.knownCount !== undefined) {
+      const known = await options.knownCount({
+        channelId: scope.channel.id,
+        languageCode: scope.languageCode,
+        categoryIds,
+        attributeFilters: params.attributeFilters ?? {},
+      });
+      if (known !== undefined && offset >= known + params.limit) return nothing();
     }
 
     // Over-fetch by one to detect hasMore — one more **matching** row, which is
@@ -1207,17 +1287,31 @@ export class CatalogQueryService {
     // querying is held for the life of the process — which an anonymous caller
     // could repeat at will. Nothing may sit between the two: no `await`, no
     // early return, nothing that can throw.
-    const products = await em.find(
-      Product,
-      {
-        $and: [
-          where,
-          ...(decodedCursor ? [keyset.after(decodedCursor)] : []),
-          ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
-        ],
-      },
-      { limit: params.limit + 1, orderBy: keyset.orderBy() },
-    );
+    //
+    // A numbered page (`specs/221-numbered-pagination/`) is the same statement with an offset, under
+    // the listing's statement time limit (FR-050): one that reaches it fails the request as any
+    // failed listing read does. The availability condition stays in its row-by-row form — the
+    // statement stops at `limit + 1` rows, which is what that form is for (issue #2845).
+    const products =
+      pageInfo === undefined
+        ? await em.find(
+            Product,
+            {
+              $and: [
+                where,
+                ...(decodedCursor ? [keyset.after(decodedCursor)] : []),
+                ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
+              ],
+            },
+            { limit: params.limit + 1, orderBy: keyset.orderBy() },
+          )
+        : await this.#underListingTimeLimit(em, (tx) =>
+            tx.find(
+              Product,
+              { $and: [where, ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] }))] },
+              { limit: params.limit + 1, offset, orderBy: keyset.orderBy() },
+            ),
+          );
 
     const hasMore = products.length > params.limit;
     const page = hasMore ? products.slice(0, params.limit) : products;
@@ -1260,6 +1354,7 @@ export class CatalogQueryService {
     return {
       data: summaries,
       pagination: { cursor: nextCursor, hasMore, limit: params.limit },
+      ...(pageInfo !== undefined ? { pageInfo } : {}),
     };
   }
 
@@ -1319,16 +1414,33 @@ export class CatalogQueryService {
     em: EntityManager,
     params: Pick<ListProductsParams, 'categorySlug'>,
     scope: PageAvailabilityScope,
-  ): Promise<ListingCondition[] | null> {
+  ): Promise<[AvailabilityCondition, ...ListingCondition[]] | null> {
     // First, because it is the one part that can end the request: an unknown,
     // inactive or deleted category means no row matches.
-    let categoryIds: string[] | null = null;
-    if (params.categorySlug) {
-      categoryIds = await this.#categoryTreeIds(em, params.categorySlug);
-      if (categoryIds.length === 0) return null;
-    }
+    return this.#narrowingFor(await this.#listingCategoryIds(em, params, scope.channel.id), scope);
+  }
 
-    const conditions: ListingCondition[] = [this.#availabilityNarrowing(scope)];
+  /**
+   * The category and its active subtree, as far as the channel shows them (issue #2680); `null`
+   * without a category, empty for one naming nothing. A numbered page, its product count and the
+   * count's cache key all come from these ids, so none can disagree about what the channel shows.
+   */
+  async #listingCategoryIds(
+    em: EntityManager,
+    params: Pick<ListProductsParams, 'categorySlug'>,
+    channelId: string,
+  ): Promise<string[] | null> {
+    return params.categorySlug ? this.#categoryTreeIds(em, params.categorySlug, channelId) : null;
+  }
+
+  /** {@link #listingNarrowing} over category ids already resolved. */
+  #narrowingFor(
+    categoryIds: string[] | null,
+    scope: PageAvailabilityScope,
+  ): [AvailabilityCondition, ...ListingCondition[]] | null {
+    if (categoryIds !== null && categoryIds.length === 0) return null;
+
+    const conditions: [AvailabilityCondition, ...ListingCondition[]] = [this.#availabilityNarrowing(scope)];
 
     if (categoryIds !== null) {
       const ids = categoryIds;
@@ -1724,7 +1836,9 @@ export class CatalogQueryService {
     availability: PageAvailabilityScope,
     filters: ListingFilters,
   ): Promise<PriceWalkScope> {
-    const categoryIds = params.categorySlug ? await this.productIdsInCategoryTree(em, params.categorySlug) : null;
+    const categoryIds = params.categorySlug
+      ? await this.productIdsInCategoryTree(em, params.categorySlug, ctx.resolvedChannel.id)
+      : null;
     const named = params.ids && params.ids.length > 0 ? params.ids : null;
     const restrictToProductIds = named
       ? named.filter((id) => categoryIds === null || categoryIds.has(id))
@@ -2140,7 +2254,8 @@ export class CatalogQueryService {
    * `productPath()` here because only catalog knows the channel's URL languages
    * and where the product is available. An alternate is listed only for a channel
    * language where the product is available to the **anonymous** audience,
-   * whoever is asking: `hreflang` tells a crawler what it may open.
+   * whoever is asking: `hreflang` tells a crawler what it may open. The same holds
+   * for `x-default` (spec 217).
    */
   #pagePaths(
     product: Product,
@@ -2168,8 +2283,11 @@ export class CatalogQueryService {
       )
       .map((languageCode) => ({ languageCode, path: pathAt(languageCode) }));
     // Feature 167 (url-shape §8) — `x-default` is the unprefixed URL of the key at the
-    // channel's default language, in both setting states.
-    const xDefault = productDefaultPath(keys.get(channel.defaultLanguage) ?? product.slug);
+    // channel's default language, in both setting states. Spec 217 — none when that
+    // language's version is not open to anonymous visitors, as the sitemap.
+    const xDefault = alternates.some((alternate) => alternate.languageCode === channel.defaultLanguage)
+      ? productDefaultPath(keys.get(channel.defaultLanguage) ?? product.slug)
+      : null;
     return { canonical: pathAt(scope.languageCode), alternates, xDefault };
   }
 
@@ -2218,8 +2336,10 @@ export class CatalogQueryService {
     const categoryIds = categoryRows.map((r) => r.category_id);
     // Feature 068 — the PDP breadcrumb/category list is customer-facing: skip
     // deactivated categories, and deleted ones (never filtered here before).
+    // Issue #2680 — and categories the request's channel does not show.
+    const shownCategories = await this.#categoriesShownAmong(em, channel.id, categoryIds);
     const categories = await em.find(Category, {
-      id: { $in: categoryIds },
+      id: { $in: categoryIds.filter((id) => shownCategories.has(id)) },
       deletedAt: null,
       isActive: true,
     });
@@ -2390,6 +2510,15 @@ export class CatalogQueryService {
         fallback: derivedSeo,
       })) ?? derivedSeo;
 
+    // Feature 214 (FR-011) — each category's effective key at this request's (C, L); `slug` stays
+    // the Global key.
+    const categoryKeys = await effectiveCategoryKeysAt(
+      em,
+      categories,
+      channel.id,
+      this.#availabilityScope(ctx).languageCode,
+    );
+
     const detail: ProductDetail = {
       ...summary,
       description: descriptionText,
@@ -2410,6 +2539,7 @@ export class CatalogQueryService {
         id: c.id,
         name: this.pickLang(c.name, ctx.preferredLanguage, channel),
         slug: c.slug,
+        urlKey: categoryKeys.get(c.id) ?? c.slug,
       })),
       paths: this.#pagePaths(product, scopeRows, ctx, keysByLanguage),
       seo: {
@@ -2421,26 +2551,18 @@ export class CatalogQueryService {
           imageUrl: seoMeta.ogImageUrl,
         },
       },
-      structuredDataJsonLd: {
-        '@context': 'https://schema.org/',
-        '@type': 'Product',
-        name: nameText,
-        sku: product.sku,
-        description: descriptionText,
-        ...(summary.price
-          ? {
-              offers: {
-                '@type': 'Offer',
-                price: summary.price.amount,
-                priceCurrency: summary.price.currency,
-                availability:
-                  summary.stockIndicator === 'out_of_stock'
-                    ? 'https://schema.org/OutOfStock'
-                    : 'https://schema.org/InStock',
-              },
-            }
-          : {}),
-      },
+      // Issue #3160 — the offer states the price the page shows. The VAT rate is not known here, so
+      // this is the net, marked as net; the public product route writes it again with the rate.
+      structuredDataJsonLd: withProductOfferJsonLd({
+        ...summary,
+        structuredDataJsonLd: {
+          '@context': 'https://schema.org/',
+          '@type': 'Product',
+          name: nameText,
+          sku: product.sku,
+          description: descriptionText,
+        },
+      }),
       ...(attributeSetEntity
         ? {
             attributeSet: {
@@ -2500,6 +2622,7 @@ export class CatalogQueryService {
         {
           resolvedChannel: ctx.resolvedChannel,
           audience: ctx.audience,
+          ...(ctx.vatRates ? { vatRates: ctx.vatRates } : {}),
           ...(ctx.preferredLanguage ? { preferredLanguage: ctx.preferredLanguage } : {}),
         },
       );
@@ -2635,6 +2758,7 @@ export class CatalogQueryService {
         name: string;
         primaryAssetUrl: string | null;
         price: { amount: number; currency: string } | null;
+        vatRate?: number | null;
       }
     >
   > {
@@ -2645,6 +2769,7 @@ export class CatalogQueryService {
       name: string;
       primaryAssetUrl: string | null;
       price: { amount: number; currency: string } | null;
+      vatRate?: number | null;
     }>();
     if (ids.length === 0) return result;
     // Feature 163 — a child or option off at (C, L), outside its window or
@@ -2671,6 +2796,7 @@ export class CatalogQueryService {
     const overrideCtx = this.#overrideContext(channel, ctx.preferredLanguage);
     // Feature 163 (R28) — a child's link is its effective key at (C, L).
     const effectiveKeys = await this.#effectiveKeysAt(em, products, ctx);
+    const vatRateOf = await vatRateFieldFor(ctx.vatRates, products);
     for (const p of products) {
       const price = this.#summaryPrice(resolvedPrices, p.id);
       result.set(p.id, {
@@ -2685,6 +2811,7 @@ export class CatalogQueryService {
         ) ?? '',
         primaryAssetUrl: assetUrlByProduct.get(p.id) ?? null,
         price,
+        ...vatRateOf(p),
       });
     }
     return result;
@@ -2694,17 +2821,26 @@ export class CatalogQueryService {
   // Categories
   // ------------------------------------------------------------------
 
+  /** Issue #3087 — {@link currentCategorySlug}, for a reader that does not go through this service. */
+  async currentCategorySlug(slug: string): Promise<string> {
+    return currentCategorySlug(this.emFactory(), slug);
+  }
+
   async getCategoryTree(ctx: CatalogQueryContext): Promise<CategoryNode[]> {
     const em = this.emFactory();
     const channel = ctx.resolvedChannel;
     // Feature 068 — an inactive category is invisible to customers, and so is
     // everything under it: its children never reach `build()` because only
     // roots seed the walk.
-    const rows = await em.find(
+    // Issue #2680 — and a category the request's channel does not show is left out: the rule
+    // closes over the ancestors, so a hidden category's subtree is hidden with it.
+    const listed = await em.find(
       Category,
       { deletedAt: null, isActive: true },
       { orderBy: { sortOrder: 'asc' } },
     );
+    const shown = await this.#categoriesShownAmong(em, channel.id, listed.map((row) => row.id));
+    const rows = listed.filter((row) => shown.has(row.id));
 
     // Directly-assigned products per category that this caller may see.
     const directSets = await this.directProductSetsByCategory(em, channel, this.#availabilityScope(ctx));
@@ -2733,12 +2869,27 @@ export class CatalogQueryService {
     };
     for (const root of byParent.get(null) ?? []) collectSubtree(root.id);
 
+    // Feature 214 (research R-14) — one more statement per tree read: the channel's key rows, so
+    // each node carries its effective key at (C, L); the consumer builds the link from it.
+    const urlKeys = await effectiveCategoryKeysAt(
+      em,
+      rows,
+      channel.id,
+      this.#availabilityScope(ctx).languageCode,
+      'channel',
+    );
+
+    // Issue #3087 — what a Page Builder document stored before the 0.117.0 upgrade.
+    const formerSlugs = await formerCategorySlugs(em);
+
     const build = (parentId: string | null): CategoryNode[] => {
       const children = byParent.get(parentId) ?? [];
       return children.map((c) => ({
         id: c.id,
         name: this.pickLang(c.name, ctx.preferredLanguage, channel),
         slug: c.slug,
+        urlKey: urlKeys.get(c.id) ?? c.slug,
+        ...(formerSlugs.has(c.id) ? { formerSlugs: formerSlugs.get(c.id) } : {}),
         sortOrder: c.sortOrder,
         productCount: subtreeCounts.get(c.id) ?? 0,
         children: build(c.id),
@@ -2795,6 +2946,8 @@ export class CatalogQueryService {
       if (!parent) throw notFound();
       parentId = parent.parentCategoryId ?? null;
     }
+    // Issue #2680 — a category the request's channel does not show has no page there.
+    if (!(await this.#categoriesShownAmong(em, ctx.resolvedChannel.id, [category.id])).has(category.id)) throw notFound();
 
     // Feature 172 (research R-12) — the one language walk product content shares.
     const resolved = resolvePageBuilderLanguage(category.content?.languages ?? {}, ctx);
@@ -2872,7 +3025,7 @@ export class CatalogQueryService {
    *  - issue #1380 — `categorySlug`, the category and its active subtree, by
    *    the listing's own narrowing (`#listingNarrowing`), and
    *    `attributeFilters`, the selection: each facet is counted under every
-   *    selected filter **but its own** (`countFacets`), so an option's count is
+   *    selected filter **but its own** (`facetResults`), so an option's count is
    *    what the listing shows once that option is added. A selected option
    *    nothing carries any more is still returned, at `0`.
    *
@@ -2880,8 +3033,8 @@ export class CatalogQueryService {
    * channel. The price range does not narrow the counts: resolving every
    * candidate's price for this viewer is the walk the listing budgets (FR-019).
    *
-   * The statements are the same whatever is selected: the selection is applied
-   * in memory, over the one product read the counts are taken from.
+   * The number of statements is the same whatever is selected: the selection
+   * is part of the one statement the counts come from.
    */
   async getFilterDefinitions(
     ctx: CatalogQueryContext,
@@ -2912,9 +3065,8 @@ export class CatalogQueryService {
     // channel. Issue #227 — a facet count is a disclosure too. "Brass (3)" on a
     // catalogue holding two brass products the caller may see is the third
     // one, named by arithmetic; feature 163 extends that to a product off at
-    // (C, L) or outside its window. Availability is in the statement and then
-    // the rule's own word on each row; the `raw()` key is made in the
-    // expression that executes it.
+    // (C, L) or outside its window. Availability is in the statement, and no
+    // product row leaves it (issue #2853).
     //
     // Issue #1380 — the listing's own narrowing: availability, and the category
     // subtree when one is named. `null` is a category naming nothing a
@@ -2925,33 +3077,15 @@ export class CatalogQueryService {
       narrowing.categorySlug ? { categorySlug: narrowing.categorySlug } : {},
       scope,
     );
-    const products =
-      listing === null
-        ? []
-        : await em.find(Product, {
-            $and: [
-              { deletedAt: null },
-              ...[...listing, ...matched].map((c) => ({ [raw(c.sql, c.params)]: [] })),
-            ],
-          });
-    const visibleIds = await this.#availableAmong(em, products, scope, true);
-    const visible = products.filter((p) => visibleIds.has(p.id));
     // Feature 163 (FR-017 b) — counts over the effective values a card shows at
-    // (channel, language): #384's walk over this channel's override rows.
-    const scopeOf = new Map(attrs.map((a) => [a.key, a.scopeLevels]));
-    const overrides = await loadChannelOverridesByProduct(em, visible.map((p) => p.id), channel.id);
-    const values: Array<Record<string, unknown>> = [];
-    for (const p of visible) {
-      values.push(
-        await effectiveAttributeValues(p.attributeValues ?? {}, overrides.get(p.id), effective, async () => scopeOf),
-      );
-    }
-
-    // Feature 012 / FR-029 — a facet with no value across the counted products
-    // is omitted (an option facet with no hit, a range with no min/max), unless
-    // something in it is selected (issue #1380). No product facet at all when
-    // the category names nothing.
-    const counted = listing === null ? new Map<string, FacetResult>() : countFacets(attrs, values, selected);
+    // (channel, language). Feature 012 / FR-029 — a facet with no value across the
+    // counted products is omitted (an option facet with no hit, a range with no
+    // min/max), unless something in it is selected (issue #1380). No product facet
+    // at all when the category names nothing.
+    const counted =
+      listing === null
+        ? new Map<string, FacetResult>()
+        : await this.#countFacets(em, attrs, selected, effective, listing[0], [...listing.slice(1), ...matched]);
     const nonEmpty: FilterDefinition[] = [];
     for (const a of attrs) {
       const facet = counted.get(a.key);
@@ -2987,6 +3121,121 @@ export class CatalogQueryService {
     });
 
     return merged;
+  }
+
+  /**
+   * Issue #2853 — the facets of `attributes` over every product meeting `availability` and
+   * `conditions`, counted by the database: no product row reaches the process, so there is none for
+   * the rule's TypeScript form to judge again. All matching products are wanted, so the condition's
+   * joined form (issue #2845): over a catalogue of 300 000 the row-by-row filter takes several
+   * times as long.
+   */
+  async #countFacets(
+    em: EntityManager,
+    attributes: readonly FacetSqlAttribute[],
+    selected: Readonly<Record<string, readonly string[]>>,
+    effective: EffectiveValueScope,
+    availability: AvailabilityCondition,
+    conditions: readonly ListingCondition[],
+  ): Promise<Map<string, FacetResult>> {
+    const { joins, where } = availability.joined('p');
+    const statement = facetCountsStatement({
+      attributes,
+      selected,
+      scope: effective,
+      joins,
+      where: {
+        sql: [where.sql, ...conditions.map((c) => c.sql('p'))].join(' and '),
+        params: [...where.params, ...conditions.flatMap((c) => c.params)],
+      },
+      matches: (value, wanted) => this.#attributeCondition(value, wanted),
+    });
+    if (statement === null) return new Map();
+    const rows = await em.execute<FacetCountsRow[]>(statement.sql, statement.params);
+    return facetResults(attributes, statement.tally(rows), selected);
+  }
+
+  /**
+   * `specs/221-numbered-pagination/` FR-046 — the product count of a listing narrowed by `filter`
+   * (the listing's category and attribute filters, read by `parseListingFilterQuery`): what it is
+   * keyed by, and the count itself, for {@link ProductCountCache} to run when it has no answer, with
+   * the audience its key stands for.
+   *
+   * An attribute that is not filterable is refused here, as the listing refuses it. The count is
+   * `count(*)` over the listing's own narrowing with the availability condition in its **joined**
+   * form — every matching row is read, so the scope tables are joined once (issue #2845) — under the
+   * listing's statement time limit; reaching it is the outcome `'timeout'` (FR-050). A category that
+   * names nothing a storefront may browse counts 0 without a statement.
+   */
+  async prepareProductCount(
+    filter: { categorySlug?: string | undefined; attributeFilters?: Record<string, string[]> | undefined },
+    ctx: CatalogQueryContext,
+  ): Promise<{ listing: ProductCountListing; count: (audience: ProductAudience) => Promise<ProductCountOutcome> }> {
+    const params: ListProductsParams = {
+      limit: 0,
+      categorySlug: filter.categorySlug,
+      attributeFilters: filter.attributeFilters,
+    };
+    let attributeViews: CatalogAttributeView[] = [];
+    const keys = Object.keys(params.attributeFilters ?? {});
+    if (keys.length > 0) {
+      attributeViews = await this.#requireAttributeRead().listAll();
+      this.#assertFilterable(keys, attributeViews);
+    }
+    const em = this.emFactory();
+    const scope = this.#availabilityScope(ctx);
+    const categoryIds = await this.#listingCategoryIds(em, params, scope.channel.id);
+    const filters = await this.#listingFilters(params, ctx, attributeViews);
+    const listing: ProductCountListing = {
+      channelId: scope.channel.id,
+      languageCode: scope.languageCode,
+      categoryIds,
+      attributeFilters: params.attributeFilters ?? {},
+    };
+    return {
+      listing,
+      count: async (audience) => {
+        const narrowing = this.#narrowingFor(categoryIds, { ...scope, audience });
+        if (narrowing === null) return 0;
+        const [availability, ...rest] = narrowing;
+        const conditions = [...rest, ...filters.conditions];
+        const { joins, where } = availability.joined('p');
+        try {
+          return await this.#underListingTimeLimit(em, async (tx) => {
+            const rows = await tx.execute<Array<{ total: string | number }>>(
+              `select count(*) as "total" from products p ${joins.sql} ` +
+                `where ${[where.sql, ...conditions.map((c) => c.sql('p'))].join(' and ')}`,
+              [...joins.params, ...where.params, ...conditions.flatMap((c) => c.params)],
+            );
+            return Number(rows[0]?.total ?? 0);
+          });
+        } catch (error) {
+          rethrowIfModuleDisabled(error);
+          if (!isStatementTimeout(error)) throw error;
+          this.log?.warn({ err: error, listing }, 'catalog: the product count reached its statement time limit');
+          return 'timeout';
+        }
+      },
+    };
+  }
+
+  /**
+   * `specs/221-numbered-pagination/` FR-050 — `run` inside a transaction of its own (a savepoint
+   * inside a caller's) whose statements are bounded by {@link LISTING_STATEMENT_TIME_LIMIT}: the
+   * precedent of spec 208's bound in `catalog-admin.service.ts`. `set_config(…, true)` is local to
+   * the transaction; the previous value is put back after a success, and a failure rolls the
+   * setting back with the transaction.
+   */
+  async #underListingTimeLimit<T>(em: EntityManager, run: (tx: EntityManager) => Promise<T>): Promise<T> {
+    return em.transactional(async (tx) => {
+      const [current] = await tx.execute<Array<{ previous: string }>>(
+        `select current_setting('statement_timeout') as "previous"`,
+      );
+      await tx.execute(`select set_config('statement_timeout', ?, true)`, [LISTING_STATEMENT_TIME_LIMIT]);
+      const result = await run(tx);
+      await tx.execute(`select set_config('statement_timeout', ?, true)`, [current?.previous ?? '0']);
+      return result;
+    });
   }
 
   /**
@@ -3327,8 +3576,9 @@ export class CatalogQueryService {
   private async productIdsInCategoryTree(
     em: EntityManager,
     categorySlug: string,
+    channelId: string,
   ): Promise<Set<string>> {
-    const all = await this.#categoryTreeIds(em, categorySlug);
+    const all = await this.#categoryTreeIds(em, categorySlug, channelId);
     if (all.length === 0) return new Set();
 
     const rows = await em.execute<{ product_id: string }[]>(
@@ -3340,13 +3590,14 @@ export class CatalogQueryService {
 
   /**
    * The category a slug names and every active descendant of it — empty when
-   * the slug names nothing a storefront may browse.
+   * the slug names nothing a storefront may browse. Issue #2680 — on the channel: a category the
+   * channel does not show narrows to nothing, and contributes no products to a shown ancestor.
    */
-  async #categoryTreeIds(em: EntityManager, categorySlug: string): Promise<string[]> {
+  async #categoryTreeIds(em: EntityManager, categorySlug: string, channelId: string): Promise<string[]> {
     // Feature 068 — an inactive category narrows to nothing, and an inactive
     // branch contributes no products to an active ancestor.
     const root = await em.findOne(Category, {
-      slug: categorySlug,
+      slug: await currentCategorySlug(em, categorySlug),
       deletedAt: null,
       isActive: true,
     });
@@ -3365,7 +3616,8 @@ export class CatalogQueryService {
       all.push(...nextIds);
       frontier = nextIds;
     }
-    return all;
+    const shown = await this.#categoriesShownAmong(em, channelId, all);
+    return shown.has(root.id) ? all.filter((id) => shown.has(id)) : [];
   }
 
   /**

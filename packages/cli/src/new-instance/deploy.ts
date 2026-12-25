@@ -250,6 +250,9 @@ const BACKEND_ENVIRONMENT: readonly string[] = [
   '  # backend trusts none and every request looks like it came from your proxy.',
   '  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS}',
   '  TRUSTED_PROXY_ADDRESSES: ${TRUSTED_PROXY_ADDRESSES}',
+  '  # Requests a minute from one client address. Every page the storefront renders',
+  '  # counts as one client. Empty, the limit is 1000.',
+  '  BACKEND_RATE_LIMIT_MAX: ${BACKEND_RATE_LIMIT_MAX:-}',
   '  # Demo instances that publish an administrator password ONLY: `off` switches',
   '  # off the account-wide limit on wrong administrator passwords. Empty, the',
   '  # limit is on.',
@@ -1229,6 +1232,14 @@ const RUNTIME_INPUTS: readonly RuntimeInput[] = [
     example: '',
   },
   {
+    name: 'BACKEND_RATE_LIMIT_MAX',
+    meaning:
+      'How many requests one client address may make a minute. Empty, 1000. All pages the ' +
+      'storefront renders count as one client, so a storefront with much traffic needs more: ' +
+      'start with 10 requests per page view, times the page views a second to carry, times 60.',
+    example: '',
+  },
+  {
     name: 'ADMIN_AUTH_ACCOUNT_WIDE_LIMIT',
     meaning:
       'Leave empty. Exactly `off` switches off the limit on wrong administrator passwords ' +
@@ -1829,9 +1840,8 @@ const ADMIN_SERVER_CONF: readonly string[] = [
     [
       "default-src 'self'",
       "script-src 'self'",
-      // The page builder's stylesheet (`@puckeditor/core/puck.css`) loads its font from rsms.me.
-      "style-src 'self' 'unsafe-inline' https://rsms.me",
-      "font-src 'self' data: https://rsms.me",
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self' data:",
       "img-src 'self' data: blob: https: ${ADMIN_API_ORIGIN}",
       "media-src 'self' blob: https: ${ADMIN_API_ORIGIN}",
       "connect-src 'self' ${ADMIN_API_ORIGIN}",

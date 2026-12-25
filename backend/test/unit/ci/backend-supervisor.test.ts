@@ -90,6 +90,11 @@ describe('backend/scripts/supervise.mjs — the second copy of the storefront su
 });
 
 describe('the backend profile', () => {
+  it('removes nothing before the start: emptying the read cache is the storefront\'s alone (issue #3081)', () => {
+    expect(split(STOREFRONT_SCRIPT).profile).toContain('fetch-cache');
+    expect(readFileSync(BACKEND_SCRIPT, 'utf8')).not.toMatch(/fetch-cache|node:fs|rmSync/);
+  });
+
   it('probes /api/v1/_health on the port the backend binds, with a 5 s timeout and a 25 s kill grace', async () => {
     const { supervisorConfig } = await load(BACKEND_SCRIPT);
     expect(supervisorConfig({})).toEqual({

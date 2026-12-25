@@ -114,7 +114,7 @@ class FakeStore {
   }
 }
 
-function service(db: FakeDatabase, store: FakeStore): RedirectCompileService {
+function service(db: FakeDatabase, store: FakeStore, extra: Partial<CompileServiceDeps> = {}): RedirectCompileService {
   const deps: CompileServiceDeps = {
     emFactory: () => db.em(),
     channels: async () => [
@@ -128,6 +128,7 @@ function service(db: FakeDatabase, store: FakeStore): RedirectCompileService {
     sources: { list: () => [], lookup: () => null },
     store: store as unknown as RedirectMapStore,
     emit: () => undefined,
+    ...extra,
   };
   return new RedirectCompileService(deps);
 }
@@ -187,6 +188,35 @@ describe('RedirectCompileService ordering (213 T038; PR #2735 review S1, S2)', (
   });
 });
 
+describe('RedirectCompileService.forget (issue #3068)', () => {
+  it('drops the copy, and the one a compile already running writes after the drop', async () => {
+    const db = new FakeDatabase();
+    const store = new FakeStore();
+    const compiles = service(db, store);
+    const held = deferred();
+    db.readGates.push(held.promise);
+
+    const running = compiles.compile(CHANNEL);
+    await tick(); // it has read what it compiles from, and is held
+    const forgotten = compiles.forget([CHANNEL]);
+    held.resolve();
+    await running;
+    await forgotten;
+
+    expect(store.publicMap).toBeNull();
+  });
+
+  it('starts no compile: the next read does, once', async () => {
+    const db = new FakeDatabase();
+    const store = new FakeStore();
+    const compiles = service(db, store);
+    await Promise.all([compiles.forget([CHANNEL]), compiles.forget([CHANNEL]), compiles.forget([CHANNEL])]);
+    expect(db.state).toBeNull();
+    db.rules.push(rule('kept', '/kept'));
+    expect((await compiles.publicMap(CHANNEL)).rules.id).toEqual(['kept']);
+  });
+});
+
 describe('RedirectCompileService and the reconcile warning (213 T089, S5)', () => {
   it("keeps the channel's automatic_overflow warning as the record Command left it, and rewrites its own", async () => {
     const db = new FakeDatabase();
@@ -202,5 +232,92 @@ describe('RedirectCompileService and the reconcile warning (213 T089, S5)', () =
     };
     await service(db, new FakeStore()).compile(CHANNEL);
     expect(db.state?.['warnings']).toEqual([{ ruleId: null, code: 'automatic_overflow', count: 3 }]);
+  });
+});
+
+/**
+ * Issue #3113 — a module switched while no backend process runs. The serving copy outlives the
+ * process in Redis, so a process that starts compares the set of address-source owners each copy
+ * was compiled with against the owners present now, and drops the copies that differ.
+ */
+describe('RedirectCompileService and the owners a copy was compiled with (issue #3113)', () => {
+  class StampStore extends FakeStore {
+    owners: readonly string[] | null = null;
+    forgets = 0;
+    failRead = false;
+    override async write(channelId: string, tiers: { publicMap?: CompiledRedirectMap }, owners?: readonly string[]): Promise<void> {
+      await super.write(channelId, tiers);
+      this.owners = owners ?? null;
+    }
+    override async forget(): Promise<void> {
+      await super.forget();
+      this.owners = null;
+      this.forgets += 1;
+    }
+    async readOwners(channelIds: readonly string[]): Promise<Array<readonly string[] | null>> {
+      if (this.failRead) throw new Error('redis down');
+      return channelIds.map(() => this.owners);
+    }
+  }
+
+  function stamped(db: FakeDatabase, store: StampStore, present: { owners: string[] }) {
+    return service(db, store, { presentOwners: () => present.owners });
+  }
+
+  it('writes the owners present when the compile began, sorted', async () => {
+    const db = new FakeDatabase();
+    const store = new StampStore();
+    const compiles = stamped(db, store, { owners: ['cms', 'catalog', 'cms'] });
+    await compiles.compile(CHANNEL);
+    expect(store.owners).toEqual(['catalog', 'cms']);
+  });
+
+  it('writes the owners taken before the sources were read, so a switch during the compile reads as different', async () => {
+    const db = new FakeDatabase();
+    const store = new StampStore();
+    const present = { owners: ['catalog', 'cms'] };
+    const compiles = stamped(db, store, present);
+    const held = deferred();
+    db.readGates.push(held.promise);
+    const running = compiles.compile(CHANNEL);
+    await tick();
+    present.owners = ['catalog'];
+    held.resolve();
+    await running;
+    expect(store.owners).toEqual(['catalog', 'cms']);
+    expect(await compiles.forgetChangedSinceCompile([CHANNEL])).toEqual([CHANNEL]);
+  });
+
+  it('drops at start a copy compiled with other owners, and keeps one compiled with the same', async () => {
+    const db = new FakeDatabase();
+    const store = new StampStore();
+    const present = { owners: ['catalog', 'cms'] };
+    const compiles = stamped(db, store, present);
+    await compiles.compile(CHANNEL);
+
+    expect(await compiles.forgetChangedSinceCompile([CHANNEL])).toEqual([]);
+    expect(store.publicMap).not.toBeNull();
+
+    present.owners = ['catalog']; // cms switched off from the command line while nothing ran
+    expect(await compiles.forgetChangedSinceCompile([CHANNEL])).toEqual([CHANNEL]);
+    expect(store.publicMap).toBeNull();
+  });
+
+  it('drops a copy written before owners were recorded', async () => {
+    const db = new FakeDatabase();
+    const store = new StampStore();
+    const compiles = stamped(db, store, { owners: ['catalog'] });
+    store.publicMap = { rules: { id: [] } } as unknown as CompiledRedirectMap;
+    expect(await compiles.forgetChangedSinceCompile([CHANNEL])).toEqual([CHANNEL]);
+  });
+
+  it('reaches the caller when the owners cannot be read, and drops nothing', async () => {
+    const db = new FakeDatabase();
+    const store = new StampStore();
+    const compiles = stamped(db, store, { owners: ['catalog'] });
+    await compiles.compile(CHANNEL);
+    store.failRead = true;
+    await expect(compiles.forgetChangedSinceCompile([CHANNEL])).rejects.toThrow('redis down');
+    expect(store.forgets).toBe(0);
   });
 });

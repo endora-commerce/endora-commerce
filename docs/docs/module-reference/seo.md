@@ -31,7 +31,8 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | --- | --- | --- |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `catalog` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
-| `cms` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `admin_users` | no | degrades-without `adminUserReadPort` — The list of SEO metadata imports shows no administrator name. |
+| `cms` | no | degrades-without `cmsPageReadPort` — CMS pages get no meta tags and are withheld from the sitemap, which stays served. The SEO metadata sheet is not offered, and undoing its import names no CMS page by key. |
 | `url_redirects` | no | degrades-without `urlRedirectMapPort` — Sitemaps list every address as before; nothing redirects while URL redirects is off. |
 
 ## Permissions
@@ -43,7 +44,7 @@ _None._
 | Action | Opens | Permission |
 | --- | --- | --- |
 | `open-search-engine-robots` | `/settings` | `settings:read` |
-| `open-seo` | `/seo` | `catalog:write` |
+| `open-seo` | `/seo` | `catalog:read` |
 
 ## Settings
 
@@ -52,6 +53,7 @@ _None._
 | `seo.default_robots` | Default robots | `string` |
 | `seo.enabled` | SEO enabled | `boolean` |
 | `seo.llms_txt_additional` | Additional llms.txt content | `string` |
+| `seo.noindex_filtered_listings` | Do not index filtered listings | `string` |
 | `seo.robots_txt_custom` | Custom robots.txt instructions | `string` |
 
 ## Translations

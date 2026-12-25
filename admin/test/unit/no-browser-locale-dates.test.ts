@@ -41,11 +41,11 @@ const NUMBER_LEDGER: Record<string, { count: number; reason: string }> = {
   },
   'packages/modules/analytics/src/admin/pages/AnalyticsPage.tsx': { count: 2, reason: 'event counts' },
   'packages/modules/catalog/src/admin/components/ProductInventoryTab.tsx': { count: 2, reason: 'stock quantities' },
+  'packages/modules/inventory/src/admin/components/LastStockSync.tsx': { count: 1, reason: 'stock synchronisation counts' },
   'packages/modules/inventory/src/admin/pages/InventoryPage.tsx': { count: 5, reason: 'stock quantities' },
   'packages/modules/inventory/src/admin/pages/LowStockPage.tsx': { count: 2, reason: 'stock quantities' },
   'packages/modules/inventory/src/admin/pages/WarehousesList.tsx': { count: 2, reason: 'stock quantities' },
   'packages/modules/invoices/src/admin/templates/invoice-puck-config.tsx': { count: 2, reason: 'invoice preview amounts' },
-  'packages/modules/seo/src/admin/pages/SeoPage.tsx': { count: 1, reason: 'sitemap URL count' },
 };
 
 const DATE_ONLY = /\.toLocale(?:Date|Time)String\(/g;

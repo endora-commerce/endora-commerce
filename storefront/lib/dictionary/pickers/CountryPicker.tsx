@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type SelectHTMLAttributes } from 'react';
 import type { ResolvedCountry } from '@endora-commerce/contracts';
+import { countriesInOrder } from '../country-order';
 import { useDictionary } from '../DictionaryProvider';
 import { useTranslator } from '../../i18n/translation-overrides';
 import { format } from '../../i18n/format';
@@ -26,8 +27,8 @@ export function CountryPicker({
   const [archived, setArchived] = useState<ResolvedCountry & { isActive: boolean } | null>(null);
 
   const active = useMemo(
-    () => [...dictionary.countries].sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label)),
-    [dictionary.countries],
+    () => countriesInOrder(dictionary.countries, dictionary.locale),
+    [dictionary.countries, dictionary.locale],
   );
   const hasSelected = active.some((country) => country.code === selected);
 

@@ -27,6 +27,7 @@ import {
   resolveTabsPanelForItem,
 } from '@endora-commerce/page-builder-core/editor';
 import { useActionBarTarget, QuickTooltip, wrapQuickTooltip } from '@endora-commerce/page-builder-admin';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ContentSliderActionBarExtras } from './ContentSliderActionBarExtras.js';
 import { SliderPreviewActionBarExtras } from './SliderPreviewActionBarExtras.js';
 import { TabsActionBarExtras } from './TabsActionBarExtras.js';
@@ -41,6 +42,7 @@ function RowLayoutFlyout({
   onClose: () => void;
   onSelect: (presetId: RowLayoutPresetId) => void;
 }): ReactElement | null {
+  const { t, tPlural } = useTranslationContext();
   const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' });
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -83,7 +85,7 @@ function RowLayoutFlyout({
 
   return createPortal(
     <div ref={menuRef} className="pb-row-action-flyout" style={style} role="menu">
-      <p className="pb-row-action-flyout__heading">Layout</p>
+      <p className="pb-row-action-flyout__heading">{t('core', 'pageBuilder.rowActions.heading')}</p>
       {ROW_LAYOUT_PRESETS.map((preset) => (
         <button
           key={preset.id}
@@ -91,7 +93,7 @@ function RowLayoutFlyout({
           className="pb-row-action-flyout__item"
           onClick={(): void => onSelect(preset.id)}
         >
-          {preset.label}
+          {tPlural('core', 'pageBuilder.rowLayout.columns', preset.spans.length)}
         </button>
       ))}
     </div>,
@@ -103,6 +105,7 @@ function RowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
   const dispatch = usePageBuilderPuck((s) => s.dispatch);
   const getItemById = usePageBuilderPuck((s) => s.getItemById);
   const getSelectorForId = usePageBuilderPuck((s) => s.getSelectorForId);
+  const t = useTranslation('core');
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchorRef = useRef<HTMLSpanElement>(null);
 
@@ -124,9 +127,9 @@ function RowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
   return (
     <>
       <span ref={layoutAnchorRef} className="pb-row-action-bar__layout-anchor">
-        <QuickTooltip text="Column layout">
+        <QuickTooltip text={t('pageBuilder.rowActions.layout')}>
           <ActionBar.Action
-            label="Column layout"
+            label={t('pageBuilder.rowActions.layout')}
             onClick={(): void => setLayoutOpen((open) => !open)}
           >
             <LayoutGrid size={16} />
@@ -140,14 +143,14 @@ function RowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
           onSelect={(presetId): void => applyRow((props) => applyRowLayoutPreset(props, presetId))}
         />
       ) : null}
-      <QuickTooltip text="Add column and fit row">
-        <ActionBar.Action label="Add column and fit row" onClick={(): void => applyRow(addColumnFitRow)}>
+      <QuickTooltip text={t('pageBuilder.rowActions.addColumnFit')}>
+        <ActionBar.Action label={t('pageBuilder.rowActions.addColumnFit')} onClick={(): void => applyRow(addColumnFitRow)}>
           <Plus size={16} />
         </ActionBar.Action>
       </QuickTooltip>
-      <QuickTooltip text="Add full-width column">
+      <QuickTooltip text={t('pageBuilder.rowActions.addColumnFull')}>
         <ActionBar.Action
-          label="Add full-width column"
+          label={t('pageBuilder.rowActions.addColumnFull')}
           onClick={(): void => applyRow(addColumnFullWidth)}
         >
           <Columns2 size={16} />
@@ -169,12 +172,16 @@ export function PageBuilderActionBar({
 }): ReactElement {
   const target = useActionBarTarget();
   const selectedItem = usePageBuilderPuck((s) => s.selectedItem);
+  /** The bar is a row's when it carries the row block's name, in whatever language that is. */
+  const rowLabel = usePageBuilderPuck((s) => s.config.components['cms.Row']?.label);
   const selectedRowId =
     selectedItem?.type === 'cms.Row' && typeof selectedItem.props.id === 'string'
       ? selectedItem.props.id
       : null;
   const rowId =
-    label === 'Row' ? (target?.type === 'cms.Row' ? target.id : selectedRowId) : null;
+    label !== undefined && label === rowLabel
+      ? (target?.type === 'cms.Row' ? target.id : selectedRowId)
+      : null;
   const showRowExtras = Boolean(rowId);
 
   const getSelectorForId = usePageBuilderPuck((s) => s.getSelectorForId);

@@ -15,6 +15,7 @@ import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
 import { loadArrangedQuoteLines, toLineGroup } from './line-order.js';
 import { quoteRequestAmount } from './quote-amount.js';
+import { quoteInScope, quoteVisibilityWhere, type QuoteVisibility } from './quote-visibility.js';
 import { quoteRequestStatusName, type QuoteRequestsTranslate } from './quote-request-status-name.js';
 
 /**
@@ -32,6 +33,10 @@ import { quoteRequestStatusName, type QuoteRequestsTranslate } from './quote-req
  * (`specs/187-side-table-extensions/` FR-058): the quotes found under the
  * caller's scope, on the entity manager that found them, are handed to the
  * platform's `entityExtensionReads`. Without `include` nothing is resolved.
+ *
+ * Under an administrator every read applies `quote_requests.visibility`
+ * (`specs/222-quote-request-visibility/`): a quote it hides is answered as one out of scope. A
+ * caller that **writes** a figure derived from a quote reads it under a system scope instead.
  */
 const HOST = 'quote_requests.QuoteRequest';
 
@@ -40,6 +45,8 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
     private readonly emFactory: () => EntityManager,
     /** This module's own bundle — the wording {@link statusName} answers in. */
     private readonly translate: QuoteRequestsTranslate,
+    /** The module's visibility setting, for the ambient caller. */
+    private readonly visibility: Pick<QuoteVisibility, 'current' | 'sees'>,
     /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
   ) {}
@@ -56,7 +63,7 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
     if (!isUuidShape(id)) return null;
     const em = this.emFactory();
     const quote = await em.findOne(QuoteRequest, { id });
-    return quote ? this.#attachOne((await this.#records(em, [quote]))[0]!, options, em) : null;
+    return quote && (await this.visibility.sees(quote)) ? this.#attachOne((await this.#records(em, [quote]))[0]!, options, em) : null;
   }
 
   /**
@@ -70,7 +77,7 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
   ): Promise<WithEntityExtensions<QuoteRequestRecord> | null> {
     const em = this.emFactory();
     const quote = await em.findOne(QuoteRequest, { businessId });
-    return quote ? this.#attachOne((await this.#records(em, [quote]))[0]!, options, em) : null;
+    return quote && (await this.visibility.sees(quote)) ? this.#attachOne((await this.#records(em, [quote]))[0]!, options, em) : null;
   }
 
   async listOpenForOrganizations(
@@ -80,9 +87,11 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
     // would be the opposite of what the caller means, and the caller is a
     // visibility screen.
     if (organizationIds.length === 0) return [];
+    const visible = quoteVisibilityWhere(await this.visibility.current());
     const quotes = await this.emFactory().find(QuoteRequest, {
       organizationId: { $in: [...organizationIds] },
       status: { $in: [...OPEN_QUOTE_REQUEST_STATUSES] },
+      ...(visible !== null ? { $and: [visible] } : {}),
     });
     // Open quotes are never cancelled: `canceledBy` is `null` without a read.
     return quotes.map((quote) => toQuoteRequestRecord(quote, null));
@@ -104,7 +113,14 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
    * keeps its insertion order.
    */
   async listItems(quoteRequestId: string): Promise<QuoteRequestLineRecord[]> {
-    const arranged = await loadArrangedQuoteLines(this.emFactory(), quoteRequestId);
+    const em = this.emFactory();
+    // The lines carry no Organization, author or assignee: with a rule in force, the quote is asked.
+    const scope = await this.visibility.current();
+    if (scope !== null) {
+      const quote = isUuidShape(quoteRequestId) ? await em.findOne(QuoteRequest, { id: quoteRequestId }) : null;
+      if (!quote || !quoteInScope(scope, quote)) return [];
+    }
+    const arranged = await loadArrangedQuoteLines(em, quoteRequestId);
     const groupById = new Map(arranged.groups.map((group) => [group.id, toLineGroup(group)]));
     return arranged.lines.map((item) => ({
       id: item.id,
@@ -136,7 +152,7 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
     if (!isUuidShape(quoteRequestId)) return null;
     const em = this.emFactory();
     const quote = await em.findOne(QuoteRequest, { id: quoteRequestId });
-    if (!quote) return null;
+    if (!quote || !(await this.visibility.sees(quote))) return null;
     return quoteRequestAmount(await em.find(QuoteRequestItem, { quoteRequestId: quote.id }), quote.currency);
   }
 
@@ -152,8 +168,13 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
     const candidates = [...new Set(ids.filter(isUuidShape))];
     if (candidates.length === 0) return [];
     const em = this.emFactory();
-    const quotes = await em.find(QuoteRequest, { id: { $in: candidates } });
+    const quotes = await this.#visibleByIds(em, candidates);
     return [...(await this.extensionReads.attach(HOST, await this.#records(em, quotes), options, em))];
+  }
+
+  async #visibleByIds(em: EntityManager, ids: readonly string[]): Promise<QuoteRequest[]> {
+    const scope = await this.visibility.current();
+    return (await em.find(QuoteRequest, { id: { $in: [...ids] } })).filter((quote) => quoteInScope(scope, quote));
   }
 
   /**
@@ -201,7 +222,7 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
     const amounts = new Map<string, QuoteRequestAmount>();
     if (candidates.length === 0) return amounts;
     const em = this.emFactory();
-    const quotes = await em.find(QuoteRequest, { id: { $in: candidates } });
+    const quotes = await this.#visibleByIds(em, candidates);
     if (quotes.length === 0) return amounts;
     const linesByQuote = new Map<string, QuoteRequestItem[]>(quotes.map((quote) => [quote.id, []]));
     for (const item of await em.find(QuoteRequestItem, { quoteRequestId: { $in: [...linesByQuote.keys()] } })) {

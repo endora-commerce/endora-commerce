@@ -36,7 +36,8 @@ const REFUSAL_STATUS: Readonly<Record<string, number>> = {
 const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   URL_REDIRECT_RULE_NOT_FOUND: 'This redirect does not exist.',
   URL_REDIRECT_SOURCE_INVALID: 'The old address is not a valid storefront path.',
-  URL_REDIRECT_SOURCE_PROTECTED: 'The old address is a technical address or a reserved storefront area.',
+  URL_REDIRECT_SOURCE_PROTECTED:
+    'The storefront itself needs this address, as it does the cart, the checkout and the sign-in, so it cannot be redirected. Choose another old address.',
   URL_REDIRECT_SOURCE_TAKEN: 'Another redirect already uses this old address.',
   URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED:
     'Regular expressions are not supported. Use * for one segment and ** for the rest of the address, and percent-encode literal characters.',
@@ -62,6 +63,8 @@ const REFUSAL_MESSAGE: Readonly<Record<string, string>> = {
   UNKNOWN_SALES_CHANNEL: 'The sales channel does not exist.',
   // Import report codes (`contracts/csv-format.md`): never thrown, only reported per row.
   DUPLICATE_IN_FILE: 'Another row of the file has the same old address; only the first one is used.',
+  TARGET_TYPE_REQUIRED:
+    'The new address is neither a path beginning with / nor a full address beginning with http:// or https://. Name its kind in the target_type column.',
   VALIDATION_FAILED: 'The request is not valid.',
 };
 
@@ -87,7 +90,7 @@ export type RuleMessageTranslate = (
 ) => Promise<string | null>;
 
 /** The refusals an import report has of its own, read from `import.refusal.<CODE>`. */
-const FILE_REFUSALS: ReadonlySet<string> = new Set(['DUPLICATE_IN_FILE', 'UNKNOWN_SALES_CHANNEL']);
+const FILE_REFUSALS: ReadonlySet<string> = new Set(['DUPLICATE_IN_FILE', 'TARGET_TYPE_REQUIRED', 'UNKNOWN_SALES_CHANNEL']);
 
 /** A warning with no sentence in the bundle. */
 const WARNING_FALLBACK = 'The row was imported with a warning.';

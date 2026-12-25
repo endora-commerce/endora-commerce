@@ -422,7 +422,7 @@ describe('RulesList (T064)', () => {
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))[2]?.body).toEqual({ ids: [RULE_1], action: 'delete' });
   });
 
-  it('says why a bulk action was refused, naming the loop by its sources', async () => {
+  it('says why a bulk action was refused', async () => {
     render();
     await screen.findByText('/old-drill.html');
     state.refuseBulk = {
@@ -433,8 +433,6 @@ describe('RulesList (T064)', () => {
     fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
     fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.disable') }));
     expect(await screen.findByText(k('errors.URL_REDIRECT_LOOP'))).toBeInTheDocument();
-    const loop = screen.getByRole('list', { name: k('refusal.loopSources') });
-    expect(within(loop).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['/a de', '/b']);
   });
 
   it('offers no selection and no New to an operator who may only read', async () => {

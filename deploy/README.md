@@ -406,5 +406,9 @@ docker compose --env-file .env -f compose.prod.yml run --rm backend \
   audit rows record the proxy's address instead of the actor's. Raise it by one
   per extra proxy (a CDN in front of nginx makes it 2); the backend refuses to
   boot on a value it cannot make sense of, and has no "trust every hop" setting.
+- **Request limit**: `BACKEND_RATE_LIMIT_MAX` is how many requests one client
+  address may make a minute, 1000 when it is empty. All pages the storefront
+  renders count as one client. `.env.prod.example` says how to pick a value, and
+  `compose.prod.yml` forwards it to the backend.
 - **Single environment**: this setup targets one test/staging host. For
   staging+prod, parameterise domains/volumes per environment (or use a second VPS).

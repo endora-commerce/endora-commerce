@@ -53,7 +53,8 @@
   "errors.ORDER_BELOW_MINIMUM_VALUE": "The value of the order ({subtotal} {currency}) is below the minimum order value of this store ({minimum} {currency}).",
   "errors.ORDER_COMMENTS_CLOSED": "Comments are closed for completed or cancelled orders.",
   "errors.ORDER_CLONE_NO_LINES": "This order has no lines to copy into a quote request.",
-  "errors.ORDER_CURRENCY_MISMATCH": "This basket was made from a quote in another currency than the chosen delivery method ({orderCurrency}). Choose a delivery method in the quote's currency.",
+  "errors.ORDER_CURRENCY_MISMATCH": "Basket prices and the selected delivery method must use the sales channel currency ({orderCurrency}).",
+  "admin.preview.currencyMismatch": "The selected delivery method is in a different currency from this order's prices. Choose a compatible delivery method.",
   "errors.ORDER_STATUS_CODE_TAKEN": "A status with the code {statusCode} already exists. Choose a different code.",
   "errors.ORDER_STATUS_TERMINAL_HAS_TRANSITIONS": "The status {statusCode} is terminal, so it cannot have outgoing transitions.",
   "errors.ORDER_STATUS_TERMINAL_HAS_TRANSITIONS.mark_terminal": "Outgoing transitions of the status {statusCode}: {outgoingCount}. Remove them before you mark the status as terminal.",
@@ -213,6 +214,13 @@
   "transactionalEmails.order_comment.name": "Order comment notification",
   "transactionalEmails.reorder_created.name": "Reorder created",
   "transactionalEmails.admin_created_order.name": "Admin-created order",
+  "settingsStatusInput.label": "Order status",
+  "settingsStatusInput.loading": "Loading order statuses…",
+  "settingsStatusInput.loadFailed": "The order statuses could not be loaded. The saved choice is unchanged.",
+  "settingsStatusInput.retry": "Try again",
+  "settingsStatusInput.none": "Not chosen",
+  "settingsStatusInput.unknown": "Unknown status",
+  "settingsStatusInput.unknownHint": "The saved status is not among the order statuses, so no order reaches it. Choose another one.",
   "module.description": "Order placement, lifecycle, and history.",
   "module.nonDeactivatableReason": "The order is the transaction this platform exists to record."
 }

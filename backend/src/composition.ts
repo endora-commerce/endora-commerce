@@ -1,31 +1,3 @@
-import type { AssetsLibraryCradle } from '@endora-commerce/mod-assets-library/backend';
-import type { CartShoppingListBridge } from '@endora-commerce/mod-carts/backend';
-// Feature 155 — the pure skipped → droppedLines mapping of the shopping-list
-// bridge below, shared so both roots answer an append alike.
-import { toCartDroppedLines } from '@endora-commerce/contracts';
-// Feature 080 (T052) — the contract types for the seven ports that replaced
-// this root's five entity-class reads. Types only: what a root resolves is a
-// container name, and the shape it resolves it against is published in
-// `@endora-commerce/contracts` rather than imported from the provider.
-//
-// `specs/110-instance-repository/` T118 — and four more joined them for the
-// same reason one layer out. This root's remaining container reads spelled
-// their shape by importing the registering module's cradle interface, which is
-// a reach D-52/D-53 refuses once this code is inside
-// `@endora-commerce/platform`. Where the owner already registers the name as a
-// `providePort` over a published shape, that shape is what the read names.
-import type {
-  AdminI18nTranslatePort,
-  AdminPasswordVerificationPort,
-  AdminRolePort,
-  AdminUserReadPort,
-  CartMergeOutcome,
-  CustomerAccountReadPort,
-  CustomerPasswordVerificationPort,
-  EmailMailerPort,
-  OrganizationTaxProfilePort,
-  TaxServicePort,
-} from '@endora-commerce/contracts';
 import { initOrm, closeOrm } from './db/index.js';
 // Feature 072 — the generated module list. D-45 collapsed the early/late split
 // into a single pass: registration resolves nothing (`kernel/compose.ts`'s
@@ -64,8 +36,6 @@ import { MODULES } from './composition.generated.js';
 // now (`@endora-commerce/platform/http`, arriving through the `./composition`
 // import below) and the shape is `@endora-commerce/contracts`'; a root that reads
 // `request.actor` names neither `auth` nor any other module for it.
-import { effectiveState } from './kernel/lifecycle/effective-state.js';
-import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 // Feature 072 (T138) — `organizations` owns its services, its routes and its
 // two event subscriptions. T143a — the sales-rep assignment scope too, and the
 // actor half of the orders/RFQ visibility question went with the
@@ -162,119 +132,6 @@ import { loadPackageModuleEntries } from './packages/package-runtime.js';
 export type { ComposeAppHandle, ComposeAppOptions };
 
 /**
- * The container reads this root makes, declared as **what it calls** rather
- * than as the registering module's cradle interface
- * (`specs/110-instance-repository/` T118).
- *
- * A composition root resolves a **container name**, and a name is a string. The
- * type it asserts the resolution against was, for nine of these, the module's
- * own `XCradle` — which made a type reach into the module that registers the
- * name, and D-52/D-53 refuses one from inside `@endora-commerce/platform`,
- * where T118 moves this code. Nothing was gained by it either: the assertion is
- * unchecked in both spellings (`container.cradle as unknown as XCradle` is the
- * same `as` either way), so the cradle bought the *member's* signature and
- * nothing about whether the name resolves.
- *
- * Two spellings, and which one applies is decided by the owner's registration,
- * never by preference:
- *
- *   - the owner registers the name as a `providePort` over a **published**
- *     shape ⇒ the read names that shape, and it is the one the provider is
- *     already checked against. `taxService`, `adminI18nService`, `emailMailer`
- *     and `organizationTaxProfilePort` are those, and the last of them moved to
- *     `@endora-commerce/contracts` in this commit because a port's type argument
- *     is a contract type and never the provider's file (composition checklist
- *     item 3);
- *   - nothing is published for it ⇒ the read declares the one method it calls,
- *     which is what `emailCradle` below has always done.
- *
- * These are **narrow on purpose**. Widening one to the module's whole service
- * would restate a declaration this root is not the author of, and the next
- * reader would take the restatement for a contract. What a member is *supposed*
- * to be is the owner's to say; what this root needs is what it calls.
- */
-interface ContainerReads {
-  /** Owner: `admin_users`. Turning actor ids into names for the audit log. */
-  readonly adminUserService: {
-    listByIds(
-      ids: string[],
-    ): Promise<Array<{ id: string; firstName: string; lastName: string; email: string }>>;
-  };
-  /** Owner: `_i18n`. The envelope's translation step (D-127). */
-  readonly adminI18nService: AdminI18nTranslatePort;
-  /** Owner: `carts`. Anonymous-cart adoption at login. */
-  readonly cartService: {
-    mergeAnonymousIntoCustomer(
-      anonymousToken: string,
-      customer: { customerAccountId: string; organizationId: string | null; salesChannelId: string },
-    ): Promise<CartMergeOutcome>;
-  };
-  /**
-   * Owner: `catalog`. The category→product expansion `product_feeds` reads
-   * through this root because a feed run must not reach `catalog`'s tables.
-   */
-  readonly catalogQueryPort: {
-    expandCategoryProductIds(categoryIds: string[]): Promise<Map<string, Set<string>>>;
-  };
-  /** Owner: `comparisons`. Anonymous-comparison adoption at login (R-2 / FR-005). */
-  readonly comparisonService: {
-    adoptAnonymousComparison(customerAccountId: string, anonymousToken: string): Promise<unknown>;
-  };
-  /** Owner: `customer_accounts`. The Rule Builder's customer-group picker source. */
-  readonly customerGroupService: {
-    list(): Promise<Array<{ id: string; code: string; name: string }>>;
-  };
-  /** Owner: `email`. The one mailer six senders share (D-59). */
-  readonly emailMailer: EmailMailerPort;
-  /** Owner: `organizations`. The VAT facts a quote's tax rate depends on (T143c). */
-  readonly organizationTaxProfilePort: OrganizationTaxProfilePort;
-  /** Owner: `sales_channels`. The Rule Builder's channel picker source. */
-  readonly salesChannelsService: {
-    list(options: Record<string, unknown>): Promise<{
-      items: Array<{ id: string; code: string; name: unknown }>;
-    }>;
-  };
-  /** Owner: `taxes`. The rate a quote is priced at. */
-  readonly taxService: TaxServicePort;
-}
-
-/**
- * The `shopping_lists` service, as the two `carts` bridge members call it.
- *
- * Named rather than inlined because it is the type of a `let` the sink below
- * fills in, and a sink's parameter and its variable have to agree.
- */
-interface ShoppingListBridgeService {
-  addItem(
-    ctx: { customerAccountId: string; organizationId: string },
-    listId: string,
-    input: { productId: string; variantId?: string; quantity: number },
-  ): Promise<unknown>;
-  convertToCart(
-    ctx: { customerAccountId: string; organizationId: string },
-    listId: string,
-    itemIds: string[] | undefined,
-    salesChannelId: string,
-    /** Issue #1293 — the request's scope language the lines are judged in. */
-    options?: { languageTag?: string },
-  ): Promise<{
-    added: number;
-    /** Feature 155 — `reason` and, on `below_minimum`, the `minimum` the line missed. */
-    skipped: Array<{ productId: string; reason: string; minimum?: number }>;
-  }>;
-}
-
-/** Pick a display label from a possibly-multilingual (jsonb) name value. */
-function anyLabel(name: unknown): string {
-  if (typeof name === 'string') return name;
-  if (name && typeof name === 'object') {
-    const values = Object.values(name as Record<string, string>);
-    return values[0] ?? '';
-  }
-  return '';
-}
-
-/**
  * The key this repository's development and test processes sign with.
  *
  * Public by construction — it is in a public repository, which is exactly why
@@ -342,9 +199,8 @@ export function resolveSessionCookieSecret(): string {
  *
  * What is left here is what only *this* deployment knows, and it is four things:
  * the compiled-in module list, the artefacts that list was generated from, this
- * repository's ORM configuration, and the 41 contributions whose value
- * expressions name a module — which the platform may not hold (D-52/D-53) and
- * which therefore arrive through the contribution callback.
+ * repository's ORM configuration, and the contribution callback, which has
+ * contributed nothing since issue #3112.
  *
  * **An instance holds none of this** (R2.4). It calls `composeApp` with a
  * deployment root and no callback, so no file in a client's tree contributes a
@@ -443,7 +299,7 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
 }
 
 /**
- * The 41 contributions whose value expression names a module, plus the locals
+ * The contributions whose value expression names a module, plus the locals
  * they are built from.
  *
  * A separate function rather than an inline callback, so the block below keeps
@@ -456,38 +312,13 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
  * the edge in that module's manifest `dependencies` (T118c).
  */
 async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<void> {
-  const {
-    container,
-    em,
-    composed: composedModules,
-  } = ctx;
+  const { composed: composedModules } = ctx;
 
   // `searchCradle` stood here to forward `search`'s full-reindex port into
   // `catalogSearchReindex`. `specs/117-instance-bring-up/` Phase 6 retired the
   // contribution: `catalog` resolves `searchReindexPort` itself and declares
   // the edge, which is what "the module that owns the indexer answers for it"
   // was always going to mean.
-
-  // Feature 080 (T052) — the ports that replaced this root's reads of five
-  // other modules' entity classes: `CustomerAccount`, `AdminUser`,
-  // `AdminRole`, `Order` and `Asset`.
-  //
-  // The reason is packaging rather than the boundary. A composition root is
-  // explicitly not a platform root (D-52/D-53), so naming those classes was
-  // legal; what ends it is D-168 — a module package publishes `entities` and
-  // no named entity class, so the day one of the five moves, a root that names
-  // its class stops compiling and there is no import to fix.
-  //
-  // Read lazily and never captured, like every other port this file reaches:
-  // `providePort` registers a transient gate, and a captured one keeps
-  // answering after its owner is withdrawn.
-  const identityPorts = (): {
-    adminUserReadPort: AdminUserReadPort;
-    adminRolePort: AdminRolePort;
-    adminPasswordVerificationPort: AdminPasswordVerificationPort;
-    customerAccountReadPort: CustomerAccountReadPort;
-    customerPasswordVerificationPort: CustomerPasswordVerificationPort;
-  } => container.cradle as never;
 
   // `orderReadPort` had an accessor here until `specs/110-instance-repository/`
   // T118c, and `pwaBridge`'s `resolveOrderTarget` was its **only** reader in
@@ -515,17 +346,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // the port itself now and declares `assets_library` in its manifest, so the
   // read is gone from this composition rather than moved — the same shape as
   // `pwa`'s `orderReadPort` accessor and `mfa`'s `adminActorPromotion`.
-
-  /**
-   * The remaining container reads, against {@link ContainerReads} (T118).
-   *
-   * A function rather than a captured object, for the reason every accessor
-   * above is one: a gated name resolves per call, so a switched-off owner
-   * answers at the call site instead of through a handle this root is holding.
-   * Reading the whole cradle here would resolve nothing — awilix resolves on
-   * property access — but returning it as a value would still invite a capture.
-   */
-  const reads = (): ContainerReads => container.cradle as never;
 
   // `inventoryCradle` stood here to forward `inventory`'s availability port
   // into `catalogExternalAvailability`, retired in the same phase and for the
@@ -715,77 +535,14 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // module's own `DEFAULT_PRICING_CACHE_TTL_MS` to hand it back to the module.
   // The module defaults it now, and production wanting the shipped TTL says so
   // by contributing nothing.
-  // Feature 072 (T119) — `taxes` owns its service and routes now. T118 — the
-  // cradle handle this root held is gone: `taxService` is read through
-  // `reads()` at its one call site, which is a `providePort` name and so
-  // resolves against its published `TaxServicePort` rather than against the
-  // module's own interface.
+  // Feature 072 (T119) — `taxes` owns its service and routes now.
   // Feature 012 / US8 — promotions reads catalog through the catalog query port
   // (the documented cross-module port — Constitution I) so the rule editor
   // can list `isPromoRule` attributes and the resolver can validate
   // `attribute` criteria against the authoritative option list.
   // Feature 072 (T115) — `promotions` owns its services and routes now.
-  // These three stay here: the org-status gate and the Rule Builder picker
-  // sources read `organizations`, `categories`, `payment_methods` and
-  // `delivery_methods` directly, and the catalog read port is `catalog`'s.
-  // Registered after `composeModules`, where the module declares its defaults.
-  composedModules.contribute({
-    promotionRuleTargets: {
-      salesChannels: async () => {
-        const { items } = await reads().salesChannelsService.list({});
-        return items.map((c) => ({ id: c.id, code: c.code, name: anyLabel(c.name) }));
-      },
-      customerGroups: async () => {
-        const groups = await reads().customerGroupService.list();
-        return groups.map((g) => ({ id: g.id, code: g.code, name: g.name }));
-      },
-      organizations: async () => {
-        const res = await em().execute<Array<{ id: string; name: string; tax_id: string | null }>>(
-          `select "id", "name", "tax_id" from "organizations" where "deleted_at" is null order by "name" asc limit 200`,
-        );
-        return res.map((r) => ({ id: r.id, name: r.name, taxId: r.tax_id ?? null }));
-      },
-      categories: async () => {
-        const res = await em().execute<Array<{ id: string; slug: string; name: unknown; parent_category_id: string | null }>>(
-          `select "id", "slug", "name", "parent_category_id" from "categories" where "deleted_at" is null order by "sort_order" asc`,
-        );
-        return res.map((r) => ({
-          id: r.id,
-          slug: r.slug,
-          name: anyLabel(r.name),
-          parentCategoryId: r.parent_category_id ?? null,
-        }));
-      },
-      paymentMethods: async () => {
-        const res = await em().execute<Array<{ id: string; code: string; name: unknown }>>(
-          `select "id", "code", "name" from "payment_methods" where "status" = 'active' order by "code" asc`,
-        );
-        return res.map((r) => ({ id: r.id, code: r.code, name: anyLabel(r.name) }));
-      },
-      deliveryMethods: async () => {
-        const res = await em().execute<Array<{ id: string; code: string; name: unknown }>>(
-          `select "id", "code", "name" from "delivery_methods" where "status" = 'active' order by "code" asc`,
-        );
-        return res.map((r) => ({ id: r.id, code: r.code, name: anyLabel(r.name) }));
-      },
-    },
-  });
-
-  // Secret settings (e.g. prompt_actions API keys) are AES-256-GCM encrypted
-  // at rest with SETTINGS_SECRET_ENCRYPTION_KEY. The key is read from the
-  // environment once at boot — so a value added to `.env` only takes effect
-  // after the backend is restarted (the dev watcher does not reload on `.env`
-  // changes). Warn loudly here so a missing/unloaded key is obvious instead of
-  // surfacing only as a 500 ("…is not configured…") when an operator tries to
-  // save a secret.
-  if (!process.env['SETTINGS_SECRET_ENCRYPTION_KEY']) {
-    // Boot-time logging path; the Fastify logger is not yet available here.
-    console.warn(
-      '[settings] SETTINGS_SECRET_ENCRYPTION_KEY is not set — secret settings ' +
-        '(e.g. prompt_actions API keys) cannot be saved. Set a base64 32-byte key ' +
-        '(openssl rand -base64 32) in backend/.env (see .env.example) and restart the backend.',
-    );
-  }
+  // Issue #3112 — the Rule Builder's picker sources are its own too: it asks the
+  // modules that own the records.
 
   // Feature 058 — Credentials module. Feature 072 (T143a) — the
   // configuration-type registry and the four core descriptors are gone from
@@ -809,58 +566,7 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // unchanged and is declared once instead of asserted twice: production takes
   // the module's default, the harness contributes a deterministic fake over the
   // same name.
-  // T143a — the two customer-side resolvers forward to `customer_accounts`'
-  // port. They used to be written out here: a root reading and *writing*
-  // another module's table, with a policy gate (`customers.allow_registration_without_organization`)
-  // this root happened to apply and the harness did not. Read per call, so the
-  // gate stays live. `resolveAdminByEmail` stays a root's for now — it is the
-  // same shape one module over, in `admin_users`, which has no port for it yet.
-  const customerSocialLogin = (): {
-    resolveByEmail(
-      email: string,
-    ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-    resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-    autoCreate(
-      email: string,
-      context: { salesChannelId: string | null; preferredLanguage?: string | null },
-    ): Promise<{ id: string; organizationId: string | null } | null>;
-  } =>
-    (
-      container.cradle as never as {
-        customerSocialLoginPort: {
-          resolveByEmail(
-            email: string,
-          ): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-          resolveById(id: string): Promise<{ id: string; organizationId: string | null; blocked: boolean } | null>;
-          autoCreate(
-            email: string,
-            context: { salesChannelId: string | null; preferredLanguage?: string | null },
-          ): Promise<{ id: string; organizationId: string | null } | null>;
-        };
-      }
-    ).customerSocialLoginPort;
-
-  const mfaSocialResolvers = {
-    resolveCustomerByEmail: (email: string) => customerSocialLogin().resolveByEmail(email),
-    resolveCustomerById: (id: string) => customerSocialLogin().resolveById(id),
-    autoCreateCustomer: (email: string, context: { salesChannelId: string; preferredLanguage?: string | null }) =>
-      customerSocialLogin().autoCreate(email, context),
-    resolveAdminByEmail: async (email: string) => {
-      // The claim's spelling is the identity provider's, and the row holds the
-      // folded address, so the two are compared in the one form both modules
-      // store (issue #249). T052 — the fold is the owner's now:
-      // `findByEmail` folds before it compares, for exactly the callers that
-      // arrive through no request schema, so this root no longer writes out a
-      // normalisation it would have to keep in step with the column.
-      //
-      // `activeOnly` is the port's undeleted filter; `status` is a column on
-      // the record, and both halves of the original filter are kept.
-      const a = await identityPorts().adminUserReadPort.findByEmail(email, {
-        activeOnly: true,
-      });
-      return a !== null && a.status === 'active' ? { id: a.id } : null;
-    },
-  };
+  // Issue #3110 — the accounts such a sign-in may end in are the module's own default as well.
 
   // Feature 072 (T096) — `mfa` owns its services, routes and configuration
   // now.
@@ -876,9 +582,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // and the harness did not, so the password branch of the 2FA-disable
   // re-authentication existed in production and not under test — a divergence
   // two closures agreeing by hand cannot report.
-  composedModules.contribute({
-    mfaSocialAccountResolvers: mfaSocialResolvers,
-  });
   // The login port is `customer_accounts`' and `admin_users`' own resolution
   // (D-96), and since T118c the actor shape is not this root's either: what is
   // left here is the federated-sign-in account resolvers, which reach
@@ -888,7 +591,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // `sales_channels.storefront_url` setting that the sitemap generator
   // stamps into URLs. Plugin is pushed onto `modules` further below.
   // Feature 072 (T117) — `seo` owns its services and routes now.
-  let shoppingListService: ShoppingListBridgeService | null = null;
 
   // `platformMailer` — the `email` module's registration, read here so this
   // root could hand it to `newsletter`. `specs/117-instance-bring-up/` Phase 6
@@ -910,23 +612,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // (`DEFAULT_SALES_CHANNEL_CODE`) used where a `uuid` id was wanted, so it
   // could not address a `setting_values` row at all. "No channel" is now `null`
   // and the read decides what that means.
-
-  // Feature 047 — late-bound transactional-email sender. `orders` (and
-  // other owning modules) read it via a getter; the transactional_emails module
-  // sets it through exposeSender once built.
-  // Feature 072 (T120) — `transactional_emails` owns the binding now and
-  // publishes both services as accessor ports; this root reads them like any
-  // other consumer instead of holding the variables its callbacks filled in.
-  const emailCradle = (): {
-    transactionalEmailSenderAccessor: () =>
-      | import('@endora-commerce/contracts').TransactionalEmailSender
-      | undefined;
-    emailBrandingAccessor: () =>
-      | {
-          resolve(salesChannelId: string | null): Promise<{ logoUrl: string; accentColor: string }>;
-        }
-      | undefined;
-  } => container.cradle as never;
 
   // The actor → tenant-context mapping is **not** written here any more. It was
   // this root's own closure, which made it something only this root had: every
@@ -957,7 +642,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // `cms` and `megamenu` each push their own from `ctx.onBoot`, so which edges
   // block an asset delete follows from which modules are present rather than
   // from what this root was taught.
-  const assetsLibrary = (container.cradle as unknown as AssetsLibraryCradle).assetsLibrary;
 
   // `cmsAssetResolver` is **not** here any more (T118c). Feature 072's T093 left
   // it as a contribution on the reasoning that which modules a deployment ships
@@ -999,10 +683,12 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // and this one built `/c/<slug>` where the harness built `/catalog/<slug>`,
   // which the storefront serves from nowhere.
 
-  // Feature 072 — the **host values** any module may resolve. No converted
-  // module is named here: each entry is a name whose value only a composition
-  // can supply, and several are ports their owning module will register itself
-  // once the surface they wrap is theirs.
+  // Issue #3112 — **nothing is contributed here any more.** Every name this root
+  // used to fill is filled by the module that reads it or by the platform, so an
+  // instance made with `endora new instance` composes what this deployment does.
+  // A name added here is a part every such shop lacks;
+  // `test/unit/kernel/compose-app-contributions.test.ts` refuses one. The entries
+  // below say where the last host values went.
   composedModules.contribute({
     // `requireAdmin` is NOT here any more: `auth` provides it as a port
     // (T078), and re-registering the name would silently replace a gated
@@ -1034,58 +720,14 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
     // Feature 072 (T111) — the composed attribute read model, owned by
     // `catalog`. A root bridge, not a module that is unconverted.
   });
-  // `audit_logs` registers its own empty default for this name, so a value
-  // written before `composeModules` would be overwritten by it (the same trap
-  // `prompt_actions` hit).
-  composedModules.contribute({
-    // Feature 072 (T084) — `audit_logs` owns its routes now and no longer
-    // reaches into `admin_users` for identities. Turning an actor id into a
-    // name is a **contribution**, so it is gated here rather than declared as
-    // a dependency: the audit log must stay readable when `admin_users` is
-    // off, and it degrades to raw ids instead of refusing. Deciding what
-    // "`admin_users` is present" means is a root's job, not the reading
-    // module's; this entry disappears when `admin_users` converts and
-    // publishes the resolver itself.
-    // Feature 072 (T121) — the gate is the port's own now: `adminUserService`
-    // is provided by `admin_users` and raises `ModuleDisabledError` when that
-    // module is off, so no root hard-codes `isPresent('admin_users')` here.
-    // The contribution itself stays a root's: `audit_logs` owns the name and
-    // defaults it absent, and it composes after `admin_users`, so a
-    // registration from the module would be overwritten by that default.
-    auditActorResolver: async (ids: string[]) => {
-      const users = await reads().adminUserService.listByIds(ids);
-      return users.map((u) => ({
-        id: u.id,
-        firstName: u.firstName,
-        lastName: u.lastName,
-        email: u.email,
-      }));
-    },
-  });
+  // Issue #3112 — `audit_logs` names the administrators itself, through
+  // `adminUserReadPort`, so this root contributes nothing for the module.
   // Feature 072 (T136) — `carts` owns its thirteen services and three route
   // files now. What stays a composition's: who is asking (production reads
   // `request.actor`, the harness `request.testActor`), and the bridge into
   // `shopping_lists`, which points outward and so cannot be a port.
-  // Feature 072 (T120) — how an asset id becomes a public URL inside an email.
-  // It reaches `assets_library`, which `transactional_emails` must not read
-  // through directly, so it stays a composition's to supply.
-  composedModules.contribute({
-    // D-223 — `assets_library` builds this URL on the deployment's public API
-    // origin, so the absolutiser that used to wrap it is gone. It mattered most
-    // here: an e-mail is read on a device that has never heard of this API
-    // host, so a host-relative logo URL renders as a broken image in every
-    // client. The harness stubbed this to `async () => null`, so the path had
-    // no test at all; it composes the same closure now.
-    transactionalEmailAssetUrl: async (assetId: string): Promise<string | null> => {
-      try {
-        // The embed form (specs/156-asset-stable-url/ R-8): an e-mail is a cached
-        // copy the platform never sees again, so the logo carries its marker.
-        return await assetsLibrary.handle.service.resolveEmbedUrl(assetId);
-      } catch {
-        return null;
-      }
-    },
-  });
+  // Issue #3112 — `transactional_emails` asks `assets_library` itself how an
+  // asset id becomes a URL in an e-mail.
 
   // Feature 072 (T142) — `catalog` owns its services and routes now, and the
   // seven `pim_ergonode` reads through are its ports rather than a second
@@ -1120,51 +762,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // admin arm until that mapping became the platform's default; the role
   // decision is `organizations`' `adminTenantScopePort` now.
 
-  composedModules.contribute({
-    cartShoppingListBridge: {
-      pushLineToShoppingList: async (input) => {
-        if (!shoppingListService) {
-          throw new Error('shopping_lists module not initialized');
-        }
-        await shoppingListService.addItem(
-          {
-            customerAccountId: input.customerAccountId,
-            organizationId: input.organizationId ?? '',
-          },
-          input.shoppingListId,
-          {
-            productId: input.productId,
-            ...(input.variantId ? { variantId: input.variantId } : {}),
-            quantity: input.quantity,
-          },
-        );
-      },
-      appendShoppingListToCart: async (input) => {
-        if (!shoppingListService) {
-          throw new Error('shopping_lists module not initialized');
-        }
-        const res = await shoppingListService.convertToCart(
-          {
-            customerAccountId: input.customerAccountId,
-            organizationId: input.organizationId ?? '',
-          },
-          input.shoppingListId,
-          undefined,
-          input.salesChannelId,
-          input.languageTag !== undefined ? { languageTag: input.languageTag } : {},
-        );
-        // Map ShoppingListService.convertToCart's shape onto the carts
-        // module's uniform return shape across the three conversions — the
-        // module's own mapping, which the harness calls too.
-        return {
-          cartId: '',
-          appendedLineCount: res.added,
-          droppedLines: toCartDroppedLines(res.skipped),
-        };
-      },
-    } satisfies CartShoppingListBridge,
-  });
-
   // Feature 017 — Dictionary module. Boot reconciler populates the
   // ISO 3166-1 country catalogue, the major-currency seed metadata,
   // Polish translations for the active subset, and primary
@@ -1181,22 +778,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // cadence now. Two names stay a composition's: whether this process runs the
   // sweep, and `price_lists`' resolver, which the module narrows to a
   // suggestion price.
-  composedModules.contribute({
-  });
-
-  // Feature 072 (T129) — the two adapters `inventory` reaches outside itself
-  // through: the transactional-email sender that `transactional_emails`
-  // announces late, and the Organization's warehouse assignment. Both are a
-  // root's to build. A third, the admin audit context, was the platform's
-  // since T118b and left in 0.116.0 (issue #2474): every inventory write is a
-  // Command, and the Command Bus names the actor.
-  composedModules.contribute({
-    // Feature 072 (T138) — the admin-editable sender `organizations` sends its
-    // verification, invitation and new-registration emails through. A getter
-    // because `transactional_emails` announces the sender well after this
-    // point; same shape and owner as `inventoryTemplateEmail`.
-  });
-
   // Feature 026 — Admin notifications bell. The plugin only mounts read
   // routes; writes happen via the handle (consumed above by the
   // OrgRegistrationNotifier and by future modules that emit notifications).
@@ -1209,9 +790,8 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // Feature 072 (T111) — the `CatalogQueryService` built here fed a parameter
   // `ComparisonService` discarded (`_catalogQuery`). Both are gone.
   // Feature 072 (T111) — `comparisons` owns its services and routes now.
-  // Anonymous→authenticated adoption is called straight from the login hook
-  // below (R-2 / spec FR-005): `comparisonService` is a gated port, so it is
-  // resolved per login rather than bound here.
+  // Anonymous→authenticated adoption (R-2 / spec FR-005) is the step it
+  // registers in `customerSignInStepRegistry` (issue #3096).
 
   // Feature 008 — Quote Requests workflow. Built after Settings so the
   // expiry worker can read `quote_requests.expiryDays` through the
@@ -1235,67 +815,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // `catch` there either, for the reason this contribution carried one nowhere:
   // `taxRateFor` answers "nothing applies" as a *value*, so returning 0 for an
   // error would quote a zero-VAT price on an operator's behalf.
-
-  // Feature 072 (T138) — what a login does beyond logging in. Points *outward*
-  // from `organizations` to two modules that depend on it, so it cannot be a
-  // port; the module defaults it to a no-op and this overwrites that default.
-  //
-  // Registered after `composeModules` rather than before it, because a value
-  // registered before is what the module's own default then overwrites. It is
-  // safe this late for the reason it is safe at all: the hook is read at login
-  // time, not at construction.
-  composedModules.contribute({
-    organizationsLoginHook: async (loginCtx: {
-      customerAccountId: string;
-      organizationId: string | null;
-      anonymousCartToken?: string;
-      anonymousCompareToken?: string;
-      salesChannelId?: string;
-    }) => {
-      let cartMerge:
-        | Awaited<ReturnType<ContainerReads['cartService']['mergeAnonymousIntoCustomer']>>
-        | undefined;
-      if (loginCtx.anonymousCartToken) {
-        cartMerge = await reads().cartService.mergeAnonymousIntoCustomer(
-          loginCtx.anonymousCartToken,
-          {
-            customerAccountId: loginCtx.customerAccountId,
-            organizationId: loginCtx.organizationId,
-            // The sign-in request's channel: the anonymous basket of that store
-            // merges into the customer's basket of that store, and a basket of
-            // another store is left alone (`specs/154-sales-channel-access/`,
-            // contracts/basket-attribution.md §3). The hook runs inside the
-            // login request, so its scope carries the resolved channel —
-            // except the federated callback's, which is the provider's
-            // redirect and names the channel its sign-in was started on
-            // instead (issue #1188).
-            salesChannelId: loginCtx.salesChannelId ?? getResolvedChannel().id,
-          },
-        );
-      }
-      // Comparisons' anonymous→authenticated adoption (R-2 / FR-005). Resolved
-      // per login rather than captured, so a switched-off `comparisons` cannot
-      // go on adopting through an instance this root is holding.
-      //
-      // D-70 — and the presence question is **decided** here, before the
-      // resolution, in the shape D-61 already shipped for
-      // `catalogExternalAvailability` above. A closed gate throws rather than
-      // resolving to `undefined`, so the probe has to come first. What it buys
-      // is not the login's survival — the route's `catch` covers that and stays
-      // — but that the one condition an operator creates on purpose stops
-      // arriving as a caught error: a skipped adoption is a decision, a caught
-      // one is indistinguishable from a database failure. The route then
-      // absorbs exactly what feature 037 FR-007/FR-008 say it must, and nothing
-      // else.
-      if (loginCtx.anonymousCompareToken && effectiveState.isPresent('comparisons')) {
-        await reads().comparisonService.adoptAnonymousComparison(
-          loginCtx.customerAccountId,
-          loginCtx.anonymousCompareToken,
-        );
-      }
-      return cartMerge ? { cartMerge } : {};
-    },
-  });
 
   // Feature 040 — Customers module. Built after orders + quote_requests so it
   // can reach the OrderListService (late-bound) and the RfqService for the
@@ -1415,21 +934,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // Feature 047 — Transactional Emails. Owning modules register their default
   // subject + content here; the module reconciles all manifest-declared emails
   // at boot and exposes the sender port for future send-site cutover.
-  // Feature 047 — net-new email subscribers (payment status + shipment created).
-  // Feature 072 (T126) — `payments` owns the payment-status notifier now and
-  // subscribes through `ctx.subscribe`, so it stops when the module does. The
-  // sender stays a contribution: `transactional_emails` announces it through a
-  // callback this root holds, later than the module composes.
-  composedModules.contribute({
-    paymentEmailSender: () => emailCradle().transactionalEmailSenderAccessor(),
-  });
-  // Feature 072 (T124) — `shipments` owns the shipment-created notifier now and
-  // subscribes through `ctx.subscribe`, so it stops when the module does. The
-  // sender stays a contribution: `transactional_emails` announces it through a
-  // callback this root holds, later than the module composes.
-  composedModules.contribute({
-    shipmentEmailSender: () => emailCradle().transactionalEmailSenderAccessor(),
-  });
   // Feature 049 — Stripe payment gateway. Registers the Stripe PaymentAdapter
   // + gateway refund handler into the shared singletons, seeds one
   // payment_methods row per Stripe method, and mounts the webhook / storefront /
@@ -1453,15 +957,9 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // in the tree `check:env-inputs` judges (T6-B1 route (b)), and the third
   // fallback this file carried, a literal `'newsletter-dev-secret'`, is not
   // reproduced anywhere: it was a shipped signing key that nothing declared.
-  composedModules.contribute({
-    // Contribution: campaign email carries this deployment's logo and accent,
-    // announced by `transactional_emails` after it is built.
-    newsletterEmailBranding: async (salesChannelId: string | null) => {
-      const branding = emailCradle().emailBrandingAccessor();
-      if (!branding) return { logoUrl: '', accentColor: '#1f2937' };
-      return branding.resolve(salesChannelId);
-    },
-  });
+  //
+  // Issue #3112 — the shop's e-mail logo and colour are read by `newsletter`
+  // itself as well, so nothing is contributed for the module.
 
   // Feature 049 — Google Analytics. GA4 integration: per-channel activation +
   // Measurement ID, Enhanced Ecommerce, custom events, and server-side tagging.
@@ -1475,18 +973,6 @@ async function contributeReferenceDeployment(ctx: ComposedAppContext): Promise<v
   // Feature 066 — Google Tag Manager. Settings-only module: per-channel
   // container injection plus the optional server-side tagging relay. It owns
   // no table and no admin page, so no EntityManager and no requireAdmin here.
-
-  // Shopping lists / quick order — depends on the RFQ service built above
-  // so the "convert to RFQ" flow goes through the new createForCustomer API.
-  // Feature 072 (T133) — `shopping_lists` owns its services and routes now, and
-  // reads the quick-order settings itself. Three names stay a composition's:
-  // two cross-module services it must not reach for directly, and the sink that
-  // hands its own service back to `carts` until that module converts.
-  composedModules.contribute({
-    shoppingListServiceSink: (svc: ShoppingListBridgeService) => {
-      shoppingListService = svc;
-    },
-  });
 
   // Feature 018 — Module Lifecycle. Builds the static manifest registry
   // from every module's `manifest` export, exposes the orchestrator handle,

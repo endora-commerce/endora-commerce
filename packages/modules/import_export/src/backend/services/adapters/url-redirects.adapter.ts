@@ -10,7 +10,7 @@ import {
   type UrlRedirectExportFilter,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AdapterImportReport, AdapterReportRow, ImportExportAdapter, ImportExportPorts } from '../adapter.js';
+import { tooManyRows, type AdapterImportReport, type AdapterReportRow, type ImportExportAdapter, type ImportExportPorts } from '../adapter.js';
 
 /** The rows one export call asks the owner for. */
 const EXPORT_PAGE = 1_000;
@@ -100,12 +100,12 @@ export function urlRedirectsAdapter(ports: ImportExportPorts): ImportExportAdapt
           400,
           ERROR_CODES.VALIDATION_FAILED,
           `The file has columns this format does not have: ${unknown.join(', ')}.`,
-          unknown.map((column) => ({ path: column, issue: 'this column is not accepted' })),
+          unknown.map((column) => ({ path: column, issue: 'this column is not accepted', code: 'unknown_column', column })),
         );
       }
       if (records.length > URL_REDIRECT_IMPORT_ROWS_MAX) {
         throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `A URL redirects file holds at most ${URL_REDIRECT_IMPORT_ROWS_MAX} rows.`, [
-          { path: 'rows', issue: `the file has ${records.length} rows` },
+          tooManyRows(records.length, URL_REDIRECT_IMPORT_ROWS_MAX),
         ]);
       }
 

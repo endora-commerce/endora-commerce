@@ -17,7 +17,7 @@ Trasy administracyjne są chronione przez `orders:read` (odczyt) i `orders:write
 | --- | --- | --- |
 | `POST /api/v1/orders` | klient | Złożenie zamówienia z aktywnego koszyka |
 | `GET /api/v1/orders` | klient | Lista zamówień: własne albo całej organizacji z uprawnieniem `orders.view_organization` (zob. niżej) |
-| `GET /api/v1/orders/:id` | klient | Szczegóły zamówienia |
+| `GET /api/v1/orders/:id` | klient | Szczegóły zamówienia. Każda pozycja ma `productSlug`, czyli obecny klucz URL produktu w kanale sprzedaży i języku żądania: `/p/<klucz>` otwiera produkt. Wartość `null` oznacza, że produktu nie da się tam otworzyć (usunięty, wyłączony, spoza kanału albo niedostępny dla tego klienta): pokaż nazwę bez odnośnika |
 | `GET /api/v1/orders/:id/invoice` | klient | Pobieranie faktury: najnowsza gotowa faktura zamówienia (rodzaj `invoice`, nigdy proforma ani korekta), renderowana z szablonu faktury przez moduł `invoices` (`404 INVOICE_NOT_READY`, dopóki żadna nie jest gotowa). Wszystkie dokumenty zamówienia są wymienione pod `…/invoices` |
 | `GET /api/v1/admin/orders` | administrator | Lista wszystkich zamówień (we wszystkich organizacjach) |
 | `GET /api/v1/admin/orders/:id` | administrator | Szczegóły zamówienia (bez ograniczenia do klienta) |
@@ -270,6 +270,11 @@ dziewięcioma domyślnymi statusami — `new` (początkowy, nie da się go usun�
 `/api/v1/admin/orders/statuses` i `/transitions`; graf jest przechowywany w pamięci procesu i
 sprawdzany ponownie przy każdej zmianie.
 
+Moduł, którego ustawienie wskazuje jeden z tych statusów, deklaruje ustawienie typu `string` z
+`referenceSource: 'orders.status'`: ekran ustawień pokazuje wtedy listę statusów według nazw,
+administratorom z uprawnieniem `orders:read`, zamiast pytać o kod. Zapisany kod, którego nie ma
+żaden status, pozostaje i jest pokazany jako *Nieznany status*, dopóki nie zostanie wybrany inny.
+
 Zmiana, której nie pozwala stan grafu, ma własny kod i zdanie po angielsku i po polsku, czytane w
 języku operatora. Do zgłoszenia #627 były to odpowiedzi `VALIDATION_FAILED`; status się nie zmienił.
 Kod statusu trafia do `details.statusCode`, bo `details.code` jest miejscem na token odmowy.
@@ -467,6 +472,15 @@ dodatkowo cztery zdarzenia **według szablonu** (budowane przez `events/order-st
 `order.status.from_<x>_to_<y>.before`, `order.status.from_<x>.before` (synchroniczne, z możliwością
 zablokowania) oraz `order.status.from_<x>_to_<y>.after`, `order.status.to_<y>.after` (po
 zatwierdzeniu, odizolowane).
+
+`order.payment_status_changed.v1` ogłasza zmianę statusu płatności dokonaną przez operatora — oknem
+„Zmień…” na stronie zamówienia, przez `POST /api/v1/admin/orders/:id/payment-status` albo
+`orderCommandPort.applyPaymentStatus` — gdy zmiana zostanie zatwierdzona. Niesie `orderId`,
+`organizationId`, `salesChannelId`, status płatności `from` i `to` oraz `actor`: `admin` albo
+`system` dla każdej innej: wykonanej kluczem API albo przez zadanie w tle. Żądanie statusu, który zamówienie już ma, ani
+odrzucona zmiana nie ogłaszają niczego. Płatność zarejestrowana przez bramkę płatności nie jest tu
+ogłaszana: mówią o niej własne zdarzenia modułu płatności. Tak jak `order.cancelled.v1`, pozostaje
+wewnątrz szyny zdarzeń.
 
 `order.created.v1` niesie `orderId` i `organizationId`. Dla zamówienia, które administrator utworzył
 z polem `origin` (zob. *Tworzenie w imieniu klienta* niżej), niesie także to `origin`, bez zmian;
@@ -790,7 +804,9 @@ Na pasku narzędzi listy zamówień jest lista wyboru **Zapisane widoki**, któr
 Zamówienie złożone z koszyka wypełnionego zaakceptowanym zapytaniem ofertowym zapisuje to zapytanie
 w polu `sourceQuoteRequestId` (`orders.source_quote_request_id`). Moduł zapytań ofertowych kończy
 zapytanie, gdy zobaczy takie zamówienie, a inne moduły odczytują to pole, aby ustalić, którym
-zamówieniem stało się zapytanie.
+zamówieniem stało się zapytanie. Kolumna ma indeks częściowy obejmujący zamówienia, które wskazują
+zapytanie ofertowe (`orders_source_quote_request_id_index`); czytają go składanie zamówienia i
+udostępnienie w module zapytań ofertowych, pod swoją blokadą.
 
 Koszyk niesie jedynie deklarację, a przy składaniu zamówienia jest ona sprawdzana z zapytaniem
 ofertowym w jego bieżącym stanie. Zamówienie zapisuje zapytanie, gdy spełnione są wszystkie cztery
@@ -815,10 +831,21 @@ zarezerwowane lub zapisane, składanie zamówienia sprawdza każdą pozycję kos
 według uzgodnienia z oferty (wciąż w uzgodnionej ilości) względem tej oferty w jej obecnym stanie
 i odmawia z kodem `410 QUOTE_VALIDITY_ENDED`, gdy termin ważności oferty upłynął (`details.code`
 `lapsed`), gdy oferta już nie obowiązuje — otwarta ponownie, anulowana, wygasła lub usunięta
-(`withdrawn`) — albo gdy moduł zapytań ofertowych jest wyłączony i nic nie może potwierdzić cen
-(`unavailable`). Koszyk pozostaje bez zmian. Oferta zakończona już przez inne zamówienie nadal
+(`withdrawn`) — gdy została zastąpiona nowszą ofertą (`superseded`) albo gdy moduł zapytań
+ofertowych jest wyłączony i nic nie może potwierdzić cen (`unavailable`). Koszyk pozostaje bez
+zmian. Oferta zakończona już przez inne zamówienie nadal
 wiąże swoje ceny do terminu ważności. Strona modułu zapytań ofertowych, w części *Termin
 ważności*, opisuje tę regułę od strony kupującego.
+
+**Składanie zamówienia i zastąpienie oferty następują po kolei.** Udostępnienie oferty utworzonej
+na podstawie innej może zamknąć ofertę bazową ze statusem *Zastąpione* (zob. stronę modułu zapytań
+ofertowych). To udostępnienie i złożenie zamówienia opartego na cenach oferty bazowej biorą tę samą
+blokadę na ofercie, więc jedno czeka na drugie. Gdy pierwsze jest udostępnienie, składanie
+zamówienia zostaje odrzucone jako `superseded`. Gdy pierwsze jest zamówienie, to, które zapisuje
+ofertę w `sourceQuoteRequestId`, sprawia, że liczy się ona jako zakończona, i udostępnienie jej nie
+zastępuje; zamówienie, które opierało się na ofercie tylko w części pozycji, pod zapisem innej
+oferty, tego nie sprawia. Koszyk oparty na kilku ofertach bierze ich blokady w jednej kolejności,
+więc dwa składane zamówienia nie mogą się na nich zakleszczyć.
 
 Gdy moduł zapytań ofertowych jest wyłączony, koszyk bez cen z oferty jest składany dokładnie tak
 jak dotąd i nie zapisuje żadnego zapytania.
@@ -862,6 +889,11 @@ każde zamówienie złożone, zanim powstały grupy, wygląda dokładnie tak jak
 z zamówieniem — dla administratora, klienta i zewnętrznego API zamówień — zawiera `itemGroups`
 (`{ id, name, position }`) oraz dla każdej pozycji `groupId` i `position`, z pozycjami w kolejności
 wyświetlania; integracja, która je pomija, działa dalej.
+
+**Netto i brutto na zamówieniu kupującego.** Cena jednostkowa i suma częściowa są netto,
+wartość pozycji i suma do zapłaty są brutto, i każda z tych kwot jest tak podpisana,
+niezależnie od tego, w których cenach sklep pokazuje swoją ofertę. Tak samo wygląda
+zamówienie, za które płaci organizacja kupującego, oraz zamówienie bez VAT.
 
 **Co nie przenosi grup.** Faktury, zwroty, ponowne zamówienie (wypełnia koszyk), *zamów ponownie
 jako zapytanie ofertowe*, koszyk i checkout, e-maile, webhooki i przyjmowanie zamówień przez
@@ -1279,8 +1311,13 @@ po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę 
 - **Zakres dostępu** — `order-access-service.ts` to jedyne miejsce egzekwujące zakres zamówień
   kupującego (własne albo całej organizacji z `orders.view_organization`, o które pyta
   `organizationPermissionPort`); przechodzą przez nie lista, szczegóły, ponowienie zamówienia,
-  utworzenie zapytania ofertowego i `OrderReadPort.findByIdForCustomer`. Moduły `invoices` i `returns`
-  korzystają z niego przez ten port.
+  utworzenie zapytania ofertowego, `OrderReadPort.findByIdForCustomer` i
+  `OrderReadPort.listPurchasesOfProductForCustomer`. Moduły `invoices` i `returns` korzystają z niego
+  przez ten port. `listPurchasesOfProductForCustomer` zwraca zamówienia jednego produktu, które
+  klient może odczytać — nieanulowane, ze statusem płatności `paid` lub `deferred`, złożone nie później
+  niż w podanym momencie, od najnowszych, najwyżej 20 — każde z jego pozycjami tego produktu, łącznie
+  z pozycjami wariantów. Z opcją `includeRefunded` zwraca też zamówienia zrefundowane w całości,
+  oznaczone jako `refunded`.
 - **Panele na ekranie zamówienia** — strefa panelu administracyjnego `order.detail.after` jest
   osadzona raz, na końcu ekranu zamówienia, pod jego zakładkami, i przekazuje wkładowi
   `{ orderId }`. Moduł dodaje panel, deklarując `zoneComponent('order.detail.after', …)` we

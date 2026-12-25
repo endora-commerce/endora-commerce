@@ -13,11 +13,13 @@ import { getCommerceViewerAction } from '../../../../lib/actions/cart';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
 import { isRecordId } from '../../../../lib/record-id';
+import { amountLabel } from '../../../../lib/i18n/amount-label';
 import { formatMoney } from '../../../../lib/i18n/money';
 import { rfqValidity, rfqValidityGate } from '../../../../lib/quote-requests/validity';
 import { RfqValidityMeta } from '../../../../components/rfq/RfqValidityMeta';
 import { RfqDetailActions } from '../../../../components/rfq/RfqDetailActions';
 import { RfqParties } from '../../../../components/rfq/RfqParties';
+import { RelatedQuoteLink, RfqRelatedQuotes } from '../../../../components/rfq/RfqRelatedQuotes';
 import { FocusOnMount } from '../../../../components/account/FocusOnMount';
 import { convertQuoteToOrder } from '../../../../lib/quote-requests/convert-action';
 import { getSalesChannelAccess } from '../../../../lib/api/sales-channel';
@@ -38,6 +40,7 @@ import {
   quoteRequestEventLabel,
   quoteRequestStatusLabel,
 } from '../../../../lib/account/labels';
+import { TableScroll } from '../../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -51,7 +54,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  *   - Pending without revision flag → read-only summary + "Submit again".
  *   - Pending or Created from admin with awaiting flag → comparison
  *     view + Accept / Reject revision buttons.
- *   - Approved / Completed / Canceled / Expired → read-only summary.
+ *   - Approved / Completed / Canceled / Expired / Superseded → read-only summary.
  *
  * Approve-revision and reject-revision are server actions that hand
  * the request to `/api/v1/quote-requests/:id/{accept,reject}-revision`
@@ -125,20 +128,20 @@ export default async function QuoteRequestDetailPage({
 
   // `specs/199-quote-request-parties/` (FR-023) — the quote's own currency; an older reply's first line's.
   const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
-  // Quote prices are net; surface VAT + gross. `rfq.taxRate` is the flat rate
-  // resolved server-side from the organization's VAT status + tax rules. The
+  // Quote prices are net; surface VAT + gross. The rates are resolved
+  // server-side: the organization's present one, or its order's own once the
+  // quote became one (issue #3166); no VAT is shown when they are not known. The
   // section rule, for the whole quote: agreed prices on every line, else desired
-  // prices on every line, VAT on the net total — exact (issue #417).
-  const taxRate = rfq.taxRate ?? 0;
-  const totals = quoteSectionTotals(rfq.items, taxRate);
+  // prices on every line, VAT per rate — exact (issue #417).
+  const totals = quoteSectionTotals(rfq.items, rfq);
   const total = totals.net;
-  const taxTotal = totals.vat;
+  const vatRows = totals.vatRows;
   const grossTotal = totals.gross;
-  const fmt = (n: number): string => formatMoney(n, currency);
+  const fmt = (n: number): string => formatMoney(n, currency, locale);
   // A unit price as money like the totals (issue #2000): its significant places,
   // up to four (owner ruling of 2026-10-25).
   const fmtUnit = (n: number, lineCurrency: string): string =>
-    formatMoney(n, lineCurrency, undefined, { unitPrice: true });
+    formatMoney(n, lineCurrency, locale, { unitPrice: true });
 
   return (
     <div className="mx-auto max-w-[1360px] px-[24px]" style={{ paddingTop: 24, paddingBottom: 48 }}>
@@ -172,6 +175,19 @@ export default async function QuoteRequestDetailPage({
         <RfqValidityMeta expiresAt={rfq.expiresAt} now={now} locale={locale} />
         {` · ${format(t('account.quoteRequest.currency'), { currency })}`}
       </p>
+
+      {/*
+        `specs/219-quote-base-document/` (FR-021, FR-022, DR-9) — the quotes of the chain this user
+        may open, and on every Superseded quote the note that a newer one replaced it.
+      */}
+      <RfqRelatedQuotes
+        status={rfq.status}
+        baseQuote={rfq.baseQuote}
+        derivedQuotes={rfq.derivedQuotes}
+        locale={locale}
+        // The alert below already says it for an action refused for that reason: said once.
+        replacedNotice={!(errorText !== null && sp.error === 'RFQ_SUPERSEDED')}
+      />
 
       {/*
         Checkpoint B D-9 — a refused action is said first, above the parties block, and announced.
@@ -240,93 +256,99 @@ export default async function QuoteRequestDetailPage({
           marginBottom: 18,
         }}
       >
-        <table className="industria-orders" style={{ width: '100%' }}>
-          <thead>
-            <tr>
-              <th>{t('account.common.product')}</th>
-              <th>{t('account.quoteRequest.col.quantity')}</th>
-              <th>{t('account.quoteRequest.col.requestedPrice')}</th>
-              <th>{t('account.quoteRequest.col.agreedPrice')}</th>
-              <th>{t('account.common.total')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {/*
-              Feature 159 — the groups the representative arranged, each headed
-              and summarised by this page's own totals rule; a quote with no
-              group renders exactly these rows.
-            */}
-            <GroupedLineRows
-              groups={rfq.itemGroups ?? []}
-              lines={rfq.items}
-              separators={rfq.separators ?? []}
-              columnCount={5}
-              locale={locale}
-              currency={currency}
-              taxRate={taxRate}
-              renderRow={(it) => {
-                const lineTotal =
-                  it.agreedUnitPrice !== null
-                    ? Number(lineAmountHalfUp(it.agreedUnitPrice, it.quantity))
-                    : it.desiredUnitPrice !== null
-                      ? Number(lineAmountHalfUp(it.desiredUnitPrice, it.quantity))
-                      : null;
-                return (
-                  <tr key={it.id}>
-                    <td>
-                      <strong>{it.productName}</strong>
-                      {it.lineNote ? <div className="muted" style={{ fontSize: 11 }}>{it.lineNote}</div> : null}
-                      {/* Spec 208 (FR-002) — the representative's description, after the customer's note. */}
-                      {it.lineDescription ? (
-                        <div className="line-description text-xs text-fg-soft whitespace-pre-line [overflow-wrap:anywhere]">
-                          <span className="text-muted">{t('account.quote.lineDescriptionLabel')}</span> {it.lineDescription}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td>{it.quantity}</td>
-                    <td>{it.desiredUnitPrice !== null ? fmtUnit(it.desiredUnitPrice, it.lineCurrency) : '—'}</td>
-                    <td>{it.agreedUnitPrice !== null ? fmtUnit(it.agreedUnitPrice, it.lineCurrency) : '—'}</td>
-                    <td style={{ fontWeight: 600 }}>
-                      {lineTotal !== null ? formatMoney(lineTotal, it.lineCurrency) : '—'}
-                    </td>
-                  </tr>
-                );
-              }}
-            />
-          </tbody>
-          {total !== null ? (
-            <tfoot>
-              {taxRate > 0 ? (
-                <>
-                  <tr>
-                    <td colSpan={4} style={{ textAlign: 'right' }}>
-                      {t('account.quoteRequest.totals.net')}
-                    </td>
-                    <td>
-                      {fmt(total)}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td colSpan={4} style={{ textAlign: 'right' }}>
-                      {format(t('account.quoteRequest.totals.vat'), { rate: (taxRate * 100).toFixed(0) })}
-                    </td>
-                    <td>
-                      {fmt(taxTotal ?? 0)}
-                    </td>
-                  </tr>
-                </>
-              ) : null}
+        <TableScroll label={t('account.common.items')}>
+          <table className="industria-orders" style={{ width: '100%' }}>
+            <thead>
               <tr>
-                <th colSpan={4} style={{ textAlign: 'right' }}>
-                  {taxRate > 0 ? t('account.quoteRequest.totals.gross') : t('account.common.total')}
-                </th>
-                <th>
-                  {fmt(grossTotal ?? total)}
-                </th>
+                <th>{t('account.common.product')}</th>
+                <th>{t('account.quoteRequest.col.quantity')}</th>
+                <th>{amountLabel(t, 'account.quoteRequest.col.requestedPrice', 'net')}</th>
+                <th>{amountLabel(t, 'account.quoteRequest.col.agreedPrice', 'net')}</th>
+                <th>{amountLabel(t, 'account.common.total', 'net')}</th>
               </tr>
-            </tfoot>
-          ) : null}
-        </table>
+            </thead>
+            <tbody>
+              {/*
+                Feature 159 — the groups the representative arranged, each headed
+                and summarised by this page's own totals rule; a quote with no
+                group renders exactly these rows.
+              */}
+              <GroupedLineRows
+                groups={rfq.itemGroups ?? []}
+                lines={rfq.items}
+                separators={rfq.separators ?? []}
+                columnCount={5}
+                locale={locale}
+                currency={currency}
+                moneyLocale={locale}
+                taxRates={rfq}
+                renderRow={(it) => {
+                  const lineTotal =
+                    it.agreedUnitPrice !== null
+                      ? Number(lineAmountHalfUp(it.agreedUnitPrice, it.quantity))
+                      : it.desiredUnitPrice !== null
+                        ? Number(lineAmountHalfUp(it.desiredUnitPrice, it.quantity))
+                        : null;
+                  return (
+                    <tr key={it.id}>
+                      <td>
+                        <strong>{it.productName}</strong>
+                        {it.lineNote ? <div className="muted" style={{ fontSize: 11 }}>{it.lineNote}</div> : null}
+                        {/* Spec 208 (FR-002) — the representative's description, after the customer's note. */}
+                        {it.lineDescription ? (
+                          <div className="line-description text-xs text-fg-soft whitespace-pre-line [overflow-wrap:anywhere]">
+                            <span className="text-muted">{t('account.quote.lineDescriptionLabel')}</span> {it.lineDescription}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td>{it.quantity}</td>
+                      <td>{it.desiredUnitPrice !== null ? fmtUnit(it.desiredUnitPrice, it.lineCurrency) : '—'}</td>
+                      <td>{it.agreedUnitPrice !== null ? fmtUnit(it.agreedUnitPrice, it.lineCurrency) : '—'}</td>
+                      <td style={{ fontWeight: 600 }}>
+                        {lineTotal !== null ? formatMoney(lineTotal, it.lineCurrency, locale) : '—'}
+                      </td>
+                    </tr>
+                  );
+                }}
+              />
+            </tbody>
+            {total !== null ? (
+              <tfoot>
+                {vatRows.length > 0 ? (
+                  <>
+                    <tr>
+                      <td colSpan={4} style={{ textAlign: 'right' }}>
+                        {t('account.quoteRequest.totals.net')}
+                      </td>
+                      <td>
+                        {fmt(total)}
+                      </td>
+                    </tr>
+                    {vatRows.map((row) => (
+                      <tr key={row.rate}>
+                        <td colSpan={4} style={{ textAlign: 'right' }}>
+                          {format(t('account.quoteRequest.totals.vat'), { rate: (row.rate * 100).toFixed(0) })}
+                        </td>
+                        <td>
+                          {fmt(row.vat)}
+                        </td>
+                      </tr>
+                    ))}
+                  </>
+                ) : null}
+                <tr>
+                  <th colSpan={4} style={{ textAlign: 'right' }}>
+                    {t(grossTotal === null ? 'account.quoteRequest.totals.net' : 'account.quoteRequest.totals.gross')}
+                  </th>
+                  {/* A cell, not a heading: a heading is set in capitals, which wrote "219,85 ZŁ". */}
+                  <td style={{ fontWeight: 600 }}>
+                    {fmt(grossTotal ?? total)}
+                  </td>
+                </tr>
+              </tfoot>
+            ) : null}
+          </table>
+        </TableScroll>
       </div>
 
       {/*
@@ -376,6 +398,17 @@ export default async function QuoteRequestDetailPage({
                   {e.actorRoleLabel ? ` · ${quoteRequestActorRoleLabel(t, e.actorRoleLabel)}` : null}
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 500 }}>{quoteRequestEventLabel(t, e.eventType)}</div>
+                {/*
+                  `specs/219-quote-base-document/` (customer-api.md §2) — the quote this entry names,
+                  as a link, when this user may open it; `null` says nothing more (a link-less
+                  `superseded` entry still reads "Replaced by a newer quote").
+                */}
+                {e.relatedQuote ? (
+                  <div style={{ fontSize: 13 }}>
+                    {BASED_ON_ENTRIES.has(e.eventType) ? `${t('account.quoteRequest.event.createdBasedOn')} ` : null}
+                    <RelatedQuoteLink quote={e.relatedQuote} />
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -384,6 +417,12 @@ export default async function QuoteRequestDetailPage({
     </div>
   );
 }
+
+/**
+ * The entries with which a quote's history starts on the customer's side (`created` for a quote
+ * that started shared, `shared` for an operator's); when one names a quote, it is the base quote.
+ */
+const BASED_ON_ENTRIES: ReadonlySet<string> = new Set(['created', 'shared']);
 
 function ComparisonBlock({
   comparison,
@@ -441,6 +480,7 @@ function RfqStatusBadge({
     Completed: 'industria-status--delivered',
     Canceled: 'industria-status--draft',
     Expired: 'industria-status--draft',
+    Superseded: 'industria-status--draft',
   };
   const cls = tone[status] ?? 'industria-status--draft';
   return <span className={`industria-status ${cls}`}>{quoteRequestStatusLabel(t, status)}</span>;

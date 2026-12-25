@@ -34,6 +34,7 @@ import { localeRedirect } from '../../../lib/i18n/navigation';
 import { QUICK_ORDER_ERRORS } from '../../../lib/commerce-errors';
 import { errorFiguresQuery, urlErrorText } from '../../../lib/url-error-figures';
 import { LocalizedLink, LocalizedAnchor } from '../../../lib/i18n/localized-link';
+import { TableScroll } from '../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -254,50 +255,52 @@ export default async function QuickOrderPage({
       </form>
 
       {searchQuery ? (
-        <table className="b2b-account__table">
-          <thead>
-            <tr>
-              <th>{t('quickOrder.col.sku')}</th>
-              <th>{t('quickOrder.col.name')}</th>
-              <th>{t('quickOrder.col.qty')}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {searchResults.length === 0 ? (
+        <TableScroll label={t('quickOrder.search.heading')}>
+          <table className="b2b-account__table">
+            <thead>
               <tr>
-                <td colSpan={4} className="muted">
-                  {t('quickOrder.search.none').replace('{query}', () => searchQuery)}
-                </td>
+                <th>{t('quickOrder.col.sku')}</th>
+                <th>{t('quickOrder.col.name')}</th>
+                <th>{t('quickOrder.col.qty')}</th>
+                <th />
               </tr>
-            ) : (
-              searchResults.map((r) => (
-                <tr key={r.productId}>
-                  <td>{r.sku}</td>
-                  <td>{r.name}</td>
-                  <td>
-                    <form action={addSearchResultAction} id={`add-${r.productId}`} noValidate>
-                      <input type="hidden" name="q" value={searchQuery} />
-                      <input type="hidden" name="productId" value={r.productId} />
-                      <input type="hidden" name="sku" value={r.sku} />
-                      {/* Issue #1253 — the other rows' typed quantities outlive this row's Add. */}
-                      <QuickOrderResultQuantity
-                        productId={r.productId}
-                        ariaLabel={t('quickOrder.qtyFor').replace('{sku}', () => r.sku)}
-                        forget={buildDone}
-                      />
-                    </form>
-                  </td>
-                  <td>
-                    <button type="submit" form={`add-${r.productId}`}>
-                      {t('quickOrder.search.add')}
-                    </button>
+            </thead>
+            <tbody>
+              {searchResults.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="muted">
+                    {t('quickOrder.search.none').replace('{query}', () => searchQuery)}
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                searchResults.map((r) => (
+                  <tr key={r.productId}>
+                    <td>{r.sku}</td>
+                    <td>{r.name}</td>
+                    <td>
+                      <form action={addSearchResultAction} id={`add-${r.productId}`} noValidate>
+                        <input type="hidden" name="q" value={searchQuery} />
+                        <input type="hidden" name="productId" value={r.productId} />
+                        <input type="hidden" name="sku" value={r.sku} />
+                        {/* Issue #1253 — the other rows' typed quantities outlive this row's Add. */}
+                        <QuickOrderResultQuantity
+                          productId={r.productId}
+                          ariaLabel={t('quickOrder.qtyFor').replace('{sku}', () => r.sku)}
+                          forget={buildDone}
+                        />
+                      </form>
+                    </td>
+                    <td>
+                      <button type="submit" form={`add-${r.productId}`}>
+                        {t('quickOrder.search.add')}
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </TableScroll>
       ) : null}
 
       {preview ? <PreviewPanel preview={preview} locale={locale} abilities={abilities} /> : null}
@@ -398,47 +401,49 @@ function PreviewPanel({
           <p className="b2b-auth__success">
             {t('quickOrder.preview.recognisedRows').replace('{count}', String(preview.recognized.length))}
           </p>
-          <table className="b2b-account__table">
-            <thead>
-              <tr>
-                <th>{t('quickOrder.col.line')}</th>
-                <th>{t('quickOrder.col.sku')}</th>
-                <th>{t('quickOrder.col.variant')}</th>
-                <th>{t('common.quantity')}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {preview.recognized.map((r) => (
-                <tr key={r.line}>
-                  <td>{r.line}</td>
-                  <td>{r.sku}</td>
-                  <td>{r.resolvedVariantSku ?? '—'}</td>
-                  <td>
-                    <form action={updateQuantityAction} id={`qty-${r.line}`} noValidate>
-                      <input type="hidden" name="line" value={r.line} />
-                      <input
-                        type="number"
-                        name="quantity"
-                        min={1}
-                        max={LINE_QUANTITY_MAX}
-                        defaultValue={r.quantity}
-                        style={{ width: 72 }}
-                        aria-label={t('quickOrder.qtyFor').replace('{sku}', () => r.sku)}
-                      />
-                      <button type="submit">{t('quickOrder.preview.update')}</button>
-                    </form>
-                  </td>
-                  <td>
-                    <form action={removeRecognizedAction}>
-                      <input type="hidden" name="line" value={r.line} />
-                      <button type="submit">{t('quickOrder.preview.remove')}</button>
-                    </form>
-                  </td>
+          <TableScroll label={t('quickOrder.preview.heading')}>
+            <table className="b2b-account__table">
+              <thead>
+                <tr>
+                  <th>{t('quickOrder.col.line')}</th>
+                  <th>{t('quickOrder.col.sku')}</th>
+                  <th>{t('quickOrder.col.variant')}</th>
+                  <th>{t('common.quantity')}</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {preview.recognized.map((r) => (
+                  <tr key={r.line}>
+                    <td>{r.line}</td>
+                    <td>{r.sku}</td>
+                    <td>{r.resolvedVariantSku ?? '—'}</td>
+                    <td>
+                      <form action={updateQuantityAction} id={`qty-${r.line}`} noValidate>
+                        <input type="hidden" name="line" value={r.line} />
+                        <input
+                          type="number"
+                          name="quantity"
+                          min={1}
+                          max={LINE_QUANTITY_MAX}
+                          defaultValue={r.quantity}
+                          style={{ width: 72 }}
+                          aria-label={t('quickOrder.qtyFor').replace('{sku}', () => r.sku)}
+                        />
+                        <button type="submit">{t('quickOrder.preview.update')}</button>
+                      </form>
+                    </td>
+                    <td>
+                      <form action={removeRecognizedAction}>
+                        <input type="hidden" name="line" value={r.line} />
+                        <button type="submit">{t('quickOrder.preview.remove')}</button>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
           {blocked ? (
             // PO ruling of 2026-11-08 on PR #942, Q2 — said before the buyer tries, not after.
             <p id={BUILD_LIMIT_NOTICE_ID} className="b2b-auth__error" role="note">
@@ -469,26 +474,28 @@ function PreviewPanel({
       {preview.rejected.length > 0 ? (
         <>
           <h4>{t('quickOrder.preview.rejectedHeading')}</h4>
-          <table className="b2b-account__table">
-            <thead>
-              <tr>
-                <th>{t('quickOrder.col.line')}</th>
-                <th>{t('quickOrder.col.reason')}</th>
-                <th>{t('quickOrder.col.raw')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {preview.rejected.map((r) => (
-                <tr key={r.line}>
-                  <td>{r.line}</td>
-                  <td>{quickOrderRejectionLabel(r, locale)}</td>
-                  <td>
-                    <code>{r.raw}</code>
-                  </td>
+          <TableScroll label={t('quickOrder.preview.rejectedHeading')}>
+            <table className="b2b-account__table">
+              <thead>
+                <tr>
+                  <th>{t('quickOrder.col.line')}</th>
+                  <th>{t('quickOrder.col.reason')}</th>
+                  <th>{t('quickOrder.col.raw')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {preview.rejected.map((r) => (
+                  <tr key={r.line}>
+                    <td>{r.line}</td>
+                    <td>{quickOrderRejectionLabel(r, locale)}</td>
+                    <td>
+                      <code>{r.raw}</code>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
         </>
       ) : null}
     </>

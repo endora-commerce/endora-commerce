@@ -25,8 +25,9 @@ proces nadrzędny ma własną pętlę zdarzeń i zawsze może zabić proces poto
 
 ## Co robi
 
-1. Uruchamia `storefront/server.js` jako proces potomny. Wyjście serwera trafia do logu kontenera
-   tak jak wcześniej.
+1. Opróżnia `.next/cache/fetch-cache` obok `server.js`, czyli odpowiedzi backendu zapisane podczas wcześniejszego
+   uruchomienia ([dlaczego](#what-a-restart-keeps)), po czym uruchamia `storefront/server.js` jako
+   proces potomny. Wyjście serwera trafia do logu kontenera tak jak wcześniej.
 2. Po okresie rozruchu wysyła w stałych odstępach żądanie HTTP `GET` na adres sondy — zawsze
    jedno naraz.
 3. Traktuje **każdą odpowiedź HTTP** jako odpowiedź, niezależnie od statusu. `503`, bo backend
@@ -35,7 +36,7 @@ proces nadrzędny ma własną pętlę zdarzeń i zawsze może zabić proces poto
    brak odpowiedzi w limicie czasu.
 4. Po ustawionej liczbie **kolejnych** niepowodzeń wysyła do serwera `SIGTERM`, a jeśli serwer
    nadal działa po okresie na zatrzymanie — `SIGKILL`, i kończy działanie z kodem `1`. Polityka
-   restartu uruchamia wtedy nowy kontener.
+   restartu uruchamia wtedy ponownie ten sam kontener, z plikami, które miał.
 5. Przekazuje serwerowi sygnały `SIGTERM`, `SIGINT` i `SIGHUP` i kończy działanie z kodem wyjścia
    serwera, więc `docker stop` działa jak dotąd. Serwer, który nie zatrzyma się w okresie na
    zatrzymanie, jest zabijany. W trakcie zamykania sonda nie działa.
@@ -85,6 +86,56 @@ kontenera.
 Przy wartościach domyślnych serwer, który przestał odpowiadać, zostaje zakończony w ciągu około
 `FAILURES × (INTERVAL + TIMEOUT) + KILL_GRACE` = 3 × (10 + 5) + 5 = **50 sekund**, do czego
 dochodzi czas ponownego startu kontenera.
+
+## Co zostaje po restarcie {#what-a-restart-keeps}
+
+Storefront przechowuje odpowiedzi backendu w `.next/cache/fetch-cache` obok swojego `server.js`. W obrazie to
+`storefront/.next/cache/fetch-cache`; `pnpm run start` uruchamia serwer z
+`.next/standalone/<katalog storefrontu>/`, więc tam jest to
+`.next/standalone/<katalog storefrontu>/.next/cache/fetch-cache`. Gdy zmieniasz produkt, cenę
+albo stronę, backend informuje storefront, które odpowiedzi są nieaktualne, a storefront zapamiętuje
+to tylko w pamięci. Storefront uruchomiony ponownie na tym samym katalogu już tego nie wie, więc
+strona, której od czasu zmiany nikt nie otworzył, może pokazać stan sprzed zmiany.
+
+Trwa to do końca czasu życia zapisanej odpowiedzi: najwyżej 5 minut dla prawie wszystkiego i 10 minut
+dla listy języków. Pierwsze wejście po tym czasie może jeszcze dostać stary stan, następne dostaje już
+nowy. Ceny i inne treści dla zalogowanego kupującego nie są przechowywane, więc ich to nie dotyczy.
+
+**Pod nadzorcą nie trzeba nic robić**, od wydania 0.117.0. Własny storefront ma nadzorcę z wydania, w którym
+powstał, a wcześniejszy tego nie robi: przenieś `scripts/supervise.mjs` i zbuduj obraz ponownie. Nadzorca opróżnia katalog przy każdym swoim uruchomieniu, zanim
+ruszy serwer. Jeśli nie może tego zrobić, zapisuje w logu `could not empty` z katalogiem i przyczyną,
+a serwer i tak uruchamia.
+
+**Bez nadzorcy**, przy `pnpm run start` na serwerze bez kontenerów, zatrzymaj storefront i przed
+uruchomieniem samodzielnie usuń ten katalog, poleceniem wydanym w katalogu storefrontu. `pnpm run build` zastępuje `.next/standalone` razem
+z nim, więc przy starcie zaraz po budowaniu jest to potrzebne tylko wtedy, gdy stary storefront jeszcze działał.
+
+```bash
+rm -rf .next/standalone/*/.next/cache/fetch-cache
+```
+
+Każdy proces storefrontu potrzebuje własnego katalogu. Nie umieszczaj `.next/cache` serwera na wolumenie
+współdzielonym przez kilka kontenerów storefrontu: uruchamiany kontener usunąłby odpowiedzi
+pozostałych. Dostarczane przykłady compose nie umieszczają go na żadnym wolumenie.
+
+## Gdy backend działa wolno albo zawodzi
+
+Nadzorca pilnuje procesu samego storefrontu. To, co widzi odwiedzający, gdy problem leży po stronie
+*backendu*, zależy od strony:
+
+| Stan backendu | Odpowiedź |
+| --- | --- |
+| Nie można się z nim połączyć | `503` z nagłówkiem `Retry-After` i strona z informacją o przerwie |
+| Nie odpowiada na czas na główny odczyt strony albo odpowiada błędem | `500` z oznaczeniem `noindex` i strona, która o tym informuje i proponuje ponowną próbę |
+| Nie odpowiada na czas na odczyt części dodatkowej (stan magazynowy, produkty powiązane) | Strona bez tej części |
+| Odpowiada, że strony nie ma | `404` |
+
+Strona czeka 10 sekund na jeden odczyt i 20 sekund na wszystkie swoje odczyty razem. Tych wartości
+nie można zmienić w konfiguracji. Zapisy, na przykład złożenie zamówienia, nie mają limitu: zapis,
+na który przestano czekać, mógłby się mimo to udać. Kilka stron odczytuje backend po swojemu i nie
+ma jeszcze limitu: koszyk, porównania produktów, zwroty bez konta i pliki dołączone do zwrotu.
+
+Stronę z ponowną próbą rysuje JavaScript. Bez JavaScriptu dokument `500` jest pusty.
 
 ## Uruchamiaj go z procesem init
 

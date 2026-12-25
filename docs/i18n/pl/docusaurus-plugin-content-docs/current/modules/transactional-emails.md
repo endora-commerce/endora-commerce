@@ -40,7 +40,10 @@ logika biznesowa podstawia w chwili wysyłki.
   `EmailInsertTemplate` usunięto z palety (starsze drzewa treści nadal się wyświetlają). Systemowe
   bloki tworzone przy instalacji — `default_email_header` (pokazuje oznakowanie marki przez
   `EmailLogo` / `{{var branding.logoUrl}}`) i `default_email_footer` — są automatycznie dołączane do
-  domyślnej treści. Systemowego bloku ani szablonu nie można usunąć:
+  domyślnej treści. Domyślna stopka jest w języku wiadomości, z tekstów `core`
+  `emailComponents.defaultFooter.*`, a stopka zapisana innymi słowami zostaje bez zmian. W wersji
+  tekstowej logo domyślnego nagłówka zastępuje nazwa sklepu (`shop.name`), a dopóki nie jest ona
+  ustawiona, nie ma tam nic. Systemowego bloku ani szablonu nie można usunąć:
   `DELETE /api/v1/admin/transactional-emails/blocks/:id` odpowiada
   `409 TRANSACTIONAL_EMAIL_SYSTEM_BLOCK` (`details`: `blockId`, `blockCode`), a
   `DELETE /api/v1/admin/transactional-emails/templates/:id` odpowiada
@@ -201,7 +204,8 @@ usuwa treści, nadpisań ani dostosowań dla kanałów. Wyłączony e-mail w chw
 
 E-maili potrzebnych do założenia konta lub odzyskania do niego dostępu w ogóle nie można wyłączyć:
 obecnie są to `email_verification`, `organization_invitation`, `customer_password_reset` i
-`customer_password_reset_by_admin`.
+`customer_password_reset_by_admin`. Nie można też wyłączyć `newsletter_confirmation`, bez którego nie
+da się dokończyć zapisu do newslettera z podwójnym potwierdzeniem.
 Deklaracja znajduje się we wpisie
 rejestru modułu, do którego należy e-mail (`EmailDefaults.nonDeactivatable`), a nie na liście
 utrzymywanej przez ten moduł czy panel administracyjny, a odrzucone przełączenie zwraca

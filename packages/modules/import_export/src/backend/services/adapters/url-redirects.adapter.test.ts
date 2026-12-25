@@ -283,6 +283,15 @@ describe('url-redirects adapter — import (213 T077)', () => {
     expect(report.imported).toBe(1);
   });
 
+  it('hands a row without target_type to the owner, who reads it from the target (issue #3129)', async () => {
+    const h = harness();
+    await new ImportExportService(h.ports).importFromCsv('url-redirects', `source,target\n/a,/b\n/c,DRILL-1\n`, { fileName: 'f.csv' });
+    expect(h.importCalls[0]?.rows.map((row) => [row.source, row.target_type, row.target])).toEqual([
+      ['/a', undefined, '/b'],
+      ['/c', undefined, 'DRILL-1'],
+    ]);
+  });
+
   it('refuses a row the column grammar refuses, by its own row number, and hands the owner the rest', async () => {
     const h = harness();
     const csv = `source,match,target_type,target,enabled\n/a,regex,path,/b,true\n/c,exact,path,/d,yes\n/e,exact,path,/f,true\n/g,exact,,,true\n`;
@@ -309,7 +318,35 @@ describe('url-redirects adapter — import (213 T077)', () => {
     const h = harness();
     await expect(
       new ImportExportService(h.ports).importFromCsv('url-redirects', `source,target_type,target,regex\n/a,path,/b,x\n`),
-    ).rejects.toMatchObject({ statusCode: 400, code: 'VALIDATION_FAILED' });
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'regex', issue: 'this column is not accepted', code: 'unknown_column', column: 'regex' }],
+    });
+    expect(h.importCalls).toHaveLength(0);
+  });
+
+  // Issue #3130 — the codes the import screen words a refused file by.
+  it('names every required column a file lacks, a repeated column, and an empty file', async () => {
+    const h = harness();
+    const service = new ImportExportService(h.ports);
+    await expect(service.importFromCsv('url-redirects', 'note\nx\n')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+      details: urlRedirectsAdapter(h.ports).importHeader!.map((column) =>
+        expect.objectContaining({ path: 'header', code: 'missing_column', column }),
+      ),
+    });
+    await expect(service.importFromCsv('url-redirects', '')).rejects.toMatchObject({
+      statusCode: 400,
+      details: [{ path: 'body', issue: 'the file is empty', code: 'empty_file' }],
+    });
+    // The owner of no header check of its own: the service refuses a repeated column, 400 and not a raw error.
+    await expect(service.importFromCsv('url-redirects', 'source,target,source\n/a,/b,/c\n')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+      details: [expect.objectContaining({ path: 'header', code: 'duplicate_column', column: 'source' })],
+    });
     expect(h.importCalls).toHaveLength(0);
   });
 
@@ -319,6 +356,7 @@ describe('url-redirects adapter — import (213 T077)', () => {
     await expect(new ImportExportService(h.ports).importFromCsv('url-redirects', csv)).rejects.toMatchObject({
       statusCode: 400,
       code: 'VALIDATION_FAILED',
+      details: [expect.objectContaining({ path: 'rows', code: 'too_many_rows', rows: 100_001, max: 100_000 })],
     });
     expect(h.importCalls).toHaveLength(0);
   });
@@ -328,5 +366,18 @@ describe('url-redirects adapter — import (213 T077)', () => {
       harness(() => ({ created: 0, updated: 0, unchanged: 0, deleted: 0, skipped: 0, refused: 7_000, rows: [], truncated: 2_000 })).ports,
     ).importFromCsv('url-redirects', `source,status\n/a,410\n`, { fileName: 'f.csv' });
     expect(report.rowsTruncated).toBe(2_000);
+  });
+});
+
+/** Issue #3006 — a URL redirects file saved with semicolons, as Excel on a Polish Windows writes "CSV UTF-8". */
+describe('url-redirects adapter — a semicolon-separated file (#3006)', () => {
+  it('reads its columns, a bare comma in a note being text', async () => {
+    const h = harness();
+    const csv = '\uFEFFsource;target_type;target;status;note\r\n/tools;path;/narzedzia;308;wiosna, 2027\r\n';
+    const report = await new ImportExportService(h.ports).importFromCsv('url-redirects', csv, { dryRun: true, fileName: 'pl.csv' });
+    expect(report.errors).toEqual([]);
+    expect(h.importCalls[0]?.rows.map((row) => [row.source, row.target_type, row.target, row.status, row.note])).toEqual([
+      ['/tools', 'path', '/narzedzia', '308', 'wiosna, 2027'],
+    ]);
   });
 });

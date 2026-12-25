@@ -8,7 +8,8 @@ import {
   type Data,
   type PuckAction,
 } from '@puckeditor/core';
-import '@puckeditor/core/puck.css';
+// Not `puck.css`: that one imports a font from a foreign host, which the content policy refuses (#3069).
+import '@puckeditor/core/no-external.css';
 // Self-contained, prefix-isolated (`cmsc:`) stylesheet for the shared CMS components
 // (feature 041, FR-012b). This is the admin's ONLY change; it carries its own token
 // values + no preflight, so it cannot restyle admin chrome.
@@ -79,6 +80,8 @@ import {
   isEmptyPageBuilderData,
   PageBuilderLoadingSkeleton,
   PageBuilderOverlayBridge,
+  usePuckChrome,
+  withRootNameLabel,
 } from '@endora-commerce/page-builder-admin';
 import { AdminCatalogPreviewProvider } from './AdminCatalogPreviewProvider.js';
 import { createAdminBackgroundField, withAdminSectionAssetInput } from './BackgroundFields.js';
@@ -624,13 +627,18 @@ export function buildPageBuilderEditorConfig(input: PageBuilderEditorConfigInput
   // R17 (T200): the fields the page builder owns are translated once, in the `core` bundle.
   const sharedFieldLabel = (key: string): string | undefined =>
     scopedOrUndefined(translateInScope, 'core', `pageBuilder.sharedFields.${key}`);
-  const translated = applyPageBuilderTranslations(rooted, t, blockLabel, fieldLabel, sharedFieldLabel);
+  const named = withRootNameLabel(rooted, translateInScope('core', 'pageBuilder.rootName'));
+  const translated = applyPageBuilderTranslations(named, t, blockLabel, fieldLabel, sharedFieldLabel);
   return withContentDefaultProps(translated, input.contentLocale, CMS_CONTENT_DEFAULT_PROPS, input.contentDefault);
 }
+
+/** Issue #3134 — what the canvas allows an administrator who may only read the content. */
+const READ_ONLY_PERMISSIONS = { drag: false, duplicate: false, delete: false, edit: false, insert: false } as const;
 
 export function PageBuilderEditor({
   data,
   onChange,
+  onLoadNormalized,
   contentKey,
   pageContainer = false,
   context = 'cms',
@@ -643,9 +651,24 @@ export function PageBuilderEditor({
   resource,
   savedVersion,
   salesChannelId = null,
+  readOnly = false,
 }: {
   data: Data | null;
   onChange: (data: Data) => void;
+  /**
+   * Issue #3134 — shows the content without letting it change: no block can be
+   * added, moved, removed or edited, and the toolbar offers no action that
+   * writes (copy from a language, clear, templates, translation).
+   */
+  readOnly?: boolean;
+  /**
+   * Takes the documents the canvas completes by itself while it loads: Puck
+   * runs each block's `resolveData` once on mount, and a document stored by an
+   * earlier builder gains the defaults it lacks. Nobody edited anything, so a
+   * host that asks "are there unsaved changes?" must not hear it as an edit.
+   * Without this handler they reach `onChange`, as they always have.
+   */
+  onLoadNormalized?: (data: Data) => void;
   /**
    * Identity of the content currently loaded into the editor — typically
    * `${resourceId}:${language}`. Puck seeds its internal editor state from
@@ -847,8 +870,10 @@ export function PageBuilderEditor({
     };
   }, []);
 
-  const viewports = useMemo(() => buildViewports(descriptor), [descriptor]);
-  const plugins = useMemo(() => withPuckLegacySideBar([createPageBuilderEditorPlugin()]), []);
+  const chrome = usePuckChrome('page');
+  const viewports = useMemo(() => chrome.nameViewports(buildViewports(descriptor)), [chrome, descriptor]);
+  const editorPlugin = useMemo(() => createPageBuilderEditorPlugin(), []);
+  const plugins = useMemo(() => withPuckLegacySideBar([editorPlugin], chrome.sideBarLabel), [editorPlugin, chrome.sideBarLabel]);
   /** Holds canvas data across remount until parent `data` catches up (clear / copy-from). */
   const pendingSeedRef = useRef<Data | null>(null);
   const editorData = pendingSeedRef.current ?? data ?? emptyData;
@@ -909,6 +934,7 @@ export function PageBuilderEditor({
 
   useEffect(() => {
     pendingSeedRef.current = null;
+    editedRef.current = false;
     lastValidDataRef.current = data ?? emptyData;
     knownRowIdsRef.current = collectRowIds(data ?? emptyData);
     setRowLayoutPickerForId(null);
@@ -920,6 +946,13 @@ export function PageBuilderEditor({
   useEffect(() => {
     lastValidDataRef.current = editorData;
   }, [editorData]);
+
+  // Whether the action behind the next report is Puck completing a block on load: a `replace` while
+  // no block is selected, before anything was edited. An edit of a block's field replaces the block
+  // that **is** selected, an edit of the document's own fields is a `replaceRoot`, and after the
+  // first edit every report is one, so an edit is never taken for a completion.
+  const loadReplacementRef = useRef(false);
+  const editedRef = useRef(false);
 
   const handleEditorChange = useCallback(
     (next: Data) => {
@@ -943,6 +976,11 @@ export function PageBuilderEditor({
       }
       knownRowIdsRef.current = nextRowIds;
       lastValidDataRef.current = next;
+      if (loadReplacementRef.current && !editedRef.current && onLoadNormalized) {
+        onLoadNormalized(next);
+        return;
+      }
+      editedRef.current = true;
       onChange(next);
 
       if (newRowId) {
@@ -950,7 +988,7 @@ export function PageBuilderEditor({
         window.setTimeout(() => setRowLayoutPickerForId(rowId), 0);
       }
     },
-    [onChange],
+    [onChange, onLoadNormalized],
   );
 
   const applyCanvasData = useCallback(
@@ -958,6 +996,7 @@ export function PageBuilderEditor({
       pendingSeedRef.current = next;
       lastValidDataRef.current = next;
       knownRowIdsRef.current = collectRowIds(next);
+      editedRef.current = true;
       onChange(next);
       // Puck treats `data` as initial only — remount so the canvas reseeds.
       setCanvasEpoch((epoch) => epoch + 1);
@@ -1011,7 +1050,7 @@ export function PageBuilderEditor({
     languages,
     activeLanguage,
     editorData: editorData,
-    onCopyFromLanguage: onResolveLanguageContent
+    onCopyFromLanguage: !readOnly && onResolveLanguageContent
       ? async (sourceLanguage: string): Promise<void> => {
           const resolved = await onResolveLanguageContent(sourceLanguage);
           if (isEmptyPageBuilderData(resolved)) {
@@ -1020,16 +1059,18 @@ export function PageBuilderEditor({
           applyCanvasData(structuredClone(resolved as Data));
         }
       : null,
-    onClearCanvas: (): void => {
-      applyCanvasData(emptyPageBuilderData());
-    },
-    onSaveAsTemplate: onSaveAsTemplate
+    onClearCanvas: readOnly
+      ? null
+      : (): void => {
+          applyCanvasData(emptyPageBuilderData());
+        },
+    onSaveAsTemplate: !readOnly && onSaveAsTemplate
       ? async (meta, canvasData): Promise<void> => {
           await onSaveAsTemplate(meta, canvasData);
         }
       : null,
-    onListTemplatesForApply: onListTemplatesForApply ?? null,
-    onApplyTemplate: onResolveTemplateLayout
+    onListTemplatesForApply: readOnly ? null : (onListTemplatesForApply ?? null),
+    onApplyTemplate: !readOnly && onResolveTemplateLayout
       ? async (templateId: string): Promise<void> => {
           const next = await onResolveTemplateLayout(templateId);
           applyCanvasData(structuredClone(next));
@@ -1038,7 +1079,7 @@ export function PageBuilderEditor({
     drawerSearchPlaceholder: t('pageBuilder.drawer.searchPlaceholder'),
     drawerSearchEmpty: t('pageBuilder.drawer.searchEmpty'),
     translate:
-      canTranslate && translation && activeLanguage
+      !readOnly && canTranslate && translation && activeLanguage
         ? { capability: translation, activeLanguage }
         : null,
   };
@@ -1078,6 +1119,7 @@ export function PageBuilderEditor({
   const handlePuckAction = useMemo(
     () =>
       createPuckActionHandler(dispatchRef, (action, appState) => {
+        loadReplacementRef.current = action.type === 'replace' && appState.ui.itemSelector === null;
         if (action.type !== 'insert' || action.componentType !== 'cms.Row') return;
 
         const rowId = resolveInsertedRowId(action, appState.data);
@@ -1249,8 +1291,10 @@ export function PageBuilderEditor({
                 data={editorData}
                 onChange={handleEditorChange}
                 onAction={handlePuckAction}
+                {...(readOnly ? { permissions: READ_ONLY_PERMISSIONS } : {})}
                 viewports={viewports}
                 iframe={{ enabled: true, waitForStyles: true }}
+                dictionary={chrome.dictionary}
                 plugins={plugins}
                 dnd={PUCK_LEGACY_DND}
                 overrides={puckOverrides}

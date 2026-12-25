@@ -73,4 +73,15 @@ describe('174 US10 — the SEO block of the scoped read, and seo off (T122)', ()
     });
     expect((await fx.read(id, { channelId: channel, languageCode: 'pl-PL' })).fields.name.value).not.toBe('Nowa');
   });
+
+  // Spec 220 T033 (FR-050) — the page directives take the same edge.
+  it('refuses a save with a page directive while seo is off (503) and writes nothing', async () => {
+    await withModuleOff('seo', 'deactivated', async () => {
+      const res = await fx.put(id, { channelId: channel }, { name: 'Nowa', seo: { robots: 'NOINDEX, FOLLOW' } });
+      expect(res.statusCode, res.body).toBe(503);
+      expect(res.json()).toMatchObject({ error: { code: 'MODULE_DISABLED' } });
+    });
+    expect(await fx.sql(`select 1 from seo_meta_overrides where entity_id = ? and robots is not null`, [id])).toEqual([]);
+    expect((await fx.read(id, { channelId: channel })).fields.name.value).not.toBe('Nowa');
+  });
 });

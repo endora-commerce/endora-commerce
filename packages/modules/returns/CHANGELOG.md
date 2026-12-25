@@ -1,5 +1,220 @@
 # @endora-commerce/mod-returns
 
+## 0.117.0
+
+### Minor Changes
+
+- f4db2ce: `return.refund.settled.v1` gains `orderId: string | null`, the settled case's order (`null` for a case without a platform order). The event name and its payload are now published as `RETURN_REFUND_SETTLED_EVENT` and `ReturnRefundSettledEventV1` (with `ReturnRefundSettledEventV1Schema`). Additive: every field it carried before is unchanged.
+- b478396: **Breaking.** `POST /api/v1/admin/returns/:id/settlement` now requires `deductionReason` (1–200 characters) on every return line approved below its default, with or without `deductionKind`; without it the request answers `422 VALIDATION_FAILED`, `details.code` `deduction_reason_required`, `details.returnCaseItemId`. A client that settled a reduced line with `lines: [{ "returnCaseItemId": "…", "approvedRefundAmount": 80 }]` must now send `lines: [{ "returnCaseItemId": "…", "approvedRefundAmount": 80, "deductionReason": "Damaged packaging" }]` (and `"deductionKind": "damages"` for damages; no kind is a fee). Ruled under D-307.
+
+  Issue #2787: the operator says whether an amount withheld on a return line is a fee or damages, and damages get a debit note.
+
+  - The settlement asks, for each return line approved below its default, _Fee / part of the sale (with VAT)_ or _Damages / contractual penalty (debit note, outside VAT)_, with neither preselected (a refused parcel's one kind, _Damages_, is chosen already) and a hint under each, and a required _Reason_ whose label names the document that prints it. A fee stays on the invoice and the correction names it with the operator's reason. Damages are credited with the goods in full and documented on a debit note issued by invoices, checked before any money moves and issued after the refund and the correction.
+  - `deductionReason` is required on a reduced return line: `422 VALIDATION_FAILED`, `details.code` `deduction_reason_required`. No kind is a fee. A kind on a line that withholds nothing, or on a complaint line, answers `deduction_not_applicable`.
+  - A refused parcel withholds damages only: a fee, or no kind, answers `delivery_refused_withheld` with `allowedKinds: ["damages"]`, and the settlement offers only _Damages_ on its lines.
+  - With invoices off the settlement warns and settles, recording the note `unavailable`; a failed note is recorded `failed`. `POST /api/v1/admin/returns/:id/debit-note` (`returns:write`) issues it later, recorded as `return_case.debit_note.record`: `503` while invoices is off, `409 INVALID_TRANSITION`, `details.code` `debit_note_not_pending`, when nothing is pending.
+  - The case page shows each line's deduction and the case's debit note, with its download and its retry. The admin detail carries `items[].deduction` and `debitNote`; the storefront's does not. `return.settled` names each reduced line's kind and the note's outcome and id, never an amount or a reason.
+  - The customer's and the guest's erasure clear the reason on the lines of the erased cases; an issued note keeps its copy.
+  - Migration `20261221T133825_returns_deduction_kind_and_debit_note` adds the kind, amount and reason to `return_case_items` and the note's outcome, id and number to `return_cases`. A line settled before it reads as a fee and gets no note.
+
+- ca55f0e: Issue #2787: a return settled before the order's first VAT invoice is corrected straight after it.
+
+  - Each return case settled with a refund or a credit before the first invoice gets its own corrective invoice, issued straight after that invoice under the returns lock, in the order the refunds were recorded. The invoice less its corrections is what was paid less what was refunded. One that cannot be issued leaves the invoice issued, shows as failed on its case, and is issued from the case with _Issue corrective invoice_, now offered on a return as on a complaint.
+  - Before the first invoice the correction is mandatory for a return: the settlement answers `correctiveInvoiceRequired: true`, shows _Create corrective invoice_ ticked and disabled, and ignores `createCorrectiveInvoice: false`. After the invoice the choice is the operator's, as before.
+  - When a line came back in full before the invoice after a complaint on it, the return case that completes it issues one correction crediting the return refund and the complaint money together. The complaint gets no correction of its own for that line; its outcome is recorded as issued with that document, and its audit entry `return_case.corrective_invoice.record` carries `includedInReturnCaseIds`.
+  - A correction names the return and the day it was settled in `returns.time_zone`, and states an amount the operator withheld below the line's default as a gross fee included in the sale.
+  - Outcomes recorded before the upgrade are read at runtime, with no migration. On an order not invoiced yet, a return's `not_due` and a return's or complaint's `not_requested` are shown as `awaiting_invoice` and corrected after the invoice. On an order invoiced before the upgrade nothing changes.
+  - A complaint left failed on an invoice issued under 0.116.0, whose line returned in full before that invoice, is refused with `409 RETURN_CORRECTION_MANUAL_REQUIRED` and nothing is issued: hand it to the accountant for a manual correction.
+  - A case with a refund but no product line and no charge refunded, which no filing path creates, is never issued a correction that would credit nothing: it is recorded failed through `return_case.corrective_invoice.record`, reported with `RETURN_CORRECTION_NO_LINES`, and refused from the case with `422 RETURN_CORRECTION_NO_LINES` until it is repaired. A case with no product line that refunds a charge is corrected for that charge.
+
+- a6da94d: Issue #2787: a refused parcel settled after the order's first VAT invoice has a mandatory correction.
+
+  - When a case marked _Parcel refused — never delivered_ is settled after the first VAT invoice the platform issued for the order, that invoice covers goods never delivered, so their correction is mandatory, as it is for a return settled before the invoice. `GET /api/v1/admin/returns/:id/settlement` answers `correctiveInvoiceRequired: true`, the settlement shows _Create corrective invoice_ ticked and disabled with a hint saying why, and `createCorrectiveInvoice: false` is ignored.
+  - A refused case settled before the first VAT invoice is unchanged: no correction, and its goods stay off that invoice. After a VAT invoice the platform issued, an ordinary return and a complaint settled with a refund or a credit are corrected as well (issue #2819); after a VAT invoice imported from an ERP the correction stays the operator's choice. While `invoices` is off nothing is mandatory.
+  - The contracts only describe the new `true` answer of `correctiveInvoiceRequired`; no shape changes.
+
+- bc7b1e9: Issue #2787: an operator can mark a return case _Parcel refused — never delivered_ before settling it.
+
+  - The case page's _Case_ card has a switch for it, saved at once, with a _Parcel refused_ badge in the header while it is on. It is offered on a return of a platform order only, to an operator with `returns:write`, and is shown read-only once the case is settled or closed. The write goes through the Command Bus as `return_case.delivery_refused.set`, recording the mark before and after.
+  - `PUT /api/v1/admin/returns/:id/delivery-refused` sets or clears it. A settled case is refused with `409 INVALID_TRANSITION`, `details.code` `delivery_refused_frozen`; a case in a terminal status with `details.code` `delivery_refused_closed`; a complaint with `422 VALIDATION_FAILED`, `details.code` `delivery_refused_not_a_return`.
+  - Settled before the order's first VAT invoice, a refused case needs no correction: the settlement answers `correctiveInvoiceRequired: false`, its outcome is a final `not_due`, its refund is not held back for a correction, and _Issue corrective invoice_ is not offered. The invoice leaves its goods off instead.
+  - Settled after the invoice, it is corrected like a return, and the correction names the refusal.
+  - Migration `20261221T093810_returns_case_delivery_refused` adds `return_cases.delivery_refused`, `false` for every existing case.
+
+- e892dfc: **Breaking.** `POST /api/v1/admin/returns/:id/settlement` with `resolutionType` `refund` or `credit` and `createCorrectiveInvoice: false` is now refused with `422 VALIDATION_FAILED`, `details.code` `corrective_invoice_required`, when the order has a VAT invoice the platform issued; nothing is settled and no money moves. Before, the request was accepted and the case recorded its correction as `not_requested`. A client that sent `{ "resolutionType": "refund", "lines": [ … ], "createCorrectiveInvoice": false }` for such an order must now send `"createCorrectiveInvoice": true`, or leave the field out. Ruled under D-307.
+
+  Issue #2819: once the platform issued the order's VAT invoice, every settlement that lowers its value issues a corrective invoice.
+
+  - This covers a returned-goods refund, partial or full, a complaint settled with a refund or a credit, and a refused parcel. The settlement shows _Create corrective invoice_ ticked and disabled, with a hint saying the platform issued the order's VAT invoice. If that invoice is issued while the form is open, the settlement is refused, the page says so, and the option is fixed on.
+  - Unchanged: when the order's VAT invoice was imported from an ERP, or `invoices` is off, the option stays the operator's and the hint says the corrective invoice is issued where the invoice was issued. A replacement or a repair moves no money and issues no correction. Before the order's first VAT invoice the correction follows that invoice and `createCorrectiveInvoice: false` is still ignored; a refused parcel before it needs none.
+  - Outcomes already recorded as `not_requested` are not migrated and no correction is issued for them; the 0.117.0 upgrade note asks to review them with an accountant.
+  - `GET /api/v1/admin/returns/:id/settlement` gains `correctiveInvoiceBasis` on an open case with an order: `platform_invoice`, `awaiting_first_invoice` or `issued_elsewhere`, absent where nothing is corrected. `settlementPrefillSchema` and the new `correctiveInvoiceBasisSchema` in `@endora-commerce/contracts` describe it.
+
+### Patch Changes
+
+- 1eb9eaf: Issue #2713: the returns status, reason and clause editors offer every language enabled on the Languages screen, not only English and Polish.
+
+  - A return status's name and a return reason's label have one field per enabled language, plus any other language the record already stores. One is enough. The status's default name is the English one, or else the first offered language that has one. A save keeps every stored language.
+  - The clause editor has a tab per enabled language, after the default language (`en`), plus any other language the clause holds.
+  - The _Missing_ badge in the status, reason and clause lists counts the enabled languages and names them in the admin's language.
+  - Bundle keys: `statusConfig.field.nameEn` / `namePl` become `statusConfig.field.nameIn`, and `reasons.field.labelEn` / `labelPl` become `reasons.field.labelIn`. `names.language.en` / `.pl` are removed. The validation messages and the field hints no longer name English and Polish.
+  - `NameDraft` is `Record<string, string>`. `primaryName(draft, order?)` and `missingLanguages(names, languages)` take the offered languages.
+
+- 28f1de2: Issue #2903: a return settlement retried with other damages than the debit note already issued for the case, or with no damages at all, is refused.
+
+  - `ERROR_CODES.DEBIT_NOTE_AMOUNT_CHANGED` (422): a debit note asked again for a return case with other line amounts or another total than the note issued for it, or a settlement of the case that withholds no damages while its note stands.
+  - `DebitNotePort.validateNoNoteForReturn(returnCaseId)`: refuses with `DEBIT_NOTE_AMOUNT_CHANGED`, `requestedTotal` `0.00` and no `requestedLines`, when a note is already issued for the case; a case with no note answers nothing. A first note with no line stays `DEBIT_NOTE_EMPTY`.
+  - `debitNotePort.validateForReturn` and `issueForReturn` compare the note already issued for the case with the input: the same amount on each order line and the same total answer that note, as before; other amounts are refused with `422 DEBIT_NOTE_AMOUNT_CHANGED` and nothing is issued. `details` carry the issued note's `debitNoteId`, `number`, `currency`, `total`, `lines` and `lineAmounts`, beside `requestedTotal` and `requestedLines`, with `returnCaseId`. The English and Polish sentences name the note's number, total and amount on each line.
+  - A settlement whose last step failed after the note was issued can be settled again. With the same damages it takes that note; with other damages, or with none (every line refunded in full, or the amount withheld as a fee), it is refused before the refund and the correction, and the case page shows the sentence. While `invoices` is off nothing is asked, and a settlement without damages settles as before.
+
+- f6ad306: The links in the e-mails about a return or complaint open the shop of the case's own sales channel (**Storefront URL**, `sales_channels.storefront_url`). They always used `STOREFRONT_BASE_URL` before, so a shop with two channels on two hosts sent every buyer to one of them. A channel without a Storefront URL still uses `STOREFRONT_BASE_URL`.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [3aa2bd8]
+- Updated dependencies [8221ec4]
+- Updated dependencies [32a4c01]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+  - @endora-commerce/email-components@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

@@ -20,7 +20,6 @@ import type {
 } from '@endora-commerce/contracts';
 import {
   PaymentEmailNotifier,
-  type PaymentEmailNotifierDeps,
 } from '../../../../packages/modules/payments/src/backend/services/payment-email-notifier.js';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 
@@ -41,34 +40,6 @@ class CapturingSender implements TransactionalEmailSender {
   }
 }
 
-/**
- * Feature 075 Phase C — the notifier's `EntityManager` refuses every entity but
- * `SalesChannel`.
- *
- * The order and the buyer used to come out of `em.findOne(Order, …)` and
- * `em.findOne(CustomerAccount, …)`: two of somebody else's tables, queried on
- * this module's connection, answering rows whatever state their owner was in.
- * They come from `orderReadPort` and `customerAccountReadPort` now, so the only
- * entity left is the kernel's `SalesChannel`.
- *
- * The refusal is the assertion. A stub that quietly returned `null` for a
- * foreign entity would let the read creep back and be read as "no such order".
- */
-function fakeEmFactory(channel: unknown): PaymentEmailNotifierDeps['emFactory'] {
-  return () =>
-    ({
-      async findOne(entity: { name: string }) {
-        if (entity.name !== 'SalesChannel') {
-          throw new Error(
-            `payments queried '${entity.name}' directly — it belongs to another module, ` +
-              'and its owner publishes a port for it (feature 075, FR-012).',
-          );
-        }
-        return channel;
-      },
-    }) as unknown as ReturnType<PaymentEmailNotifierDeps['emFactory']>;
-}
-
 function orderReadPort(order: OrderRecord | null): OrderReadPort {
   return {
     findById: async () => order,
@@ -76,10 +47,12 @@ function orderReadPort(order: OrderRecord | null): OrderReadPort {
     findByIds: async () => (order ? [order] : []),
     listAll: async () => (order ? [order] : []),
     listItems: async () => [],
+    listItemsForOrders: async () => [],
     findIdsByBusinessIdLike: async () => [],
     salesChannelIdsForCustomer: async () => [],
     findStatusDefinition: async () => null,
     isTerminal: async () => false,
+    listPurchasesOfProductForCustomer: async () => [],
   };
 }
 
@@ -96,7 +69,8 @@ function notifier(
   rows: {
     order?: OrderRecord | null;
     customer?: CustomerAccountRecord | null;
-    channel?: unknown;
+    /** What `orders` answers for the order's e-mails. */
+    language?: string;
     /** The order's payment status at send time; `paid` unless a case says otherwise. */
     paymentStatus?: string;
   } = {},
@@ -113,14 +87,13 @@ function notifier(
     email: 'buyer@example.com',
   } as unknown as CustomerAccountRecord;
   return new PaymentEmailNotifier({
-    emFactory: fakeEmFactory(
-      'channel' in rows ? rows.channel : { id: CHANNEL_ID, defaultLanguage: 'en-US' },
-    ),
     orderRead: orderReadPort('order' in rows ? (rows.order ?? null) : order),
+    emailLanguage: { languageOf: async () => rows.language ?? 'en-US' },
     customerAccountRead: customerAccountReadPort(
       'customer' in rows ? (rows.customer ?? null) : customer,
     ),
     getTransactionalEmailSender: () => sender,
+    translator: { translate: async (...asked) => JSON.stringify(asked) },
     log: (message, context) => logged.push({ message, context }),
   });
 }
@@ -135,6 +108,15 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     });
     expect(sender.sent).toHaveLength(1);
     expect(logged).toHaveLength(0);
+  });
+
+  it("words the status in the e-mail's language, with the order's channel's wording (#3109)", async () => {
+    const sender = new CapturingSender();
+    await notifier(sender, [], { language: 'pl-PL' }).notify(ORDER_ID, 'paid', null);
+    expect(sender.sent[0]!.language).toBe('pl-PL');
+    expect((sender.sent[0]!.variables['payment'] as { statusLabel: string }).statusLabel).toBe(
+      JSON.stringify(['payments', 'email.paymentStatus.paid', 'pl', null, { channel: CHANNEL_ID }]),
+    );
   });
 
   it('reports the e-mail the operator switched off, instead of looking delivered', async () => {

@@ -280,8 +280,25 @@ export const AdminZoneNameSchema = z.enum([
    * `backend/scripts/ledgers/cross-module-imports/catalog.ts`. A host cannot
    * hand copy to a contributor it does not know, so the two `catalog` strings
    * go with the import and the control renders `price_lists`' own.
+   *
+   * `price_lists`' display-mode row is its contributor. Issue #2680 had
+   * `sales_channels`' channel membership here too until part 3b moved it to
+   * `category.editor.immediate`: it writes at once, so it sits after the Save
+   * row rather than among what the Save covers.
    */
   'category.editor.after',
+  /**
+   * The category editor's sections that write at once, after its Save row.
+   *
+   * Mounted **once** per open category, after the editor's form and its main
+   * image, outside what the Save covers (issue #2680, part 3b). A contribution
+   * here writes through its own module's routes the moment the operator acts and
+   * shows `ImmediateBadge`; it joins no save session, so the props carry none.
+   * Props: {@link CategoryEditorImmediateZoneProps}.
+   *
+   * `sales_channels`' channel membership is its contributor.
+   */
+  'category.editor.immediate',
   /**
    * The end of the product editor's Pricing tab.
    *
@@ -481,6 +498,19 @@ export const AdminZoneNameSchema = z.enum([
    */
   'customer.detail.tabs',
   /**
+   * What else ends with the account, asked in the dialog that deletes a customer.
+   *
+   * Mounted **once**, below the dialog's question, while the dialog is open.
+   * Props: {@link CustomerDeleteChoicesZoneProps} — the customer's id and the
+   * dialog's **own** save session, not the customer screen's. A contribution
+   * that stages a choice with `useSaveParticipant` is written after the
+   * deletion, through its own module's route; a choice that fails stays in the
+   * dialog, which says so and offers to try again. A contribution with nothing
+   * to ask renders nothing and stages nothing. The deletion's own route knows
+   * none of this. `customers` names no contributor and gains no edge.
+   */
+  'customer.delete.choices',
+  /**
    * The **body** of the order detail's Payment tab.
    *
    * Mounted **once** per order, and named from the host's own word for the
@@ -603,6 +633,21 @@ export const AdminZoneNameSchema = z.enum([
    * `quote_requests` names no contributor and gains no edge.
    */
   'quote_request.detail.tabs',
+  /**
+   * The record a quote request being created comes from — the one that
+   * opened its create screen — named on that screen.
+   *
+   * Mounted **once**, at the top of the create screen, and only while the
+   * screen was opened from another record (`?originType=&originId=`,
+   * `specs/143-crm-sales-opportunities/` US10). `quote_requests` hands the
+   * origin on unread, as it does on the create request, so the module that
+   * owns the origin type is the one that can name the record, and say whether
+   * a link follows: `projects` answers `projects_project`. A contribution
+   * renders nothing for an origin type that is not its own, and nothing when
+   * it cannot read the record. Props: {@link QuoteRequestCreateOriginZoneProps}.
+   * `quote_requests` names no contributor and gains no edge.
+   */
+  'quote_request.create.origin',
   /**
    * The stack of panels an Opportunity's detail screen ends with.
    *
@@ -802,6 +847,25 @@ export const AdminZoneNameSchema = z.enum([
    * CMS is off (spec FR-051, owner ruling OR-7).
    */
   'product.content.editor',
+  /**
+   * The editor of one filter landing page version's Page Builder document — its
+   * introduction or its footer — one language at a time
+   * (`specs/218-filter-landing-pages/` research R-6, `contracts/admin-api.md` §6).
+   *
+   * Mounted by `filter_landing_pages`' landing page editor
+   * (`FilterLandingPageEditor.tsx`) once per slot of the language on screen, and
+   * named from the host's own words (Z14): the record is the *filter landing
+   * page*, the place is its *content editor*. Props:
+   * {@link FilterLandingPageContentEditorZoneProps}.
+   *
+   * **The direction of `category.content.editor`, for the same reason.**
+   * `filter_landing_pages` owns the documents, their storage and their one save;
+   * the module that owns a Page Builder contributes the canvas and reports edits
+   * through `onChange`. `cms` is switchable, so the host names no module and
+   * compiles against none: with no contributor it shows its own sentence, and the
+   * stored documents stay stored. The contributor never saves.
+   */
+  'filter_landing_page.content.editor',
   /**
    * Below the field of one setting on the Settings screen.
    *
@@ -1299,16 +1363,33 @@ export interface InvoiceDetailZoneProps {
  * A zone mounted once at the end of the category editor's form, before its save
  * row (feature 180, FR-052).
  *
- * The entity's own id and nothing else, which is what the one contribution
- * reads: `DisplayModeOverrideRow` takes a scope and a target id, and the scope
- * is the contributor's constant — `catalog`'s editor is always editing a
- * category.
+ * The category's id, the editor's Save, and a way to open another category in
+ * the editor. `price_lists`' `DisplayModeOverrideRow` takes a scope and a target
+ * id, and the scope is the contributor's constant — `catalog`'s editor is always
+ * editing a category. `openCategory` serves a contributor that links to other
+ * categories, as `sales_channels`' channel membership does from
+ * `category.editor.immediate` (issue #2680).
  */
 export interface CategoryEditorZoneProps {
   readonly categoryId: string;
   /** Feature 180 — the category editor's Save (FR-002, FR-050). */
   readonly saveSession: EditorSaveSessionHandle;
+  /**
+   * Issue #2680 — opens that category in the editor, through the editor's unsaved-changes
+   * guard. A link a contributor renders to another category calls this instead of navigating,
+   * and carries `data-own-unsaved-guard` so the operator is asked once, by the editor. Optional:
+   * a host that cannot open a category in place leaves it out, and the contributor links to the
+   * category tree instead.
+   */
+  readonly openCategory?: (categoryId: string) => void;
 }
+
+/**
+ * A zone mounted once after the category editor's Save row, for the sections that write at once
+ * (issue #2680, part 3b): the category editor's props without the save session, which such a
+ * section never joins.
+ */
+export type CategoryEditorImmediateZoneProps = Omit<CategoryEditorZoneProps, 'saveSession'>;
 
 /**
  * A zone mounted once on the category content screen, around one language's
@@ -1326,6 +1407,29 @@ export interface CategoryContentEditorZoneProps {
   /** The content language being edited — a key of the stored envelope. */
   readonly language: string;
   /** That language's Page Builder document, or `null` when none is stored. */
+  readonly data: unknown;
+  /** Reports the edited document. The host saves; the contributor never does. */
+  readonly onChange: (data: unknown) => void;
+}
+
+/**
+ * A zone mounted on the filter landing page editor, around one slot's Page
+ * Builder document in one language (`specs/218-filter-landing-pages/`
+ * `contracts/admin-api.md` §6).
+ *
+ * {@link CategoryContentEditorZoneProps}' terms plus the slot: the document is
+ * `unknown` on both sides of the seam, the host re-mounts the zone per language
+ * and slot, and the host holds the draft and saves both documents with the rest
+ * of the page in one request.
+ */
+export interface FilterLandingPageContentEditorZoneProps {
+  /** The landing page, or `null` while it is being created. */
+  readonly landingPageId: string | null;
+  /** Which of the version's two documents: above the product grid or below it. */
+  readonly slot: 'intro' | 'footer';
+  /** The content language of the version being edited. */
+  readonly language: string;
+  /** That slot's Page Builder document, or `null` when none is stored. */
   readonly data: unknown;
   /** Reports the edited document. The host saves; the contributor never does. */
   readonly onChange: (data: unknown) => void;
@@ -1433,6 +1537,13 @@ export interface CustomerDetailZoneProps {
   readonly saveSession: EditorSaveSessionHandle;
 }
 
+/** The zone in the dialog that deletes a customer, `customer.delete.choices`. */
+export interface CustomerDeleteChoicesZoneProps {
+  readonly customerId: string;
+  /** The dialog's one confirm button: the deletion first, then every staged choice. */
+  readonly saveSession: EditorSaveSessionHandle;
+}
+
 /**
  * A zone mounted once as the body of the order detail's Payment tab.
  *
@@ -1458,6 +1569,27 @@ export interface OrderDetailZoneProps {
  */
 export interface QuoteRequestDetailZoneProps {
   readonly quoteRequestId: string;
+}
+
+/**
+ * `quote_request.detail.sidebar` alone (`specs/219-quote-base-document/`, research
+ * R-10): beside the request's id, the id of the quote it is based on — passed
+ * only when the reader may read that quote, absent otherwise. The other two
+ * quote zones keep {@link QuoteRequestDetailZoneProps}.
+ */
+export interface QuoteRequestDetailSidebarZoneProps extends QuoteRequestDetailZoneProps {
+  readonly baseQuoteRequestId?: string;
+}
+
+/**
+ * The create screen of a quote request opened from another record
+ * (`quote_request.create.origin`): the origin's type and id, exactly as the
+ * screen was handed them and as it will send them on the create request. No
+ * request id exists yet, and the host reads neither value.
+ */
+export interface QuoteRequestCreateOriginZoneProps {
+  readonly originType: string;
+  readonly originId: string;
 }
 
 /**
@@ -1678,6 +1810,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'product.list.actions': ProductListActionsZoneProps;
   'invoice.detail.after': InvoiceDetailZoneProps;
   'category.editor.after': CategoryEditorZoneProps;
+  'category.editor.immediate': CategoryEditorImmediateZoneProps;
   // Reused, not aliased: a props type is the shape the mount carries, and two
   // places in one editor that both carry a product id carry the same shape.
   'product.editor.pricing.after': ProductEditorZoneProps;
@@ -1693,13 +1826,15 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'organization.detail.tabs': OrganizationDetailZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
   'customer.detail.tabs': CustomerDetailZoneProps;
+  'customer.delete.choices': CustomerDeleteChoicesZoneProps;
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;
   'order.detail.sidebar': OrderDetailZoneProps;
   'order.detail.tabs': OrderDetailZoneProps;
   'quote_request.detail.after': QuoteRequestDetailZoneProps;
-  'quote_request.detail.sidebar': QuoteRequestDetailZoneProps;
+  'quote_request.detail.sidebar': QuoteRequestDetailSidebarZoneProps;
   'quote_request.detail.tabs': QuoteRequestDetailZoneProps;
+  'quote_request.create.origin': QuoteRequestCreateOriginZoneProps;
   'opportunity.detail.after': OpportunityDetailZoneProps;
   'opportunity.detail.sidebar': OpportunityDetailZoneProps;
   'opportunity.detail.tabs': OpportunityDetailZoneProps;
@@ -1709,6 +1844,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'ledger.section.tabs': LedgerSectionTabsZoneProps;
   'category.content.editor': CategoryContentEditorZoneProps;
   'product.content.editor': ProductContentEditorZoneProps;
+  'filter_landing_page.content.editor': FilterLandingPageContentEditorZoneProps;
   'settings.setting.after': SettingsSettingAfterZoneProps;
   'settings.setting.input': SettingsSettingInputZoneProps;
   'task.detail.after': TaskDetailZoneProps;

@@ -11,7 +11,7 @@ import ts from 'typescript';
  * are is not decided here. Every indexable route ships a `seo.ts` beside its
  * `page.tsx` — that is what `check:storefront-indexability` refuses a route for
  * not having (`undeclared-structured-data`), and what it reconciles against
- * `app/sitemap.ts` in both directions. So this job **reads that declaration**
+ * `lib/seo/sitemap-routes.ts` in both directions. So this job **reads that declaration**
  * and derives nothing of its own: it does not re-read a `page.tsx`'s metadata,
  * it does not consult the sitemap, and it holds no list of routes. A second
  * derivation of the classification would be a second author for a fact Phase 2
@@ -67,7 +67,7 @@ import ts from 'typescript';
  * types over one subject, because each half of the pair is individually
  * consistent. The pair is gone, and so is the second kind.
  */
-export type SubjectKind = 'product' | 'category' | 'blogPost' | 'contentPage';
+export type SubjectKind = 'product' | 'category' | 'filterLandingPage' | 'blogPost' | 'contentPage';
 
 /**
  * Which kind of content fills a route type's dynamic segments.
@@ -84,6 +84,7 @@ export type SubjectKind = 'product' | 'category' | 'blogPost' | 'contentPage';
 export const SUBJECT_KIND_BY_ROUTE: Readonly<Record<string, SubjectKind>> = {
   '/p/[slug]': 'product',
   '/c/[slug]': 'category',
+  '/c/[slug]/[landing]': 'filterLandingPage',
   '/blog/[[...slug]]': 'blogPost',
   '/[...slug]': 'contentPage',
 };
@@ -102,7 +103,14 @@ export const SUBJECT_KIND_BY_ROUTE: Readonly<Record<string, SubjectKind>> = {
 export const ROUTE_TYPES_WITHOUT_A_SUBJECT: Readonly<
   Record<string, { readonly reason: string; readonly retiredBy: string }>
 > = {
-  // Empty, and it opened with one entry. `/[...slug]` fetched
+  '/c/[slug]/[landing]': {
+    reason:
+      'A filter landing page exists only once an operator creates one (specs/218-filter-landing-pages, ' +
+      'FR-053: the module changes no storefront answer until then), and the demo seed creates none. Its ' +
+      'body is the category page\'s listing component, which `/c/[slug]` measures.',
+    retiredBy: 'a filter landing page in the demo seed, named as the `filterLandingPage` subject (issue #2977)',
+  },
+  // It opened with one entry, since retired. `/[...slug]` fetched
   // `GET /api/v1/cms/pages/{path}`, an endpoint no commit in this repository
   // has ever registered, so every URL under it resolved to `notFound()`: there
   // was no subject to seed and no 200 to assert. `specs/105-cms-root-page-urls/`
@@ -326,7 +334,7 @@ function manifestKeyOf(source: string, appRoot: string): string {
  * subjects — the three inputs a real run reads, and the top of the analysis.
  *
  * `ledger` defaults to {@link ROUTE_TYPES_WITHOUT_A_SUBJECT} and is a parameter
- * for one reason: that ledger is **empty**, and three of this analysis's
+ * for one reason: that ledger drains, and three of this analysis's
  * refusals are about what an entry does. A red proof written against the real
  * constant stops proving anything the moment the constant empties — which is
  * the state a two-way ledger is supposed to reach — so the proofs supply their
@@ -557,4 +565,54 @@ export function planRefusal(plan: ConformancePlan): PlanRefusal | null {
     };
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Where the channel serves a page (issue #2781)
+// ---------------------------------------------------------------------------
+
+/**
+ * One language as the public channel read lists it (`urlLanguages`,
+ * `specs/167-storefront-locale-path/` FR-004). Only the fields this suite reads.
+ */
+export interface ServingLanguage {
+  readonly languageCode: string;
+  readonly prefix: string;
+  readonly prefixed: boolean;
+  readonly isDefault: boolean;
+}
+
+/**
+ * `url(p, L)` (`specs/167-storefront-locale-path/contracts/url-shape.md` §8): the address a
+ * logical path is served at in a language. A declaration's `route` is the logical path; with
+ * the language prefixed the page is served, and canonicalised, under the prefix, and the
+ * unprefixed address is a `307` to it (FR-011). The root keeps no trailing slash.
+ */
+export function servedAt(logical: string, language: Pick<ServingLanguage, 'prefix' | 'prefixed'>): string {
+  if (!language.prefixed) return logical;
+  return `/${language.prefix}${logical === '/' ? '' : logical}`;
+}
+
+/**
+ * The language this run is served in: the channel default, which must be the one the
+ * fixtures were seeded in, since every expectation that holds text (a heading, a quote
+ * phrase, a currency affix) is computed in that language. A disagreement is a refusal,
+ * not a finding: the run would be measuring one language against another's strings.
+ */
+export function servingLanguage(
+  languages: readonly ServingLanguage[],
+  fixturesLanguage: string,
+): { readonly language: ServingLanguage } | { readonly refusal: string } {
+  const language = languages.find((one) => one.isDefault);
+  if (language === undefined) {
+    return { refusal: 'the public channel read lists no default language among its `urlLanguages`' };
+  }
+  if (language.languageCode.toLowerCase() !== fixturesLanguage.toLowerCase()) {
+    return {
+      refusal:
+        `the channel default language is ${language.languageCode} and the fixtures were seeded ` +
+        `in ${fixturesLanguage}`,
+    };
+  }
+  return { language };
 }

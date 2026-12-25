@@ -44,6 +44,7 @@ export const account = defineMessages({
     'account.nav.profile': 'Profile',
     'account.nav.addresses': 'My addresses',
     'account.nav.password': 'Change password',
+    'account.nav.communicationConsents': 'E-mail consents',
     'account.nav.orders': 'Orders',
     'account.nav.returns': 'Returns',
     'account.nav.quoteRequests': 'Quote requests',
@@ -533,6 +534,9 @@ export const account = defineMessages({
     'account.newsletter.heading': 'Newsletter',
     'account.newsletter.subscribed': 'You are subscribed to our newsletter.',
     'account.newsletter.notSubscribed': 'You are not subscribed to our newsletter.',
+    /** Double opt-in: the sign-up waits for the link. */
+    'account.newsletter.pending':
+      'Almost there: check your inbox and confirm your subscription with the link we sent. No e-mail? Subscribe again to get a new one.',
     'account.newsletter.tags': 'Tags: {tags}',
     'account.newsletter.reason': 'Reason (optional)',
     'account.newsletter.unsubscribe': 'Unsubscribe',
@@ -829,6 +833,7 @@ export const account = defineMessages({
     'account.quoteRequestStatus.completed': 'Completed',
     'account.quoteRequestStatus.canceled': 'Cancelled',
     'account.quoteRequestStatus.expired': 'Expired',
+    'account.quoteRequestStatus.superseded': 'Superseded',
     'account.quoteRequest.notFound': 'Quote request not found.',
     'account.quoteRequest.backToList': '← All quote requests',
     'account.quoteRequest.heading': 'Quote request #{number}',
@@ -863,6 +868,12 @@ export const account = defineMessages({
     'account.quoteRequest.role.system': 'System',
     'account.quoteRequest.role.administrator': 'Administrator',
     'account.quoteRequest.event.partiesChanged': 'Contact person changed',
+    // `specs/219-quote-base-document/` (contracts/ui.md §6) — the chain of quotes on the customer's page.
+    'account.quoteRequest.event.derivedQuoteCreated': 'A newer quote was made from this one',
+    'account.quoteRequest.event.superseded': 'Replaced by a newer quote',
+    'account.quoteRequest.event.createdBasedOn': 'Based on an earlier quote',
+    'account.quoteRequest.basedOn': 'Based on quote',
+    'account.quoteRequest.newerQuote': 'Newer quote',
     'account.quoteRequest.acceptFailed': 'Could not accept the changes.',
     'account.quoteRequest.rejectFailed': 'Could not reject the changes.',
     'account.quoteRequest.resubmitFailed': 'Could not submit the request again.',
@@ -957,6 +968,8 @@ export const account = defineMessages({
     'account.quoteRequest.error.RFQ_EXPIRED':
       'This quote is no longer valid — its validity period has ended. Ask your sales representative for a new quote, or submit the request again.',
     'account.quoteRequest.error.RFQ_NOT_QUOTED': 'This action is not available for the quote request in its current state.',
+    // `specs/219-quote-base-document/` (FR-054) — also the note every Superseded quote shows.
+    'account.quoteRequest.error.RFQ_SUPERSEDED': 'This quote was replaced by a newer one.',
     'account.quoteRequest.error.QUOTE_INCOMPLETE':
       'This quote request has a line with no agreed price. The seller must price every line before the request can be accepted or ordered.',
     'account.quoteRequest.error.VERSION_CONFLICT':
@@ -1030,6 +1043,7 @@ export const account = defineMessages({
     'account.nav.profile': 'Profil',
     'account.nav.addresses': 'Moje adresy',
     'account.nav.password': 'Zmień hasło',
+    'account.nav.communicationConsents': 'Zgody na e-maile',
     'account.nav.orders': 'Zamówienia',
     'account.nav.returns': 'Zwroty',
     'account.nav.quoteRequests': 'Zapytania ofertowe',
@@ -1504,6 +1518,8 @@ export const account = defineMessages({
     'account.newsletter.heading': 'Newsletter',
     'account.newsletter.subscribed': 'Subskrybujesz nasz newsletter.',
     'account.newsletter.notSubscribed': 'Nie subskrybujesz naszego newslettera.',
+    'account.newsletter.pending':
+      'Jeszcze jeden krok: sprawdź skrzynkę i potwierdź subskrypcję linkiem, który wysłaliśmy. Nie ma e-maila? Zapisz się ponownie, aby dostać nowy.',
     'account.newsletter.tags': 'Tagi: {tags}',
     'account.newsletter.reason': 'Powód (opcjonalnie)',
     'account.newsletter.unsubscribe': 'Wypisz się',
@@ -1794,6 +1810,7 @@ export const account = defineMessages({
     'account.quoteRequestStatus.completed': 'Zrealizowane',
     'account.quoteRequestStatus.canceled': 'Anulowane',
     'account.quoteRequestStatus.expired': 'Wygasłe',
+    'account.quoteRequestStatus.superseded': 'Zastąpione',
     'account.quoteRequest.notFound': 'Nie znaleziono zapytania ofertowego.',
     'account.quoteRequest.backToList': '← Lista zapytań',
     'account.quoteRequest.heading': 'Zapytanie #{number}',
@@ -1828,6 +1845,11 @@ export const account = defineMessages({
     'account.quoteRequest.role.system': 'System',
     'account.quoteRequest.role.administrator': 'Administrator',
     'account.quoteRequest.event.partiesChanged': 'Zmieniono osobę kontaktową',
+    'account.quoteRequest.event.derivedQuoteCreated': 'Na podstawie tej oferty powstała nowsza',
+    'account.quoteRequest.event.superseded': 'Zastąpiona nowszą ofertą',
+    'account.quoteRequest.event.createdBasedOn': 'Na podstawie wcześniejszej oferty',
+    'account.quoteRequest.basedOn': 'Na podstawie oferty',
+    'account.quoteRequest.newerQuote': 'Nowsza oferta',
     'account.quoteRequest.acceptFailed': 'Nie udało się zaakceptować zmian.',
     'account.quoteRequest.rejectFailed': 'Nie udało się odrzucić zmian.',
     'account.quoteRequest.resubmitFailed': 'Nie udało się ponownie złożyć zapytania.',
@@ -1918,6 +1940,7 @@ export const account = defineMessages({
     'account.quoteRequest.error.RFQ_EXPIRED':
       'Ta oferta straciła ważność — termin jej ważności upłynął. Poproś opiekuna handlowego o nową ofertę lub złóż zapytanie ponownie.',
     'account.quoteRequest.error.RFQ_NOT_QUOTED': 'Ta czynność nie jest dostępna dla zapytania ofertowego w jego obecnym stanie.',
+    'account.quoteRequest.error.RFQ_SUPERSEDED': 'Ta oferta została zastąpiona nowszą.',
     'account.quoteRequest.error.QUOTE_INCOMPLETE':
       'To zapytanie ofertowe zawiera pozycję bez uzgodnionej ceny. Sprzedawca musi wycenić każdą pozycję, zanim zapytanie będzie można zaakceptować lub zamówić.',
     'account.quoteRequest.error.VERSION_CONFLICT':

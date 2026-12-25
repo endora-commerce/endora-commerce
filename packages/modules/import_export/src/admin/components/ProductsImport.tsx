@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Check, FileSearch } from 'lucide-react';
-import type { BulkImportRowErrorDetail, ImportProfile } from '@endora-commerce/contracts';
+import type { BulkImportRowErrorDetail, BulkImportWarning, ImportProfile } from '@endora-commerce/contracts';
 import { apiClient, cn } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -20,6 +20,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { errorMessage } from './import-profiles-api.js';
+import { ImportWarningsList, RefusedCellsTable } from './ImportReportLists.js';
 
 /**
  * The products import step (feature 174, `contracts/import-profiles-and-csv.md` §2 and §4): a
@@ -42,33 +43,11 @@ interface ProductsImportReport {
   errors: ProductsImportRowError[];
   dryRun?: boolean;
   cellCounts?: Array<{ column: string; null: number; inherit: number }>;
-  warnings?: Array<{ kind: 'unmapped_locale'; locale: string; sourceChannel: string | null; products: number }>;
+  warnings?: BulkImportWarning[];
   fieldErrors?: Array<{ rowNumber: number; column: string; code: string }>;
   /** Present when the lists were cut at their cap: how many there were in all. */
   truncated?: { errors: number; fieldErrors: number };
 }
-
-/**
- * Every field-error code a products import can return — this module's grammar refusals, the
- * locale mapping's skips and catalog's write refusals — each with an operator-facing label. A code
- * outside the list is shown as it came.
- */
-const LABELLED_FIELD_ERRORS = new Set([
-  'invalid',
-  'inherit_at_global',
-  'not_a_member',
-  'not_emptyable',
-  'required_empty',
-  'too_long',
-  'language_not_offered',
-  'not_supported',
-  'subject_not_found',
-  'FIELD_NOT_AT_SCOPE',
-  'SCOPE_INVALID',
-  'URL_KEY_TAKEN',
-  // Feature 172 (FR-041) — a cell under a Page Builder content attribute's column.
-  'content_attribute',
-]);
 
 /**
  * Most row errors a products import can return carry a sentence, not a code (`BulkImportRowError`),
@@ -184,17 +163,19 @@ export function ProductsImport({
     if (profileId !== '' && !profiles.some((profile) => profile.id === profileId)) setProfileId('');
   }, [profiles, profileId]);
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<{ csv: string; report: ProductsImportReport } | null>(null);
+  // The operator's file itself, sent as its bytes (spec 216): the server's strict UTF-8 decode sees what
+  // the file holds, so a Windows-1250 file is refused with its row rather than read here lossily.
+  const [pending, setPending] = useState<{ file: File; report: ProductsImportReport } | null>(null);
   const [applied, setApplied] = useState<ProductsImportReport | null>(null);
   // An error belongs to the step that produced it: a failed check under the file control, a
   // failed apply beside Apply, where the checked file is still waiting.
   const [requestError, setRequestError] = useState<{ step: 'check' | 'apply'; message: string } | null>(null);
   const status = useInlineStatus();
 
-  const post = (csv: string, dryRun: boolean): Promise<{ data: ProductsImportReport }> => {
+  const post = (file: File, dryRun: boolean): Promise<{ data: ProductsImportReport }> => {
     const qs = new URLSearchParams({ profileId });
     if (dryRun) qs.set('dryRun', 'true');
-    return apiClient.post<{ data: ProductsImportReport }>(`/api/v1/admin/import/products?${qs.toString()}`, csv, {
+    return apiClient.post<{ data: ProductsImportReport }>(`/api/v1/admin/import/products?${qs.toString()}`, file, {
       headers: { 'Content-Type': 'text/csv' },
     });
   };
@@ -212,9 +193,8 @@ export function ProductsImport({
     setRequestError(null);
     status.clear();
     try {
-      const csv = await file.text();
-      const res = await post(csv, true);
-      setPending({ csv, report: res.data });
+      const res = await post(file, true);
+      setPending({ file, report: res.data });
       status.show(
         t('products.dryRunSummary', { count: res.data.imported, refused: res.data.errors.length }),
         partial(res.data) ? 'warning' : 'info',
@@ -231,7 +211,7 @@ export function ProductsImport({
     setBusy(true);
     setRequestError(null);
     try {
-      const res = await post(pending.csv, false);
+      const res = await post(pending.file, false);
       setPending(null);
       setApplied(res.data);
       status.show(
@@ -473,23 +453,7 @@ function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode 
         )
       ) : null}
 
-      {warnings.length > 0 ? (
-        <Alert variant="warning" live="polite">
-          <AlertDescription>
-            <ul className="list-disc space-y-1 pl-4">
-              {warnings.map((warning) => (
-                <li key={`${warning.locale}|${warning.sourceChannel ?? ''}`}>
-                  {t('products.warning.unmappedLocale', {
-                    locale: warning.locale,
-                    sourceChannel: warning.sourceChannel ?? t('importProfiles.mapping.anySourceChannel'),
-                    products: warning.products,
-                  })}
-                </li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <ImportWarningsList warnings={warnings} as="h4" />
 
       {report.truncated ? (
         <Alert variant="warning">
@@ -537,29 +501,12 @@ function ReportDetails({ report }: { report: ProductsImportReport }): ReactNode 
         </Table>
       ) : null}
 
-      {fieldErrors.length > 0 ? (
-        <div className="space-y-1">
-          <h4 className="text-sm font-semibold">{t('products.fieldErrors.title')}</h4>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('column.rowNumber')}</TableHead>
-                <TableHead>{t('products.fieldErrors.column')}</TableHead>
-                <TableHead>{t('column.reason')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {fieldErrors.map((err, position) => (
-                <TableRow key={position}>
-                  <TableCell>{err.rowNumber}</TableCell>
-                  <TableCell className="font-mono text-xs">{err.column}</TableCell>
-                  <TableCell>{LABELLED_FIELD_ERRORS.has(err.code) ? t(`fieldError.${err.code}`) : err.code}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      ) : null}
+      {/* A check saves nothing, so its refused cells are titled in the future tense. */}
+      <RefusedCellsTable
+        fieldErrors={fieldErrors}
+        as="h4"
+        title={t(report.dryRun ? 'products.fieldErrors.title.check' : 'products.fieldErrors.title.applied')}
+      />
     </div>
   );
 }

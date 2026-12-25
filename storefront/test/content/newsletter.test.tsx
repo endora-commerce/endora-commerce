@@ -10,7 +10,7 @@ import { actionsOf, redirectOf } from '../url-errors/actions';
  */
 const POLISH = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
 
-const state = { locale: 'en-US', consents: [] as PublicNewsletterConsent[] };
+const state = { locale: 'en-US', consents: [] as PublicNewsletterConsent[] | null, offered: true };
 const subscribeNewsletter = vi.fn();
 const localeRedirect = vi.fn(async (to: string) => {
   throw new Error(`redirect ${to}`);
@@ -27,13 +27,13 @@ const { NewsletterConsentRequiredError } = vi.hoisted(() => ({
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
     urlState: { languages: [], aliases: [], current: state.locale },
-    ctx: { locale: state.locale },
+    ctx: { locale: state.locale, salesChannelCode: 'web' },
     locale: state.locale,
   }),
 }));
 vi.mock('../../lib/api/newsletter', () => ({
-  getNewsletterStatus: async () => ({ enabled: true }),
   getNewsletterConsents: async () => state.consents,
+  offersNewsletterSignup: async () => state.offered,
   subscribeNewsletter: (input: unknown) => subscribeNewsletter(input),
   publicUnsubscribe: vi.fn(),
   NewsletterConsentRequiredError,
@@ -87,6 +87,27 @@ describe('/newsletter/subscribed', () => {
   });
 });
 
+describe('/newsletter/subscribed, the way on', () => {
+  it('offers the form again below the reason of a failed sign-up, and announces it', async () => {
+    const html = await page(SubscribedPage, 'en-US', { status: 'error' });
+    expect(html).toMatch(/<p role="alert"[^>]*>We could not complete/);
+    expect(html).toContain('id="newsletter-signup"');
+    expect(html).toContain('href="/"');
+  });
+
+  it('links home where the shop offers no form, and after a sign-up', async () => {
+    state.offered = false;
+    const refused = await page(SubscribedPage, 'en-US', { status: 'error' });
+    state.offered = true;
+    const done = await page(SubscribedPage, 'en-US', { status: 'pending' });
+    expect(done).toMatch(/<p role="status"[^>]*>Almost there/);
+    for (const html of [refused, done]) {
+      expect(html).not.toContain('<form');
+      expect(html).toContain('Go to the home page');
+    }
+  });
+});
+
 describe('/newsletter/unsubscribe', () => {
   it('asks for confirmation in English', async () => {
     const html = await page(UnsubscribePage, 'en-US', { token: 't', valid: 'true' });
@@ -115,7 +136,7 @@ describe('/newsletter/unsubscribe', () => {
 
 describe('NewsletterSignup', () => {
   it('labels the form in English, with the default title as its name', async () => {
-    const html = renderToString(await NewsletterSignup({ channelCode: 'web', locale: 'en-US', returnTo: '/' }));
+    const html = renderToString(await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'en-US', returnTo: '/' }));
     expect(html).toContain('aria-label="Subscribe to our newsletter"');
     expect(html).toContain('placeholder="you@example.com"');
     expect(html).toContain('>Subscribe</button>');
@@ -123,14 +144,23 @@ describe('NewsletterSignup', () => {
   });
 
   it('labels it in Polish', async () => {
-    const html = renderToString(await NewsletterSignup({ channelCode: 'web', locale: 'pl-PL', returnTo: '/' }));
+    const html = renderToString(await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'pl-PL', returnTo: '/' }));
     expect(html).toContain('aria-label="Zapisz się do naszego newslettera"');
     expect(html).toContain('>Adres e-mail</label>');
     expect(html).toContain('>Zapisz się</button>');
   });
 
+  // Issue #3178 — never a form without the consents it could not read.
+  it.each([['page'], ['footer']] as const)('says that signing up is not possible while the consents cannot be read (%s)', async (place) => {
+    state.consents = null;
+    const html = renderToString(await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'pl-PL', returnTo: '/', place }));
+    state.consents = [];
+    expect(html).not.toContain('<form');
+    expect(html).toContain('Zapis jest teraz niedostępny.');
+  });
+
   it('keeps a title the caller passes', async () => {
-    const html = renderToString(await NewsletterSignup({ channelCode: 'web', locale: 'pl-PL', title: 'Promocje', returnTo: '/' }));
+    const html = renderToString(await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'pl-PL', title: 'Promocje', returnTo: '/' }));
     expect(html).toContain('aria-label="Promocje"');
   });
 });
@@ -152,7 +182,7 @@ describe('NewsletterSignup consents (T055)', () => {
 
   it('renders one checkbox per definition, the required ones required', async () => {
     state.consents = [definition('newsletter_marketing', true, 'Send me the newsletter'), definition('partner_offers', false, 'Partner offers')];
-    const html = renderToString(await NewsletterSignup({ channelCode: 'web', locale: 'en-US', returnTo: '/' }));
+    const html = renderToString(await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'en-US', returnTo: '/' }));
     expect(html).toMatch(/name="consents" value="newsletter_marketing"[^>]*required=""|required=""[^>]*name="consents" value="newsletter_marketing"/);
     expect(html).toContain('name="consents" value="partner_offers"');
     expect(html).toContain('Send me the newsletter');
@@ -161,7 +191,7 @@ describe('NewsletterSignup consents (T055)', () => {
   it('sends the ticked codes, the page language and source storefront', async () => {
     subscribeNewsletter.mockReset();
     subscribeNewsletter.mockResolvedValue({ status: 'active' });
-    const action = actionsOf(await NewsletterSignup({ channelCode: 'web', locale: 'pl-PL', tags: ['promo'], returnTo: '/' })).get('action')!;
+    const action = actionsOf(await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'pl-PL', tags: ['promo'], returnTo: '/' })).get('action')!;
     const data = new FormData();
     data.append('email', 'a@example.com');
     data.append('consents', 'newsletter_marketing');
@@ -181,7 +211,7 @@ describe('NewsletterSignup consents (T055)', () => {
     subscribeNewsletter.mockReset();
     subscribeNewsletter.mockRejectedValue(new NewsletterConsentRequiredError(['newsletter_marketing', 'Not A Code', 'privacy_policy']));
     const action = actionsOf(
-      await NewsletterSignup({ channelCode: 'web', locale: 'en-US', returnTo: '/promo?ref=mail&newsletter=error&missing=old' }),
+      await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'en-US', returnTo: '/promo?ref=mail&newsletter=error&missing=old' }),
     ).get('action')!;
     const data = new FormData();
     data.append('email', 'a@example.com');
@@ -190,32 +220,76 @@ describe('NewsletterSignup consents (T055)', () => {
     );
   });
 
+  it('in the footer posts to its own action, with the channel’s consents, and words a refusal on the outcome page', async () => {
+    state.consents = [definition('newsletter_marketing', true, 'Send me the newsletter')];
+    const footer = () =>
+      NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'pl-PL', place: 'footer', returnTo: '/newsletter/subscribed?status=error' });
+    const html = renderToString(await footer());
+    expect(html).toContain('placeholder="adres@firma.pl"');
+    expect(html).toContain('aria-label="Adres e-mail"');
+    expect(html).toContain('>Zapisz się</button>');
+    expect(html).toMatch(/name="consents" value="newsletter_marketing"[^>]*required=""|required=""[^>]*name="consents" value="newsletter_marketing"/);
+    // One page may hold both forms.
+    expect(html).not.toContain('id="newsletter-signup"');
+
+    const action = actionsOf(await footer()).get('action')!;
+    const data = new FormData();
+    data.append('email', 'a@example.com');
+    data.append('consents', 'newsletter_marketing');
+    subscribeNewsletter.mockReset();
+    subscribeNewsletter.mockResolvedValue({ status: 'pending' });
+    expect(await redirectOf(() => action(data as never))).toBe('/newsletter/subscribed?status=pending');
+    expect(subscribeNewsletter).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'a@example.com', channelCode: 'web', consents: ['newsletter_marketing'], language: 'pl-PL' }),
+    );
+    subscribeNewsletter.mockRejectedValue(new NewsletterConsentRequiredError(['newsletter_marketing']));
+    expect(await redirectOf(() => action(data as never))).toMatch(
+      /^\/newsletter\/subscribed\?status=error&newsletter=error&reason=consent&missing=newsletter_marketing/,
+    );
+  });
+
   it('the outcome page still words reason=consent', async () => {
     expect(await page(SubscribedPage, 'en-US', { status: 'error', reason: 'consent' })).toContain('Please accept the required consents to subscribe.');
     expect(await page(SubscribedPage, 'pl-PL', { status: 'error', reason: 'consent' })).toContain('Zaznacz wymagane zgody, aby się zapisać.');
+    state.consents = [definition('newsletter_marketing', true, 'Send me the newsletter')];
+    const refused = { status: 'error', newsletter: 'error', reason: 'consent', missing: 'newsletter_marketing' };
+    expect(await page(SubscribedPage, 'en-US', refused)).toContain('Please accept this consent to subscribe.');
   });
 
   it('marks the missing codes it came back with, each with its error, in the page language', async () => {
     state.consents = [definition('newsletter_marketing', true, 'Send me the newsletter'), definition('partner_offers', false, 'Partner offers')];
     const refused = { newsletter: 'error', reason: 'consent', missing: 'newsletter_marketing' };
-    const html = renderToString(await NewsletterSignup({ channelCode: 'web', locale: 'en-US', returnTo: '/promo', outcome: refused }));
+    const html = renderToString(await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'en-US', returnTo: '/promo', outcome: refused }));
     expect(html).toContain('id="newsletter-signup"');
     expect(html).toMatch(/value="newsletter_marketing"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*value="newsletter_marketing"/);
     expect(html).not.toMatch(/value="partner_offers"[^>]*aria-invalid/);
     expect(html).toContain('Please accept this consent to subscribe.');
-    const pl = renderToString(await NewsletterSignup({ channelCode: 'web', locale: 'pl-PL', returnTo: '/promo', outcome: refused }));
+    const pl = renderToString(await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'pl-PL', returnTo: '/promo', outcome: refused }));
     expect(pl).toContain('Zaznacz tę zgodę, aby się zapisać.');
   });
 
   it('asks to reload when a missing code is not on the form, and ignores another form’s outcome', async () => {
     state.consents = [definition('newsletter_marketing', true, 'Send me the newsletter')];
     const html = renderToString(
-      await NewsletterSignup({ channelCode: 'web', locale: 'en-US', returnTo: '/promo', outcome: { newsletter: 'error', reason: 'consent', missing: 'retired' } }),
+      await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'en-US', returnTo: '/promo', outcome: { newsletter: 'error', reason: 'consent', missing: 'retired' } }),
     );
     expect(html).toContain('The consents have changed. Please reload the page and try again.');
     const other = renderToString(
-      await NewsletterSignup({ channelCode: 'web', locale: 'en-US', returnTo: '/promo', outcome: { newsletter: 'error', reason: 'fields', missing: 'newsletter_marketing' } }),
+      await NewsletterSignup({ channelCode: 'web', ctx: {}, locale: 'en-US', returnTo: '/promo', outcome: { newsletter: 'error', reason: 'fields', missing: 'newsletter_marketing' } }),
     );
     expect(other).not.toContain('aria-invalid');
   });
+});
+
+/** Issue #3179 — the layout has the page's one `<main>`. */
+it('the newsletter pages bring no main landmark of their own', async () => {
+  for (const html of [
+    await page(ConfirmPage, 'en-US', { status: 'ok' }),
+    await page(SubscribedPage, 'en-US', { status: 'pending' }),
+    await page(UnsubscribePage, 'en-US', { token: 't', valid: 'true' }),
+    await page(UnsubscribePage, 'en-US', { done: '1' }),
+    await page(UnsubscribePage, 'en-US', {}),
+  ]) {
+    expect(html).not.toContain('<main');
+  }
 });

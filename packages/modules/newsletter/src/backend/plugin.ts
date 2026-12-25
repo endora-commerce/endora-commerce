@@ -9,6 +9,7 @@ import {
   NEWSLETTER_SETTING_CODES,
   type CustomerAccountReadPort,
   type EmailMailerPort,
+  type TemplateEmailPort,
   type LanguageReadPort,
 } from '@endora-commerce/contracts';
 import { SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -50,6 +51,7 @@ import {
 } from './services/queues/newsletter-queues.js';
 import { NewsletterSelfService } from './services/self.service.js';
 import { NewsletterConsentCatalog } from './services/consent-catalog.service.js';
+import { readPrivacyPolicyUrl } from './services/privacy-policy-link.js';
 import { NewsletterConsentDefinitionService } from './services/consent-definition.service.js';
 import { registerNewsletterStorefrontRoutes } from './routes.storefront.js';
 import { registerNewsletterAdminRoutes } from './routes.admin.js';
@@ -118,6 +120,8 @@ export interface NewsletterModuleOptions {
    * the compile-time coupling Principle I forbids even when nothing is called.
    */
   mailer?: EmailMailerPort;
+  /** `templateEmailPort`, owned by `transactional_emails`: the confirmation e-mail an operator can reword. */
+  templateEmail?: TemplateEmailPort;
   /**
    * The platform's Command Bus. Every subscriber write — subscribe, confirm,
    * unsubscribe, suppress, deactivate, delete — runs a Command on it (issue
@@ -217,6 +221,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     links,
     resolveProvider: () => providers.resolveProvider(),
     resolveSender: () => providers.resolveSender(),
+    resolveEmbeds: (language) => blocks.resolveEmbeds(language),
     ...(options.resolveEmailBranding
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
@@ -246,6 +251,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       }
     },
     commandBus: options.commandBus,
+    resolveEmbeds: (language) => blocks.resolveEmbeds(language),
     ...(options.resolveEmailBranding
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
@@ -258,6 +264,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     emFactory: options.emFactory,
     membership: options.consents.membership,
     languages: options.consents.languages,
+    privacyPolicyUrl: (channelId) => readPrivacyPolicyUrl(options.settings, channelId),
   });
 
   const subscribers = new NewsletterSubscriberService({
@@ -267,6 +274,8 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     links,
     customerAccounts: options.customerAccounts,
     ...(options.mailer ? { mailer: options.mailer } : {}),
+    ...(options.templateEmail ? { templateEmail: options.templateEmail } : {}),
+    ...(options.resolveChannelUrlFacts ? { channelById: options.resolveChannelUrlFacts } : {}),
     commandBus: options.commandBus,
     ...(options.emitEvent ? { emitEvent: options.emitEvent } : {}),
     // Issue #1833 — a committed subscribe or confirmation enrols the
@@ -298,6 +307,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     content,
     isProviderConfigured: () => providers.isConfigured(),
     commandBus: options.commandBus,
+    resolveEmbeds: (language) => blocks.resolveEmbeds(language),
     ...(options.resolveEmailBranding
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
@@ -353,7 +363,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         options.registerWorker(
           createAutomationStepWorker(options.redis, async (job) => {
             await automations.processStep(job.data.runId, job.data.stepIndex);
-          }),
+          }, rate),
           { logger: app.log },
         );
       }
@@ -375,12 +385,12 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         resolveDefaultChannelId: options.resolveDefaultChannelId,
         storefrontBaseUrl: options.storefrontBaseUrl,
         // Feature 167 (FR-034) — under the subscriber's channel language prefix.
-        subscriberPagePath: async (subscriberId, path) => {
+        subscriberPagePath: async (subscriberId, path, language) => {
           if (subscriberId === null || !options.resolveChannelUrlFacts) return path;
           const subscriber = await options.emFactory().findOne(NewsletterSubscriber, { id: subscriberId });
           const channelId = subscriber?.salesChannelId ?? (await options.resolveDefaultChannelId());
           const channel = channelId ? await options.resolveChannelUrlFacts(channelId) : null;
-          return storefrontPagePathFor({ path, channel });
+          return storefrontPagePathFor({ path, channel, requestedLanguage: language });
         },
       });
       await registerNewsletterAdminRoutes(scoped, {

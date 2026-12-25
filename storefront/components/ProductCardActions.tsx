@@ -10,14 +10,13 @@ import {
   removeFromDefaultListAction,
 } from '../lib/actions/shoppingList';
 import { addRfqDraftItem } from '../lib/rfqDraft';
-import { addProductToCartAction, getCommerceAbilitiesAction } from '../lib/actions/cart';
+import { addProductToCartAction, getProductCardStateAction } from '../lib/actions/cart';
 import {
   cardActionVisibility,
   VISITOR_ABILITIES,
   type CommerceAbilities,
   type ProductCardButtonsConfig,
 } from '../lib/commerce-permissions';
-import { channelHeaders } from '../lib/channel/channel-header';
 import { cardAddToCartPayload, quoteAddQuantity } from '../lib/orderMinimum';
 import { productCardActionLabels, type CardActionState } from '../lib/buyActionLabels';
 import { useTranslator } from '../lib/i18n/translation-overrides';
@@ -27,8 +26,8 @@ import { withModulePresence, type ModuleActionPresence } from '../lib/module-act
 /**
  * Product-card action buttons (add to cart / add to shopping list / add to
  * quote), each gated by a Settings-module toggle resolved through
- * `/api/v1/storefront/settings/product-card-buttons`. The settings are fetched
- * once per page load and shared by every card via a module-level cache.
+ * `/api/v1/storefront/settings/product-card-buttons`. A server action reads them,
+ * with what the buyer's role allows, once per page load for every card.
  *
  * "Add to shopping list" adds the product to the customer's default list and
  * dispatches `b2b:shopping-list:changed` so the header heart badge updates;
@@ -36,9 +35,8 @@ import { withModulePresence, type ModuleActionPresence } from '../lib/module-act
  * product page's quote section (full quantity / variant selection lives there).
  *
  * `specs/170-organization-roles/` (FR-057): a button also needs the buyer's
- * role to allow it (`cardActionVisibility`); what the role allows is read once
- * per page load through a server action, beside the settings, so a list-only
- * member's cards offer no cart button. A visitor keeps every button (PR-4).
+ * role to allow it (`cardActionVisibility`), so a list-only member's cards
+ * offer no cart button. A visitor keeps every button (PR-4).
  *
  * Issue #672 (Principle XVII item 5): a button also needs its module to be
  * present. What is present is the server card's `presence` prop — never asked
@@ -46,47 +44,45 @@ import { withModulePresence, type ModuleActionPresence } from '../lib/module-act
  * membership is not read either.
  */
 
-type ButtonsConfig = ProductCardButtonsConfig;
-
 /** Settings and abilities, resolved together so the card renders once, in its final shape. */
 interface CardState {
-  config: ButtonsConfig;
+  config: ProductCardButtonsConfig;
   abilities: CommerceAbilities;
 }
 
-/** Per channel: the toggles are channel-scoped settings. */
-const cachedConfig = new Map<string, Promise<ButtonsConfig>>();
+/** Shown when the toggles stay unreadable: they are a matter of display, and the backend guards every action. */
+const EVERY_BUTTON: ProductCardButtonsConfig = {
+  showAddToCart: true,
+  showAddToShoppingList: true,
+  showAddToQuote: true,
+};
 
-function loadConfig(apiBase: string, channelCode: string | undefined): Promise<ButtonsConfig> {
-  const key = channelCode ?? '';
-  let config = cachedConfig.get(key);
-  if (!config) {
-    config = fetch(`${apiBase}/api/v1/storefront/settings/product-card-buttons`, {
-      method: 'GET',
-      headers: { Accept: 'application/json', ...channelHeaders(channelCode) },
-    })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('settings'))))
-      .then((body: { data: ButtonsConfig }) => body.data)
-      .catch(() => ({ showAddToCart: true, showAddToShoppingList: true, showAddToQuote: true }));
-    cachedConfig.set(key, config);
+/** How long to wait before asking again for toggles that could not be read. */
+const RETRY_DELAYS_MS = [1_000, 3_000];
+
+async function readCardState(): Promise<CardState> {
+  let abilities = VISITOR_ABILITIES;
+  for (let attempt = 0; ; attempt += 1) {
+    const state = await getProductCardStateAction().catch(() => null);
+    if (state) abilities = state.abilities;
+    if (state?.buttons) return { config: state.buttons, abilities };
+    const delay = RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) return { config: EVERY_BUTTON, abilities };
+    await new Promise((resolve) => setTimeout(resolve, delay));
   }
-  return config;
 }
 
-/** The buyer's abilities, once per page load; on any failure the visitor's (the backend still guards). */
-let cachedAbilities: Promise<CommerceAbilities> | null = null;
+let cachedState: Promise<CardState> | null = null;
 
-function loadAbilities(): Promise<CommerceAbilities> {
-  cachedAbilities ??= getCommerceAbilitiesAction().catch(() => VISITOR_ABILITIES);
-  return cachedAbilities;
+/** Once per page load, for every card; the cards show nothing until it answers. */
+function loadCardState(): Promise<CardState> {
+  cachedState ??= readCardState();
+  return cachedState;
 }
 
 type ActionState = CardActionState;
 
 export function ProductCardActions(props: {
-  apiBase: string;
-  /** The active sales channel, sent on the settings read. Supplied by the layout's page. */
-  salesChannelCode: string | undefined;
   productId: string;
   productSlug: string;
   /** Display name carried into the client-side quote-request draft. */
@@ -124,15 +120,13 @@ export function ProductCardActions(props: {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([loadConfig(props.apiBase, props.salesChannelCode), loadAbilities()]).then(
-      ([config, abilities]) => {
-        if (!cancelled) setCfg({ config, abilities });
-      },
-    );
+    void loadCardState().then((state) => {
+      if (!cancelled) setCfg(state);
+    });
     return () => {
       cancelled = true;
     };
-  }, [props.apiBase, props.salesChannelCode]);
+  }, []);
 
   // Reflect default-list membership on the heart, and keep it in sync when any
   // other card (or the header) changes the list via `b2b:shopping-list:changed`.
@@ -151,7 +145,7 @@ export function ProductCardActions(props: {
       cancelled = true;
       window.removeEventListener('b2b:shopping-list:changed', sync);
     };
-  }, [props.apiBase, props.productId, listsPresent]);
+  }, [props.productId, listsPresent]);
 
   if (!cfg) return null;
 
@@ -305,7 +299,7 @@ function WithTooltip({ label, children }: { label: string; children: ReactNode }
       {children}
       <span
         role="tooltip"
-        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-[color:var(--ink-900)] px-2 py-1 text-[11px] text-white opacity-0 shadow-sm transition-opacity duration-150 group-hover/tip:opacity-100 group-hover/tip:delay-700 group-focus-within/tip:opacity-100"
+        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-[color:var(--ink-900)] px-2 py-1 text-[11px] text-surface opacity-0 shadow-sm transition-opacity duration-150 group-hover/tip:opacity-100 group-hover/tip:delay-700 group-focus-within/tip:opacity-100"
       >
         {label}
       </span>

@@ -95,6 +95,17 @@ because they describe the payment. The buyer's payment-status e-mail is sent
 only when it matches the order: "paid" while the order is paid, "failed" while
 it is failed.
 
+## The payment e-mail {#payment-email}
+
+The buyer gets an e-mail when a payment for their order is received or fails
+(`payment_status_changed`). It is sent for the event, so an order that was paid
+earlier gets nothing later. It uses the order's sales channel and the language
+of the order confirmation (`orderEmailLanguagePort` of `orders`).
+
+It is switched off on **Transactional emails** in the admin, in the row
+**Payment status changed**. A deployment that contributes its own
+`paymentEmailSender` sends the e-mail itself; the platform then does not.
+
 ## When the settled amount differs from what was owed
 
 A settlement is applied only when its amount and currency match what the payment

@@ -2,6 +2,7 @@ import {
   CUSTOMER_ACCOUNT_FIELD_SET,
   CUSTOMER_ACCOUNT_HOOKABLE_ACTIONS,
   defineModuleManifest,
+  defineModuleSettingsManifest,
   toHookableActionDeclaration,
   type ModuleDemoManifest,
 } from '@endora-commerce/contracts';
@@ -23,6 +24,42 @@ const demo: ModuleDemoManifest<ModuleContext> = {
   seed: async (context) => (await import('./backend/demo/seed.js')).seedDemo(context),
   reset: async (context) => (await import('./backend/demo/reset.js')).resetDemo(context),
 };
+
+export const CUSTOMER_ACCOUNTS_SETTING_CODES = {
+  /** Who sends the e-mails a customer consents to, per sales channel. */
+  CONSENT_SENDER_NAME: 'customer_accounts.consent_sender_name',
+  /** Where that sender's privacy policy is, per sales channel. */
+  CONSENT_PRIVACY_POLICY_URL: 'customer_accounts.consent_privacy_policy_url',
+} as const;
+
+/**
+ * What a consent to e-mails has to name (`specs/215-product-reviews/contracts/communication-consents.md`
+ * §1a). Empty by default: until the shop states both, no consent is offered on the channel.
+ */
+const settings = defineModuleSettingsManifest({
+  moduleCode: 'customer_accounts',
+  groups: [{ code: 'customer_accounts', name: 'E-mail consents' }],
+  settings: [
+    {
+      code: CUSTOMER_ACCOUNTS_SETTING_CODES.CONSENT_SENDER_NAME,
+      name: 'Legal name of the sender',
+      description:
+        'Shown to customers as sender and controller of their data. Empty: nothing is sent. Changed: earlier consents stop.',
+      groupCode: 'customer_accounts',
+      valueType: 'string',
+      defaultValue: '',
+    },
+    {
+      code: CUSTOMER_ACCOUNTS_SETTING_CODES.CONSENT_PRIVACY_POLICY_URL,
+      name: 'Privacy policy address',
+      description:
+        'Full web address, shown under each consent. While it is empty, no consent is asked for and nothing is sent.',
+      groupCode: 'customer_accounts',
+      valueType: 'string',
+      defaultValue: '',
+    },
+  ],
+});
 
 /**
  * Customer Accounts module — manifest backfill (Module Lifecycle, feature 018).
@@ -58,7 +95,12 @@ export const manifest = defineModuleManifest({
   // it?" resolver into (feature 075, D-87). The registry is ungated and its
   // owner is non-deactivatable, so the declaration buys install and migration
   // order rather than a flip-time refusal.
-  dependencies: ['audit_logs', 'auth', 'organizations'],
+  // `_i18n` owns `adminI18nService`, which names a consent's purpose in the customer's own list
+  // (`specs/215-product-reviews/contracts/communication-consents.md` §3). It cannot be switched off, and
+  // `organizations` depends on it already.
+  // `settings` owns the registry this module's rule about the two consent settings is pushed into
+  // (`specs/215-product-reviews/contracts/communication-consents.md` §1a). It cannot be switched off.
+  dependencies: ['_i18n', 'audit_logs', 'auth', 'organizations', 'settings'],
   /**
    * D-96 — `mfaLoginPort`, the second factor on customer login.
    *
@@ -117,6 +159,7 @@ export const manifest = defineModuleManifest({
   // no cart belonging to anyone, no order placed by anyone — which is the
   // reachability test rather than a reduction in capability.
   demo,
+  settings,
   activation: {
     nonDeactivatable: true,
     reason:
@@ -214,6 +257,12 @@ export const manifest = defineModuleManifest({
     { code: 'CUSTOMER_NOT_DELETED' },
     { code: 'CUSTOMER_NOT_FOUND' },
     { code: 'CUSTOMER_RESTORE_WINDOW_ELAPSED' },
+    // The communication-consent register (`specs/215-product-reviews/contracts/communication-consents.md`
+    // §3). `…_LINK_INVALID` is one answer for every link that cannot be used and says no more.
+    { code: 'COMMUNICATION_CONSENT_LINK_INVALID' },
+    { code: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED' },
+    { code: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE' },
+    { code: 'COMMUNICATION_CONSENT_TEXT_CHANGED' },
   ],
   // `specs/193-admin-form-extensions/` FR-110, FR-114 (D-300): the account's
   // creation, profile edit and custom-field edit, both phases. None of the

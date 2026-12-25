@@ -1,6 +1,12 @@
 // Pure email-HTML renderer (feature 047 + email builder expansion).
 // Table-based, inline-styled HTML. Directive markers left intact for the engine.
 
+import {
+  DEFAULT_LOGO_ALT,
+  footerTextFor,
+  logoAlt,
+  type EmailLayoutTexts,
+} from '../defaults/layout-texts.js';
 import type { PuckDataTree } from '../schema/envelope.js';
 import type {
   EmailAlign,
@@ -57,13 +63,18 @@ export interface RenderEmailHtmlOptions extends EmailBlockRenderingOptions {
   maxDepth?: number;
   /** Wrap the body in a full HTML document shell. Default true. */
   document?: boolean;
-  /** Locale for built-in strings (e.g. order table column headers). */
+  /**
+   * Locale for built-in strings (e.g. order table column headers) and the language the document
+   * declares. Without one the document declares none.
+   */
   language?: string;
   /**
    * Order labels the caller resolved in the reader's language (issue #2457):
    * a supplied field wins over the built-in English or Polish for `language`.
    */
   orderLabels?: EmailOrderLabelOverrides;
+  /** The shared layout's texts the caller resolved (issue #3076). */
+  layoutTexts?: EmailLayoutTexts;
 }
 
 interface PuckNode {
@@ -79,6 +90,7 @@ interface RenderCtx {
   tree: PuckDataTree;
   language: string;
   orderLabels: EmailOrderLabelOverrides;
+  layoutTexts: EmailLayoutTexts;
   contributed: EmailBlockRenderingOptions;
 }
 
@@ -172,9 +184,12 @@ function renderHeading(p: EmailHeadingProps): string {
   );
 }
 
+/** Breaks a long address in the text, which would otherwise widen the whole e-mail past a phone's screen. */
+const WRAP_LONG_WORDS = 'word-break:break-word;overflow-wrap:anywhere;';
+
 function renderText(p: EmailTextProps): string {
   return row(
-    `<p style="margin:0;padding:8px 0;font-size:15px;line-height:1.5;color:#1f2937;text-align:${p.align};">${multiline(
+    `<p style="margin:0;padding:8px 0;font-size:15px;line-height:1.5;color:#1f2937;text-align:${p.align};${WRAP_LONG_WORDS}">${multiline(
       p.text,
     )}</p>`,
   );
@@ -301,7 +316,7 @@ function renderRow(
 function renderRichText(p: EmailRichTextProps): string {
   const safe = sanitizeEmailHtml(p.html || '');
   if (!safe) return '';
-  return row(`<div style="text-align:${p.align};font-size:15px;line-height:1.5;color:#1f2937;">${safe}</div>`);
+  return row(`<div style="text-align:${p.align};font-size:15px;line-height:1.5;color:#1f2937;${WRAP_LONG_WORDS}">${safe}</div>`);
 }
 
 function renderProductCard(p: EmailProductCardProps, accent: string): string {
@@ -674,7 +689,7 @@ function renderCallout(p: EmailCalloutProps): string {
   const textColor = p.textColor || '#1f2937';
   return row(
     `<div style="background-color:${escapeAttr(bg)};border:1px solid ${escapeAttr(border)};border-radius:6px;` +
-      `padding:14px 16px;text-align:${p.align};font-size:15px;line-height:1.5;color:${escapeAttr(textColor)};">${multiline(p.text)}</div>`,
+      `padding:14px 16px;text-align:${p.align};font-size:15px;line-height:1.5;color:${escapeAttr(textColor)};${WRAP_LONG_WORDS}">${multiline(p.text)}</div>`,
     '8px 24px',
   );
 }
@@ -683,7 +698,7 @@ function renderFooterLegal(p: EmailFooterLegalProps): string {
   const html = prepareFooterLegalHtml(p.text);
   if (!html) return '';
   return row(
-    `<div style="margin:0;padding:8px 0;font-size:12px;line-height:1.5;color:#6b7280;text-align:${p.align};">${html}</div>`,
+    `<div style="margin:0;padding:8px 0;font-size:12px;line-height:1.5;color:#6b7280;text-align:${p.align};${WRAP_LONG_WORDS}">${html}</div>`,
   );
 }
 
@@ -731,7 +746,7 @@ function renderNode(node: PuckNode, ctx: RenderCtx): string {
     case 'transactional_emails.EmailLogo':
       return renderLogo({
         src: str(p, 'src', '{{var branding.logoUrl}}'),
-        alt: str(p, 'alt', 'Logo'),
+        alt: logoAlt(str(p, 'alt', DEFAULT_LOGO_ALT), ctx.layoutTexts) || DEFAULT_LOGO_ALT,
         href: str(p, 'href'),
         width: num(p, 'width', 160),
         align: align(p, 'center'),
@@ -896,10 +911,14 @@ function renderNode(node: PuckNode, ctx: RenderCtx): string {
       });
     case 'transactional_emails.EmailFooterLegal':
       return renderFooterLegal({
-        text: str(
-          p,
-          'text',
-          'You received this email because you are subscribed.\n<a href="{{var unsubscribeUrl}}">Unsubscribe</a>',
+        text: footerTextFor(
+          str(
+            p,
+            'text',
+            'You received this email because you are subscribed.\n<a href="{{var unsubscribeUrl}}">Unsubscribe</a>',
+          ),
+          ctx.language,
+          ctx.layoutTexts,
         ),
         align: align(p, 'center'),
       });
@@ -923,9 +942,14 @@ function renderNodes(nodes: PuckNode[], ctx: RenderCtx): string {
   return nodes.map((n) => renderNode(n, ctx)).join('');
 }
 
-function wrapDocument(body: string): string {
+/** `language` as an attribute, or nothing when it is absent or not shaped like a language tag. */
+function langAttribute(language: string | undefined): string {
+  return language !== undefined && /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(language) ? ` lang="${language}"` : '';
+}
+
+function wrapDocument(body: string, language: string | undefined): string {
   return (
-    `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" />` +
+    `<!DOCTYPE html><html${langAttribute(language)}><head><meta charset="utf-8" />` +
     `<meta name="viewport" content="width=device-width, initial-scale=1.0" />` +
     `<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />` +
     `</head>` +
@@ -952,13 +976,14 @@ export function renderEmailHtml(
     tree: safeTree,
     language: opts.language ?? 'en-US',
     orderLabels: opts.orderLabels ?? {},
+    layoutTexts: opts.layoutTexts ?? {},
     contributed: {
       ...(opts.blockRenderers ? { blockRenderers: opts.blockRenderers } : {}),
       ...(opts.onBlockError ? { onBlockError: opts.onBlockError } : {}),
     },
   };
   const body = renderNodes(treeContent(safeTree), ctx);
-  return opts.document === false ? body : wrapDocument(body);
+  return opts.document === false ? body : wrapDocument(body, opts.language);
 }
 
 export { emailHtmlToPlainText, sanitizeEmailHtml };

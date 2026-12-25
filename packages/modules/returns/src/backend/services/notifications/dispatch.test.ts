@@ -39,6 +39,7 @@ function harness(
     present?: boolean;
     adminBaseUrl?: string | null;
     customerEmail?: string | null;
+    guestVerification?: Awaited<ReturnType<DispatchDeps['store']['loadGuestVerification']>>;
     comment?: { id: string; returnCaseId: string; body: string; isCustomerVisible: boolean; notifyCustomer: boolean } | null;
   } = {},
 ) {
@@ -64,7 +65,7 @@ function harness(
           ? { id: COMMENT_ID, returnCaseId: CASE_ID, body: 'Your parcel arrived.', isCustomerVisible: true, notifyCustomer: true }
           : opts.comment,
       ),
-      loadGuestVerification: vi.fn(async () => null),
+      loadGuestVerification: vi.fn(async () => opts.guestVerification ?? null),
       loadStatus: vi.fn(async (code: string) =>
         code === 'received' ? { code, name: { en: 'Received', pl: 'Odebrane' }, defaultName: 'Received' } : null,
       ),
@@ -94,7 +95,7 @@ function harness(
     newCaseRecipients: async () => ({ recipients: ['a@shop.example', 'b@shop.example'], invalid: ['not-an-address'] }),
     bell,
     guestLinks: { verificationToken: (id: string) => `sealed-${id}`, trackingToken: (id: string, v: number) => `track-${id}-${v}` },
-    storefrontBaseUrl: 'https://shop.example',
+    storefrontOrigin: async (salesChannelId) => (salesChannelId === 'ch-2' ? 'https://second.example' : 'https://shop.example'),
     adminBaseUrl: opts.adminBaseUrl === undefined ? 'https://admin.example' : opts.adminBaseUrl,
     log,
   };
@@ -277,5 +278,57 @@ describe('status_entered', () => {
     const report = await dispatch.dispatch({ kind: 'status_entered', returnCaseId: CASE_ID, statusCode: 'gone', eventId: EVENT_ID });
     expect(report.skipped).toBe('gone');
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Issue #3206 — a shop with two channels on two hosts: every link a buyer gets is on the
+ * host of the case's own channel.
+ */
+describe('the links of a case on a channel with its own address', () => {
+  const SECOND = 'https://second.example';
+
+  it.each([
+    ['return_submitted', { kind: 'case_submitted', returnCaseId: CASE_ID }],
+    ['return_comment_added', { kind: 'comment_notify', returnCaseCommentId: COMMENT_ID }],
+    ['return_status_entered', { kind: 'status_entered', returnCaseId: CASE_ID, statusCode: 'received', eventId: EVENT_ID }],
+  ] as const)('%s links the case page on that channel', async (code, job) => {
+    const { dispatch, sent } = harness({ rc: baseCase({ salesChannelId: 'ch-2' }) });
+    await dispatch.dispatch(job);
+    expect(sent.find((m) => m.code === code)!.variables['caseUrl']).toBe(`${SECOND}/returns/${CASE_ID}`);
+  });
+
+  it('a guest’s tracking link, first and reissued, is on that channel', async () => {
+    const rc = baseCase({
+      salesChannelId: 'ch-2',
+      customerAccountId: null,
+      organizationId: null,
+      trackingVersion: 2,
+      contact: { name: 'Ola', email: 'guest@example.test' },
+    } as Partial<NotificationCase>);
+    const { dispatch, sent } = harness({ rc });
+    await dispatch.dispatch({ kind: 'comment_notify', returnCaseCommentId: COMMENT_ID });
+    await dispatch.dispatch({ kind: 'guest_link_reissued', caseId: CASE_ID, trackingVersion: 2 });
+    expect(sent.map((m) => m.variables['trackingUrl'])).toEqual([
+      `${SECOND}/returns/track/track-${CASE_ID}-2`,
+      `${SECOND}/returns/track/track-${CASE_ID}-2`,
+    ]);
+  });
+
+  it('a guest’s confirmation link and sign-in link are on that channel', async () => {
+    const { dispatch, sent } = harness({
+      guestVerification: {
+        id: 'v-1',
+        salesChannelId: 'ch-2',
+        email: 'guest@example.test',
+        linkExpiresAt: new Date(Date.now() + 60_000),
+        redeemedAt: null,
+      } as never,
+    });
+    await dispatch.dispatch({ kind: 'guest_verification', verificationId: 'v-1' });
+    expect(sent[0]!.variables).toMatchObject({
+      verifyUrl: `${SECOND}/returns/guest/verify?token=sealed-v-1`,
+      signInUrl: `${SECOND}/login`,
+    });
   });
 });

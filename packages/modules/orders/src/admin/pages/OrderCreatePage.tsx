@@ -810,6 +810,7 @@ export function OrderCreatePage(): ReactNode {
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewCurrencyMismatch, setPreviewCurrencyMismatch] = useState(false);
   /**
    * `specs/202-product-visibility-rules/` (FR-037, FR-039) — the lines the preview or the create
    * was refused for (`PRODUCT_NOT_IN_VISIBILITY_CATEGORY`), by key, with the server's sentence.
@@ -926,17 +927,19 @@ export function OrderCreatePage(): ReactNode {
   // Live pricing preview — debounced; fires whenever the priced inputs change
   // (FR-023: lines, quantities, customer, channel, delivery and payment method).
   useEffect(() => {
+    setPreview(null);
+    setPreviewError(null);
     if (!customerAccountId || !salesChannelId || validItems.length === 0) {
-      setPreview(null);
-      setPreviewError(null);
+      setPreviewLoading(false);
+      setPreviewCurrencyMismatch(false);
       setVisibilityRefusal(null);
       return;
     }
     let alive = true;
     const sentKeys = pricedKeysRef.current;
+    // Create must wait for the current prices, including during the debounce.
+    setPreviewLoading(true);
     const handle = setTimeout(() => {
-      setPreviewLoading(true);
-      setPreviewError(null);
       void apiClient
         .post<{ data: PreviewResponse }>('/api/v1/admin/orders/preview', {
           customerAccountId,
@@ -948,21 +951,23 @@ export function OrderCreatePage(): ReactNode {
         .then((res) => {
           if (!alive) return;
           setPreview(res.data);
+          setPreviewCurrencyMismatch(false);
           setVisibilityRefusal(null);
         })
         .catch((err: unknown) => {
           if (!alive) return;
-          setPreview(null);
           // A line outside the category (FR-039): the lines are marked and the form stays as it
           // is — a background answer moves no focus.
           const refusal = productVisibilityLineRefusalOf(err);
           if (refusal !== null) {
-            setPreviewError(null);
+            setPreviewCurrencyMismatch(false);
             setVisibilityRefusal({ source: 'preview', message: refusal.message, keys: refusedLineKeys(refusal, sentKeys) });
             return;
           }
           setVisibilityRefusal(null);
-          setPreviewError(t('orderCreate.preview.error'));
+          const currencyMismatch = err instanceof ApiError && err.envelope.error.code === 'ORDER_CURRENCY_MISMATCH';
+          setPreviewCurrencyMismatch(currencyMismatch);
+          setPreviewError(currencyMismatch ? tGroups('admin.preview.currencyMismatch') : t('orderCreate.preview.error'));
         })
         .finally(() => {
           if (alive) setPreviewLoading(false);
@@ -972,7 +977,7 @@ export function OrderCreatePage(): ReactNode {
       alive = false;
       clearTimeout(handle);
     };
-  }, [customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, validItems, t]);
+  }, [customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, validItems, t, tGroups]);
 
   /**
    * Append products as lines, in the order given — a product already a line
@@ -1034,7 +1039,8 @@ export function OrderCreatePage(): ReactNode {
     items.length > 0 &&
     allQuantitiesValid &&
     !hasUnavailable &&
-    !refusedOnForm;
+    !refusedOnForm &&
+    !previewCurrencyMismatch;
 
   const addressPayload = (
     c: AddressChoice,

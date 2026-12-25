@@ -17,7 +17,7 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | --- | --- | --- |
 | `POST /api/v1/orders` | customer | Place order from active Cart |
 | `GET /api/v1/orders` | customer | List orders: own orders, or the Organization's with `orders.view_organization` (see below) |
-| `GET /api/v1/orders/:id` | customer | Order detail |
+| `GET /api/v1/orders/:id` | customer | Order detail. Each line carries `productSlug`, the product's URL key now, on the sales channel and in the language of the request: `/p/<key>` opens the product. It is `null` when the product cannot be opened there (deleted, switched off, not in the channel or not for this customer): show the name without a link |
 | `GET /api/v1/orders/:id/invoice` | customer | Invoice download: the order's newest ready invoice (kind `invoice`, never a proforma or correction), rendered from the invoice template by the `invoices` module (`404 INVOICE_NOT_READY` until one is ready). Every document of the order is listed at `…/invoices` |
 | `GET /api/v1/admin/orders` | admin | List every order (cross-organization) |
 | `GET /api/v1/admin/orders/:id` | admin | Order detail (bypasses customer scope) |
@@ -284,6 +284,11 @@ plus the predefined edges and the universal `→ on_hold` / `→ cancelled` edge
 `/api/v1/admin/orders/statuses` + `/transitions` endpoints; the graph is
 cached in-process and re-validated on every edit.
 
+A module whose setting names one of these statuses declares the `string` setting with
+`referenceSource: 'orders.status'`: the Settings screen then offers the statuses by name, to
+administrators holding `orders:read`, instead of asking for a code. A saved code no status has is
+kept and shown as *Unknown status* until another one is chosen.
+
 An edit the graph's state refuses has its own code and a sentence in English
 and Polish, read in the operator's language. Until issue #627 these were
 `VALIDATION_FAILED`; the status is unchanged. The status code travels as
@@ -493,6 +498,16 @@ transition X→Y additionally emits four **templated** events (built by
 `order.status.from_<x>_to_<y>.before`, `order.status.from_<x>.before`
 (synchronous, veto-capable) and `order.status.from_<x>_to_<y>.after`,
 `order.status.to_<y>.after` (post-commit, isolated).
+
+`order.payment_status_changed.v1` announces an operator's change of the
+payment status — *Change…* on the order screen, `POST
+/api/v1/admin/orders/:id/payment-status`, or `orderCommandPort.applyPaymentStatus`
+— once the change has committed. It carries `orderId`, `organizationId`,
+`salesChannelId`, the payment status `from` and `to`, and `actor`: `admin`, or
+`system` for a change made by anything else, an API key or a background job. A request for the status the
+order already has, and a refused change, announce nothing. A payment recorded
+by a payment gateway is not announced here: the Payments module's own events
+say it. Like `order.cancelled.v1`, it is internal to the event bus.
 
 `order.created.v1` carries `orderId` and `organizationId`. For an order an
 administrator created with an `origin` (see *Create on behalf* below) it also
@@ -845,6 +860,9 @@ An order placed from the basket an accepted quote request filled records that
 quote request in `sourceQuoteRequestId` (`orders.source_quote_request_id`). The
 Quote Requests module completes the quote request when it sees such an order,
 and other modules read the field to tell which order a quote request became.
+The column has a partial index over the orders that name a quote request
+(`orders_source_quote_request_id_index`), which placement and the quote
+module's share read under their lock.
 
 The basket only carries a claim, and placement checks it against the quote
 request as it is at that moment. The order records the quote request when all
@@ -868,11 +886,23 @@ order.** Before anything is reserved or written, placement checks every basket
 line still priced at a quote's agreement (still at the agreed quantity) against
 that quote as it is now, and refuses with `410 QUOTE_VALIDITY_ENDED` when the
 quote's validity date has passed (`details.code` `lapsed`), when it no longer
-applies — re-opened, canceled, expired or gone (`withdrawn`) — or when the Quote
-Requests module is switched off and nothing can confirm the prices
-(`unavailable`). The basket stays as it was. A quote another order has already
+applies — re-opened, canceled, expired or gone (`withdrawn`) — when it was
+replaced by a newer quote (`superseded`), or when the Quote Requests module is
+switched off and nothing can confirm the prices (`unavailable`). The basket
+stays as it was. A quote another order has already
 completed still binds its prices until its validity date. The Quote Requests
 module page, under *Validity date*, describes the rule from the buyer's side.
+
+**Placement and a quote being superseded take turns.** Sharing a quote based on
+another one can close the base quote as *Superseded* (see the Quote Requests
+module's page). That share and the placement of an order relying on the base
+quote's prices take the same lock on the quote, so one waits for the other.
+Shared first, the placement is refused as `superseded`. Placed first, an order
+that records the quote in `sourceQuoteRequestId` makes it count as completed,
+and the share does not supersede it; an order that relied on the quote through
+some of its lines only, under another quote's record, does not. A
+basket relying on several quotes takes their locks in one order, so two
+placements cannot deadlock on them.
 
 With the Quote Requests module switched off, a basket without quote prices is
 placed exactly as before and records no quote request.
@@ -923,6 +953,11 @@ before. Every order reply — admin, customer and the external order API —
 carries `itemGroups` (`{ id, name, position }`) and, per line, `groupId` and
 `position`, lines in display order; an integration that ignores them keeps
 working.
+
+**Net and gross on the buyer's order.** The unit price and the subtotal are net, the
+line total and the total are gross, and each says so, whichever of the two the shop
+shows its prices in. An order the buyer's Organization pays for reads the same, and so
+does an order without VAT.
 
 **What does not carry groups.** Invoices, returns, reorder (it fills a basket),
 *order again as a quote request*, the cart and checkout, e-mails, webhooks and
@@ -1373,9 +1408,15 @@ sent (best effort).
 - **Access scoping** — `order-access-service.ts` is the single place that
   enforces the buyer's order scope (own orders, or the Organization's with
   `orders.view_organization`, asked of `organizationPermissionPort`); the list,
-  the detail, reorder, clone to a quote request and
-  `OrderReadPort.findByIdForCustomer` all go through it. `invoices` and
-  `returns` reach it through that port.
+  the detail, reorder, clone to a quote request,
+  `OrderReadPort.findByIdForCustomer` and
+  `OrderReadPort.listPurchasesOfProductForCustomer` all go through it. `invoices`
+  and `returns` reach it through that port. `listPurchasesOfProductForCustomer`
+  answers the orders of one product the customer may read — not cancelled,
+  `paid` or `deferred`, placed no later than a given time, newest first, at most
+  20 — each with its lines of that product, a variant's included. With
+  `includeRefunded` it also answers orders refunded as a whole, marked
+  `refunded`.
 - **Panels on the order screen** — the admin zone `order.detail.after` is
   mounted once at the end of an order's screen, below its tabs, and hands a
   contribution `{ orderId }`. A module adds a panel by declaring

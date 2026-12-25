@@ -22,6 +22,7 @@ function item(id: string, unitPrice: number, quantity: number, extra: Partial<Or
   return {
     id,
     productId: `p-${id}`,
+    productSlug: `product-${id}`,
     variantId: null,
     quantity,
     unitPrice,
@@ -65,7 +66,7 @@ describe('storefront order detail — line groups (T066)', () => {
             <tr key={it.id}>
               <td>
                 {/* Since issue #1214 the product link carries the shared account link style. */}
-                <Link href={`/p/${it.productId}`} className="b2b-account__link">
+                <Link href={`/p/${it.productSlug}`} className="b2b-account__link">
                   {it.productSnapshot.name}
                 </Link>
                 <br />
@@ -120,6 +121,20 @@ describe('storefront order detail — line groups (T066)', () => {
       vat: 7.59,
       gross: 40.59,
     });
+  });
+
+  it('links a line by its product\'s URL key, never by the product id', () => {
+    const markup = html(order([item('a', 10, 1, { productSlug: 'śruba m8' })]));
+    expect(markup).toContain(`/p/${encodeURIComponent('śruba m8')}"`);
+    expect(markup).not.toContain('p-a');
+  });
+
+  it('prints the name without a link when the product has no page here, or an older backend does not say', () => {
+    const { productSlug: _slug, ...older } = item('old', 10, 1);
+    const markup = html(order([item('gone', 10, 1, { productSlug: null }), older]));
+    expect(markup).toContain('Product gone');
+    expect(markup).toContain('Product old');
+    expect(markup).not.toContain('<a');
   });
 
   it('speaks Polish', () => {

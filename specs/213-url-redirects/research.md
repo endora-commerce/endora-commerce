@@ -591,7 +591,8 @@ the issue. Running live tests from the backend avoids browser CORS and keeps cre
     excluded exactly like their unprefixed forms;
   - technical addresses, and every path whose first logical segment is in the storefront's
     `RESERVED_TOP_LEVEL_SEGMENTS` (`storefront/app/reserved-segments.ts`; the backend reads the
-    deployment's mirror `cms.reserved_slug_segments`) except the entity-addressed areas (`p`, `c`,
+    deployment's mirror `cms.reserved_slug_segments` together with the built-in
+    `PROTECTED_STOREFRONT_SEGMENTS`) except the entity-addressed areas (`p`, `c`,
     the blog prefixes);
   - any path containing `@` (an e-mail address in a link) after percent-decoding;
   - any path with a **secret-looking segment** (`looksLikeSecretSegment`, tested against real slugs
@@ -833,7 +834,10 @@ transaction as the optional `SettingWriteValidationInput.em`. The `case_sensitiv
 
 **Decision**: 301 (default manual/import), 302, 307, 308 (automatic), 410. Permanent answers carry
 `Cache-Control: public, max-age=3600` (the bound the locale and blog redirects already use, because
-an operator can change them); temporary answers `Cache-Control: private, no-store`. 410 is a
+an operator can change them); temporary answers `Cache-Control: private, no-store`, and so do
+automatic redirects, although they are `308`: the system takes such a rule back when a page returns
+to its former address, and a browser that kept the old answer beside the new, opposite one would go
+round in a circle until the hour is over. 410 is a
 middleware `rewrite` to a new storefront route `/gone` with `status: 410` (the 503 outage precedent,
 `middleware.ts` `unavailable()`), which renders a translated page with `noindex`; `gone` joins
 `RESERVED_TOP_LEVEL_SEGMENTS` and the language-neutral handling. The page renders only behind the

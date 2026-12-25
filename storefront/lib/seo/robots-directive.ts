@@ -19,7 +19,7 @@
  * they were before this existed.
  */
 
-import type { RobotsPolicyRead } from './crawler-policy';
+import type { ListingRobotsPolicy, RobotsPolicyRead } from './crawler-policy';
 
 /** The three directives a default can add. */
 export type RobotsDirective = 'noindex' | 'nofollow' | 'noindex, nofollow';
@@ -93,13 +93,37 @@ export function robotsDirectiveFromHeader(value: string | null | undefined): Rob
 }
 
 /**
+ * The request header the middleware hands the channel's rule for filtered listings to the render in
+ * (`specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §4): from how many filters a
+ * category or catalogue listing is `noindex, follow`. Absent: no such rule.
+ */
+export const FILTERED_LISTINGS_REQUEST_HEADER = 'x-robots-filtered-listings';
+
+/**
+ * Hand the rule to the render, or make sure nothing is handed to it: written **or deleted** on every
+ * request, as {@link forwardRobotsDefault} does, so a client never chooses it.
+ */
+export function forwardListingPolicy(headers: Headers, read: RobotsPolicyRead): void {
+  const count = read.kind === 'value' ? (read.value.listings?.noindexFromFilterCount ?? null) : null;
+  if (count === null) headers.delete(FILTERED_LISTINGS_REQUEST_HEADER);
+  else headers.set(FILTERED_LISTINGS_REQUEST_HEADER, String(count));
+}
+
+/** The rule a listing's render reads back; `undefined` for anything but a whole number from 1. */
+export function listingPolicyFromHeaders(get: (name: string) => string | null): ListingRobotsPolicy | undefined {
+  const value = get(FILTERED_LISTINGS_REQUEST_HEADER);
+  if (value === null || !/^[1-9][0-9]{0,8}$/.test(value)) return undefined;
+  return { noindexFromFilterCount: Number(value) };
+}
+
+/**
  * The paths that were this middleware's whole population before the default
  * robots policy widened its matcher — written as that matcher was, so that
  * "document" keeps meaning exactly what it meant.
  *
  * A document gets the reachability gate, `x-pathname` and the `503` rewrite.
  * Everything else the middleware now sees — public files, `/robots.txt`,
- * `/llms.txt`, `/sitemap.xml`, `/manifest.webmanifest`, `/_next/image` — is there for the
+ * `/llms.txt`, `/sitemap.xml` and its files, `/manifest.webmanifest`, `/_next/image` — is there for the
  * response header alone and must not be gated: an image is not a page, and
  * rewriting one to the outage notice would answer a `<img>` with HTML.
  */
@@ -129,7 +153,20 @@ const FILES_SINCE: ReadonlySet<string> = new Set(['/llms.txt']);
  */
 const HANDLERS_SINCE: ReadonlySet<string> = new Set(['/auth/federated/start', '/auth/federated/complete']);
 
+/**
+ * The sitemap's files (`specs/217-sitemap-index/`): `/sitemap-<type>-<n>.xml` at the root, which
+ * `next.config.js` rewrites to `app/seo-sitemaps/[file]/route.ts`, and that route itself. Files,
+ * as `/sitemap.xml` is: no language prefix, no outage notice. The name rule is
+ * `SITEMAP_FILE_NAME_RE`, written out so this file stays free of package imports.
+ */
+const SITEMAP_FILE_PATH = /^\/(?:seo-sitemaps\/)?sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\.xml$/;
+
 /** Whether `pathname` is a document rather than a file. See {@link DOCUMENT_PATH}. */
 export function isDocumentPath(pathname: string): boolean {
-  return !FILES_SINCE.has(pathname) && !HANDLERS_SINCE.has(pathname) && DOCUMENT_PATH.test(pathname);
+  return (
+    !FILES_SINCE.has(pathname) &&
+    !HANDLERS_SINCE.has(pathname) &&
+    !SITEMAP_FILE_PATH.test(pathname) &&
+    DOCUMENT_PATH.test(pathname)
+  );
 }

@@ -16,6 +16,8 @@ import type { CmsResolvedPage } from '@endora-commerce/contracts';
  */
 
 const state: { page: CmsResolvedPage | null; calls: unknown[] } = { page: null, calls: [] };
+/** The language of the request's path (feature 167). */
+let contextLanguage = 'pl-PL';
 const redirects: string[] = [];
 
 vi.mock('next/navigation', () => ({
@@ -31,15 +33,15 @@ vi.mock('../../lib/server-context', () => ({
   getServerContext: async (...args: unknown[]) => {
     state.calls.push(args);
     return {
-      ctx: { locale: 'pl-PL', salesChannelCode: 'web' },
-      locale: 'pl-PL',
+      ctx: { locale: contextLanguage, salesChannelCode: 'web' },
+      locale: contextLanguage,
       urlState: {
         languages: [
           { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: true },
           { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false },
         ],
         aliases: [],
-        current: 'pl-PL',
+        current: contextLanguage,
       },
     };
   },
@@ -47,9 +49,17 @@ vi.mock('../../lib/server-context', () => ({
 // Issue #2688 — no SEO override for the page: its head is its own
 // (`test/seo/category-cms-seo-overrides.test.ts` covers the overrides).
 vi.mock('../../lib/api/seo-meta', () => ({ getSeoMetaOverrides: async () => null }));
+// Spec 220 — no page directives: the head as it was (`test/seo/page-directives-heads.test.ts`).
+vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: async () => null }));
 vi.mock('../../lib/api/cms', () => ({
   getCmsPageBySlug: async () => state.page,
   normalizeCmsUrlPath: (path: string) => path.replace(/^\/+|\/+$/g, ''),
+}));
+// Spec 213 — a page this request does not serve may still be answered by a redirect rule; here none.
+vi.mock('../../lib/redirects/lazy-resolve', () => ({
+  notFoundOrRedirect: async () => {
+    throw new Error('NEXT_NOT_FOUND');
+  },
 }));
 vi.mock('../../lib/api/homepage', () => ({
   getHomepageConfig: async () => ({ cmsPageSlug: null }),
@@ -143,12 +153,36 @@ describe('a CMS page in several languages', () => {
     expect(metadata.title).toBe('O nas');
   });
 
-  it('lists only its own language and x-default for a page in one language (FR-030)', async () => {
+  it('names no language alternates for a page in one language, as its sitemap entry names none (issue #3208)', async () => {
     state.page = page({ alternates: [{ language: 'pl-PL', url: '/pl/o-nas' }], languages: ['pl-PL'] });
     const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: ['o-nas'] }) });
-    expect(metadata.alternates).toEqual({
-      canonical: '/pl/o-nas',
-      languages: { 'pl-PL': '/pl/o-nas', 'x-default': '/o-nas' },
-    });
+    expect(metadata.alternates).toEqual({ canonical: '/pl/o-nas' });
+  });
+});
+
+/**
+ * Issue #3211 stays open: a page asked for under the prefix of a language it does not have is still
+ * served, because the header's language switcher and links inside content lead there. It names the
+ * existing version as its canonical and no language alternates, and its sitemap lists no such address.
+ */
+describe('a CMS page asked for in a language it does not have', () => {
+  const polishOnly = (): CmsResolvedPage =>
+    page({ alternates: [{ language: 'pl-PL', url: '/pl/o-nas' }], languages: ['pl-PL'] });
+
+  beforeEach(() => {
+    contextLanguage = 'en-US';
+  });
+  afterEach(() => {
+    contextLanguage = 'pl-PL';
+  });
+
+  it('answers with the content, the Polish address as canonical and no hreflang', async () => {
+    state.page = polishOnly();
+    const html = await render(['o-nas']);
+    expect(html).toContain('O nas');
+    expect(redirects).toEqual([]);
+    const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: ['o-nas'] }) });
+    expect(metadata.alternates).toEqual({ canonical: '/pl/o-nas' });
+    expect(metadata.robots).toBeUndefined();
   });
 });

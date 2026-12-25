@@ -68,9 +68,26 @@ export const adminFilterLandingPageSchema = z.object({
 | `DELETE /api/v1/admin/filter-landing-pages/:id` | `filter_landing_pages:write` | — | `204` |
 | `POST /api/v1/admin/filter-landing-pages/validate` | `filter_landing_pages:read` | create-or-update shape + `id?` | `{ data: { paths: {languageCode, path}[], refusals: {code, field, details}[], warnings: ({code: 'LANDING_ADDRESS_SHADOWS_REDIRECT', languageCode, ruleId, applies} \| {code: 'LANDING_NO_MATCHING_PRODUCTS' \| 'LANDING_DUPLICATES_CATEGORY', languageCode})[], matchingProducts: {languageCode, count: number, categoryCount: number, approximate: true}[] \| null } }` — no write; counts per language through `countSellable` with `scope: { channelId, languageTag }` (research R-11), labelled approximate; `matchingProducts` null when the category is unavailable |
 | `GET /api/v1/admin/filter-landing-pages/filterable-attributes` | `filter_landing_pages:read` | `language?` | `{ data: { attributeKey, label, valueType, options: { value, label }[] }[] }` — through `catalogAttributeReadPort`, value-based types only |
+| `GET /api/v1/admin/filter-landing-pages/sales-channels` | `filter_landing_pages:read` | — | `{ data: { id, code, name, languages, defaultLanguage, storefrontOrigin }[] }` — every channel, inactive ones included, through `salesChannelResolutionPort`; `storefrontOrigin` from `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`, `null` when neither is configured |
+| `GET /api/v1/admin/filter-landing-pages/categories` | `filter_landing_pages:read` | — | `{ data: { id, parentCategoryId, name, slug }[] }` — the whole tree, flat, inactive ones included and deleted ones not, through `catalogCategoryReadPort` |
 
-The category picker uses the existing catalogue tree endpoint (hence the advisory `requires:
-['catalog:read']`).
+A create or update body holds at most 2 × `PAGE_BUILDER_CONTENT_MAX_BYTES` + 64 KiB, aligned with the
+other content routes. `validate` keeps the server's default limit: the editor leaves the Page Builder
+documents out of that call.
+
+The two Page Builder documents hold what every other Page Builder content holds, on create, on update
+and in `validate` when it is sent one:
+
+- a block's `customCss` the render would drop, or that leaves its block, is refused with
+  `422 PAGE_BUILDER_BLOCK_CSS_INVALID` (spec 195 FR-005);
+- a library file the save newly embeds and the caller may not see — hidden or missing — is refused with
+  `404 ASSET_NOT_FOUND`; a file the page already stores is kept (spec 166 FR-006, issue #544);
+- the files a stored document embeds are references (`assetReferenceRegistry`, kind
+  `filter_landing_page_content`), so `assets_library` refuses to delete them. The descriptor answers
+  while the module is off: its pages still exist.
+
+The channel, category and attribute pickers use this module's own reads, so an operator with its two
+permissions alone can work with landing pages; choosing where a page sits is part of configuring it.
 
 ## 3. Commands
 
@@ -85,7 +102,8 @@ Audit state: `data-model.md` §8.
 
 ## 4. Manifest (`packages/modules/filter_landing_pages/src/manifest.ts`)
 
-- `id: 'filter_landing_pages'`, `dependencies: ['auth', 'catalog', 'settings']`.
+- `id: 'filter_landing_pages'`, `dependencies: ['assets_library', 'auth', 'catalog', 'settings']`
+  (`assets_library`: §2, the documents).
 - `description` (shown beside the switch on the platform modules screen; `module.description` in
   `i18n/{en,pl}.json` carries the same sentence) — ruling OQ-9, FR-052. English, e.g.: "Filter landing
   pages: chosen filter combinations of a category, each with its own address, content and sitemap
@@ -93,7 +111,8 @@ Audit state: `data-model.md` §8.
   import redirect rules for their addresses into URL redirects first." Polish: the same sentence,
   naming *strony docelowe* and *nie znaleziono*.
 - `permissions`: `filter_landing_pages:read` (label "View filter landing pages"),
-  `filter_landing_pages:write` ("Manage filter landing pages"), both `requires: ['catalog:read']`;
+  `filter_landing_pages:write` ("Manage filter landing pages"), neither with a `requires`: the screens
+  read only through this module's routes;
   labels `adminRoles.permission.<code>` in `i18n/{en,pl}.json`.
 - `actions`:
   - `open-filter-landing-pages` → `/filter-landing-pages`, `filter_landing_pages:read`, icon `Search`
