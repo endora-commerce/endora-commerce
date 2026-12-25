@@ -130,11 +130,10 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   const pageHead = pageHeadMetadata({ canonical: ownCanonical, languages }, { listingNoindex: filtersNoindex, directives });
   // A category has a description only when an override gives it one, on every page number: `null`
   // keeps the layout's general sentence about the shop off a page about one category (issue #2955).
+  // Issue #3213 — and a sharing card of its own, its name and its address, as a filter landing page
+  // has, whatever is overridden: the SEO screen lists the name as its effective Open Graph title.
   const head = listingPageHeadFields(
-    withSeoMetaOverrides({ title: node.name, description: null }, overrides, {
-      title: node.name,
-      url: ownCanonical,
-    }),
+    withSeoMetaOverrides({ title: node.name, description: null, openGraph: { title: node.name, url: ownCanonical } }, overrides),
     page,
     t,
   );

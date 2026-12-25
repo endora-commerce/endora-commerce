@@ -22,7 +22,15 @@ import { readUnservedPages } from '../../lib/seo/llms-txt-pages';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request): Promise<Response> {
-  return llmsTxtResponse(request, { readCrawlerFiles, readUnservedPages, readStorefrontOrigin });
+  return llmsTxtResponse(request, { readCrawlerFiles, readUnservedPages, readStorefrontOrigin, readDefaultLanguagePrefix });
+}
+
+/** The prefix of the channel's default language when it carries one, from the per-process channel identity, or `null`. */
+async function readDefaultLanguagePrefix(channelCode: string | undefined): Promise<string | null> {
+  const read = await readChannelIdentity(channelCode);
+  if (read.kind !== 'value') return null;
+  const language = read.value.urlLanguages.find((l) => l.isDefault);
+  return language !== undefined && language.prefixed && language.prefix !== '' ? language.prefix : null;
 }
 
 /** The channel's storefront origin from the per-process channel identity, or `null`. */

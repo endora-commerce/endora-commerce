@@ -165,11 +165,12 @@ describe('the head', () => {
     });
   });
 
-  it('names no x-default where the default language does not serve the page, and no description it was not given', async () => {
+  // Issue #3208 — a page in one language names no alternates, as its sitemap entry names none.
+  it('names no alternates for a page in one language, and no description it was not given', async () => {
     const only = landing({ metaDescription: null, paths: { canonical: '/en/c/drills/x', alternates: [{ languageCode: 'en-US', path: '/en/c/drills/x' }], xDefault: null } });
     shop.resolveLandingPage.mockResolvedValue(only);
     const metadata = await head();
-    expect(metadata.alternates?.languages).toEqual({ 'en-US': '/en/c/drills/x' });
+    expect(metadata.alternates).toEqual({ canonical: '/en/c/drills/x' });
     expect(await resolvedDescriptions(metadata, 'pl-PL')).toEqual(NO_DESCRIPTION);
   });
 

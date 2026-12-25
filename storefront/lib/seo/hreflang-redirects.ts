@@ -3,6 +3,7 @@ import { isLanguageNeutral, parseLocalePath, type UrlLanguageState } from '../i1
 import { createRedirectMapReader } from '../redirects/redirect-map';
 import { PROCESS_READER_DEPS } from './crawler-policy';
 import { getServerContext } from '../server-context';
+import { pairedAlternates } from './paired-alternates';
 
 /**
  * Issue #3041 — a page's `hreflang` alternates name no address that a **public** URL redirect rule
@@ -143,6 +144,9 @@ const processFilter = createAlternatesFilter({ readMap: (channelCode) => reader.
 /**
  * A page's `alternates.languages` for the request being rendered, less the addresses a public URL
  * redirect rule covers on its sales channel. Every page that writes `hreflang` passes them here.
+ *
+ * Issue #3208 — and none at all unless two languages or more are left, map or no map, as the sitemap
+ * writes no alternates for a page listed in one language (`paired-alternates.ts`).
  */
 export async function withoutRedirectedAlternates<T extends Alternates | undefined>(
   languages: T,
@@ -151,6 +155,6 @@ export async function withoutRedirectedAlternates<T extends Alternates | undefin
   // The request's sales channel: the one the middleware stamped, else the channel the server
   // context resolved — the same channel the middleware's copy of the map is read for.
   const { ctx, urlState } = await getServerContext();
-  if (urlState.languages.length === 0) return languages;
-  return processFilter(languages, { channelCode: ctx?.salesChannelCode, state: urlState });
+  if (urlState.languages.length === 0) return pairedAlternates(languages);
+  return pairedAlternates(await processFilter(languages, { channelCode: ctx?.salesChannelCode, state: urlState }));
 }

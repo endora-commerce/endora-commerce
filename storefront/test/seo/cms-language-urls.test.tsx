@@ -16,6 +16,8 @@ import type { CmsResolvedPage } from '@endora-commerce/contracts';
  */
 
 const state: { page: CmsResolvedPage | null; calls: unknown[] } = { page: null, calls: [] };
+/** The language of the request's path (feature 167). */
+let contextLanguage = 'pl-PL';
 const redirects: string[] = [];
 
 vi.mock('next/navigation', () => ({
@@ -31,15 +33,15 @@ vi.mock('../../lib/server-context', () => ({
   getServerContext: async (...args: unknown[]) => {
     state.calls.push(args);
     return {
-      ctx: { locale: 'pl-PL', salesChannelCode: 'web' },
-      locale: 'pl-PL',
+      ctx: { locale: contextLanguage, salesChannelCode: 'web' },
+      locale: contextLanguage,
       urlState: {
         languages: [
           { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: true },
           { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false },
         ],
         aliases: [],
-        current: 'pl-PL',
+        current: contextLanguage,
       },
     };
   },
@@ -52,6 +54,12 @@ vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: async () => 
 vi.mock('../../lib/api/cms', () => ({
   getCmsPageBySlug: async () => state.page,
   normalizeCmsUrlPath: (path: string) => path.replace(/^\/+|\/+$/g, ''),
+}));
+// Spec 213 — a page this request does not serve may still be answered by a redirect rule; here none.
+vi.mock('../../lib/redirects/lazy-resolve', () => ({
+  notFoundOrRedirect: async () => {
+    throw new Error('NEXT_NOT_FOUND');
+  },
 }));
 vi.mock('../../lib/api/homepage', () => ({
   getHomepageConfig: async () => ({ cmsPageSlug: null }),
@@ -145,12 +153,51 @@ describe('a CMS page in several languages', () => {
     expect(metadata.title).toBe('O nas');
   });
 
-  it('lists only its own language and x-default for a page in one language (FR-030)', async () => {
+  it('names no language alternates for a page in one language, as its sitemap entry names none (issue #3208)', async () => {
     state.page = page({ alternates: [{ language: 'pl-PL', url: '/pl/o-nas' }], languages: ['pl-PL'] });
     const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: ['o-nas'] }) });
-    expect(metadata.alternates).toEqual({
-      canonical: '/pl/o-nas',
-      languages: { 'pl-PL': '/pl/o-nas', 'x-default': '/o-nas' },
-    });
+    expect(metadata.alternates).toEqual({ canonical: '/pl/o-nas' });
+  });
+});
+
+/**
+ * Issue #3211 — an address in a language the page does not have answers as the sitemap treats it:
+ * not found, as a product, a blog post and a filter landing page do. The backend serves such a
+ * request in another of the page's languages; the storefront does not serve that as a second copy.
+ */
+describe('a CMS page asked for in a language it does not have', () => {
+  const polishOnly = (): CmsResolvedPage =>
+    page({ alternates: [{ language: 'pl-PL', url: '/pl/o-nas' }], languages: ['pl-PL'] });
+
+  beforeEach(() => {
+    contextLanguage = 'en-US';
+  });
+  afterEach(() => {
+    contextLanguage = 'pl-PL';
+  });
+
+  it('answers not found rather than the Polish content under an English address', async () => {
+    state.page = polishOnly();
+    await expect(render(['o-nas'])).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(redirects).toEqual([]);
+  });
+
+  it('has the not-found head: not indexed, no canonical', async () => {
+    state.page = polishOnly();
+    const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: ['o-nas'] }) });
+    expect(metadata.robots).toEqual({ index: false, follow: false });
+    expect(metadata.alternates).toBeUndefined();
+  });
+
+  it('still serves a page that has the language', async () => {
+    state.page = page({ language: 'en-US', url: '/en/about-us', path: 'about-us', name: 'About us' });
+    const html = await render(['about-us']);
+    expect(html).toContain('About us');
+  });
+
+  it('still serves an answer that names no languages (one cached before the field existed)', async () => {
+    state.page = page({ alternates: undefined, path: 'o-nas' });
+    const html = await render(['o-nas']);
+    expect(html).toContain('O nas');
   });
 });
