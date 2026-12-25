@@ -1,5 +1,23 @@
 # @endora-commerce/email-components
 
+## 0.117.0
+
+### Patch Changes
+
+- 3aa2bd8: The default footer of the store's e-mails is in the language of the e-mail: a Polish e-mail no
+  longer ends with an English sentence. Its words are two new `core` texts,
+  `emailComponents.defaultFooter.reason` and `emailComponents.defaultFooter.unsubscribe`, so they
+  follow every enabled language and can be changed under Translations. A footer that an operator has
+  written is left as it is. The plain-text part starts with the shop's name instead of `[Logo]`, and
+  with neither while the shop has no name. The alternative text of the default header's logo is the
+  shop's name too.
+- 8221ec4: A long address in the text of an e-mail breaks across lines instead of widening the whole e-mail, and the document declares the language `renderEmailHtml` is given (`language`), or none, instead of always `en`.
+- 32a4c01: The e-mail editor no longer asks for a column layout for a row that is already in the e-mail when it is opened, when its language is switched, or at the first edit after either; a row the operator adds still opens the picker, and opening an e-mail still leaves it without unsaved changes. An action the editor refuses right after the e-mail has loaded is judged against the loaded e-mail, which stays as it was. Choosing a column layout with fewer columns than a row has, in the e-mail editor and in the page builder, keeps the blocks of the columns that go in the last remaining column, in order, instead of dropping them.
+- Updated dependencies [789e861]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [6916ca9]
+  - @endora-commerce/page-builder-core@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes
