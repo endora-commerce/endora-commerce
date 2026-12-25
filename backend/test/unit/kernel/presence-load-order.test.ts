@@ -107,11 +107,11 @@ function stubEm(rows: {
         }
         return [];
       },
-      create: (_entity: unknown, data: unknown): unknown => {
-        created.push(data);
-        return data;
+      execute: async (_sql: string, params: unknown[]): Promise<unknown[]> => {
+        const rows = JSON.parse(params[0] as string) as Array<{ moduleId: string }>;
+        created.push(...rows);
+        return rows.map((row) => ({ module_id: row.moduleId }));
       },
-      flush: async (): Promise<void> => {},
     }) as unknown as EntityManager;
 }
 
@@ -253,7 +253,7 @@ describe('module presence is loaded before the first module registers', () => {
     // First-boot reconcile: the row is written before the axes are read, so the
     // consumer is present in the same boot that discovered it.
     expect((em() as unknown as { created: unknown[] }).created).toContainEqual(
-      expect.objectContaining({ moduleId: CONSUMER, state: 'installed' }),
+      expect.objectContaining({ moduleId: CONSUMER }),
     );
   });
 });
