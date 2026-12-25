@@ -225,7 +225,8 @@ once a minute and the backend writes it every five minutes, so an address shows 
 about six minutes. Switching the setting off records nothing new; what is already recorded stays
 until it expires.
 
-- **Never logged** — an address under a storefront area that is not a page of the catalogue, CMS or
+- **Never logged** — a page number a list does not have (`/c/lamps?page=999`), since the list itself
+  exists; an address under a storefront area that is not a page of the catalogue, CMS or
   blog (the [protected areas](#addresses-a-rule-may-not-use), such as the account or the sign-in;
   product `p/…` and category `c/…` addresses and the blog are logged), an address with `@`, and an
   address with a part that looks like a token or a key: a long string of hexadecimal digits, an id
