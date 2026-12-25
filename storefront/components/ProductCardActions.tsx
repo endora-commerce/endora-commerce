@@ -13,6 +13,7 @@ import { addRfqDraftItem } from '../lib/rfqDraft';
 import { addProductToCartAction, getProductCardStateAction } from '../lib/actions/cart';
 import {
   cardActionVisibility,
+  VISITOR_ABILITIES,
   type CommerceAbilities,
   type ProductCardButtonsConfig,
 } from '../lib/commerce-permissions';
@@ -49,20 +50,33 @@ interface CardState {
   abilities: CommerceAbilities;
 }
 
-let cachedState: Promise<CardState | null> | null = null;
+/** Shown when the toggles stay unreadable: they are a matter of display, and the backend guards every action. */
+const EVERY_BUTTON: ProductCardButtonsConfig = {
+  showAddToCart: true,
+  showAddToShoppingList: true,
+  showAddToQuote: true,
+};
 
-/**
- * Once per page load, for every card. `null` when the toggles cannot be read: the cards then offer
- * no button, since one of them may be a button the operator switched off, and the next card asks again.
- */
-function loadCardState(): Promise<CardState | null> {
-  cachedState ??= getProductCardStateAction()
-    .then(({ buttons, abilities }) => (buttons ? { config: buttons, abilities } : null))
-    .catch(() => null)
-    .then((state) => {
-      if (!state) cachedState = null;
-      return state;
-    });
+/** How long to wait before asking again for toggles that could not be read. */
+const RETRY_DELAYS_MS = [1_000, 3_000];
+
+async function readCardState(): Promise<CardState> {
+  let abilities = VISITOR_ABILITIES;
+  for (let attempt = 0; ; attempt += 1) {
+    const state = await getProductCardStateAction().catch(() => null);
+    if (state) abilities = state.abilities;
+    if (state?.buttons) return { config: state.buttons, abilities };
+    const delay = RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) return { config: EVERY_BUTTON, abilities };
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+}
+
+let cachedState: Promise<CardState> | null = null;
+
+/** Once per page load, for every card; the cards show nothing until it answers. */
+function loadCardState(): Promise<CardState> {
+  cachedState ??= readCardState();
   return cachedState;
 }
 

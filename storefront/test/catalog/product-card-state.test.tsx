@@ -6,17 +6,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * The product card's buttons follow the shop's toggles on every store. A store closed to anonymous
  * visitors answers the toggles to a signed-in buyer only, so they are read on the server with the
- * buyer's session; when they cannot be read, no button is offered.
+ * buyer's session. A read that fails is asked again twice; when none answers, every button shows,
+ * since the toggles are a matter of display and the backend guards every action.
  */
 
 const BUTTONS_PATH = '/api/v1/storefront/settings/product-card-buttons';
 let session: string | null = 'buyer';
 let closed = true;
-let broken = false;
+/** How many reads of the toggles fail before one answers. */
+let failures = 0;
+let sessionReadFails = false;
 let calls: Array<{ path: string; cookie: string | null }> = [];
 
 vi.mock('../../lib/session', () => ({
-  getSessionCookie: async () => session,
+  getSessionCookie: async () => {
+    if (sessionReadFails) throw new Error('no cookies');
+    return session;
+  },
   getAnonCartCookie: async () => null,
   setAnonCartCookie: async () => undefined,
 }));
@@ -38,14 +44,18 @@ const json = (status: number, body: unknown): Response =>
 beforeEach(() => {
   session = 'buyer';
   closed = true;
-  broken = false;
+  failures = 0;
+  sessionReadFails = false;
   calls = [];
   vi.resetModules();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
     const cookie = new Headers(init?.headers).get('cookie');
     calls.push({ path: new URL(String(url)).pathname, cookie });
-    if (broken) return json(500, { error: { code: 'INTERNAL', message: 'x' } });
+    if (failures > 0) {
+      failures -= 1;
+      return json(500, { error: { code: 'INTERNAL', message: 'x' } });
+    }
     if (closed && !cookie?.includes('b2b_session=buyer')) {
       return json(403, { error: { code: 'SALES_CHANNEL_SIGN_IN_REQUIRED', message: 'x' } });
     }
@@ -74,19 +84,33 @@ describe('getProductCardStateAction', () => {
     expect(calls.map((call) => call.cookie)).toEqual([null]);
   });
 
-  it('answers null when they cannot be read', async () => {
-    broken = true;
+  it('answers null for toggles it cannot read, beside the abilities', async () => {
+    failures = 1;
     const { getProductCardStateAction } = await import('../../lib/actions/cart');
-    expect((await getProductCardStateAction()).buttons).toBeNull();
+    const { VISITOR_ABILITIES } = await import('../../lib/commerce-permissions');
+    expect(await getProductCardStateAction()).toEqual({ buttons: null, abilities: VISITOR_ABILITIES });
+  });
+
+  it('keeps the toggles when the abilities cannot be read', async () => {
+    sessionReadFails = true;
+    const { getProductCardStateAction } = await import('../../lib/actions/cart');
+    const { VISITOR_ABILITIES } = await import('../../lib/commerce-permissions');
+    const state = await getProductCardStateAction();
+    expect(state.buttons?.showAddToQuote).toBe(false);
+    expect(state.abilities).toEqual(VISITOR_ABILITIES);
   });
 });
 
 describe('the card', () => {
   let host: HTMLDivElement;
   let root: Root;
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+    vi.useRealTimers();
   });
 
   async function card(): Promise<void> {
@@ -105,20 +129,39 @@ describe('the card', () => {
         />,
       );
     });
-    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    await settle(50);
+  }
+
+  /** Let `ms` of the retry timers pass, with the reads they start. */
+  async function settle(ms: number): Promise<void> {
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await vi.advanceTimersByTimeAsync(ms);
     });
   }
 
-  it('leaves out the button the shop switched off', async () => {
+  const buttons = (): number => host.querySelectorAll('button').length;
+
+  it('leaves out the button the shop switched off, on a closed store', async () => {
     await card();
-    expect(host.querySelectorAll('button')).toHaveLength(2);
+    expect(buttons()).toBe(2);
   });
 
-  it('offers no button when the toggles cannot be read', async () => {
-    broken = true;
+  it('asks again after a failed read, and then shows the right buttons on the same page', async () => {
+    failures = 1;
     await card();
-    expect(host.querySelectorAll('button')).toHaveLength(0);
+    expect(buttons()).toBe(0);
+    await settle(1_000);
+    expect(buttons()).toBe(2);
+    expect(calls.at(-1)).toEqual({ path: BUTTONS_PATH, cookie: 'b2b_session=buyer' });
+  });
+
+  it('shows every button when no read answers', async () => {
+    failures = Number.POSITIVE_INFINITY;
+    await card();
+    await settle(1_000);
+    expect(buttons()).toBe(0);
+    await settle(3_000);
+    expect(buttons()).toBe(3);
+    expect(calls.filter((call) => call.path === BUTTONS_PATH)).toHaveLength(3);
   });
 });
