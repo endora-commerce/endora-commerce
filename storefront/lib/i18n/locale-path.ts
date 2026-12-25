@@ -69,7 +69,7 @@ function urlIn(language: ChannelUrlLanguage, logicalPath: string): string {
 }
 
 /** The raw query without any `lang` parameter, other parameters kept verbatim and in order. */
-function withoutLang(search: string): { query: string; lang: string[] } {
+export function withoutLang(search: string): { query: string; lang: string[] } {
   const raw = search.startsWith('?') ? search.slice(1) : search;
   if (raw === '') return { query: '', lang: [] };
   const kept: string[] = [];
@@ -226,6 +226,15 @@ export function localizePath(path: string, state: UrlLanguageState, languageCode
   const language = state.languages.find((l) => l.languageCode.toLowerCase() === wanted);
   if (language === undefined) return path;
   return urlIn(language, path);
+}
+
+/** The language a browser path is in, or `undefined` when the path does not tell. */
+export function languageOfPath(pathname: string, state: Pick<UrlLanguageState, 'languages' | 'aliases'>): string | undefined {
+  const { first } = splitFirstSegment(pathname);
+  const prefixed = state.languages.find((l) => l.prefix === first.toLowerCase());
+  if (prefixed) return prefixed.languageCode;
+  if (hasChannelPrefix(pathname, state) || isLanguageNeutral(pathname)) return undefined;
+  return state.languages.find((l) => l.isDefault && !l.prefixed)?.languageCode;
 }
 
 /** The logical path of a browser path: the prefix removed when it is a channel prefix. */

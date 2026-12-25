@@ -90,7 +90,7 @@ function mountOpen(): HTMLElement {
           preferences={
             <>
               <CurrencySwitcher currency="PLN" label="Currency:" id="b2b-currency-drawer" />
-              <LocaleSwitcher label="Language" />
+              <LocaleSwitcher label="Language" homeLabel="Home" />
             </>
           }
         />
@@ -134,7 +134,7 @@ describe('mobile drawer preferences (issue #2144)', () => {
           <MegamenuMobileDrawer
             megamenu={{ items: [] } as never}
             labels={labels}
-            preferences={<LocaleSwitcher label="Language" />}
+            preferences={<LocaleSwitcher label="Language" homeLabel="Home" />}
           />
         </LocalePathProvider>,
       ),
