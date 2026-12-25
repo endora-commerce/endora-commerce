@@ -291,11 +291,34 @@ wykonana na wcześniejszym wierszu.
 Twój podgląd jest otwarty, zatwierdzenie zostanie odrzucone, a liczby przeliczone. W tym mechanizmie
 nic nie może zmienić zawartości feedu bez tego, by ktoś przeczytał ten ekran i kliknął przycisk.
 
-### Harmonogram
+### Harmonogram {#scheduling}
 
 Na karcie Settings wybierz gotowe ustawienie (co godzinę, co 4 godziny, codziennie…) albo **Custom**
 z pięciopolowym wyrażeniem cron i strefą czasową IANA. Własne wyrażenie jest powtarzane prostym
 językiem („Co 4 godziny, w minucie 0”), a najbliższe uruchomienie jest zawsze widoczne.
+
+Własne wyrażenie to pięć pól liczbowych oddzielonych pojedynczymi spacjami: minuta (0–59), godzina
+(0–23), dzień miesiąca (1–31), miesiąc (1–12) i dzień tygodnia (0–7, gdzie zarówno 0, jak i 7
+oznaczają niedzielę). Każde pole to `*`, liczba, zakres `a-b`, krok `*/n`, `a/n` albo `a-b/n` lub
+lista takich elementów rozdzielonych przecinkami. Nazwy miesięcy i dni, takie jak `JAN` czy `MON`,
+nie są akceptowane. Krok może być większy niż zakres pola (`*/90` w polu minuty uruchamia feed
+w minucie 0). Harmonogram, który nigdy się nie uruchomi, jest odrzucany przy zapisie, a komunikat
+wskazuje błędne pole, na przykład „Godzina musi mieć wartość od 0 do 23.”:
+
+- wartość spoza zakresu pola;
+- krok równy 0;
+- zakres, którego początek jest większy niż koniec, np. `5-1`;
+- dzień miesiąca, którego nie ma żaden z wybranych miesięcy, np. `30 2` (30 lutego). Gdy podano
+  dzień tygodnia, dzień miesiąca jest tylko alternatywą, więc `0 0 31 4,6 1` uruchamia feed
+  w poniedziałki kwietnia i czerwca. Harmonogram traktuje dzień tygodnia rozwijany do ośmiu wartości
+  (`*`, `0-7`, `1-7`, `*/1`) jak każdy dzień i wtedy decyduje sam dzień miesiąca; `0-6` jest
+  zwykłym ograniczeniem.
+
+Feed zapisany, zanim takie harmonogramy zaczęły być odrzucane, może nadal mieć taki harmonogram.
+Wczytuje się i pojawia na liście jak wcześniej, ale nigdy nie uruchamia się według harmonogramu.
+Karta Settings pokazuje harmonogram jako nieprawidłowy, podaje przyczynę i informuje, że feed się
+nie uruchamia; resztę feedu możesz zapisać bez zmiany harmonogramu. Wybierz prawidłowy harmonogram,
+aby feed znów był generowany.
 
 - Uruchomienie, które przypada, gdy poprzednie generowanie wciąż trwa, jest **pomijane z podaniem
   powodu** — nigdy nie trafia do kolejki za nim. Pominięte uruchomienia są wyszarzone na liście
@@ -601,9 +624,9 @@ administracyjnego — w `packages/modules/product_feeds/src/admin/`.
 ### Odmowy formularza feedu
 
 Pole, które nie wskazuje niczego — szablon, kanał sprzedaży, cennik albo kod języka, za którym nie
-stoi żaden wiersz — oraz harmonogram, którego nie da się odczytać, dostają odpowiedź
-`400 VALIDATION_FAILED` z `details.field`. Trzy odmowy dotyczą stanu instalacji, a nie samego
-żądania, i mają własne kody. Każda z nich również niesie `details.field`, więc formularz może
+stoi żaden wiersz — dostaje odpowiedź `400 VALIDATION_FAILED` z `details.field`. Harmonogram, który
+nigdy się nie uruchomi, ma własny kod, opisany niżej. Trzy odmowy dotyczą stanu instalacji, a nie
+samego żądania, i mają własne kody. Każda z nich również niesie `details.field`, więc formularz może
 umieścić komunikat pod polem, a operator czyta go we własnym języku:
 
 | Ścieżka | Kod | Kiedy | `details` |
@@ -615,6 +638,17 @@ umieścić komunikat pod polem, a operator czyta go we własnym języku:
 Do zgłoszenia #631 wszystkie trzy były odpowiedzią `400 VALIDATION_FAILED` z angielskim tekstem
 `pole: komunikat`. Moduł sam deklaruje te trzy kody. Jego starsze kody `PRODUCT_FEED_*` deklaruje
 moduł `catalog`.
+
+Harmonogram, który nigdy się nie uruchomi (zob. [Harmonogram](#scheduling)), dostaje odpowiedź
+`400 PRODUCT_FEED_SCHEDULE_INVALID` na `POST /api/v1/admin/product-feeds` i `PATCH …/:id`. Komunikat
+wskazuje błędne pole w języku operatora. `details` zawiera `field: "schedule.cron"`, `code` oraz,
+o ile wyrażenie składa się z pięciu pól liczbowych, `cronField` (`minute`, `hour`, `dayOfMonth`,
+`month` albo `dayOfWeek`). `code` to jedno z: `invalid_cron_expression`, `<field>_out_of_range`,
+`<field>_step_below_one`, `<field>_range_reversed` (gdzie `<field>` to `minute`, `hour`,
+`day_of_month`, `month` albo `weekday`) oraz `date_never_occurs`. `PATCH`, który odsyła bez zmian
+harmonogram zapisany już w feedzie, jest przyjmowany, nawet jeśli ten harmonogram nigdy się nie
+uruchomi. Do zgłoszenia #3271 te odmowy były odpowiedzią `400 VALIDATION_FAILED` z angielskim
+tekstem `schedule: …`, który nie wskazywał pola.
 
 ### Potok generowania
 
