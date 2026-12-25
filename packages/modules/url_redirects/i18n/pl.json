@@ -1,5 +1,5 @@
 {
-  "module.name": "Przekierowania adresów URL",
+  "module.name": "Przekierowania URL",
   "module.description": "Przekierowania ze starych adresów sklepu na nowe strony, automatyczne przekierowania po przeniesieniu kategorii lub strony CMS, dziennik adresów, których nie znaleziono, oraz tester przekierowań. Wyłączenie modułu zatrzymuje wszystkie reguły przekierowań w sklepie, niczego nie zapisuje w dzienniku i nie tworzy automatycznych przekierowań; reguły zostają zachowane i znów działają po ponownym włączeniu. Przekierowania produktów i bloga działają bez zmian.",
   "nav.urlRedirects.label": "Przekierowania URL",
   "settingGroups.url_redirects.name": "Przekierowania URL",
@@ -127,6 +127,7 @@
   "entityType.cms_page": "Strona CMS",
   "entityType.blog_post": "Wpis na blogu",
   "entityType.blog_category": "Kategoria bloga",
+  "entityType.filter_landing_page": "Strona filtrów",
   "target.noAddress": "Brak adresu w tym kanale",
   "target.keepRemainder": "zachowuje resztę",
   "channel.unknown": "Nieznany kanał",

@@ -773,7 +773,7 @@
   "orderRules.minimum.notApplicable": "A minimum order quantity applies to simple and configurable products only.",
   "bulkOperations.undo.action": "Undo",
   "bulkOperations.undo.running": "Undoing…",
-  "bulkOperations.undo.confirm": "Undo this bulk edit and restore {count} product(s) to their previous values?",
+  "bulkOperations.undo.confirm": "Undo this bulk edit and restore the previous values? Products: {count}.",
   "bulkOperations.undo.result": "Undo complete: {reverted} restored, {conflicts} could not be reverted (changed since the edit).",
   "bulkOperations.undo.error": "The undo could not be completed.",
   "bulkOperations.undo.alreadyReverted": "This bulk edit has already been undone.",

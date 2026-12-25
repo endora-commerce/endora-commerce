@@ -773,7 +773,7 @@
   "orderRules.minimum.notApplicable": "Minimalna ilość zamówienia dotyczy tylko produktów prostych i konfigurowalnych.",
   "bulkOperations.undo.action": "Cofnij",
   "bulkOperations.undo.running": "Cofanie…",
-  "bulkOperations.undo.confirm": "Cofnąć tę edycję masową i przywrócić {count} produkt(ów) do poprzednich wartości?",
+  "bulkOperations.undo.confirm": "Cofnąć tę edycję masową i przywrócić poprzednie wartości? Liczba produktów: {count}.",
   "bulkOperations.undo.result": "Cofnięcie zakończone: przywrócono {reverted}, nie udało się cofnąć {conflicts} (zmienione po edycji).",
   "bulkOperations.undo.error": "Nie udało się cofnąć operacji.",
   "bulkOperations.undo.alreadyReverted": "Ta edycja masowa została już cofnięta.",

@@ -76,7 +76,7 @@
   "importProfiles.dialog.editTitle": "Edit import profile",
   "importProfiles.field.name": "Name",
   "importProfiles.field.sourceLanguageForGlobal": "Source language for Global",
-  "importProfiles.field.sourceLanguageForGlobalHint": "The file locale whose values become the Global value, e.g. en_US. Leave empty when no locale writes Global.",
+  "importProfiles.field.sourceLanguageForGlobalHint": "The file locale whose values become the Global value, e.g. en-US. Leave empty when no locale writes Global.",
   "importProfiles.field.allowSeoColumns": "Allow SEO metadata columns",
   "importProfiles.field.allowSeoColumnsHint": "Lets this profile write product SEO titles, descriptions and Open Graph values. Leave it off for recurring synchronisations so hand-written SEO texts are never overwritten.",
   "importProfiles.mapping.title": "Locale mapping",
