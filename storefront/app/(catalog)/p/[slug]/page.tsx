@@ -71,6 +71,7 @@ import { getPageDirectives } from '../../../../lib/api/seo-directives';
 import { pageHeadMetadata } from '../../../../lib/seo/page-head';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
+import { pageOrigin } from '../../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -323,7 +324,7 @@ export default async function ProductPage({
           ...(price?.currency ? { currency: price.currency } : {}),
         }}
       />
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={(await pageOrigin()).toString()}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/catalog', label: t('catalog.heading') },

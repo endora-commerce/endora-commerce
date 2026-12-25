@@ -18,10 +18,11 @@ import { tForLocale } from '../lib/i18n/messages';
 import { moduleActionPresence } from '../lib/module-action-presence';
 import type { ProductRatings } from '../lib/reviews/product-reviews-read';
 import { JsonLd } from '../lib/seo/JsonLd';
-import { absoluteUrl } from '../lib/seo/site-url';
 
 export interface CategoryListingProps {
   locale: string;
+  /** The page's origin (`pageOrigin()`), for the `ItemList` and the trail's structured data. */
+  origin: string;
   urlState: UrlLanguageState;
   salesChannelCode: string | undefined;
   modules: ModulePresenceSet;
@@ -104,12 +105,12 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
             '@type': 'ListItem',
             position: firstPosition + index,
             // The address the card links to: the page's language, no redirect in between.
-            url: absoluteUrl(localizePath(`/p/${product.slug}`, props.urlState)),
+            url: new URL(localizePath(`/p/${product.slug}`, props.urlState), props.origin).toString(),
             name: product.name,
           })),
         }}
       />
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={props.origin}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/catalog', label: t('catalog.heading') },

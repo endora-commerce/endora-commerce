@@ -20,6 +20,7 @@ import { cmsRenderLocation, type PageSearchParams } from '../../../lib/page-buil
 import { seo } from './seo';
 import { localePermanentRedirect, localizedAlternates } from '../../../lib/i18n/navigation';
 import { stripLocalePrefix, type UrlLanguageState } from '../../../lib/i18n/locale-path';
+import { pageOrigin } from '../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string[] }>;
@@ -118,6 +119,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   // Spec 213 — every path no other route claims ends here: a rule only this visitor may
   // follow can still answer it.
   if (!page) return notFoundOrRedirect();
+  const origin = (await pageOrigin()).toString();
 
   // The page an operator selected as the home page is served at `/` and
   // nowhere else (contract §1.3): the row does not gain a second address, it
@@ -183,7 +185,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
         // section's own top padding, which the editor sets.
         <div data-cmsb-scheme={breadcrumbs.scheme} data-breadcrumbs-overlay="" className="relative z-20 h-0">
           <div className="absolute inset-x-0 top-0 mx-auto max-w-[var(--cmsb-container,1360px)] px-[var(--cmsb-gutter,24px)] pt-[24px] max-md:pt-[16px]">
-            <Breadcrumbs locale={locale} crumbs={crumbs} scheme={breadcrumbs.scheme} />
+            <Breadcrumbs locale={locale} origin={origin} crumbs={crumbs} scheme={breadcrumbs.scheme} />
           </div>
         </div>
       ) : breadcrumbs.visible ? (
@@ -204,7 +206,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
                 : 'mx-auto max-w-[var(--cmsb-container,1360px)] px-[var(--cmsb-gutter,24px)] pt-[24px] pb-[16px] max-md:pt-[16px]'
             }
           >
-            <Breadcrumbs locale={locale} crumbs={crumbs} scheme={breadcrumbs.scheme} />
+            <Breadcrumbs locale={locale} origin={origin} crumbs={crumbs} scheme={breadcrumbs.scheme} />
           </div>
         </div>
       ) : null}

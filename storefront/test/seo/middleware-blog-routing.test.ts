@@ -44,6 +44,7 @@ function channel(on: boolean): ChannelIdentityRead {
     kind: 'value',
     value: {
       code: 'b2b',
+      storefrontOrigin: null,
       anonymousAccess: true,
       prefixDefaultLanguage: on,
       urlLanguages: plEn(on),

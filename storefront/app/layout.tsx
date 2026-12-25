@@ -26,6 +26,7 @@ import { localizePath } from '../lib/i18n/locale-path';
 import { blockPresenceOf } from '../lib/page-builder/presence';
 import { BlockRenderScope } from '../components/BlockRenderScope';
 import { siteUrl } from '../lib/seo/site-url';
+import { pageOrigin } from '../lib/seo/page-origin';
 import { generatorMarker } from '../lib/generator-marker.mjs';
 import { StorefrontDocument } from '../lib/theme/StorefrontDocument';
 import { fetchDictionary } from '../lib/dictionary/client';
@@ -137,9 +138,12 @@ async function readViewer(session: string): Promise<ViewerRead> {
 
 /**
  * `metadataBase` is what makes every route's `alternates.canonical` a **path**
- * (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-012). The deployment's origin
- * is declared once, here; a route that spelled its own absolute URL would go on
- * naming the old origin after a move, with nothing to notice.
+ * (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-012). It is the page's origin,
+ * declared once, here: the request channel's storefront origin, the one its
+ * sitemap lists, else `siteUrl()` (`lib/seo/page-origin.ts`). A route that
+ * spelled its own absolute URL would go on naming the old origin after a move,
+ * with nothing to notice. During an outage no channel can be read, so the
+ * outage render stays on `siteUrl()`.
  *
  * The default title and description are in the page's language (issue #85).
  * `generator` names the platform, with no version, unless the deployment
@@ -148,12 +152,12 @@ async function readViewer(session: string): Promise<ViewerRead> {
  * bare-document branch takes it: every backend read would fail.
  */
 export async function generateMetadata(): Promise<Metadata> {
-  const locale = (await isUnreachableBackendRender())
-    ? await outageLocale()
-    : (await getServerContext()).locale;
+  const outage = await isUnreachableBackendRender();
+  const locale = outage ? await outageLocale() : (await getServerContext()).locale;
+  const metadataBase = outage ? siteUrl() : await pageOrigin();
   const t = tForLocale(locale);
   return {
-    metadataBase: siteUrl(),
+    metadataBase,
     title: t('chrome.layout.title'),
     description: t('chrome.layout.description'),
     manifest: '/manifest.webmanifest',
