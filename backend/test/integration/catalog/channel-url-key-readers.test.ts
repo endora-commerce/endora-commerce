@@ -145,11 +145,23 @@ describe('a URL key set for a whole sales channel, in every reader', () => {
     }
   });
 
-  it('with seo off the channel key opens the product', async () => {
+  it('with seo off the channel key opens the product, and the global key it replaced is not found', async () => {
     const p = await keyedProduct('seo-off');
     await withModuleOff('seo', 'deactivated', async () => {
       expect(await walk(p.own)).toEqual([p.own]);
+      expect(await walk(p.global)).toEqual([p.global, 'not found']);
     });
+  });
+
+  it('a channel key replaced in one language leads to the key there, temporarily, with seo on and off', async () => {
+    const p = await keyedProduct('covered');
+    await fx.save(p.id, { channelId: channel, languageCode: 'en-US' }, { urlKey: key('covered-en') });
+    const leads = async (): Promise<void> => {
+      const { data } = await read<Record<string, unknown>>(`/api/v1/catalog/products/resolve/${p.own}`, 'en-US');
+      expect(data).toMatchObject({ kind: 'redirect', key: key('covered-en'), permanent: false });
+    };
+    await leads();
+    await withModuleOff('seo', 'deactivated', leads);
   });
 
   it('the editor shows the saved key as the channel’s own, and as inherited from it in each language', async () => {
