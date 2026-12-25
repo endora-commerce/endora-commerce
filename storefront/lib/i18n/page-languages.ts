@@ -81,6 +81,22 @@ export const pageLanguagePaths = cache(async (): Promise<PageLanguagePaths> => {
   }
 });
 
+/**
+ * Whether the page being rendered is under the blog, whose lists hold other posts in each language:
+ * page 5 of one is another page, or none, in the next (issue #3042). `false` when it cannot be told.
+ */
+export const pageHasOwnPages = cache(async (): Promise<boolean> => {
+  try {
+    const logicalPath = (await headers()).get('x-pathname');
+    if (!logicalPath) return false;
+    const { ctx, urlState } = await getServerContext();
+    const blog = blogRouteDecision(logicalPath, await readBlogRouting(ctx.salesChannelCode), urlState.current);
+    return segmentsOf(blog?.kind === 'rewrite' ? blog.path : logicalPath)[0] === 'blog';
+  } catch {
+    return false;
+  }
+});
+
 function segmentsOf(path: string): string[] {
   return path.split('/').filter((segment) => segment.length > 0).map(decodeURIComponent);
 }

@@ -30,6 +30,7 @@ import {
   PageBuilderLoadingSkeleton,
   PageBuilderFieldText,
   PageBuilderOverlayBridge,
+  useLoadCompletionFilter,
   usePuckChrome,
 } from '@endora-commerce/page-builder-admin';
 import { countComponentNames, createColorField } from '@endora-commerce/page-builder-core';
@@ -361,6 +362,14 @@ export function DocumentTemplateEditor(): ReactNode {
    * canvas, so it asks first too — not only a link out of the editor.
    */
   const storedTree = (template?.content.languages[language] as Data | undefined) ?? undefined;
+  const canvasKey = `${id}:${language}:${epoch}`;
+  const loadCompletion = useLoadCompletionFilter(canvasKey);
+  // Issue #3034 — every resolver reports why it ran, so the canvas's own completion on load is
+  // told from an edit.
+  const canvasConfig = useMemo(
+    () => (puckConfig ? loadCompletion.wrapConfig(puckConfig) : null),
+    [puckConfig, loadCompletion],
+  );
   const dirty =
     template !== null &&
     draftOf === language &&
@@ -456,10 +465,16 @@ export function DocumentTemplateEditor(): ReactNode {
               <PageBuilderFieldText>
               <DocumentCollectionsProvider value={type.collections ?? []} language={language}>
                 <Puck
-                  key={`${id}:${language}:${epoch}`}
-                  config={puckConfig}
+                  key={canvasKey}
+                  config={canvasConfig ?? puckConfig}
                   data={draft}
-                  onChange={setDraft}
+                  onChange={(next): void => {
+                    // Issue #3034 — what the canvas completes while it loads (an image's library
+                    // address) is no edit: the first edit carries it.
+                    if (loadCompletion.isLoadCompletion()) return;
+                    setDraft(next);
+                  }}
+                  onAction={loadCompletion.noteAction}
                   plugins={editorPlugins}
                   viewports={viewports}
                   dictionary={chrome.dictionary}

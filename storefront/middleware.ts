@@ -22,6 +22,7 @@ import { readChannelIdentity, type ChannelIdentity } from './lib/channel/channel
 import { blogRouteDecision, readBlogRouting } from './lib/blog/blog-routing';
 import { SALES_CHANNEL_REQUEST_HEADER } from './lib/channel/channel-header';
 import { closedStoreRedirect } from './lib/channel/closed-store';
+import { markAnonymousPage } from './lib/pwa/anonymous-page';
 import {
   LANGUAGE_PREFIX_REQUEST_HEADER,
   LANGUAGE_REQUEST_HEADER,
@@ -117,6 +118,12 @@ import {
  * one into an empty shop. Files are never redirected; the outage gate runs
  * first, so a backend that cannot be reached is still answered `503`.
  *
+ * ## It tells the service worker which pages may be kept for offline use
+ *
+ * Only this function sees both the session cookie and the channel's rule, so a page
+ * rendered without a session on a store open to anonymous visitors gets a response
+ * header (`lib/pwa/anonymous-page.ts`), and the worker keeps no page without it.
+ *
  * ## It answers the channel's URL redirect rules, and the trailing slash
  *
  * `specs/213-url-redirects/contracts/storefront-map.md` §4. The channel's
@@ -201,6 +208,16 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   forwardListingPolicy(requestHeaders, policy);
   stampChannel(requestHeaders, channelCode, identity);
 
+  // A page the render is about to answer: the service worker keeps it only when it is marked.
+  const page = (response: NextResponse): NextResponse =>
+    withRobots(
+      markAnonymousPage(response, {
+        hasSession: request.cookies.has(SESSION_COOKIE),
+        anonymousAccess: identity?.anonymousAccess ?? null,
+      }),
+      directive,
+    );
+
   const urlLanguages = identity?.urlLanguages ?? [];
   const languageAware = urlLanguages.length > 0 && !isLanguageNeutral(path);
   const parsed: LocaleParse | null = languageAware
@@ -247,7 +264,8 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
     if (signIn !== null) {
       return withRobots(NextResponse.redirect(new URL(signIn, request.url), 307), directive);
     }
-    return withRobots(NextResponse.next({ request: { headers: requestHeaders } }), directive);
+    if (pathname === OFFLINE_PATH) keepLanguageCookieOnly(request, requestHeaders);
+    return page(NextResponse.next({ request: { headers: requestHeaders } }));
   }
 
   // Where the visitor is going, in language terms: the redirect's target, or this
@@ -303,34 +321,42 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   if (blog?.kind === 'rewrite') {
     const rewritten = request.nextUrl.clone();
     rewritten.pathname = blog.path;
-    return withRobots(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }), directive);
+    return page(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }));
   }
 
   if (parsed.prefix === '') {
-    return withRobots(NextResponse.next({ request: { headers: requestHeaders } }), directive);
+    return page(NextResponse.next({ request: { headers: requestHeaders } }));
   }
   const rewritten = request.nextUrl.clone();
   rewritten.pathname = parsed.logicalPath;
-  return withRobots(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }), directive);
+  return page(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }));
 }
 
 /** The cookie the language switcher writes; read only to choose a 307's target (OR-11). */
 const LANG_COOKIE = 'lang';
 
+/** The page the service worker keeps for whoever uses the browser next (`app/offline`). */
+const OFFLINE_PATH = '/offline';
+
+/** Has the offline page rendered for nobody in particular: of the visitor's cookies, only the language. */
+function keepLanguageCookieOnly(request: NextRequest, requestHeaders: Headers): void {
+  const language = request.cookies.get(LANG_COOKIE)?.value;
+  if (language === undefined) requestHeaders.delete('cookie');
+  else requestHeaders.set('cookie', `${LANG_COOKIE}=${encodeURIComponent(language)}`);
+}
+
 /**
  * A language redirect with the headers of `url-shape.md` §3: a 307 depends on the
- * visitor, so it varies on what chose it and is never stored by a shared cache; a
- * 308 is a property of the URL, cached for a bounded hour because the channel
- * setting can be flipped (research R-5).
+ * visitor, so it varies on what chose it. Neither is stored: a 308 follows the
+ * channel's settings, and a browser that kept `/pl/x` → `/x` would loop on the
+ * opposite answer once the default language's prefix is switched on (issue #3050).
  */
 function languageRedirect(request: NextRequest, parsed: Extract<LocaleParse, { kind: 'redirect' }>): NextResponse {
   const response = NextResponse.redirect(new URL(parsed.location, request.url), parsed.status);
   if (parsed.varyOnLanguageInputs) {
     response.headers.set('Vary', 'Accept-Language, Cookie');
-    response.headers.set('Cache-Control', 'private, no-store');
-  } else {
-    response.headers.set('Cache-Control', 'public, max-age=3600');
   }
+  response.headers.set('Cache-Control', 'private, no-store');
   return response;
 }
 

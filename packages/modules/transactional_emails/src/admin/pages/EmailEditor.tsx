@@ -24,7 +24,7 @@ import {
   listEmailTemplatesForApply,
   loadEmailTemplateCanvas,
 } from '@endora-commerce/page-builder-admin/email';
-import { PageBuilderEditorLayout } from '@endora-commerce/page-builder-admin';
+import { ignoreLoadCompletion, PageBuilderEditorLayout } from '@endora-commerce/page-builder-admin';
 import { EmailEditorPane } from '../components/EmailEditorPane.js';
 
 /**
@@ -298,6 +298,8 @@ export function EmailEditor(): React.ReactElement {
         builder={
           <EmailEditorPane
             editorKey={`${code}:${channelId ?? 'global'}:${language}`}
+            // Issue #3034 — what the canvas completes while it loads is no edit.
+            onLoadNormalized={ignoreLoadCompletion}
             data={content}
             onChange={setContent}
             salesChannelId={channelId}
