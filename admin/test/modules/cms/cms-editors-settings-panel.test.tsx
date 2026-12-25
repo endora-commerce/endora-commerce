@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createCmsPageRequestSchema } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
+import { adminSession, withSession } from '../../helpers/render-with-session';
 import { orphanLabels } from '../../helpers/orphan-labels';
 import { withLocalStorage } from '../../helpers/with-local-storage';
 import { withViewportWidth } from '../../helpers/with-viewport-width';
@@ -81,6 +82,9 @@ function copy(key: string): string {
   return value;
 }
 
+/** Issue #3134 — the page editor reads the session's permissions; these screens hold every one. */
+const EDITOR_SESSION = { session: adminSession({ permissions: ['*'] }) };
+
 const channel = {
   id: 'channel-1',
   code: 'web',
@@ -150,11 +154,14 @@ const screens: Screen[] = [
 
 function renderEditor(screenUnderTest: Screen, id: string): void {
   renderWithI18n(
+    withSession(
     <MemoryRouter initialEntries={[`${screenUnderTest.path}/${id}`]}>
       <Routes>
         <Route path={`${screenUnderTest.path}/:id`} element={screenUnderTest.element} />
       </Routes>
     </MemoryRouter>,
+    EDITOR_SESSION,
+    ),
     { cms: en, core: coreEn },
   );
 }
@@ -371,11 +378,14 @@ describe('PageEditor breadcrumb settings (feature 163)', () => {
 
   function renderEdited(): void {
     renderWithI18n(
+      withSession(
       <MemoryRouter initialEntries={['/cms/pages/entity-2']}>
         <Routes>
           <Route path="/cms/pages/:id" element={<PageEditor />} />
         </Routes>
       </MemoryRouter>,
+      EDITOR_SESSION,
+      ),
       { cms: en, core: coreEn },
     );
   }
@@ -587,11 +597,14 @@ describe('PageEditor page fields, one card per language (#1513)', () => {
 
   function renderTranslated(): void {
     renderWithI18n(
+      withSession(
       <MemoryRouter initialEntries={['/cms/pages/entity-3']}>
         <Routes>
           <Route path="/cms/pages/:id" element={<PageEditor />} />
         </Routes>
       </MemoryRouter>,
+      EDITOR_SESSION,
+      ),
       { cms: en, core: coreEn },
     );
   }
@@ -795,12 +808,15 @@ describe('PageEditor page fields, one card per language (#1513)', () => {
 describe.each(screens)('$name — unsaved changes', (screenUnderTest) => {
   function renderWithList(): void {
     renderWithI18n(
+      withSession(
       <MemoryRouter initialEntries={[`${screenUnderTest.path}/entity-1`]}>
         <Routes>
           <Route path={`${screenUnderTest.path}/:id`} element={screenUnderTest.element} />
           <Route path={screenUnderTest.path} element={<p>List screen</p>} />
         </Routes>
       </MemoryRouter>,
+      EDITOR_SESSION,
+      ),
       { cms: en, core: coreEn },
     );
   }
