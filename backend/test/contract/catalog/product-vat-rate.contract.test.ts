@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { Organization, Product, Tax } from '../../helpers/package-entities.js';
+import { Organization, Product, ProductLink, Tax } from '../../helpers/package-entities.js';
 import { seedBasePriceSql } from '../../helpers/price-book-sql.js';
 import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
 import { OTHER_TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
@@ -140,6 +140,62 @@ describe('#852 — the catalogue answers each product’s VAT rate for the buyer
     expect(byId.get(reducedId)?.vatRate).toBe(0.08);
     const { product } = await detail();
     expect(product.vatRate).toBe(0.08);
+  });
+
+  it('answers each linked product and each line of a set at its own rate (issue #3164)', async () => {
+    const em = h.em();
+    const stamp = randomUUID().slice(0, 8);
+    const target = async (type: 'simple' | 'virtual') => (await createProduct(type, '100.00', `${stamp}-${type}`)).id;
+    const [simple, reduced] = [await target('simple'), await target('virtual')];
+    const set = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/catalog/products',
+      payload: {
+        sku: `VAT3164-${stamp}`,
+        type: 'grouped',
+        name: `VAT set ${stamp}`,
+        description: '',
+        categoryIds: [],
+        attributeValues: {},
+        visibility: 'public',
+        status: 'active',
+      },
+      cookies: { b2b_session: 'stub-admin-session' },
+    });
+    expect(set.statusCode, set.body).toBe(201);
+    const { id: setId, slug } = (set.json() as { data: { id: string; slug: string } }).data;
+    for (const childProductId of [simple, reduced]) {
+      const added = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/catalog/products/${setId}/grouped-items`,
+        payload: { childProductId, quantity: 2 },
+        cookies: { b2b_session: 'stub-admin-session' },
+      });
+      expect(added.statusCode, added.body).toBe(201);
+    }
+    em.create(ProductLink, { sourceProductId: setId, targetProductId: simple, kind: 'related', position: 0 });
+    em.create(ProductLink, { sourceProductId: setId, targetProductId: reduced, kind: 'related', position: 1 });
+    await em.flush();
+
+    interface Priced {
+      product: { id: string; vatRate?: number | null };
+    }
+    const read = async (path: string, cookies?: Record<string, string>): Promise<unknown> => {
+      const res = await h.app.inject({ method: 'GET', url: path, ...(cookies ? { cookies } : {}) });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: unknown }).data;
+    };
+    const rates = (rows: Priced[]): Record<string, unknown> => Object.fromEntries(rows.map(({ product }) => [product.id, product.vatRate]));
+    for (const [cookies, expected] of [
+      [VAT_PAYER, { [simple]: 0.23, [reduced]: 0.08 }],
+      [undefined, { [simple]: 0.23, [reduced]: 0.08 }],
+      [EXEMPT, { [simple]: 0, [reduced]: 0 }],
+    ] as const) {
+      const page = (await read(`/api/v1/catalog/products/${slug}`, cookies)) as { links: { related: Priced[] }; groupedItems: Priced[] };
+      expect(rates(page.links.related)).toEqual(expected);
+      expect(rates(page.groupedItems)).toEqual(expected);
+      expect(rates((await read(`/api/v1/catalog/products/${slug}/links`, cookies)) as Priced[])).toEqual(expected);
+    }
   });
 
   it('keeps one buyer’s rate out of every cache another buyer reads', async () => {
