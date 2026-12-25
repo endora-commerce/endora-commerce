@@ -117,16 +117,16 @@ export default async function AccountNewsletterPage({
     <section className="space-y-4">
       <h1 className="text-2xl font-semibold">{t('account.newsletter.heading')}</h1>
       {status.earlierAddress ? (
-        <form action={endEarlierAddress} className="flex flex-col gap-2 rounded border p-4 sm:max-w-md">
-          <p className="text-sm">{t('account.newsletter.earlierAddress')}</p>
-          <button type="submit" className="self-start rounded border px-4 py-2 text-sm font-medium">
+        <form action={endEarlierAddress} className="flex flex-col gap-2 rounded-lg border border-line p-4 sm:max-w-md">
+          <p className="m-0 text-sm">{t('account.newsletter.earlierAddress')}</p>
+          <button type="submit" className="btn btn--outline self-start">
             {t('account.newsletter.earlierAddress.end')}
           </button>
         </form>
       ) : null}
       {me ? (
-        <div className="flex flex-col gap-2 rounded border p-4 text-sm sm:max-w-md">
-          <p>{t('account.newsletter.verifyFirst')}</p>
+        <div className="flex flex-col gap-2 rounded-lg border border-line p-4 text-sm sm:max-w-md">
+          <p className="m-0">{t('account.newsletter.verifyFirst')}</p>
           {me.impersonation === null ? (
             <ResendVerification
               locale={locale}
@@ -136,20 +136,20 @@ export default async function AccountNewsletterPage({
               failed={sp.verification === 'error'}
             />
           ) : null}
-          <p className="text-muted-foreground">{t('account.newsletter.verifyFirst.unsubscribe')}</p>
+          <p className="m-0 text-muted">{t('account.newsletter.verifyFirst.unsubscribe')}</p>
         </div>
       ) : null}
       {status.subscribed ? (
         <>
           <p className="text-sm">{t('account.newsletter.subscribed')}</p>
           {status.tags.length > 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-muted">
               {format(t('account.newsletter.tags'), { tags: status.tags.map((tag) => tag.name).join(', ') })}
             </p>
           ) : null}
           <form action={unsubscribe} className="flex flex-col gap-2 sm:max-w-md">
-            <textarea name="reason" rows={2} placeholder={t('account.newsletter.reason')} className="rounded border px-3 py-2 text-sm" />
-            <button type="submit" className="self-start rounded border px-4 py-2 text-sm font-medium">
+            <textarea name="reason" rows={2} placeholder={t('account.newsletter.reason')} className="rounded border border-line-strong px-3 py-2 text-sm" />
+            <button type="submit" className="btn btn--outline self-start">
               {t('account.newsletter.unsubscribe')}
             </button>
           </form>
@@ -175,11 +175,11 @@ export default async function AccountNewsletterPage({
               errorText={t('account.newsletter.consentMissing')}
             />
             {unknownMissing ? (
-              <p role="alert" className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-bad">
                 {t('account.newsletter.consentReload')}
               </p>
             ) : null}
-            <button type="submit" className="self-start rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
+            <button type="submit" className="btn btn--primary self-start">
               {t('account.newsletter.subscribe')}
             </button>
           </form>
