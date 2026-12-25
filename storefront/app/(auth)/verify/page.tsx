@@ -27,7 +27,7 @@ export default async function VerifyPage({
 }): Promise<ReactNode> {
   const params = await searchParams;
   const token = params.token;
-  const { locale } = await getServerContext();
+  const { locale, ctx } = await getServerContext();
   const t = tForLocale(locale);
 
   if (!token) {
@@ -47,7 +47,7 @@ export default async function VerifyPage({
   let success = false;
   let error: string | null = null;
   try {
-    await verifyEmail(token);
+    await verifyEmail(token, ctx);
     success = true;
   } catch (err) {
     error = err instanceof StorefrontApiError ? err.detail : t('auth.verify.failed');

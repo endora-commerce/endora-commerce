@@ -77,6 +77,7 @@ const { default: RegisterCustomerPage } = await import('../../app/(auth)/registe
 const { default: InvitationPage } = await import('../../app/(auth)/invitations/[token]/accept/page');
 const { default: ResetRequestPage } = await import('../../app/(auth)/password-reset/request/page');
 const { default: ResetConfirmPage } = await import('../../app/(auth)/password-reset/confirm/page');
+const { verifyEmail } = await import('../../lib/api/auth');
 const { default: VerifyPage } = await import('../../app/(auth)/verify/page');
 const { default: SecurityPage } = await import('../../app/account/security/page');
 const { default: OrganizationSecurityPage } = await import(
@@ -247,6 +248,12 @@ inBoth('the verified e-mail', verifiedSignedOut, {
 inBoth('the verified e-mail of a signed-in customer', () => render(VerifyPage, { token: 'abc' }), {
   'en-US': ['Your email is verified.', 'Go to your account'],
   'pl-PL': ['Twój adres e-mail został zweryfikowany.', 'Przejdź do swojego konta'],
+});
+
+it('the verification asks for the page’s language and sales channel, which the refusal is written in', async () => {
+  context.locale = 'en-US';
+  await render(VerifyPage, { token: 'abc' });
+  expect(vi.mocked(verifyEmail)).toHaveBeenLastCalledWith('abc', { salesChannelCode: 'trade', locale: 'en-US' });
 });
 
 describe('a verification that failed for want of an answer', () => {
