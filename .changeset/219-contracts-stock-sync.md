@@ -2,7 +2,7 @@
 "@endora-commerce/contracts": minor
 ---
 
-**BREAKING:** `OrderExternalReferencePort` gains a required method, `listItemsSyncedBy(system: string, orderItemIds: readonly string[], notAfter: Date): Promise<OrderItemSyncedReference[]>`. A caller of the port is unaffected; a class that implements the port outside `@endora-commerce/mod-orders` — an overlay's or a test double's — no longer compiles until it adds the method. An implementation that keeps no external references answers `[]`. Ruled under D-307.
+**Breaking.** `OrderExternalReferencePort` gains a required method, `listItemsSyncedBy(system: string, orderItemIds: readonly string[], notAfter: Date): Promise<OrderItemSyncedReference[]>`. A caller of the port is unaffected; a class that implements the port outside `@endora-commerce/mod-orders` — an overlay's or a test double's — no longer compiles until it adds the method. An implementation that keeps no external references answers `[]`. Ruled under D-307.
 
 Full stock synchronisation pushed by an ERP (`specs/219-erp-stock-sync/`).
 
