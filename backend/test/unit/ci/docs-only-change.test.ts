@@ -157,13 +157,20 @@ describe('what the answer may leave out', () => {
   );
 
   it('is this list of steps and no other', () => {
-    const commands = conditional.map(({ job, step }) => `${job}: ${/run: (.+)$/m.exec(step)?.[1]}`);
+    const commands = conditional.map(
+      ({ job, step }) => `${job}: ${/(?:run: |uses: (?=actions\/))([^@\n]+?)(?:@.*)?$/m.exec(step)?.[1]}`,
+    );
     expect(commands).toEqual([
-      'quality: pnpm -r run typecheck',
-      'quality: pnpm -r run lint',
-      'test:frontend: pnpm install --frozen-lockfile',
-      'test:frontend: pnpm run build:packages',
-      "test:frontend: pnpm --filter '!backend' run test",
+      'quality:checks: pnpm -r run typecheck',
+      'quality:checks: pnpm -r run lint',
+      'test:frontend:packages: pnpm install --frozen-lockfile',
+      'test:frontend:packages: actions/download-artifact',
+      'test:frontend:packages: tar -xzmf "$RUNNER_TEMP/package-dist.tgz"',
+      "test:frontend:packages: pnpm --filter '!backend' --filter '!admin' run test",
+      'test:frontend:admin (shard ${{ matrix.shard }}/2): pnpm install --frozen-lockfile',
+      'test:frontend:admin (shard ${{ matrix.shard }}/2): actions/download-artifact',
+      'test:frontend:admin (shard ${{ matrix.shard }}/2): tar -xzmf "$RUNNER_TEMP/package-dist.tgz"',
+      'test:frontend:admin (shard ${{ matrix.shard }}/2): pnpm --filter admin run test --shard=${{ matrix.shard }}/2',
       'build:storefront: pnpm install --frozen-lockfile',
       'build:storefront: pnpm run build:packages',
       'build:storefront: pnpm --filter storefront run build',
