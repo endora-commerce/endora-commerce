@@ -220,6 +220,7 @@
   "appShell.crumb.import": "Import",
   "appShell.crumb.myProfile": "Mój profil",
   "appShell.crumb.new": "Nowy",
+  "appShell.crumb.notFound": "Nie znaleziono strony",
   "appShell.impersonation.end": "Zakończ podszywanie się",
   "appShell.impersonation.notice": "Każda Twoja akcja jest zapisywana w dzienniku audytu na Twoje konto admina.",
   "appShell.impersonation.title": "Działasz jako {customer}",

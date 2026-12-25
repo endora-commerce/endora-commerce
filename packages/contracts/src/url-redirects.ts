@@ -836,6 +836,8 @@ export const urlRedirectChannelStatusSchema = z
   .object({
     salesChannelId: uuidSchema,
     code: z.string(),
+    /** The channel's name by language; a screen names the channel by it, not by the code. */
+    name: z.record(z.string(), z.string()),
     active: z.boolean(),
     anonymousAccess: z.boolean(),
     /** `null` until the channel first compiles. */
