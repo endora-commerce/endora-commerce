@@ -133,6 +133,7 @@ describe.each(SCREENS)('the $entity import', ({ entity, element }) => {
     ['too many rows', { path: 'rows', issue: 'x', code: 'too_many_rows', rows: 7, max: 5 }, 'error.tooManyRows', { rows: 7, max: 5 }],
     ['a missing column', { path: 'header', issue: 'x', code: 'missing_column', column: 'source' }, 'error.header.missing_column', { columns: 'source' }],
     ['an unknown column', { path: 'regex', issue: 'x', code: 'unknown_column', column: 'regex' }, 'error.header.unknown_column', { columns: 'regex' }],
+    ['a repeated column without a name', { path: 'header', issue: 'x', code: 'duplicate_column', column: '' }, 'error.header.duplicate_column', { columns: '(bez nazwy)' }],
     ['the verified column', { path: 'verified', issue: 'x', code: 'verified_not_accepted' }, 'error.verifiedNotAccepted', {}],
   ] as const)('words %s in Polish', async (_name, detail, key, values) => {
     const server = 'The server says it in English.';

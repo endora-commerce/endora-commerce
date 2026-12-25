@@ -82,7 +82,7 @@ and `issue` are English, and each entry of `details` carries a `code`:
 | `empty_file` | The file is empty | |
 | `missing_column` | A required column is missing; one entry per column | `column` |
 | `unknown_column` | URL redirects, product reviews, filter landing pages, SEO metadata: a column the file's format does not have; one entry per column | `column` |
-| `duplicate_column` | SEO metadata: the same column twice | `column` |
+| `duplicate_column` | The same column twice; one entry per column. A column without a name has an empty `column` | `column` |
 | `too_many_rows` | Product files, URL redirects, product reviews, filter landing pages, SEO metadata: more rows than one file may hold | `rows`, `max` |
 | `verified_not_accepted` | Product reviews: the `verified` column | |
 | `not_utf8` | The file is not UTF-8 | `row` |

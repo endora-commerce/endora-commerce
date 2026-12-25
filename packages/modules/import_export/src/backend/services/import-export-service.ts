@@ -265,6 +265,22 @@ export class ImportExportService {
       throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'CSV is empty.', [detail]);
     }
     const rawHeader = parsed[0]!.map((h) => h.trim());
+    // An adapter that checks its own header words a repeated column itself.
+    const repeated =
+      adapter.checksOwnHeader === true ? [] : [...new Set(rawHeader.filter((column, at) => rawHeader.indexOf(column) !== at))];
+    if (repeated.length > 0) {
+      throw new HttpError(
+        400,
+        ERROR_CODES.VALIDATION_FAILED,
+        `Duplicate header column: ${repeated.join(', ')}`,
+        repeated.map((column) => ({
+          path: 'header',
+          issue: `the column "${column}" is named more than once`,
+          code: 'duplicate_column',
+          column,
+        })),
+      );
+    }
     const missing = (adapter.checksOwnHeader === true ? [] : adapter.importHeader).filter(
       (required) =>
         ![required, ...(adapter.importHeaderAliases?.[required] ?? [])].some((spelling) => rawHeader.includes(spelling)),

@@ -258,6 +258,7 @@
   "error.header.unknown_column": "Nieznane kolumny: {columns}.",
   "error.header.missing_column": "Brakujące kolumny: {columns}.",
   "error.header.duplicate_column": "Kolumny podane więcej niż raz: {columns}.",
+  "error.header.unnamed": "(bez nazwy)",
   "error.emptyFile": "Plik jest pusty, więc niczego nie wczytano.",
   "error.tooManyRows": "Plik ma więcej wierszy ({rows}), niż można wczytać naraz (najwyżej {max}), więc niczego nie wczytano. Podziel go na mniejsze pliki.",
   "error.verifiedNotAccepted": "Kolumna „verified” nie jest dozwolona, więc niczego nie wczytano. Zakup potwierdzony przez poprzedni sklep podaj w kolumnie „verified_at_source”.",

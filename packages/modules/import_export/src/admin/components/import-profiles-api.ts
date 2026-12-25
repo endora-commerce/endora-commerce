@@ -105,7 +105,10 @@ export function issueMessage(err: unknown, t: Translate): string | undefined {
   if (issuesWith(details, 'verified_not_accepted').length > 0) return t('error.verifiedNotAccepted');
   const header = HEADER_ISSUES.flatMap((code) => {
     const named = issuesWith(details, code).flatMap((issue) =>
-      typeof issue['column'] === 'string' && (issue['path'] === 'header' || issue['path'] === issue['column']) ? [issue['column']] : [],
+      typeof issue['column'] === 'string' && (issue['path'] === 'header' || issue['path'] === issue['column'])
+        ? // A spreadsheet can leave cells without a name at the end of the header row.
+          [issue['column'] === '' ? t('error.header.unnamed') : issue['column']]
+        : [],
     );
     return named.length > 0 ? [t(`error.header.${code}`, { columns: named.join(', ') })] : [];
   });

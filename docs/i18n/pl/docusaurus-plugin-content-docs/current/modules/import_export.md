@@ -83,7 +83,7 @@ ekran importu podaje powód w języku operatora. W API odpowiedzią jest `400 VA
 | `empty_file` | Plik jest pusty | |
 | `missing_column` | Brakuje wymaganej kolumny; jeden wpis na kolumnę | `column` |
 | `unknown_column` | Przekierowania URL, opinie o produktach, strony filtrów, metadane SEO: kolumna, której format pliku nie zna; jeden wpis na kolumnę | `column` |
-| `duplicate_column` | Metadane SEO: ta sama kolumna dwa razy | `column` |
+| `duplicate_column` | Ta sama kolumna dwa razy; jeden wpis na kolumnę. Kolumna bez nazwy ma puste `column` | `column` |
 | `too_many_rows` | Pliki produktów, przekierowania URL, opinie o produktach, strony filtrów, metadane SEO: więcej wierszy, niż może mieć jeden plik | `rows`, `max` |
 | `verified_not_accepted` | Opinie o produktach: kolumna `verified` | |
 | `not_utf8` | Plik nie jest w UTF-8 | `row` |
