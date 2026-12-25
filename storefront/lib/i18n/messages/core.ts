@@ -40,6 +40,7 @@ export const core = defineMessages({
     'catalog.sort.priceAsc': 'Price: lowest first',
     'catalog.sort.priceDesc': 'Price: highest first',
     'catalog.price.heading': 'Price',
+    'catalog.price.headingNet': 'Net price',
     'catalog.price.min': 'From',
     'catalog.price.max': 'To',
     'catalog.price.apply': 'Apply price range',
@@ -343,7 +344,7 @@ export const core = defineMessages({
     'checkout.address.street': 'Street and number',
     'checkout.address.postalCode': 'Postal code',
     'checkout.address.city': 'City',
-    'checkout.address.country': 'Country (e.g. PL)',
+    'checkout.address.country': 'Choose a country',
     'checkout.address.phone': 'Phone (optional)',
     'checkout.address.billingCompanyTitle': 'Billing company details',
     'checkout.address.billingCompanyHint':
@@ -364,7 +365,7 @@ export const core = defineMessages({
     'checkout.payer.delivery': 'Delivery and payment charges',
     'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Total to pay',
-    'checkout.payer.totalsUnavailable': 'The totals for this payer could not be computed. Placing the order will check them again.',
+    'checkout.payer.totalsUnavailable': 'The totals for this payer could not be computed. You can still place the order: the amounts are checked again when you do.',
     'checkout.shipping.title': 'Delivery method',
     'checkout.shipping.empty':
       'No delivery method is available for your account on this sales channel.',
@@ -585,6 +586,7 @@ export const core = defineMessages({
     /** Feature 196 (FR-018): the newsletter's consents changed since the page was rendered. */
     'newsletter.signup.consentReload': 'The consents have changed. Please reload the page and try again.',
     'newsletter.signup.required': 'required',
+    'newsletter.signup.topicsLegend': 'Topics',
     'newsletter.signup.pending': 'Almost done: check your inbox and confirm your subscription.',
     'newsletter.signup.active': 'Thank you, you are subscribed.',
     'newsletter.signup.consent': 'Please accept the consent to subscribe.',
@@ -643,6 +645,7 @@ export const core = defineMessages({
     'catalog.sort.priceAsc': 'Cena: od najniższej',
     'catalog.sort.priceDesc': 'Cena: od najwyższej',
     'catalog.price.heading': 'Cena',
+    'catalog.price.headingNet': 'Cena netto',
     'catalog.price.min': 'Od',
     'catalog.price.max': 'Do',
     'catalog.price.apply': 'Zastosuj zakres cen',
@@ -920,7 +923,7 @@ export const core = defineMessages({
     'checkout.address.street': 'Ulica i numer',
     'checkout.address.postalCode': 'Kod pocztowy',
     'checkout.address.city': 'Miasto',
-    'checkout.address.country': 'Kraj (np. PL)',
+    'checkout.address.country': 'Wybierz kraj',
     'checkout.address.phone': 'Telefon (opcjonalnie)',
     'checkout.address.billingCompanyTitle': 'Dane firmy do rozliczenia',
     'checkout.address.billingCompanyHint':
@@ -941,7 +944,7 @@ export const core = defineMessages({
     'checkout.payer.delivery': 'Dostawa i opłaty za płatność',
     'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Do zapłaty',
-    'checkout.payer.totalsUnavailable': 'Nie udało się obliczyć kwot dla tego płatnika. Złożenie zamówienia sprawdzi je ponownie.',
+    'checkout.payer.totalsUnavailable': 'Nie udało się obliczyć kwot dla tego płatnika. Możesz mimo to złożyć zamówienie: kwoty zostaną wtedy sprawdzone ponownie.',
     'checkout.shipping.title': 'Metoda dostawy',
     'checkout.shipping.empty':
       'Brak metody dostawy dostępnej dla Twojego konta w tym kanale sprzedaży.',
@@ -1112,6 +1115,7 @@ export const core = defineMessages({
     'newsletter.signup.fields': 'Uzupełnij wymagane pola.',
     'newsletter.signup.consentReload': 'Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.',
     'newsletter.signup.required': 'wymagane',
+    'newsletter.signup.topicsLegend': 'Tematy',
     'newsletter.signup.pending': 'Prawie gotowe: sprawdź skrzynkę i potwierdź zapis.',
     'newsletter.signup.active': 'Dziękujemy, zapis jest aktywny.',
     'newsletter.signup.consent': 'Zaznacz zgodę, aby się zapisać.',

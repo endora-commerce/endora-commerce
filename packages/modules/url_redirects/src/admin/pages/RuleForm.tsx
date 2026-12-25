@@ -256,6 +256,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const sourceRef = useRef<HTMLInputElement>(null);
   const targetPathRef = useRef<HTMLInputElement>(null);
   const targetUrlRef = useRef<HTMLInputElement>(null);
+  /** Around the entity picker: which control it renders depends on the entity type. */
+  const entityRef = useRef<HTMLDivElement>(null);
   const languageRef = useRef<HTMLSelectElement & HTMLInputElement>(null);
 
   // A read of the stored rule — the first one, or a reload after a conflict — becomes the draft.
@@ -421,7 +423,9 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
           ? languageRef.current
           : focusField === 'target'
             ? (targetPathRef.current ?? targetUrlRef.current)
-            : null;
+            : focusField === 'entity'
+              ? entityRef.current?.querySelector<HTMLElement>('input, button')
+              : null;
     target?.focus();
     setFocusField(null);
   }, [focusField, saving]);
@@ -500,6 +504,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   };
 
   const disabled = !canWrite || saving;
+  // A refusal the check already lists above the buttons is not told twice: the save only says it was not done.
+  const listedAbove = saveError?.issue !== undefined && saveError?.issue !== null && formRefusals.some((issue) => issue.code === saveError.issue?.code);
   const versionConflict = saveError?.issue?.code === 'URL_REDIRECT_VERSION_CONFLICT';
 
   if (initialLoading) {
@@ -615,6 +621,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               label={t('form.field.language')}
               error={errorOf('language')}
               hint={channelLanguages.status === 'failed' ? t('form.hint.languageFreeText') : t('form.hint.language')}
+              help={t('form.help.language')}
             >
               {channelLanguages.status === 'failed' ? (
                 <Input
@@ -754,15 +761,17 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
                       ))}
                     </Select>
                   </FormField>
-                  <EntityTargetPicker
-                    entityType={draft.entityType}
-                    entityId={draft.entityId}
-                    onChange={(next) => set('entityId', next)}
-                    disabled={disabled}
-                    resolvedAddress={resolvedAddress}
-                    storedLabel={storedLabel}
-                    error={errorOf('entity') ?? null}
-                  />
+                  <div ref={entityRef}>
+                    <EntityTargetPicker
+                      entityType={draft.entityType}
+                      entityId={draft.entityId}
+                      onChange={(next) => set('entityId', next)}
+                      disabled={disabled}
+                      resolvedAddress={resolvedAddress}
+                      storedLabel={storedLabel}
+                      error={errorOf('entity') ?? null}
+                    />
+                  </div>
                 </>
               ) : null}
             </div>
@@ -826,7 +835,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
             error={
               saveError === null || saveField !== null ? null : (
                 <div className="space-y-2">
-                  {saveError.issue === null ? <p>{saveError.message}</p> : <RefusalItem issue={saveError.issue} />}
+                  {saveError.issue === null ? <p>{saveError.message}</p> : listedAbove ? <p>{t('form.saveRefusedAbove')}</p> : <RefusalItem issue={saveError.issue} />}
                   {versionConflict ? (
                     <Button
                       type="button"

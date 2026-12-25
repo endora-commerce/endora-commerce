@@ -18,10 +18,11 @@ import { tForLocale } from '../lib/i18n/messages';
 import { moduleActionPresence } from '../lib/module-action-presence';
 import type { ProductRatings } from '../lib/reviews/product-reviews-read';
 import { JsonLd } from '../lib/seo/JsonLd';
-import { absoluteUrl } from '../lib/seo/site-url';
 
 export interface CategoryListingProps {
   locale: string;
+  /** The page's origin (`pageOrigin()`), for the `ItemList` and the trail's structured data. */
+  origin: string;
   urlState: UrlLanguageState;
   salesChannelCode: string | undefined;
   modules: ModulePresenceSet;
@@ -71,6 +72,7 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
   const firstPosition = pageInfo ? (pageInfo.page - 1) * pageInfo.pageSize + 1 : 1;
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;
+  const netPrice = products.capabilities?.priceDisplayMode === 'gross_only';
   const activeFilterCount = Object.values(props.selected).reduce((n, vs) => n + vs.length, 0);
   const clearParams = new URLSearchParams(Object.entries(chrome.baseQuery).filter(([k]) => k !== 'cursor' && k !== 'page'));
   const clearHref = clearParams.toString() ? `${filterPath}?${clearParams.toString()}` : filterPath;
@@ -103,12 +105,12 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
             '@type': 'ListItem',
             position: firstPosition + index,
             // The address the card links to: the page's language, no redirect in between.
-            url: absoluteUrl(localizePath(`/p/${product.slug}`, props.urlState)),
+            url: new URL(localizePath(`/p/${product.slug}`, props.urlState), props.origin).toString(),
             name: product.name,
           })),
         }}
       />
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={props.origin}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/catalog', label: t('catalog.heading') },
@@ -126,6 +128,7 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
             {...filterTarget}
             locale={locale}
             priceRange={priceOrdering}
+            netPrice={netPrice}
             selectedPriceRange={{ min: props.price.minPrice, max: props.price.maxPrice }}
           />
         </div>
@@ -169,6 +172,7 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
                   filters={filters}
                   selected={props.selected}
                   priceRange={priceOrdering}
+                  netPrice={netPrice}
                   selectedPriceRange={{ min: props.price.minPrice, max: props.price.maxPrice }}
                   baseQuery={chrome.baseQuery}
                   basePath={filterPath}

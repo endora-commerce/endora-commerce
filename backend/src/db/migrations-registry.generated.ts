@@ -332,6 +332,7 @@ import { Migration20260912T125702NewsletterSubscriberTenantScopeIndex } from '@e
 import { Migration20261202T143450NewsletterConsents } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261211T090810NewsletterAutomationRunOpenUnique } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261224T145117NewsletterPendingSignup } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261224T221500NewsletterAutomationStepIds } from '@endora-commerce/mod-newsletter/migrations';
 
 // ── orders ──────────────────────────────────────────────────────────────────
 import { Migration20260611T140355OrdersBusinessId } from '@endora-commerce/mod-orders/migrations';
@@ -388,6 +389,8 @@ import { Migration20261125T082019OrganizationsMergePointer } from '@endora-comme
 import { Migration20261130T221738OrganizationsModerationEvaluations } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261201T090839OrganizationsJoinRequests } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261201T154728OrganizationsJoinRequestDeciderKindLength } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261224T141309OrganizationsPersonalVatStatus } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261224T230137OrganizationsRegisteredSalesChannel } from '@endora-commerce/mod-organizations/migrations';
 
 // ── payment_methods ─────────────────────────────────────────────────────────
 import { Migration20260611T140353PaymentMethodsAdapter } from '@endora-commerce/mod-payment-methods/migrations';
@@ -865,6 +868,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('newsletter', Migration20261202T143450NewsletterConsents),
   migration('newsletter', Migration20261211T090810NewsletterAutomationRunOpenUnique),
   migration('newsletter', Migration20261224T145117NewsletterPendingSignup),
+  migration('newsletter', Migration20261224T221500NewsletterAutomationStepIds),
 
   // ── orders ──────────────────────────────────────────────────────────────────
   migration('orders', Migration20260611T140355OrdersBusinessId),
@@ -921,6 +925,8 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('organizations', Migration20261130T221738OrganizationsModerationEvaluations),
   migration('organizations', Migration20261201T090839OrganizationsJoinRequests),
   migration('organizations', Migration20261201T154728OrganizationsJoinRequestDeciderKindLength),
+  migration('organizations', Migration20261224T141309OrganizationsPersonalVatStatus),
+  migration('organizations', Migration20261224T230137OrganizationsRegisteredSalesChannel),
 
   // ── payment_methods ─────────────────────────────────────────────────────────
   migration('payment_methods', Migration20260611T140353PaymentMethodsAdapter),

@@ -1,3 +1,4 @@
+import { singleRateVat } from '../services/quote-vat.js';
 import { describe, expect, it, vi } from 'vitest';
 import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import type {
@@ -145,7 +146,7 @@ function deps(over: Partial<QuoteDocumentDataBuilderDeps> = {}) {
       effectiveKeys: vi.fn(async (ids: readonly string[]) => new Map(ids.filter((id) => KEYS.has(id)).map((id) => [id, KEYS.get(id)!]))),
     },
     storefrontUrl: vi.fn(async (_channelId: string): Promise<string | null> => 'https://shop.example.com/'),
-    taxRate: vi.fn(async () => 0.23),
+    quoteVat: vi.fn(async () => singleRateVat(0.23)),
     parties: vi.fn(async (): Promise<QuoteRequestParties> => ({
       branch: { organizationId: 'org-1', name: 'Acme', taxId: 'PL123', address: BRANCH_BILLING, deleted: false },
       payer: PAYER_PARTY,
@@ -266,7 +267,7 @@ describe('QuoteDocumentDataBuilder', () => {
     expect(data.salesRep).toEqual({ name: 'Rep One', email: 'rep@example.com' });
     expect(data.lines[0]).toMatchObject({ sku: 'BOLT-1', agreedUnitPrice: 2.5, referenceUnitPrice: 3, attributes: { brand: 'Acme PL', colour: 'czerwony' } });
     expect(data.lines[1]).toMatchObject({ sku: 'NUT-1-M8', agreedUnitPrice: null, proposedUnitPrice: 1.2, attributes: { size: 'M8, M10', heavy: 'Tak' } });
-    for (const fn of [d.catalogProducts.findByIds, d.catalogProducts.listVariantsByProductIds, d.attributes.listByFlag, d.customFieldDefinitions.listForEntity, d.organizations.findById, d.customerAccounts.findById, d.adminUsers.findById, d.taxRate]) {
+    for (const fn of [d.catalogProducts.findByIds, d.catalogProducts.listVariantsByProductIds, d.attributes.listByFlag, d.customFieldDefinitions.listForEntity, d.organizations.findById, d.customerAccounts.findById, d.adminUsers.findById, d.quoteVat]) {
       expect(fn).toHaveBeenCalledTimes(1);
     }
     expect(d.attributes.listByFlag).toHaveBeenCalledWith('isVisibleOnProductPage');

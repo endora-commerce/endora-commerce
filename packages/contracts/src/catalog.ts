@@ -426,6 +426,8 @@ const productLinkSummarySchemaInline = z.object({
     name: z.string(),
     primaryAssetUrl: z.string().nullable(),
     price: moneySchema.nullable(),
+    /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+    vatRate: z.number().finite().nonnegative().nullable().optional(),
   }),
 });
 
@@ -516,6 +518,8 @@ export const productDetailSchema = productSummarySchema.extend({
           name: z.string(),
           primaryAssetUrl: z.string().nullable(),
           price: moneySchema.nullable(),
+          /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+          vatRate: z.number().finite().nonnegative().nullable().optional(),
         }),
       }),
     )
@@ -540,6 +544,8 @@ export const productDetailSchema = productSummarySchema.extend({
               name: z.string(),
               primaryAssetUrl: z.string().nullable(),
               price: moneySchema.nullable(),
+              /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+              vatRate: z.number().finite().nonnegative().nullable().optional(),
             }),
           }),
         ),
@@ -1983,6 +1989,11 @@ export type ProductListQuery = z.infer<typeof productListQuerySchema>;
 export const productListCapabilitiesSchema = z.object({
   /** May this page be ordered by price, and narrowed to a price range? */
   priceOrdering: z.boolean(),
+  /**
+   * How this page shows prices to this viewer. The price range compares net prices, so a page that shows
+   * gross ones labels it. Absent from an older backend, and where no price list answers.
+   */
+  priceDisplayMode: productResolvedPriceSchema.shape.displayMode.optional(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
 
@@ -2505,6 +2516,8 @@ export const productLinkSummarySchema = z.object({
     name: z.string(),
     primaryAssetUrl: z.string().nullable(),
     price: moneySchema.nullable(),
+    /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+    vatRate: z.number().finite().nonnegative().nullable().optional(),
   }),
 });
 export type ProductLinkSummary = z.infer<typeof productLinkSummarySchema>;

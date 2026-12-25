@@ -16,6 +16,7 @@ const metaResolver = {
   getOverride: vi.fn(async () => null),
   // Spec 220 — the directives the generic GET adds; `null` without the directive dependencies.
   directivesFor: vi.fn(async () => null),
+  overrideLanguages: vi.fn(async () => []),
   upsertOverride: vi.fn(async () => ({ id: '00000000-0000-4000-8000-000000000009' })),
   deleteOverride: vi.fn(async () => undefined),
 };

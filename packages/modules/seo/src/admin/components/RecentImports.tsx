@@ -48,8 +48,8 @@ export const RECENT_IMPORTS_ANCHOR = 'recent-imports';
 
 const LIST_ROUTE = '/api/v1/admin/seo/meta-imports';
 
-/** The import/export centre, where the SEO metadata sheet is checked and applied. */
-const IMPORT_CENTRE = '/import-export';
+/** The import/export centre at its SEO metadata card, where the sheet is checked and applied. */
+const IMPORT_CENTRE = '/import-export#seo-meta';
 
 /**
  * The code both `meta-imports` routes enforce — the code of the SEO editor of the same overrides

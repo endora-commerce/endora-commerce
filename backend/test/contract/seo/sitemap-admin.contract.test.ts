@@ -158,7 +158,7 @@ describe('the sitemap admin API (217)', () => {
     }
   });
 
-  it('reports a host mismatch for 24 h after the last one, then the match, then nothing checked', async () => {
+  it('reports a host mismatch until a match follows it and none is seen for an hour, then the match, then nothing checked', async () => {
     const { id, code } = await newChannel();
     const ask = (host: string) =>
       h.app.inject({ method: 'GET', url: '/api/v1/storefront/seo/sitemap', headers: { 'x-sales-channel': code, 'x-sitemap-request-host': host } });
@@ -169,12 +169,22 @@ describe('the sitemap admin API (217)', () => {
     expect(mismatch).toMatchObject({ state: 'mismatch', configuredHost: 'test.local', seenHost: 'internal:3000', lastMatchAt: null });
     expect(Date.now() - Date.parse(mismatch.lastMismatchAt!)).toBeLessThan(60_000);
 
-    // A matching request does not hide a mismatch of the last 24 h.
+    // A matching request does not hide a mismatch of the last hour.
     expect((await ask('test.local')).statusCode).toBe(200);
     expect((await status(code)).hostCheck).toMatchObject({ state: 'mismatch', seenHost: 'internal:3000' });
 
-    // The mismatch is now a day and a second old, and the match is recent.
-    await sql(`update sitemap_channel_host_check set mismatch_at = mismatch_at - interval '24 hours 1 second' where sales_channel_id = ?`, [id]);
+    // Two hours old with no match after it, the mismatch still stands.
+    await sql(
+      `update sitemap_channel_host_check set mismatch_at = now() - interval '2 hours', match_at = now() - interval '2 hours 1 minute' where sales_channel_id = ?`,
+      [id],
+    );
+    expect((await status(code)).hostCheck.state).toBe('mismatch');
+
+    // The mismatch is now an hour and a second old, and the match is recent and later.
+    await sql(
+      `update sitemap_channel_host_check set mismatch_at = mismatch_at - interval '1 hour 1 second', match_at = now() where sales_channel_id = ?`,
+      [id],
+    );
     const ok = (await status(code)).hostCheck;
     expect(ok).toMatchObject({ state: 'ok', configuredHost: 'test.local', seenHost: 'internal:3000' });
     expect(ok.lastMatchAt).not.toBeNull();

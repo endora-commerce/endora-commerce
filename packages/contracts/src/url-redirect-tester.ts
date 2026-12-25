@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { uuidSchema } from './common.js';
 import { readCsvCell } from './csv-cell.js';
 import { delimiterOf, parseCsv } from './csv-codec.js';
+import { normalizeRequestPath } from './url-redirect-matcher.js';
 import { urlRedirectTierSchema } from './url-redirects.js';
 
 /**
@@ -78,16 +79,46 @@ export function urlRedirectTestRowsFromText(text: string): UrlRedirectTestRow[] 
 }
 
 /**
- * A simulated row's outcome. `restricted`: a rule whose target only some signed-in visitors may
+ * Whether a row's line can be an address at all: a path from the root or an `http(s)` address whose
+ * path a request can have. `/old page` is one (a browser encodes the space); `old page` is not.
+ */
+export function isTestableAddress(url: string): boolean {
+  const text = url.trim();
+  const origin = /^https?:\/\/[^\s/?#]+/i.exec(text);
+  const path = origin === null ? text : text.slice(origin[0].length);
+  if (origin === null ? !path.startsWith('/') : path !== '' && !/^[/?#]/.test(path)) return false;
+  return normalizeRequestPath(path, { caseSensitive: false }) !== null;
+}
+
+/**
+ * A simulated row's outcome. `pass` and `fail` are only for a row compared with an expected address;
+ * a row without one says what happened: `redirected`, `gone` (a rule answers 410) or `no_rule`.
+ * `not_an_address`: the line is no address ({@link isTestableAddress}). `restricted`: a rule whose target only some signed-in visitors may
  * see answers the address — anonymous visitors get a 404 (research R-20).
  */
-export const URL_REDIRECT_SIMULATE_OUTCOMES = ['pass', 'fail', 'loop', 'too_many_hops', 'restricted'] as const;
+export const URL_REDIRECT_SIMULATE_OUTCOMES = [
+  'pass',
+  'fail',
+  'redirected',
+  'gone',
+  'no_rule',
+  'not_an_address',
+  'loop',
+  'too_many_hops',
+  'restricted',
+] as const;
 export const urlRedirectSimulateOutcomeSchema = z.enum(URL_REDIRECT_SIMULATE_OUTCOMES);
 
-/** A live row's outcome (data-model.md §5). */
+/**
+ * A live row's outcome (data-model.md §5). `pass` and `fail` are only for a row compared with an
+ * expected address; without one it is `redirected` or `not_redirected`. A line that is no address is
+ * an `error` with code {@link URL_REDIRECT_TEST_NOT_AN_ADDRESS}: nothing is requested for it.
+ */
 export const URL_REDIRECT_LIVE_OUTCOMES = [
   'pass',
   'fail',
+  'redirected',
+  'not_redirected',
   'loop',
   'too_many_hops',
   'left_allowed_hosts',
@@ -95,6 +126,8 @@ export const URL_REDIRECT_LIVE_OUTCOMES = [
   'error',
 ] as const;
 export const urlRedirectLiveOutcomeSchema = z.enum(URL_REDIRECT_LIVE_OUTCOMES);
+/** The `errorCode` of a live row whose line is no address. */
+export const URL_REDIRECT_TEST_NOT_AN_ADDRESS = 'not_an_address';
 export type UrlRedirectLiveOutcome = z.infer<typeof urlRedirectLiveOutcomeSchema>;
 
 /** One simulated address: what the rules do with it, hop by hop. */
@@ -131,6 +164,12 @@ export const urlRedirectSimulateResponseSchema = z
             total: z.number().int().min(0),
             passed: z.number().int().min(0),
             failed: z.number().int().min(0),
+            /** Rows without an expected address that a rule redirects, or answers with 410. */
+            redirected: z.number().int().min(0),
+            gone: z.number().int().min(0),
+            /** Rows without an expected address that no rule matches. */
+            noRule: z.number().int().min(0),
+            notAddresses: z.number().int().min(0),
             restricted: z.number().int().min(0),
             loops: z.number().int().min(0),
           })
@@ -152,6 +191,7 @@ export const urlRedirectTestRunSchema = z
     baseKind: z.enum(['own_origin', 'allow_listed']),
     status: z.enum(['queued', 'running', 'completed', 'failed', 'cancelled']),
     total: z.number().int().min(0),
+    /** Rows compared with an expected address that ended there. */
     passed: z.number().int().min(0),
     failed: z.number().int().min(0),
     errored: z.number().int().min(0),

@@ -1,11 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicSalesChannelResponseSchema } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { SalesChannel, Setting, SettingValue } from '@endora-commerce/platform/kernel';
+import { withModuleOff } from '../../helpers/off-state.js';
 
 /**
  * `GET /api/v1/storefront/sales-channel` — feature `005-sales-channels`,
@@ -187,5 +188,74 @@ describe('storefront public sales-channel read', () => {
       ['en-GB', 'en-gb', true],
     ]);
     expect(data.urlLanguageAliases).toEqual([{ alias: 'en', languageCodes: ['en-US', 'en-GB'] }]);
+  });
+
+  // -- storefrontOrigin: the origin the channel's sitemap lists ----------------
+
+  describe('storefrontOrigin', () => {
+    afterEach(async () => {
+      vi.unstubAllEnvs();
+      const em = h.em();
+      await em.nativeDelete(SettingValue, { setting: { code: 'sales_channels.storefront_url' } });
+      await h.settings.cache.invalidateAll();
+    });
+
+    async function setStorefrontUrl(code: string, value: string): Promise<void> {
+      const em = h.em();
+      const channel = await em.findOneOrFail(SalesChannel, { code });
+      const setting = await em.findOneOrFail(Setting, { code: 'sales_channels.storefront_url' });
+      em.create(SettingValue, { setting, salesChannel: channel, value });
+      await em.flush();
+      await h.settings.cache.invalidateAll();
+    }
+
+    it("answers the origin of the channel's Storefront URL, path dropped, over STOREFRONT_BASE_URL", async () => {
+      vi.stubEnv('STOREFRONT_BASE_URL', 'https://shop.example.com');
+      await createChannel('origin-vip', null);
+      await setStorefrontUrl('origin-vip', 'https://vip.example.com/pl/start?x=1');
+      expect((await read('origin-vip')).storefrontOrigin).toBe('https://vip.example.com');
+    });
+
+    it('answers the origin of STOREFRONT_BASE_URL when the channel sets none', async () => {
+      vi.stubEnv('STOREFRONT_BASE_URL', 'https://shop.example.com:8443/base');
+      await createChannel('origin-env', null);
+      expect((await read('origin-env')).storefrontOrigin).toBe('https://shop.example.com:8443');
+    });
+
+    it('answers null when neither is configured, never the local development fallback', async () => {
+      vi.stubEnv('STOREFRONT_BASE_URL', '');
+      await createChannel('origin-none', null);
+      expect((await read('origin-none')).storefrontOrigin).toBeNull();
+    });
+
+    it('answers null for a Storefront URL that is not a usable origin, rather than a broken canonical', async () => {
+      vi.stubEnv('STOREFRONT_BASE_URL', 'https://shop.example.com');
+      await createChannel('origin-bad', null);
+      for (const value of ['ftp://vip.example.com', 'https://user:pw@vip.example.com', 'vip.example.com']) {
+        await h.em().nativeDelete(SettingValue, { setting: { code: 'sales_channels.storefront_url' } });
+        await setStorefrontUrl('origin-bad', value);
+        expect((await read('origin-bad')).storefrontOrigin, value).toBeNull();
+      }
+    });
+
+    it('answers per channel: two channels on two hosts', async () => {
+      vi.stubEnv('STOREFRONT_BASE_URL', 'https://shop.example.com');
+      await createChannel('origin-a', null);
+      await createChannel('origin-b', null);
+      await setStorefrontUrl('origin-a', 'https://a.example.com');
+      await setStorefrontUrl('origin-b', 'http://b.localhost:3000');
+      expect((await read('origin-a')).storefrontOrigin).toBe('https://a.example.com');
+      expect((await read('origin-b')).storefrontOrigin).toBe('http://b.localhost:3000');
+    });
+
+    it('gives the same answer with seo deactivated: the page origin does not depend on seo', async () => {
+      vi.stubEnv('STOREFRONT_BASE_URL', 'https://shop.example.com');
+      await createChannel('origin-seo-off', null);
+      await setStorefrontUrl('origin-seo-off', 'https://vip.example.com');
+      const on = (await read('origin-seo-off')).storefrontOrigin;
+      const off = await withModuleOff('seo', 'deactivated', async () => (await read('origin-seo-off')).storefrontOrigin);
+      expect(on).toBe('https://vip.example.com');
+      expect(off).toBe(on);
+    });
   });
 });

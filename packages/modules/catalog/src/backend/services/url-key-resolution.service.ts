@@ -15,11 +15,12 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { SalesChannel, effectiveState } from '@endora-commerce/platform/kernel';
 import { Product } from '../entities/product.entity.js';
-import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
 import type { CatalogQueryContext } from './catalog-query.service.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
+import { findProductUrlKeys, type ProductUrlKeyRow } from './product-url-key-rows.js';
 import { inIdChunks } from './sql-id-arrays.js';
+import { effectiveKeyAt } from './url-key.service.js';
 
 /**
  * Feature 163, rewritten by feature 174 (T039; `contracts/url-keys.md` §4, research R12) — which
@@ -35,7 +36,7 @@ import { inIdChunks } from './sql-id-arrays.js';
 
 /**
  * The effective key per channel language of each product: its channel × language
- * key for (C, L), else its language key for L, else its global key (FR-070). One
+ * key for (C, L), else its channel key, else its global key ({@link effectiveKeyAt}). One
  * statement per {@link inIdChunks} chunk, whatever the number of products — the
  * listing reads it page-wide (issue #263), the sitemap channel-wide.
  *
@@ -49,14 +50,8 @@ export async function loadEffectiveKeys(
   const out = new Map<string, Map<string, string>>();
   if (products.length === 0) return out;
   const ids = [...new Set(products.map((product) => product.id))];
-  const rows = await inIdChunks(ids, (chunk) =>
-    em.find(
-      ProductUrlKey,
-      { productId: { $in: chunk }, salesChannelId: channel.id },
-      { fields: ['productId', 'languageCode', 'salesChannelId', 'key'] },
-    ),
-  );
-  const rowsByProduct = new Map<string, Array<Pick<ProductUrlKey, 'languageCode' | 'salesChannelId' | 'key'>>>();
+  const rows = await inIdChunks(ids, (chunk) => findProductUrlKeys(em, { productId: { $in: chunk }, salesChannelId: channel.id }));
+  const rowsByProduct = new Map<string, ProductUrlKeyRow[]>();
   for (const row of rows) {
     const list = rowsByProduct.get(row.productId) ?? [];
     list.push(row);
@@ -64,15 +59,9 @@ export async function loadEffectiveKeys(
   }
   for (const product of products) {
     const own = rowsByProduct.get(product.id) ?? [];
-    const keys = new Map<string, string>();
-    for (const languageCode of channel.languages) {
-      // Feature 174 (`contracts/url-keys.md` §1) — the C×L key, else the Channel key, else the slug.
-      const clKey = own.find(
-        (row) => row.languageCode !== null && sameLanguage(row.languageCode, languageCode),
-      );
-      const cKey = own.find((row) => row.languageCode === null);
-      keys.set(languageCode, clKey?.key ?? cKey?.key ?? product.slug);
-    }
+    const keys = new Map(
+      channel.languages.map((languageCode) => [languageCode, effectiveKeyAt(own, product.slug, channel.id, languageCode)] as const),
+    );
     out.set(product.id, keys);
   }
   return out;
@@ -89,29 +78,15 @@ export async function findCurrentKeyHolder(
   channelId: string,
   languageCode: string,
 ): Promise<Product | null> {
-  const rows = await em.find(ProductUrlKey, { key, salesChannelId: channelId }, { fields: ['productId', 'languageCode', 'salesChannelId', 'key'] });
+  const effectiveOf = async (product: Product): Promise<string> =>
+    effectiveKeyAt(await findProductUrlKeys(em, { productId: product.id, salesChannelId: channelId }), product.slug, channelId, languageCode);
+  const rows = await findProductUrlKeys(em, { key, salesChannelId: channelId });
   for (const productId of new Set(rows.map((row) => row.productId))) {
-    const own = await em.find(ProductUrlKey, { productId, salesChannelId: channelId }, { fields: ['productId', 'languageCode', 'salesChannelId', 'key'] });
     const product = await em.findOne(Product, { id: productId, deletedAt: null });
-    if (!product) continue;
-    const effective = (await loadEffectiveKeysFromRows(own, product.slug, channelId, languageCode));
-    if (effective === key) return product;
+    if (product && (await effectiveOf(product)) === key) return product;
   }
   const bySlug = await em.findOne(Product, { slug: key, deletedAt: null });
-  if (!bySlug) return null;
-  const own = await em.find(ProductUrlKey, { productId: bySlug.id, salesChannelId: channelId }, { fields: ['productId', 'languageCode', 'salesChannelId', 'key'] });
-  return (await loadEffectiveKeysFromRows(own, bySlug.slug, channelId, languageCode)) === key ? bySlug : null;
-}
-
-async function loadEffectiveKeysFromRows(
-  rows: ReadonlyArray<Pick<ProductUrlKey, 'languageCode' | 'key'>>,
-  slug: string,
-  _channelId: string,
-  languageCode: string,
-): Promise<string> {
-  const cl = rows.find((row) => row.languageCode != null && sameLanguage(row.languageCode, languageCode));
-  const c = rows.find((row) => row.languageCode == null);
-  return cl?.key ?? c?.key ?? slug;
+  return bySlug && (await effectiveOf(bySlug)) === key ? bySlug : null;
 }
 
 /** The product a redirect `(C, L, key)` points at (§4.2). */

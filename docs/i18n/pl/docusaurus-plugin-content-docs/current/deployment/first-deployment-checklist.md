@@ -666,7 +666,7 @@ zindeksowanych dokumentów z liczbą produktów.
 **Dlaczego.** Adres klienta dociera do aplikacji tylko przez `X-Forwarded-For`, a backend ufa temu
 nagłówkowi tylko wtedy, gdy pochodzi od serwera, któremu kazano ufać — w przeciwnym razie
 `request.ip` dla każdego żądania to adres hosta nginx. Skutki są trzy: limit żądań na adres IP
-(1000/min) staje się jednym wspólnym limitem dla całego internetu; adres IP zapisywany w ważnych dla
+(G4) staje się jednym wspólnym limitem dla całego internetu; adres IP zapisywany w ważnych dla
 bezpieczeństwa wpisach audytu — zdarzeniach MFA, logowaniu administratora jako klient, wykonaniach
 poleceń asystenta AI — to adres serwera pośredniczącego, a nie osoby, która działała; a klucz limitu
 żądań do publicznego feedu produktowego dla nieuwierzytelnionych wywołań przestaje cokolwiek
@@ -695,6 +695,36 @@ wpis audytu MFA albo logowania jako klient: zapisany adres musi być twój, a ni
 pośredniczącego. Szybki test negatywny to `curl -H 'X-Forwarded-For: 1.2.3.4' https://<API_DOMAIN>/...`
 z zewnątrz — przy jednym zaufanym serwerze sfałszowany wpis jest pomijany, a zapisany adres nadal
 jest twój, bo nginx dopisuje za nim adres, z którego faktycznie przyszło połączenie.
+
+### G4. Dopasuj limit żądań do ruchu, który obsługuje sklep
+
+**Dlaczego.** Backend odpowiada na ograniczoną liczbę żądań na minutę z jednego adresu klienta:
+1000, jeśli nie ustawisz inaczej. Serwer sklepu odczytuje z backendu każdą stronę, którą renderuje,
+więc wszyscy odwiedzający i wszystkie roboty wyszukiwarek liczą się jako **jeden** klient. Po
+przekroczeniu limitu backend odpowiada `429`, a strony, które wymagają odczytu, nie działają do końca
+minuty.
+
+**Do zrobienia (inżynier).** Ustaw limit w `deploy/.env` na serwerze VPS jako dodatnią liczbę
+całkowitą:
+
+```bash
+BACKEND_RATE_LIMIT_MAX=12000
+```
+
+Wartość na początek to **10 żądań na odsłonę × liczba odsłon na sekundę, które sklep ma obsłużyć ×
+60**. Powyższe 12000 wystarcza na 20 odsłon na sekundę. Strony z pamięci podręcznej sklepu potrzebują
+mniej żądań, więc zostaje zapas; podnieś wartość przy dużym katalogu, który roboty czytają cały dzień.
+Limit chroni backend przed jednym zbyt aktywnym adresem, więc lepiej ustawić wartość dopasowaną niż
+bardzo dużą. Nie wyłączaj go: `BACKEND_RATE_LIMIT_DISABLED` służy do testów obciążeniowych.
+
+`compose.prod.yml` musi przekazać tę zmienną do kontenera backendu. Plik utworzony przed wersją
+0.117.0 tego nie robi: dodaj `BACKEND_RATE_LIMIT_MAX: ${BACKEND_RATE_LIMIT_MAX:-}` obok
+`TRUSTED_PROXY_HOPS`.
+
+**Weryfikacja.** Po ponownym uruchomieniu usług
+`curl -sI https://<API_DOMAIN>/api/v1/storefront/sales-channel | grep -i x-ratelimit-limit`
+podaje twoją wartość. Jeśli nadal podaje 1000, poszukaj w dzienniku backendu ostrzeżenia o
+`BACKEND_RATE_LIMIT_MAX`: wartość, która nie jest dodatnią liczbą całkowitą, nie jest używana.
 
 ---
 

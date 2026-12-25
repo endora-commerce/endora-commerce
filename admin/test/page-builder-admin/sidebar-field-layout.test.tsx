@@ -224,7 +224,7 @@ describe('in the real page editor (T116, T117)', () => {
     expect(panel.querySelectorAll('[data-pb-field] [role="tab"]')).toHaveLength(0);
 
     await act(async () => {
-      fireEvent.click(within(panel).getByRole('tab', { name: 'Responsive', hidden: true }));
+      fireEvent.click(within(panel).getByRole('tab', { name: 'Responsywność', hidden: true }));
     });
     for (const name of ['width', 'spaceTop', 'spaceBottom', 'contentPosition']) {
       expect(wrapper(name).hidden, name).toBe(false);

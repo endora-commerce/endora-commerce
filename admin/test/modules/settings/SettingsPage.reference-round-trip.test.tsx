@@ -99,7 +99,8 @@ const bundle = passthroughBundle('settings', [
   'actions.resetToDefault',
   'actions.discard',
   'actions.saveAll',
-  'actions.saveChanges',
+  'actions.saveChanges.one',
+  'actions.saveChanges.other',
   'editor.globalPrefix',
   'editor.savedNotice',
 ]);
@@ -131,7 +132,7 @@ describe('SettingsPage — a reference string_list round trip', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'probe-change' }));
     expect(screen.getByTestId('probe-value').textContent).toBe('["size","colour, with comma","weight"]');
-    fireEvent.click(await screen.findByRole('button', { name: 'actions.saveChanges' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'actions.saveChanges.one' }));
 
     await waitFor(() => expect(setValueSpy).toHaveBeenCalled());
     expect(setValueSpy).toHaveBeenCalledWith(

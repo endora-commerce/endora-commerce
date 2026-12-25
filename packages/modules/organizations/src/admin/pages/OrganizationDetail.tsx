@@ -76,6 +76,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { DEFAULT_ORGANIZATION_TAB, organizationTabOf, type OrganizationTab } from '../lib/organization-detail-tabs.js';
+import { vatStatusLabelKey } from '../lib/vat-status-label.js';
 
 /** The VAT validation panel's heading — where the moderation notice's link lands. */
 const VAT_VALIDATION_HEADING_ID = 'organization-vat-validation';
@@ -785,7 +786,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
             {org.isPersonal || org.taxId ? ' · ' : null}
             <span>
               {t('organizations.detail.vatStatus')}:{' '}
-              <Badge variant="outline">{own(`vatStatus.${org.vatStatus}`)}</Badge>
+              <Badge variant="outline">{own(vatStatusLabelKey(org.vatStatus, org.isPersonal))}</Badge>
             </span>
             {org.updatedAt ? (
               <>
@@ -1006,7 +1007,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
                 <div className="space-y-1">
                   <dt className="text-xs text-muted-foreground">{t('organizations.detail.vatStatus')}</dt>
                   <dd className="text-sm">
-                    <Badge variant="outline">{own(`vatStatus.${org.vatStatus}`)}</Badge>
+                    <Badge variant="outline">{own(vatStatusLabelKey(org.vatStatus, org.isPersonal))}</Badge>
                   </dd>
                 </div>
               </dl>
@@ -1137,6 +1138,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           <ChangeVatStatusForm
             organizationId={org.id}
             currentVatStatus={org.vatStatus}
+            isPersonal={org.isPersonal}
             expectedUpdatedAt={org.updatedAt}
             onCancel={(): void => setChangingVatStatus(false)}
             onStale={(): void => void refresh()}

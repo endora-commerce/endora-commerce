@@ -15,7 +15,7 @@ import { setMobileViewport } from '../../setup';
  * no picker for, the debounced live check through `POST /rules/validate` with its refusals and
  * warnings, the shadowing and flattening confirmations, the version conflict, the query and
  * "applies" fields with their explanations, the 301 default and the prefill from
- * `?notFoundEntryId=`. A loop refusal names each rule by its source and language, in cycle order.
+ * `?notFoundEntryId=`. A loop refusal is one sentence, which names its rules.
  * The bundle is empty, so every string renders as its `url_redirects.<key>` placeholder.
  *
  * T067 (designer review): a refusal about one field is shown at that field only; each issue says
@@ -213,7 +213,8 @@ function render(path: string, permissions: readonly string[] = WRITE, bundle: Re
   );
 }
 
-const field = (key: string): HTMLElement => screen.getByLabelText(k(key), { exact: false });
+/** A field's control, never the help button beside its label, which the label names too. */
+const field = (key: string): HTMLElement => screen.getByLabelText(k(key), { exact: false, selector: ':not(button)' });
 /** The text of everything a control is described by — where `FormField` puts its error. */
 const descriptionOf = (element: HTMLElement): string =>
   (element.getAttribute('aria-describedby') ?? '')
@@ -271,6 +272,18 @@ describe('RuleForm (T065)', () => {
     expect(target).toHaveAccessibleDescription(/common\.validation\.required/);
   });
 
+  it.each(['product', 'cms_page'])('moves the focus to the picker when only the %s is missing', async (type) => {
+    render('/url-redirects/new');
+    fireEvent.change(await screen.findByRole('textbox', { name: new RegExp(k('form.field.source')) }), { target: { value: '/old' } });
+    fireEvent.change(field('form.field.targetKind'), { target: { value: 'entity' } });
+    await waitFor(() => expect(within(field('form.field.entityType')).getAllByRole('option').length).toBeGreaterThan(1));
+    fireEvent.change(field('form.field.entityType'), { target: { value: type } });
+    const picker = await screen.findByRole('combobox', { name: new RegExp(`${k('form.field.entity')}(?!Type)`) });
+    fireEvent.click(screen.getByRole('button', { name: k('form.save') }));
+    await waitFor(() => expect(picker).toHaveFocus());
+    expect(picker.closest('[role=group]')).toHaveAccessibleDescription(/common\.validation\.required/);
+  });
+
   it('starts a new rule at 301 with a path target, on all channels, and saves it', async () => {
     render('/url-redirects/new');
     await screen.findByRole('heading', { name: k('pages.newRule.title') });
@@ -321,6 +334,14 @@ describe('RuleForm (T065)', () => {
     expect(screen.getByText(k('form.hint.applies.if_not_found'))).toBeInTheDocument();
   });
 
+  it('says that a rule without a language covers one address, not every language', async () => {
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    expect(descriptionOf(field('form.field.language'))).toContain(k('form.hint.language'));
+    fireEvent.click(screen.getByLabelText(k('form.field.language'), { exact: false, selector: 'button' }));
+    expect(await screen.findByText(k('form.help.language'))).toBeInTheDocument();
+  });
+
   it('checks the rule live through POST /rules/validate and shows its refusals and warnings', async () => {
     state.validate = {
       refusals: [{ code: 'URL_REDIRECT_SOURCE_PROTECTED', details: { segment: 'api' } }],
@@ -359,7 +380,7 @@ describe('RuleForm (T065)', () => {
     expect(await within(check).findByText('Use /en/old or the language en-US.')).toBeInTheDocument();
   });
 
-  it('names each rule of a loop by its source followed by its language, in cycle order', async () => {
+  it('describes a loop once, in its sentence (issue #3131)', async () => {
     state.validate = {
       refusals: [
         {
@@ -380,9 +401,21 @@ describe('RuleForm (T065)', () => {
     await fillPathRule();
     const check = await screen.findByRole('region', { name: k('form.check.title') });
     expect(await within(check).findByText(k('errors.URL_REDIRECT_LOOP'))).toBeInTheDocument();
-    const loop = within(check).getByRole('list', { name: k('refusal.loopSources') });
-    expect(within(loop).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['/sommer de', '/summer']);
+    expect(within(within(check).getByText(k('errors.URL_REDIRECT_LOOP')).closest('li')!).queryByRole('list')).toBeNull();
     expect(check.textContent).not.toContain('[object Object]');
+  });
+
+  it('does not repeat a refusal the check already lists when the save is refused for it (issue #3131)', async () => {
+    const loop = { ruleIds: [RULE_ID], sources: [{ source: '/a', languageCode: null }], sourceList: '/a' };
+    state.validate = { refusals: [{ code: 'URL_REDIRECT_LOOP', details: loop }], warnings: [], normalizedSource: '/old', resolvedTarget: [] };
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    await fillPathRule();
+    await screen.findByText(k('errors.URL_REDIRECT_LOOP'));
+    state.refuseSave = { status: 409, code: 'URL_REDIRECT_LOOP', details: loop };
+    clickSave();
+    expect(await screen.findByText(k('form.saveRefusedAbove'))).toBeInTheDocument();
+    expect(screen.getAllByText(k('errors.URL_REDIRECT_LOOP'))).toHaveLength(1);
   });
 
   it('says a loop already exists when the refusal is marked preexisting (T143)', async () => {
@@ -477,6 +510,15 @@ describe('RuleForm (T065)', () => {
     // A type with a label of its own is named by it; the rest as registered.
     const product = within(field('form.field.entityType')).getByRole('option', { name: k('entityType.product') });
     expect((product as HTMLOptionElement).value).toBe('product');
+  });
+
+  // Issue #3215 — the type `filter_landing_pages` registers was shown as its code.
+  it('names a filter landing page', async () => {
+    state.entityTypes = [...REGISTERED_TYPES, 'filter_landing_page'];
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    fireEvent.change(field('form.field.targetKind'), { target: { value: 'entity' } });
+    expect(await within(field('form.field.entityType')).findByRole('option', { name: k('entityType.filter_landing_page') })).toHaveValue('filter_landing_page');
   });
 
   it('picks the first registered type for a new entity target when products are not registered', async () => {
@@ -616,7 +658,7 @@ describe('RuleForm (T065)', () => {
       await waitFor(() => expect(source).toHaveAttribute('aria-invalid', 'true'));
       expect(descriptionOf(source)).toContain(k('errors.URL_REDIRECT_SOURCE_TAKEN'));
       expect(screen.getAllByText(k('errors.URL_REDIRECT_SOURCE_TAKEN'))).toHaveLength(1);
-      expect(source).toHaveFocus();
+      await waitFor(() => expect(source).toHaveFocus());
     });
 
     it('M2: says in text whether each issue blocks saving or only warns', async () => {

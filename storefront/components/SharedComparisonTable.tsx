@@ -7,7 +7,7 @@ import type {
   ComparisonSharedView,
 } from '@endora-commerce/contracts';
 import { ComparisonApiError, getSharedComparison } from '../lib/api/comparisons';
-import { localisedValue } from './ComparisonTable';
+import { ComparisonPrice, localisedValue } from './ComparisonTable';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
 import { useTranslator } from '../lib/i18n/translation-overrides';
 
@@ -172,7 +172,7 @@ export function SharedComparisonTable(props: {
                       {p.name}
                     </LocalizedAnchor>
                     <div className="industria-cmp-card__price">
-                      {p.price ? `${p.price.amount} ${p.price.currency}` : '—'}
+                      <ComparisonPrice price={p.price} locale={props.locale} netLabel={t('commerce.common.net')} />
                     </div>
                   </div>
                 </th>

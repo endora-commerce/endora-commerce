@@ -8,6 +8,7 @@ import type { NewsletterAudienceResolver } from './audience-resolver.js';
 import type {
   NewsletterContentService,
   EmailBrandingResolver,
+  EmailEmbedsResolver,
   DefaultChannelIdResolver,
 } from './content.service.js';
 import { withEmailBranding } from './content.service.js';
@@ -38,6 +39,8 @@ export interface CampaignDispatchDeps {
   resolveProvider: () => Promise<NewsletterSendProvider>;
   resolveSender: () => Promise<{ fromEmail: string; fromName: string }>;
   resolveEmailBranding?: EmailBrandingResolver;
+  /** The active e-mail blocks a composition can embed, by code. */
+  resolveEmbeds?: EmailEmbedsResolver;
   /** Whose branding a campaign or automation with no Sales Channel carries (issue #121). */
   resolveDefaultChannelId?: DefaultChannelIdResolver;
   /** Open and click tracking; absent = campaign e-mails go out untracked. */
@@ -153,7 +156,7 @@ export class NewsletterCampaignDispatchService {
     const provider = await this.deps.resolveProvider();
     const sender = await this.deps.resolveSender();
     const unsubscribeUrl = this.deps.links.unsubscribe(
-      this.deps.optIn.mintUnsubscribeToken(subscriber.id),
+      this.deps.optIn.mintUnsubscribeToken(subscriber.id, campaign.language),
     );
 
     const branded = await withEmailBranding(
@@ -170,6 +173,8 @@ export class NewsletterCampaignDispatchService {
       subject: campaign.subject,
       content: campaign.content,
       ...(branded.accentColor !== undefined ? { accentColor: branded.accentColor } : {}),
+      language: campaign.language,
+      ...(this.deps.resolveEmbeds ? { embeds: await this.deps.resolveEmbeds(campaign.language) } : {}),
       context: {
         variables: branded.variables,
         unsubscribeUrl,

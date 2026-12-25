@@ -260,6 +260,16 @@ export class OrderReadService implements OrderReadPort {
     );
     return items.map(toOrderItemRecord);
   }
+
+  async listItemsForOrders(orderIds: readonly string[]): Promise<OrderItemRecord[]> {
+    if (orderIds.length === 0) return [];
+    const items = await this.emFactory().find(
+      OrderItem,
+      { orderId: { $in: [...orderIds] } },
+      { orderBy: { orderId: 'asc', createdAt: 'asc', id: 'asc' } },
+    );
+    return items.map(toOrderItemRecord);
+  }
 }
 
 export function toOrderRecord(order: Order): OrderRecord {

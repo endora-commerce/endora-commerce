@@ -34,6 +34,7 @@ const COMMERCE_API_ERROR_KEYS = {
   'ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending': 'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending',
   'ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected': 'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected',
   ORDER_DELIVERY_METHOD_UNAVAILABLE: 'commerce.error.ORDER_DELIVERY_METHOD_UNAVAILABLE',
+  ORDER_CURRENCY_MISMATCH: 'commerce.error.ORDER_CURRENCY_MISMATCH',
   'ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_allowed_for_organization':
     'commerce.error.ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_allowed_for_organization',
   'ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_in_sales_channel':

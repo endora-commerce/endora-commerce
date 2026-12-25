@@ -262,7 +262,8 @@ describe('product page head (220 T053)', () => {
       canonical: '/pl/p/wiertarka',
       languages: { 'en-US': '/p/drill', 'pl-PL': '/pl/p/wiertarka', 'de-DE': '/de/p/bohrer', 'x-default': '/p/drill' },
     },
-    openGraph: { title: 'Wiertarka', description: 'Wiertarka udarowa', images: undefined },
+    // Issue #3213 — the page's own address as `og:url`; issue #3209 — no image key without an image.
+    openGraph: { title: 'Wiertarka', description: 'Wiertarka udarowa', url: '/pl/p/wiertarka' },
   };
 
   it.each(NULL_DIRECTIVES)('is today\'s head, byte for byte, with directives null: %s (SC-002)', async (_name, arrange) => {

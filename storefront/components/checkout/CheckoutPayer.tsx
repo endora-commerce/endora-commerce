@@ -1,9 +1,8 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { CheckoutPayer } from '@endora-commerce/contracts';
 import type { PaymentMethodSummary } from '../../lib/api/methods';
-import { formatMoney } from '../../lib/i18n/money';
 import { format } from '../../lib/i18n/format';
 import { PaymentMethods } from './PaymentMethods';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
@@ -163,121 +162,5 @@ export function PayerAwarePaymentMethods({
       preferredId={payer ? null : (preferredId ?? null)}
       locale={locale}
     />
-  );
-}
-
-/** What the totals preview is asked with: the payer and the form's current choices. */
-export interface PayerTotalsInput {
-  readonly payerOrganizationId: string;
-  readonly billingAddressId: string;
-  readonly deliveryMethodId: string;
-  readonly paymentMethodId: string;
-}
-
-/** The order preview's totals (`POST /api/v1/orders/preview-total`). */
-export interface PayerTotalsResult {
-  readonly subtotal: number;
-  readonly taxTotal: number;
-  readonly deliveryTotal: number;
-  readonly paymentSurcharge: number;
-  readonly discountTotal: number;
-  readonly total: number;
-  readonly currency: string;
-}
-
-/** A server action over the existing order preview; `null` when the preview refused. */
-export type PayerTotalsAction = (input: PayerTotalsInput) => Promise<PayerTotalsResult | null>;
-
-/**
- * RP-16 (b), FR-064 — with a payer chosen, the totals the order will carry: the order
- * preview asked **with the payer** (its VAT status and billing country), again whenever the
- * payer, its billing address or a method changes. Without a payer nothing is asked and the
- * page's own summary stands (SC-007). A refused preview shows no figures rather than stale ones.
- */
-export function PayerTotals({ action, locale }: { action: PayerTotalsAction; locale: string }): ReactNode {
-  const payer = useCheckoutPayer();
-  const anchor = useRef<HTMLDivElement>(null);
-  const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{ readonly totals: PayerTotalsResult | null } | null>(null);
-  const t = useTranslator(locale);
-
-  useEffect(() => {
-    const form = anchor.current?.closest('form');
-    if (!form) return undefined;
-    const onChange = (): void => setRevision((n) => n + 1);
-    form.addEventListener('change', onChange);
-    return () => form.removeEventListener('change', onChange);
-  }, []);
-
-  useEffect(() => {
-    if (!payer) {
-      setResult(null);
-      return undefined;
-    }
-    const form = anchor.current?.closest('form');
-    const data = form ? new FormData(form) : null;
-    const read = (name: string): string => {
-      const value = data?.get(name);
-      return typeof value === 'string' ? value : '';
-    };
-    let cancelled = false;
-    setResult(null);
-    action({
-      payerOrganizationId: payer.payerOrganizationId,
-      billingAddressId: read('payerBillingAddressId') || (payer.billingAddresses[0]?.id ?? ''),
-      deliveryMethodId: read('deliveryMethodId'),
-      paymentMethodId: read('paymentMethodId'),
-    })
-      .then((totals) => {
-        if (!cancelled) setResult({ totals });
-      })
-      .catch(() => {
-        if (!cancelled) setResult({ totals: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [payer, revision, action]);
-
-  return (
-    <div ref={anchor}>
-      {payer && result ? (
-        <section data-testid="payer-totals" role="status" aria-live="polite">
-          <h3>{t('checkout.payer.totalsTitle')}</h3>
-          {result.totals ? (
-            <table className="b2b-account__table">
-              <tbody>
-                <tr>
-                  <th scope="row">{t('checkout.payer.net')}</th>
-                  <td className="text-right">
-                    {formatMoney(result.totals.subtotal - result.totals.discountTotal, result.totals.currency, locale)}
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">{t('checkout.payer.delivery')}</th>
-                  <td className="text-right">
-                    {formatMoney(result.totals.deliveryTotal + result.totals.paymentSurcharge, result.totals.currency, locale)}
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">{t('checkout.payer.vat')}</th>
-                  <td className="text-right">{formatMoney(result.totals.taxTotal, result.totals.currency, locale)}</td>
-                </tr>
-                <tr>
-                  <th scope="row">
-                    <strong>{t('checkout.payer.gross')}</strong>
-                  </th>
-                  <td className="text-right">
-                    <strong>{formatMoney(result.totals.total, result.totals.currency, locale)}</strong>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          ) : (
-            <p className="b2b-auth__hint">{t('checkout.payer.totalsUnavailable')}</p>
-          )}
-        </section>
-      ) : null}
-    </div>
   );
 }

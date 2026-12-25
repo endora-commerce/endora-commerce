@@ -45,6 +45,7 @@ const ORDERS = [
 
 function harness() {
   const modes: string[] = [];
+  const linkReads: Array<{ audience: string | null; mode: string }> = [];
   const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
     Object.entries(where).every(([k, v]) => (typeof v === 'object' && v !== null ? true : row[k] === v));
   const em = {
@@ -91,8 +92,17 @@ function harness() {
       listForOrder: async (orderId: string) =>
         orderId === ORDERS[0]!.id ? ([{ id: '00000000-0000-4000-8000-0000000000a9', number: 'FV/1/2026', kind: 'invoice', status: 'ready' }] as never) : [],
     }),
+    lineLinks: {
+      availability: {
+        filterAvailable: async (ids, scope) => {
+          linkReads.push({ audience: scope.audience.organizationId, mode: getTenantContext()?.mode ?? 'none' });
+          return new Set(ids);
+        },
+      },
+      urlKeys: { effectiveKeys: async (ids) => new Map(ids.map((id) => [id, new Map([['pl-PL', 'sruba-m8']])])) },
+    },
   });
-  return { service, modes };
+  return { service, modes, linkReads };
 }
 
 describe('PaidOrderReadService (paidOrderReadPort)', () => {
@@ -127,6 +137,21 @@ describe('PaidOrderReadService (paidOrderReadPort)', () => {
       invoices: [{ id: '00000000-0000-4000-8000-0000000000a9', number: 'FV/1/2026' }],
       items: [{ quantity: 2, unitPrice: 50, lineTotal: 100 }],
     });
+  });
+
+  it('names the page of each product for the payer who opens it, outside the system scope', async () => {
+    const { service, linkReads } = harness();
+    const reader = { channelId: 'c1', languageCode: 'pl-PL', audience: { organizationId: Y, authenticated: true } };
+    const detail = await service.find(Y, ORDERS[0]!.id, reader);
+    expect(detail!.items.map((it) => it.productSlug)).toEqual(['sruba-m8']);
+    expect(linkReads).toEqual([{ audience: Y, mode: 'none' }]);
+  });
+
+  it('asks the catalogue nothing for a caller that links no line', async () => {
+    const { service, linkReads } = harness();
+    const detail = await service.find(Y, ORDERS[0]!.id);
+    expect(detail!.items[0]).not.toHaveProperty('productSlug');
+    expect(linkReads).toEqual([]);
   });
 
   it('pages by a cursor', async () => {

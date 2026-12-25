@@ -50,16 +50,24 @@ export class NewsletterOptInService {
     subscriberId: string,
     salesChannelId: string | null,
     signupId: string | null = null,
+    language: string | null = null,
   ): Promise<string> {
     return this.tokens.mint(
       'confirm',
-      { id: subscriberId, ...(signupId === null ? {} : { signupId }) },
+      {
+        id: subscriberId,
+        ...(signupId === null ? {} : { signupId }),
+        ...(language === null ? {} : { language }),
+      },
       await this.confirmTtlSeconds(salesChannelId),
     );
   }
 
-  /** Unsubscribe tokens are long-lived (1 year) so links in old mail keep working. */
-  mintUnsubscribeToken(subscriberId: string): string {
-    return this.tokens.mint('unsubscribe', { id: subscriberId }, 365 * 24 * 3600);
+  /**
+   * Unsubscribe tokens are long-lived (1 year) so links in old mail keep
+   * working. `language` is the e-mail's: the link opens its page in it.
+   */
+  mintUnsubscribeToken(subscriberId: string, language: string): string {
+    return this.tokens.mint('unsubscribe', { id: subscriberId, language }, 365 * 24 * 3600);
   }
 }

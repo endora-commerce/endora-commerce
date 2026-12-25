@@ -249,6 +249,8 @@ export function Tester(): ReactNode {
   };
 
   const rows: ReportRow[] = simulated !== null ? simulated.rows.map(fromSimulated) : liveRows.map(fromLive);
+  // Rows with no expected address, and those only some buyers may follow: neither passed nor failed.
+  const uncompared = liveRun?.status === 'completed' ? liveRun.total - liveRun.passed - liveRun.failed - liveRun.errored : 0;
   const liveGoing = liveRun !== null && !FINISHED.has(liveRun.status);
 
   return (
@@ -356,7 +358,13 @@ export function Tester(): ReactNode {
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={liveRun.status === 'completed' ? 'default' : 'secondary'}>{testRunStatusLabels.label(t, liveRun.status)}</Badge>
             <p className="text-sm">
-              {t('tester.liveSummary', { total: liveRun.total, passed: liveRun.passed, failed: liveRun.failed, errored: liveRun.errored })}
+              {t('tester.liveSummary', {
+                total: liveRun.total,
+                passed: liveRun.passed,
+                failed: liveRun.failed,
+                errored: liveRun.errored,
+              })}
+              {uncompared > 0 ? ` ${t('tester.liveUncompared', { count: uncompared })}` : null}
             </p>
             {FINISHED.has(liveRun.status) ? (
               <Button asChild variant="outline" size="sm">

@@ -140,6 +140,9 @@ describe('the product page', () => {
     const html = await serve('shell');
     expect(reads).toEqual([]);
     expect(html).not.toMatch(/review/i);
-    expect(products(html)).toEqual([{ '@context': 'https://schema.org', '@type': 'Product', name: 'Bolt' }]);
+    // Issue #3213 — the page's own absolute address is stated beside the backend's object.
+    expect(products(html)).toEqual([
+      { '@context': 'https://schema.org', '@type': 'Product', name: 'Bolt', url: expect.stringMatching(/^https?:\/\/[^/]+\/p\/bolt$/) },
+    ]);
   });
 });

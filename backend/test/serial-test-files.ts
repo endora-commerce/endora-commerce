@@ -61,6 +61,12 @@ export const SERIAL_TEST_FILES: readonly SerialTestEntry[] = [
       'pages still come from Postgres; while the variable is set, the shared search instance is in play.',
   },
   {
+    pattern: 'test/integration/catalog/channel-url-key-readers.test.ts',
+    reason:
+      'Its list case builds a channel index in the shared Meilisearch instance and reads the ' +
+      'listing from it (CATALOG_SEARCH_BACKEND=meilisearch).',
+  },
+  {
     pattern: 'test/integration/catalog/category-url-keys-emitters.test.ts',
     reason:
       'Feature 214 (T037) — writes product documents into the one shared Meilisearch instance and ' +

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { withProductOfferJsonLd } from './services/product-structured-data.js';
 import { z } from 'zod';
 import type { CatalogQueryService } from './services/catalog-query.service.js';
 import type { ProductLinkService } from './services/product-link.service.js';
@@ -33,6 +34,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { effectiveState, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { markPersonalisedPricing, pricedAudienceOf, productAudienceOf } from '@endora-commerce/platform/http';
+import { vatRateFieldFor, type BuyerVatRates } from './services/product-vat-rates.js';
 
 /**
  * Public catalog routes (US1 read surface).
@@ -179,26 +181,33 @@ export async function registerCatalogPublicRoutes(
    * failure to tolerate (issue #84) and is re-thrown; both owners are
    * non-deactivatable today.
    */
+  function vatRatesFor(ctx: ReturnType<typeof readContext>, log: FastifyRequest['log']): BuyerVatRates | undefined {
+    const resolve = deps.productTaxRates;
+    if (!resolve) return undefined;
+    return async (productTypes) => {
+      try {
+        return await resolve({
+          // RP-14 — the VAT rate is the priced Organization's (the payer's on its terms).
+          organizationId: ctx.audience.pricingOrganizationId ?? ctx.audience.organizationId,
+          productTypes,
+        });
+      } catch (err) {
+        // A failed read degrades to "no rate", never to a rate: see above.
+        rethrowIfModuleDisabled(err);
+        log.warn({ err }, 'catalog: VAT rate resolution failed; answering no rate');
+        return null;
+      }
+    };
+  }
+
+  /** Each product with its rate for this buyer ({@link vatRatesFor}). */
   async function withVatRates<T extends { type: ProductType }>(
     products: T[],
     ctx: ReturnType<typeof readContext>,
     log: FastifyRequest['log'],
   ): Promise<Array<T & { vatRate?: number | null }>> {
-    const resolve = deps.productTaxRates;
-    if (!resolve || products.length === 0) return products;
-    try {
-      const byType = await resolve({
-        // RP-14 — the VAT rate is the priced Organization's (the payer's on its terms).
-        organizationId: ctx.audience.pricingOrganizationId ?? ctx.audience.organizationId,
-        productTypes: products.map((p) => p.type),
-      });
-      return products.map((p) => ({ ...p, vatRate: byType.get(p.type) ?? 0 }));
-    } catch (err) {
-      // A failed read degrades to "no rate", never to a rate: see above.
-      rethrowIfModuleDisabled(err);
-      log.warn({ err }, 'catalog: VAT rate resolution failed; answering no rate');
-      return products.map((p) => ({ ...p, vatRate: null }));
-    }
+    const vatRateOf = await vatRateFieldFor(vatRatesFor(ctx, log), products);
+    return products.map((p) => ({ ...p, ...vatRateOf(p) }));
   }
 
   /**
@@ -280,7 +289,10 @@ export async function registerCatalogPublicRoutes(
       );
       throw new HttpError(400, ERROR_CODES.PRICE_ORDERING_UNAVAILABLE, priceControls.reason!);
     }
-    const capabilities: ProductListCapabilities = { priceOrdering: priceControls.available };
+    const capabilities: ProductListCapabilities = {
+      priceOrdering: priceControls.available,
+      ...(priceControls.mode !== undefined ? { priceDisplayMode: priceControls.mode } : {}),
+    };
 
     // Issue #144 — the presence answer is *decided* here, before the query, and
     // never caught after it. Constitution XVII: a module that is off behaves as
@@ -404,8 +416,14 @@ export async function registerCatalogPublicRoutes(
       const query = productDetailQuerySchema.parse(request.query ?? {});
       const ctx = await pricedContext(request);
       markPersonalisedPricing(reply, ctx.audience);
-      const found = await queryService.getProductByIdOrSlug(request.params.idOrSlug, ctx);
+      // Issue #3164 — its links and the lines of a set carry their rates too.
+      const found = await queryService.getProductByIdOrSlug(request.params.idOrSlug, {
+        ...ctx,
+        vatRates: vatRatesFor(ctx, request.log),
+      });
       const product = (await withVatRates([found], ctx, request.log))[0] ?? found;
+      // Issue #3160 — with the rate known, the offer states the price the page shows.
+      product.structuredDataJsonLd = withProductOfferJsonLd(product);
       // Imageless product → fall back to the configured placeholder so the PDP
       // hero/card renders something instead of an empty box.
       if (
@@ -446,7 +464,7 @@ export async function registerCatalogPublicRoutes(
         const kind = request.query.kind
           ? productLinkKindSchema.parse(request.query.kind)
           : undefined;
-        const rows = await links.listForStorefront(product.id, ctx, kind);
+        const rows = await links.listForStorefront(product.id, { ...ctx, vatRates: vatRatesFor(ctx, request.log) }, kind);
         return { data: rows };
       },
     );

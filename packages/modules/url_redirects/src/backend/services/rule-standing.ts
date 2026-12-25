@@ -28,7 +28,14 @@ export interface CompileSnapshot {
 type StoredWarning = { ruleId?: unknown; code?: unknown; truncated?: unknown };
 
 /** Why the compile left an enabled rule out of both tiers, first reason first. */
-const DROPPED: readonly RuleHealth[] = ['channel_inactive', 'language_not_served', 'unsafe_target', 'shadowed_by_live_page', 'dropped_loop'];
+const DROPPED: readonly RuleHealth[] = [
+  'channel_inactive',
+  'language_not_served',
+  'unsafe_target',
+  'shadowed_by_live_page',
+  'behind_redirect_to_live_page',
+  'dropped_loop',
+];
 /** The flags of a rule in force, the most urgent first. */
 const FLAGGED: readonly RuleHealth[] = ['target_missing', 'target_unavailable', 'shadows_live_page', 'lazy_only_when_not_found', 'target_moved'];
 

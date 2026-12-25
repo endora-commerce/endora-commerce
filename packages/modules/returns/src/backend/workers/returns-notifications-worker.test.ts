@@ -45,7 +45,7 @@ function realDispatch(over: Partial<DispatchDeps> = {}): ReturnsNotificationDisp
     newCaseRecipients: async () => ({ recipients: [], invalid: [] }),
     bell: { announceNewCase: vi.fn(async () => ({ status: 'not_present' as const })) },
     guestLinks: { verificationToken: (id: string) => `sealed-${id}`, trackingToken: (id: string, v: number) => `track-${id}-${v}` },
-    storefrontBaseUrl: undefined,
+    storefrontOrigin: async () => '',
     adminBaseUrl: null,
     log: () => undefined,
     ...over,

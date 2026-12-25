@@ -107,14 +107,57 @@ export const URL_REDIRECT_WARNING_CODES = [
    * `details`: `salesChannelId`, `prefixedSource` and `languageCode` (the language-rule alternative).
    */
   'LAZY_RULE_BEHIND_LANGUAGE_REDIRECT',
+  /**
+   * An "only if not found" rule at an address the storefront's language redirect sends to a live
+   * page (`/c/x` where the page is at `/pl/c/x`): inactive while the page lives. `details`:
+   * `salesChannelId`.
+   */
+  'BEHIND_REDIRECT_TO_LIVE_PAGE',
+  /**
+   * A path target at which no page is found on any channel the rule covers; the form's check alone
+   * answers it, never an import. Never for a target in an
+   * area the storefront serves itself, one with `$1`, or a prefix rule that keeps the rest.
+   */
+  'TARGET_NOT_A_PAGE',
 ] as const;
 export type UrlRedirectWarningCode = (typeof URL_REDIRECT_WARNING_CODES)[number];
+
+/**
+ * The first path segments the reference storefront serves itself, beside
+ * `PROTECTED_STOREFRONT_SEGMENTS` and the addresses of products, categories and the blog: a rule may
+ * send visitors there although no module owns a page at the address. `cms.reserved_slug_segments`
+ * adds the deployment's own. A storefront test holds the list to the storefront's route tree.
+ */
+export const STOREFRONT_PAGE_SEGMENTS: readonly string[] = [
+  'addresses',
+  'catalog',
+  'compare',
+  'forms',
+  'gone',
+  'kontakt',
+  'llms.txt',
+  'manifest.webmanifest',
+  'offline',
+  'orders',
+  'payers',
+  'preferences',
+  'pwa',
+  'quick-order',
+  'returns',
+  'robots.txt',
+  'search',
+  'seo-sitemaps',
+  'service-unavailable',
+  'shopping-lists',
+  'sitemap.xml',
+];
 
 /** The derived health of a rule, read from the last compile (`data-model.md` §1). */
 export const urlRedirectHealthSchema = z.enum([
   'in_force',
   'in_force_lazy',
   'shadowed_by_live_page',
+  'behind_redirect_to_live_page',
   'shadows_live_page',
   'lazy_only_when_not_found',
   'target_moved',
@@ -387,6 +430,7 @@ export const urlRedirectCsvRowSchema = z
     query: urlRedirectQueryHandlingSchema.default('ignore'),
     applies: urlRedirectAppliesSchema.default('always'),
     status: z.enum(['301', '302', '307', '308', '410']).default('301'),
+    /** Absent ⇒ the import reads `path` or `url` from the target, and refuses any other target (issue #3129). */
     target_type: z.string().max(32).optional(),
     target: z.string().max(URL_REDIRECT_TARGET_MAX).optional(),
     keep_remainder: csvBoolean.default('false'),
@@ -400,7 +444,7 @@ export const urlRedirectCsvRowSchema = z
   .strict()
   .superRefine((row, ctx) => {
     if (row.status === '410' || row.action === 'delete') return;
-    if (!row.target_type || !row.target) {
+    if (!row.target) {
       ctx.addIssue({ code: 'custom', path: ['target'], message: 'A target is required unless the status is 410.' });
     }
   });

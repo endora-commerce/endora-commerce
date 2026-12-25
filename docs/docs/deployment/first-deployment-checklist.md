@@ -652,7 +652,7 @@ against the product count.
 **Why.** The client's address reaches the application only through
 `X-Forwarded-For`, and the backend believes that header only from a hop it has been
 told to trust — otherwise `request.ip` is the host nginx for every request. Three
-consequences: the per-IP rate limit (1000/min) becomes one shared bucket for the whole
+consequences: the per-IP request limit (G4) becomes one shared bucket for the whole
 internet; the IP recorded on security-relevant audit rows — MFA events, admin
 impersonation, prompt-action runs — is the proxy, not the actor; and the public
 product-feed rate-limit key collapses for unauthenticated callers. This used to be an
@@ -681,6 +681,34 @@ the MFA or impersonation audit row: the address recorded must be yours, not the 
 A quick negative check is `curl -H 'X-Forwarded-For: 1.2.3.4' https://<API_DOMAIN>/...`
 from outside — with one trusted hop, the forged entry is ignored and the address logged is
 still yours, because nginx appends its own view of the peer after it.
+
+### G4. Set the request limit to the traffic the storefront carries
+
+**Why.** The backend answers a limited number of requests a minute from one client address,
+1000 unless you say otherwise. The storefront's server reads every page it renders from the
+backend, so all its visitors and all search engine crawlers count as **one** client. Past the
+limit the backend answers `429`, and the pages that need a read fail until the minute is over.
+
+**Do (engineer).** Set the limit in `deploy/.env` on the VPS, as a positive whole number:
+
+```bash
+BACKEND_RATE_LIMIT_MAX=12000
+```
+
+A starting value is **10 requests per page view × page views a second to carry × 60**. The
+12000 above carries 20 page views a second. Pages in the storefront's cache need fewer
+requests, so this leaves a margin; raise it for a large catalog that crawlers read all day.
+The limit protects the backend from one busy address, so prefer a value that fits to a very
+large one, and do not switch it off: `BACKEND_RATE_LIMIT_DISABLED` is for load testing.
+
+`compose.prod.yml` has to pass the variable to the backend container. A file made before
+0.117.0 does not: add `BACKEND_RATE_LIMIT_MAX: ${BACKEND_RATE_LIMIT_MAX:-}` beside
+`TRUSTED_PROXY_HOPS`.
+
+**Verify.** After the stack restarts,
+`curl -sI https://<API_DOMAIN>/api/v1/storefront/sales-channel | grep -i x-ratelimit-limit`
+states your value. If it still states 1000, look for a warning about `BACKEND_RATE_LIMIT_MAX`
+in the backend's log: a value that is not a positive whole number is not used.
 
 ---
 

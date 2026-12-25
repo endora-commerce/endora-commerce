@@ -156,7 +156,7 @@ answer is the listing's own, plus `pageInfo`:
 {
   "data": [ /* the page's products */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only" },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -164,6 +164,10 @@ answer is the listing's own, plus `pageInfo`:
 - `hasMore` says whether a product follows the page, and `cursor` continues after its last
   product, so a client can go on with cursor pages from there.
 - **Past the last page** the answer is `200` with no product, `hasMore: false` and no cursor.
+- `capabilities.priceDisplayMode` is how prices are shown to this caller (`net_only`, `both`, `gross_only`
+  or `none`), on every listing answer. `minPrice` and `maxPrice` always
+  compare net prices, so a page that shows gross ones labels its price range as net. The field is
+  absent when no price list module answers.
 - `pageInfo` holds no total. The number of pages comes from the [product count](#product-count).
 - **Refusals.** Each is `400 VALIDATION_FAILED`, with `details: [{ path, issue }]`:
 
@@ -400,6 +404,11 @@ buyer pays is chosen.
   and the product page — from this rate. Where a reply carries no rate (`null` when the rate could
   not be read, or no field from an older backend), the storefront shows the net price, labelled
   net, and never a gross at an assumed rate.
+- **A related or up-sell product and a line of a set carry their own `vatRate` too.** On a store
+  that shows gross prices only, their prices on the product page are gross, each at its own rate. On a
+  store that shows both, these small tiles have room for one price: the net, labelled net. The same
+  goes for the product blocks of a content page and for the suggestions under the search field; a
+  suggestion carries no rate, so on a store that shows gross prices only it stays net, labelled net.
 
 For developers: the listing paths price a whole page in one batched call —
 `resolveListingPrices`, or `resolveListingPriceDetails` where the page renders the split

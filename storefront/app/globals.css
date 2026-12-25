@@ -675,6 +675,7 @@
 @layer components{
   .b2b-pricing-block { @apply flex flex-col gap-1; }
   .b2b-pricing-block--card { @apply text-[13px]; }
+  .b2b-pricing-block--listing { @apply text-[16px]; }
   .b2b-pricing-block--pdp { @apply text-[18px]; }
   .b2b-pricing-block__base { @apply flex items-baseline gap-[6px] text-[11px] text-muted; }
   .b2b-pricing-block__base--struck .b2b-pricing-block__amount,
@@ -951,6 +952,10 @@
   .b2b-account__logout:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
   .b2b-account__panel { @apply rounded-lg border border-line bg-surface p-[22px]; }
   .b2b-account__panel h2 { @apply mt-0; }
+  /* `components/TableScroll.tsx`: a table wider than the screen scrolls inside its own frame. The
+     ring is drawn inside the frame, which would clip it. */
+  .table-scroll { @apply overflow-x-auto; }
+  .table-scroll:focus-visible { @apply outline-2 -outline-offset-2 outline-[color:var(--brand-600)]; }
   .b2b-account__table { @apply w-full border-collapse; }
   .b2b-account__table th, .b2b-account__table td { @apply border-b border-line p-[10px] text-left text-[13px]; }
   .b2b-account__table th { @apply text-[11px] font-medium uppercase tracking-[0.04em] text-muted; }

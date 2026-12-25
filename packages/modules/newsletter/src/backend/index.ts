@@ -9,7 +9,9 @@ import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   type CustomerAccountAnonymizedEventV1,
   type CustomerAccountReadPort,
+  type EmailDefaultsRegistryPort,
   type LanguageReadPort,
+  type TemplateEmailPort,
 } from '@endora-commerce/contracts';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
@@ -30,6 +32,10 @@ import { NewsletterCampaignSubscriber } from './entities/newsletter-campaign-sub
 import { NewsletterCampaign } from './entities/newsletter-campaign.entity.js';
 import { NewsletterConsentDefinition } from './entities/newsletter-consent-definition.entity.js';
 import { NewsletterCustomField } from './entities/newsletter-custom-field.entity.js';
+import {
+  NEWSLETTER_CONFIRMATION_EMAIL_CODE,
+  NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT,
+} from './email-templates/transactional-defaults.js';
 import { NewsletterEmailBlockSalesChannel } from './entities/newsletter-email-block-sales-channel.entity.js';
 import { NewsletterEmailBlock } from './entities/newsletter-email-block.entity.js';
 import { NewsletterEngagementEvent } from './entities/newsletter-engagement-event.entity.js';
@@ -89,12 +95,10 @@ import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js'
  * unsubscribing are consent records, so the bus stays required: consent that
  * was recorded nowhere is indistinguishable from consent that was never given.
  *
- * `resolveEmailBranding` is a **contribution point this module owns**, absent by
- * default. The logo and accent come from `transactional_emails`, which hands
- * them out through an `exposeBranding` callback a root holds — so a port would
- * make `newsletter` declare a dependency on a module that only *later* announces
- * the value. Absent, campaign email renders with the module's own neutral
- * fallback, which is what the harness has always exercised.
+ * `newsletterEmailBranding` reads the shop's e-mail logo and colour from
+ * `transactional_emails`' `emailBrandingAccessor`, at every e-mail. A root had to
+ * contribute it before issue #3112, so on an installation whose root contributes
+ * nothing every campaign went out with the neutral fallback.
  */
 
 export interface NewsletterCradle {
@@ -134,7 +138,14 @@ export interface NewsletterCradle {
     getById(id: string): Promise<ChannelUrlFacts | null>;
   };
   readonly salesChannelCodeIdPort: { idByCode(code: string): Promise<string | null> };
-  /** Contribution point: absent means campaign email renders with the neutral fallback. */
+  /**
+   * Owned by `transactional_emails`: the shop's e-mail logo and colour, per
+   * sales channel. `undefined` until that module has built the service.
+   */
+  readonly emailBrandingAccessor: () =>
+    | { resolve(salesChannelId: string | null): Promise<{ logoUrl: string; accentColor: string }> }
+    | undefined;
+  /** The branding of this module's e-mails; a composition may contribute its own. */
   readonly newsletterEmailBranding: NewsletterModuleOptions['resolveEmailBranding'];
   readonly newsletter: ReturnType<typeof newsletterModule>;
   /**
@@ -159,6 +170,9 @@ export interface NewsletterCradle {
   };
 }
 
+/** What an e-mail looks like when nothing says otherwise. */
+const NEUTRAL_BRANDING = { logoUrl: '', accentColor: '#1f2937' };
+
 export function registerModule(ctx: ModuleContext): void {
   /**
    * Feature 196 — the consent definitions' sales-channel bridge, which this
@@ -170,6 +184,11 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const { salesChannelBridgeRegistry } = ctx.cradle<NewsletterCradle>();
     for (const bridge of salesChannelBridges) salesChannelBridgeRegistry.register(bridge);
+    lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort').register(
+      NEWSLETTER_CONFIRMATION_EMAIL_CODE,
+      NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT,
+      'newsletter',
+    );
   });
 
   // `specs/192-organization-merge/` T052 — this module's part of an
@@ -212,9 +231,13 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
-    // Contribution point, absent by default: no branding source, neutral email.
+    // The shop's e-mail branding, read at every e-mail. A composition that
+    // contributes its own replaces it (issue #3112).
     newsletterEmailBranding: ctx
-      .asFunction((): NewsletterCradle['newsletterEmailBranding'] => undefined)
+      .asFunction(
+        (): NewsletterCradle['newsletterEmailBranding'] => async (salesChannelId) =>
+          (await ctx.cradle<NewsletterCradle>().emailBrandingAccessor()?.resolve(salesChannelId)) ?? NEUTRAL_BRANDING,
+      )
       .singleton(),
 
     newsletter: ctx
@@ -267,6 +290,7 @@ export function registerModule(ctx: ModuleContext): void {
           // and a cradle read written into it resolves the name there — the
           // captured-registration shape `check:port-dependencies` refuses.
           mailer: lazyPort<NonNullable<NewsletterModuleOptions['mailer']>>(ctx, 'emailMailer'),
+          templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
           // An accessor, so nothing is awaited while this factory runs. The
           // opt-in policy is the only reader and it asks per subscribe.
           resolveDefaultChannelId: async () =>
@@ -328,9 +352,7 @@ export function registerModule(ctx: ModuleContext): void {
           },
           resolveEmailBranding: async (salesChannelId: string | null) => {
             const resolve = ctx.cradle<NewsletterCradle>().newsletterEmailBranding;
-            return resolve === undefined
-              ? { logoUrl: '', accentColor: '#1f2937' }
-              : resolve(salesChannelId);
+            return resolve === undefined ? NEUTRAL_BRANDING : resolve(salesChannelId);
           },
         });
         },

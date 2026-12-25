@@ -79,6 +79,8 @@ export interface SearchAutocompleteProps {
    *  suggestion whose buyer price is below the catalogue price. */
   listPriceLabel: string;
   yourPriceLabel: string;
+  /** The word "net", shown beside a suggestion's price on a store that shows gross prices, alone or beside the net. */
+  netLabel?: string | undefined;
   /**
    * Translated "see all results" link label. Kept as a plain string so
    * the prop is serialisable across the Server → Client component
@@ -357,6 +359,7 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
                   requestQuote: props.requestQuoteLabel,
                   listPrice: props.listPriceLabel,
                   yourPrice: props.yourPriceLabel,
+                  net: props.netLabel,
                 })}
               </span>
             </LocalizedAnchor>
@@ -385,6 +388,7 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
  *   - a resolved sale price → show it, with the base price struck through.
  *   - otherwise → the resolved base price, falling back to the legacy
  *     `ProductSummary.price` projection when the resolver wasn't wired.
+ *   - `gross_only`, `both` → a suggestion shows the net alone, so it says that it is net.
  *   - `listPrice` present (feature 161, FR-026) → the catalogue price above
  *     the buyer's, both labelled; whether it is present is the backend's call.
  *
@@ -393,7 +397,7 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
 export function renderSuggestionPrice(
   p: SearchSuggestItem,
   locale: string,
-  labels: { requestQuote: string; listPrice: string; yourPrice: string },
+  labels: { requestQuote: string; listPrice: string; yourPrice: string; net?: string | undefined },
 ): ReactNode {
   const requestQuoteLabel = labels.requestQuote;
   if (p.priceDisplayMode === 'none') {
@@ -411,6 +415,11 @@ export function renderSuggestionPrice(
     ? formatMoney(p.salePrice.amount, p.salePrice.currency, locale)
     : null;
 
+  const netTag =
+    (p.priceDisplayMode === 'gross_only' || p.priceDisplayMode === 'both') && labels.net ? (
+      <span className="text-[10px] font-normal text-muted"> {labels.net}</span>
+    ) : null;
+
   const list = p.listPrice ? formatMoney(p.listPrice.amount, p.listPrice.currency, locale) : null;
 
   if (sale && list) {
@@ -423,6 +432,7 @@ export function renderSuggestionPrice(
         </span>
         <span className="font-mono text-[13px] font-semibold text-fg">
           <span className="text-[10px] font-normal text-muted">{labels.yourPrice}</span> {sale}
+          {netTag}
         </span>
       </span>
     );
@@ -430,7 +440,10 @@ export function renderSuggestionPrice(
   if (sale) {
     return (
       <span className="flex flex-col items-end leading-tight">
-        <span className="font-mono text-[13px] font-semibold text-fg">{sale}</span>
+        <span className="font-mono text-[13px] font-semibold text-fg">
+          {sale}
+          {netTag}
+        </span>
         {base ? (
           <span className="font-mono text-[11px] text-muted line-through">{base}</span>
         ) : null}
@@ -445,12 +458,18 @@ export function renderSuggestionPrice(
         </span>
         <span className="font-mono text-[13px] font-semibold text-fg">
           <span className="text-[10px] font-normal text-muted">{labels.yourPrice}</span> {base}
+          {netTag}
         </span>
       </span>
     );
   }
   if (base) {
-    return <span className="font-mono text-[13px] font-semibold text-fg">{base}</span>;
+    return (
+      <span className="font-mono text-[13px] font-semibold text-fg">
+        {base}
+        {netTag}
+      </span>
+    );
   }
   return <span className="text-[11px] font-medium text-muted">{requestQuoteLabel}</span>;
 }

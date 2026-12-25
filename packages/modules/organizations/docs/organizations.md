@@ -423,6 +423,14 @@ has committed, and never for one that was refused or rolled back. The
 customer's approval or rejection e-mail follows the commit, and a message
 that cannot be sent does not undo the transition.
 
+The e-mail is written in the language recorded on the buyer's account, with the
+template of the sales channel the company registered on
+(`organizations.registered_sales_channel_id`). When the company is no longer
+connected to that channel, or the channel is not active or was deleted, the
+default channel's template is used. A company registered before 0.117.0 has no such record: its
+only channel is used, and with several the default one. An account with no
+recorded language gets the default language of the channel used.
+
 The legacy `suspended` status was renamed to `blocked` by migration
 `20260611T140349_organizations_consolidation.ts`, which writes an explanatory
 `blocked_reason` on every remapped row (it writes no audit-log entry).
@@ -1328,6 +1336,13 @@ so it is a migration of `name_search`, not an edit.
   policy, with its foreign key to `organizations` (cascading a hard delete) and the index
   the moderation queue reads the latest evaluation through. No data is migrated: an
   Organization registered earlier has no evaluation.
+- `20261224T141309_organizations_personal_vat_status.ts` — makes every existing personal
+  organization with `vat_status = vat_exempt` a `vat_payer`, as a new one is created. One whose
+  VAT status an operator or an integration set, by the audit log, keeps it. The log line of the
+  migration says how many were changed and how many were left. Placed orders are not changed.
+- `20261224T230137_organizations_registered_sales_channel.ts` — adds
+  `organizations.registered_sales_channel_id`, the channel a company registered on. Existing
+  companies keep `null`.
 
 ### Personal organizations (B2C)
 
@@ -1346,9 +1361,11 @@ This means:
 - **Isolation is structural.** The tenant guard isolates each
   personal org as its own tenant — two B2C customers can never see each
   other's data, with zero null-org special-casing.
-- **Individual defaults.** `status = active`, `vat_status = vat_exempt`,
-  `name` from the customer's name (falling back to the email local-part),
-  and **no tax ID** (`tax_id` is `NULL`; every API answers `taxId: null`).
+- **Individual defaults.** `status = active`, `vat_status = vat_payer`
+  (`vat_exempt` before 0.117.0), so a private person is charged VAT like any
+  other buyer. The admin panel labels that status *VAT charged*.
+  The `name` comes from the customer's name (falling back to the email local-part),
+  and there is **no tax ID** (`tax_id` is `NULL`; every API answers `taxId: null`).
   The account the organization was provisioned for is recorded in
   `personal_account_id`, which is what makes provisioning idempotent and what
   finds "the customer's own personal organization".
@@ -1985,7 +2002,7 @@ the roles and the sales representatives.
   reason, and notify the customer. They are offered only with `customers:manage`; without it the
   section shows the status and the reason alone.
 - The **VAT status** (VAT payer, VAT exempt, reverse charge) is shown in the page header, after the
-  tax ID. To change it, use **Change VAT status…** on the **Tax** tab, next to **Change tax ID…**. It
+  tax ID. For a private person, *VAT payer* reads *VAT charged*. To change it, use **Change VAT status…** on the **Tax** tab, next to **Change tax ID…**. It
   needs `customers:manage`, applies immediately and is recorded in the audit log. The VAT status
   decides the tax on every order the organization places from then on; orders, invoices and quote
   documents already issued keep theirs. Validating the tax ID does not change the VAT status.

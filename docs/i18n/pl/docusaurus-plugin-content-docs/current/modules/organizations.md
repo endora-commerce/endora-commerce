@@ -422,6 +422,12 @@ zmiany w bazie i nigdy dla zmiany odrzuconej lub wycofanej. Wiadomość e-mail d
 zatwierdzeniu lub odrzuceniu wysyłana jest po zapisie, a wiadomość, której nie udało się wysłać, nie
 cofa przejścia.
 
+Wiadomość jest napisana w języku zapisanym na koncie kupującego, według szablonu kanału sprzedaży, na
+którym firma się zarejestrowała (`organizations.registered_sales_channel_id`). Gdy firma nie jest już
+połączona z tym kanałem albo kanał jest nieaktywny lub usunięty, używany jest szablon kanału domyślnego. Firma
+zarejestrowana przed wersją 0.117.0 nie ma takiego zapisu: używany jest jej jedyny kanał, a gdy ma ich
+kilka, kanał domyślny. Konto bez zapisanego języka dostaje wiadomość w domyślnym języku użytego kanału.
+
 Dawny status `suspended` zmieniono na `blocked` w migracji
 `20260611T140349_organizations_consolidation.ts`, która w każdym przepisanym wierszu zapisuje
 wyjaśniający `blocked_reason` (nie tworzy wpisu w dzienniku audytu).
@@ -1273,6 +1279,13 @@ edycji.
   z kluczem obcym do `organizations` (kaskadowo przy twardym usunięciu) i indeksem, przez który
   kolejka moderacji czyta ostatnią ocenę. Żadne dane nie są migrowane: organizacja zarejestrowana
   wcześniej nie ma oceny.
+- `20261224T141309_organizations_personal_vat_status.ts` — każda istniejąca organizacja osobista z
+  `vat_status = vat_exempt` staje się `vat_payer`, tak jak nowo tworzona. Organizacja, której status VAT
+  ustawił operator albo integracja (według dziennika audytu), zachowuje go. Wiersz logu migracji podaje,
+  ile organizacji zmieniono, a ile pozostawiono. Złożone zamówienia się nie zmieniają.
+- `20261224T230137_organizations_registered_sales_channel.ts` — dodaje kolumnę
+  `organizations.registered_sales_channel_id`: kanał, na którym firma się zarejestrowała. Istniejące
+  firmy mają w niej `null`.
 
 ### Organizacje osobiste (B2C)
 
@@ -1289,7 +1302,9 @@ przy samodzielnej rejestracji i przy logowaniu przez zewnętrznego dostawcę to�
 - **Izolacja wynika ze struktury.** Zabezpieczenie izolacji tenantów traktuje każdą organizację
   osobistą jako osobnego tenanta — dwóch klientów B2C nigdy nie widzi swoich danych, bez żadnego
   szczególnego przypadku dla braku organizacji.
-- **Wartości domyślne dla osób fizycznych.** `status = active`, `vat_status = vat_exempt`, `name` z
+- **Wartości domyślne dla osób fizycznych.** `status = active`, `vat_status = vat_payer`
+  (przed 0.117.0: `vat_exempt`), więc osobie prywatnej nalicza się VAT tak jak każdemu innemu
+  kupującemu. Panel administracyjny opisuje ten status jako *Naliczany VAT*. Do tego `name` z
   imienia i nazwiska klienta (albo z części adresu e-mail przed `@`) i **brak NIP** (`tax_id` ma
   wartość `NULL`, a każde API odpowiada `taxId: null`). Konto, dla którego organizację utworzono,
   jest zapisane w `personal_account_id` — dzięki temu tworzenie jest idempotentne i zawsze
@@ -1902,7 +1917,7 @@ blokada, odblokowanie), walidacja VAT, kanały sprzedaży, role i opiekunowie ha
   daty i powód oraz powiadamiają klienta. Są dostępne tylko z `customers:manage`; bez niego sekcja
   pokazuje jedynie status i powód.
 - **Status VAT** (czynny podatnik VAT, zwolniony z VAT, odwrotne obciążenie) jest pokazywany w nagłówku
-  strony, po numerze podatkowym. Aby go zmienić, użyj **Zmień status VAT…** na zakładce **Podatki**, obok
+  strony, po numerze podatkowym. U osoby prywatnej zamiast *Czynny podatnik VAT* widać *Naliczany VAT*. Aby go zmienić, użyj **Zmień status VAT…** na zakładce **Podatki**, obok
   **Zmień numer podatkowy**. Wymaga `customers:manage`, działa od razu i jest zapisywany w dzienniku
   audytu. Status VAT decyduje o podatku w każdym zamówieniu, które organizacja złoży od tej chwili;
   wystawione już zamówienia, faktury i dokumenty ofert zachowują swój. Weryfikacja numeru

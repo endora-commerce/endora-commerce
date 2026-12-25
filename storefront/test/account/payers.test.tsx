@@ -141,7 +141,7 @@ describe('Payers page (T076)', () => {
   });
 
   it('lists the sent requests as the sender sees them, with a rejection reason and withdraw for a pending one', () => {
-    const html = renderToString(<SentRequestsTable requests={SENT} locale="en-US" withdrawAction={noop} />);
+    const html = renderToString(<SentRequestsTable label="Requests sent" requests={SENT} locale="en-US" withdrawAction={noop} />);
     expect(html).toContain('PL5260001246');
     expect(html).toContain('Pending');
     expect(html).toContain('Rejected');
@@ -221,7 +221,7 @@ describe('Payers page (T076)', () => {
   });
 
   it('speaks Polish in Polish', () => {
-    const html = renderToString(<SentRequestsTable requests={SENT} locale="pl-PL" withdrawAction={noop} />);
+    const html = renderToString(<SentRequestsTable label="Requests sent" requests={SENT} locale="pl-PL" withdrawAction={noop} />);
     expect(html).toContain('Oczekuje');
     expect(html).toContain('Odrzucona');
   });

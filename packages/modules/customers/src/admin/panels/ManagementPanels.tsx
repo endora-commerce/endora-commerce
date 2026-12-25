@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, EditorSection, Label } from '@endora-commerce/admin-kit/ui';
-import { OrganizationPicker, CustomerGroupPicker } from '@endora-commerce/admin-kit/components';
+import { OrganizationPicker, CustomerGroupPicker, useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { addressKindLabels } from '../lib/labels.js';
 
@@ -46,14 +46,71 @@ function useAction(onChanged: () => void): {
  */
 export function OrganizationAssignmentField({
   customerId,
+  customerName,
+  customerEmail,
   organizationId,
   organizationName,
+  canManage,
+  onNotice,
   onChanged,
-}: CommonProps & { organizationId: string | null; organizationName: string | null }): ReactNode {
+}: CommonProps & {
+  organizationId: string | null;
+  organizationName: string | null;
+  /** The customer as the detach question names them. */
+  customerName: string;
+  customerEmail: string;
+  /** `customers:manage` — without it the detach is not offered (the server refuses it). */
+  canManage: boolean;
+  /**
+   * Issue #3239 — what the last detach did, or `null` to clear it. The page keeps
+   * the status line, outside this field: the field remounts on the new
+   * organization, and a live region mounted with its text already in it is
+   * often not announced.
+   */
+  onNotice?: (message: string | null) => void;
+}): ReactNode {
   const t = useTranslation('customers');
   const { busy, error, run } = useAction(onChanged);
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [orgId, setOrgId] = useState<string | null>(organizationId);
   const label = t('detail.field.organization');
+  // Issue #3239 — a customer whose organization is their own personal one has
+  // nothing to be detached from: the request succeeds and changes nothing. The
+  // customer read does not say which kind it is, so the organization is read,
+  // and the action appears once it says a company — not offered and then taken
+  // back. If the read fails, the action is offered as before.
+  const [isPersonal, setIsPersonal] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!organizationId || !canManage) return;
+    let live = true;
+    apiClient
+      .get<{ data: { isPersonal?: boolean } }>(`/api/v1/admin/organizations/${organizationId}`)
+      .then((res) => {
+        if (live) setIsPersonal(res.data.isPersonal === true);
+      })
+      .catch(() => {
+        if (live) setIsPersonal(false);
+      });
+    return (): void => {
+      live = false;
+    };
+  }, [organizationId, canManage]);
+
+  const detach = async (): Promise<void> => {
+    const organization = organizationName ?? '';
+    onNotice?.(null);
+    const ok = await confirm({
+      title: t('detail.org.detach.title', { name: customerName, organization }),
+      message: t('detail.org.detach.message', { name: customerName, email: customerEmail, organization }),
+      confirmLabel: t('detail.org.detach.action'),
+      destructive: true,
+      action: () => apiClient.delete(`/api/v1/admin/customers/${customerId}/organization`),
+      describeError: (err) => (err instanceof ApiError ? err.envelope.error.message : t('detail.actionError')),
+    });
+    if (!ok) return;
+    onNotice?.(t('detail.org.detach.done', { name: customerName, organization }));
+    onChanged();
+  };
 
   return (
     <div className="space-y-2">
@@ -74,13 +131,17 @@ export function OrganizationAssignmentField({
           aria-busy={busy}
           onClick={(): void => {
             if (!orgId) return;
-            void run(() => apiClient.post(`/api/v1/admin/customers/${customerId}/organization`, { organizationId: orgId }));
+            void run(async () => {
+              await apiClient.post(`/api/v1/admin/customers/${customerId}/organization`, { organizationId: orgId });
+              // The last detach's message no longer describes where the customer is.
+              onNotice?.(null);
+            });
           }}
         >
           {t('detail.org.assign')}
         </Button>
       </div>
-      {organizationId ? (
+      {organizationId && canManage && isPersonal === false ? (
         <div className="space-y-1">
           <Button
             variant="ghost"
@@ -88,7 +149,7 @@ export function OrganizationAssignmentField({
             className="-ml-2"
             disabled={busy}
             aria-describedby="assign-org-unassign-hint"
-            onClick={(): void => void run(() => apiClient.delete(`/api/v1/admin/customers/${customerId}/organization`))}
+            onClick={(): void => void detach()}
           >
             {t('detail.org.unassign')}
           </Button>
@@ -107,6 +168,7 @@ export function OrganizationAssignmentField({
           {error}
         </p>
       ) : null}
+      {confirmDialog}
     </div>
   );
 }

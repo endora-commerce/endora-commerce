@@ -6,6 +6,7 @@ import type {
 } from '@endora-commerce/cms-components/components/render-context';
 import { FORM_FIELD_ERROR_CODES, type FormFieldErrorCode } from '@endora-commerce/contracts';
 import type { RequestContext } from '../api/client';
+import { countriesInOrder } from '../dictionary/country-order';
 import { fetchDictionary } from '../dictionary/client';
 import { tForLocale, type MessageKey } from '../i18n/messages';
 
@@ -168,7 +169,7 @@ export async function formsRenderContext(input: {
     headers(),
     cookies(),
     fetchDictionary({ ctx })
-      .then((registry) => registry.countries.map((country) => ({ code: country.code, label: country.label })))
+      .then((registry) => countriesInOrder(registry.countries, language).map((country) => ({ code: country.code, label: country.label })))
       // Without the dictionary a country field lists no country; the form still renders.
       .catch(() => [] as { code: string; label: string }[]),
   ]);

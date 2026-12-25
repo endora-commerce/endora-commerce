@@ -43,7 +43,7 @@ export function PlaceOrderButton({
   title,
   describedBy,
 }: {
-  blocked: PlaceOrderBlock;
+  blocked: PlaceOrderBlock | 'preview';
   label: string;
   /** Label shown while the order placement is in flight. */
   pendingLabel: string;

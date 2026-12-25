@@ -201,3 +201,42 @@ describe('channel member entity types (specs/196-newsletter-consents/ T003)', ()
     expect(ChannelMemberEntityTypeSchema.safeParse('newsletter-consent-definition').success).toBe(true);
   });
 });
+
+describe('storefrontOrigin on the public channel read', () => {
+  const identity = {
+    code: 'vip',
+    name: { en: 'VIP' },
+    defaultLanguage: 'pl-PL',
+    defaultCurrency: 'PLN',
+    languages: ['pl-PL'],
+    currencies: ['PLN'],
+    themeCode: null,
+    logoUrl: null,
+    anonymousAccess: true,
+    prefixDefaultLanguage: true,
+    urlLanguages: [{ languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: true }],
+    urlLanguageAliases: [],
+  };
+
+  it('accepts an origin, null, or no member at all (a backend that predates it)', () => {
+    expect(PublicSalesChannelSchema.parse({ ...identity, storefrontOrigin: 'http://vip.localhost:3000' }).storefrontOrigin).toBe(
+      'http://vip.localhost:3000',
+    );
+    expect(PublicSalesChannelSchema.parse({ ...identity, storefrontOrigin: null }).storefrontOrigin).toBeNull();
+    expect(PublicSalesChannelSchema.parse(identity).storefrontOrigin).toBeUndefined();
+  });
+
+  it('rejects what is not an origin: no URL, a path, a query, credentials or another scheme', () => {
+    for (const storefrontOrigin of [
+      'not a url',
+      'https://vip.example.com/pl',
+      'https://vip.example.com/',
+      'https://vip.example.com?x=1',
+      'https://user:pw@vip.example.com',
+      'ftp://vip.example.com',
+      '',
+    ]) {
+      expect(PublicSalesChannelSchema.safeParse({ ...identity, storefrontOrigin }).success, storefrontOrigin).toBe(false);
+    }
+  });
+});

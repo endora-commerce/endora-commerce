@@ -2,6 +2,8 @@
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
+import { Migration20261224T221500NewsletterAutomationStepIds } from '@endora-commerce/mod-newsletter/migrations';
+import { NewsletterEmailBlockService } from '../../../../packages/modules/newsletter/dist/backend/services/email-block.service.js';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
@@ -64,7 +66,9 @@ describe('newsletter automations (US4)', () => {
     provider = new InMemoryNewsletterProvider();
     pending = [];
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
+    const blocks = new NewsletterEmailBlockService(() => db.em(), newsletterTestCommandBus(() => db.em()));
     svc = new NewsletterAutomationService({
+      resolveEmbeds: (language) => blocks.resolveEmbeds(language),
       emFactory: () => db.em(),
       commandBus: newsletterTestCommandBus(() => db.em()),
       content: new NewsletterContentService(),
@@ -139,6 +143,26 @@ describe('newsletter automations (US4)', () => {
     await expect(svc.activate(bad.id, bad.version)).rejects.toMatchObject({ statusCode: 422 });
   });
 
+  it('sends the default footer with the newsletter subscription reason', async () => {
+    const content = {
+      root: { props: {} },
+      content: [{ type: 'transactional_emails.EmailInsertBlock', props: { id: 'f', code: 'newsletter_default_footer' } }],
+      zones: {},
+    };
+    const aid = await makeActive('once', [{ type: 'send', subject: 'Welcome', content }]);
+    const sub = db.em().create(NewsletterSubscriber, { email: 'a@x.test', status: 'active' });
+    await db.em().flush();
+    const runId = await svc.enrol(aid, sub.id);
+    await svc.processStep(runId!, 0);
+
+    expect(provider.sent).toHaveLength(1);
+    const [message] = provider.sent;
+    expect(message?.html).toContain('<hr');
+    expect(message?.html).toContain('this address is subscribed to our newsletter');
+    expect(message?.text).toContain('this address is subscribed to our newsletter');
+    expect(message?.text).toContain('Unsubscribe: u?');
+  });
+
   it('runs send -> wait N days -> send, honouring the delay', async () => {
     const aid = await makeActive();
     const sub = db.em().create(NewsletterSubscriber, { email: 'a@x.test', status: 'active' });
@@ -160,8 +184,9 @@ describe('newsletter automations (US4)', () => {
     expect(provider.sent).toHaveLength(1);
     expect(pending).toEqual([{ runId, stepIndex: 2, delayMs: 3 * 86_400_000 }]);
 
-    // Drain step 2 (send B) -> completes.
+    // Three days later: drain step 2 (send B) -> completes.
     pending = [];
+    await db.em().execute(`update "newsletter_automation_runs" set "next_step_at" = now() where "id" = ?`, [runId]);
     await svc.processStep(runId!, 2);
     expect(provider.sent.map((m) => m.subject)).toEqual(['A', 'B']);
     expect(pending).toEqual([]);
@@ -350,5 +375,269 @@ describe('newsletter automations (US4)', () => {
       const runs = await runsOf(aid, sid);
       expect(runs.map((r) => r.status).sort()).toEqual(['active', 'completed']);
     });
+  });
+
+  /**
+   * Issue #3169 — a paused automation holds the subscribers already in it. They
+   * stay at their step, whatever is done to the list meanwhile, and go on from
+   * it once the automation is active again; nothing is sent twice.
+   */
+  describe('pause and resume (issue #3169)', () => {
+    const DAY = 86_400_000;
+    const send = (subject: string): AutomationStep => ({ type: 'send', subject, content: tree(subject) });
+    const wait = (days: number): AutomationStep => ({ type: 'wait', days });
+    let seq = 0;
+
+    async function subscriber(): Promise<string> {
+      const sub = db.em().create(NewsletterSubscriber, { email: `pause-${(seq += 1)}@x.test`, status: 'active' });
+      await db.em().flush();
+      return sub.id;
+    }
+    const subjects = () => provider.sent.map((m) => m.subject);
+    const runOf = async (id: string) => {
+      db.em().clear();
+      return db.em().findOneOrFail(NewsletterAutomationRun, { id });
+    };
+    const pause = async (id: string) => svc.pause(id, (await svc.get(id)).version);
+    const activate = async (id: string) => svc.activate(id, (await svc.get(id)).version);
+    /** Runs the queued jobs that are due, and those they queue, as the worker would. */
+    async function drain(): Promise<void> {
+      for (;;) {
+        const due = pending.findIndex((job) => job.delayMs === 0);
+        if (due < 0) return;
+        const [job] = pending.splice(due, 1);
+        db.em().clear();
+        await svc.processStep(job!.runId, job!.stepIndex);
+      }
+    }
+    /** Lets `days` pass for a run: its step falls due that much earlier. */
+    async function pass(runId: string, days: number): Promise<void> {
+      await db.em().execute(
+        `update "newsletter_automation_runs" set "next_step_at" = "next_step_at" - make_interval(days => ?) where "id" = ?`,
+        [days, runId],
+      );
+      for (const job of pending.filter((candidate) => candidate.runId === runId)) {
+        job.delayMs = Math.max(0, job.delayMs - days * DAY);
+      }
+    }
+    /** An automation whose one run has sent A and waits three days for the step after the wait. */
+    async function waiting(steps: AutomationStep[] = STEPS): Promise<{ aid: string; runId: string; steps: AutomationStep[] }> {
+      const aid = await makeActive('once', steps);
+      const runId = (await svc.enrol(aid, await subscriber()))!;
+      await drain();
+      expect(subjects()).toEqual(['A']);
+      expect((await runOf(runId)).currentStep).toBe(2);
+      return { aid, runId, steps: (await svc.get(aid)).steps };
+    }
+    const edit = async (id: string, steps: AutomationStep[]) =>
+      svc.update(id, { expectedVersion: (await svc.get(id)).version, steps });
+
+    it('gives every step an id, and keeps it through an edit', async () => {
+      const { aid, steps } = await waiting();
+      expect(new Set(steps.map((step) => step.id)).size).toBe(3);
+      await pause(aid);
+      const edited = await edit(aid, [steps[0]!, steps[1]!, wait(1), { ...steps[2]!, subject: 'B2' } as AutomationStep]);
+      expect(edited.steps.map((step) => step.id)).toEqual([steps[0]!.id, steps[1]!.id, expect.any(String), steps[2]!.id]);
+    });
+
+    it('sends nothing that falls due during the pause, and sends it once, at once, after the activation', async () => {
+      const { aid, runId } = await waiting();
+      await pause(aid);
+      await pass(runId, 5);
+      await drain();
+      expect(subjects()).toEqual(['A']);
+      expect(await runOf(runId)).toMatchObject({ status: 'active', currentStep: 2 });
+
+      await activate(aid);
+      expect(pending).toEqual([{ runId, stepIndex: 2, delayMs: 0 }]);
+      await drain();
+      expect(subjects()).toEqual(['A', 'B']);
+      expect((await runOf(runId)).status).toBe('completed');
+    });
+
+    it('keeps the time of a delay that ends after the activation', async () => {
+      const { aid, runId } = await waiting();
+      const due = (await runOf(runId)).nextStepAt;
+      await pause(aid);
+      await pass(runId, 1);
+      await activate(aid);
+
+      expect(pending.at(-1)!.delayMs).toBeGreaterThan(2 * DAY - 60_000);
+      expect(pending.at(-1)!.delayMs).toBeLessThanOrEqual(2 * DAY);
+      expect((await runOf(runId)).nextStepAt!.getTime()).toBe(due!.getTime() - DAY);
+      await drain();
+      expect(subjects()).toEqual(['A']);
+    });
+
+    it('a long pause ends in one late e-mail, and the next one after its own wait', async () => {
+      const { aid, runId } = await waiting([send('A'), wait(3), send('B'), wait(3), send('C')]);
+      await pause(aid);
+      await pass(runId, 90);
+      await activate(aid);
+      await drain();
+      expect(subjects()).toEqual(['A', 'B']);
+      await pass(runId, 3);
+      await drain();
+      expect(subjects()).toEqual(['A', 'B', 'C']);
+    });
+
+    it('pausing and activating twice sends each step once', async () => {
+      const { aid, runId } = await waiting();
+      for (let i = 0; i < 2; i += 1) {
+        await pause(aid);
+        await activate(aid);
+      }
+      await pass(runId, 3);
+      expect(pending.length).toBeGreaterThan(1);
+      await drain();
+      expect(subjects()).toEqual(['A', 'B']);
+    });
+
+    it('holds a subscriber who had not got the first step yet, and lets nobody new in', async () => {
+      const aid = await makeActive();
+      const runId = (await svc.enrol(aid, await subscriber()))!;
+      await pause(aid);
+      await drain();
+      expect(subjects()).toEqual([]);
+      expect(await svc.enrol(aid, await subscriber())).toBeNull();
+      await activate(aid);
+      await drain();
+      expect(subjects()).toEqual(['A']);
+      expect((await runOf(runId)).currentStep).toBe(2);
+    });
+
+    it('sends nothing after it to a subscriber who unsubscribed during the pause', async () => {
+      const { aid, runId } = await waiting();
+      await pause(aid);
+      await pass(runId, 5);
+      const run = await runOf(runId);
+      await db.em().nativeUpdate(NewsletterSubscriber, { id: run.subscriberId }, { status: 'unsubscribed' });
+      await svc.cancelRunsForSubscriber(run.subscriberId);
+      await activate(aid);
+      await drain();
+      expect(subjects()).toEqual(['A']);
+      expect((await runOf(runId)).status).toBe('cancelled');
+    });
+
+    it('a job queued before an edit does not send a step early', async () => {
+      const { aid, runId, steps } = await waiting([send('A'), wait(3), send('B'), wait(9), send('C')]);
+      const stale = pending.splice(0);
+      await pause(aid);
+      await edit(aid, steps.slice(1));
+      await activate(aid);
+      await pass(runId, 3);
+      await drain();
+      expect(subjects()).toEqual(['A', 'B']);
+
+      // C stands where the old job says, and is nine days away.
+      expect((await runOf(runId)).currentStep).toBe(3);
+      await svc.processStep(runId, 3);
+      expect(stale).toHaveLength(1);
+      expect(subjects()).toEqual(['A', 'B']);
+      expect(pending.at(-1)!.delayMs).toBeGreaterThan(8 * DAY);
+    });
+
+    describe('the list is edited during the pause', () => {
+      async function afterEdit(change: (steps: AutomationStep[]) => AutomationStep[], original?: AutomationStep[]) {
+        const { aid, runId, steps } = await waiting(original);
+        await pause(aid);
+        await edit(aid, change(steps));
+        await pass(runId, 5);
+        await activate(aid);
+        await drain();
+        return runOf(runId);
+      }
+
+      it('the next step edited in place: its new content is sent', async () => {
+        await afterEdit(([a, w, b]) => [a!, w!, { ...b!, subject: 'B2' } as AutomationStep]);
+        expect(subjects()).toEqual(['A', 'B2']);
+      });
+
+      it('a step added before it: the added one is not sent', async () => {
+        const run = await afterEdit((steps) => [send('NEW'), ...steps]);
+        expect(subjects()).toEqual(['A', 'B']);
+        expect(run.status).toBe('completed');
+      });
+
+      it('a step before it removed: nothing is skipped', async () => {
+        const run = await afterEdit(([, w, b]) => [w!, b!]);
+        expect(subjects()).toEqual(['A', 'B']);
+        expect(run.status).toBe('completed');
+      });
+
+      it('the next step removed: the one that took its place is sent', async () => {
+        await afterEdit(([a, w, , c]) => [a!, w!, c!], [send('A'), wait(3), send('B'), send('C')]);
+        expect(subjects()).toEqual(['A', 'C']);
+      });
+
+      it('the list is shorter, with a step of its own left: it is sent', async () => {
+        await afterEdit((steps) => [steps[4]!], [send('A'), wait(3), send('B'), wait(3), send('C')]);
+        expect(subjects()).toEqual(['A', 'C']);
+      });
+
+      it('nothing of its own is left: the run is completed and nothing is sent', async () => {
+        const run = await afterEdit(([a]) => [a!]);
+        expect(subjects()).toEqual(['A']);
+        expect(run.status).toBe('completed');
+      });
+
+      it('a step already sent and moved behind it is not sent again', async () => {
+        await afterEdit(([a, w, b]) => [w!, b!, a!]);
+        expect(subjects()).toEqual(['A', 'B']);
+      });
+    });
+
+    it('a pause and an edit while a step is being sent: the run stays where the edit put it', async () => {
+      const { aid, runId, steps } = await waiting([send('A'), wait(3), send('B'), send('C')]);
+      await pass(runId, 3);
+      const original = provider.send.bind(provider);
+      provider.send = async (message) => {
+        provider.send = original;
+        const result = await original(message);
+        await pause(aid);
+        await edit(aid, [send('NEW'), ...steps]);
+        return result;
+      };
+      await drain();
+      expect(subjects()).toEqual(['A', 'B']);
+      expect(await runOf(runId)).toMatchObject({ status: 'active', currentStep: 3 });
+
+      await activate(aid);
+      await drain();
+      expect(subjects()).toEqual(['A', 'B', 'C']);
+      expect((await runOf(runId)).status).toBe('completed');
+    });
+  });
+
+  it('the migration names the steps of a stored automation, and what its runs have sent (issue #3169)', async () => {
+    const orm = db.em();
+    const migrate = async (direction: 'up' | 'down') => {
+      const migration = new Migration20261224T221500NewsletterAutomationStepIds(orm.getDriver() as never, orm.config);
+      await migration[direction]();
+      for (const query of migration.getQueries()) await orm.execute(query as string);
+    };
+    const aid = await makeActive();
+    const sub = orm.create(NewsletterSubscriber, { email: 'migration@x.test', status: 'active' });
+    await orm.flush();
+    const runId = (await svc.enrol(aid, sub.id))!;
+    await svc.processStep(runId, 0);
+
+    await migrate('down');
+    await orm.execute(`update newsletter_automations set steps = (select jsonb_agg(s - 'id') from jsonb_array_elements(steps) s) where id = ?`, [aid]);
+    const before = (await orm.execute(`select steps, version from newsletter_automations where id = ?`, [aid])) as Array<{ steps: AutomationStep[]; version: number }>;
+    await migrate('up');
+
+    orm.clear();
+    const after = await svc.get(aid);
+    expect(before[0]!.steps.every((step) => step.id === undefined)).toBe(true);
+    expect(after.steps.map(({ id: _id, ...step }) => step)).toEqual(before[0]!.steps);
+    expect(new Set(after.steps.map((step) => step.id)).size).toBe(3);
+    expect(after.version).toBe(before[0]!.version);
+    const sent = await orm.execute(`select step_id from newsletter_send_records where automation_run_id = ?`, [runId]);
+    expect(sent).toEqual([{ step_id: after.steps[0]!.id }]);
+
+    // The run goes on where it was.
+    await svc.processStep(runId, 1);
+    expect(await orm.findOneOrFail(NewsletterAutomationRun, { id: runId }, { refresh: true })).toMatchObject({ status: 'active', currentStep: 2 });
   });
 });

@@ -23,7 +23,7 @@ import {
   UnsavedChangesHint,
   type ScopePickerValue,
 } from '@endora-commerce/admin-kit/components';
-import { isDraftEqual, useDerivedKey } from '@endora-commerce/admin-kit/lib';
+import { isDraftEqual, useAuth, useDerivedKey } from '@endora-commerce/admin-kit/lib';
 import { PageBuilderEditor } from '../components/PageBuilderEditor.js';
 import {
   emptyPageBuilderData,
@@ -259,6 +259,9 @@ export function PageEditor(): ReactNode {
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
+  // Issue #3134 — without `cms.write` the page opens read-only and says why, instead of
+  // taking edits that only Save refuses.
+  const canWrite = useAuth().hasPermission('cms.write');
   const settingsPanel = usePageBuilderEditorSettingsPanel(isNew);
   const [page, setPage] = useState<CmsPageDetail | null>(null);
   // Issue #1495 (DEC-17) — opened on a fresh copy: the notice, and focus on its name.
@@ -526,6 +529,7 @@ export function PageEditor(): ReactNode {
   };
 
   const save = async (): Promise<boolean> => {
+    if (!canWrite) return false;
     if (scope.salesChannelIds.length === 0) {
       setError(t('pageEditor.errors.selectChannel'));
       settingsPanel.reveal();
@@ -672,8 +676,8 @@ export function PageEditor(): ReactNode {
   return (
     <PageBuilderEditorLayout
       settingsPanel={settingsPanel}
-      dirty={dirty}
-      onSave={save}
+      dirty={canWrite && dirty}
+      onSave={canWrite ? save : undefined}
       onDiscard={discard}
       header={
         <>
@@ -683,33 +687,40 @@ export function PageEditor(): ReactNode {
             titleActions={statusBadge ? <Badge variant={statusBadge.variant}>{t(statusBadge.labelKey)}</Badge> : undefined}
             actions={
               <div className="flex items-center gap-2">
-                <UnsavedChangesHint dirty={dirty} />
-                {!isNew && page?.status !== 'published' ? (
+                {canWrite ? <UnsavedChangesHint dirty={dirty} /> : null}
+                {canWrite && !isNew && page?.status !== 'published' ? (
                   <Button type="button" variant="outline" onClick={() => void lifecycle('publish')}>
                     {t('common.publish')}
                   </Button>
                 ) : null}
-                {!isNew && page?.status === 'published' ? (
+                {canWrite && !isNew && page?.status === 'published' ? (
                   <Button type="button" variant="outline" onClick={() => void lifecycle('archive')}>
                     {t('common.archive')}
                   </Button>
                 ) : null}
-                {!isNew && page?.status === 'archived' ? (
+                {canWrite && !isNew && page?.status === 'archived' ? (
                   <Button type="button" variant="outline" onClick={() => void lifecycle('unarchive')}>
                     {t('common.unarchive')}
                   </Button>
                 ) : null}
-                <SaveButtonGroup
-                  onSave={() => void save()}
-                  onSaveAndExit={() => void saveAndExit()}
-                  saving={saving}
-                  saveLabel={t('common.save')}
-                  savingLabel={t('common.saving')}
-                  saveAndExitLabel={t('common.saveAndExit')}
-                />
+                {canWrite ? (
+                  <SaveButtonGroup
+                    onSave={() => void save()}
+                    onSaveAndExit={() => void saveAndExit()}
+                    saving={saving}
+                    saveLabel={t('common.save')}
+                    savingLabel={t('common.saving')}
+                    saveAndExitLabel={t('common.saveAndExit')}
+                  />
+                ) : null}
               </div>
             }
           />
+          {canWrite ? null : (
+            <Alert>
+              <AlertDescription>{t('pageEditor.readOnly')}</AlertDescription>
+            </Alert>
+          )}
           {error ? (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -723,7 +734,8 @@ export function PageEditor(): ReactNode {
         </>
       }
       settings={
-        <>
+        // A disabled fieldset locks every control inside it, the pickers' own buttons included.
+        <fieldset disabled={!canWrite} className="contents">
           <EditorSection as="h3" title={t('pageEditor.metadata')}>
             {/*
               Keyed by language so each one's slug starts following (or not)
@@ -843,7 +855,7 @@ export function PageEditor(): ReactNode {
             <p className="text-xs text-muted-foreground">{t('pageEditor.share.help')}</p>
           </EditorSection>
           <ScopePicker value={scope} onChange={setScope} titleAs="h3" />
-        </>
+        </fieldset>
       }
       canvasBar={
         <ContentLanguageTabs
@@ -856,6 +868,7 @@ export function PageEditor(): ReactNode {
         <PageBuilderEditor
           data={currentData}
           onChange={setDraftData}
+          readOnly={!canWrite}
           // Issue #2961 — what the canvas completes while it loads is no draft: the first edit carries it.
           onLoadNormalized={ignoreLoadCompletion}
           contentKey={`${id ?? 'new'}:${activeLanguage ?? ''}`}

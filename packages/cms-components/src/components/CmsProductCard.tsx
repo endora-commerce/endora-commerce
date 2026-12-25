@@ -21,11 +21,12 @@ import { CardMoreIcon, type CardMoreIconName } from './card-more-icon.js';
  * least two (owner ruling of 2026-10-25; `unitPriceFractionDigits`).
  */
 function formatPrice(product: CmsProductSummary, locale: string): string | null {
-  if (!product.price) return null;
-  const amount = product.price.amount;
+  const shown = product.displayPrice ?? product.price;
+  if (!shown) return null;
+  const { amount } = shown;
   return new Intl.NumberFormat(locale, {
     style: 'currency',
-    currency: product.price.currency,
+    currency: shown.currency,
     minimumFractionDigits: 2,
     maximumFractionDigits: Number.isFinite(amount) ? unitPriceFractionDigits(amount) : 2,
   }).format(amount);
@@ -231,7 +232,12 @@ export function CmsProductCardView({
         {showStock && product.stockLevel != null ? (
           <span className="cmsc-pb-product-card__stock">{String(product.stockLevel)}</span>
         ) : null}
-        {price ? <span className="cmsc-pb-product-card__price">{price}</span> : null}
+        {price ? (
+          <span className="cmsc-pb-product-card__price">
+            {price}
+            {product.displayPrice ? <small> {product.displayPrice.label}</small> : null}
+          </span>
+        ) : null}
         {ctaLabel ? (
           <a href={localizePath(`/p/${product.slug}`)} className="cmsc-pb-product-card__cta">
             {ctaLabel}

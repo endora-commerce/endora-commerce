@@ -1,5 +1,407 @@
 # @endora-commerce/mod-seo
 
+## 0.117.0
+
+### Minor Changes
+
+- e43f928: The sitemap leaves out addresses that URL redirects would redirect.
+
+  - **Filter.** With `url_redirects` present, the per-channel sitemap omits every address a public redirect rule in force on the channel would redirect or answer `410` for, in that language only. The generator asks `urlRedirectMapPort.redirectSources` once per generation. A live page that is the source of a rule whose target only some signed-in buyers may see stays listed: that rule is not in the public map and never applies to a live page.
+  - **Staleness.** `url_redirects.rules.changed.v1` and `url_redirects.map.compiled.v1` each mark every channel's cached sitemap stale, so the next request rebuilds it.
+  - **Off.** While URL redirects is off, or on an instance without it, every address is listed as before. The manifest declares the edge as `nonBindingDependencies` kind `degrades-without` on `urlRedirectMapPort`.
+
+- 005a6a2: The products import can write the robots directive and the canonical page (spec 220). No import file has these columns yet: the file adapter that reads `SEO_PRODUCT_FILE_COLUMNS` comes with spec 216.
+
+  - `@endora-commerce/contracts`: `SEO_PRODUCT_FILE_COLUMNS` has the rows `seo:robots` and `seo:canonical`, both refusing `NULL`. `readSeoPageRobotsCell(cell)` reads a robots token in any letter case.
+  - `@endora-commerce/mod-seo`: a check for each column, refusing one cell at a time as `invalid_robots` or `canonical_*`. The SEO screen, the product save and a file refuse a canonical cell through the same check. `seoProductMetaWritePort` stores `robots` and `canonical` beside the five metadata fields. A product change drops the cached directives of the product's page only when its robots directive or canonical changed, not on every SEO change.
+  - `@endora-commerce/mod-import-export`: the import report has a sentence for each of these refusals (English and Polish).
+
+- 16f6eaa: The import/export files carry each page's robots directive and canonical page (specs 216 and 220).
+
+  - `@endora-commerce/contracts`: `SEO_META_SHEET_VALUE_COLUMNS` has the rows `robots` and `canonical`, after `ogImageUrl`; both refuse `NULL`.
+  - `@endora-commerce/mod-import-export`: the SEO metadata sheet exports and imports the two columns, and the products file's `seo:robots` and `seo:canonical` are documented.
+  - `@endora-commerce/mod-seo`: an import of the sheet and its undo write the two values, restore them, and announce the pages they changed, with every page that names one of them as its canonical page, through `SEO_PAGE_DIRECTIVES_CHANGED_EVENT`. An undo made while CMS is off names no key for a CMS page instead of failing.
+  - `@endora-commerce/mod-seo`: the storefront is told of up to 1 000 changed pages in one call instead of 200, which shortens a large import.
+
+- 1a230ce: Per-page robots directives and canonical overrides: stored, resolved, readable by a storefront and editable by an operator.
+
+  `@endora-commerce/contracts`:
+
+  - The package root now exports `seo-page-directives` and `seo-page-head`, so `resolvePageHead`, `parseSeoCanonicalOverride` and the rest are importable from `@endora-commerce/contracts` as well as through their subpaths.
+  - `ERROR_CODES.SEO_CANONICAL_INVALID`, answered `422` by an admin write whose canonical override is refused; `seoCanonicalInvalidDetailsSchema` / `SeoCanonicalInvalidDetails` is its `details`: `{ reason }`, a `SeoCanonicalProblem`, `target_self` (the page names itself) or `target_missing` (the named page does not exist). The reason is `@extensible unknown values: show the cell as refused, without a reason.`: keep a default branch.
+  - `upsertSeoMetaOverrideRequestSchema` accepts two optional members: `robots` (a `SeoPageRobotsToken`, `null` = inherit) and `canonical` (the override as one string: `self`, `<entityType>:<uuid>` or a storefront path; `null` = inherit). A request without them is unchanged.
+  - `SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity(entityType, entityId)` → `seo:directives:<type>:<id>`, the tag a storefront keeps a page's directives under; `seo` revalidates it when they change.
+
+  `@endora-commerce/mod-seo`:
+
+  - `PUT /api/v1/admin/seo/meta/:entityType/:entityId` saves `robots` and `canonical` for a category or a CMS page beside the other fields, and refuses a malformed, unsafe, query-carrying, protected or over-long path, a page naming itself, or a named page that does not exist with `422 SEO_CANONICAL_INVALID`. A product is still saved with the product only. The audit entry's `before` / `after` carry `robots` and `canonical`.
+  - `GET` on the same route answers, additively, `override.robots`, `override.canonical` and `directives: { robots, canonical, status }`, where `status` says per sales channel serving the page whether its canonical override applies there, and why not (`SeoDirectiveStatus`).
+  - `GET /api/v1/storefront/seo/directives/:entityType/:entityId?language=` answers a product's, category's or CMS page's directives on the request's sales channel: the robots pair, the address of an active canonical override, and the language versions left out of the sitemap and the alternates. Its members map onto `resolvePageHead`'s `directives`. `404` for a language or a page the channel does not serve; `503 MODULE_DISABLED` while `seo` is off. The sales channel's access rule applies, as on the meta read beside it.
+  - A canonical override applies when the page it names exists, is open to an anonymous visitor on the channel in that language, is not `noindex`, has no canonical override of its own and is not the source of a public URL redirect; a storefront path applies in its own language only. A page's own `noindex` always wins.
+  - New admin components for the product tab and the SEO screen to place: `RobotsSelect`, `CanonicalTargetField`, `DirectiveStatusList` and `NoindexCanonicalWarning`.
+  - Switching `seo` off withdraws every page's own directives too; nothing is deleted. Database migration `Migration20261222T185627SeoPageDirectives` adds five nullable columns to `seo_meta_overrides`; existing rows are unchanged.
+
+- 4cab802: **Breaking.** `SeoProductMetaPort` gains the required method `readDirectivesScoped(productId, scope)`, and each row `listScopesForProduct` answers gains the required `directives` (an empty array for a scope with no page directive). An implementation or a test double of that port outside this repository no longer compiles until it has both; a caller needs no change.
+
+  A product's robots directive and canonical override, at Global, a sales channel or a channel language, saved with the product.
+
+  `@endora-commerce/contracts`:
+
+  - `SEO_PRODUCT_DIRECTIVE_FIELDS` (`robots`, `canonical`) and `SeoProductDirectiveField`, a field set of its own beside `SEO_PRODUCT_META_FIELDS`; `PRODUCT_FIELD_SCOPE_SETS` gains `seo:robots` and `seo:canonical` (Global, Channel, Channel × language, no empty override); `FieldPath` is unchanged (the two ports that answer it carry no page directive).
+  - `scopedValueChangesSchema.seo` (the product scoped-values save) accepts `robots` (a `SeoPageRobotsToken`) and `canonical` (a canonical cell, as written) in the scoped write encoding. A `null` (empty override) is refused `not_emptyable`, `{ inherit: true }` at Global `inherit_at_global`; at Global, _Index, follow_ and `self` stand for no directive.
+  - `SeoProductMetaWritePort.readWithin` / `applyWithin` accept the two fields (`SeoProductWritableField`). A canonical cell with a problem, one naming the product being written, or one naming a page that does not exist is refused `422 SCOPED_VALUE_INVALID` with `details.fields[] = { field: 'seo:canonical', reason: 'invalid' }` and `details.code` `canonical_<reason>` (a `SeoCanonicalProblem`, `target_self` or `target_missing`). A row is deleted only when every column, the directives included, is empty.
+  - `SeoProductMetaPort.readDirectivesScoped(productId, scope)` → `SeoProductDirectivesScoped`: the two fields' scoped views (the canonical as its cell) and the canonical override's `SeoDirectiveStatus[]` on the scope's channels.
+  - `SeoProductMetaPort.listScopesForProduct` answers, additively, each row's `directives`.
+  - `SeoDirectiveStatus.pageNoindex` (optional): the page's own robots directive in force there is `noindex`, so an active canonical has no effect. The editors show such a row as not applying.
+
+  `@endora-commerce/admin-kit`:
+
+  - `CategorySelect` and `CmsPagePicker` accept the optional `invalid` and `ariaDescribedBy`, as `ProductPicker` does, so a host can tie its error to the field.
+
+  `@endora-commerce/mod-seo`:
+
+  - `GET /api/v1/admin/seo/meta/product/:entityId` answers, additively, `directives: { scoped: { robots, canonical }, status }`.
+  - The product editor's SEO tab has an _Indexing_ group: the robots directive and the canonical page at the editor scope, where the canonical applies per channel and language, and a warning when a `noindex` page names a canonical page.
+  - `CanonicalTargetField`'s `onChange` reports `undefined` for an unfinished choice (a kind with no page picked, an emptied path), so a host keeps what it had rather than reading it as _Not set_.
+  - A refused robots directive or canonical page is shown on its own field, and the status list says when it shows saved settings while a change is staged.
+  - A path canonical held by a page now names that page's own address, not the path as typed: another letter case or a trailing slash no longer puts a redirecting address into the page head. The stored path is not rewritten.
+  - Duplicating a product does not copy the two settings.
+
+  `@endora-commerce/mod-catalog`:
+
+  - The product save writes `seo.robots` and `seo.canonical` through `seo` in its one transaction and audit entry (`seo:robots@<scope>`, `seo:canonical@<scope>` cells); `product.updated.v1` names `seo`, as for the other SEO fields. With `seo` off such a save is `503 MODULE_DISABLED`.
+  - The scope overview lists the two fields; `SCOPED_VALUE_INVALID` has a sentence per canonical refusal token.
+
+- 4efdd33: The SEO screen's editor of a category or CMS page has an _Indexing_ section per language: the robots directive and the canonical page of the language row, saved with its metadata by `PUT /api/v1/admin/seo/meta/:entityType/:entityId`.
+
+  - Only what the operator changed is sent, the metadata fields included: a save never re-checks a stored canonical, and never writes an old title or description over one somebody else has saved since.
+  - A canonical refused with `422 SEO_CANONICAL_INVALID` shows its `details.reason` beside the field; an unknown reason is shown as refused, without a reason. After a refusal the screen says that nothing was saved, and the focus moves to the refused control.
+  - A warning when a `noindex` page names a canonical page; where the canonical applies, per channel and language, from the `GET`'s `directives.status`, and an alert when the CMS page is the home page, whose directives have no effect; where it is the home page on some sales channels only, the alert names them. The two fields are stacked, without source badges: the screen edits one row.
+  - While the form has unsaved changes the status list says it shows the saved settings; a validation refusal of `robots` is the robots select's error, worded by the screen (`directives.problem.robots_invalid`), not by the server.
+  - _Use inherited_ names the two directives among what it removes. Without `catalog:write` the section is read-only.
+  - New bundle keys `directives.screen.title`, `.hint`, `.home`, `.homeOn`, `.refused`, `.readOnly` (English and Polish).
+
+  In both directive editors (this screen and the product editor's SEO tab):
+
+  - The robots choices say what they do in plain words, with the stored token in brackets (`Keep out of search, follow links (NOINDEX, FOLLOW)`).
+  - `CanonicalTargetField`: a refusal under _This page_ or _Not set_ is the kind select's error (`aria-invalid`, `aria-describedby`) rather than a paragraph beside it.
+  - A kind of canonical page chosen without its page or path says that nothing is chosen yet and the saved setting stays (new key `directives.canonical.pending`).
+  - The product tab's _In force here_ note names an inherited canonical page by its name (new key `directives.canonical.named`).
+  - No channel id is shown while the channel names load: one placeholder row per status row, in a busy region (`DirectiveStatusSkeleton`).
+  - A refused robots choice reads `directives.problem.robots_invalid` in the product tab too.
+  - `CanonicalTargetField` takes `source` and shows where the canonical in force comes from, as `RobotsSelect` does. Both take `describedBy`, and both badges describe their control, as the product tab's _In force here_ notes do.
+  - `DirectiveStatusList` takes `labelledBy`: the host's heading names the list instead of a second copy of its text.
+
+  `@endora-commerce/mod-catalog`: the Polish label of the scope overview's robots field is _Dyrektywa dla robotów_, the name the SEO editors use.
+
+  In Polish, the _Default robots_ setting is named _Domyślna dyrektywa dla robotów_ (`settingLabels.seo.default_robots.name`), and the texts that quote it follow.
+
+- 7f4bfee: The SEO screen opens read-only with `catalog:read`, and the status list names the page a typed canonical path leads to.
+
+  - `GET /api/v1/admin/seo/meta/:entityType/:entityId` accepts `catalog:read` or `catalog:write`. For a `cms_page` it also takes `cms.read` or `catalog:write`, because the answer carries the page's own texts, a draft's included. `PUT` and `DELETE` keep `catalog:write`.
+  - The screen's route, sidebar entry and palette action follow `catalog:read`. Without `catalog:write` every field is disabled, neither Save nor _Use inherited_ is offered, one sentence says why, and the sitemap card, whose requests take `catalog:write`, is not shown.
+  - In both directive editors the status list says _Resolves to <type> “<name>”_ for a typed path held by a page. Each page is asked for once however many channels and languages lead to it. While the name loads, or where it cannot be read, the sentence with the type stays.
+  - `SeoDirectiveStatus.channelCode` (optional): the sales channel's code. The status list shows it to an administrator without `sales_channels:read`, who saw the channel's id before.
+
+- 15958b1: `SitemapSource` gains the optional `entitiesAtPaths(channel, items)`: which of the source's entities holds each (language, logical path) on the channel, as its current address (`live`) or as a former key its owner still redirects (`former`), keyed by `addressClassKey`. It applies no availability and no audience. A source that does not implement it is unaffected; its paths stay unverified. The built-in `products`, `categories` and `cms` sources implement it over the same lookups their URL address sources already run for `classifyPaths`.
+
+  SEO now checks a path canonical override against these sources every time it is evaluated. A path that is a page's current address on that channel and language is evaluated as that page, with every reason that can make it inactive. A path that is a former key reports that the target redirects. A path that no page holds stays active and unverified. Whether a path is the page's own address is now compared as the storefront router compares paths: letter case, trailing slash, percent-encoding and the default language's prefix are ignored. The stored path is never rewritten.
+
+  The editors' status list can name the page a path resolves to. When a product, category or CMS page changes, the storefront's cached directives of every page that names it by identity are dropped at once; a change of a product's own SEO fields also drops its own.
+
+- 328a41f: The sitemap leaves out the language versions a page's directives exclude.
+
+  `@endora-commerce/mod-seo`:
+
+  - A language version of a product, category or CMS page whose own robots directive is `noindex` there, or whose canonical override is in force there, is no longer listed in the channel's sitemap, and is not named as an alternate or as `x-default` of the page's other versions. The other versions stay listed. It applies to every sitemap source that declares a `seoEntityType`, whichever module registered it; a source without one is listed as before. The CMS page chosen as home is listed only as the home page, where its directives have no effect.
+  - The answer is the one the storefront directives read and the admin status give, evaluated once per rendered part: one query for the part's override rows that hold a directive — the only cost of a part where none does, which renders byte for byte as before — then one owner read per target type, one `entitiesAtPaths` call per answering source and one `redirectSources` call.
+  - A directive change (`seo.page_directives.changed`) marks the written page and every page naming it at the present sitemap sources of their type, on the event's channels, so their parts are rendered again within the sitemap's entity bound (2 minutes). A change of a canonical target's own address or availability is reported for the target only; the pages naming it follow at the next full build or the 6-hour refresh.
+  - Switching `seo` off still serves no sitemap; once it is on, the stored directives apply again.
+
+- 928318b: The SEO screen's sitemap card shows each channel's sitemap files, the state of its build and every problem with its fix.
+
+  - **`@endora-commerce/mod-seo`** — a row per active channel with its index address, whether `robots.txt` names it and why not, its state (not built, queued, building, built, failed) and its files, addresses and size. Expanding a row lists the files with their type, addresses, size and last change, each with a preview and a download; a file of a module that is off is shown as withheld. _Rebuild_ answers at once, the row follows the build and the screen says how it ended — rebuilt, failed, or ended without a new sitemap; a queued rebuild is not asked for twice, a channel that lists no sitemap offers none, and a row whose state cannot be read three times is no longer followed. The index's preview and download are in the row's action menu, and a failed preview or download is said on its row. A storefront URL that is not set, a host that does not match, a failed or interrupted rebuild and two channels on one host are each shown on the row with what to do; a host nobody reported is a quiet line in the opened row. On a narrow screen the files and size move into the opened row and the actions stay in view. New admin routes: `GET /api/v1/admin/seo/sitemap/:channelCode/files`, and `?file=` on `GET /api/v1/admin/seo/sitemap/:channelCode/xml`. `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` now answers `409 SITEMAP_NOT_ADVERTISED` (`details.advertised` says why) for a channel that lists no sitemap and asks for nothing, where it used to answer as if a rebuild had run. The _Open SEO_ palette action is also found by "sitemap index". While Redis is slow, the changes waiting to be marked are held as at most 10,000 ids per type; above that the whole type is marked.
+  - **`@endora-commerce/mod-i18n`** — the card's strings moved into the `seo` bundle: the `seo.sitemap.*` keys of the shared `core` bundle are removed.
+  - **`@endora-commerce/contracts`** — `ERROR_CODES.SITEMAP_NOT_ADVERTISED`, declared by `seo`.
+
+- f98cfe2: **Breaking.** Every sales channel gets a sitemap index with files of about 10,000 addresses, built in the background and stored, in place of one document built in a request.
+
+  **Breaking for custom storefronts: `GET /api/v1/catalog/sitemap.xml` answers another document.** It answered a `<urlset>` with every page; it now answers a `<sitemapindex>` that names files at the storefront's own address, such as `https://shop.example.com/sitemap-products-1.xml`. A storefront that proxies this route must also serve those files, from `GET /api/v1/storefront/seo/sitemap/files/:name`. The index does not name the file of the storefront's fixed pages: a storefront that wants it builds its index from `GET /api/v1/storefront/seo/sitemap` and serves the file from `GET /api/v1/storefront/seo/sitemap/pages?path=/&path=/catalog`. The route answers `404` for a channel that advertises no sitemap (closed to anonymous visitors, inactive, `NOINDEX`, or without a storefront address) and `503 SITEMAP_NOT_BUILT` with `Retry-After` until the first build. It answers on a channel closed to anonymous visitors as well, with that `404`.
+
+  - **`@endora-commerce/contracts`**: `SitemapSource`, `SeoSitemapSourceRegistry`, `createSitemapChangeRelay` and the shapes they use, through which a module adds a type of page to the sitemap; an optional `SitemapSource.seoEntityType` names the SEO entity type its pages have. The schemas of the storefront and administrator sitemap reads. The storefront crawler-files response gains `sitemapUrl`, `null` when the channel advertises no sitemap. New error code `SITEMAP_NOT_BUILT`.
+  - **`@endora-commerce/mod-seo`**: the registry `seoSitemapSourceRegistry`, the three storefront routes above, and administrator reads with the state of each channel's build, its last failure and its files. `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` answers `202` when the rebuild is queued. `SeoMetaOverride` is joined by `SitemapChannelState`, `SitemapFile` and `SitemapChannelHostCheck`; `SitemapCache` is removed and its table dropped, its content being derived. `sitemapOptions` keeps `baseUrl`, at which a sitemap is no longer advertised, and `staleAfterMs`, which now applies only without a queue. `bullmq` and `ioredis` are new peer dependencies.
+  - **`@endora-commerce/mod-seo` works without `cms`.** It no longer declares `cms` among its dependencies: with `cms` off, the sitemap leaves CMS pages out and the metadata of a CMS page answers `404`.
+  - **`@endora-commerce/mod-catalog`, `@endora-commerce/mod-cms`**: contribute the `products`, `categories` and `cms` sources. A channel's sitemap lists the categories assigned to it, or every category when none is assigned.
+  - **`@endora-commerce/mod-product-feeds`**: comments only.
+
+- e1ed942: **Breaking.** On an instance with the SEO module on, a category or catalogue listing with two or more filters is no longer indexed: such listings leave search results. To keep them, set _Do not index filtered listings_ to _Never_ for the sales channel.
+
+  Filtered listings can be kept out of search. The new setting _Do not index filtered listings_ (`seo.noindex_filtered_listings`, per sales channel, _Two or more filters_ by default) makes a category or catalogue listing with two or more filters `noindex, follow`, with no canonical link and no language alternates; _Never_ keeps the earlier behaviour. `GET /api/v1/storefront/seo/robots-policy` answers the rule in the optional member `listings`, and `@endora-commerce/contracts` adds its schema, `listingFilterCount`, `listingHasQuery`, `listingIsNoindex` and the shared vectors `seo-listing-robots.vectors`. In the reference storefront `/catalog?q=…` is `noindex, follow` on every instance, with no setting; the search page `/search` is a separate change. Filter landing pages stay indexable. See the 0.117.0 upgrade page.
+
+- 09527c1: **Breaking.** Issue #2670 — the storefront serves and links every category on its effective URL key at the request's sales channel and language.
+
+  - **`@endora-commerce/mod-catalog`**: new public route `GET /api/v1/catalog/categories/resolve/<key>` (optional `?channel=` and `?language=`). It answers `{ kind: 'category', categoryId, key, globalKey, paths: { canonical, alternates, xDefault } }` for the effective key; a `308` redirect for another current key of the category at that channel and language, a case variant of one, or a spelling the upgrade respelled; a `307` redirect for the effective key of another channel language; and `404 CATEGORY_NOT_FOUND` for a key of no reachable category (inactive, under an inactive ancestor, deleted or unknown). A respelled spelling whose redirect was switched off, or whose category is no longer reachable, answers that 404 too — never a redirect to another category that holds the same key in lower case. `?channel=` naming another channel than the one the request resolved answers `400 VALIDATION_FAILED`; a `?language=` the channel does not offer answers in the channel's default language. The route is the named parameter `:key`, and a key of up to 160 characters in any script reaches it. `GET /api/v1/catalog/categories` nodes and the product detail's `categories[]` carry `urlKey`, the effective key at the request's channel and language; `slug` stays the Global key, which `filter[category]` keeps narrowing by. Neither carries a path: a consumer builds the category's link with `categoryLogicalPath(urlKey)` from `@endora-commerce/contracts`.
+  - **`@endora-commerce/contracts`**: `CategoryNode` / `categoryNodeSchema` and `productDetailSchema.categories[]` gain the required `urlKey`. `categoryLogicalPath(key)` (`/c/<encoded key>`, before the language prefix) is the way to build a category's storefront link from it; the storefront localises the result.
+  - **`@endora-commerce/mod-seo`**: the sitemap lists each member category once per channel language on its effective key there, through `catalogCategoryReadPort.effectiveUrlKeys`. A member category under an inactive or deleted ancestor is no longer listed, since its key answers 404. `category.url_keys.updated.v1` and `category.updated.v1` mark every sitemap stale.
+  - **`@endora-commerce/mod-megamenu`**: category links and category trees link each category on its effective key at the menu's channel and language. `category.created.v1`, `category.updated.v1`, `category.deleted.v1` and `category.url_keys.updated.v1` drop every cached menu and post the storefront revalidation. The `categories` member of `MegamenuCrossModulePorts` now also picks `effectiveUrlKeys`.
+  - **`@endora-commerce/cms-components`**: the category list and grid blocks link each category on `categoryLogicalPath(urlKey)`, and on its Global key when the tree has no `urlKey`. `CmsCategoryNode` and `CatalogCategoryItem` gain an optional `urlKey`; `filterCategories` and `flattenCategories` carry it, and `categoryItemPath` builds the link. Selection by stored Global keys is unchanged.
+
+  **Breaking change.** `CategoryNode` / `categoryNodeSchema` and `productDetailSchema.categories[]` in `@endora-commerce/contracts` gain the required `urlKey`. An integrator that builds these values by hand — a theme's fixtures, a mock, a proxy that assembles a tree — must add it, or the value no longer type-checks or parses. One that only reads them needs nothing, and builds a category's link with `categoryLogicalPath(urlKey)`. The upgrade notes are _Category reads carry each category's URL key_ and _Categories get URL keys per sales channel and language_ on the 0.117.0 upgrade page.
+
+- 76c7bfd: SEO metadata columns in the products file (`specs/216-seo-metadata-import-export/`, PR-1 step B and the products export). Products only: no other entity gains SEO columns.
+
+  - `@endora-commerce/mod-import-export`: a products file can carry `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription` and `seo:ogImageUrl` at every scope of the products grammar (`seo:<field>`, `seo:<field>@<channel>`, `seo:<field>@<channel>/<language>`, `seo:<field>[<locale>]`). They are imported only through a profile with `allowSeoColumns` (**Allow SEO metadata columns**). The setting defaults to `false`, and every existing profile reads `false` after the migration, so an existing profile imports no SEO value until it is switched on. Through a profile without it, the columns are ignored and the report carries one `seo_columns_ignored` warning. Through a profile with it while `seo` is off, the whole file is refused with `400 VALIDATION_FAILED`, one header issue per SEO column. Each issue carries `code: 'seo_switched_off'` and its `column` beside `path` and `issue`, and the admin import screen words the refusal in the operator's language. A refused SEO cell is a field error with its own code (`too_long`, `unsafe_url`, `inherit_at_global`, `not_supported`), and the rest of the row is imported. These are new codes for new columns: no code the API already returned changes from `invalid`. A title over 60 characters or a description over 160 characters is imported with a `seo_display_length` warning (`column`, `limit`, `rows`, `firstRows`).
+  - `@endora-commerce/mod-import-export`: the products import hands rows to `catalogBulkImportPort.importProducts` in calls of at most 1 000 rows instead of one call per row. Each product is still its own transaction, so a refused row is reported on its own and the other rows are written.
+  - `@endora-commerce/mod-import-export`: `GET /api/v1/admin/export/products.csv?columns=all|catalog|seo` (default `catalog`). Existing callers see no byte change: the default export is the file as before, with no SEO column and no byte order mark, whether `seo` is on or off. `all` adds the SEO columns where any product holds its own SEO value, and `seo` is `sku` plus the SEO columns only. Both start with a UTF-8 byte order mark. The Global SEO columns come after the fixed columns, and a product without a Global value gets an empty cell there, not `INHERIT`. The scoped ones come after the catalog columns. `seo` answers `400` while `seo` is off, and `all` then carries no SEO column. When the SEO columns would take the file past 500 columns, the export answers `422 IMPORT_EXPORT_TOO_MANY_COLUMNS`, `details: { columns, limit }`. `catalog` is never refused for its width.
+  - `@endora-commerce/mod-import-export`: import profiles carry `allowSeoColumns: boolean` in every answer, and `POST` / `PATCH …/import-export/profiles` take it. The setting is audited like the profile's other settings.
+  - `@endora-commerce/contracts`: `importProfileSchema` gains `allowSeoColumns: boolean`. `createImportProfileRequestSchema` takes it as optional, default `false`, and `updateImportProfileRequestSchema` takes it alone. Code that builds an `ImportProfile` value by hand has to add the field. New exports: `importExportImportReportSchema` and `ImportExportImportReport` for the import centre's report, `importExportReportWarningSchema` for its warning kinds (`unmapped_locale`, `url_key_shadows_redirect`, `seo_columns_ignored`, `seo_display_length`), `IMPORT_REPORT_FIRST_ROWS_MAX`, `productsExportQuerySchema`, `PRODUCTS_EXPORT_COLUMNS_MAX` (500), `importExportTooManyColumnsDetailsSchema`, and `ERROR_CODES.IMPORT_EXPORT_TOO_MANY_COLUMNS`.
+  - `@endora-commerce/contracts`: `CatalogBulkImportPort.importProducts(rows, { dryRun, writeSeo })` adds the optional `writeSeo` option, and `exportScopedValues({ columns })` adds the optional `columns` option (`'all' | 'catalog' | 'seo'`). `ScopedValuesExport` gains the optional `globalColumns` and `seoScopedColumns`. Existing callers and implementations compile unchanged.
+  - `@endora-commerce/contracts`: `SeoMetaOverrideReadPort` (container name `seoMetaOverrideReadPort`) with `listProductOverrides(cursor, limit)`, and `SeoProductOverrideRow`.
+  - `@endora-commerce/contracts`: the product editor's save body (`scopedValueChangesSchema.seo.ogImageUrl`) uses `ogImageUrlSchema`. It now accepts a path on the site, such as `/media/drill.jpg`, and refuses writing an address with a user name or password, such as `https://user:pw@host/x`, which it accepted before. That address is refused with `400 VALIDATION_FAILED`, as other invalid values are. Only a save that writes `ogImageUrl` is checked: a value already stored like that does not block saving the product's other fields.
+  - `@endora-commerce/mod-seo`: provides `seoMetaOverrideReadPort`. `listProductOverrides` pages every stored product override, own values only, in (product, channel, language) order, using a keyset cursor of at most 1 000 rows a page. Resolving it while `seo` is off throws `ModuleDisabledError`.
+  - `@endora-commerce/mod-catalog`: `exportScopedValues` adds each product's own SEO values from `seoMetaOverrideReadPort` while `seo` is present. Values at a channel the product left, or in a language the channel dropped, are not exported. The new `degrades-without` edge on `seoMetaOverrideReadPort` reads: "the products export carries no SEO columns".
+
+- 4974914: **Breaking.** `SeoProductMetaWritePort` gains a required method, `checkCells(input: { cells: readonly SeoProductCellCheck[] }): Promise<SeoCellCheckAnswer[]>`. A caller of the port is unaffected. A class that implements the port outside `@endora-commerce/mod-seo`, such as an overlay's or a test double, no longer compiles until it adds the method. An implementation with no checks to make answers `{ ok: true, op: cell.op }` for each cell, in order. Ruled under D-307.
+
+  The seams for SEO columns in the products file (`specs/216-seo-metadata-import-export/`, PR-1 step A). Products only. No import or export adapter turns them on yet, so an import or an export behaves exactly as before.
+
+  - `@endora-commerce/contracts`: `SEO_PRODUCT_FILE_COLUMNS` lists the products file's SEO value columns as `SeoFileColumn` rows (`field`, `column`, `position`, `displayLength`, `nullCell`): `seo:title`, `seo:description`, `seo:ogTitle`, `seo:ogDescription`, `seo:ogImageUrl`. `SEO_TITLE_DISPLAY_LENGTH` (60) and `SEO_DESCRIPTION_DISPLAY_LENGTH` (160) are the lengths a title and a description are displayed at. `SeoColumnFamily` is the open `seo:${string}` family. `SeoProductCellCheck` and `SeoCellCheckAnswer` are the input and the answer of `checkCells`.
+  - `@endora-commerce/contracts`: `ProductImportCell.field` accepts `FieldPath | SeoColumnFamily`. It only widens what a caller may pass. `FieldPath` is unchanged. An implementation of `CatalogBulkImportPort.importProducts` that switches exhaustively on `cell.field` needs a branch for the other `seo:` names.
+  - `@endora-commerce/mod-seo`: `checkCells` answers a refusal code for each cell before anything is written, with the same codes a product save refuses with (`too_long`, `unsafe_url`, `inherit_at_global`, `invalid`) and `not_supported` for a field it does not know. It looks up whether each page exists once per page type per call, reading at most 1 000 ids at a time, and a page whose owning module (`catalog`, `cms`) is off counts as not existing. If `checkCells` itself throws, the products import call fails before anything is written. No code a product save already returns changes.
+  - `@endora-commerce/mod-catalog`: the composed products import service takes `importProducts(rows, { dryRun, writeSeo })`. With `writeSeo` set and `seo` present, a row's SEO cells are checked once per call and written in the row's own `product.scoped_values.import` Command, beside its other cells and in the same audit entry (`seo:<field>@<scope>` before and after). A refused cell becomes a field error for that cell, and the rest of the row applies. A cell equal to what is stored writes nothing. Without `writeSeo`, or with `seo` off, every SEO cell is still refused `not_supported`. `CatalogBulkImportPort` itself is unchanged.
+  - `@endora-commerce/mod-seo`: `readWithin` and `applyWithin` of `seoProductMetaWritePort` throw a plain `Error` for a field outside `title`, `description`, `ogTitle`, `ogDescription` and `ogImageUrl`, instead of answering it as inherited or dropping it. `applyWithin` refuses an op other than `set`, `empty` or `inherit` as `invalid` (422) instead of clearing the stored value. A caller that sends only those five fields and those three ops sees no change.
+  - `@endora-commerce/mod-catalog`: `product.updated.v1`, the product Commands' audit `changedFields` and their hook data now also list `seo:<field>` for each SEO field written, beside `seo` (for example `['name', 'seo', 'seo:title']`). This applies to the editor's save and to the products import. External webhook receivers of `product.updated.v1` get the same entries. A reader that looks for `seo` keeps working. A reader that compares the whole list exactly sees the extra entries.
+  - `@endora-commerce/mod-catalog`: the `seoProductMetaWritePort` absence sentence in the manifest now covers the products import.
+  - `@endora-commerce/mod-search`: a `product.updated.v1` whose every changed field is `seo` or `seo:<field>` no longer re-indexes the product, because search indexes no SEO field. An event without `changedFields`, or naming any other field, re-indexes as before.
+
+- 0520d29: The admin screens of the SEO metadata sheet of categories and CMS pages (`specs/216-seo-metadata-import-export/`, PR-4b).
+
+  - `@endora-commerce/mod-seo`: the SEO screen gains a **Recent imports** section at `/seo#recent-imports`. It lists the 20 most recent sheet imports with the time, the file, who imported it, the created, updated and removed counts and the status. **Undo import** asks first, stating the counts it is about to undo, then lists the overrides it left as they are because they changed since the import, each linking to the SEO editor of its page, which it brings into view. A link is named by the page's key in the sheet, or by its type and id once the page is deleted. An undo that restored nothing keeps the import undoable, and its button stays. A refused undo (`409 SEO_META_IMPORT_NOT_REVERTIBLE`, or `404` for an import that is gone) closes the dialog, shows the server's sentence in the section and reads the list again. On a phone, Undo sits among each card's actions. The section needs `catalog:write` and says so to an administrator without it. It keeps working while `import_export` is off; only its link to the import centre goes. English and Polish.
+  - `@endora-commerce/mod-import-export`: the import/export centre's _SEO metadata_ card imports the sheet in two steps. **Check CSV** posts the file's bytes to `POST /api/v1/admin/import/seo-meta?dryRun=true` with its name as `fileName` (trimmed, cut to 255 UTF-16 units without splitting a character, and left out when nothing remains), and the review's heading names the checked file. The report shows the overrides to create, change and remove, the unchanged and refused counts, the refused rows worded by their code (`not_found`, `ambiguous_key`, `invalid_entity_type`, `product_in_products_file`, `invalid_language`, `ambiguous_language`, `missing_identity`, `DUPLICATE_IN_FILE`), the refused cells and the warnings, `language_not_offered` and `key_differs` included. **Apply import** posts the same file again. After an apply that changed anything, a link opens Recent imports on the SEO screen. A file that is not UTF-8 is worded as on the other import screens, and a refused header names its unknown, missing and duplicate columns. The sheet's export is one plain download with no column choice. `RowErrorsTable` and `RefusedCellsTable` take an optional `title`; the sheet's lists say the refused rows and cells are left out while the rest applies. In the shared report lists a refused row carrying one of these codes is worded by it, whichever entity sends it; any other row shows its reason as before.
+  - `@endora-commerce/mod-seo` and `@endora-commerce/mod-import-export`: the command palette finds the SEO screen and the import/export centre by "SEO import", "SEO export" and "meta", and in Polish by "import SEO", "eksport SEO" and "metadane".
+  - `@endora-commerce/mod-seo` and `@endora-commerce/mod-import-export`: the module pages document undoing an import and the sheet's admin import steps, in English and Polish.
+
+- faf4824: The SEO metadata of categories and CMS pages can be exported and imported as a CSV file in the import/export centre (`specs/216-seo-metadata-import-export/`, PR-3).
+
+  - `@endora-commerce/mod-import-export`: a new entity, `seo-meta`, offered to holders of `catalog:write` while `seo` is on. `GET /api/v1/admin/export/seo-meta.csv` writes one row per override, with a UTF-8 byte order mark. `POST /api/v1/admin/import/seo-meta?dryRun=&fileName=` takes at most 10 MiB and 50 000 rows. A row names its page by `id` or `key` and its `language`; an empty cell changes nothing, `INHERIT` removes a value and `NULL` is refused. A refused row or cell does not stop the rest. The other entities' files and reports do not change.
+  - `@endora-commerce/mod-import-export`: two new `degrades-without` edges on `seo`, `seoMetaOverrideReadPort` and `seoMetaOverrideCommandPort`. While `seo` is off, the entity is not offered and answers `404`.
+  - `@endora-commerce/contracts`: `importExportImportReportSchema` gains the optional `outcomes`, which only this entity answers, and two warning kinds, `language_not_offered` and `key_differs`. `importId` may now be `null`, for this entity only: **code that reads `ImportExportImportReport.importId` as `string | undefined` has to handle `null`.** New exports: `seoMetaImportQuerySchema` and `SeoMetaImportQuery`.
+  - `@endora-commerce/contracts`: `SeoMetaOverrideReadPort` gains `exportSheetRows(cursor, limit)`, every stored override of a category or CMS page. **A class that implements the port outside `@endora-commerce/mod-seo`, such as a test double, no longer compiles until it adds the method.** A caller is unaffected.
+  - `@endora-commerce/mod-seo`: an undo of an SEO sheet import no longer inserts an override beside one of the same page that spells its language in another case; it lists a conflict. An undo that restored nothing leaves no audit entry and can be tried again. A page saved while a file is being imported is no longer counted as unchanged.
+
+- 6f0a2f9: **Breaking.** `CmsPageReadPort` gains the required method `listBySlugs(slugs)`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change.
+
+  The SEO metadata sheet of categories and CMS pages, inside `seo` (`specs/216-seo-metadata-import-export/`, PR-3).
+
+  - `@endora-commerce/contracts`: a new port, `seoMetaOverrideCommandPort` (`SeoMetaOverrideCommandPort.importOverrides(rows, { dryRun, fileName?, source? })`). It writes the title, description and Open Graph overrides of categories and CMS pages in one audited Command, `seo_meta_override.import`, or with `dryRun` answers the same report without a write. A row names its page by id or key and its language; its cells are `set` or `inherit`, keyed by a column of `SEO_META_SHEET_VALUE_COLUMNS`. A refused row or cell is in the report (`SeoMetaImportReport`, rows counted from 0) and the rest applies. More than `SEO_META_SHEET_ROWS_MAX` (50 000) rows is `400 VALIDATION_FAILED`.
+  - `@endora-commerce/contracts`: `CmsPageReadPort` gains `listBySlugs(slugs)`, every existing page whose own slug is one of these.
+  - `@endora-commerce/mod-seo`: `GET /api/v1/admin/seo/meta-imports` lists the 20 most recent imports, with who imported and the counts. `POST /api/v1/admin/seo/meta-imports/:id/revert` undoes one: every override goes back to its whole state before the import, except one changed since, which stays and is listed. An import already undone, or no longer among the 20 most recent, answers `409 SEO_META_IMPORT_NOT_REVERTIBLE`. Both routes need `catalog:write`.
+  - `@endora-commerce/mod-seo`: an import and its undo emit `SEO_META_CHANGED_EVENT` for the pages they changed, as the SEO editor's save does, so the storefront drops its copies.
+  - `@endora-commerce/mod-seo`: a migration adds two tables, `seo_meta_imports` and `seo_meta_import_items`. No existing table changes.
+  - `@endora-commerce/mod-seo`: a new `degrades-without` edge on `admin_users`. While it is off, the list of imports shows no administrator name.
+
+- 55d9e7d: `POST /api/v1/admin/seo/meta-imports/:id/revert` names each conflict's page by `key`, the Global URL key or slug the SEO metadata sheet writes, or `null` when the page is gone (`specs/216-seo-metadata-import-export/`). `seoMetaImportRevertResultSchema` requires it.
+
+### Patch Changes
+
+- e3c0f8e: The module page says which languages a page leaves out of its `hreflang` alternates when a public URL redirect rule covers their address, and that a category's former spellings answer whether or not the `seo` module is on.
+- 648a6cb: Module pages (English and Polish) describe how they meet the URL redirects module.
+
+  - `mod-cms`: renaming or moving a page now leaves an automatic permanent redirect from its old address, and from each nested page that moved with it, while URL redirects is on.
+  - `mod-catalog`: a category slug change leaves no redirect, and a URL redirects rule keeps the old address working; a URL redirects rule on a product's old address answers before the product's own redirect, and the two are switched separately.
+  - `mod-seo`: the product and blog redirects follow `seo`'s switch and the URL redirects rules do not; the two switches are independent.
+  - `mod-sales-channels`: how the default-language prefix switch affects a URL redirects rule with and without a language.
+
+- 8f69932: The storefront address service and the crawler-file preview now take the rung order and the origin rule from `pickStorefrontAddress` and `storefrontOriginOf` in `@endora-commerce/contracts`, which the URL redirects tester shares. The answers are unchanged: the same three rungs in the same order, and the same origin, refused for an address with credentials or a scheme other than `http(s)`.
+- 17115c6: Undoing an import of the SEO metadata sheet reports an override whose category or CMS page was deleted since as a conflict with the reason `missing`, and leaves it, instead of counting it as restored. An undo that met only such overrides is final, and the import is no longer offered for undo. The messages of _Recent imports_ name deleted pages beside overrides changed since. The name of an imported file is cut to 255 characters without splitting one.
+- 6aaabdd: A category without a description override has an empty derived description and Open Graph description, instead of the English sentence "Browse <name>." in every language (issue #2951). `GET /api/v1/admin/seo/meta/category/:entityId` answers `resolved.description` and `resolved.openGraph.description` as `""`, and the SEO screen shows an empty effective value as "—". Storefront pages never carried the sentence, and stored overrides are unchanged.
+- beae4b4: The documentation describes the sitemap index as it ships, in English and Polish.
+
+  - **`@endora-commerce/mod-seo`** — the SEO page describes the index and its files, their names and limits, what is listed per type and where each type's `lastmod` comes from, the channels without a sitemap, the cache headers, the storefront host check and the `x-sitemap-request-host` header, `robots.txt` and `llms.txt`, the custom-storefront routes, the log events behind the SEO screen's messages, and contributing a sitemap source. Its off-state section warns that switching SEO off withdraws every channel's sitemap and the `Sitemap:` line in `robots.txt`. The `llms.txt` example no longer lists the search page.
+  - **`@endora-commerce/mod-catalog`** — the product detail's `paths.xDefault`, and when it is `null`.
+  - **`@endora-commerce/mod-cms`** — switching CMS off keeps the sitemap, without CMS pages.
+  - **`@endora-commerce/mod-sales-channels`** — the _Storefront URL_ setting, and that a channel without a storefront address advertises no sitemap.
+  - **`@endora-commerce/mod-url-redirects`** — the sitemap files among the addresses a rule may not use, and one backend sitemap in place of two.
+
+- 1dad776: The SEO module's documentation says to run a worker that builds the sitemap of a very large catalogue with a heap limit (`--max-old-space-size`), with what a build of 500 000 products takes with and without one.
+- bc2c4c7: The sitemap follows changes within two minutes: only the files that hold a changed page are rendered again, and only those whose content changed are written.
+
+  - **`@endora-commerce/mod-catalog`, `@endora-commerce/mod-cms`** report the changes of their products, categories and pages to the sitemap themselves, a bulk import and a changed home page included.
+  - **`@endora-commerce/mod-seo`** follows the storefront address, languages, default robots and redirect rules of a channel, and the modules switched on or off. The whole sitemap is still refreshed every 6 hours, which repairs a change that was missed.
+
+- 6c940fc: A sitemap build that cannot read the URL redirect rules now fails under its own code, `redirects_unreadable`, and the sitemap card says so in plain words. The sitemap built before stays served, the build is retried by itself, and a channel that never had a sitemap keeps answering "not built yet". The storefront's index stays available while the rules cannot be read: only the file with the storefront's own pages answers 503. With URL redirects switched off there are no rules to read, and the build succeeds.
+- 6dccd07: The module description the platform modules screen shows beside the SEO switch (`manifest.description` and `module.description` in `i18n/en.json` and `i18n/pl.json`) now also says that switching SEO off withdraws every channel's sitemap and the `Sitemap:` line in `robots.txt`, so search engines lose the shop's sitemap-based discoverability.
+- daaeb60: - `@endora-commerce/mod-seo`: a conflict link under **Recent imports** opens the SEO editor in the conflict's language (`/seo?entityType=…&entityId=…&language=…`). A missing or malformed language keeps the editor's default, `en-US`. Every click on such a link moves to the editor again, the same link twice and another language of the same page included. The module page says so, in English and Polish.
+  - `@endora-commerce/mod-import-export`: on the products import, the refused cells of a check are titled in the future tense in Polish; after the import, in the past tense as before. The English title is unchanged.
+- 69369f9: The documentation says how to bring product, category and CMS page SEO metadata over from Magento 2, with a query for each, and how to split a large file.
+- 3543658: A CMS page's derived meta title and description on the SEO screen (`GET /api/v1/admin/seo/meta/cms_page/:entityId`) now come from the requested language only, as the storefront page carries them without an override: the meta title in that language, else the page's name in that language; the meta description in that language, else `""`. Before, a language without its own meta text showed another language's text as in force. Stored overrides and the storefront's output are unchanged.
+- 7bf6f35: The SEO documentation says when a category or a CMS page has no description. In the reference storefront, a category, a CMS page or a blog entry without a description of its own or from an SEO override no longer carries the shop's general `<meta name="description">`, nor `og:description` with it. The home page and `/catalog` keep it.
+- bad1c06: The sitemap leaves out a page's `x-default` link when a public URL redirect rule covers that address and the channel's default language carries a URL prefix, so the sitemap and the storefront's page head name the same alternates (issue #3095). The page's language versions stay listed. A rule on another language's address leaves the `x-default` in place.
+- 3360bab: Links to the import centre open it at the matching card: redirects, SEO metadata and, from the home screen, stock. _Import a file_ on the list of redirect imports is shown only to a role that may import redirects (#3130).
+- bd1a4d3: _Marketing → SEO_ → an override stored under another letter case of a language than the sales channels use (`en-us` beside `en-US`, typed in an earlier release) opens, is saved and can be removed under its stored spelling. It was not offered, and a save could go to another language than the one shown.
+
+  An error at a field of the product editor is announced by screen readers when it appears. `SEO_PRODUCT_META_MAX` is the one source of the SEO field lengths.
+
+- f859d8e: Polish: the dialog that undoes an SEO metadata import gives its counts as _Usunięte nadpisania do odtworzenia: 0_, which also reads right when there is nothing to restore. In the redirect form, the hint under _Kanał sprzedaży_ fits on a phone.
+- 86bf545: `GET /api/v1/storefront/sales-channel` answers `storefrontOrigin`: the origin of the channel's **Storefront URL** setting, else of `STOREFRONT_BASE_URL`, with any path dropped. It is `null` when neither is set, or when the value that applies is not an `http(s)` address or carries credentials. This is the origin the channel's sitemap lists. `PublicSalesChannelSchema` declares the member as optional and nullable, so a storefront that ignores it keeps working unchanged. The new export `configuredStorefrontOrigin({ setting, env })` from `@endora-commerce/contracts` applies the rule. `seo` now derives the sitemap origin through the same export, and the sitemap it serves is unchanged.
+
+  The reference storefront resolves canonical links, language alternates, `og:url`, breadcrumb, `Organization`, `ItemList` and `BlogPosting` structured data, and the `llms.txt` page links against that origin. It uses `NEXT_PUBLIC_SITE_URL` only when the channel names none, so a channel served on its own host names that host in its pages as in its sitemap. Canonical links an operator typed as absolute addresses are kept as written. Links inside a page stay relative. Where the backend's `STOREFRONT_BASE_URL` differs from the storefront's `NEXT_PUBLIC_SITE_URL`, canonical links move to the backend's value.
+
+- ff9c21b: The sitemap host check on the SEO › Sitemap card clears once requests on the channel's configured host are seen and none on another host for an hour, instead of staying _Host header does not match_ for 24 hours after the last mismatch. A mismatch is still reported first while traffic arrives on both hosts, and stands for 24 hours when no request on the configured host follows it.
+- e758bcc: The module pages (`docs/seo.md` and `docs/cms/index.md`, English and Polish) describe what the storefront now does: a page in one language names no `hreflang` alternates, neither itself nor `x-default`, as its sitemap entry names none; a page names an Open Graph image only when its address is an `http(s)` address, and a product then takes its next image; a product page carries `og:url`; a category page always carries its own Open Graph title and address; the product's structured data leaves out an empty description and names its address and images; and `llms.txt` links the fixed pages under the default language's prefix when it has one.
+- 22f9651: _Marketing → SEO_ → the overrides of a category or CMS page:
+
+  - The language is chosen from the sales channels' languages. It was typed, and a code no channel has (`pl` for `pl-PL`) was saved with a success message and never shown in the store. A language no channel uses is still offered where the page holds an override in it, marked as unused, so the override can be removed. An administrator who may not list the channels, or whose channel list cannot be read, still types it.
+  - Leaving the screen, choosing another type or page, or opening an address that names another page asks about unsaved changes. The draft was dropped without a word.
+  - A page opened by a link is named in the page picker, which stayed empty.
+  - An Open Graph image address the server would refuse is named at its field, here on saving and in the product editor's _SEO_ tab on leaving the field. The save answered an English message that named no field. An address stored earlier does not hold back another change.
+  - The text fields, here and in the product editor's _SEO_ tab, take no more characters than an override can hold (160 for titles, 400 for descriptions). A longer text refused the whole save without naming the field.
+
+  `GET /api/v1/admin/seo/meta/:entityType/:entityId` answers `overrideLanguages` as well: the languages the page holds an override in. `SeoMetaScopeEditor` gains the optional `leaveRef`.
+
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes
