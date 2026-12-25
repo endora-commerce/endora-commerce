@@ -127,6 +127,7 @@
   "entityType.cms_page": "CMS page",
   "entityType.blog_post": "Blog post",
   "entityType.blog_category": "Blog category",
+  "entityType.filter_landing_page": "Filter landing page",
   "target.noAddress": "No address on this channel",
   "target.keepRemainder": "keeps the rest",
   "channel.unknown": "Unknown channel",

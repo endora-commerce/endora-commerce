@@ -503,6 +503,15 @@ describe('RuleForm (T065)', () => {
     expect((product as HTMLOptionElement).value).toBe('product');
   });
 
+  // Issue #3215 — the type `filter_landing_pages` registers was shown as its code.
+  it('names a filter landing page', async () => {
+    state.entityTypes = [...REGISTERED_TYPES, 'filter_landing_page'];
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    fireEvent.change(field('form.field.targetKind'), { target: { value: 'entity' } });
+    expect(await within(field('form.field.entityType')).findByRole('option', { name: k('entityType.filter_landing_page') })).toHaveValue('filter_landing_page');
+  });
+
   it('picks the first registered type for a new entity target when products are not registered', async () => {
     state.entityTypes = ['cms_page', 'landing_page'];
     render('/url-redirects/new');

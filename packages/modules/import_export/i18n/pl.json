@@ -80,7 +80,7 @@
   "importProfiles.dialog.editTitle": "Edycja profilu importu",
   "importProfiles.field.name": "Nazwa",
   "importProfiles.field.sourceLanguageForGlobal": "Język źródłowy dla zakresu Global",
-  "importProfiles.field.sourceLanguageForGlobalHint": "Język pliku, którego wartości stają się wartością w zakresie Global, np. en_US. Zostaw puste, jeśli żaden język nie zapisuje wartości w zakresie Global.",
+  "importProfiles.field.sourceLanguageForGlobalHint": "Język pliku, którego wartości stają się wartością w zakresie Global, np. en-US. Zostaw puste, jeśli żaden język nie zapisuje wartości w zakresie Global.",
   "importProfiles.field.allowSeoColumns": "Zezwalaj na kolumny metadanych SEO",
   "importProfiles.field.allowSeoColumnsHint": "Pozwala temu profilowi zapisywać tytuły, opisy i wartości Open Graph SEO produktów. Zostaw wyłączone dla cyklicznych synchronizacji, aby ręcznie pisane teksty SEO nigdy nie zostały nadpisane.",
   "importProfiles.mapping.title": "Mapowanie języków",

@@ -161,12 +161,13 @@ export const targetKindLabels = defineEnumLabels<UrlRedirectRule['target']['kind
  * offered is `GET /target-entity-types`' answer (T157), and a type with no name here — one a later
  * module registers — is shown as registered.
  */
-export const entityTypeLabels = defineEnumLabels<'product' | 'category' | 'cms_page' | 'blog_post' | 'blog_category'>({
+export const entityTypeLabels = defineEnumLabels<'product' | 'category' | 'cms_page' | 'blog_post' | 'blog_category' | 'filter_landing_page'>({
   product: 'entityType.product',
   category: 'entityType.category',
   cms_page: 'entityType.cms_page',
   blog_post: 'entityType.blog_post',
   blog_category: 'entityType.blog_category',
+  filter_landing_page: 'entityType.filter_landing_page',
 });
 
 /** The channel-level compile warning, beside the per-rule ones that are health values. */
