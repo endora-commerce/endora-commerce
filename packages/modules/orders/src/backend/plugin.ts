@@ -47,6 +47,7 @@ import type {
   CartWritePort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CatalogProductUrlKeyReadPort,
   CustomerAccountReadPort,
   DeliveryMethodReadPort,
   FulfilmentStrategy,
@@ -193,6 +194,8 @@ export interface OrdersModuleOptions {
    * create path resolve from the modules that own the rows (feature 075).
    */
   catalogProductRead: CatalogProductReadPort;
+  /** The URL keys the buyer's order detail links its lines by. */
+  catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   /**
    * Feature 163 — `catalog`'s availability answer: placement refuses a line
    * whose product is no longer available at the order's (channel, language)
@@ -703,6 +706,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       pricingService: options.pricingService,
       resolveTaxRate: options.resolveTaxRate,
       catalogProductRead: options.catalogProductRead,
+      catalogUrlKeys: options.catalogUrlKeys,
       catalogProductAvailability: options.catalogProductAvailability,
       customerAccountRead: options.customerAccountRead,
       organizationDetails: options.organizationDetails,

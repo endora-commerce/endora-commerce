@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   InvoiceReadPort,
+  OrderLineReader,
   OrganizationDetailsPort,
   PaidOrderDetail,
   PaidOrderListPage,
@@ -12,6 +13,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { Order } from '../entities/order.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
+import { withProductSlugs, type OrderLineLinkDeps } from './order-line-links.js';
 
 const SCOPE_REASON = 'orders: orders billed to a related payer';
 
@@ -52,6 +54,8 @@ export class PaidOrderReadService implements PaidOrderReadPort {
       readonly organizations: Pick<OrganizationDetailsPort, 'findByIds'>;
       /** `invoices`' read port, or `null` while that module is absent (no documents listed). */
       readonly invoiceRead: () => Pick<InvoiceReadPort, 'listForOrder'> | null;
+      /** `catalog`'s reads behind a line's `productSlug`. */
+      readonly lineLinks: OrderLineLinkDeps;
     },
   ) {}
 
@@ -81,7 +85,14 @@ export class PaidOrderReadService implements PaidOrderReadPort {
     return { items, hasMore: rows.length > limit, cursor: rows.length > limit && last ? encodeCursor(last) : null };
   }
 
-  async find(payerOrganizationId: string, orderId: string): Promise<PaidOrderDetail | null> {
+  async find(payerOrganizationId: string, orderId: string, reader?: OrderLineReader): Promise<PaidOrderDetail | null> {
+    const detail = await this.#detail(payerOrganizationId, orderId);
+    if (!detail || !reader) return detail;
+    // Outside the system scope: which products the payer may open is the payer's own question.
+    return { ...detail, items: await withProductSlugs(this.deps.lineLinks, detail.items, reader) };
+  }
+
+  async #detail(payerOrganizationId: string, orderId: string): Promise<PaidOrderDetail | null> {
     return withSystemScope(SCOPE_REASON, async () => {
       const em = this.deps.emFactory();
       const order = await em.findOne(Order, { id: orderId, payerOrganizationId });
