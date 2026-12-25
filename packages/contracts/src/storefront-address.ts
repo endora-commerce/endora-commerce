@@ -8,6 +8,9 @@
  * and an address nobody configured (`fallback`) — and only the **origin** of a configured address
  * is ever called, never one carrying credentials.
  *
+ * `configuredStorefrontOrigin` combines the two into the origin a channel's pages and its sitemap
+ * both name (the storefront's `metadataBase`, `seo`'s sitemap).
+ *
  * The file is bundled into the admin and the storefront, so it stays pure (review 17): the caller
  * reads the setting and the environment variable and passes the values in. Nothing here reads a
  * setting, the environment or the network.
@@ -76,4 +79,23 @@ export function storefrontOriginOf(address: string): string | null {
   if (url.username !== '' || url.password !== '') return null;
   if (url.hostname === '') return null;
   return url.origin;
+}
+
+/**
+ * The origin a channel's storefront is configured at: the setting's, else the environment
+ * value's, through {@link pickStorefrontAddress} and {@link storefrontOriginOf}. Any path, query or
+ * fragment of the configured value is dropped. `null` when neither is configured, never the local
+ * development fallback, and `null` when the rung that answered is not a usable origin (credentials,
+ * another scheme, not an address): a broken setting is not passed over for the environment value.
+ *
+ * The one rule for "the origin a channel's pages and sitemap name": `seo`'s sitemap stamps it on
+ * every listed address and advertises no sitemap when it is `null`, and `sales_channels` serves it
+ * to the storefront as `PublicSalesChannel.storefrontOrigin`, the base of the page's canonical.
+ */
+export function configuredStorefrontOrigin(input: {
+  readonly setting: string | null | undefined;
+  readonly env: string | null | undefined;
+}): string | null {
+  const address = pickStorefrontAddress(input);
+  return address.source === 'fallback' ? null : storefrontOriginOf(address.url);
 }
