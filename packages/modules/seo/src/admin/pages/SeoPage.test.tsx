@@ -112,6 +112,12 @@ async function rowOf(code: string): Promise<HTMLElement> {
   return (await screen.findByText(code)).closest('tr')!;
 }
 
+/** The state column of a row: the same state is in a line under the channel while the card is narrow. */
+async function stateOf(code: string): Promise<HTMLElement> {
+  const main = await rowOf(code);
+  return main.querySelector<HTMLElement>(`#sitemap-state-${code}`)!.closest('td')!;
+}
+
 /** The alert of a row titled so; the row's badge carries the same words. */
 function alertTitled(region: HTMLElement, title: string): HTMLElement {
   const found = within(region).getAllByText(title).map((element) => element.closest<HTMLElement>('[data-slot="alert"]')).find((alert) => alert !== null);
@@ -171,8 +177,8 @@ describe('the sitemap card (217 T063)', () => {
     renderCard();
     expect(screen.getByTestId('sitemap-loading').getAttribute('aria-busy')).toBe('true');
     await act(async () => answer({ data: [row(), row({ salesChannelCode: 'b2b', salesChannelName: 'B2B', state: 'not_built', urlCount: null, byteSize: null, fileCount: 0, generatedAt: null })] }));
-    expect(within(await rowOf('retail')).getByText(tr('sitemap.state.built'))).toBeTruthy();
-    expect(within(await rowOf('b2b')).getByText(tr('sitemap.state.notBuilt'))).toBeTruthy();
+    expect(within(await stateOf('retail')).getByText(tr('sitemap.state.built'))).toBeTruthy();
+    expect(within(await stateOf('b2b')).getByText(tr('sitemap.state.notBuilt'))).toBeTruthy();
     expect(within(await rowOf('retail')).getByText('https://shop.example/sitemap.xml')).toBeTruthy();
     expect(within(await rowOf('retail')).getByText(tr('sitemap.addressSource.setting'))).toBeTruthy();
   });
@@ -203,10 +209,16 @@ describe('the sitemap card (217 T063)', () => {
     expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/seo/sitemap/retail/files');
 
     const products = within(table).getByText('sitemap-products-1.xml').closest('tr')!;
-    expect(within(products).getByText(sitemapTypeLabels.label((key) => tr(key), 'products'))).toBeTruthy();
-    expect(within(products).getByText(tr('sitemap.type.products'))).toBeTruthy();
+    // The type has a column; while the card is narrow, a line under the file's name says it instead (issue #3214).
+    const typeOf = (line: HTMLTableRowElement): string | null => line.cells[1]!.textContent;
+    expect(typeOf(products)).toBe(sitemapTypeLabels.label((key) => tr(key), 'products'));
+    expect(typeOf(products)).toBe(tr('sitemap.type.products'));
+    expect(products.cells[1]!.className).toContain('hidden');
+    const summary = within(products).getByTestId('sitemap-file-summary-sitemap-products-1.xml');
+    expect(summary.className).toContain('@3xl:hidden');
+    for (const text of [tr('sitemap.type.products'), '1,000', '146.5 KiB']) expect(summary.textContent).toContain(text);
     // A type with no label is shown by its code (FR-082).
-    expect(within(within(table).getByText('sitemap-landing-1.xml').closest('tr')!).getByText('landing')).toBeTruthy();
+    expect(typeOf(within(table).getByText('sitemap-landing-1.xml').closest('tr')!)).toBe('landing');
     const blog = within(table).getByText('sitemap-blog-1.xml').closest('tr')!;
     expect(within(blog).getByText(tr('sitemap.files.withheld', { module: 'blog' }))).toBeTruthy();
     expect(blog.getAttribute('data-withheld')).toBe('true');
@@ -254,13 +266,13 @@ describe('the sitemap card (217 T063)', () => {
     current = row({ state: 'queued' });
     await act(async () => accept({ data: { salesChannelCode: 'retail', state: 'queued' } }));
     expect(await screen.findByText(tr('sitemap.rebuildRequested', { channel: 'Retail' }))).toBeTruthy();
-    expect(within(await rowOf('retail')).getByText(tr('sitemap.state.queued'))).toBeTruthy();
+    expect(within(await stateOf('retail')).getByText(tr('sitemap.state.queued'))).toBeTruthy();
     await waitFor(() => expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/seo/sitemap/retail/status'));
 
     current = row({ state: 'building' });
-    expect(await within(await rowOf('retail')).findByText(tr('sitemap.state.building'))).toBeTruthy();
+    expect(await within(await stateOf('retail')).findByText(tr('sitemap.state.building'))).toBeTruthy();
     current = row({ state: 'built', generatedAt: '2026-12-22T10:00:00.000Z' });
-    expect(await within(await rowOf('retail')).findByText(tr('sitemap.state.built'))).toBeTruthy();
+    expect(await within(await stateOf('retail')).findByText(tr('sitemap.state.built'))).toBeTruthy();
     // The end of the build is said, replacing "requested" (WCAG 4.1.3).
     await waitFor(() => expect(headerStatus().textContent).toBe(tr('sitemap.rebuilt', { channel: 'Retail', count: '1,200', size: '200.0 KiB' })));
     const calls = getSpy.mock.calls.length;
@@ -309,7 +321,7 @@ describe('the sitemap card (217 T063)', () => {
     serve([row({ state: 'failed', failureCode: 'render_error', lastError: 'A file passed 50 MB', lastFailedAt: '2026-12-21T12:00:00.000Z' })]);
     renderCard();
     const region = await regionOf('retail');
-    expect(within(await rowOf('retail')).getByText(tr('sitemap.state.failed'))).toBeTruthy();
+    expect(within(await stateOf('retail')).getByText(tr('sitemap.state.failed'))).toBeTruthy();
     expect(within(region).getByText(tr('sitemap.problem.buildFailed.title'))).toBeTruthy();
     expect(within(region).getByText(/Server message: “A file passed 50 MB\.” Rebuild/)).toBeTruthy();
   });
@@ -317,8 +329,7 @@ describe('the sitemap card (217 T063)', () => {
   it('shows an unknown state or reason as its text (D-302)', async () => {
     serve([row({ state: 'paused' as SitemapChannelStatus['state'], advertised: 'embargoed' as SitemapChannelStatus['advertised'] })]);
     renderCard();
-    const main = await rowOf('retail');
-    expect(within(main).getByText('paused')).toBeTruthy();
+    expect(within(await stateOf('retail')).getByText('paused')).toBeTruthy();
     expect(within(await regionOf('retail')).getByText(tr('sitemap.notAdvertised.unknown.body', { reason: 'embargoed' }))).toBeTruthy();
   });
 
@@ -344,7 +355,7 @@ describe('the problem states of the sitemap card (217 T063b)', () => {
     expect(alert.textContent).toContain('Settings → Sales channels');
     expect(alert.textContent).toContain('STOREFRONT_BASE_URL');
     // The row's badge says it too: not only an alert, never only a tooltip.
-    expect(within(await rowOf('retail')).getByText(tr('sitemap.problem.originUnconfigured.title'))).toBeTruthy();
+    expect(within(await stateOf('retail')).getByText(tr('sitemap.problem.originUnconfigured.title'))).toBeTruthy();
     // A channel with no sitemap has no host to check.
     expect(within(region).queryByText(tr('sitemap.hostUnchecked.title'))).toBeNull();
   });
@@ -361,7 +372,7 @@ describe('the problem states of the sitemap card (217 T063b)', () => {
     expect(alert.textContent).toContain('in the X-Forwarded-Host or the Host header');
     expect(alert.textContent).not.toContain('2026-12-21T09:30');
     expect(alert.textContent).toMatch(/Dec 21, 2026/);
-    expect(within(await rowOf('retail')).getByText(tr('sitemap.problem.hostMismatch.title'))).toBeTruthy();
+    expect(within(await stateOf('retail')).getByText(tr('sitemap.problem.hostMismatch.title'))).toBeTruthy();
   });
 
   it('says the host was not checked quietly, in the opened row, never that it is fine', async () => {
@@ -673,15 +684,20 @@ describe('the code and UX review of the sitemap card (217 PR-5)', () => {
     expect(statusCalls()).toBe(3);
   });
 
-  it('keeps the actions in view and moves files and size into the opened row on a narrow card', async () => {
+  it('leaves a narrow card the channel and its actions, with the rest in a line below or in the opened row', async () => {
     serve([row()]);
     renderCard();
     const main = await rowOf('retail');
     const headers = screen.getAllByRole('columnheader');
     const header = (key: string): HTMLElement => headers.find((cell) => cell.textContent === tr(key))!;
     // Hidden below the container's `@3xl` width, shown above it.
-    for (const key of ['sitemap.column.files', 'sitemap.column.size']) expect(header(key).className).toMatch(/(^| )hidden( |$).*@3xl:table-cell|@3xl:table-cell.*(^| )hidden( |$)/);
-    expect(header('sitemap.column.urls').className).not.toContain('hidden');
+    for (const key of ['address', 'state', 'lastBuilt', 'files', 'urls', 'size'].map((column) => `sitemap.column.${column}`)) expect(header(key).className).toMatch(/(^| )hidden( |$).*@3xl:table-cell|@3xl:table-cell.*(^| )hidden( |$)/);
+    for (const key of ['sitemap.column.channel', 'sitemap.column.actions']) expect(header(key).className).not.toContain('hidden');
+    // Nothing on a phone shows that a table scrolls sideways (issue #3214): the state has a line under the channel.
+    const summary = within(await regionOf('retail')).getByTestId('sitemap-summary-retail');
+    expect(summary.className).toContain('@3xl:hidden');
+    expect(summary.textContent).toContain(tr('sitemap.state.built'));
+    expect(summary.textContent).toContain(tr('sitemap.column.lastBuilt'));
     // The actions cell sticks to the right edge of the scrolled table, over an opaque background.
     const actions = within(main).getByRole('button', { name: tr('sitemap.rebuildChannel', { channel: 'Retail' }) }).closest('td')!;
     expect(actions.className).toContain('sticky');
@@ -697,6 +713,8 @@ describe('the code and UX review of the sitemap card (217 PR-5)', () => {
     fireEvent.click(within(main).getByRole('button', { name: tr('sitemap.expand', { channel: 'Retail' }) }));
     const figures = await within(await regionOf('retail')).findByTestId('sitemap-figures-retail');
     expect(figures.className).toContain('@3xl:hidden');
+    expect(figures.textContent).toContain('https://shop.example/sitemap.xml');
+    expect(figures.textContent).toContain(`${tr('sitemap.column.urls')}1,200`);
     expect(figures.textContent).toContain(`${tr('sitemap.column.files')}3`);
     expect(figures.textContent).toContain(`${tr('sitemap.column.size')}200.0 KiB`);
   });

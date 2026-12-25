@@ -895,7 +895,13 @@ wyświetlania; integracja, która je pomija, działa dalej.
 **Netto i brutto na zamówieniu kupującego.** Cena jednostkowa i suma częściowa są netto,
 wartość pozycji i suma do zapłaty są brutto, i każda z tych kwot jest tak podpisana,
 niezależnie od tego, w których cenach sklep pokazuje swoją ofertę. Tak samo wygląda
-zamówienie, za które płaci organizacja kupującego, oraz zamówienie bez VAT.
+zamówienie, za które płaci organizacja kupującego, oraz zamówienie bez VAT. Tak samo podpisuje je
+e-mail z potwierdzeniem zamówienia.
+
+**Dopłata za płatność.** Gdy metoda płatności miała *Dodatkową opłatę*, zamówienie kupującego,
+zamówienie opłacane przez inną organizację, zamówienie w panelu i e-mail z potwierdzeniem pokazują
+dopłatę w osobnym wierszu, więc wiersze sumują się do kwoty końcowej. Bez dopłaty wiersza nie ma.
+Każda odpowiedź API z zamówieniem podaje ją w polu `paymentSurcharge` (`0`, gdy jej nie ma).
 
 **Co nie przenosi grup.** Faktury, zwroty, ponowne zamówienie (wypełnia koszyk), *zamów ponownie
 jako zapytanie ofertowe*, koszyk i checkout, e-maile, webhooki i przyjmowanie zamówień przez

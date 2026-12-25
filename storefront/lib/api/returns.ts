@@ -108,12 +108,12 @@ export interface ReturnReason {
 /** `POST /api/v1/returns` — a case against an order, or a complaint without one (180 §C3). */
 export type CreateReturnCaseInput = CreateReturnCaseRequest;
 
-export async function listMyReturns(sessionCookie: string): Promise<ReturnCaseSummary[]> {
-  return apiGetAuthed<ReturnCaseSummary[]>({ path: '/api/v1/returns', sessionCookie });
+export async function listMyReturns(sessionCookie: string, ctx?: RequestContext): Promise<ReturnCaseSummary[]> {
+  return apiGetAuthed<ReturnCaseSummary[]>({ path: '/api/v1/returns', sessionCookie, ...(ctx ? { ctx } : {}) });
 }
 
-export async function getMyReturn(sessionCookie: string, id: string): Promise<ReturnCaseDetail> {
-  return apiGetAuthed<ReturnCaseDetail>({ path: `/api/v1/returns/${id}`, sessionCookie });
+export async function getMyReturn(sessionCookie: string, id: string, ctx?: RequestContext): Promise<ReturnCaseDetail> {
+  return apiGetAuthed<ReturnCaseDetail>({ path: `/api/v1/returns/${id}`, sessionCookie, ...(ctx ? { ctx } : {}) });
 }
 
 export async function getReturnable(sessionCookie: string, orderId: string): Promise<ReturnableResponse> {
@@ -147,12 +147,13 @@ export async function createReturnCase(
 export async function getReturnFormConfig(
   sessionCookie: string,
   query: { kind?: 'return' | 'complaint'; orderId?: string } = {},
+  ctx?: RequestContext,
 ): Promise<ReturnFormConfig> {
   const qs = new URLSearchParams();
   if (query.kind) qs.set('kind', query.kind);
   if (query.orderId) qs.set('orderId', query.orderId);
   const suffix = qs.size > 0 ? `?${qs.toString()}` : '';
-  return apiGetAuthed<ReturnFormConfig>({ path: `/api/v1/returns/form-config${suffix}`, sessionCookie });
+  return apiGetAuthed<ReturnFormConfig>({ path: `/api/v1/returns/form-config${suffix}`, sessionCookie, ...(ctx ? { ctx } : {}) });
 }
 
 /** One file as a route handler read it from the customer's post. */

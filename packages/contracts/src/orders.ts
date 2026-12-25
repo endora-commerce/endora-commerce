@@ -358,6 +358,12 @@ export const orderSchema = z.object({
     .default([]),
   deliveryTotal: z.number().finite().nonnegative(),
   /**
+   * The payment method's surcharge, part of `total` (issue #3253): subtotal, tax,
+   * delivery and this one, less the discount, make the total. 0 when the reply
+   * does not carry it.
+   */
+  paymentSurcharge: z.number().finite().nonnegative().default(0),
+  /**
    * Issue #904 — the charges' parts per VAT rate, as the order stored them.
    * Absent or `null` on an order whose charges carry no VAT.
    */
@@ -2302,6 +2308,12 @@ export const paidOrderDetailSchema = paidOrderSummarySchema.extend({
   taxTotal: z.number().finite().nonnegative(),
   discountTotal: z.number().finite().nonnegative(),
   deliveryTotal: z.number().finite().nonnegative(),
+  /**
+   * The payment method's surcharge, part of `total` (issue #3253): subtotal, tax,
+   * delivery and this one, less the discount, make the total. 0 when the reply
+   * does not carry it.
+   */
+  paymentSurcharge: z.number().finite().nonnegative().default(0),
   /** The order's billing snapshot — the payer's address, company name and tax ID. */
   billingAddress: addressSnapshotSchema,
   payer: orderPayerSchema,
