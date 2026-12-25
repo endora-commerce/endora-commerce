@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { cookies, headers } from 'next/headers';
 import { notFound, permanentRedirect, redirect } from 'next/navigation';
+import { after } from 'next/server';
 import {
   httpsTargetHost,
   joinSegments,
@@ -10,6 +11,7 @@ import {
 import { backendBaseUrl } from '../env.mjs';
 import { SALES_CHANNEL_REQUEST_HEADER, channelHeaders } from '../channel/channel-header';
 import { LANGUAGE_PREFIX_REQUEST_HEADER, LANGUAGE_REQUEST_HEADER } from '../i18n/locale-path';
+import { reportNotFound } from './telemetry';
 
 /**
  * The not-found branch's question about URL redirect rules only some visitors may follow
@@ -201,7 +203,8 @@ const resolver = createLazyResolver({
 
 /**
  * In place of `notFound()` in a document route: redirect when a rule only this visitor may follow
- * answers the address, otherwise the plain 404. Never returns.
+ * answers the address, otherwise the plain 404, reported to the channel's not-found log. Never
+ * returns.
  *
  * The address is the one the visitor sent, rebuilt from what the middleware handed the render:
  * the language prefix and the logical path (`x-pathname`), and the query (`x-search`).
@@ -225,5 +228,6 @@ export async function notFoundOrRedirect(): Promise<never> {
     if (outcome.status === 308) permanentRedirect(outcome.location);
     redirect(outcome.location);
   }
+  reportNotFound(requestHeaders, after);
   notFound();
 }
