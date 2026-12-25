@@ -129,6 +129,17 @@ describe('AppShell — the command palette and unsaved changes (#3152)', () => {
     expect((screen.getByLabelText('Draft') as HTMLInputElement).value).toBe('Draft');
   });
 
+  it('Stay gives focus back to where it was before the palette opened', async () => {
+    renderShell(AppShell, { path: '/somewhere', content: <DirtyScreen /> });
+    const draft = screen.getByLabelText('Draft');
+    act(() => draft.focus());
+    const dialog = await openPalette();
+    await act(async () => fireEvent.click(rowOf(dialog, 'Open orders')));
+    await screen.findByRole('dialog', { name: 'Unsaved changes' });
+    await act(async () => fireEvent.click(screen.getByTestId('unsaved-changes-stay')));
+    expect(document.activeElement).toBe(draft);
+  });
+
   it('Discard opens the chosen screen', async () => {
     renderShell(AppShell, { path: '/somewhere', content: <DirtyScreen /> });
     const dialog = await openPalette();
