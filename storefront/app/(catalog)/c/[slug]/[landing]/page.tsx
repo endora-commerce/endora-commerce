@@ -109,7 +109,7 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   const { ctx, locale, modules, urlState } = await getServerContext();
   const search = await searchParams;
   const pageRequest = readListingPageRequest(search, { textQuery: false, landingPage: true });
-  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect();
+  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect({ onlyPageNumber: true });
   const pageRedirect = pageRequest.param.kind === 'redirect' ? pageRequest.param : null;
 
   const address = await landingAddress(routeSegment(slug), segment, ctx, modules);
@@ -156,7 +156,7 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   ]);
   const node = categoryNodeById(tree, category.categoryId);
   if (!node) return await notFoundOrRedirect();
-  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect({ onlyPageNumber: true });
   const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   // As on a category page: past the first page the visitor is paging through products.

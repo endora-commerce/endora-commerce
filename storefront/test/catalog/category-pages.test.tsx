@@ -35,6 +35,9 @@ vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => undefined }),
 }));
 
+const { reportNotFound } = vi.hoisted(() => ({ reportNotFound: vi.fn() }));
+vi.mock('../../lib/redirects/telemetry', () => ({ reportNotFound }));
+
 class NotFoundSignal extends Error {}
 vi.mock('next/navigation', () => ({
   notFound: () => {
@@ -194,6 +197,7 @@ async function status(read: Promise<unknown>): Promise<string> {
 }
 
 beforeEach(() => {
+  reportNotFound.mockReset();
   server.locale = 'pl-PL';
   server.languages = [];
   catalog.resolveCategoryKey.mockReset().mockResolvedValue(RESOLVED);
@@ -296,12 +300,15 @@ describe.each([
   it('a page past the end answers 404 when the count is known, too', async () => {
     catalog.listProducts.mockResolvedValue(numberedAnswer(126, { shown: 0, hasMore: false }));
     expect(await status(open({ page: '126' }))).toBe('404');
+    // Issue #3262 — the log keeps no query: it would list a listing that exists.
+    expect(reportNotFound).not.toHaveBeenCalled();
   });
 
   it.each([['abc'], ['0'], ['-1'], ['1.5'], ['25001'], [['2', '3']]])(
     'page=%j answers not found before anything is read (FR-003)',
     async (value) => {
       expect(await status(open({ page: value }))).toBe('404');
+      expect(reportNotFound).not.toHaveBeenCalled();
       expect(catalog.listProducts).not.toHaveBeenCalled();
       expect(catalog.resolveCategoryKey).not.toHaveBeenCalled();
     },
