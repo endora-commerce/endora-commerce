@@ -51,8 +51,7 @@ export function OrganizationAssignmentField({
   organizationId,
   organizationName,
   canManage,
-  notice,
-  onDetached,
+  onNotice,
   onChanged,
 }: CommonProps & {
   organizationId: string | null;
@@ -62,9 +61,13 @@ export function OrganizationAssignmentField({
   customerEmail: string;
   /** `customers:manage` — without it the detach is not offered (the server refuses it). */
   canManage: boolean;
-  /** What the last detach did, kept by the page: this field remounts on the new organization. */
-  notice?: string | null;
-  onDetached?: (message: string) => void;
+  /**
+   * Issue #3239 — what the last detach did, or `null` to clear it. The page keeps
+   * the status line, outside this field: the field remounts on the new
+   * organization, and a live region mounted with its text already in it is
+   * often not announced.
+   */
+  onNotice?: (message: string | null) => void;
 }): ReactNode {
   const t = useTranslation('customers');
   const { busy, error, run } = useAction(onChanged);
@@ -94,6 +97,7 @@ export function OrganizationAssignmentField({
 
   const detach = async (): Promise<void> => {
     const organization = organizationName ?? '';
+    onNotice?.(null);
     const ok = await confirm({
       title: t('detail.org.detach.title', { name: customerName, organization }),
       message: t('detail.org.detach.message', { name: customerName, email: customerEmail, organization }),
@@ -103,7 +107,7 @@ export function OrganizationAssignmentField({
       describeError: (err) => (err instanceof ApiError ? err.envelope.error.message : t('detail.actionError')),
     });
     if (!ok) return;
-    onDetached?.(t('detail.org.detach.done', { name: customerName, organization }));
+    onNotice?.(t('detail.org.detach.done', { name: customerName, organization }));
     onChanged();
   };
 
@@ -126,7 +130,11 @@ export function OrganizationAssignmentField({
           aria-busy={busy}
           onClick={(): void => {
             if (!orgId) return;
-            void run(() => apiClient.post(`/api/v1/admin/customers/${customerId}/organization`, { organizationId: orgId }));
+            void run(async () => {
+              await apiClient.post(`/api/v1/admin/customers/${customerId}/organization`, { organizationId: orgId });
+              // The last detach's message no longer describes where the customer is.
+              onNotice?.(null);
+            });
           }}
         >
           {t('detail.org.assign')}
@@ -159,9 +167,6 @@ export function OrganizationAssignmentField({
           {error}
         </p>
       ) : null}
-      <p role="status" className="text-sm text-muted-foreground">
-        {notice ?? ''}
-      </p>
       {confirmDialog}
     </div>
   );
