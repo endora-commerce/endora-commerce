@@ -34,6 +34,11 @@ import { SchedulePresetField, type FeedScheduleValue } from './SchedulePresetFie
  * carries the price book the feed is pinned to (issue #414), sent only when
  * the operator changed it — a pin to a book that no longer exists would
  * otherwise refuse every save of the other fields.
+ *
+ * The schedule is sent only when the operator changed it too (issue #3271): a
+ * feed stored with a schedule that can never run keeps it until the operator
+ * corrects it, and saving a rename is not refused for it. A refusal of the
+ * schedule is shown on the schedule field rather than in the save bar.
  */
 
 export interface FeedSettingsFormProps {
@@ -58,6 +63,7 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
   );
   const [schedule, setSchedule] = useState<FeedScheduleValue | null>(feed.schedule);
   const [error, setError] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -66,6 +72,7 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
   const save = async (): Promise<void> => {
     setBusy(true);
     setError(null);
+    setScheduleError(null);
     setSavedMessage(null);
     // Spec 202 FR-110 — what the file selects or prices is sent only when the operator changed it, so
     // a rename or a schedule change carries none of it (an administrator with restricted product
@@ -76,6 +83,7 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
       presentation !== feed.pricePresentation ||
       (presentation === 'gross' && nextTaxCountry !== (feed.taxCountry ?? null));
     const ruleChanged = JSON.stringify(selectionRule) !== JSON.stringify(feed.selectionRule ?? { kind: 'all' });
+    const scheduleChanged = JSON.stringify(schedule) !== JSON.stringify(feed.schedule);
     try {
       const result = await productFeedsClient.update(feed.id, {
         name: name.trim(),
@@ -83,12 +91,17 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
         ...(pricesChanged ? { pricePresentation: presentation, taxCountry: nextTaxCountry } : {}),
         ...(priceListId !== feed.priceListId ? { priceListId } : {}),
         ...(ruleChanged ? { selectionRule } : {}),
-        schedule,
+        ...(scheduleChanged ? { schedule } : {}),
       });
       onSaved(result.data);
       setSavedMessage(t('feeds.settings.saved'));
     } catch (err) {
-      // A refusal is shown in its own words (the server's translated sentence), without its code.
+      // A refusal is shown in its own words (the server's translated sentence), without its code;
+      // one about the schedule under the schedule, where the operator corrects it.
+      if (err instanceof ApiError && isScheduleRefusal(err)) {
+        setScheduleError(err.envelope.error.message);
+        return;
+      }
       setError(err instanceof ApiError ? err.envelope.error.message : err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
@@ -198,7 +211,11 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
           <EditorSection title={t('feeds.settings.schedule')}>
             <SchedulePresetField
               value={schedule}
-              onChange={setSchedule}
+              onChange={(next): void => {
+                setSchedule(next);
+                setScheduleError(null);
+              }}
+              serverError={scheduleError}
               nextRunAt={feed.nextRunAt}
               tooTight={feed.scheduleTooTightWarning}
               disabled={!canWrite}
@@ -225,4 +242,12 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
       />
     </div>
   );
+}
+
+/** A refusal whose `details.field` is the schedule or inside it (`schedule.cron`). */
+function isScheduleRefusal(error: ApiError): boolean {
+  const details = error.envelope.error.details;
+  if (details === null || typeof details !== 'object' || Array.isArray(details)) return false;
+  const field = (details as { field?: unknown }).field;
+  return typeof field === 'string' && (field === 'schedule' || field.startsWith('schedule.'));
 }
