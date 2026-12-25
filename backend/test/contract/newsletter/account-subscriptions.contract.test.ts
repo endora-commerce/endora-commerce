@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { customerNewsletterSubscriptionsSchema } from '@endora-commerce/contracts';
 import { CustomerAccount, NewsletterSubscriber } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -58,6 +59,39 @@ describe('GET /api/v1/admin/newsletter/subscribers?customerAccountId', () => {
     expect(await listed(`customerAccountId=${randomUUID()}`)).toEqual([]);
     // Without the filter the list is the one it was.
     expect((await listed(`q=${marker}`)).sort()).toEqual([owned, ownerless].sort());
+  });
+
+  it("tells the dialog what the account owns and, apart from it, what has only its address", async () => {
+    const subscriptions = async (id: string) =>
+      h.app.inject({ method: 'GET', url: `/api/v1/admin/newsletter/accounts/${id}/subscriptions`, cookies: ADMIN });
+    const read = async () => {
+      const res = await subscriptions(TEST_CUSTOMER_ID);
+      expect(res.statusCode, res.body).toBe(200);
+      return customerNewsletterSubscriptionsSchema.parse((res.json() as { data: unknown }).data);
+    };
+    const { email } = await h.em().findOneOrFail(CustomerAccount, { id: TEST_CUSTOMER_ID });
+    const before = await read();
+    expect(before.owned.map((item) => item.id)).toContain(owned);
+    expect(before.sameAddress).toBeNull();
+
+    const setAddress = (from: string, to: string) =>
+      h.em().getConnection().execute('update newsletter_subscribers set email = ? where email = ?', [to, from]);
+    await setAddress(`${marker}-ownerless@example.com`, email);
+    try {
+      const after = await read();
+      expect(after.sameAddress?.id).toBe(ownerless);
+      expect(after.owned.map((item) => item.id)).not.toContain(ownerless);
+      // What has ended is no question.
+      await h.em().getConnection().execute(`update newsletter_subscribers set status = 'unsubscribed' where id in (?, ?)`, [owned, ownerless]);
+      const ended = await read();
+      expect(ended.sameAddress).toBeNull();
+      expect(ended.owned.map((item) => item.id)).not.toContain(owned);
+    } finally {
+      await h.em().getConnection().execute(`update newsletter_subscribers set status = 'active' where id in (?, ?)`, [owned, ownerless]);
+      await setAddress(email, `${marker}-ownerless@example.com`);
+    }
+    expect((await subscriptions(randomUUID())).statusCode).toBe(404);
+    expect((await subscriptions('nobody')).statusCode).toBeGreaterThanOrEqual(400);
   });
 
   it('refuses an id that is none', async () => {

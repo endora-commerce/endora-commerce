@@ -13,6 +13,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { followConfirmationLink } from '../../helpers/newsletter-consents.js';
 import { channelUrlLanguages } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { NewsletterTokenHelper, clickDestinationHash } from '../../../../packages/modules/newsletter/src/backend/services/token.helper.js';
@@ -113,6 +114,7 @@ describe('Newsletter storefront routes (feature 048)', () => {
       payload: { email, channelCode: 'default', consents: MARKETING },
     });
     expect(subscribed.statusCode, subscribed.body).toBeLessThan(300);
+    await followConfirmationLink(h, email);
     const [subscriber] = (await h.em().getConnection().execute(
       `select id, version from newsletter_subscribers where email = ?`,
       [email],
@@ -220,6 +222,7 @@ describe('Newsletter storefront routes (feature 048)', () => {
       },
     });
     expect(res.statusCode).toBe(200);
+    await followConfirmationLink(h, email);
     const [row] = (await connection.execute(
       `select custom_fields from newsletter_subscribers where email = ?`,
       [email],
@@ -424,6 +427,7 @@ describe('Newsletter public subscribe — consents (feature 196)', () => {
       given: true,
     });
     expect(res.statusCode, res.body).toBe(200);
+    await followConfirmationLink(h, email);
     const records = (await h.em().getConnection().execute(
       `select c.code, c.type, c.text, c.language, c.source, c.granted_at, c.withdrawn_at, s.consent_at
          from newsletter_subscriber_consents c join newsletter_subscribers s on s.id = c.subscriber_id
@@ -469,6 +473,7 @@ describe('Newsletter public subscribe — consents (feature 196)', () => {
       source: 'cms-contact-form',
     });
     expect(res.statusCode, res.body).toBe(200);
+    await followConfirmationLink(h, email);
     const rows = (await h.em().getConnection().execute(
       `select distinct s.source as subscriber_source, c.source as consent_source from newsletter_subscriber_consents c
          join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,
@@ -483,6 +488,7 @@ describe('Newsletter public subscribe — consents (feature 196)', () => {
       source: 'partner-widget',
     });
     expect(res.statusCode, res.body).toBe(200);
+    await followConfirmationLink(h, email);
     const rows = (await h.em().getConnection().execute(
       `select distinct c.source, c.language from newsletter_subscriber_consents c
          join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,

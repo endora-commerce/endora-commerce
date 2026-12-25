@@ -17,6 +17,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, CustomerAccountEmailVerifiedEventV1Schema } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
 import { EventBus } from '@endora-commerce/platform/events';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
@@ -740,8 +741,18 @@ describe('customer_account.update_profile / .email_verified', () => {
     const account = seed(h.em);
     const first = new Date('2026-11-01T10:00:00Z');
 
+    const announced: unknown[] = [];
+    h.events.on(CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, (payload) => {
+      announced.push(CustomerAccountEmailVerifiedEventV1Schema.parse(payload));
+    });
+
     await asWorker(() => h.port.markEmailVerified(account.id, { verifiedAt: first }));
     await asWorker(() => h.port.markEmailVerified(account.id, { verifiedAt: new Date() }));
+
+    // Ids only, and only for the stamp that was set.
+    expect(announced).toEqual([
+      expect.objectContaining({ customerAccountId: account.id, organizationId: account.organizationId }),
+    ]);
 
     expect(account.emailVerifiedAt).toBe(first);
     expect(h.entries.map((e) => [e.action, e.stateBefore, e.stateAfter])).toEqual([

@@ -210,10 +210,13 @@ block*, *Storefront*, *Registration*, *Customer account*, *Admin* or *API*. A
 signup again adds new records and keeps the earlier ones. The subscriber's
 *Latest consent* (`consentAt`) is the time of the latest signup that recorded a
 consent; a signup that recorded none leaves it as it was, and is empty for a
-subscriber who never gave one. Under double opt-in the records are written at
-the signup, while the subscriber waits to confirm; confirming changes neither
-them nor *Latest consent*. A signup of an address that is already subscribed is
-the exception: see below.
+subscriber who never gave one.
+
+Under double opt-in a form's signup records nothing until its link is followed:
+the consents, the tags and the custom fields wait with the signup. The
+confirmation then writes them, the records with the time, the text and the source
+of the signup, and *Latest consent* with that same time. A signup whose link
+nobody follows leaves no consent record.
 
 ### Double opt-in for an address already known {#double-opt-in-known-address}
 
@@ -223,16 +226,18 @@ goes out after the answer. What the link then does depends on the address:
 
 | The address | Until the link is followed | When it is followed |
 | --- | --- | --- |
-| is new, or has not confirmed yet | it is `pending` and gets no campaign | it becomes `active` |
-| unsubscribed before | it is `pending` and gets no campaign | it becomes `active` and is taken off the suppression list |
+| is new, or has not confirmed yet | it is `pending`, without tags and consents of the signup, and gets no campaign | it becomes `active`, with the tags, custom fields and consents of the signup |
+| unsubscribed before | it is `pending` and gets no campaign | the same, and it is taken off the suppression list |
 | is subscribed | nothing changes: it keeps its status, tags and consents | the tags and custom fields of the signup are added, and each consent whose text differs from the one last given is recorded |
 
 An unsubscribe ends the earlier confirmation, so the address is asked again. The
 consent records of the earlier subscription stay, marked as withdrawn, and the
-new signup writes its own. *Confirmed* on the subscriber's page keeps the earlier
+new signup writes its own when it is confirmed. *Confirmed* on the subscriber's page keeps the earlier
 time until the new link is followed; every confirmation is also an entry in the
-audit log. A link belongs to one signup: a link sent before the unsubscribe
-answers that it is no longer valid.
+audit log. A link belongs to one signup. The same signup sent again keeps the
+links already sent valid; a signup with other consents, tags or fields takes the
+place of the one that waits, and an unsubscribe ends it. Their earlier links
+answer that they are no longer valid.
 
 One address is sent at most five confirmation e-mails in 24 hours. A signup above
 that is answered the same way and sends nothing; the link sent last still works.
@@ -246,11 +251,35 @@ unsubscribe or after an operator deactivated it, unless it bounced or complained
 The e-mail is sent once. A buyer who does not get it signs up again, which sends
 a new one.
 
-On the customer account the page shows the true state: a customer who
-unsubscribed and subscribes again there is told to confirm by e-mail, and one who
-is subscribed changes their tags at once. An address an operator adds through
-`POST /api/v1/admin/newsletter/subscribers` needs no second confirmation when it
-was confirmed once.
+An address an operator adds through `POST /api/v1/admin/newsletter/subscribers`
+needs no second confirmation when it was confirmed once.
+
+### The customer account {#customer-account}
+
+A subscriber belongs to the customer account that has **verified** the
+subscriber's address, however it signed up: in the footer, while registering, on
+the account page or through an operator. It is linked
+
+- at the signup, when an account has verified the address already;
+- when a customer verifies the address;
+- by the newsletter's daily check, which finds the ones left, for example those
+  who verified while the newsletter was off. It works through them in batches.
+
+A subscriber of one account is never moved to another. When a customer changes
+their address, the subscriber stays with the account and the newsletter goes on to
+the earlier address.
+
+A customer who has verified the address sees the true state on the account's
+**Newsletter** page: one who unsubscribed and subscribes again there is told to
+confirm by e-mail, and one who is subscribed changes their tags at once. When the
+newsletter still goes to an address the account used before, the page says so,
+without showing the address, and lets the customer end it.
+
+A customer who has not verified the address is asked to do that first, with
+**Send again** for the verification e-mail. They can sign up as in a public form;
+the page does not say whether the address is subscribed, and so does not end a
+subscription. The unsubscribe link in every newsletter e-mail works without an
+account.
 
 A subscriber an operator adds (the admin screen or
 `POST /api/v1/admin/newsletter/subscribers`) is not held to the required
@@ -303,13 +332,13 @@ nothing.
 Deleting a subscriber deletes its consent records with it; the address stays on
 the suppression list, so it is not e-mailed again. When a customer account is
 anonymised, the subscribers it owns are deleted the same way, with their
-records, and their addresses stay suppressed. A subscriber who signed up
-without an account is not touched, even with the same address.
+records, and their addresses stay suppressed. A subscriber that belongs to no
+account is not touched, even with the same address.
 
-Customers who tick the newsletter while registering, or who sign up in the
-footer, are not linked to their account. **Before you anonymise a customer, look
-the address up in the newsletter** (*Subscribers*, search by e-mail). Delete the
-subscriber only if the customer's e-mail is verified or the customer has
+A subscriber belongs to an account only once the customer has verified the
+address (see [The customer account](#customer-account)). **Before you anonymise a
+customer who has not verified it, look the address up in the newsletter**
+(*Subscribers*, search by e-mail). Delete the subscriber only if the customer has
 confirmed that the address is theirs.
 
 Deleting a customer account does not end its subscription by itself: until the
@@ -320,11 +349,18 @@ already selected. Leave it selected for a normal unsubscribe, as described
 above: the records stay as proof, and no e-mail is sent. Clear it if the
 customer wants to close only the account. Restoring the account later does not
 subscribe the customer again. An operator without `newsletter:read` or
-`newsletter:write` is not asked, and the subscription goes on. A subscription made without an account is never
-offered, even with the same address.
+`newsletter:write` is not asked, and the subscription goes on.
+
+A subscription that has the customer's address and belongs to no account is a
+question of its own, **not** selected: **End the newsletter subscription of the
+same e-mail address**. Select it only when you know that the address is the
+customer's.
 
 For an integration, `GET /api/v1/admin/newsletter/subscribers` takes
 `customerAccountId` and answers the subscriptions that account owns.
+`GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` answers
+what the dialog asks about: the active and pending ones the account owns
+(`owned`), and the one with its address that belongs to nobody (`sameAddress`).
 
 The newsletter hears an anonymisation as it happens. One that happens while the
 newsletter is switched off is caught by a daily check, which also deletes the
@@ -451,7 +487,8 @@ gone. An automation whose steps are invalid is still refused on activation with
 
 A reusable signup component (server action, tag-attachable), a double-opt-in
 confirmation landing, an unsubscribe page (optional reason), and an account
-panel showing subscription status + tags with subscribe/unsubscribe actions.
+panel showing subscription status + tags with subscribe/unsubscribe actions
+(see [The customer account](#customer-account)).
 
 **Consents on every signup.** Every first-party signup shows the consents of
 the *Consents* screen that apply to the page's sales channel, with their text in
@@ -587,8 +624,10 @@ only: a subscribe or resubscribe adds the consent source and the granted codes
 (`consentSource`, `consentCodes`), an unsubscribe the number of records it
 withdrew (`withdrawnConsentCount`), a delete the number of records deleted with
 the subscriber (`consentRecordCount`) — never a consent's text or language.
-A signup of an address that is already subscribed under double opt-in is marked
-`awaitingConfirmation`, and its confirmation names the codes it recorded.
+A form's signup under double opt-in is marked `awaitingConfirmation`: its codes
+are what was asked, and its confirmation names the codes that were recorded.
+Linking a subscriber to a customer account is `newsletter_subscriber.link_account`;
+it says that the owner changed, not to whom.
 Deleting the subscribers of an anonymised customer account is one entry,
 `newsletter_subscriber.erase_for_account`, filed under the account with the
 numbers of subscribers and records deleted. The address is on the subscriber, the
@@ -672,7 +711,8 @@ custom-field value. A hook that needs more reads the subscriber on `ctx.em`. In
 practice:
 
 - under double opt-in, `subscribe` ends `pending` and `confirm` follows when the
-  link is opened. Under single opt-in, `subscribe` ends `active` and no
+  link is opened. A form's signup adds its tags when it is confirmed, so its
+  `tagIds` are in the data of `confirm`. Under single opt-in, `subscribe` ends `active` and no
   confirmation follows. To act once per newly active subscriber, act when
   `status` is `active` and `previousStatus` is not;
 - a re-submitted sign-up of a subscriber who is already active runs

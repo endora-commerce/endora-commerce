@@ -543,6 +543,16 @@ export const account = defineMessages({
     /** Double opt-in: the sign-up waits for the link. */
     'account.newsletter.pending':
       'Almost there: check your inbox and confirm your subscription with the link we sent. No e-mail? Subscribe again to get a new one.',
+    /** The account has not verified its address: the page says nothing about the address. */
+    'account.newsletter.verifyFirst':
+      'Verify your email address to see and manage your newsletter subscription here. Open the link in our verification email.',
+    'account.newsletter.verifyFirst.unsubscribe':
+      'You can end the newsletter at any time without this: use the unsubscribe link in any newsletter email.',
+    /** The answer to a sign-up by such an account; it depends on the shop's opt-in setting alone. */
+    'account.newsletter.signedUp.pending': 'Check your inbox and confirm your subscription with the link we send you.',
+    'account.newsletter.signedUp.active': 'Thank you for subscribing.',
+    'account.newsletter.earlierAddress': 'The newsletter still goes to an email address you used before.',
+    'account.newsletter.earlierAddress.end': 'Stop sending to that address',
     'account.newsletter.tags': 'Tags: {tags}',
     'account.newsletter.reason': 'Reason (optional)',
     'account.newsletter.unsubscribe': 'Unsubscribe',
@@ -1532,6 +1542,14 @@ export const account = defineMessages({
     'account.newsletter.notSubscribed': 'Nie subskrybujesz naszego newslettera.',
     'account.newsletter.pending':
       'Jeszcze jeden krok: sprawdź skrzynkę i potwierdź subskrypcję linkiem, który wysłaliśmy. Nie ma e-maila? Zapisz się ponownie, aby dostać nowy.',
+    'account.newsletter.verifyFirst':
+      'Potwierdź swój adres e-mail, aby widzieć tu subskrypcję newslettera i nią zarządzać. Otwórz link z naszej wiadomości weryfikacyjnej.',
+    'account.newsletter.verifyFirst.unsubscribe':
+      'Bez tego też możesz w każdej chwili zakończyć subskrypcję: użyj linku do wypisania w dowolnym e-mailu z newsletterem.',
+    'account.newsletter.signedUp.pending': 'Sprawdź skrzynkę i potwierdź subskrypcję linkiem, który wyślemy.',
+    'account.newsletter.signedUp.active': 'Dziękujemy za zapis.',
+    'account.newsletter.earlierAddress': 'Newsletter nadal przychodzi na adres e-mail, którego używano wcześniej na tym koncie.',
+    'account.newsletter.earlierAddress.end': 'Zakończ wysyłkę na tamten adres',
     'account.newsletter.tags': 'Tagi: {tags}',
     'account.newsletter.reason': 'Powód (opcjonalnie)',
     'account.newsletter.unsubscribe': 'Wypisz się',

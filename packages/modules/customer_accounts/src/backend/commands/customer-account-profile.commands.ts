@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { LockMode } from '@mikro-orm/core';
 import {
+  CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT,
   ERROR_CODES,
   isUuidShape,
   normalizeEmailAddress,
+  type CustomerAccountEmailVerifiedEventV1,
   type CustomerAccountOutbox,
   type CustomerAccountProfilePatch,
   type CustomerAccountRecord,
@@ -105,6 +108,9 @@ export function makeUpdateCustomerAccountProfileCommand(input: {
  * the first timestamp and records nothing, since an entry per retry would say a
  * change happened that did not. Any account, removed ones included, as before.
  *
+ * The stamp that was set announces `customer_account.email_verified.v1`, ids
+ * only, once the root write has committed; a retry announces nothing.
+ *
  * `toResult` maps the stamped account to what the caller receives: the account
  * itself for `customerAccountCommandPort.markEmailVerified`, the published
  * result for the child Command of `customerAccountMemberCommandPort` (#2128).
@@ -118,10 +124,13 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
   },
   toResult: (account: CustomerAccount) => TResult,
 ): Command<TResult> {
+  // Set by `run` when it set the stamp; the bus calls `event` after it.
+  let verified: CustomerAccountEmailVerifiedEventV1 | null = null;
   return {
     action: 'customer_account.email_verified',
     objectType: 'customer_account',
     objectId: input.customerAccountId,
+    event: () => (verified ? { eventName: CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, payload: verified } : undefined),
     run: async ({ em }) => {
       const account = isUuidShape(input.customerAccountId)
         ? await em.findOne(CustomerAccount, { id: input.customerAccountId }, { lockMode: LockMode.PESSIMISTIC_WRITE })
@@ -133,6 +142,12 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
       if (account.emailVerifiedAt) return { result: toResult(account), skipAudit: true };
       account.emailVerifiedAt = input.verifiedAt;
       await em.flush();
+      verified = {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        customerAccountId: account.id,
+        organizationId: account.organizationId,
+      };
       return {
         result: toResult(account),
         before: { emailVerifiedAt: null },

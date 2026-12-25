@@ -280,6 +280,14 @@ unblock, a restore and a write that does not commit announce nothing. The
 anonymisation keeps its own `customer_account.anonymized.v1`. `api_keys`
 revokes the account's keys on all three.
 
+**Announcing a verified address.** When the stamp of `customer_account.email_verified`
+is set and committed, `customer_account.email_verified.v1`
+(`CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT`) is announced with the same four fields
+and no address. Verifying a verified address again announces nothing. A module that
+holds something by e-mail address asks `customerAccountReadPort.findVerifiedByEmails(emails)`
+for the live accounts that have verified those addresses; an account that merely
+has an address is not in the answer. `newsletter` links its subscribers this way.
+
 **Who wrote it.** The actor is the ambient one, never a parameter: an
 administrator inside an admin request, or under `withSystemScopeActingFor`; the
 **system** actor under `withSystemScope` in a worker, which records no

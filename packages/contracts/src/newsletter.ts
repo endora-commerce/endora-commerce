@@ -215,6 +215,21 @@ export const subscriberListResponseSchema = z.object({
 });
 export type SubscriberListResponse = z.infer<typeof subscriberListResponseSchema>;
 
+/**
+ * `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` —
+ * what still receives, or waits to receive, the newsletter for one customer account.
+ */
+export const customerNewsletterSubscriptionsSchema = z.object({
+  /** The subscribers the account owns. */
+  owned: z.array(subscriberSummarySchema),
+  /**
+   * A subscriber with the account's e-mail address that no account owns, as the
+   * account has not verified the address: whether it is the customer's is not known.
+   */
+  sameAddress: subscriberSummarySchema.nullable(),
+});
+export type CustomerNewsletterSubscriptions = z.infer<typeof customerNewsletterSubscriptionsSchema>;
+
 export const createSubscriberRequestSchema = z.object({
   email: emailSchema,
   tags: z.array(z.string().min(1)).optional(),
@@ -556,7 +571,13 @@ export const selfNewsletterStatusSchema = z.object({
   subscribed: z.boolean(),
   status: subscriberStatusSchema.nullable(),
   tags: z.array(z.object({ code: z.string(), name: z.string() })),
-  canManage: z.literal(true),
+  /**
+   * `false` until the account has verified its e-mail address: the answer then
+   * says nothing about the address (`subscribed: false`, `status: null`, no tags).
+   */
+  canManage: z.boolean(),
+  /** The newsletter still goes to an address the account used before; which one is not said. */
+  earlierAddress: z.boolean(),
 });
 export type SelfNewsletterStatus = z.infer<typeof selfNewsletterStatusSchema>;
 
@@ -572,6 +593,8 @@ export type SelfSubscribeRequest = z.infer<typeof selfSubscribeRequestSchema>;
 
 export const selfUnsubscribeRequestSchema = z.object({
   reason: z.string().max(2000).optional(),
+  /** Ends what still goes to an address the account used before, and nothing else. */
+  earlierAddress: z.literal(true).optional(),
 });
 export type SelfUnsubscribeRequest = z.infer<typeof selfUnsubscribeRequestSchema>;
 

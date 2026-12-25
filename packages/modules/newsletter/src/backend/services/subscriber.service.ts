@@ -11,6 +11,7 @@ import {
 } from '@endora-commerce/contracts';
 import { randomUUID } from 'node:crypto';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { NEWSLETTER_CONFIRMATION_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
@@ -62,7 +63,6 @@ export interface SubscribeInput {
   tags?: string[];
   customFields?: Record<string, string | number | boolean | null>;
   source?: string;
-  customerAccountId?: string | null;
   /** Who enters the address ({@link SubscribeEntry}); absent, `public`, which trusts it least. */
   entry?: SubscribeEntry;
   consents: SubscribeConsentsInput;
@@ -96,24 +96,12 @@ export interface SubscriberServiceDeps {
   resolveDefaultChannelId: () => Promise<string | null>;
   links: NewsletterLinkBuilder;
   /**
-   * `customer_accounts`' read model, for the one field the owner stamp needs:
-   * the organisation the owning account belongs to (feature 087, D-187).
-   *
-   * **Required**. The two optional slots below it are collaborators a
-   * composition may genuinely lack — a transport and an event emitter — and
-   * each has a defined behaviour when absent. This one has none: there is no
-   * composition in which an owned subscriber written with no organisation is
-   * correct, because
-   * `newsletter_subscribers_organization_attribution_chk` refuses that row.
-   * Making it optional would move the failure from this constructor to a
-   * Postgres error naming a constraint the caller never heard of, on the first
-   * signed-in subscribe rather than at composition.
-   *
-   * Resolved through `lazyPort`, so a switched-off `customer_accounts` refuses
-   * at the call with the 503 `MODULE_DISABLED` envelope rather than at
-   * composition time.
+   * `customer_accounts`' read model: which account has verified the address, and
+   * so owns the subscriber. Required: without the answer a subscriber would be
+   * written as nobody's while its account exists. The module is
+   * `nonDeactivatable`, so the port always answers.
    */
-  customerAccounts: CustomerAccountReadPort;
+  customerAccounts: Pick<CustomerAccountReadPort, 'findVerifiedByEmails'>;
   /** `emailMailer`, owned by `email`, as its published contract (feature 075). */
   mailer?: EmailMailerPort;
   /** `templateEmailPort`; absent, or without a definition, the plain mailer sends the English text. */
@@ -143,6 +131,13 @@ export interface SubscriberServiceDeps {
   consentCatalog: Pick<NewsletterConsentCatalog, 'resolveSubmission'>;
 }
 
+export const NEWSLETTER_SIGN_UP_REASON = 'newsletter: a sign-up by e-mail address';
+
+/** Runs `fn` in the system scope, entering one only where the caller is not in it already. */
+export function inSystemScope<T>(reason: string, fn: () => Promise<T>): Promise<T> {
+  return getTenantContext()?.mode === 'system' ? fn() : withSystemScope(reason, fn);
+}
+
 /**
  * The least time {@link NewsletterSubscriberService.signUp} takes to answer. The
  * writes it covers take a few milliseconds; the e-mail is not waited for.
@@ -159,53 +154,36 @@ export class NewsletterSubscriberService {
   constructor(private readonly deps: SubscriberServiceDeps) {}
 
   /**
-   * The organisation that owns a subscriber belonging to this account — feature
-   * 087 Group B, D-187.
-   *
-   * Total, and refuses rather than returning `null`:
-   * `customer_accounts.organization_id` is `NOT NULL` (D-178), so an account
-   * that resolves always has one, and an account that does not resolve is a
-   * caller naming a row that is not there. Either way there is no organisation
-   * to stamp, and a subscriber written without one is a buyer hidden from the
-   * representative who serves them — and absent from that representative's CSV
-   * export, which is the surface R-6 is about. So the write stops here, where
-   * the message can name the account, instead of at the constraint.
+   * The owner of an address: the account that has verified it, whoever enters
+   * the address. The session says nothing about it — a customer may have an
+   * address that is not theirs, and sign up with any other in the footer.
    */
-  async #organizationOf(customerAccountId: string): Promise<string> {
-    const account = await this.deps.customerAccounts.findById(customerAccountId);
-    if (!account) {
-      throw new Error(
-        `NewsletterSubscriberService: customer account ${customerAccountId} does not resolve, ` +
-          'so the subscriber it would own has no organisation to carry.',
-      );
-    }
-    return account.organizationId;
-  }
-
-  /** The caller's owner input, with the organisation a customer owner implies. */
-  async #resolveOwner(
-    customerAccountId: string | null | undefined,
-  ): Promise<ResolvedSubscriberOwner> {
-    if (customerAccountId === null || customerAccountId === undefined) return { kind: 'anonymous' };
-    return {
-      kind: 'customer',
-      customerAccountId,
-      organizationId: await this.#organizationOf(customerAccountId),
-    };
+  async #ownerOf(email: string): Promise<ResolvedSubscriberOwner> {
+    const [holder] = await this.deps.customerAccounts.findVerifiedByEmails([email]);
+    return holder
+      ? { kind: 'customer', customerAccountId: holder.customerAccountId, organizationId: holder.organizationId }
+      : { kind: 'anonymous' };
   }
 
   /**
-   * A public form's sign-up. The answer depends on the opt-in mode alone, and
+   * A sign-up by somebody who has not shown that the address is theirs: a public
+   * form's, and one in an account whose address is not verified. The answer
+   * depends on the opt-in mode alone, and
    * under double opt-in it always says that a confirmation was sent: the address
    * is confirmed, or its new consents are recorded, when the link is followed.
    * The e-mail goes out after the answer, so a failure to send it is logged.
+   *
+   * The address decides, not who is signed in: a customer's session reaches only
+   * the customer's own subscribers, so the write runs in the system scope.
    */
-  async signUp(input: Omit<SubscribeInput, 'entry' | 'customerAccountId'>): Promise<{ status: 'pending' | 'active' }> {
+  async signUp(input: Omit<SubscribeInput, 'entry'>): Promise<{ status: 'pending' | 'active' }> {
     const answerable = new Promise<void>((resolve) => setTimeout(resolve, PUBLIC_ANSWER_MS));
     const email = input.email.trim().toLowerCase();
     const submission = await this.#resolveSubmission(input);
     try {
-      const { confirmation } = await this.#write({ ...input, entry: 'public' }, email, submission);
+      const { confirmation } = await inSystemScope(NEWSLETTER_SIGN_UP_REASON, () =>
+        this.#write({ ...input, entry: 'public' }, email, submission),
+      );
       if (confirmation) {
         void this.sendConfirmation(confirmation, email, submission).catch((err: unknown) => {
           console.warn('[newsletter] the confirmation e-mail was not sent', {
@@ -281,9 +259,8 @@ export class NewsletterSubscriberService {
     status: NewsletterSubscriberHookData['status'];
     confirmation: { subscriberId: string; signupId: string | null } | null;
   }> {
-    // D-187 — resolved **before** the write, so a refusal leaves no owned,
-    // unattributed subscriber behind.
-    const owner = await this.#resolveOwner(input.customerAccountId);
+    // D-187 — resolved **before** the write: it is another module's answer.
+    const owner = await this.#ownerOf(email);
 
     const em = this.deps.emFactory();
     const existing = await em.findOne(NewsletterSubscriber, { email });
@@ -388,8 +365,14 @@ export class NewsletterSubscriberService {
    * The `newsletter_subscriber.unsubscribe` Command (issue #1381); the observability event
    * follows the commit.
    */
-  async unsubscribe(subscriberId: string, reason?: string): Promise<{ ok: boolean }> {
-    const outcome = await this.deps.commandBus.run(makeUnsubscribeSubscriberCommand({ subscriberId, reason }));
+  async unsubscribe(
+    subscriberId: string,
+    reason?: string,
+    options: { readonly ownedBy?: string } = {},
+  ): Promise<{ ok: boolean }> {
+    const outcome = await this.deps.commandBus.run(
+      makeUnsubscribeSubscriberCommand({ subscriberId, reason, ownedBy: options.ownedBy }),
+    );
     if (outcome.unsubscribed) {
       this.deps.emitEvent?.('newsletter.unsubscribed.v1', {
         subscriberId: outcome.unsubscribed.subscriberId,

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
@@ -11,7 +12,7 @@ import { NewsletterConsentDefinition } from '../entities/newsletter-consent-defi
 import { NewsletterCustomField } from '../entities/newsletter-custom-field.entity.js';
 import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
-import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
+import { NewsletterSubscriber, type NewsletterPendingSignup } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
 import { NewsletterTag } from '../entities/newsletter-tag.entity.js';
 import {
@@ -35,9 +36,10 @@ export const CONFIRMATION_SEND_WINDOW_MS = 24 * 60 * 60_000;
  * Who enters the address, which decides what double opt-in asks of one that has
  * a subscriber already.
  *
- * - `public` — a form anybody may fill in. Only the link in the e-mail changes a
+ * - `public` — a form anybody may fill in, and the account of a customer who has
+ *   not verified the address. Only the link in the e-mail changes a
  *   subscription: an active one is left as it is until then.
- * - `account` — the signed-in customer, in their own account. An active
+ * - `account` — the signed-in customer whose verified address it is. An active
  *   subscription takes the tags and consents at once.
  * - `operator` — the admin API. An address confirmed once needs no second
  *   confirmation, also after an unsubscribe.
@@ -58,6 +60,7 @@ export interface SubscribeSubscriberPlan {
   readonly salesChannelId: string | null;
   readonly mode: 'single' | 'double';
   readonly entry: SubscribeEntry;
+  /** The account that has verified the address, whoever enters it; `anonymous` when none has. */
   readonly owner: ResolvedSubscriberOwner;
   readonly source: string | null;
   readonly tags?: readonly string[] | undefined;
@@ -114,6 +117,9 @@ export interface SubscribeSubscriberResult {
  * `first_granted_at` is stamped once (FR-002, research R-5). The entry adds the
  * consent source and the granted codes — never a text, a language or the
  * address (FR-011). Hook and outbox data are unchanged.
+ *
+ * A form's sign-up that waits for its link records none of that yet: what it
+ * asked is kept as `pendingSignup.proposal`, and the confirm Command writes it.
  */
 export function makeSubscribeSubscriberCommand(
   plan: SubscribeSubscriberPlan,
@@ -173,30 +179,35 @@ export function makeSubscribeSubscriberCommand(
       }
       const grants = plan.consents.grants;
       const consentCodes = grants.map((grant) => grant.code).sort();
-      if (plan.entry === 'public' && plan.mode === 'double' && subscriber.status === 'active') {
-        // The subscription, its tags and its consents stay as they are until the
-        // link is followed (`confirm-subscriber.command.ts`).
-        // Where no e-mail may go out, the sign-up its last link belongs to stays.
+      if (plan.owner.kind === 'customer' && !subscriber.customerAccountId) {
+        // The adoption: nobody owned the subscriber, and an account has verified
+        // the address since. D-187 — the account and the organisation move
+        // together. A subscriber of another account is never moved.
+        em.assign(subscriber, ownerColumns(plan.owner));
+      }
+      if (
+        plan.mode === 'double' &&
+        (plan.entry === 'public' ||
+          (plan.entry === 'account' && subscriber.status !== 'active'))
+      ) {
+        // Nothing is recorded until the link is followed
+        // (`confirm-subscriber.command.ts`): an active subscription stays as it
+        // is, any other one waits. Where no e-mail may go out, the sign-up its
+        // last link belongs to stays.
         const sends = mayConfirm && takeConfirmationSend(subscriber, plan.consents.grantedAt);
-        const signupId = randomUUID();
-        if (sends) {
-          subscriber.pendingSignup = {
-            id: signupId,
-            proposal: {
-              source: plan.consents.source,
-              grantedAt: plan.consents.grantedAt.toISOString(),
-              grants: grants.map(({ code, type, text, language }) => ({ code, type, text, language })),
-              tags: [...(plan.tags ?? [])],
-              customFields: { ...(plan.customFields ?? {}) },
-            },
-          };
+        if (subscriber.status !== 'active') {
+          // Ended: a link sent before the unsubscribe confirms nothing.
+          if (subscriber.status !== 'pending') subscriber.pendingSignup = { id: randomUUID() };
+          subscriber.status = 'pending';
         }
-        const confirmation = sends ? { signupId } : null;
+        if (sends) subscriber.pendingSignup = waitingSignup(subscriber.pendingSignup, plan);
+        const confirmation = sends ? { signupId: subscriber.pendingSignup!.id } : null;
         await em.flush();
         return {
           result: {
             subscriber: await subscriberHookData(em, subscriber, previousStatus),
-            applied: false,
+            // An address that was not subscribed is on the list now, waiting.
+            applied: subscriber.status === 'pending',
             confirmation,
           },
           after: {
@@ -207,11 +218,6 @@ export function makeSubscribeSubscriberCommand(
             awaitingConfirmation: true,
           },
         };
-      }
-      if (plan.owner.kind === 'customer' && !subscriber.customerAccountId) {
-        // The adoption: a subscriber who signed up anonymously and has now
-        // signed in. D-187 — the account and the organisation move together.
-        em.assign(subscriber, ownerColumns(plan.owner));
       }
 
       // Activation policy: single opt-in → active now; double opt-in → pending
@@ -224,20 +230,18 @@ export function makeSubscribeSubscriberCommand(
         subscriber.pendingSignup = null;
         if (plan.mode === 'single') subscriber.confirmedAt ??= new Date();
       } else if (!wasActive) {
-        // A first sign-up needs no id of its own, and one still waiting keeps the
-        // id its links carry.
-        if (subscriber.status !== 'pending') subscriber.pendingSignup = { id: randomUUID() };
+        // An operator's entry, recorded below at once. A first one needs no id, and
+        // one still waiting keeps the id its links carry — but not one a form
+        // began: this link must not confirm what the form asked.
+        if (subscriber.status !== 'pending' || subscriber.pendingSignup?.proposal) {
+          subscriber.pendingSignup = { id: randomUUID() };
+        }
         subscriber.status = 'pending';
       }
       const confirmation =
-        subscriber.status === 'pending' &&
-        mayConfirm &&
-        (plan.entry === 'operator' || takeConfirmationSend(subscriber, plan.consents.grantedAt))
-          ? { signupId: subscriber.pendingSignup?.id ?? null }
-          : null;
+        subscriber.status === 'pending' && mayConfirm ? { signupId: subscriber.pendingSignup?.id ?? null } : null;
       // FR-012 — the grant time of the latest submission that recorded a
-      // consent; a submission that records none leaves it as it was. Double
-      // opt-in writes it here, while pending, and confirming leaves it (FR-013).
+      // consent; a submission that records none leaves it as it was.
       if (grants.length > 0) subscriber.consentAt = plan.consents.grantedAt;
       // An explicit re-subscribe lifts a prior self-unsubscribe suppression; a
       // bounce or complaint suppression stays.
@@ -266,6 +270,22 @@ export function makeSubscribeSubscriberCommand(
       };
     },
   };
+}
+
+/**
+ * The sign-up that waits from now on. The same one sent again keeps its id, so
+ * the link of either e-mail confirms it; another one takes its place.
+ */
+function waitingSignup(waiting: NewsletterPendingSignup | null, plan: SubscribeSubscriberPlan): NewsletterPendingSignup {
+  const proposal: NonNullable<NewsletterPendingSignup['proposal']> = {
+    source: plan.consents.source,
+    grantedAt: plan.consents.grantedAt.toISOString(),
+    grants: plan.consents.grants.map(({ code, type, text, language }) => ({ code, type, text, language })),
+    tags: [...(plan.tags ?? [])],
+    customFields: { ...(plan.customFields ?? {}) },
+  };
+  const same = waiting?.proposal && isDeepStrictEqual({ ...waiting.proposal, grantedAt: proposal.grantedAt }, proposal);
+  return same ? waiting : { id: randomUUID(), proposal };
 }
 
 /** Counts one confirmation e-mail against the address's limit; `false` when it had its share. */

@@ -5,6 +5,7 @@ import {
   type NewsletterSubscribeResponse,
   type PublicNewsletterConsent,
   type SelfNewsletterStatus,
+  type SelfUnsubscribeRequest,
 } from '@endora-commerce/contracts';
 import { apiGet, apiGetForViewer, StorefrontApiError, type RequestContext } from './client';
 import { apiMutate, apiGetAuthed } from './mutations';
@@ -187,20 +188,22 @@ export async function selfSubscribeNewsletter(
   sessionCookie: string,
   body: { consents?: string[]; language?: string } = {},
   ctx?: RequestContext,
-): Promise<void> {
+): Promise<NewsletterSubscribeResponse> {
   try {
-    await apiMutate({
+    const res = await apiMutate<NewsletterSubscribeResponse>({
       method: 'POST',
       path: '/api/v1/me/newsletter/subscribe',
       body,
       sessionCookie,
       ...(ctx !== undefined ? { ctx } : {}),
     });
+    return res.data ?? { status: 'pending' };
   } catch (error) {
     throw consentRefusalOf(error);
   }
 }
 
-export async function selfUnsubscribeNewsletter(sessionCookie: string, reason?: string): Promise<void> {
-  await apiMutate({ method: 'POST', path: '/api/v1/me/newsletter/unsubscribe', body: { reason }, sessionCookie });
+/** Ends the account's subscription, or with `earlierAddress` only what still goes to an address it used before. */
+export async function selfUnsubscribeNewsletter(sessionCookie: string, body: SelfUnsubscribeRequest = {}): Promise<void> {
+  await apiMutate({ method: 'POST', path: '/api/v1/me/newsletter/unsubscribe', body, sessionCookie });
 }

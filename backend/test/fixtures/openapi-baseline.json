@@ -5004,6 +5004,15 @@
         }
       }
     },
+    "/api/v1/admin/newsletter/accounts/{customerAccountId}/subscriptions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/newsletter/automations": {
       "get": {
         "responses": {

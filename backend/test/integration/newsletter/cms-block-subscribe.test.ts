@@ -5,6 +5,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { followConfirmationLink } from '../../helpers/newsletter-consents.js';
 import { NewsletterSubscriber, NewsletterSubscriberTag, NewsletterTag } from '../../helpers/package-entities.js';
 
 /**
@@ -54,6 +55,8 @@ describe('newsletter subscribe from the cms block (T077)', () => {
     });
     expect(res.statusCode, res.body).toBe(200);
     expect(['pending', 'active']).toContain((res.json() as { data: { status: string } }).data.status);
+
+    await followConfirmationLink(h, email);
 
     const em = h.em().fork();
     const subscriber = await em.findOneOrFail(NewsletterSubscriber, { email });

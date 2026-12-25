@@ -43,7 +43,7 @@ vi.mock('../../lib/i18n/navigation', () => ({
   },
 }));
 vi.mock('../../lib/api/newsletter', () => ({
-  getSelfNewsletter: async () => ({ subscribed: state.subscribed, tags: [] }),
+  getSelfNewsletter: async () => ({ subscribed: state.subscribed, tags: [], canManage: true }),
   getAccountNewsletterConsents: async () => state.consents,
   selfSubscribeNewsletter: (...args: unknown[]) => state.selfSubscribe(...args),
   selfUnsubscribeNewsletter: async () => undefined,
@@ -72,7 +72,7 @@ beforeEach(() => {
   state.subscribed = false;
   state.consents = [definition('newsletter_marketing', true, 'Send me the newsletter'), definition('partner_offers', false, 'Partner offers')];
   state.selfSubscribe.mockReset();
-  state.selfSubscribe.mockResolvedValue(undefined);
+  state.selfSubscribe.mockResolvedValue({ status: 'pending' });
 });
 
 describe('the account newsletter page’s consents (T054)', () => {

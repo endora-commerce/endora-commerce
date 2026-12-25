@@ -49,11 +49,8 @@ describe('newsletter subscribe/confirm (US1)', () => {
     service = new NewsletterSubscriberService({
       emFactory: () => db.em(),
       optIn,
-      // Feature 087 Group B / D-187 — the real read port, over this
-      // transaction's own `customer_accounts`. Every subscribe in this file is
-      // anonymous, so the port is never asked anything; wiring the real one
-      // rather than a stub is what keeps that a fact about the file instead of
-      // a fact about the stub.
+      // The real read port, over this transaction's own `customer_accounts`: no
+      // account has any address of this file, so every subscriber here is nobody's.
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
       links: {
         confirm: (t) => `http://x/confirm?token=${t}`,
@@ -68,6 +65,13 @@ describe('newsletter subscribe/confirm (US1)', () => {
     await db.rollbackTx();
   });
 
+  /** Follows the link of the sign-up that waits. */
+  const followLink = async (email: string): Promise<{ ok: boolean }> => {
+    db.em().clear();
+    const { id, pendingSignup } = await db.em().findOneOrFail(NewsletterSubscriber, { email });
+    return service.confirm(id, pendingSignup?.id ?? null);
+  };
+
   it('double opt-in creates a pending subscriber and sends a confirmation email', async () => {
     settings.mode = 'double';
     const res = await service.subscribe({ email: 'a@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
@@ -78,7 +82,7 @@ describe('newsletter subscribe/confirm (US1)', () => {
     const sub = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'a@example.com' });
     expect(sub.status).toBe('pending');
 
-    await service.confirm(sub.id);
+    await followLink('a@example.com');
     db.em().clear();
     const confirmed = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'a@example.com' });
     expect(confirmed.status).toBe('active');
@@ -276,22 +280,27 @@ describe('newsletter subscribe/confirm (US1)', () => {
       expect((await subscriberRow(email)).consentAt).toEqual(all[1]!.granted_at);
     });
 
-    it('writes the records while pending under double opt-in; confirming changes neither them nor consentAt (FR-013)', async () => {
+    it('writes the records when the link is followed under double opt-in, with the time and the text of the sign-up (FR-013)', async () => {
       settings.mode = 'double';
       const email = 'd194@example.com';
+      const before = new Date();
       await service.subscribe({ email, salesChannelId: null, consents: { ...GIVES_MARKETING_CONSENT, language: 'pl-PL', source: 'cms-block' } });
+      const signedUp = new Date();
       const pending = await subscriberRow(email);
       expect(pending.status).toBe('pending');
-      const before = await records(email);
-      expect(before).toMatchObject([{ code: 'newsletter_marketing', language: 'pl-PL', source: 'cms-block', withdrawn_at: null }]);
-      expect(pending.consentAt).toEqual(before[0]!.granted_at);
+      expect(pending.consentAt ?? null).toBeNull();
+      expect(await records(email)).toEqual([]);
 
-      await service.confirm(pending.id);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(await followLink(email)).toEqual({ ok: true });
       const confirmed = await subscriberRow(email);
+      const written = await records(email);
       expect(confirmed.status).toBe('active');
-      expect(confirmed.confirmedAt).not.toBeNull();
-      expect(confirmed.consentAt).toEqual(before[0]!.granted_at);
-      expect(await records(email)).toEqual(before);
+      expect(confirmed.confirmedAt!.getTime()).toBeGreaterThan(signedUp.getTime());
+      expect(written).toMatchObject([{ code: 'newsletter_marketing', language: 'pl-PL', source: 'cms-block', withdrawn_at: null }]);
+      expect(confirmed.consentAt).toEqual(written[0]!.granted_at);
+      expect(written[0]!.granted_at.getTime()).toBeGreaterThanOrEqual(before.getTime());
+      expect(written[0]!.granted_at.getTime()).toBeLessThanOrEqual(signedUp.getTime());
     });
 
     it('stores the default-language text and language when the requested language has none', async () => {

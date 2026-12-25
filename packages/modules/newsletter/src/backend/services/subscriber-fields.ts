@@ -9,20 +9,15 @@ import type { NewsletterCustomField } from '../entities/newsletter-custom-field.
  * feature 087 Group B, D-187.
  *
  * The customer arm carries the organisation because
- * `newsletter_subscribers_organization_attribution_chk` requires it, and it is
- * a type of its own rather than a second optional field on
- * `SubscribeInput` because the caller's identity genuinely does not
- * include it: the only route that names an account
- * (`POST /api/v1/me/newsletter/subscribe`) reads it off the session, and the
- * organisation is a fact about that account which this service resolves through
- * `customer_accounts`' read port.
+ * `newsletter_subscribers_organization_attribution_chk` requires it, so "an
+ * owned subscriber with no organisation" is an unrepresentable argument to
+ * {@link ownerColumns} rather than a line somebody has to remember.
  *
- * Keeping the two apart is what makes "an owned subscriber with no
- * organisation" an unrepresentable argument to {@link ownerColumns} rather than
- * a line somebody has to remember. `SubscribeInput.customerAccountId` is
- * optional and nullable — the storefront route omits it entirely — so the shape
- * a forgotten stamp needs is exactly the shape the caller hands in; this type is
- * where it stops.
+ * A subscriber belongs to the account that **has verified the address**, and to
+ * no other: not to the account that signed it up, and not to one that merely
+ * has the address. `customer_accounts` answers which one that is
+ * (`findVerifiedByEmails`), at the moment of the write or later, when the
+ * account verifies (`NewsletterAccountLinkService`).
  */
 export type ResolvedSubscriberOwner =
   | { kind: 'customer'; customerAccountId: string; organizationId: string }
@@ -31,9 +26,8 @@ export type ResolvedSubscriberOwner =
 /**
  * The two attribution columns, written together from one resolved owner.
  *
- * **Both** of this module's write sites go through it — the `em.create` on a
- * first subscribe and the adoption of an already-ownerless row — which is what
- * one function has to cover here. It needs no de-association arm, unlike
+ * Every write site goes through it — the `em.create` on a first subscribe, the
+ * adoption of an already-ownerless row, and the link Command. It needs no de-association arm, unlike
  * `pwa`'s: nothing in `newsletter` ever clears `customer_account_id`, so the
  * ownerless arm below is only ever the *initial* state of a row and never a
  * transition into one.
@@ -46,12 +40,8 @@ export function ownerColumns(owner: ResolvedSubscriberOwner): {
     ? { customerAccountId: owner.customerAccountId, organizationId: owner.organizationId }
     : {
         customerAccountId: null,
-        // FR-011 — a storefront sign-up belongs to no organisation, and the
-        // constraint says nothing about it. On this table that is the ordinary
-        // case: `POST /api/v1/newsletter/subscribe` passes no account. Who such
-        // a row *should* belong to is R-6's open question and is not answered
-        // here — in particular not by matching `email` against
-        // `customer_accounts.email`, which is that question guessed.
+        // FR-011 — an address no account has verified belongs to no organisation,
+        // and the constraint says nothing about it.
         organizationId: null,
       };
 }

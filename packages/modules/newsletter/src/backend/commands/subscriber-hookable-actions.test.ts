@@ -253,7 +253,7 @@ describe('newsletter_subscriber.subscribe runs its hooks', () => {
       salesChannelId: CHANNEL,
       customerAccountId: ACCOUNT,
       organizationId: ORG,
-      tagIds: [TAG_A, TAG_B],
+      tagIds: [],
     });
     expect(seenOnTransaction).toMatchObject({ id: NEW_ID, status: 'pending' });
     expectNoAddress(recording.calls);
@@ -274,7 +274,7 @@ describe('newsletter_subscriber.subscribe runs its hooks', () => {
         salesChannelId: CHANNEL,
         customerAccountId: ACCOUNT,
         organizationId: ORG,
-        tagIds: [TAG_A, TAG_B],
+        tagIds: [],
       },
     });
     expectNoAddress(h.outbox);
