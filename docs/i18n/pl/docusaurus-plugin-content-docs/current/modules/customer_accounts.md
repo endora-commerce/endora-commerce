@@ -164,10 +164,10 @@ i nie zapisuje nic w dzienniku; nieznany identyfikator kończy się kodem
 adres, którego potwierdzenie ma wywołujący: jeśli konto ma już inny, kończy się
 kodem **400 `TOKEN_INVALID_OR_EXPIRED`** i nie zostaje oznaczone.
 
-`passwordResetService.confirmReset(token, newPassword)` zwraca
+`passwordResetService.redeemReset(token, newPassword)` ustawia hasło i zwraca
 `{ customerAccountId, provenEmail }`: adres, na który wysłano link resetu, albo
 `null`, gdy konto ma już inny. Samo nie oznacza konta; robi to `organizations`
-powyższym poleceniem podrzędnym.
+powyższym poleceniem podrzędnym. `confirmReset` robi to samo i nic nie zwraca.
 
 ### Co zawiera dziennik audytu
 

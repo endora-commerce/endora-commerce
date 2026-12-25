@@ -182,9 +182,9 @@ export class PasswordResetService {
    * nothing; the sessions and pending logins end after the commit. The answer
    * names the address the link proved (`CustomerPasswordResetPort`).
    */
-  async confirmReset(rawToken: string, newPassword: string): Promise<CustomerPasswordResetResult> {
+  async redeemReset(rawToken: string, newPassword: string): Promise<CustomerPasswordResetResult> {
     const commandBus = this.commandBus;
-    if (!commandBus) throw new Error('PasswordResetService: confirmReset needs the Command Bus');
+    if (!commandBus) throw new Error('PasswordResetService: redeemReset needs the Command Bus');
     const em = this.emFactory();
     const token = await em.findOne(PasswordResetToken, { tokenHash: hashResetToken(rawToken) });
     if (!token || token.consumedAt || token.expiresAt.getTime() <= Date.now()) {
@@ -204,6 +204,10 @@ export class PasswordResetService {
     await withdrawCustomerCredentials(this.sessions, this.getMfaLoginPort?.(), customer.id);
     const proven = token.recipientProof === resetRecipientProof(rawToken, customer.email);
     return { customerAccountId: customer.id, provenEmail: proven ? customer.email : null };
+  }
+
+  async confirmReset(rawToken: string, newPassword: string): Promise<void> {
+    await this.redeemReset(rawToken, newPassword);
   }
 
   /** Test-only — returns the latest unconsumed token id for probe tests. */

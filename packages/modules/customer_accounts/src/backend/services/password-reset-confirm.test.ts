@@ -185,7 +185,7 @@ describe('passwordResetService.confirmReset — the customer_account.password_re
   ])('answers what the link proved: %s', async (_label, sentTo, provenEmail) => {
     const w = await world();
     w.token.recipientProof = sentTo === null ? null : resetRecipientProof(RAW_TOKEN, sentTo);
-    expect(await asAnonymousRequest(() => w.service.confirmReset(RAW_TOKEN, NEXT))).toEqual({
+    expect(await asAnonymousRequest(() => w.service.redeemReset(RAW_TOKEN, NEXT))).toEqual({
       customerAccountId: ACCOUNT_ID,
       provenEmail,
     });

@@ -20,7 +20,7 @@ export function resetTokenRefusal(message = 'Reset token is invalid or has expir
 
 /**
  * `customer_account.password_reset` (issue #2474) — redeeming a password-reset
- * token, reached through `passwordResetService.confirmReset`.
+ * token, reached through `passwordResetService.redeemReset`.
  *
  * The caller has checked the token (known, unconsumed, unexpired, its account
  * present) and hashed the new password before this runs, so a refusal opens no

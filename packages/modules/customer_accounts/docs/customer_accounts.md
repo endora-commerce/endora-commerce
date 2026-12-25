@@ -163,10 +163,11 @@ already verified keeps its first stamp and records nothing; an unknown id is
 has proof of: an account with another address by then is refused with **400
 `TOKEN_INVALID_OR_EXPIRED`** and is not stamped.
 
-`passwordResetService.confirmReset(token, newPassword)` answers
+`passwordResetService.redeemReset(token, newPassword)` sets the password and answers
 `{ customerAccountId, provenEmail }`: the address the reset link was sent to, or
 `null` when the account has another one since. It does not stamp the account;
-`organizations` does, through the child above.
+`organizations` does, through the child above. `confirmReset` does the same and
+answers nothing.
 
 ### What the audit log holds
 

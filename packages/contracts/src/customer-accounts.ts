@@ -778,7 +778,9 @@ export interface CustomerPasswordResetPort {
    * stamp the account; the caller has the address verified, naming
    * `provenEmail` as the expected one.
    */
-  confirmReset(rawToken: string, newPassword: string): Promise<CustomerPasswordResetResult>;
+  redeemReset(rawToken: string, newPassword: string): Promise<CustomerPasswordResetResult>;
+  /** {@link redeemReset} for a caller that does not need what the link proved. */
+  confirmReset(rawToken: string, newPassword: string): Promise<void>;
 }
 
 /** What a completed password reset proved. */
