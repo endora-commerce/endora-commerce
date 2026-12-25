@@ -107,6 +107,7 @@ export const healthLabels = defineEnumLabels<UrlRedirectRule['health']>({
   in_force: 'health.in_force',
   in_force_lazy: 'health.in_force_lazy',
   shadowed_by_live_page: 'health.shadowed_by_live_page',
+  behind_redirect_to_live_page: 'health.behind_redirect_to_live_page',
   shadows_live_page: 'health.shadows_live_page',
   lazy_only_when_not_found: 'health.lazy_only_when_not_found',
   target_moved: 'health.target_moved',
@@ -134,6 +135,7 @@ export function healthTone(health: string): 'success' | 'warning' | 'destructive
     case 'lazy_only_when_not_found':
     case 'target_moved':
     case 'shadowed_by_live_page':
+    case 'behind_redirect_to_live_page':
       return 'warning';
     case 'target_unavailable':
     case 'target_missing':

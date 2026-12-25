@@ -157,6 +157,7 @@ export const urlRedirectHealthSchema = z.enum([
   'in_force',
   'in_force_lazy',
   'shadowed_by_live_page',
+  'behind_redirect_to_live_page',
   'shadows_live_page',
   'lazy_only_when_not_found',
   'target_moved',

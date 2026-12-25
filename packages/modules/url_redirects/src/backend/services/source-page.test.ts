@@ -10,6 +10,7 @@ import {
   type UrlRedirectRuleInput,
 } from '@endora-commerce/contracts';
 import { UrlAddressSourceRegistry } from './address-source-registry.js';
+import { browserSourceFolded } from '../commands/automatic.commands.js';
 import { compileChannel, type CompilerChannel, type CompilerRule } from './compiler.js';
 import { hopLanguages } from './hop-language.js';
 import { RuleValidator, type RuleValidatorDeps } from './rule-validator.js';
@@ -148,7 +149,7 @@ describe('a rule on a live page: one answer, the matcher\'s (issue #2896)', () =
                 expect(flagged, `compile, always: ${where}`).toEqual(on ? ['shadows_live_page'] : []);
                 expect(said, `form, always: ${where}`).toEqual(on ? ['URL_REDIRECT_SHADOWS_LIVE_PAGE'] : []);
               } else {
-                expect(flagged, `compile, if not found: ${where}`).toEqual(on || redirected ? ['shadowed_by_live_page'] : []);
+                expect(flagged, `compile, if not found: ${where}`).toEqual(on ? ['shadowed_by_live_page'] : redirected ? ['behind_redirect_to_live_page'] : []);
                 expect(compiled.publicMap.rules.id, `map, if not found: ${where}`).toEqual(on || redirected ? [] : [RULE]);
                 expect(said, `form, if not found: ${where}`).toEqual(on ? ['SHADOWED_BY_LIVE_PAGE'] : redirected ? ['BEHIND_REDIRECT_TO_LIVE_PAGE'] : []);
               }
@@ -161,6 +162,23 @@ describe('a rule on a live page: one answer, the matcher\'s (issue #2896)', () =
       });
     }
   }
+
+  // An automatic redirect asks which address a moved page had; a rule there must be on that page.
+  it('gives a moved page the address the automatic redirects look for a rule at', () => {
+    let asked = 0;
+    for (const [name, channel] of ARRANGEMENTS) {
+      const languages = { urlLanguages: channelUrlLanguages(channel), aliases: channelUrlLanguageAliases(channel) };
+      for (const { languageCode } of languages.urlLanguages) {
+        const moved = { entityType: 'category', entityId: 'c', salesChannelId: CHANNEL, languageCode, logicalPath: '/c/new' };
+        const address = browserSourceFolded(moved, PATH, new Map([[CHANNEL, languages]]));
+        const where = `${name}: ${languageCode}`;
+        expect(address, where).not.toBeNull();
+        expect(pagesAtSource({ sourcePath: address!, languageCode: null }, channel, false).served, where).toEqual({ languageCode, logicalPath: PATH });
+        asked += 1;
+      }
+    }
+    expect(asked).toBeGreaterThan(ARRANGEMENTS.length);
+  });
 
   it('says where the storefront only redirects to a page', () => {
     const [, unprefixed] = ARRANGEMENTS[0]!;

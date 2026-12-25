@@ -7,7 +7,10 @@
  *     When disabled, all `b2b-*` caches are purged and every request goes to the
  *     network (FR-016).
  *   - HTML navigations to /catalog, /c/<slug>, /p/<slug>, /search and `/`:
- *     stale-while-revalidate (offline-viewable shell, FR-013).
+ *     network-first. A copy is kept for being offline only (FR-013), and only of
+ *     a page the storefront marks as rendered without a session on a store open
+ *     to anonymous visitors (`ANONYMOUS_PAGE_HEADER`, set by `middleware.ts`).
+ *     Copy this file and the middleware together: without the mark, no page is kept.
  *   - Static `_next/static/**`: cache-first (immutable hashed URLs).
  *   - `/api/**` is NEVER cached — prices, stock and cart always come fresh
  *     from the network (FR-014).
@@ -30,16 +33,20 @@
 // Replaced with the storefront build id at registration time (?v=<buildId>);
 // falls back to a static string so the file is valid standalone.
 const VERSION = (new URL(self.location.href).searchParams.get('v')) || 'v1';
-const HTML_CACHE = `b2b-html-${VERSION}`;
+// Not `b2b-html-*`, the name of earlier workers: whatever they kept goes on activate,
+// also where the build id stayed the same.
+const PAGE_CACHE = `b2b-pages-${VERSION}`;
 const ASSET_CACHE = `b2b-assets-${VERSION}`;
 const OFFLINE_URL = '/offline';
 const CONFIG_URL = '/pwa/config';
+const ANONYMOUS_PAGE_HEADER = 'x-storefront-anonymous-page';
 
 const NAVIGATION_PREFIXES = ['/catalog', '/c/', '/p/', '/search'];
 
 // In-memory caching gate; refreshed on activate and on a 'pwa:refresh-config'
-// message. Defaults to false so we never cache before the first config read.
-let cachingEnabled = false;
+// message, and read again by the first page worth keeping after the browser restarted
+// the worker, which forgets it. `null` is "not read yet": nothing is cached on it.
+let cachingEnabled = null;
 
 async function refreshConfig() {
   try {
@@ -61,7 +68,7 @@ async function purgeCaches() {
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(HTML_CACHE);
+      const cache = await caches.open(PAGE_CACHE);
       // Pre-cache the offline fallback so it's available on the first offline visit.
       await cache.add(new Request(OFFLINE_URL, { credentials: 'same-origin' }));
       // Do NOT skipWaiting automatically — wait for a client signal so an update
@@ -73,11 +80,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      // Drop caches from previous SW versions.
+      // Drop every cache of an earlier worker, whatever its version.
       const names = await caches.keys();
       await Promise.all(
         names
-          .filter((n) => n.startsWith('b2b-') && !n.endsWith(`-${VERSION}`))
+          .filter((n) => n.startsWith('b2b-') && n !== PAGE_CACHE && n !== ASSET_CACHE)
           .map((n) => caches.delete(n)),
       );
       await refreshConfig();
@@ -112,6 +119,16 @@ self.addEventListener('fetch', (event) => {
   // screen is not the shop's to cache or to replace with its offline page.
   if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return;
 
+  // Navigations to the catalog surface — network-first, the kept copy when offline. Ahead of
+  // the gate, which a restarted worker has not read yet; `networkFirstPage` asks it before a
+  // write, and a disabled gate leaves no copy to answer with.
+  const isNavigation = request.mode === 'navigate';
+  const isCatalogPath = NAVIGATION_PREFIXES.some((p) => url.pathname.startsWith(p));
+  if (isNavigation && (isCatalogPath || url.pathname === '/')) {
+    event.respondWith(networkFirstPage(event));
+    return;
+  }
+
   // With caching disabled, behave like a plain site (network-first, no writes).
   if (!cachingEnabled) {
     event.respondWith(fetch(request).catch(() => fallbackToOffline(request)));
@@ -121,14 +138,6 @@ self.addEventListener('fetch', (event) => {
   // Static hashed assets — cache-first.
   if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(cacheFirst(request, ASSET_CACHE));
-    return;
-  }
-
-  // Navigations to the catalog surface — stale-while-revalidate + offline fallback.
-  const isNavigation = request.mode === 'navigate';
-  const isCatalogPath = NAVIGATION_PREFIXES.some((p) => url.pathname.startsWith(p));
-  if (isNavigation && (isCatalogPath || url.pathname === '/')) {
-    event.respondWith(staleWhileRevalidate(request, HTML_CACHE));
     return;
   }
 
@@ -182,29 +191,37 @@ async function cacheFirst(request, cacheName) {
   return response;
 }
 
-async function staleWhileRevalidate(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
-  const networkPromise = fetch(request)
-    .then((response) => {
-      if (response.ok) cache.put(request, response.clone());
-      return response;
-    })
-    .catch(() => null);
-  if (cached) {
-    networkPromise.then(() => undefined);
-    return cached;
+async function networkFirstPage(event) {
+  const request = event.request;
+  let response;
+  try {
+    response = await fetch(request);
+  } catch {
+    const cache = await caches.open(PAGE_CACHE);
+    return (await cache.match(request)) || fallbackToOffline(request);
   }
-  const networked = await networkPromise;
-  if (networked) return networked;
-  return fallbackToOffline(request);
+  if (response.ok && response.headers.get(ANONYMOUS_PAGE_HEADER) === '1') {
+    event.waitUntil(keepForOffline(request, response.clone()));
+  }
+  return response;
+}
+
+async function keepForOffline(request, copy) {
+  if (cachingEnabled === null) await refreshConfig();
+  if (!cachingEnabled) return;
+  try {
+    const cache = await caches.open(PAGE_CACHE);
+    await cache.put(request, copy);
+  } catch {
+    // No room, or no storage: the visitor has the page, only not offline.
+  }
 }
 
 async function fallbackToOffline(request) {
   if (request.mode !== 'navigate') {
     return new Response('', { status: 504, statusText: 'Offline' });
   }
-  const cache = await caches.open(HTML_CACHE);
+  const cache = await caches.open(PAGE_CACHE);
   const fallback = await cache.match(OFFLINE_URL);
   if (fallback) return fallback;
   return new Response('Offline', {

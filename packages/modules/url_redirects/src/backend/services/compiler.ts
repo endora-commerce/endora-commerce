@@ -75,6 +75,7 @@ export type CompileWarningCode =
   | 'unsafe_target'
   | 'dropped_loop'
   | 'shadowed_by_live_page'
+  | 'behind_redirect_to_live_page'
   | 'shadows_live_page'
   | 'lazy_only_when_not_found'
   | 'target_moved'
@@ -250,7 +251,9 @@ export async function compileChannel(input: CompileInput): Promise<CompileResult
     }
     if (live.has(rule.id)) {
       if (rule.applies === 'if_not_found') {
-        warn(rule.id, 'shadowed_by_live_page');
+        // The same two states, under the same names, as the rule form tells apart.
+        const served = pagesAtSource(rule, channel, channel.caseSensitive).served !== null;
+        warn(rule.id, served ? 'shadowed_by_live_page' : 'behind_redirect_to_live_page');
         continue;
       }
       flags.push(tier === 'public' ? 'shadows_live_page' : 'lazy_only_when_not_found');

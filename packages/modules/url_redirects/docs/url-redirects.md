@@ -523,7 +523,7 @@ report downloads as a CSV.
 | *Removed (410)* | Simulate, no expected address: a rule answers `410` |
 | *No redirect rule* | Simulate, no expected address: no rule applies to the address |
 | *Not redirected* | Live, no expected address: the storefront answered without a redirect; see the final status |
-| *Not an address* | The line starts with neither `/` nor `https://`; a live run reports it as an error and sends no request |
+| *Not an address* | The line starts with neither `/` nor `http://` or `https://`; a live run reports it as an error and sends no request |
 
 Only rows with an expected address count as passed or not as expected.
 

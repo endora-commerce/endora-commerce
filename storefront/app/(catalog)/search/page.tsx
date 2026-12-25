@@ -45,7 +45,7 @@ export default async function SearchPage(props: PageProps): Promise<ReactNode> {
 
   if (q.length > 0) {
     const apiBaseUrl = backendBaseUrl();
-    const { ctx } = await getServerContext();
+    const { ctx, anonymousAccess } = await getServerContext();
     try {
       const result = await listProducts({ q }, ctx);
       void recordPhrase({
@@ -53,6 +53,7 @@ export default async function SearchPage(props: PageProps): Promise<ReactNode> {
         phrase: q,
         resultCount: result.data.length,
         salesChannelCode: ctx.salesChannelCode,
+        ...(anonymousAccess ? {} : { sessionCookie: ctx.viewerSession }),
       });
     } catch {
       // The catalog page itself will surface any backend error; we

@@ -19,7 +19,7 @@ import { cmsRenderLocation, type PageSearchParams } from '../lib/page-builder/re
 import { seo } from './seo';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 import { localizedAlternates } from '../lib/i18n/navigation';
-import { tForLocale, type MessageKey } from '../lib/i18n/messages';
+import { tForLocale } from '../lib/i18n/messages';
 import { format } from '../lib/i18n/format';
 import { productCountLabel } from '../lib/i18n/chrome-counts';
 
@@ -144,19 +144,13 @@ export default async function HomePage({
     n(value, { style: 'currency', currency: 'PLN', minimumFractionDigits: 0, maximumFractionDigits: 0 });
   const [titleBefore, titleAfter] = t('chrome.home.hero.titleLine2').split('{emphasis}');
 
-  const categoryTiles: CatTile[] = tree.length > 0
-    ? tree.slice(0, 6).map((c) => ({
-        // Feature 214 — the category's address at this channel and language.
-        href: categoryLogicalPath(c.urlKey),
-        name: c.name,
-        count: c.productCount,
-      }))
-    : FALLBACK_CATEGORIES.map((c) => ({
-        // The demo catalogue's Global keys, which answer on every channel.
-        href: categoryLogicalPath(c.slug),
-        name: t(c.nameKey),
-        count: c.count,
-      }));
+  // A shop without categories shows none (issue #3042): a tile that leads to "not found" is worse.
+  const categoryTiles: CatTile[] = tree.slice(0, 6).map((c) => ({
+    // Feature 214 — the category's address at this channel and language.
+    href: categoryLogicalPath(c.urlKey),
+    name: c.name,
+    count: c.productCount,
+  }));
 
   const mobileChips = [
     { label: t('chrome.home.mobile.all'), href: '/catalog', active: true },
@@ -280,41 +274,43 @@ export default async function HomePage({
         </div>
       </section>
 
-      <section className="mx-auto max-w-[1360px] px-[24px] section">
-        <div className="section__head">
-          <div>
-            <span className="section__eyebrow">{t('chrome.home.categories.eyebrow')}</span>
-            <h2>{t('chrome.home.categories.heading')}</h2>
-            <p>{t('chrome.home.categories.intro')}</p>
+      {categoryTiles.length > 0 ? (
+        <section className="mx-auto max-w-[1360px] px-[24px] section">
+          <div className="section__head">
+            <div>
+              <span className="section__eyebrow">{t('chrome.home.categories.eyebrow')}</span>
+              <h2>{t('chrome.home.categories.heading')}</h2>
+              <p>{t('chrome.home.categories.intro')}</p>
+            </div>
+            <LocalizedLink href="/catalog" className="btn btn--ghost">
+              {t('chrome.home.categories.seeAll')} <ArrowRightIcon />
+            </LocalizedLink>
           </div>
-          <LocalizedLink href="/catalog" className="btn btn--ghost">
-            {t('chrome.home.categories.seeAll')} <ArrowRightIcon />
-          </LocalizedLink>
-        </div>
-        <div className="grid grid-cols-6 gap-[16px] max-[1100px]:grid-cols-3 max-[600px]:grid-cols-2">
-          {categoryTiles.map((c, i) => {
-            const glyph = GLYPH_KEYS[i % GLYPH_KEYS.length] as keyof typeof GLYPHS;
-            return (
-              <LocalizedLink
-                key={c.href}
-                href={c.href}
-                className="relative block rounded-lg border border-line bg-surface p-[22px] transition hover:-translate-y-[2px] hover:border-[var(--ink-700)]"
-              >
-                <div className="mb-[14px] inline-flex h-[56px] w-[56px] items-center justify-center rounded-md border border-line bg-surface-alt [&_svg]:h-[36px] [&_svg]:w-[36px]">
-                  {GLYPHS[glyph]}
-                </div>
-                <h3 className="m-0 mb-1 block text-[14px] font-semibold text-fg">{c.name}</h3>
-                <span className="font-mono text-[12px] text-muted">
-                  {productCountLabel(c.count, locale)}
-                </span>
-                <span className="absolute right-[22px] top-[22px] text-line-strong">
-                  <ArrowUpRightIcon />
-                </span>
-              </LocalizedLink>
-            );
-          })}
-        </div>
-      </section>
+          <div className="grid grid-cols-6 gap-[16px] max-[1100px]:grid-cols-3 max-[600px]:grid-cols-2">
+            {categoryTiles.map((c, i) => {
+              const glyph = GLYPH_KEYS[i % GLYPH_KEYS.length] as keyof typeof GLYPHS;
+              return (
+                <LocalizedLink
+                  key={c.href}
+                  href={c.href}
+                  className="relative block rounded-lg border border-line bg-surface p-[22px] transition hover:-translate-y-[2px] hover:border-[var(--ink-700)]"
+                >
+                  <div className="mb-[14px] inline-flex h-[56px] w-[56px] items-center justify-center rounded-md border border-line bg-surface-alt [&_svg]:h-[36px] [&_svg]:w-[36px]">
+                    {GLYPHS[glyph]}
+                  </div>
+                  <h3 className="m-0 mb-1 block text-[14px] font-semibold text-fg">{c.name}</h3>
+                  <span className="font-mono text-[12px] text-muted">
+                    {productCountLabel(c.count, locale)}
+                  </span>
+                  <span className="absolute right-[22px] top-[22px] text-line-strong">
+                    <ArrowUpRightIcon />
+                  </span>
+                </LocalizedLink>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       <section className="mx-auto max-w-[1360px] px-[24px] section pt-0">
         <div className="grid grid-cols-4 gap-[16px] max-[920px]:grid-cols-2 max-[600px]:grid-cols-1">
@@ -388,15 +384,6 @@ export default async function HomePage({
     </>
   );
 }
-
-const FALLBACK_CATEGORIES: ReadonlyArray<{ slug: string; nameKey: MessageKey; count: number }> = [
-  { slug: 'fasteners', nameKey: 'chrome.shared.category.fasteners', count: 4218 },
-  { slug: 'tools', nameKey: 'chrome.shared.category.tools', count: 2851 },
-  { slug: 'electronics', nameKey: 'chrome.shared.category.electronics', count: 6104 },
-  { slug: 'safety', nameKey: 'chrome.shared.category.safety', count: 5293 },
-  { slug: 'screws', nameKey: 'chrome.shared.category.screws', count: 3162 },
-  { slug: 'bolts', nameKey: 'chrome.shared.category.bolts', count: 1947 },
-];
 
 /*
  * The demo landing's figures and the demo bearing's data sheet. Numbers are

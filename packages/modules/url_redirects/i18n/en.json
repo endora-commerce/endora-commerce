@@ -103,6 +103,7 @@
   "health.in_force": "In force",
   "health.in_force_lazy": "In force for some buyers",
   "health.shadowed_by_live_page": "Waiting: a page lives here",
+  "health.behind_redirect_to_live_page": "Waiting: this address leads to a page",
   "health.shadows_live_page": "Hides a live page",
   "health.lazy_only_when_not_found": "Cannot hide the live page",
   "health.target_moved": "Target moved",

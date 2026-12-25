@@ -3,6 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { Render, type Config, type Data } from '@puckeditor/core';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultPageBuilderConfig } from '../index.js';
+import { blockDataKey, newsletterConsentsDataRequest } from '../utils/block-data.js';
 import { CatalogPreviewProvider } from './catalog-preview-context.js';
 import { CmsRenderProvider, type CmsNewsletterSignupText } from './render-context.js';
 
@@ -35,7 +36,7 @@ function legend(props: Record<string, unknown>, text?: CmsNewsletterSignupText):
   const host = document.createElement('div');
   host.innerHTML = renderToString(
     <CmsRenderProvider embeds={{ blocks: {}, templates: {} }} {...(text ? { newsletterSignupText: text } : {})}>
-      <CatalogPreviewProvider data={{}}>
+      <CatalogPreviewProvider data={{ [blockDataKey(newsletterConsentsDataRequest())]: { items: [] } }}>
         <Render config={config} data={{ root: { props: {} }, content: [signup] as Data['content'] }} />
       </CatalogPreviewProvider>
     </CmsRenderProvider>,
