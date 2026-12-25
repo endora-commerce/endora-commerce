@@ -17,7 +17,7 @@ import type {
 import { apiClient, ApiError, cn, normalize, useAdminName, useModulePresenceRefresh } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import { settingsClient } from '../api/settings-client.js';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ConflictBanner } from '../components/ConflictBanner.js';
 import { ActivationPointerRow } from '../components/ActivationPointerRow.js';
 import { useSettingLabels, type SettingLabels } from '../components/setting-label.js';
@@ -63,6 +63,7 @@ function listSalesChannels(activeOnly: boolean, pageSize: number): Promise<Sales
  */
 export function SettingsPage(): ReactNode {
   const t = useTranslation('settings');
+  const { tPlural } = useTranslationContext();
   const adminName = useAdminName();
   const { confirm, confirmDialog } = useConfirmDialog();
   const labels = useSettingLabels();
@@ -565,7 +566,7 @@ export function SettingsPage(): ReactNode {
                       </span>
                       {dirtyCount > 0 && (
                         <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
-                          {t('actions.saveChanges', { count: dirtyCount })}
+                          {tPlural('settings', 'actions.saveChanges', dirtyCount)}
                         </span>
                       )}
                     </CardTitle>
@@ -640,13 +641,13 @@ export function SettingsPage(): ReactNode {
       {totalDirtyCount > 0 && (
         <div
           role="region"
-          aria-label={t('actions.saveChanges', { count: totalDirtyCount })}
+          aria-label={tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
           className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 shadow-lg backdrop-blur sm:px-6 lg:px-8"
         >
           <span className="mr-auto text-sm text-muted-foreground">
             {channelContext !== null
-              ? `${t('context.channelOverride', { code: channelContext })} · ${t('actions.saveChanges', { count: totalDirtyCount })}`
-              : t('actions.saveChanges', { count: totalDirtyCount })}
+              ? `${t('context.channelOverride', { code: channelContext })} · ${tPlural('settings', 'actions.saveChanges', totalDirtyCount)}`
+              : tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
           </span>
           <Button
             variant="outline"
@@ -663,7 +664,7 @@ export function SettingsPage(): ReactNode {
           >
             {saving
               ? t('actions.saveAll') + '…'
-              : t('actions.saveChanges', { count: totalDirtyCount })}
+              : tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
           </Button>
         </div>
       )}

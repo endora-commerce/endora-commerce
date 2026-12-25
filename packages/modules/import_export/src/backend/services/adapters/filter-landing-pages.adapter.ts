@@ -10,7 +10,7 @@ import {
   type FilterLandingPageImportReport,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { ImportFileError, type AdapterImportReport, type AdapterReportRow, type ImportExportAdapter, type ImportExportPorts } from '../adapter.js';
+import { ImportFileError, tooManyRows, type AdapterImportReport, type AdapterReportRow, type ImportExportAdapter, type ImportExportPorts } from '../adapter.js';
 
 /** The rows one export call asks the owner for. */
 const EXPORT_PAGE = 1_000;
@@ -80,14 +80,18 @@ export function filterLandingPagesAdapter(ports: ImportExportPorts): ImportExpor
     async importRows(records, options = {}): Promise<AdapterImportReport> {
       const unknown = (options.header ?? []).filter((column) => !(FILTER_LANDING_PAGE_CSV_COLUMNS as readonly string[]).includes(column));
       if (unknown.length > 0) {
-        throw new ImportFileError('filter-landing-pages', unknown.map((column) => `the column "${column}" is not accepted`));
+        throw new ImportFileError(
+          'filter-landing-pages',
+          unknown.map((column) => `the column "${column}" is not accepted`),
+          unknown.map((column) => ({ code: 'unknown_column', column })),
+        );
       }
       if (records.length > FILTER_LANDING_PAGE_IMPORT_ROWS_MAX) {
         throw new HttpError(
           400,
           ERROR_CODES.VALIDATION_FAILED,
           `A filter landing pages file holds at most ${FILTER_LANDING_PAGE_IMPORT_ROWS_MAX} rows.`,
-          [{ path: 'rows', issue: `the file has ${records.length} rows` }],
+          [tooManyRows(records.length, FILTER_LANDING_PAGE_IMPORT_ROWS_MAX)],
         );
       }
 

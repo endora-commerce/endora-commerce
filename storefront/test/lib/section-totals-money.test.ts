@@ -10,11 +10,12 @@ import { grossFromNet } from '../../lib/i18n/money';
  */
 describe('quoteSectionTotals', () => {
   it('takes the VAT half-up on the exact net total, not the binary 0.03 (T1)', () => {
-    expect(quoteSectionTotals([{ quantity: 1, agreedUnitPrice: 0.7, desiredUnitPrice: null }], 0.05)).toEqual({
+    expect(quoteSectionTotals([{ quantity: 1, agreedUnitPrice: 0.7, desiredUnitPrice: null }], { taxRate: 0.05 })).toEqual({
       count: 1,
       net: 0.7,
       vat: 0.04,
       gross: 0.74,
+      vatRows: [{ rate: 0.05, vat: 0.04 }],
     });
   });
 
@@ -25,9 +26,33 @@ describe('quoteSectionTotals', () => {
           { quantity: 3, agreedUnitPrice: null, desiredUnitPrice: 0.1 },
           { quantity: 1, agreedUnitPrice: null, desiredUnitPrice: 29.5 },
         ],
-        0.23,
+        { taxRate: 0.23 },
       ),
-    ).toEqual({ count: 2, net: 29.8, vat: 6.85, gross: 36.65 });
+    ).toEqual({ count: 2, net: 29.8, vat: 6.85, gross: 36.65, vatRows: [{ rate: 0.23, vat: 6.85 }] });
+  });
+
+  // Issue #3166 — a quote that became an order shows the VAT its order was placed with.
+  it('takes each line’s own rate where the order charged several, one VAT row per rate', () => {
+    const line = (agreedUnitPrice: number, taxRate: number) => ({ quantity: 1, agreedUnitPrice, desiredUnitPrice: null, taxRate });
+    expect(quoteSectionTotals([line(100, 0.23), line(50, 0)], { taxRate: 0, taxRateStatus: 'mixed' })).toEqual({
+      count: 2,
+      net: 150,
+      vat: 23,
+      gross: 173,
+      vatRows: [
+        { rate: 0, vat: 0 },
+        { rate: 0.23, vat: 23 },
+      ],
+    });
+  });
+
+  it('has a net and no VAT where the order’s rates cannot be read', () => {
+    expect(
+      quoteSectionTotals([{ quantity: 1, agreedUnitPrice: 100, desiredUnitPrice: null, taxRate: 0 }], {
+        taxRate: 0,
+        taxRateStatus: 'unknown',
+      }),
+    ).toEqual({ count: 1, net: 100, vat: null, gross: null, vatRows: [] });
   });
 });
 

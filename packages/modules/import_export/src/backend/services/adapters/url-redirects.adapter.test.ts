@@ -318,7 +318,35 @@ describe('url-redirects adapter — import (213 T077)', () => {
     const h = harness();
     await expect(
       new ImportExportService(h.ports).importFromCsv('url-redirects', `source,target_type,target,regex\n/a,path,/b,x\n`),
-    ).rejects.toMatchObject({ statusCode: 400, code: 'VALIDATION_FAILED' });
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'regex', issue: 'this column is not accepted', code: 'unknown_column', column: 'regex' }],
+    });
+    expect(h.importCalls).toHaveLength(0);
+  });
+
+  // Issue #3130 — the codes the import screen words a refused file by.
+  it('names every required column a file lacks, a repeated column, and an empty file', async () => {
+    const h = harness();
+    const service = new ImportExportService(h.ports);
+    await expect(service.importFromCsv('url-redirects', 'note\nx\n')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+      details: urlRedirectsAdapter(h.ports).importHeader!.map((column) =>
+        expect.objectContaining({ path: 'header', code: 'missing_column', column }),
+      ),
+    });
+    await expect(service.importFromCsv('url-redirects', '')).rejects.toMatchObject({
+      statusCode: 400,
+      details: [{ path: 'body', issue: 'the file is empty', code: 'empty_file' }],
+    });
+    // The owner of no header check of its own: the service refuses a repeated column, 400 and not a raw error.
+    await expect(service.importFromCsv('url-redirects', 'source,target,source\n/a,/b,/c\n')).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+      details: [expect.objectContaining({ path: 'header', code: 'duplicate_column', column: 'source' })],
+    });
     expect(h.importCalls).toHaveLength(0);
   });
 
@@ -328,6 +356,7 @@ describe('url-redirects adapter — import (213 T077)', () => {
     await expect(new ImportExportService(h.ports).importFromCsv('url-redirects', csv)).rejects.toMatchObject({
       statusCode: 400,
       code: 'VALIDATION_FAILED',
+      details: [expect.objectContaining({ path: 'rows', code: 'too_many_rows', rows: 100_001, max: 100_000 })],
     });
     expect(h.importCalls).toHaveLength(0);
   });

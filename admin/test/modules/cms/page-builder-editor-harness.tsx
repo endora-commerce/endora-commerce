@@ -187,7 +187,9 @@ export async function selectOutlineItem(index: number): Promise<void> {
  * bar, so Puck's own fields container is the fallback.
  */
 export function fieldsPanel(): HTMLElement | null {
-  const tablist = document.querySelector('[role="tablist"][aria-label="Component settings"]');
+  const tablist = document.querySelector(
+    '[role="tablist"]:is([aria-label="Component settings"], [aria-label="Ustawienia bloku"])',
+  );
   if (tablist?.parentElement) return tablist.parentElement;
   return document.querySelector<HTMLElement>('[class*="_PuckFields_"]');
 }

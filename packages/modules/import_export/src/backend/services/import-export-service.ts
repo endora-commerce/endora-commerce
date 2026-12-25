@@ -261,24 +261,53 @@ export class ImportExportService {
       );
     }
     if (parsed.length === 0) {
-      throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'CSV is empty.');
+      const detail = { path: 'body', issue: 'the file is empty', code: 'empty_file' };
+      throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'CSV is empty.', [detail]);
     }
     const rawHeader = parsed[0]!.map((h) => h.trim());
-    for (const required of adapter.checksOwnHeader === true ? [] : adapter.importHeader) {
-      const spellings = [required, ...(adapter.importHeaderAliases?.[required] ?? [])];
-      if (!spellings.some((spelling) => rawHeader.includes(spelling))) {
-        throw new HttpError(
-          400,
-          ERROR_CODES.VALIDATION_FAILED,
-          `Missing required header column: ${required}`,
-        );
-      }
+    // An adapter that checks its own header words a repeated column itself.
+    const repeated =
+      adapter.checksOwnHeader === true ? [] : [...new Set(rawHeader.filter((column, at) => rawHeader.indexOf(column) !== at))];
+    if (repeated.length > 0) {
+      throw new HttpError(
+        400,
+        ERROR_CODES.VALIDATION_FAILED,
+        `Duplicate header column: ${repeated.join(', ')}`,
+        repeated.map((column) => ({
+          path: 'header',
+          issue: `the column "${column}" is named more than once`,
+          code: 'duplicate_column',
+          column,
+        })),
+      );
+    }
+    const missing = (adapter.checksOwnHeader === true ? [] : adapter.importHeader).filter(
+      (required) =>
+        ![required, ...(adapter.importHeaderAliases?.[required] ?? [])].some((spelling) => rawHeader.includes(spelling)),
+    );
+    if (missing.length > 0) {
+      // Every missing column at once, with the codes the import screen words them by (issue #3130).
+      throw new HttpError(
+        400,
+        ERROR_CODES.VALIDATION_FAILED,
+        `Missing required header column: ${missing.join(', ')}`,
+        missing.map((column) => ({
+          path: 'header',
+          issue: `the column "${column}" is missing`,
+          code: 'missing_column',
+          column,
+        })),
+      );
     }
 
     for (const refused of adapter.refusedHeader ?? []) {
       if (rawHeader.includes(refused.column)) {
         throw new HttpError(400, refused.code, refused.message, [
-          { path: refused.column, issue: 'this column is not accepted' },
+          {
+            path: refused.column,
+            issue: 'this column is not accepted',
+            ...(refused.issueCode !== undefined ? { code: refused.issueCode } : {}),
+          },
         ]);
       }
     }
@@ -319,7 +348,7 @@ export class ImportExportService {
             const detail = err.issueDetails[index];
             return detail === undefined
               ? { path: 'header', issue }
-              : { path: 'header', issue, code: detail.code, ...(detail.column !== undefined ? { column: detail.column } : {}) };
+              : { path: 'header', issue, ...detail };
           }),
         );
       }

@@ -28,7 +28,7 @@ kanału sprzedaży.
 | `GET /api/v1/admin/seo/sitemap/:channelCode/files` | administrator (`catalog:write`) | Pliki mapy witryny tego kanału, każdy z typem, modułem, liczbą adresów, rozmiarem i datą ostatniej zmiany; plik wyłączonego modułu ma oznaczenie `withheld` |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | administrator (`catalog:write`) | Indeks map witryny tego kanału albo jeden z jego plików (`?file=`), do podglądu lub pobrania (`?download=1`); przed pierwszym zbudowaniem `409 SITEMAP_NOT_BUILT` |
 | `GET /api/v1/admin/seo/meta/product/:id` | administrator (`catalog:read`) | Metadane produktu w danym zakresie (`?channelId=`, `?languageCode=`): własna albo dziedziczona wartość każdego pola, wyznaczone metadane i źródło każdej wartości; `directives` zawiera dyrektywę dla robotów i stronę kanoniczną w tym zakresie oraz informację, gdzie strona kanoniczna obowiązuje |
-| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:read` lub `catalog:write`; strona CMS wymaga też `cms.read` lub `catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku; `directives` zawiera obowiązującą tam dyrektywę dla robotów i stronę kanoniczną oraz, dla każdego kanału sprzedaży, informację, gdzie strona kanoniczna obowiązuje |
+| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:read` lub `catalog:write`; strona CMS wymaga też `cms.read` lub `catalog:write`) | Wyznaczone meta tagi kategorii lub strony CMS w danym języku (`?locale=`) i wiersz nadpisania w tym języku; `overrideLanguages` wymienia wszystkie języki, w których jest nadpisanie; `directives` zawiera obowiązującą tam dyrektywę dla robotów i stronę kanoniczną oraz, dla każdego kanału sprzedaży, informację, gdzie strona kanoniczna obowiązuje |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Utworzenie lub aktualizacja nadpisania kategorii lub strony CMS w danym języku (`locale` w treści żądania), łącznie z `robots` i `canonical`; odrzucona strona kanoniczna daje odpowiedź `422 SEO_CANONICAL_INVALID`, a produkt — `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | administrator (`catalog:write`) | Usunięcie nadpisania kategorii lub strony CMS w danym języku (`?locale=`); dla produktu odpowiedź to `422 VALIDATION_FAILED` |
 | `GET /api/v1/admin/seo/meta-imports` | administrator (`catalog:write`) | 20 ostatnich importów arkusza metadanych SEO, od najnowszego: kiedy, nazwa pliku, kto, liczby i czy import można jeszcze cofnąć |
@@ -693,7 +693,9 @@ wyszukiwarkom to samo co przed ich wprowadzeniem.
   wpisie co pozostałe zmiany produktu.
 - **Kategoria lub strona CMS**: na ekranie SEO, w sekcji *Indeksowanie* pod meta tagami danego
   języka. Wartość dotyczy tego języka we wszystkich kanałach sprzedaży i jest zapisywana razem z
-  polami powyżej, jako jeden wpis w dzienniku audytu.
+  polami powyżej, jako jeden wpis w dzienniku audytu. Do wyboru są języki kanałów sprzedaży. Język,
+  którego nie używa już żaden kanał, jest dostępny tylko wtedy, gdy ta strona ma w nim nadpisanie,
+  aby można je było usunąć przyciskiem *Użyj dziedziczonego*.
 
 Pod polami lista *Gdzie obowiązuje strona kanoniczna* pokazuje każdy kanał sprzedaży i język, w
 których strona jest dostępna: czy strona kanoniczna tam obowiązuje i czy ta wersja językowa jest

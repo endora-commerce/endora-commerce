@@ -158,7 +158,7 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   },
   currency: {
     kind: 'code',
-    why: 'the ISO 4217 code of the amounts beside it, written and read only as `^[A-Z]{3}$` (`lib/url-typed-values.ts`)',
+    why: 'the ISO 4217 code for the figures or a checkout currency refusal, written and read only as `^[A-Z]{3}$` (`lib/url-typed-values.ts`)',
   },
   // A path and a query.
   next: { kind: 'path', why: 'an in-site return path; the login flow refuses anything else' },
@@ -272,6 +272,8 @@ const CODE_CALL =
  * The list stays short: a new entry is a reason to call a vocabulary instead.
  */
 const CODE_IN_TEMPLATE = new Map<string, string>([
+  ['lib/checkout/currency-mismatch.ts:reason=detail.reason', 'a CheckoutCurrencyMismatch reason, classified against the three fixed diagnoses'],
+  ['lib/checkout/currency-mismatch.ts:currency=detail.currency', 'a CheckoutCurrencyMismatch currency validated by writeCurrency before the redirect'],
   ['app/(auth)/login/mfa/page.tsx:error=errorCode', '`signInErrorParam(err, …)`, held to compare against `CHANNEL_NOT_PERMITTED_ERROR`'],
   ['app/account/organization-security/actions.ts:error=code', "`'FORBIDDEN' | 'FAILED'`"],
   ['app/(auth)/invitations/[token]/accept/page.tsx:error=code', 'an `InvitationAcceptCode`, the closed return of `INVITATION_ACCEPT_ERRORS.failureCode` (#808)'],

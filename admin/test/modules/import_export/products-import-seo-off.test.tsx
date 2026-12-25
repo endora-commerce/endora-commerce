@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
 import { adminSession, renderWithSession } from '../../helpers/render-with-session';
 
@@ -80,7 +81,7 @@ afterEach(() => {
 });
 
 async function check(language: 'en' | 'pl'): Promise<HTMLElement> {
-  renderWithSession(<ImportExportPage />, { session: adminSession({ permissions: ['catalog:write'] }), bundle: bundle(language) });
+  renderWithSession(<MemoryRouter><ImportExportPage /></MemoryRouter>, { session: adminSession({ permissions: ['catalog:write'] }), bundle: bundle(language) });
   const title = await screen.findByText(language === 'pl' ? 'Produkty' : 'Products');
   const card = title.closest('[data-entity]');
   if (!(card instanceof HTMLElement)) throw new Error('no products card');

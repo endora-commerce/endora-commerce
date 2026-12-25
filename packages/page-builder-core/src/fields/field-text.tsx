@@ -14,6 +14,20 @@ import { createContext, useCallback, useContext, type ReactElement, type ReactNo
  * and Polish. `{name}` placeholders are filled here, after the host answered.
  */
 export const PAGE_BUILDER_FIELD_TEXT = {
+  // The outline beside the canvas (#3135).
+  'outline.empty': 'No items',
+  'outline.moveUp': 'Move up',
+  'outline.moveDown': 'Move down',
+  // The tabs of the field panel, and the breakpoint chosen in *Responsive* (#3135).
+  'panel.tabs': 'Component settings',
+  'panel.tab.general': 'General',
+  'panel.tab.data': 'Data',
+  'panel.tab.items': 'Items',
+  'panel.tab.responsive': 'Responsive',
+  'panel.tab.advanced': 'Advanced',
+  'panel.scope': 'Scope settings',
+  'panel.scope.hint':
+    'Applies to the selected scope. Switch the preview to see each breakpoint.',
   // Per-breakpoint switch.
   'tier.base': 'Mobile',
   'tier.tablet': 'Tablet',

@@ -26,8 +26,6 @@ export interface RenderContext {
   variables: Record<string, unknown>;
   /** Mandatory unsubscribe link (FR-029). */
   unsubscribeUrl: string;
-  /** Web-view link. */
-  webviewUrl?: string;
 }
 
 export interface RenderInput {
@@ -145,7 +143,6 @@ export function renderNewsletterEmail(
   const directiveCtx: Record<string, unknown> = {
     ...input.context.variables,
     unsubscribeUrl: input.context.unsubscribeUrl,
-    ...(input.context.webviewUrl !== undefined ? { webviewUrl: input.context.webviewUrl } : {}),
   };
 
   const contributed = emailBlockRendering(rendering.blockRenderers?.(), rendering.onBlockFailure);

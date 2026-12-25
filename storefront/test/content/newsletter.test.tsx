@@ -280,3 +280,16 @@ describe('NewsletterSignup consents (T055)', () => {
     expect(other).not.toContain('aria-invalid');
   });
 });
+
+/** Issue #3179 — the layout has the page's one `<main>`. */
+it('the newsletter pages bring no main landmark of their own', async () => {
+  for (const html of [
+    await page(ConfirmPage, 'en-US', { status: 'ok' }),
+    await page(SubscribedPage, 'en-US', { status: 'pending' }),
+    await page(UnsubscribePage, 'en-US', { token: 't', valid: 'true' }),
+    await page(UnsubscribePage, 'en-US', { done: '1' }),
+    await page(UnsubscribePage, 'en-US', {}),
+  ]) {
+    expect(html).not.toContain('<main');
+  }
+});

@@ -71,6 +71,29 @@ with the same row number. A refused cell, such as a category URL key another cat
 the rest of its row imported. A warning, such as a URL key that is also the old address of a URL
 redirect, refuses nothing.
 
+## A file refused as a whole {#refused-files}
+
+A file can be refused before any of its rows is read. Nothing is imported then, and the import screen
+says why in the operator's language. Over the API the answer is `400 VALIDATION_FAILED`; its `message`
+and `issue` are English, and each entry of `details` carries a `code`:
+
+| `code` | Meaning | Also in the entry |
+| --- | --- | --- |
+| `empty_file` | The file is empty | |
+| `missing_column` | A required column is missing; one entry per column | `column` |
+| `unknown_column` | URL redirects, product reviews, filter landing pages, SEO metadata: a column the file's format does not have; one entry per column | `column` |
+| `duplicate_column` | The same column twice; one entry per column. A column without a name has an empty `column` | `column` |
+| `too_many_rows` | Product files, URL redirects, product reviews, filter landing pages, SEO metadata: more rows than one file may hold | `rows`, `max` |
+| `verified_not_accepted` | Product reviews: the `verified` column | |
+| `not_utf8` | The file is not UTF-8 | `row` |
+
+The other header errors of a product file (an unknown column, channel or language) carry no `code`: the
+screen shows their English text after a translated sentence.
+
+The address `/import-export#<entity>`, for example `/import-export#url-redirects`, opens the screen at
+that entity's card. *Import a file* on the list of redirect imports, the SEO screen and the products list
+use it.
+
 ## The categories file
 
 | Column | Export | Import | Meaning |

@@ -952,7 +952,8 @@ export function registerModule(ctx: ModuleContext): void {
                       .settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
                   salesChannelId,
                 ),
-              taxRate: (organizationId) => ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(organizationId),
+              quoteVat: async (quote, productIds) =>
+                (await ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().rfqService.vatOfQuotes([quote], () => productIds)).get(quote.id)!,
               // `specs/199-quote-request-parties/` T035 — the payer, read as the admin detail reads it.
               parties: (quote) => ctx.cradle<QuoteRequestsCradle>().quoteRequests.handle().partyCandidates.partiesOf(quote, 'admin'),
               // Issue #2582 — the yes and no a boolean value prints, in the document's language.

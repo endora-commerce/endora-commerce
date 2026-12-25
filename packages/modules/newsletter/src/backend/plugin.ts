@@ -51,6 +51,7 @@ import {
 } from './services/queues/newsletter-queues.js';
 import { NewsletterSelfService } from './services/self.service.js';
 import { NewsletterConsentCatalog } from './services/consent-catalog.service.js';
+import { readPrivacyPolicyUrl } from './services/privacy-policy-link.js';
 import { NewsletterConsentDefinitionService } from './services/consent-definition.service.js';
 import { registerNewsletterStorefrontRoutes } from './routes.storefront.js';
 import { registerNewsletterAdminRoutes } from './routes.admin.js';
@@ -263,6 +264,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     emFactory: options.emFactory,
     membership: options.consents.membership,
     languages: options.consents.languages,
+    privacyPolicyUrl: (channelId) => readPrivacyPolicyUrl(options.settings, channelId),
   });
 
   const subscribers = new NewsletterSubscriberService({
@@ -361,7 +363,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         options.registerWorker(
           createAutomationStepWorker(options.redis, async (job) => {
             await automations.processStep(job.data.runId, job.data.stepIndex);
-          }),
+          }, rate),
           { logger: app.log },
         );
       }

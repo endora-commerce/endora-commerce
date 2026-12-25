@@ -39,7 +39,7 @@ export default async function NewsletterSubscribedPage({
       ? await NewsletterSignup({ channelCode, ctx, locale, returnTo: '/newsletter/subscribed?status=error', outcome })
       : null;
   return (
-    <main className="mx-auto max-w-lg px-4 py-16 text-center">
+    <div className="mx-auto max-w-lg px-4 py-16 text-center">
       <h1 className="text-2xl font-semibold">{t('content.newsletter.heading')}</h1>
       <p role={failed ? 'alert' : 'status'} className="mt-4 text-muted-foreground">
         {message}
@@ -50,6 +50,6 @@ export default async function NewsletterSubscribedPage({
           {t('content.gone.home')}
         </LocalizedLink>
       </p>
-    </main>
+    </div>
   );
 }

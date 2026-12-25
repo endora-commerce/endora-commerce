@@ -63,6 +63,14 @@ function collaborators(
     restriction: {
       allowedIdsFor: async () => null,
     } as unknown as OrganizationRestrictionPort,
+    salesChannels: {
+      getByCode: async () => null,
+      listAll: async () => [],
+      getById: async () => null,
+      resolveActive: async (code) => ({ ok: false, error: 'unknown_sales_channel', code }),
+      getSystemDefault: async () => { throw new Error('No sales channel configured for this fixture'); },
+      resolveHost: () => null,
+    },
     ...overrides,
   };
 }

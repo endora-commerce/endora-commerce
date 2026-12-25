@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, type ReactElement, type ReactNode } from 'react';
-import { PageBuilderComponentOverlay } from '@endora-commerce/page-builder-core/editor';
+import { PageBuilderComponentOverlay, usePageBuilderPuck } from '@endora-commerce/page-builder-core/editor';
 import {
   getHoverActionBarTarget,
   getSelectedActionBarTarget,
@@ -23,6 +23,8 @@ export function PageBuilderOverlayBridge({
   componentId: string;
   componentType: string;
 }): ReactElement {
+  const label = usePageBuilderPuck((s) => s.config.components[componentType]?.label);
+
   useEffect(() => {
     const target = { id: componentId, type: componentType };
 
@@ -45,6 +47,7 @@ export function PageBuilderOverlayBridge({
       isSelected={isSelected}
       componentId={componentId}
       componentType={componentType}
+      label={label}
     >
       {children}
     </PageBuilderComponentOverlay>

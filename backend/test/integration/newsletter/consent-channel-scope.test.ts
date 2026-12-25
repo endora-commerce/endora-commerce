@@ -68,7 +68,7 @@ describe('newsletter consent channel scope (T016)', () => {
   function catalog(): { catalog: NewsletterConsentCatalog; membership: SalesChannelMembershipService } {
     const membership = new SalesChannelMembershipService(() => db.em(), new EventBus());
     const languages = { getDefault: async () => ({ code: 'en-US' }) as LanguageRecord };
-    return { catalog: new NewsletterConsentCatalog({ emFactory: () => db.em(), membership, languages }), membership };
+    return { catalog: new NewsletterConsentCatalog({ emFactory: () => db.em(), membership, languages, privacyPolicyUrl: async () => null }), membership };
   }
 
   it('offers a channel-bound definition on its channel only, and an unbound one on every channel', async () => {

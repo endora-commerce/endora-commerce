@@ -68,12 +68,10 @@ describe('transactional emails — per-channel + branding (US2)', () => {
    * The e-mail logo, and the first test this platform has ever had for it
    * (D-223).
    *
-   * `transactionalEmailAssetUrl` is a contribution: `transactional_emails` must
-   * not reach `assets_library` directly, so a composition supplies the closure.
-   * `composition.ts` supplied `resolveUrl` wrapped in `absolutizePublicUrl`; the
-   * harness supplied `async () => null`, which is also the module's own default,
-   * so contributing it changed nothing and **the production closure ran in no
-   * test**. Both roots compose the same closure now.
+   * `transactionalEmailAssetUrl` was a composition's to supply, and the harness
+   * supplied `async () => null`, so the production closure ran in no test. Since
+   * issue #3112 the module asks `assets_library` itself, and every composition
+   * runs what is tested here.
    *
    * What is asserted is what an e-mail client receives: an absolute URL. A
    * recipient's mail client has never heard of this API host, so a

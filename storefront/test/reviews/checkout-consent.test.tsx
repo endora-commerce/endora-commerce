@@ -55,6 +55,7 @@ vi.mock('../../lib/api/cart', () => ({
 vi.mock('../../lib/api/organization', () => ({ listAddresses: async () => [], createAddress: async () => ({ id: 'a1' }) }));
 vi.mock('../../lib/api/related-payers', () => ({ listCheckoutPayers: async () => [] }));
 vi.mock('../../lib/api/methods', () => ({ listDeliveryMethods: async () => [], listPaymentMethods: async () => [] }));
+vi.mock('../../lib/api/pricing', () => ({ PRICING_UNAVAILABLE: 'pricing_unavailable', getProductDisplayMode: async () => null }));
 vi.mock('../../lib/api/dictionary', () => ({ listCountries: async () => [] }));
 vi.mock('../../lib/api/orders', () => ({
   placeOrder: async () => {

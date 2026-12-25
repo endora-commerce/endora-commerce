@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { formatMoney } from '../lib/i18n/money';
 import { toAbsoluteAssetUrl } from '../lib/asset-url';
+import { linkedPrice, type LinkedPriceLabels } from '../lib/linked-price';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
 
 /**
@@ -27,6 +28,8 @@ export interface ProductLinkSummary {
     name: string;
     primaryAssetUrl: string | null;
     price: { amount: number; currency: string } | null;
+    /** The buyer's VAT rate for this product, a fraction; absent from an older backend. */
+    vatRate?: number | null | undefined;
   };
 }
 
@@ -39,12 +42,14 @@ export interface ProductLinksLabels {
 function LinkCard({
   link,
   locale,
-  netLabel,
+  labels,
 }: {
   link: ProductLinkSummary;
   locale?: string | undefined;
-  netLabel?: string | undefined;
+  labels: LinkedPriceLabels;
 }): ReactNode {
+  const { price, vatRate } = link.product;
+  const shown = price ? linkedPrice(price.amount, vatRate, labels, { unitPrice: true }) : null;
   return (
     <li className="overflow-hidden rounded-md border border-line bg-surface transition hover:border-[var(--ink-700)] hover:shadow-sm">
       <LocalizedAnchor
@@ -64,10 +69,10 @@ function LinkCard({
         <span className="line-clamp-2 text-[12px] font-medium leading-[1.3] text-fg">
           {link.product.name}
         </span>
-        {link.product.price ? (
+        {price && shown ? (
           <span className="font-mono text-[12px] font-medium text-accent-text">
-            {formatMoney(link.product.price.amount, link.product.price.currency, locale, { unitPrice: true })}
-            {netLabel ? <span className="text-[11px] font-normal text-muted"> {netLabel}</span> : null}
+            {formatMoney(shown.amount, price.currency, locale, { unitPrice: true })}
+            {shown.label ? <span className="text-[11px] font-normal text-muted"> {shown.label}</span> : null}
           </span>
         ) : null}
       </LocalizedAnchor>
@@ -81,8 +86,10 @@ export function ProductLinksSections(props: {
   labels: ProductLinksLabels;
   /** Active Sales Channel display locale (e.g. `pl-PL`). */
   locale?: string;
-  /** Set on a page that shows gross prices: a link carries the net price alone, so the tile says so. */
+  /** The word beside a net price; set on a store that shows gross prices, alone or beside the net. */
   netLabel?: string | undefined;
+  /** Set on a store that shows gross prices only: a tile shows the gross where its rate is known. */
+  grossLabel?: string | undefined;
 }): ReactNode {
   if (props.related.length === 0 && props.upSell.length === 0) return null;
 
@@ -95,7 +102,7 @@ export function ProductLinksSections(props: {
           </h2>
           <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 p-0">
             {props.related.map((link) => (
-              <LinkCard key={link.id} link={link} locale={props.locale} netLabel={props.netLabel} />
+              <LinkCard key={link.id} link={link} locale={props.locale} labels={props} />
             ))}
           </ul>
         </section>
@@ -107,7 +114,7 @@ export function ProductLinksSections(props: {
           </h2>
           <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 p-0">
             {props.upSell.map((link) => (
-              <LinkCard key={link.id} link={link} locale={props.locale} netLabel={props.netLabel} />
+              <LinkCard key={link.id} link={link} locale={props.locale} labels={props} />
             ))}
           </ul>
         </section>

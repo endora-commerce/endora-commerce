@@ -53,7 +53,7 @@ function html(props: { groups: Array<{ id: string; name: string; position: numbe
           lines={props.items}
           columnCount={5}
           locale={props.locale ?? 'en-US'}
-          taxRate={0.23}
+          taxRates={{ taxRate: 0.23 }}
           currency="PLN"
           renderRow={row}
         />
@@ -113,12 +113,12 @@ describe('GroupedLineRows', () => {
     expect(
       quoteSectionTotals(
         [item('a', { agreedUnitPrice: null, desiredUnitPrice: 3 }), item('b', { agreedUnitPrice: null, desiredUnitPrice: 2 })],
-        0.23,
+        { taxRate: 0.23 },
       ),
-    ).toEqual({ count: 2, net: 10, vat: 2.3, gross: 12.3 });
+    ).toEqual({ count: 2, net: 10, vat: 2.3, gross: 12.3, vatRows: [{ rate: 0.23, vat: 2.3 }] });
     expect(
-      quoteSectionTotals([item('a', { agreedUnitPrice: null, desiredUnitPrice: 3 }), item('b', { agreedUnitPrice: null })], 0.23),
-    ).toEqual({ count: 2, net: null, vat: null, gross: null });
+      quoteSectionTotals([item('a', { agreedUnitPrice: null, desiredUnitPrice: 3 }), item('b', { agreedUnitPrice: null })], { taxRate: 0.23 }),
+    ).toEqual({ count: 2, net: null, vat: null, gross: null, vatRows: [] });
   });
 
   it('speaks Polish: Pozostałe pozycje and the plural forms', () => {

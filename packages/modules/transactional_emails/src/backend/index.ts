@@ -71,10 +71,7 @@ export interface TransactionalEmailsCradle {
   readonly emailMailer: NonNullable<TransactionalEmailsModuleOptions['mailer']>;
   readonly emailDeliveryRecorder: NonNullable<TransactionalEmailsModuleOptions['deliveryRecorder']>;
   readonly settingsAdminService: NonNullable<TransactionalEmailsModuleOptions['settingsAdmin']>;
-  /**
-   * Contributed: how an asset id becomes a public URL in an email. It reaches
-   * `assets_library`, which this module must not read through directly.
-   */
+  /** How an asset id becomes a URL in an e-mail; a composition may contribute its own. */
   readonly transactionalEmailAssetUrl: AssetUrlResolver;
   readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
   readonly emailBrandingAccessor: () => BrandingService | undefined;
@@ -116,10 +113,15 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(() => new EmailDefaultsRegistry())
       .singleton(),
 
-    // Contribution point: a composition that cannot resolve asset URLs sends
-    // emails without them rather than failing to send.
+    // `assets_library`'s own answer, read at every e-mail; `null` for an asset
+    // that is gone, so the e-mail goes out without the image. A composition
+    // that contributes its own resolver replaces this one. Without either, the
+    // logo was missing from every e-mail (issue #3112).
     transactionalEmailAssetUrl: ctx
-      .asFunction((): AssetUrlResolver => async () => null)
+      .asFunction(
+        (): AssetUrlResolver => async (assetId) =>
+          (await lazyPort<AssetReadPort>(ctx, 'assetReadPort').resolveUrls([assetId])).get(assetId) ?? null,
+      )
       .singleton(),
 
     transactionalEmails: ctx
