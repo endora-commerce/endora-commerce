@@ -954,6 +954,11 @@ carries `itemGroups` (`{ id, name, position }`) and, per line, `groupId` and
 `position`, lines in display order; an integration that ignores them keeps
 working.
 
+**Net and gross on the buyer's order.** The unit price and the subtotal are net, the
+line total and the total are gross, and each says so, whichever of the two the shop
+shows its prices in. An order the buyer's Organization pays for reads the same, and so
+does an order without VAT.
+
 **What does not carry groups.** Invoices, returns, reorder (it fills a basket),
 *order again as a quote request*, the cart and checkout, e-mails, webhooks and
 the external order intake. There is no order PDF.

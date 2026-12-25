@@ -13,6 +13,7 @@ import { getCommerceViewerAction } from '../../../../lib/actions/cart';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
 import { isRecordId } from '../../../../lib/record-id';
+import { amountLabel } from '../../../../lib/i18n/amount-label';
 import { formatMoney } from '../../../../lib/i18n/money';
 import { rfqValidity, rfqValidityGate } from '../../../../lib/quote-requests/validity';
 import { RfqValidityMeta } from '../../../../components/rfq/RfqValidityMeta';
@@ -136,11 +137,11 @@ export default async function QuoteRequestDetailPage({
   const total = totals.net;
   const vatRows = totals.vatRows;
   const grossTotal = totals.gross;
-  const fmt = (n: number): string => formatMoney(n, currency);
+  const fmt = (n: number): string => formatMoney(n, currency, locale);
   // A unit price as money like the totals (issue #2000): its significant places,
   // up to four (owner ruling of 2026-10-25).
   const fmtUnit = (n: number, lineCurrency: string): string =>
-    formatMoney(n, lineCurrency, undefined, { unitPrice: true });
+    formatMoney(n, lineCurrency, locale, { unitPrice: true });
 
   return (
     <div className="mx-auto max-w-[1360px] px-[24px]" style={{ paddingTop: 24, paddingBottom: 48 }}>
@@ -261,9 +262,9 @@ export default async function QuoteRequestDetailPage({
               <tr>
                 <th>{t('account.common.product')}</th>
                 <th>{t('account.quoteRequest.col.quantity')}</th>
-                <th>{t('account.quoteRequest.col.requestedPrice')}</th>
-                <th>{t('account.quoteRequest.col.agreedPrice')}</th>
-                <th>{t('account.common.total')}</th>
+                <th>{amountLabel(t, 'account.quoteRequest.col.requestedPrice', 'net')}</th>
+                <th>{amountLabel(t, 'account.quoteRequest.col.agreedPrice', 'net')}</th>
+                <th>{amountLabel(t, 'account.common.total', 'net')}</th>
               </tr>
             </thead>
             <tbody>
@@ -279,6 +280,7 @@ export default async function QuoteRequestDetailPage({
                 columnCount={5}
                 locale={locale}
                 currency={currency}
+                moneyLocale={locale}
                 taxRates={rfq}
                 renderRow={(it) => {
                   const lineTotal =
@@ -303,7 +305,7 @@ export default async function QuoteRequestDetailPage({
                       <td>{it.desiredUnitPrice !== null ? fmtUnit(it.desiredUnitPrice, it.lineCurrency) : '—'}</td>
                       <td>{it.agreedUnitPrice !== null ? fmtUnit(it.agreedUnitPrice, it.lineCurrency) : '—'}</td>
                       <td style={{ fontWeight: 600 }}>
-                        {lineTotal !== null ? formatMoney(lineTotal, it.lineCurrency) : '—'}
+                        {lineTotal !== null ? formatMoney(lineTotal, it.lineCurrency, locale) : '—'}
                       </td>
                     </tr>
                   );
@@ -336,15 +338,12 @@ export default async function QuoteRequestDetailPage({
                 ) : null}
                 <tr>
                   <th colSpan={4} style={{ textAlign: 'right' }}>
-                    {grossTotal === null
-                      ? t('account.quoteRequest.totals.net')
-                      : vatRows.length > 0
-                        ? t('account.quoteRequest.totals.gross')
-                        : t('account.common.total')}
+                    {t(grossTotal === null ? 'account.quoteRequest.totals.net' : 'account.quoteRequest.totals.gross')}
                   </th>
-                  <th>
+                  {/* A cell, not a heading: a heading is set in capitals, which wrote "219,85 ZŁ". */}
+                  <td style={{ fontWeight: 600 }}>
                     {fmt(grossTotal ?? total)}
-                  </th>
+                  </td>
                 </tr>
               </tfoot>
             ) : null}

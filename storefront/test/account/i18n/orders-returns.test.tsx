@@ -138,12 +138,12 @@ describe('account orders — the shop language (issue #85)', () => {
     locale = 'en-US';
     const en = await render(Page());
     // Issue #662 — the order number comes first.
-    expect(en).toContain('Order Placed Status Payment Total');
+    expect(en).toContain('Order Placed Status Payment Total gross');
     expect(en).toContain('Awaiting payment');
     expect(en).not.toContain('awaiting_payment');
     locale = 'pl-PL';
     const pl = await render(Page());
-    expect(pl).toContain('Zamówienie Data złożenia Status Płatność Razem');
+    expect(pl).toContain('Zamówienie Data złożenia Status Płatność Razem brutto');
     expect(pl).toContain('Oczekuje na płatność');
   });
 
@@ -177,7 +177,7 @@ describe('account orders — the shop language (issue #85)', () => {
     expect(text).toContain('Download invoice FV/1/2026');
     expect(text).toContain('Order status');
     expect(text).toContain('Payment status Awaiting payment');
-    expect(text).toContain('Product Qty Unit price Line total');
+    expect(text).toContain('Product Qty Unit price net Line total gross');
     expect(text).toContain('SKU: SKU-1');
     expect(text).toContain('Subtotal');
     expect(text).toContain('This order is awaiting payment. Use the bank-transfer details above to pay.');
@@ -195,7 +195,7 @@ describe('account orders — the shop language (issue #85)', () => {
     expect(text).toContain('Zamów ponownie → koszyk');
     expect(text).toContain('Pobierz fakturę FV/1/2026');
     expect(text).toContain('Status płatności Oczekuje na płatność');
-    expect(text).toContain('Produkt Ilość Cena jednostkowa Wartość');
+    expect(text).toContain('Produkt Ilość Cena jednostkowa netto Wartość brutto');
     expect(text).toContain('Suma częściowa');
     expect(text).toContain('To zamówienie oczekuje na płatność.');
     expect(text).toContain('Nie ma jeszcze komentarzy.');

@@ -22,10 +22,9 @@ import { getSessionCookie } from '../../../../lib/session';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
 import { isRecordId } from '../../../../lib/record-id';
-import { formatMoney } from '../../../../lib/i18n/money';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
-import { OrderItemRows } from '../../../../components/orders/OrderItemRows';
+import { OrderItemsTable } from '../../../../components/orders/OrderItemsTable';
 import { OrderPayerLine } from '../../../../components/account/PaidOrders';
 import { PurchaseTracker } from '../../../../components/analytics/EcommerceTrackers';
 import { purchaseTrackingPayload } from '../../../../lib/analytics/purchase-eligibility';
@@ -293,67 +292,7 @@ export default async function OrderConfirmationPage({
       </TableScroll>
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
-      <TableScroll label={t('account.common.items')}>
-        <table className="b2b-account__table">
-          <thead>
-            <tr>
-              <th>{t('account.common.product')}</th>
-              <th>{t('account.common.quantity')}</th>
-              <th>{t('account.order.items.unitPrice')}</th>
-              <th className="text-right">{t('account.order.items.lineTotal')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <OrderItemRows order={order} locale={locale} />
-          </tbody>
-          <tfoot>
-            <tr>
-              <th colSpan={3} className="text-right">
-                {t('account.order.totals.subtotal')}
-              </th>
-              <td className="text-right">
-                {formatMoney(order.subtotal, order.currency, locale)}
-              </td>
-            </tr>
-            <tr>
-              <th colSpan={3} className="text-right">
-                {t('account.order.totals.tax')}
-              </th>
-              <td className="text-right">
-                {formatMoney(order.taxTotal, order.currency, locale)}
-              </td>
-            </tr>
-            {order.discountTotal > 0 ? (
-              <tr>
-                <th colSpan={3} className="text-right">
-                  {t('account.order.totals.discount')}
-                </th>
-                <td className="text-right">
-                  −{formatMoney(order.discountTotal, order.currency, locale)}
-                </td>
-              </tr>
-            ) : null}
-            <tr>
-              <th colSpan={3} className="text-right">
-                {t('account.order.totals.delivery')}
-              </th>
-              <td className="text-right">
-                {formatMoney(order.deliveryTotal, order.currency, locale)}
-              </td>
-            </tr>
-            <tr>
-              <th colSpan={3} className="text-right">
-                <strong>{t('account.common.total')}</strong>
-              </th>
-              <td className="text-right">
-                <strong>
-                  {formatMoney(order.total, order.currency, locale)}
-                </strong>
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-      </TableScroll>
+      <OrderItemsTable order={order} locale={locale} />
 
       {awaitingPayment ? (
         <p className="b2b-auth__hint">
