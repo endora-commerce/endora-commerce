@@ -344,7 +344,7 @@ export const core = defineMessages({
     'checkout.address.street': 'Street and number',
     'checkout.address.postalCode': 'Postal code',
     'checkout.address.city': 'City',
-    'checkout.address.country': 'Country (e.g. PL)',
+    'checkout.address.country': 'Choose a country',
     'checkout.address.phone': 'Phone (optional)',
     'checkout.address.billingCompanyTitle': 'Billing company details',
     'checkout.address.billingCompanyHint':
@@ -923,7 +923,7 @@ export const core = defineMessages({
     'checkout.address.street': 'Ulica i numer',
     'checkout.address.postalCode': 'Kod pocztowy',
     'checkout.address.city': 'Miasto',
-    'checkout.address.country': 'Kraj (np. PL)',
+    'checkout.address.country': 'Wybierz kraj',
     'checkout.address.phone': 'Telefon (opcjonalnie)',
     'checkout.address.billingCompanyTitle': 'Dane firmy do rozliczenia',
     'checkout.address.billingCompanyHint':

@@ -53,6 +53,8 @@
   "countries.editor.editTitle": "Edit {code}",
   "countries.editor.title": "Country editor",
   "countries.editor.selectHint": "Select a country or create a new one.",
+  "countries.sortOrder.hint": "Below 100: at the top in the shop",
+  "countries.sortOrder.help": "In the shop, countries below 100 come first, in this order. The others are listed alphabetically.",
   "countries.editor.euMember": "EU member",
   "currencies.title": "Currencies",
   "currencies.searchPlaceholder": "Search code, label, symbol",
