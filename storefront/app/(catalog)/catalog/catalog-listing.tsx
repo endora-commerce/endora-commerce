@@ -63,7 +63,7 @@ export async function catalogListing(
   ]);
   // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
   // never from the count, and before the count's boundary is returned, so the status is 404.
-  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect({ onlyPageNumber: true });
   // An older backend ignores `page` and sends no `pageInfo`: today's page, cursor and all.
   const pageInfo = numbered ? products.pageInfo : undefined;
   // FR-023 — the server's answer, never the storefront's guess.

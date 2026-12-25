@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NextFetchEvent } from 'next/server';
 import type { CompiledRedirectMap, RedirectDecision } from '@endora-commerce/contracts/url-redirect-matcher';
 import type { RobotsPolicyRead } from '../../lib/seo/crawler-policy';
 import type { ReachabilityVerdict } from '../../lib/api/backend-reachability';
 import type { ChannelIdentityRead } from '../../lib/channel/channel-identity';
-import { channel, mapOf, request, rule, wire } from './middleware-wire';
+import { PL_EN, channel, mapOf, request, rule, wire } from './middleware-wire';
 
 /**
  * `specs/213-url-redirects/` T048 — the middleware's redirect step
@@ -328,6 +328,179 @@ describe('automatic rules', () => {
     await answer('/en/old');
     await answer('/en/c/other');
     expect(readRecentRedirectMap).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A product keeps its former URL keys itself (`catalog`'s `product_url_redirects`), so they are
+ * not rules of the public map: the product page answers them, after the language redirect. An
+ * address without a language prefix — the `x-default` a page and the sitemap published — would then
+ * take two hops, the first a temporary one. The middleware asks the product resolve in the language
+ * the visitor is about to be sent to, and answers its permanent redirect itself: one 308.
+ */
+describe('a product key without a language prefix', () => {
+  const resolveCalls: Array<{ url: string; headers: Record<string, string> }> = [];
+  let resolveAnswer: (key: string) => Response | Promise<Response>;
+
+  const redirectTo = (path: string, permanent = true) =>
+    Response.json({ data: { kind: 'redirect', key: path.split('/').at(-1), languageCode: 'pl-PL', path, permanent } });
+
+  // The middleware's own question remembers a "no" for a minute and rests after a failure: each
+  // case, and each answer of the case that has several, is asked a day after the last.
+  let clock = Date.now();
+  const nextDay = () => vi.setSystemTime((clock += 86_400_000));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    nextDay();
+    resolveCalls.length = 0;
+    resolveAnswer = () => Response.json({ error: { code: 'PRODUCT_NOT_FOUND' } }, { status: 404 });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        resolveCalls.push({ url, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
+        const match = /\/api\/v1\/catalog\/products\/resolve\/([^/?]+)$/.exec(url);
+        if (match === null) throw new Error(`unexpected backend call ${url}`);
+        return resolveAnswer(decodeURIComponent(match[1]!));
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('a former key: one permanent hop to the product’s address in the chosen language', async () => {
+    resolveAnswer = (key) => (key === 'demo-bolts-0001' ? redirectTo('/pl/p/sruba-0001-nowa') : Response.json({}, { status: 404 }));
+    const got = await answer('/p/demo-bolts-0001', { 'accept-language': 'pl', 'x-sales-channel': 'pl_retail' });
+    expect(got.status).toBe(308);
+    expect(got.location).toBe('/pl/p/sruba-0001-nowa');
+    // The language was the visitor's choice, as for the language redirect itself.
+    expect(got.headers['cache-control']).toBe('private, no-store');
+    expect(got.headers['vary']).toBe('Accept-Language, Cookie');
+    expect(resolveCalls).toHaveLength(1);
+    expect(resolveCalls[0]!.url).toBe('http://api.test/api/v1/catalog/products/resolve/demo-bolts-0001');
+    expect(resolveCalls[0]!.headers['accept-language']).toBe('pl-PL');
+    expect(resolveCalls[0]!.headers['x-sales-channel']).toBe('pl_retail');
+  });
+
+  it('asks in the language the visitor would be sent to', async () => {
+    resolveAnswer = () => redirectTo('/en/p/bolt-0001-new');
+    const got = await answer('/p/demo-bolts-0001', { cookie: 'lang=en' });
+    expect(got).toMatchObject({ status: 308, location: '/en/p/bolt-0001-new' });
+    expect(resolveCalls[0]!.headers['accept-language']).toBe('en-US');
+    // No proxy named the channel: the one the middleware resolved is asked about.
+    expect(resolveCalls[0]!.headers['x-sales-channel']).toBe('b2b');
+  });
+
+  it('asks about the key as the product page would: decoded, then encoded once', async () => {
+    resolveAnswer = (key) => (key === 'demo-bolts' ? redirectTo('/pl/p/sruba') : Response.json({}, { status: 404 }));
+    const got = await answer('/p/%64emo-bolts', { 'accept-language': 'pl' });
+    expect(got).toMatchObject({ status: 308, location: '/pl/p/sruba' });
+    expect(resolveCalls[0]!.url).toBe('http://api.test/api/v1/catalog/products/resolve/demo-bolts');
+    resolveCalls.length = 0;
+    // No key at all, or none a product can have: the language redirect, without a question.
+    expect((await answer('/p/%E0%A4%A', { 'accept-language': 'pl' })).status).toBe(307);
+    expect((await answer('/p/%C5%BC%C3%B3%C5%82w', { 'accept-language': 'pl' })).status).toBe(307);
+    expect(resolveCalls).toHaveLength(0);
+  });
+
+  it('asks as the signed-in buyer, whose product may be one an anonymous visitor cannot open', async () => {
+    resolveAnswer = () => redirectTo('/pl/p/new');
+    await answer('/p/old', { cookie: 'b2b_session=abc', 'x-forwarded-for': '203.0.113.7' });
+    expect(resolveCalls[0]!.headers['cookie']).toBe('b2b_session=abc');
+    expect(resolveCalls[0]!.headers['x-forwarded-for']).toBe('203.0.113.7');
+  });
+
+  it('a live product, a temporary answer, an unknown key and a failing backend keep the language redirect', async () => {
+    const answers: Array<() => Response | Promise<Response>> = [
+      () => Response.json({ data: { kind: 'product', productId: 'p-1', key: 'old' } }),
+      () => redirectTo('/pl/p/other-language-key', false),
+      () => Response.json({ error: { code: 'PRODUCT_NOT_FOUND' } }, { status: 404 }),
+      () => new Response('down', { status: 502 }),
+      () => Promise.reject(new TypeError('fetch failed')),
+      () => redirectTo('//evil.example/p/x'),
+      () => redirectTo('/pl/c/not-a-product'),
+    ];
+    for (const [index, next] of answers.entries()) {
+      nextDay();
+      resolveAnswer = next;
+      const got = await answer('/p/old', { 'accept-language': 'pl' });
+      expect(got.status, String(index)).toBe(307);
+      expect(got.location, String(index)).toBe('/pl/p/old');
+    }
+  });
+
+  it('a rule of the public map still answers first, without asking the product resolve', async () => {
+    state.map = mapOf([rule('/p/old', { languageCode: 'pl-PL', status: 308, target: { kind: 'path', path: '/p/from-rule' } })]);
+    const got = await answer('/p/old', { 'accept-language': 'pl' });
+    expect(got).toMatchObject({ status: 308, location: '/pl/p/from-rule' });
+    expect(resolveCalls).toHaveLength(0);
+  });
+
+  describe('every other language redirect to a product address asks too', () => {
+    const PREFIX_OFF = {
+      prefixDefaultLanguage: false,
+      urlLanguages: PL_EN.map((language) => ({ ...language, prefixed: !language.isDefault })),
+    };
+
+    it('the default language’s own prefix on a channel that does not use it: a former key', async () => {
+      state.identity = channel(PREFIX_OFF);
+      resolveAnswer = () => redirectTo('/p/new');
+      expect(await answer('/pl/p/old')).toMatchObject({ status: 308, location: '/p/new' });
+      expect(resolveCalls[0]!.headers['accept-language']).toBe('pl-PL');
+    });
+
+    it('there, a live key still gets the redirect that removes the prefix, query kept', async () => {
+      state.identity = channel(PREFIX_OFF);
+      resolveAnswer = () => Response.json({ data: { kind: 'product', productId: 'p-1', key: 'drill' } });
+      const got = await answer('/pl/p/drill?utm_source=x');
+      expect(got).toMatchObject({ status: 308, location: '/p/drill?utm_source=x' });
+      expect(got.headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('there, an address that renders asks nothing', async () => {
+      state.identity = channel(PREFIX_OFF);
+      expect((await answer('/p/old')).status).toBe(200);
+      expect(resolveCalls).toHaveLength(0);
+    });
+
+    it.each([
+      ['a prefix in upper case', '/PL/p/old', {}, 'pl-PL'],
+      ['a language named in the query', '/p/old?lang=en', PREFIX_OFF, 'en-US'],
+      ['a split alias', '/x/p/old', { urlLanguageAliases: [{ alias: 'x', languageCodes: ['en-US'] }] }, 'en-US'],
+    ])('%s', async (_label, path, extra, language) => {
+      state.identity = channel(extra);
+      resolveAnswer = () => redirectTo('/en/p/new');
+      expect(await answer(path)).toMatchObject({ status: 308, location: '/en/p/new' });
+      expect(resolveCalls[0]!.headers['accept-language']).toBe(language);
+    });
+  });
+
+  it('asks nothing for an address that renders, or for one that is not a product page', async () => {
+    resolveAnswer = () => redirectTo('/pl/p/new');
+    expect((await answer('/pl/p/old')).status).toBe(200);
+    expect((await answer('/o-nas', { 'accept-language': 'pl' })).status).toBe(307);
+    expect((await answer('/p/a/b', { 'accept-language': 'pl' })).status).toBe(307);
+    expect(resolveCalls).toHaveLength(0);
+  });
+
+  it('a trailing slash is still removed first, as before', async () => {
+    resolveAnswer = () => redirectTo('/pl/p/new');
+    const got = await answer('/p/old/');
+    expect(got).toMatchObject({ status: 308, location: '/p/old' });
+    expect(resolveCalls).toHaveLength(0);
+  });
+
+  it('a closed store still sends an anonymous visitor to sign in first', async () => {
+    state.identity = channel({ anonymousAccess: false });
+    resolveAnswer = () => redirectTo('/pl/p/new');
+    const got = await answer('/p/old', { 'accept-language': 'pl' });
+    expect(got.status).toBe(307);
+    expect(got.location).toMatch(/^\/pl\/login\?/);
+    expect(resolveCalls).toHaveLength(0);
   });
 });
 

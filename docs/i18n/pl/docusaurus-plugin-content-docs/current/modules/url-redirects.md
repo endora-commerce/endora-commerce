@@ -228,7 +228,8 @@ ani przechowywane. Sklep wysyła to, co policzył, najwyżej raz na minutę, a b
 pięć minut, więc adres pojawia się w dzienniku w ciągu około sześciu minut. Wyłączenie ustawienia
 sprawia, że nic nowego nie jest zapisywane; to, co już zapisano, zostaje do wygaśnięcia.
 
-- **Nigdy nie trafiają do dziennika** — adres w obszarze sklepu, który nie jest stroną katalogu, CMS
+- **Nigdy nie trafiają do dziennika** — numer strony, której lista nie ma (`/c/lamps?page=999`), bo
+  sama lista istnieje; adres w obszarze sklepu, który nie jest stroną katalogu, CMS
   ani bloga ([chronione obszary](#addresses-a-rule-may-not-use), takie jak konto czy logowanie;
   adresy produktów `p/…`, kategorii `c/…` i bloga trafiają do dziennika), adres z `@` oraz
   adres z częścią wyglądającą na token albo klucz: długi ciąg cyfr szesnastkowych, identyfikator

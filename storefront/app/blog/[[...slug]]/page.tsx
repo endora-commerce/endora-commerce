@@ -192,14 +192,16 @@ export default async function BlogCatchAllPage({
   // /blog → index
   if (!slug || slug.length === 0) {
     const payload = await getBlogIndex(ctx, readPage(sp));
-    if (!payload || pastLastPage(payload.posts?.pagination)) return notFoundOrRedirect();
+    if (!payload) return notFoundOrRedirect();
+    if (pastLastPage(payload.posts?.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
     return <BlogIndexPage payload={payload} locale={locale} />;
   }
 
   // /blog/tag/<code> → tag view
   if (slug[0] === 'tag' && slug.length === 2) {
     const payload = await getBlogTagByCode(slug[1] as string, ctx, readPage(sp));
-    if (!payload || pastLastPage(payload.posts.pagination)) return notFoundOrRedirect();
+    if (!payload) return notFoundOrRedirect();
+    if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
     return <BlogTagPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
   }
 
@@ -210,7 +212,7 @@ export default async function BlogCatchAllPage({
     // Feature 171 — a former key, or a base slug of a language with its own key.
     if (payload.kind === 'redirect') permanentRedirect(payload.path);
     if (payload.kind === 'category') {
-      if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect();
+      if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
       return <BlogCategoryPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
     }
     // Issue #590 — the related products are read as the viewer, here, and not
