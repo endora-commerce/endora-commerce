@@ -141,7 +141,7 @@ describe('the column layout picker and rows that were already there', () => {
   it('a template the operator applies, holding a row, is taken as laid out', async () => {
     const user = userEvent.setup();
     const extra: PaneProps = {
-      onListTemplatesForApply: vi.fn(async () => [{ id: 'tpl-row', name: 'Two columns' }]),
+      onListTemplatesForApply: vi.fn(async () => [{ id: 'tpl-row', label: 'Two columns' }]),
       onResolveTemplateLayout: vi.fn(async () => rowDocument('row-template', 'From the template') as never),
     };
     const view = await mountedEmptyThenLoaded(extra);
