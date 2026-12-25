@@ -205,8 +205,7 @@ describe('the sitemap card (217 T063)', () => {
     const products = within(table).getByText('sitemap-products-1.xml').closest('tr')!;
     expect(within(products).getByText(sitemapTypeLabels.label((key) => tr(key), 'products'))).toBeTruthy();
     expect(within(products).getByText(tr('sitemap.type.products'))).toBeTruthy();
-    // A type with no label is shown by its code (FR-082).
-    expect(within(within(table).getByText('sitemap-landing-1.xml').closest('tr')!).getByText('landing')).toBeTruthy();
+    expect(within(within(table).getByText('sitemap-landing-1.xml').closest('tr')!).getByText(tr('sitemap.type.landing'))).toBeTruthy();
     const blog = within(table).getByText('sitemap-blog-1.xml').closest('tr')!;
     expect(within(blog).getByText(tr('sitemap.files.withheld', { module: 'blog' }))).toBeTruthy();
     expect(blog.getAttribute('data-withheld')).toBe('true');
@@ -323,10 +322,12 @@ describe('the sitemap card (217 T063)', () => {
   });
 
   it('labels the types through the enum label map', () => {
-    expect(sitemapTypeLabels.values).toEqual(['products', 'categories', 'cms', 'blog']);
+    expect(sitemapTypeLabels.values).toEqual(['products', 'categories', 'cms', 'blog', 'landing']);
     const t = (key: string): string => tr(key);
     expect(sitemapTypeLabels.label(t, 'cms')).toBe(tr('sitemap.type.cms'));
-    expect(sitemapTypeLabels.label(t, 'landing')).toBe('landing');
+    expect(sitemapTypeLabels.label(t, 'landing')).toBe(tr('sitemap.type.landing'));
+    // A type with no label is shown by its code (FR-082).
+    expect(sitemapTypeLabels.label(t, 'events')).toBe('events');
   });
 });
 
