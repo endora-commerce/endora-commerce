@@ -197,6 +197,7 @@
   "urlRedirects.checked": "Sprawdzono: przekierowania do utworzenia, zmiany lub usunięcia: {count}; odrzucone wiersze: {refused}.",
   "urlRedirects.review.title": "Sprawdź przed zastosowaniem",
   "urlRedirects.review.scope": "Nic jeszcze nie zmieniono. Zastosuj utworzy, zmieni i usunie poniższe przekierowania; odrzucone wiersze zostaną pominięte.",
+  "urlRedirects.review.nothing": "Nie ma czego zastosować: żaden wiersz tego pliku niczego nie zmieni.",
   "urlRedirects.apply": "Zastosuj",
   "urlRedirects.applying": "Stosowanie…",
   "urlRedirects.cancel": "Anuluj",

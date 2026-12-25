@@ -127,6 +127,15 @@ describe.each(SCREENS)('the $entity import', ({ entity, element }) => {
     expect(screen.queryByRole('button', { name: tr('urlRedirects.apply', {}, language) })).toBeNull();
   });
 
+  it('offers no apply when the check found nothing to change (issue #3180)', async () => {
+    postSpy.mockResolvedValue({ data: { ...REPORT, imported: 0, summary: { created: 0, updated: 0, unchanged: 2, deleted: 0, skipped: 0, refused: 1 } } });
+    renderScreen(element);
+    await pick(file());
+    expect((await screen.findByRole('button', { name: tr('urlRedirects.apply') })).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText(tr('urlRedirects.review.nothing'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: tr('urlRedirects.cancel') }).hasAttribute('disabled')).toBe(false);
+  });
+
   /** Issue #3130 — every refusal of a whole file is worded by the screen, never by the server's English. */
   it.each([
     ['an empty file', { path: 'body', issue: 'x', code: 'empty_file' }, 'error.emptyFile', {}],

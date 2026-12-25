@@ -244,6 +244,16 @@ function message(
   return typeof translated === 'string' && translated.trim() !== '' ? translated : DEFAULT_MESSAGES[key];
 }
 
+/** The heading over the topics a new block is given. */
+const DEFAULT_TOPICS_LEGEND = 'Topics';
+
+/** The topics' heading, by the same rule as {@link message}: the editor's own, else the page language's, else English. */
+function topicsHeading(own: string | undefined, pageLanguage: CmsNewsletterSignupText | undefined): string {
+  const value = own?.trim() ?? '';
+  if (value !== '' && value !== DEFAULT_TOPICS_LEGEND) return value;
+  return pageLanguage?.topicsLegend?.trim() || DEFAULT_TOPICS_LEGEND;
+}
+
 /** The plain text of a stored legacy consent label, to tell an empty one from a written one. */
 function plainTextOf(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -579,7 +589,7 @@ function SignupBody({
             {...(error === 'topics' ? { 'aria-describedby': ids.topicsError } : {})}
           >
             <legend {...lookAttrs(labelLook, 'cmsc-pb-signup__legend')}>
-              {props.topicsLegend?.trim() || 'Topics'}
+              {topicsHeading(props.topicsLegend, signupText)}
               {/* Feature 200: a required choice carries the consents' asterisk; screen readers hear the word. */}
               {props.topicsRequired === true ? (
                 <>
@@ -934,7 +944,7 @@ const signupConfig: ComponentConfig<{ props: NewsletterSignupFormProps }> = {
     emailLabel: 'E-mail address',
     placeholder: 'you@example.com',
     buttonLabel: 'Subscribe',
-    topicsLegend: 'Topics',
+    topicsLegend: DEFAULT_TOPICS_LEGEND,
     topics: [],
     topicsRequired: false,
     layout: 'boxed',

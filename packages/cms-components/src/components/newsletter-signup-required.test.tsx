@@ -67,4 +67,13 @@ describe('newsletter.Signup required topics', () => {
   it('no topics, no legend at all', () => {
     expect(legend({ topics: [], topicsRequired: true })).toBeNull();
   });
+
+  it('the heading is in the page language where the block keeps its English default or none (issue #3179)', () => {
+    const polish = { topicsLegend: 'Tematy' };
+    for (const topicsLegend of ['Topics', '', undefined]) {
+      expect(legend({ topics: TOPICS, topicsLegend }, polish)!.textContent).toBe('Tematy');
+      expect(legend({ topics: TOPICS, topicsLegend })!.textContent).toBe('Topics');
+    }
+    expect(legend({ topics: TOPICS }, polish)!.textContent).toBe('Pick a topic:');
+  });
 });

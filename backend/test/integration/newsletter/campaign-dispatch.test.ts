@@ -118,6 +118,9 @@ describe('newsletter campaign dispatch (US2)', () => {
     expect(recipients).toEqual(['a@x.test', 'b@x.test']);
     // Subject variable resolved per recipient.
     expect(provider.sent.every((m) => m.subject.startsWith('Hi '))).toBe(true);
+    // Its unsubscribe link carries the language of the campaign (issue #3179).
+    const token = /unsubscribe\?token=([^>&\s]+)/.exec(provider.sent[0]!.headers!['List-Unsubscribe']!)![1]!;
+    expect(tokens.verify(token, 'unsubscribe')).toMatchObject({ language: 'en-US' });
     // Every message carries a List-Unsubscribe header.
     expect(provider.sent.every((m) => m.headers?.['List-Unsubscribe'])).toBe(true);
   });
