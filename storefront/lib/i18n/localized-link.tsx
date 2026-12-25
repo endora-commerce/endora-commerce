@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { createContext, forwardRef, useCallback, useContext, type ComponentProps, type ReactNode } from 'react';
-import { localizePath, type UrlLanguageState } from './locale-path';
+import { leavesLanguage, localizePath, type UrlLanguageState } from './locale-path';
 
 /**
  * The client half of the storefront's link helper (feature 167,
@@ -35,9 +35,18 @@ export function useLocalizedPath(): (path: string, languageCode?: string) => str
 
 type LinkProps = ComponentProps<typeof Link>;
 
-/** `next/link` with the current language's prefix on a root-relative `href`. Same props. */
+/**
+ * `next/link` with the current language's prefix on a root-relative `href`. Same props. A link into
+ * another language is a plain `<a>`: the header, the footer and the document's language are rendered
+ * once per load, so such a page is loaded, not navigated to (issue #3211).
+ */
 export const LocalizedLink = forwardRef<HTMLAnchorElement, LinkProps>(function LocalizedLink({ href, ...rest }, ref) {
   const state = useContext(LocalePathContext);
+  if (typeof href === 'string' && /^\/(?!\/)/.test(href) && leavesLanguage(href.split(/[?#]/)[0]!, state)) {
+    const { as: _as, replace: _replace, scroll: _scroll, shallow: _shallow, passHref: _passHref, prefetch: _prefetch,
+      locale: _locale, legacyBehavior: _legacyBehavior, onNavigate: _onNavigate, ...anchor } = rest;
+    return <a ref={ref} href={href} {...anchor} />;
+  }
   const localized =
     typeof href === 'string'
       ? localizePath(href, state)

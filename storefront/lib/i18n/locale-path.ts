@@ -237,6 +237,12 @@ export function languageOfPath(pathname: string, state: Pick<UrlLanguageState, '
   return state.languages.find((l) => l.isDefault && !l.prefixed)?.languageCode;
 }
 
+/** Whether `pathname` is in another language than the one the document was rendered in. */
+export function leavesLanguage(pathname: string, state: UrlLanguageState): boolean {
+  const language = languageOfPath(pathname, state);
+  return language !== undefined && language !== state.current;
+}
+
 /** The logical path of a browser path: the prefix removed when it is a channel prefix. */
 export function stripLocalePrefix(pathname: string, state: Pick<UrlLanguageState, 'languages' | 'aliases'>): string {
   if (!hasChannelPrefix(pathname, state)) return pathname;

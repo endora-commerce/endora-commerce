@@ -1,6 +1,8 @@
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CmsResolvedPage } from '@endora-commerce/contracts';
+import { vectorMap, vectorRule } from '@endora-commerce/contracts/url-redirect-matcher.vectors';
+import type { RedirectMapRead } from '../../lib/redirects/redirect-map';
 
 /**
  * A CMS page's address per language on the storefront
@@ -24,6 +26,13 @@ const temporaryRedirects: string[] = [];
 let requestSearch = '';
 /** Whether the channel puts a prefix on its default language, Polish. */
 let polishPrefixed = true;
+
+/** The channel's public redirect rules, as this process reads them. */
+const NO_REDIRECTS: Promise<RedirectMapRead> = Promise.resolve({ kind: 'none' });
+let redirectRules = NO_REDIRECTS;
+vi.mock('../../lib/redirects/redirect-map', () => ({
+  createRedirectMapReader: () => ({ read: async () => null, readKnown: () => redirectRules }),
+}));
 
 vi.mock('next/headers', () => ({ headers: async () => new Headers(requestSearch ? { 'x-search': requestSearch } : {}) }));
 
@@ -131,6 +140,7 @@ afterEach(() => {
   requestSearch = '';
   polishPrefixed = true;
   homePageSlug = null;
+  redirectRules = NO_REDIRECTS;
 });
 
 describe('a CMS page in several languages', () => {
@@ -228,6 +238,39 @@ describe('a CMS page asked for in a language it does not have', () => {
     state.page = polishOnly();
     const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: ['o-nas'] }) });
     expect(metadata.alternates).toEqual({ canonical: '/pl/o-nas' });
+  });
+
+  it.each([
+    ['an exact rule', '/pl/o-nas', true, { sourcePath: '/pl/o-nas', target: { kind: 'path', path: '/en/o-nas' } }],
+    ['a prefix rule', '/pl/o-nas', true, { sourcePath: '/pl', matchType: 'prefix', target: { kind: 'path', path: '/en' } }],
+    ['an exact rule, no prefix on the default language', '/o-nas', false, { sourcePath: '/o-nas', target: { kind: 'path', path: '/en/o-nas' } }],
+    ['a prefix rule, no prefix on the default language', '/firma/o-nas', false, { sourcePath: '/firma', matchType: 'prefix', target: { kind: 'path', path: '/en/firma' } }],
+  ] as const)('serves the page where it is when %s covers the existing version, so the two never loop', async (_name, url, prefixed, rule) => {
+    polishPrefixed = prefixed;
+    redirectRules = Promise.resolve({ kind: 'map', map: vectorMap([vectorRule(rule as never)], { languages: ['pl-PL', 'en-US'] }) });
+    const path = url.replace(/^\/pl/, '').slice(1);
+    state.page = polishOnly({ path, url, alternates: [{ language: 'pl-PL', url }] });
+    expect(await render(path.split('/'))).toContain('O nas');
+    expect([...redirects, ...temporaryRedirects]).toEqual([]);
+    const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: path.split('/') }) });
+    expect(metadata.alternates).toEqual({ canonical: url });
+  });
+
+  it.each([
+    ['cannot be read', () => Promise.resolve({ kind: 'unknown' } as const)],
+    ['do not come in time', () => new Promise<never>(() => undefined)],
+  ])('serves the page where it is when the rules %s', async (_name, read) => {
+    redirectRules = read();
+    state.page = polishOnly();
+    expect(await render(['o-nas'])).toContain('O nas');
+    expect(temporaryRedirects).toEqual([]);
+  });
+
+  it('redirects past rules for other addresses', async () => {
+    redirectRules = Promise.resolve({ kind: 'map', map: vectorMap([vectorRule({ sourcePath: '/pl/inna' })], { languages: ['pl-PL', 'en-US'] }) });
+    state.page = polishOnly();
+    await expect(render(['o-nas'])).rejects.toThrow('NEXT_REDIRECT');
+    expect(temporaryRedirects).toEqual(['/pl/o-nas']);
   });
 
   it('leaves the home page at `/`', async () => {

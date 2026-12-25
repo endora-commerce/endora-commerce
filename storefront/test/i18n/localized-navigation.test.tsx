@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import type { ChannelUrlLanguage } from '@endora-commerce/contracts';
 import type { UrlLanguageState } from '../../lib/i18n/locale-path';
@@ -54,6 +55,29 @@ beforeEach(() => {
 });
 
 describe('<LocalizedLink>', () => {
+  it.each([
+    ['/pl/o-nas?a=1', true],
+    ['/en/about-us', false],
+    ['//cdn.example.com/x', false],
+    ['https://example.com/pl/x', false],
+  ])('leaves %s to the browser only when it leads into another language', (href, plain) => {
+    const element = (LocalizedLink as unknown as { render: (props: object, ref: null) => ReactElement }).render;
+    let type: unknown;
+    function Spy() {
+      const rendered = element({ href, prefetch: false, children: 'x' }, null);
+      type = rendered.type;
+      return rendered;
+    }
+    const html = renderToString(
+      <LocalePathProvider value={{ languages: plEn(true), aliases: [], current: 'en-US' }}>
+        <Spy />
+      </LocalePathProvider>,
+    );
+    expect(type === 'a').toBe(plain);
+    expect(html).toContain(`href="${href}"`);
+    expect(html).not.toContain('prefetch');
+  });
+
   it('prefixes a logical href with the current language', () => {
     const html = renderToString(
       <LocalePathProvider value={{ languages: plEn(true), aliases: [], current: 'en-US' }}>

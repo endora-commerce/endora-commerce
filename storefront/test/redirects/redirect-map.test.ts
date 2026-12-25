@@ -83,6 +83,14 @@ const MODULE_DISABLED: Answer = {
 /** Past the freshness window and past the failure back-off. */
 const STALE = REDIRECT_MAP_FRESH_FOR_MS + 10_000;
 
+describe('readKnown', () => {
+  it('tells a channel without redirects from a map that could not be read', async () => {
+    expect(await harness(ok(MAP_A)).reader.readKnown('b2b')).toEqual({ kind: 'map', map: MAP_A });
+    expect(await harness(MODULE_DISABLED).reader.readKnown('b2b')).toEqual({ kind: 'none' });
+    expect(await harness({ status: 502 }).reader.readKnown('b2b')).toEqual({ kind: 'unknown' });
+  });
+});
+
 describe('a readable map', () => {
   it('is the map the backend answered, asked for on the request channel', async () => {
     const h = harness(ok(MAP_A));

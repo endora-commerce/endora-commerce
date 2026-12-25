@@ -28,7 +28,7 @@ import { redirectMapAnswer } from './map-answer';
  *
  * Per process and per runtime, in the middleware's module scope (review item 13). The render
  * runtime holds one copy of its own since issue #3041, for the page head's `hreflang` alternates
- * only (`lib/seo/hreflang-redirects.ts`); it never decides a redirect.
+ * and to tell whether a page may redirect to an address of its own (`lib/seo/hreflang-redirects.ts`).
  */
 
 /** The backend route the map is read from. */
@@ -50,11 +50,18 @@ interface HeldMap {
   readonly etag: string | null;
 }
 
+export type RedirectMapRead =
+  | { readonly kind: 'map'; readonly map: CompiledRedirectMap }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unknown' };
+
 export interface RedirectMapReader {
   /** `channelCode`'s public map, or `null` when there is none to apply. Never rejects. */
   read(channelCode: string | undefined): Promise<CompiledRedirectMap | null>;
   /** The same, from a copy no older than {@link REDIRECT_MAP_RECENT_FOR_MS} when the backend answers in time. */
   readRecent(channelCode: string | undefined): Promise<CompiledRedirectMap | null>;
+  /** The same as `read`, telling "no redirects here" (`none`) from "could not be read" (`unknown`). Never rejects. */
+  readKnown(channelCode: string | undefined): Promise<RedirectMapRead>;
   /** How many channels are held. For tests. */
   size(): number;
 }
@@ -99,6 +106,10 @@ export function createRedirectMapReader(deps: CrawlerPolicyReaderDeps): Redirect
   return {
     read: (channelCode) => mapOf(channelCode, REDIRECT_MAP_FRESH_FOR_MS),
     readRecent: (channelCode) => mapOf(channelCode, REDIRECT_MAP_RECENT_FOR_MS),
+    readKnown: async (channelCode) => {
+      const read = await cache.read(channelCode, REDIRECT_MAP_FRESH_FOR_MS);
+      return read.kind === 'value' ? { kind: 'map', map: read.value.map } : read;
+    },
     size: () => cache.size(),
   };
 }

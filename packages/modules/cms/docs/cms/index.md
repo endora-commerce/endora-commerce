@@ -447,7 +447,9 @@ On the storefront:
   has**, with a temporary (307) redirect: `/en/o-nas` to `/pl/o-nas` while there
   is no English version. The version in the channel's default language comes
   first, then the channel's other languages in their order. A page that has none
-  of the channel's languages is served as it is, without `hreflang` links.
+  of the channel's languages is served as it is, without `hreflang` links. So is
+  one whose existing version is behind a redirect rule that always applies, because
+  the rule may lead straight back.
 - **The language switcher leads to the home page** in a language the page does
   not have. So it does on a product, a category or a blog entry that is not
   shown in that language.

@@ -10,9 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let currentPath = '/';
-vi.mock('next/navigation', () => ({ usePathname: () => currentPath }));
+vi.mock('next/navigation', () => ({ usePathname: () => currentPath, useSearchParams: () => null }));
+const sendPageView = vi.fn();
+vi.mock('../../lib/analytics/gtag', () => ({ sendPageView, getGaConfig: () => null }));
+vi.mock('../../lib/analytics/gtm/dataLayer', () => ({ sendGtmPageView: vi.fn(), sendGtmSearchResults: vi.fn() }));
 
 const { ReloadOnLanguageChange } = await import('../../components/ReloadOnLanguageChange');
+const { PageViewTracker } = await import('../../components/analytics/PageViewTracker');
 const { LocalePathProvider } = await import('../../lib/i18n/localized-link');
 
 const reload = vi.fn();
@@ -28,6 +32,7 @@ function show(path: string, current: string, polishPrefixed = true): void {
     root.render(
       <LocalePathProvider value={{ languages, aliases: [], current }}>
         <ReloadOnLanguageChange />
+        <PageViewTracker />
       </LocalePathProvider>,
     ),
   );
@@ -41,6 +46,7 @@ afterEach(() => {
   act(() => root.unmount());
   vi.unstubAllGlobals();
   reload.mockReset();
+  sendPageView.mockReset();
 });
 
 describe('ReloadOnLanguageChange', () => {
@@ -64,6 +70,31 @@ describe('ReloadOnLanguageChange', () => {
     show(from, current, polishPrefixed);
     show(to, current, polishPrefixed);
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('loads the page Back leads to in another language before the router draws it', () => {
+    const router = vi.fn();
+    window.addEventListener('popstate', router);
+    show('/pl/o-nas', 'pl-PL');
+    vi.stubGlobal('location', { reload, pathname: '/en/cart' });
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(router).not.toHaveBeenCalled();
+
+    vi.stubGlobal('location', { reload, pathname: '/pl/cart' });
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(router).toHaveBeenCalledTimes(1);
+    window.removeEventListener('popstate', router);
+  });
+
+  it('leaves the page view to the load', () => {
+    show('/en/cart', 'en-US');
+    expect(sendPageView).toHaveBeenCalledTimes(1);
+    show('/pl/o-nas', 'en-US');
+    expect(sendPageView).toHaveBeenCalledTimes(1);
+    show('/en/search', 'en-US');
+    expect(sendPageView).toHaveBeenCalledTimes(2);
   });
 
   it('never acts on the first render, so a load cannot cause another', () => {

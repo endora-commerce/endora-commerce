@@ -464,7 +464,9 @@ W storefroncie:
   tymczasowym przekierowaniem (307): `/en/o-nas` do `/pl/o-nas`, dopóki nie ma
   wersji angielskiej. Pierwszeństwo ma wersja w języku domyślnym kanału, potem
   w pozostałych językach kanału, w ich kolejności. Strona bez żadnego z języków
-  kanału jest wyświetlana bez zmian, bez linków `hreflang`.
+  kanału jest wyświetlana bez zmian, bez linków `hreflang`. Tak samo strona,
+  której istniejąca wersja jest objęta regułą przekierowania działającą zawsze,
+  bo ta reguła mogłaby prowadzić z powrotem.
 - **Przełącznik języka prowadzi na stronę główną** w języku, którego strona nie
   ma. Tak samo jest na produkcie, kategorii i wpisie bloga, których w danym
   języku nie widać.
