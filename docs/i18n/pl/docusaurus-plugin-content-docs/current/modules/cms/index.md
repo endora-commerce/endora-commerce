@@ -470,7 +470,9 @@ W storefroncie:
   adres w wyświetlanym języku.
 - Link kanoniczny to adres w wyświetlanym języku; każdy język jest alternatywą
   `hreflang`, a mapa witryny podaje adres każdego języka z pozostałymi jako
-  alternatywami. Reguła zastrzeżonych segmentów sprawdza slug każdego języka.
+  alternatywami. Strona w jednym języku nie wskazuje alternatyw, ani na stronie,
+  ani w mapie witryny. Reguła zastrzeżonych segmentów sprawdza slug każdego
+  języka.
 - Gdy moduł CMS jest wyłączony, moduł SEO pozostaje włączony, a mapa witryny
   jest nadal serwowana, tylko bez stron CMS. Ich pliki pozostają zapisane
   i wracają do mapy po ponownym włączeniu CMS.
@@ -490,12 +492,13 @@ użytego jako obraz do udostępniania nie można usunąć (`409 ASSET_REFERENCED
 
 Storefront publikuje wtedy, dla strony CMS i dla strony głównej opartej na CMS:
 
-- `og:image` oraz `twitter:card` `summary_large_image`, gdy obraz istnieje
-  (w przeciwnym razie `summary`);
+- `og:image` oraz `twitter:card` `summary_large_image`, gdy obraz istnieje i
+  jego adres jest adresem `http(s)` (w przeciwnym razie `summary` i bez obrazu:
+  podgląd linku nie może pobrać obrazu `data:`);
 - `og:locale` dla wyświetlanego języka i `og:locale:alternate` dla pozostałych
-  języków strony, które mają treść. Strona CMS ma też linki `hreflang`, po
-  jednym na język, bo każdy język ma własny adres (zob. *Nazwa, slug i opis w
-  każdym języku*). Strona główna oparta na CMS ich nie ma: `/` obsługuje
+  języków strony, które mają treść. Strona CMS w dwóch lub więcej językach ma
+  też linki `hreflang`, po jednym na język, bo każdy język ma własny adres (zob.
+  *Nazwa, slug i opis w każdym języku*). Strona główna oparta na CMS ich nie ma: `/` obsługuje
   wszystkie języki;
 - dane strukturalne `Organization` z logo sklepu i profilami społecznościowymi
   z modułu Settings (`shop.logo_asset_id`, `shop.social_profiles`).

@@ -10,7 +10,7 @@ import { getCategoryTree, getFilters, getProductCount, listProducts } from '../.
 import type { RequestContext } from '../../../../../lib/api/client';
 import { getCategoryLandingPages } from '../../../../../lib/api/filter-landing-pages';
 import { routeSegment } from '../../../../../lib/route-segment';
-import { categoryNodeById } from '../../../../../lib/catalog/category-tree';
+import { categoryAncestorCrumbs, categoryNodeById } from '../../../../../lib/catalog/category-tree';
 import { landingHrefOf, narrowedLandingState } from '../../../../../lib/catalog/landing-pages';
 import {
   listingPageCanonical,
@@ -170,7 +170,9 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
       modules={modules}
       heading={landing.heading}
       productCount={null}
+      // Issue #3213 — every category above the page's category, as on the category page.
       trail={[
+        ...categoryAncestorCrumbs(tree, node.id),
         { href: categoryPath, label: node.name },
         { href: landing.paths.canonical, label: landing.heading },
       ]}

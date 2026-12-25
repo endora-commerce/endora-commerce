@@ -221,7 +221,8 @@ const DEFAULT_BREADCRUMBS: CmsResolvedPage['breadcrumbs'] = { visible: true, sch
  * The `hreflang` alternates (R24, feature 167): the backend's prefixed URL of every
  * language the page is served in, plus `x-default` — the default language's URL
  * without its prefix (url-shape §8), when the page is served in the default language.
- * A page in one language lists that one (FR-030: the languages it is available in).
+ * A page in one language ends up with none (issue #3208): `pageHeadMetadata` writes
+ * alternates only when they pair two languages, as the sitemap does.
  */
 function hreflangAlternates(page: CmsResolvedPage, urlState: UrlLanguageState): Record<string, string> | undefined {
   const alternates = page.alternates ?? [];

@@ -452,8 +452,9 @@ On the storefront:
   page's address in the served language.
 - The canonical link is the served language's address; every language is a
   `hreflang` alternate, and the sitemap lists every language's address with
-  the others as alternates. The reserved-segment rule checks every language's
-  slug.
+  the others as alternates. A page in one language names no alternates, on the
+  page and in the sitemap alike. The reserved-segment rule checks every
+  language's slug.
 - While the CMS module is switched off, the SEO module stays on and the sitemap
   is still served, without CMS pages. Their files are kept and are served
   again when CMS is switched back on.
@@ -473,12 +474,13 @@ published. An asset used as a sharing image cannot be deleted
 The storefront then emits, for a CMS page and for a CMS-backed home page:
 
 - `og:image` and `twitter:card` `summary_large_image` when an image exists
-  (`summary` otherwise);
+  and its address is an `http(s)` address (`summary`, and no image, otherwise:
+  a link preview cannot fetch a `data:` image);
 - `og:locale` for the served language and `og:locale:alternate` for the
-  page's other languages that have content. A CMS page also has `hreflang`
-  links, one per language, because each language has its own address (see
-  *Name, slug and description per language*). The CMS-backed home page has
-  none: `/` serves every language;
+  page's other languages that have content. A CMS page in two languages or
+  more also has `hreflang` links, one per language, because each language has
+  its own address (see *Name, slug and description per language*). The
+  CMS-backed home page has none: `/` serves every language;
 - `Organization` structured data with the shop logo and social profiles from
   the Settings module (`shop.logo_asset_id`, `shop.social_profiles`).
 
