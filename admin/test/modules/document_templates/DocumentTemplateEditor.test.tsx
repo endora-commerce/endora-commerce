@@ -71,7 +71,14 @@ function renderEditor(permissions: string[] = ['*']): HTMLElement {
               {
                 name: 'comparisons.ComparisonHeader',
                 context: 'document',
-                component: () => Promise.resolve({ default: { render: () => <p>contributed-header</p> } }),
+                component: () =>
+                  Promise.resolve({
+                    default: {
+                      render: () => <p>contributed-header</p>,
+                      // Issue #3034 — a block the canvas completes on load, as the invoice image does.
+                      resolveData: async ({ props }: { props: Record<string, unknown> }) => ({ props: { ...props, completed: true } }),
+                    },
+                  }),
               },
             ],
           },
@@ -139,21 +146,29 @@ describe('DocumentTemplateEditor (spec 152)', () => {
 
   // Issue #3034 — Puck reports a block it completes on load (an image's library address) as a
   // `replace` with no block selected; an edit replaces the selected block or removes one.
-  it('what the canvas completes while it loads is not unsaved; an edited field and a removed block are', async () => {
+  // Issue #3034 — Puck tells a block's resolver why it runs: a `replace` of a block completed on
+  // `load` is the canvas finishing its load; an edit runs the resolver for its own reason first.
+  it('what the canvas completes while it loads is not unsaved; an edit of that block afterwards is', async () => {
     renderEditor();
-    await waitFor(() => expect(lastPuck).not.toBeNull());
+    const header = 'comparisons.ComparisonHeader';
+    type Resolve = (data: unknown, params: { trigger: string }) => Promise<{ props: Record<string, unknown> }>;
+    const resolver = (): Resolve | undefined =>
+      (lastPuck?.config.components[header] as { resolveData?: Resolve } | undefined)?.resolveData;
+    await waitFor(() => expect(resolver()).toBeDefined());
     const hint = (): string => screen.getByTestId('unsaved-changes-hint').textContent ?? '';
     const stored = lastPuck!.data;
-    const completed = { ...stored, root: { props: { ...(stored.root.props ?? {}), completed: true } } } as Data;
-    act(() => {
-      lastPuck!.onAction?.({ type: 'replace' }, { ui: { itemSelector: null } });
-      lastPuck!.onChange?.(completed);
-    });
+    const node = { type: header, props: { id: 'h-3034' } };
+    const report = async (trigger: string, extra: Record<string, unknown>): Promise<void> => {
+      await act(async () => {
+        const { props } = await resolver()!({ ...node, props: { ...node.props, ...extra } }, { trigger });
+        const data = { ...node, props };
+        lastPuck!.onAction?.({ type: 'replace', data } as never, { ui: { itemSelector: null } });
+        lastPuck!.onChange?.({ ...stored, content: [...stored.content, data] } as Data);
+      });
+    };
+    await report('load', {});
     expect(hint()).toBe('');
-    act(() => {
-      lastPuck!.onAction?.({ type: 'replace' }, { ui: { itemSelector: { index: 0, zone: 'root:default-zone' } } });
-      lastPuck!.onChange?.({ ...completed, root: { props: { edited: true } } } as Data);
-    });
+    await report('replace', { title: 'Typed' });
     expect(hint()).not.toBe('');
   });
 
