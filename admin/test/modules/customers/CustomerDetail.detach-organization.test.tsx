@@ -24,6 +24,8 @@ installOffsetParentShim();
 
 const getSpy = vi.fn();
 const deleteSpy = vi.fn();
+const postSpy = vi.fn();
+const OTHER_ID = '00000000-0000-4000-8000-00000000b0b0';
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
@@ -31,7 +33,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => getSpy(...args),
-      post: vi.fn(),
+      post: (...args: unknown[]) => postSpy(...args),
       put: vi.fn(),
       patch: vi.fn(),
       delete: (...args: unknown[]) => deleteSpy(...args),
@@ -43,7 +45,16 @@ vi.mock('@endora-commerce/admin-kit/components', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/components')>(
     '@endora-commerce/admin-kit/components',
   );
-  return { ...actual, OrganizationPicker: () => null, CustomerGroupPicker: () => null };
+  return {
+    ...actual,
+    // Stands for picking another company in the organization picker.
+    OrganizationPicker: ({ onChange }: { onChange: (id: string | null) => void }) => (
+      <button type="button" onClick={() => onChange(OTHER_ID)}>
+        pick Beta Trade
+      </button>
+    ),
+    CustomerGroupPicker: () => null,
+  };
 });
 
 vi.mock('../../../../packages/modules/customers/src/admin/panels/HistoryPanels', () => ({
@@ -102,10 +113,16 @@ function renderDetail(options: { start: 'company' | 'personal'; permissions?: st
     current = customer(PERSONAL_ID, 'Ewa Nowak');
     return { data: { id: CUSTOMER_ID, organizationId: PERSONAL_ID } };
   });
+  postSpy.mockImplementation(async () => {
+    current = customer(OTHER_ID, 'Beta Trade');
+    return { data: { id: CUSTOMER_ID, organizationId: OTHER_ID } };
+  });
   getSpy.mockImplementation((path: string) => {
     if (path === `/api/v1/admin/customers/${CUSTOMER_ID}`) return Promise.resolve({ data: current });
     if (path === `/api/v1/admin/organizations/${COMPANY_ID}`)
       return Promise.resolve({ data: { id: COMPANY_ID, name: 'Acme B2B', isPersonal: false } });
+    if (path === `/api/v1/admin/organizations/${OTHER_ID}`)
+      return Promise.resolve({ data: { id: OTHER_ID, name: 'Beta Trade', isPersonal: false } });
     if (path === `/api/v1/admin/organizations/${PERSONAL_ID}`)
       return Promise.resolve({ data: { id: PERSONAL_ID, name: 'Ewa Nowak', isPersonal: true } });
     if (path.startsWith('/api/v1/admin/custom-fields/definitions')) return Promise.resolve({ data: [] });
@@ -129,9 +146,18 @@ function renderDetail(options: { start: 'company' | 'personal'; permissions?: st
   );
 }
 
+/** The page's status line for the organization field (the page holds other status regions). */
+function orgStatus(): HTMLElement {
+  const el = document.getElementById('customer-organization-status');
+  if (!el) throw new Error('no organization status line');
+  expect(el).toHaveAttribute('role', 'status');
+  return el;
+}
+
 beforeEach(() => {
   getSpy.mockReset();
   deleteSpy.mockReset();
+  postSpy.mockReset();
 });
 
 describe('CustomerDetail — detaching a customer from the organization (#3239)', () => {
@@ -161,6 +187,36 @@ describe('CustomerDetail — detaching a customer from the organization (#3239)'
     expect(
       await screen.findByText('Ewa Nowak is no longer in Acme B2B and now has their own personal account.'),
     ).toBeInTheDocument();
+  });
+
+  it('announces the outcome in a status line that stays mounted while the field remounts', async () => {
+    renderDetail({ start: 'company' });
+    await userEvent.click(await screen.findByRole('button', { name: DETACH }));
+    const status = orgStatus();
+    expect(status).toHaveTextContent('');
+    await answerConfirm(true);
+
+    await waitFor(() => expect(status).toHaveTextContent('Ewa Nowak is no longer in Acme B2B'));
+    expect(status.isConnected).toBe(true);
+  });
+
+  it('clears the message once the customer is assigned to another organization', async () => {
+    renderDetail({ start: 'company' });
+    await userEvent.click(await screen.findByRole('button', { name: DETACH }));
+    await answerConfirm(true);
+    const status = orgStatus();
+    await waitFor(() => expect(status).toHaveTextContent('no longer in Acme B2B'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'pick Beta Trade' }));
+    await userEvent.click(screen.getByRole('button', { name: BUNDLE.customers['detail.org.assign'] as string }));
+
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(`/api/v1/admin/customers/${CUSTOMER_ID}/organization`, {
+        organizationId: OTHER_ID,
+      }),
+    );
+    await waitFor(() => expect(status).toHaveTextContent(''));
+    expect(status.textContent).toBe('');
   });
 
   it('a refusal stays in the dialog', async () => {
