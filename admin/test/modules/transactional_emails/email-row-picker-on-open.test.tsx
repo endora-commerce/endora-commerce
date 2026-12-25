@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { StrictMode, type ReactElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -54,6 +54,17 @@ function rowDocument(rowId: string, text: string) {
 }
 
 afterEach(() => cleanup());
+
+// userEvent moves the pointer before each click, and Puck's drag listener on
+// the body asks jsdom what lies under it, which jsdom does not implement.
+const elementsFromPoint = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint');
+beforeAll(() => {
+  Object.defineProperty(document, 'elementsFromPoint', { configurable: true, value: () => [] });
+});
+afterAll(() => {
+  if (elementsFromPoint) Object.defineProperty(document, 'elementsFromPoint', elementsFromPoint);
+  else delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
+});
 
 const settle = (ms: number) =>
   act(async () => {
