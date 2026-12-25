@@ -20,6 +20,7 @@ import { NetMoney, OrgCartOwner } from '../../../../../components/account/OrgCar
 import { orgCartOrderHref } from '../../../../../lib/account/org-cart-order';
 import { isRecordId } from '../../../../../lib/record-id';
 import { approveCartAction, rejectCartAction } from './actions';
+import { TableScroll } from '../../../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -178,37 +179,39 @@ export default async function OrganizationCartPage({
       {cart.items.length === 0 ? (
         <p>{t('account.orgCart.noLines')}</p>
       ) : (
-        <table className="b2b-account__table">
-          <thead>
-            <tr>
-              <th>{t('account.common.product')}</th>
-              <th>{t('account.common.quantity')}</th>
-              <th>{t('account.order.items.unitPrice')}</th>
-              <th>{t('account.order.items.lineTotal')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cart.items.map((line) => (
-              <tr key={line.id}>
-                <td>
-                  {line.displayName ?? t('account.orgCart.unknownProduct')}
-                  {line.productSku ? (
-                    <small className="block text-subtle">
-                      {format(t('account.common.sku'), { sku: line.productSku })}
-                    </small>
-                  ) : null}
-                </td>
-                <td>{line.quantity}</td>
-                <td>
-                  <NetMoney money={line.unitPrice} netLabel={net} />
-                </td>
-                <td>
-                  <NetMoney money={line.lineTotal} netLabel={net} />
-                </td>
+        <TableScroll label={t('account.orgCart.lines')}>
+          <table className="b2b-account__table">
+            <thead>
+              <tr>
+                <th>{t('account.common.product')}</th>
+                <th>{t('account.common.quantity')}</th>
+                <th>{t('account.order.items.unitPrice')}</th>
+                <th>{t('account.order.items.lineTotal')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {cart.items.map((line) => (
+                <tr key={line.id}>
+                  <td>
+                    {line.displayName ?? t('account.orgCart.unknownProduct')}
+                    {line.productSku ? (
+                      <small className="block text-subtle">
+                        {format(t('account.common.sku'), { sku: line.productSku })}
+                      </small>
+                    ) : null}
+                  </td>
+                  <td>{line.quantity}</td>
+                  <td>
+                    <NetMoney money={line.unitPrice} netLabel={net} />
+                  </td>
+                  <td>
+                    <NetMoney money={line.lineTotal} netLabel={net} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
 
       <h3>{t('account.orgCart.decision')}</h3>

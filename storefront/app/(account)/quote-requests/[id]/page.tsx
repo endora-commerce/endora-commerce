@@ -39,6 +39,7 @@ import {
   quoteRequestEventLabel,
   quoteRequestStatusLabel,
 } from '../../../../lib/account/labels';
+import { TableScroll } from '../../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -254,99 +255,101 @@ export default async function QuoteRequestDetailPage({
           marginBottom: 18,
         }}
       >
-        <table className="industria-orders" style={{ width: '100%' }}>
-          <thead>
-            <tr>
-              <th>{t('account.common.product')}</th>
-              <th>{t('account.quoteRequest.col.quantity')}</th>
-              <th>{t('account.quoteRequest.col.requestedPrice')}</th>
-              <th>{t('account.quoteRequest.col.agreedPrice')}</th>
-              <th>{t('account.common.total')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {/*
-              Feature 159 — the groups the representative arranged, each headed
-              and summarised by this page's own totals rule; a quote with no
-              group renders exactly these rows.
-            */}
-            <GroupedLineRows
-              groups={rfq.itemGroups ?? []}
-              lines={rfq.items}
-              separators={rfq.separators ?? []}
-              columnCount={5}
-              locale={locale}
-              currency={currency}
-              taxRates={rfq}
-              renderRow={(it) => {
-                const lineTotal =
-                  it.agreedUnitPrice !== null
-                    ? Number(lineAmountHalfUp(it.agreedUnitPrice, it.quantity))
-                    : it.desiredUnitPrice !== null
-                      ? Number(lineAmountHalfUp(it.desiredUnitPrice, it.quantity))
-                      : null;
-                return (
-                  <tr key={it.id}>
-                    <td>
-                      <strong>{it.productName}</strong>
-                      {it.lineNote ? <div className="muted" style={{ fontSize: 11 }}>{it.lineNote}</div> : null}
-                      {/* Spec 208 (FR-002) — the representative's description, after the customer's note. */}
-                      {it.lineDescription ? (
-                        <div className="line-description text-xs text-fg-soft whitespace-pre-line [overflow-wrap:anywhere]">
-                          <span className="text-muted">{t('account.quote.lineDescriptionLabel')}</span> {it.lineDescription}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td>{it.quantity}</td>
-                    <td>{it.desiredUnitPrice !== null ? fmtUnit(it.desiredUnitPrice, it.lineCurrency) : '—'}</td>
-                    <td>{it.agreedUnitPrice !== null ? fmtUnit(it.agreedUnitPrice, it.lineCurrency) : '—'}</td>
-                    <td style={{ fontWeight: 600 }}>
-                      {lineTotal !== null ? formatMoney(lineTotal, it.lineCurrency) : '—'}
-                    </td>
-                  </tr>
-                );
-              }}
-            />
-          </tbody>
-          {total !== null ? (
-            <tfoot>
-              {vatRows.length > 0 ? (
-                <>
-                  <tr>
-                    <td colSpan={4} style={{ textAlign: 'right' }}>
-                      {t('account.quoteRequest.totals.net')}
-                    </td>
-                    <td>
-                      {fmt(total)}
-                    </td>
-                  </tr>
-                  {vatRows.map((row) => (
-                    <tr key={row.rate}>
-                      <td colSpan={4} style={{ textAlign: 'right' }}>
-                        {format(t('account.quoteRequest.totals.vat'), { rate: (row.rate * 100).toFixed(0) })}
-                      </td>
+        <TableScroll label={t('account.common.items')}>
+          <table className="industria-orders" style={{ width: '100%' }}>
+            <thead>
+              <tr>
+                <th>{t('account.common.product')}</th>
+                <th>{t('account.quoteRequest.col.quantity')}</th>
+                <th>{t('account.quoteRequest.col.requestedPrice')}</th>
+                <th>{t('account.quoteRequest.col.agreedPrice')}</th>
+                <th>{t('account.common.total')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {/*
+                Feature 159 — the groups the representative arranged, each headed
+                and summarised by this page's own totals rule; a quote with no
+                group renders exactly these rows.
+              */}
+              <GroupedLineRows
+                groups={rfq.itemGroups ?? []}
+                lines={rfq.items}
+                separators={rfq.separators ?? []}
+                columnCount={5}
+                locale={locale}
+                currency={currency}
+                taxRates={rfq}
+                renderRow={(it) => {
+                  const lineTotal =
+                    it.agreedUnitPrice !== null
+                      ? Number(lineAmountHalfUp(it.agreedUnitPrice, it.quantity))
+                      : it.desiredUnitPrice !== null
+                        ? Number(lineAmountHalfUp(it.desiredUnitPrice, it.quantity))
+                        : null;
+                  return (
+                    <tr key={it.id}>
                       <td>
-                        {fmt(row.vat)}
+                        <strong>{it.productName}</strong>
+                        {it.lineNote ? <div className="muted" style={{ fontSize: 11 }}>{it.lineNote}</div> : null}
+                        {/* Spec 208 (FR-002) — the representative's description, after the customer's note. */}
+                        {it.lineDescription ? (
+                          <div className="line-description text-xs text-fg-soft whitespace-pre-line [overflow-wrap:anywhere]">
+                            <span className="text-muted">{t('account.quote.lineDescriptionLabel')}</span> {it.lineDescription}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td>{it.quantity}</td>
+                      <td>{it.desiredUnitPrice !== null ? fmtUnit(it.desiredUnitPrice, it.lineCurrency) : '—'}</td>
+                      <td>{it.agreedUnitPrice !== null ? fmtUnit(it.agreedUnitPrice, it.lineCurrency) : '—'}</td>
+                      <td style={{ fontWeight: 600 }}>
+                        {lineTotal !== null ? formatMoney(lineTotal, it.lineCurrency) : '—'}
                       </td>
                     </tr>
-                  ))}
-                </>
-              ) : null}
-              <tr>
-                <th colSpan={4} style={{ textAlign: 'right' }}>
-                  {grossTotal === null
-                    ? t('account.quoteRequest.totals.net')
-                    : vatRows.length > 0
-                      ? t('account.quoteRequest.totals.gross')
-                      : t('account.common.total')}
-                </th>
-                <th>
-                  {fmt(grossTotal ?? total)}
-                </th>
-              </tr>
-            </tfoot>
-          ) : null}
-        </table>
+                  );
+                }}
+              />
+            </tbody>
+            {total !== null ? (
+              <tfoot>
+                {vatRows.length > 0 ? (
+                  <>
+                    <tr>
+                      <td colSpan={4} style={{ textAlign: 'right' }}>
+                        {t('account.quoteRequest.totals.net')}
+                      </td>
+                      <td>
+                        {fmt(total)}
+                      </td>
+                    </tr>
+                    {vatRows.map((row) => (
+                      <tr key={row.rate}>
+                        <td colSpan={4} style={{ textAlign: 'right' }}>
+                          {format(t('account.quoteRequest.totals.vat'), { rate: (row.rate * 100).toFixed(0) })}
+                        </td>
+                        <td>
+                          {fmt(row.vat)}
+                        </td>
+                      </tr>
+                    ))}
+                  </>
+                ) : null}
+                <tr>
+                  <th colSpan={4} style={{ textAlign: 'right' }}>
+                    {grossTotal === null
+                      ? t('account.quoteRequest.totals.net')
+                      : vatRows.length > 0
+                        ? t('account.quoteRequest.totals.gross')
+                        : t('account.common.total')}
+                  </th>
+                  <th>
+                    {fmt(grossTotal ?? total)}
+                  </th>
+                </tr>
+              </tfoot>
+            ) : null}
+          </table>
+        </TableScroll>
       </div>
 
       {/*

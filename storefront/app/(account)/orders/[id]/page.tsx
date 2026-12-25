@@ -35,6 +35,7 @@ import { ORDER_ERRORS, paymentRetryRefusedHref } from '../../../../lib/orders/or
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { format } from '../../../../lib/i18n/format';
 import { codeLabel, richText } from '../../../../lib/account/labels';
+import { TableScroll } from '../../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -272,83 +273,87 @@ export default async function OrderConfirmationPage({
       </div>
 
       <h2 className="mt-10">{t('account.common.status')}</h2>
-      <table className="b2b-account__table">
-        <tbody>
-          <tr>
-            <th scope="row">{t('account.order.status.order')}</th>
-            <td>{resolveOrderStatusLabel(order, locale)}</td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.order.status.payment')}</th>
-            <td>{codeLabel(t, 'account.paymentStatus', order.paymentStatus)}</td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.order.status.placed')}</th>
-            <td>{new Date(order.placedAt).toLocaleString(locale)}</td>
-          </tr>
-        </tbody>
-      </table>
+      <TableScroll label={t('account.common.status')}>
+        <table className="b2b-account__table">
+          <tbody>
+            <tr>
+              <th scope="row">{t('account.order.status.order')}</th>
+              <td>{resolveOrderStatusLabel(order, locale)}</td>
+            </tr>
+            <tr>
+              <th scope="row">{t('account.order.status.payment')}</th>
+              <td>{codeLabel(t, 'account.paymentStatus', order.paymentStatus)}</td>
+            </tr>
+            <tr>
+              <th scope="row">{t('account.order.status.placed')}</th>
+              <td>{new Date(order.placedAt).toLocaleString(locale)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </TableScroll>
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>{t('account.common.product')}</th>
-            <th>{t('account.common.quantity')}</th>
-            <th>{t('account.order.items.unitPrice')}</th>
-            <th className="text-right">{t('account.order.items.lineTotal')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <OrderItemRows order={order} locale={locale} />
-        </tbody>
-        <tfoot>
-          <tr>
-            <th colSpan={3} className="text-right">
-              {t('account.order.totals.subtotal')}
-            </th>
-            <td className="text-right">
-              {formatMoney(order.subtotal, order.currency, locale)}
-            </td>
-          </tr>
-          <tr>
-            <th colSpan={3} className="text-right">
-              {t('account.order.totals.tax')}
-            </th>
-            <td className="text-right">
-              {formatMoney(order.taxTotal, order.currency, locale)}
-            </td>
-          </tr>
-          {order.discountTotal > 0 ? (
+      <TableScroll label={t('account.common.items')}>
+        <table className="b2b-account__table">
+          <thead>
+            <tr>
+              <th>{t('account.common.product')}</th>
+              <th>{t('account.common.quantity')}</th>
+              <th>{t('account.order.items.unitPrice')}</th>
+              <th className="text-right">{t('account.order.items.lineTotal')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <OrderItemRows order={order} locale={locale} />
+          </tbody>
+          <tfoot>
             <tr>
               <th colSpan={3} className="text-right">
-                {t('account.order.totals.discount')}
+                {t('account.order.totals.subtotal')}
               </th>
               <td className="text-right">
-                −{formatMoney(order.discountTotal, order.currency, locale)}
+                {formatMoney(order.subtotal, order.currency, locale)}
               </td>
             </tr>
-          ) : null}
-          <tr>
-            <th colSpan={3} className="text-right">
-              {t('account.order.totals.delivery')}
-            </th>
-            <td className="text-right">
-              {formatMoney(order.deliveryTotal, order.currency, locale)}
-            </td>
-          </tr>
-          <tr>
-            <th colSpan={3} className="text-right">
-              <strong>{t('account.common.total')}</strong>
-            </th>
-            <td className="text-right">
-              <strong>
-                {formatMoney(order.total, order.currency, locale)}
-              </strong>
-            </td>
-          </tr>
-        </tfoot>
-      </table>
+            <tr>
+              <th colSpan={3} className="text-right">
+                {t('account.order.totals.tax')}
+              </th>
+              <td className="text-right">
+                {formatMoney(order.taxTotal, order.currency, locale)}
+              </td>
+            </tr>
+            {order.discountTotal > 0 ? (
+              <tr>
+                <th colSpan={3} className="text-right">
+                  {t('account.order.totals.discount')}
+                </th>
+                <td className="text-right">
+                  −{formatMoney(order.discountTotal, order.currency, locale)}
+                </td>
+              </tr>
+            ) : null}
+            <tr>
+              <th colSpan={3} className="text-right">
+                {t('account.order.totals.delivery')}
+              </th>
+              <td className="text-right">
+                {formatMoney(order.deliveryTotal, order.currency, locale)}
+              </td>
+            </tr>
+            <tr>
+              <th colSpan={3} className="text-right">
+                <strong>{t('account.common.total')}</strong>
+              </th>
+              <td className="text-right">
+                <strong>
+                  {formatMoney(order.total, order.currency, locale)}
+                </strong>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </TableScroll>
 
       {awaitingPayment ? (
         <p className="b2b-auth__hint">

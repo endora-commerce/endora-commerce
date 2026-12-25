@@ -9,6 +9,7 @@ import { localeRedirect } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { quoteRequestStatusLabel } from '../../../lib/account/labels';
+import { TableScroll } from '../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -68,51 +69,53 @@ export default async function QuoteRequestsPage(): Promise<ReactNode> {
             overflow: 'hidden',
           }}
         >
-          <table className="industria-orders" style={{ width: '100%' }}>
-            <thead>
-              <tr>
-                <th>{t('account.quoteRequests.col.number')}</th>
-                <th>{t('account.quoteRequests.col.date')}</th>
-                <th>{t('account.quoteRequests.col.lines')}</th>
-                <th>{t('account.quoteRequests.col.value')}</th>
-                <th>{t('account.common.status')}</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rfqs.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <strong>#{r.businessId}</strong>
-                  </td>
-                  <td>{new Date(r.createdAt).toLocaleDateString(locale)}</td>
-                  <td>{r.lineCount}</td>
-                  <td style={{ fontWeight: 600 }}>{formatTotal(r)}</td>
-                  <td>
-                    <RfqStatusBadge
-                      status={r.status}
-                      awaiting={r.awaitingCustomerRevisionAcceptance}
-                      locale={locale}
-                    />
-                    <RfqValidityMeta
-                      expiresAt={r.expiresAt}
-                      now={now}
-                      locale={locale}
-                      display="block"
-                    />
-                  </td>
-                  <td>
-                    <LocalizedLink
-                      href={`/quote-requests/${r.id}`}
-                      className="btn btn--outline btn--sm"
-                    >
-                      {t('account.quoteRequests.details')}
-                    </LocalizedLink>
-                  </td>
+          <TableScroll label={t('account.quoteRequests.heading')}>
+            <table className="industria-orders" style={{ width: '100%' }}>
+              <thead>
+                <tr>
+                  <th>{t('account.quoteRequests.col.number')}</th>
+                  <th>{t('account.quoteRequests.col.date')}</th>
+                  <th>{t('account.quoteRequests.col.lines')}</th>
+                  <th>{t('account.quoteRequests.col.value')}</th>
+                  <th>{t('account.common.status')}</th>
+                  <th></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rfqs.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <strong>#{r.businessId}</strong>
+                    </td>
+                    <td>{new Date(r.createdAt).toLocaleDateString(locale)}</td>
+                    <td>{r.lineCount}</td>
+                    <td style={{ fontWeight: 600 }}>{formatTotal(r)}</td>
+                    <td>
+                      <RfqStatusBadge
+                        status={r.status}
+                        awaiting={r.awaitingCustomerRevisionAcceptance}
+                        locale={locale}
+                      />
+                      <RfqValidityMeta
+                        expiresAt={r.expiresAt}
+                        now={now}
+                        locale={locale}
+                        display="block"
+                      />
+                    </td>
+                    <td>
+                      <LocalizedLink
+                        href={`/quote-requests/${r.id}`}
+                        className="btn btn--outline btn--sm"
+                      >
+                        {t('account.quoteRequests.details')}
+                      </LocalizedLink>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
         </div>
       )}
     </div>
