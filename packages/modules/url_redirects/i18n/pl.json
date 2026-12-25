@@ -218,7 +218,7 @@
   "form.section.more": "Aktywacja i notatka",
   "form.field.channel": "Kanał sprzedaży",
   "form.channel.all": "Wszystkie kanały",
-  "form.hint.channel": "Reguła kanału ma pierwszeństwo przed regułą dla wszystkich kanałów.",
+  "form.hint.channel": "Reguła kanału ma pierwszeństwo przed ogólną.",
   "form.field.language": "Język",
   "form.language.none": "Brak (dokładnie wpisany adres)",
   "form.hint.language": "Bez języka /stara-strona nie obejmuje /pl/stara-strona.",
