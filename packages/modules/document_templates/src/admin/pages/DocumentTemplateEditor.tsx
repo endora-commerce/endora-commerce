@@ -364,6 +364,12 @@ export function DocumentTemplateEditor(): ReactNode {
   const storedTree = (template?.content.languages[language] as Data | undefined) ?? undefined;
   const canvasKey = `${id}:${language}:${epoch}`;
   const loadCompletion = useLoadCompletionFilter(canvasKey);
+  // Issue #3034 — every resolver reports why it ran, so the canvas's own completion on load is
+  // told from an edit.
+  const canvasConfig = useMemo(
+    () => (puckConfig ? loadCompletion.wrapConfig(puckConfig) : null),
+    [puckConfig, loadCompletion],
+  );
   const dirty =
     template !== null &&
     draftOf === language &&
@@ -460,7 +466,7 @@ export function DocumentTemplateEditor(): ReactNode {
               <DocumentCollectionsProvider value={type.collections ?? []} language={language}>
                 <Puck
                   key={canvasKey}
-                  config={puckConfig}
+                  config={canvasConfig ?? puckConfig}
                   data={draft}
                   onChange={(next): void => {
                     // Issue #3034 — what the canvas completes while it loads (an image's library

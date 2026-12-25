@@ -845,7 +845,7 @@ export function EmailEditorPane({
   );
 
   const handlePuckAction = useCallback((action: PuckAction, appState: { data: Data; ui: { itemSelector?: unknown } }): PuckAction | false => {
-    loadCompletion.noteAction(action, appState);
+    loadCompletion.noteAction(action);
     if (shouldRevertPuckAction(action, appState.data, lastValidDataRef.current)) {
       return false;
     }
@@ -1064,7 +1064,9 @@ export function EmailEditorPane({
     translateInScope,
     variables,
   ]);
-  const config = composed.config;
+  // Issue #3034 — every resolver reports why it ran, so the canvas's own completion on load is
+  // told from an edit.
+  const config = useMemo(() => loadCompletion.wrapConfig(composed.config), [composed.config, loadCompletion]);
 
   const previewHtml = useMemo(
     () =>
