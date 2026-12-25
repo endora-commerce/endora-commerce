@@ -5,6 +5,8 @@
 '@endora-commerce/admin-kit': minor
 ---
 
+**Breaking.** `SeoProductMetaPort` gains the required method `readDirectivesScoped(productId, scope)`, and each row `listScopesForProduct` answers gains the required `directives` (an empty array for a scope with no page directive). An implementation or a test double of that port outside this repository no longer compiles until it has both; a caller needs no change.
+
 A product's robots directive and canonical override, at Global, a sales channel or a channel language, saved with the product.
 
 `@endora-commerce/contracts`:
@@ -12,7 +14,7 @@ A product's robots directive and canonical override, at Global, a sales channel 
 - `SEO_PRODUCT_DIRECTIVE_FIELDS` (`robots`, `canonical`) and `SeoProductDirectiveField`, a field set of its own beside `SEO_PRODUCT_META_FIELDS`; `PRODUCT_FIELD_SCOPE_SETS` gains `seo:robots` and `seo:canonical` (Global, Channel, Channel × language, no empty override); `FieldPath` is unchanged (the two ports that answer it carry no page directive).
 - `scopedValueChangesSchema.seo` (the product scoped-values save) accepts `robots` (a `SeoPageRobotsToken`) and `canonical` (a canonical cell, as written) in the scoped write encoding. A `null` (empty override) is refused `not_emptyable`, `{ inherit: true }` at Global `inherit_at_global`; at Global, *Index, follow* and `self` stand for no directive.
 - `SeoProductMetaWritePort.readWithin` / `applyWithin` accept the two fields (`SeoProductWritableField`). A canonical cell with a problem, one naming the product being written, or one naming a page that does not exist is refused `422 SCOPED_VALUE_INVALID` with `details.fields[] = { field: 'seo:canonical', reason: 'invalid' }` and `details.code` `canonical_<reason>` (a `SeoCanonicalProblem`, `target_self` or `target_missing`). A row is deleted only when every column, the directives included, is empty.
-- `SeoProductMetaPort.readDirectivesScoped(productId, scope)` → `SeoProductDirectivesScoped`: the two fields' scoped views (the canonical as its cell) and the canonical override's `SeoDirectiveStatus[]` on the scope's channels. An implementation of the port outside `seo` must add the method.
+- `SeoProductMetaPort.readDirectivesScoped(productId, scope)` → `SeoProductDirectivesScoped`: the two fields' scoped views (the canonical as its cell) and the canonical override's `SeoDirectiveStatus[]` on the scope's channels.
 - `SeoProductMetaPort.listScopesForProduct` answers, additively, each row's `directives`.
 - `SeoDirectiveStatus.pageNoindex` (optional): the page's own robots directive in force there is `noindex`, so an active canonical has no effect. The editors show such a row as not applying.
 

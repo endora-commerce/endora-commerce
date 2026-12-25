@@ -17,6 +17,7 @@ import { filedByColleague } from '../../../../lib/returns/returnForm';
 import { FilePicker } from '../../../../components/returns/FilePicker';
 import { CaseConversation, CaseFiles, CaseItems, CasePurchaseContact } from '../../../../components/returns/CaseSections';
 import { caseViewOfDetail } from '../../../../lib/returns/caseView';
+import { TableScroll } from '../../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -126,37 +127,39 @@ export default async function ReturnDetailPage({
         // 180 R-3 — no order, no money: each line as typed, without a refund column, with its photos.
         <CaseItems view={view} t={t} locale={locale} />
       ) : (
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>{t('account.common.product')}</th>
-            <th>{t('account.common.quantity')}</th>
-            <th className="text-right">{t('account.returns.col.refund')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {detail.items.map((it) => (
-            <tr key={it.id}>
-              <td>{it.productName}</td>
-              <td>{it.quantity}</td>
-              <td className="text-right">{it.approvedRefundAmount.toFixed(2)}</td>
-            </tr>
-          ))}
-          {/* Issue #876 — what a withdrawal from the whole order refunds beside the goods. */}
-          {charges && charges.delivery > 0 ? (
+      <TableScroll label={t('account.common.items')}>
+        <table className="b2b-account__table">
+          <thead>
             <tr>
-              <td colSpan={2}>{t('account.return.deliveryRefund')}</td>
-              <td className="text-right">{charges.delivery.toFixed(2)}</td>
+              <th>{t('account.common.product')}</th>
+              <th>{t('account.common.quantity')}</th>
+              <th className="text-right">{t('account.returns.col.refund')}</th>
             </tr>
-          ) : null}
-          {charges && charges.surcharge > 0 ? (
-            <tr>
-              <td colSpan={2}>{t('account.return.surchargeRefund')}</td>
-              <td className="text-right">{charges.surcharge.toFixed(2)}</td>
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {detail.items.map((it) => (
+              <tr key={it.id}>
+                <td>{it.productName}</td>
+                <td>{it.quantity}</td>
+                <td className="text-right">{it.approvedRefundAmount.toFixed(2)}</td>
+              </tr>
+            ))}
+            {/* Issue #876 — what a withdrawal from the whole order refunds beside the goods. */}
+            {charges && charges.delivery > 0 ? (
+              <tr>
+                <td colSpan={2}>{t('account.return.deliveryRefund')}</td>
+                <td className="text-right">{charges.delivery.toFixed(2)}</td>
+              </tr>
+            ) : null}
+            {charges && charges.surcharge > 0 ? (
+              <tr>
+                <td colSpan={2}>{t('account.return.surchargeRefund')}</td>
+                <td className="text-right">{charges.surcharge.toFixed(2)}</td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </TableScroll>
       )}
       </section>
 

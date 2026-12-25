@@ -4,6 +4,7 @@ import { formatMoney } from '../lib/i18n/money';
 import { tForLocale } from '../lib/i18n/messages';
 import { richText } from '../lib/account/labels';
 import { LocalizedLink } from '../lib/i18n/localized-link';
+import { TableScroll } from './TableScroll';
 
 /**
  * Credit limit summary widget (T219). Used by Account and Checkout to
@@ -53,32 +54,34 @@ export function CreditLimitWidget(props: CreditLimitWidgetProps): ReactNode {
         />
       </div>
       {props.showReservations && limit.activeReservations.length > 0 ? (
-        <table className="b2b-account__table mt-3">
-          <thead>
-            <tr>
-              <th>{t('account.creditLimit.col.order')}</th>
-              <th>{t('account.creditLimit.col.reserved')}</th>
-              <th>{t('account.creditLimit.col.since')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {limit.activeReservations.map((r) => (
-              <tr key={r.orderId}>
-                <td>
-                  {/* Issue #661 — the number the buyer knows from `/orders`, opening
-                      the order; the short id only for a server that predates it.
-                      The account tables' link class: a storefront link inherits
-                      the text colour (issue #1178). */}
-                  <LocalizedLink href={`/orders/${r.orderId}`} className="b2b-account__link">
-                    {r.orderBusinessId ?? r.orderId.slice(0, 8)}
-                  </LocalizedLink>
-                </td>
-                <td>{money(r.amount)}</td>
-                <td>{new Date(r.createdAt).toLocaleString(locale)}</td>
+        <TableScroll label={t('account.creditLimit.heading')}>
+          <table className="b2b-account__table mt-3">
+            <thead>
+              <tr>
+                <th>{t('account.creditLimit.col.order')}</th>
+                <th>{t('account.creditLimit.col.reserved')}</th>
+                <th>{t('account.creditLimit.col.since')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {limit.activeReservations.map((r) => (
+                <tr key={r.orderId}>
+                  <td>
+                    {/* Issue #661 — the number the buyer knows from `/orders`, opening
+                        the order; the short id only for a server that predates it.
+                        The account tables' link class: a storefront link inherits
+                        the text colour (issue #1178). */}
+                    <LocalizedLink href={`/orders/${r.orderId}`} className="b2b-account__link">
+                      {r.orderBusinessId ?? r.orderId.slice(0, 8)}
+                    </LocalizedLink>
+                  </td>
+                  <td>{money(r.amount)}</td>
+                  <td>{new Date(r.createdAt).toLocaleString(locale)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       ) : null}
     </section>
   );

@@ -36,6 +36,8 @@ export const auth = defineMessages({
     'auth.login.registerLink': 'Create an account',
     'auth.login.failed': 'Sign-in failed. Please try again.',
     'auth.login.setupStartFailed': 'Could not start two-step verification setup. Please try again.',
+    'auth.login.twoStepNotSetUp':
+      'This store does not offer two-step verification. Sign in with your email and password.',
     // Business (Organization) registration.
     'auth.register.submitted.heading': 'Check your e-mail',
     'auth.register.submitted.body':
@@ -157,6 +159,8 @@ export const auth = defineMessages({
     'auth.mfaSetup.failed': 'Setup failed. Please try again.',
     // The account security page.
     'auth.security.heading': 'Account security',
+    // Issue #3221 — instead of the forms, where the store has no encryption key.
+    'auth.security.notSetUp': 'This store does not offer two-step verification.',
     'auth.security.start.heading': 'Two-step verification',
     'auth.security.start.intro': 'Add a second step to your sign-in using an authenticator app.',
     'auth.security.start.submit': 'Turn on two-step verification',
@@ -258,6 +262,7 @@ export const auth = defineMessages({
     'auth.login.failed': 'Logowanie nie powiodło się. Spróbuj ponownie.',
     'auth.login.setupStartFailed':
       'Nie udało się rozpocząć konfiguracji weryfikacji dwuetapowej. Spróbuj ponownie.',
+    'auth.login.twoStepNotSetUp': 'Ten sklep nie oferuje weryfikacji dwuetapowej. Zaloguj się e-mailem i hasłem.',
     'auth.register.submitted.heading': 'Sprawdź skrzynkę e-mail',
     'auth.register.submitted.body':
       'Wysłaliśmy wiadomość na podany adres. Znajdziesz w niej informację, co dalej z Twoją rejestracją.',
@@ -364,6 +369,7 @@ export const auth = defineMessages({
     'auth.mfaSetup.submit': 'Potwierdź i kontynuuj',
     'auth.mfaSetup.failed': 'Konfiguracja nie powiodła się. Spróbuj ponownie.',
     'auth.security.heading': 'Bezpieczeństwo konta',
+    'auth.security.notSetUp': 'Ten sklep nie oferuje weryfikacji dwuetapowej.',
     'auth.security.start.heading': 'Weryfikacja dwuetapowa',
     'auth.security.start.intro':
       'Dodaj drugi krok logowania za pomocą aplikacji uwierzytelniającej.',

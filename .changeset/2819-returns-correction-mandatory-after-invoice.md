@@ -3,7 +3,7 @@
 '@endora-commerce/contracts': minor
 ---
 
-**BREAKING:** `POST /api/v1/admin/returns/:id/settlement` with `resolutionType` `refund` or `credit` and `createCorrectiveInvoice: false` is now refused with `422 VALIDATION_FAILED`, `details.code` `corrective_invoice_required`, when the order has a VAT invoice the platform issued; nothing is settled and no money moves. Before, the request was accepted and the case recorded its correction as `not_requested`. A client that sent `{ "resolutionType": "refund", "lines": [ … ], "createCorrectiveInvoice": false }` for such an order must now send `"createCorrectiveInvoice": true`, or leave the field out. Ruled under D-307.
+**Breaking.** `POST /api/v1/admin/returns/:id/settlement` with `resolutionType` `refund` or `credit` and `createCorrectiveInvoice: false` is now refused with `422 VALIDATION_FAILED`, `details.code` `corrective_invoice_required`, when the order has a VAT invoice the platform issued; nothing is settled and no money moves. Before, the request was accepted and the case recorded its correction as `not_requested`. A client that sent `{ "resolutionType": "refund", "lines": [ … ], "createCorrectiveInvoice": false }` for such an order must now send `"createCorrectiveInvoice": true`, or leave the field out. Ruled under D-307.
 
 Issue #2819: once the platform issued the order's VAT invoice, every settlement that lowers its value issues a corrective invoice.
 

@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
+import { defaultFooterTree } from '@endora-commerce/email-components/defaults/default-footer';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterAudienceResolver } from '../../../../packages/modules/newsletter/dist/backend/services/audience-resolver.js';
 import { NewsletterContentService } from '../../../../packages/modules/newsletter/dist/backend/services/content.service.js';
@@ -131,7 +132,7 @@ describe('newsletter campaign dispatch (US2)', () => {
       ...(service as unknown as { deps: ConstructorParameters<typeof NewsletterCampaignDispatchService>[0] }).deps,
       resolveEmbeds: async (language) => {
         languages.push(language);
-        return { blocks: { promo: textTree('From the block') }, templates: {} };
+        return { blocks: { promo: textTree('From the block'), newsletter_default_footer: defaultFooterTree() }, templates: {} };
       },
     });
     const em = db.em();
@@ -144,7 +145,10 @@ describe('newsletter campaign dispatch (US2)', () => {
       subject: 'S',
       content: {
         root: { props: {} },
-        content: [{ type: 'transactional_emails.EmailInsertBlock', props: { id: 'e', code: 'promo' } }],
+        content: [
+          { type: 'transactional_emails.EmailInsertBlock', props: { id: 'e', code: 'promo' } },
+          { type: 'transactional_emails.EmailInsertBlock', props: { id: 'f', code: 'newsletter_default_footer' } },
+        ],
         zones: {},
       },
       language: 'pl-PL',
@@ -158,6 +162,11 @@ describe('newsletter campaign dispatch (US2)', () => {
     expect(languages).toEqual(['pl-PL']);
     const [message] = provider.sent;
     expect(message?.html).toContain('From the block');
+    expect(message?.html).toContain('<hr');
+    expect(message?.html).toContain('zapisano ten adres do naszego newslettera');
+    expect(message?.text).toContain('zapisano ten adres do naszego newslettera');
+    const token = /unsubscribe\?token=([^\s]+)/.exec(message!.text)![1]!;
+    expect(tokens.verify(token, 'unsubscribe')).toMatchObject({ id: a.id, language: 'pl-PL' });
     expect(message?.html).toMatch(/<a href="https:\/\/api\.shop\.test\/api\/v1\/newsletter\/unsubscribe\?token=[^"]+"[^>]*>Wypisz się<\/a>/);
     expect(message?.text).toContain('/api/v1/newsletter/unsubscribe?token=');
   });

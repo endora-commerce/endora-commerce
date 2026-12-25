@@ -366,7 +366,9 @@ E-maile automatyzacji nie są śledzone.
 
 Liczniki wysłanych / dostarczonych / nieudanych / otwartych / klikniętych dla każdej kampanii
 (oraz kliknięcia poszczególnych linków) są sumowane z `newsletter_send_records` i
-`newsletter_engagement_events`. Liczba otwarć jest przybliżona: program pocztowy blokujący obrazki
+`newsletter_engagement_events`. E-mail liczy się jako otwarty, gdy został wysłany, a potem otwarto go lub
+kliknięto w nim link, zawsze raz, niezależnie od liczby otwarć; wskaźniki dzielą przez liczbę wysłanych
+e-maili. Liczba otwarć jest przybliżona: program pocztowy blokujący obrazki
 nie zgłasza żadnego otwarcia, a program, który wczytuje obrazki za czytelnika, zgłasza otwarcie,
 które mogło nie nastąpić.
 

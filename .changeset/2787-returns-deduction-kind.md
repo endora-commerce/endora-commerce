@@ -2,7 +2,7 @@
 '@endora-commerce/mod-returns': minor
 ---
 
-**BREAKING:** `POST /api/v1/admin/returns/:id/settlement` now requires `deductionReason` (1–200 characters) on every return line approved below its default, with or without `deductionKind`; without it the request answers `422 VALIDATION_FAILED`, `details.code` `deduction_reason_required`, `details.returnCaseItemId`. A client that settled a reduced line with `lines: [{ "returnCaseItemId": "…", "approvedRefundAmount": 80 }]` must now send `lines: [{ "returnCaseItemId": "…", "approvedRefundAmount": 80, "deductionReason": "Damaged packaging" }]` (and `"deductionKind": "damages"` for damages; no kind is a fee). Ruled under D-307.
+**Breaking.** `POST /api/v1/admin/returns/:id/settlement` now requires `deductionReason` (1–200 characters) on every return line approved below its default, with or without `deductionKind`; without it the request answers `422 VALIDATION_FAILED`, `details.code` `deduction_reason_required`, `details.returnCaseItemId`. A client that settled a reduced line with `lines: [{ "returnCaseItemId": "…", "approvedRefundAmount": 80 }]` must now send `lines: [{ "returnCaseItemId": "…", "approvedRefundAmount": 80, "deductionReason": "Damaged packaging" }]` (and `"deductionKind": "damages"` for damages; no kind is a fee). Ruled under D-307.
 
 Issue #2787: the operator says whether an amount withheld on a return line is a fee or damages, and damages get a debit note.
 

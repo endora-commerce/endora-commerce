@@ -191,6 +191,9 @@ page, and the admin search finds a case by it, with or without the `#`.
   otherwise it is English. A status is named in the e-mail's language, then by a
   name stored for the same primary language, then by its default name, then by
   its English name.
+- **Links** — a link in an e-mail to a customer or a guest opens the shop of the case's own
+  sales channel: its **Storefront URL** (`sales_channels.storefront_url`), or
+  `STOREFRONT_BASE_URL` when the channel has none or the value is not an http(s) address.
 - **Admin bell** — every active administrator who may view returns
   (`returns:read`) gets one bell entry per new case, naming its kind, reference and
   filing date and linking to it. The entry names no customer or organization.

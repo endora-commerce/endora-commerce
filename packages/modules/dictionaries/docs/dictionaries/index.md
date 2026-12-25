@@ -27,6 +27,12 @@ Open `Admin -> Operations -> Dictionary`. The page has three tabs:
   shop adds: code, English and native name, the countries that use it, active
   flag, default label, and localized labels.
 
+**The order of countries in the shop.** In the shop, countries whose *Sort order*
+is below 100 come first, in this order. The others are listed alphabetically in
+the language of the page. Poland is shipped with 0, every other country with 110
+or more. Among the numbers from 100 up, the number and the arrows change the
+order in the admin only.
+
 Deactivating an entry prevents new writes from selecting that code, but
 historical records can keep reading the existing value. This is intentional:
 orders, addresses, content scopes, and configuration records must remain

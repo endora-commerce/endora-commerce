@@ -621,6 +621,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               label={t('form.field.language')}
               error={errorOf('language')}
               hint={channelLanguages.status === 'failed' ? t('form.hint.languageFreeText') : t('form.hint.language')}
+              help={t('form.help.language')}
             >
               {channelLanguages.status === 'failed' ? (
                 <Input

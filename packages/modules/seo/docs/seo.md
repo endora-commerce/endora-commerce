@@ -461,7 +461,8 @@ empty by default, and the file is then the generated part alone.
 
 1. **The part the storefront generates**: the shop's name as a heading, links to its main public
    pages — the home page, the catalog, the contact page, the blog — and a link to the channel's
-   sitemap, each with a full address.
+   sitemap, each with a full address. When the channel's default language has a path prefix, the
+   pages are linked under it (`/pl/catalog`), so no link answers with a redirect.
 2. **A blank line.**
 3. **Your text**, as you wrote it — a description of the shop, links to the pages you most want
    an assistant to read, anything the convention allows.
@@ -633,8 +634,9 @@ of whatever row decides, and are listed below the table. Each row links to its f
 - A page set **not to follow links** adds "do not follow my links" and changes nothing else.
 
 When a language version is left out, the version in the default language included, the others no
-longer name it, and they name no `x-default` when it was the default language's. A page left with
-only its own language names no other.
+longer name it, and they name no `x-default` when it was the default language's. A page in only one
+language, from the start or once the others are left out, names no language versions at all, neither
+itself nor `x-default`, as its sitemap entry names none.
 
 **When `seo` is switched off**, the page's own settings, *Default robots* and *Do not index filtered
 listings* are withdrawn, there is no sitemap, and former addresses of products, categories and posts
@@ -939,9 +941,17 @@ scope on the caller's transaction, without an audit entry of its own; `catalog`'
 duplicate are its callers, and they check the scope first.
 
 **The product page serves them.** The storefront's product page takes its title, description and
-Open Graph tags from this resolution at the request's sales channel and language. While `seo` is
-switched off the page shows the derived metadata, and every override comes back when the module
-is switched on.
+Open Graph tags from this resolution at the request's sales channel and language, with its own
+address as `og:url`. While `seo` is switched off the page shows the derived metadata, and every
+override comes back when the module is switched on.
+
+**Only an image a link preview can fetch.** Every storefront page names an Open Graph image only
+when its address is an `http(s)` address, after a relative address is resolved against the page's
+origin, as the sitemap lists images. A product whose resolved image is not one, such as an inline
+SVG placeholder (`data:image/svg+xml,…`), names its next image that is: its other gallery images in
+order, then its other images. With none, the page has no `og:image` and no `twitter:image`. The
+product's structured data names the same images, and its own address, and leaves out an empty
+description.
 
 ### Categories and CMS pages
 
@@ -961,7 +971,9 @@ as it is chosen (**Load** reads it again). Leaving a language with unsaved chang
 **The storefront serves them.** A category page and a CMS page take their title, description and
 Open Graph title, description and image from these overrides at the language the page is served
 in, field by field; a field without an override keeps the page's own value — the category's name
-as the title, the CMS page's own meta title, description and sharing image. A category without a
+as the title and the Open Graph title, the CMS page's own meta title, description and sharing image.
+A category page always has Open Graph tags: its name and address, with or without an override. A
+category without a
 description override, and a CMS page with neither an override nor a meta description, has no
 description: the shop's general sentence is never shown as theirs. A CMS page selected as
 the home page carries its overrides at `/`, and there the general sentence fills a missing
@@ -1377,7 +1389,7 @@ A problem is shown on the row itself, as a badge and a message that names the fi
 | Message | What to do |
 | --- | --- |
 | *Storefront URL not set* | Enter the channel's *Storefront URL* in *Settings → Sales channels*, or have the deployment's default storefront address (`STOREFRONT_BASE_URL`) set |
-| *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must pass the original host — see [the storefront's host](#sitemap-host-check). The host is reported by the requester and is not verified; the message goes 24 hours after the last such request |
+| *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must pass the original host — see [the storefront's host](#sitemap-host-check). The host is reported by the requester and is not verified. The message goes once requests on the channel's host are seen and none on another host for an hour; with no request on the channel's host it stays 24 hours after the last such request |
 | *Redirect rules could not be read* | The sitemap was not rebuilt, because it could have listed addresses that redirect. It is retried by itself within minutes; if the message stays, look for `seo.sitemap.build_failed` in the server log |
 | *Sitemap rebuild failed* or *was interrupted* | The message names the reason — a module's content with no sitemap source, a worker that stopped, an error — and how old the sitemap still served is |
 

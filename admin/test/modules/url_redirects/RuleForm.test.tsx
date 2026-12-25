@@ -213,7 +213,8 @@ function render(path: string, permissions: readonly string[] = WRITE, bundle: Re
   );
 }
 
-const field = (key: string): HTMLElement => screen.getByLabelText(k(key), { exact: false });
+/** A field's control, never the help button beside its label, which the label names too. */
+const field = (key: string): HTMLElement => screen.getByLabelText(k(key), { exact: false, selector: ':not(button)' });
 /** The text of everything a control is described by — where `FormField` puts its error. */
 const descriptionOf = (element: HTMLElement): string =>
   (element.getAttribute('aria-describedby') ?? '')
@@ -331,6 +332,14 @@ describe('RuleForm (T065)', () => {
     expect(screen.getByText(k('form.hint.applies.always'))).toBeInTheDocument();
     fireEvent.change(field('form.field.applies'), { target: { value: 'if_not_found' } });
     expect(screen.getByText(k('form.hint.applies.if_not_found'))).toBeInTheDocument();
+  });
+
+  it('says that a rule without a language covers one address, not every language', async () => {
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    expect(descriptionOf(field('form.field.language'))).toContain(k('form.hint.language'));
+    fireEvent.click(screen.getByLabelText(k('form.field.language'), { exact: false, selector: 'button' }));
+    expect(await screen.findByText(k('form.help.language'))).toBeInTheDocument();
   });
 
   it('checks the rule live through POST /rules/validate and shows its refusals and warnings', async () => {
@@ -501,6 +510,15 @@ describe('RuleForm (T065)', () => {
     // A type with a label of its own is named by it; the rest as registered.
     const product = within(field('form.field.entityType')).getByRole('option', { name: k('entityType.product') });
     expect((product as HTMLOptionElement).value).toBe('product');
+  });
+
+  // Issue #3215 — the type `filter_landing_pages` registers was shown as its code.
+  it('names a filter landing page', async () => {
+    state.entityTypes = [...REGISTERED_TYPES, 'filter_landing_page'];
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    fireEvent.change(field('form.field.targetKind'), { target: { value: 'entity' } });
+    expect(await within(field('form.field.entityType')).findByRole('option', { name: k('entityType.filter_landing_page') })).toHaveValue('filter_landing_page');
   });
 
   it('picks the first registered type for a new entity target when products are not registered', async () => {
