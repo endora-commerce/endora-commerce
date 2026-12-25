@@ -28,6 +28,7 @@ import {
   unitPriceHalfUp,
   withChannelOrderRules,
   isUuidShape,
+  taxRatesByProductType,
 } from '@endora-commerce/contracts';
 import type {
   AdminOrderDetail,
@@ -1205,14 +1206,11 @@ export async function registerOrderRoutes(
       // when nobody could tell it was wrong.
       const vatStatus = organization?.vatStatus ?? 'vat_payer';
       const taxCountry = organization?.registeredAddress?.country ?? null;
-      const rateByProductType = new Map<string, number>();
-      for (const productType of new Set(pricedLines.map((p) => p.productType))) {
-        const rate =
-          vatStatus === 'vat_payer'
-            ? await deps.resolveTaxRate({ country: taxCountry, productType, vatStatus })
-            : 0;
-        rateByProductType.set(productType, rate);
-      }
+      const rateByProductType = await taxRatesByProductType(
+        { vatStatus, country: taxCountry },
+        pricedLines.map((p) => p.productType),
+        deps.resolveTaxRate,
+      );
       // Feature 159 (FR-060) — the create screen sums a group's VAT from these.
       for (const { line, productType } of pricedLines) line.taxRate = rateByProductType.get(productType) ?? 0;
       // The totals placement computes, with the same function (issue #417): VAT
