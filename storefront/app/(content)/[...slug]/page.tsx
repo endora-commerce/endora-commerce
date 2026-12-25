@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { mayRedirectWithinPage, withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
+import { withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import type { CmsResolvedPage } from '@endora-commerce/contracts';
 import { Breadcrumbs, type BreadcrumbCrumb } from '../../../components/Breadcrumbs';
@@ -152,9 +152,9 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   // Issue #3211 — asked for in a language it does not have, the page is at the address of the version
   // the backend chose. Temporary: the missing version may be written tomorrow. A page in none of the
   // channel's languages has no such address and is served as it is; so is one whose address a redirect
-  // rule covers, because an "always" rule may lead from there straight back here.
+  // rule covers (`redirectToExistingVersion`).
   const existing = page.language === locale ? undefined : page.alternates?.find(({ language }) => language === page.language);
-  if (existing && (await mayRedirectWithinPage(existing.url))) return await redirectToExistingVersion(existing.url);
+  if (existing) await redirectToExistingVersion(existing.url);
 
   // R19D (T285): one address per page. The flat slug of a page served under
   // its parent's path still resolves, and answers a permanent redirect to it.

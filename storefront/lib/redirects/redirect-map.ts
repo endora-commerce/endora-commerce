@@ -21,7 +21,7 @@ import { redirectMapAnswer } from './map-answer';
  *   backend's `ETag`, so a check that finds nothing new costs one `304`. A rule saved on the backend
  *   is in force here within the window plus the compile (SC-002's 60 s).
  * - **What drops the copy.** Only a `503` with code `MODULE_DISABLED` — and a map of a format
- *   version this storefront cannot apply — drops it (off means absent). A `404`, a `5xx`, a `503`
+ *   version this storefront cannot apply — drops it (off means absent). A `404` over a known map, a `5xx`, a `503`
  *   without the code, a timeout or an unreadable body keeps it, so a proxy's outage page does not
  *   switch every redirect off while it lasts (review item 1). The classification is
  *   `redirectMapAnswer`, shared with the sitemap's reader.
@@ -75,6 +75,9 @@ async function jsonOrNull(response: Response): Promise<unknown> {
 }
 
 async function classify(response: Response, known: KnownRead<HeldMap> | null): Promise<KnownRead<HeldMap> | null> {
+  // No such route and no map ever read: an installation without the redirects module has no rule.
+  // With a map in hand a `404` is a proxy's or an outage's, and keeps it.
+  if (response.status === 404 && known?.kind !== 'value') return { kind: 'none' };
   const answer = redirectMapAnswer(response.status, response.status === 304 ? null : await jsonOrNull(response));
   switch (answer.kind) {
     case 'map':

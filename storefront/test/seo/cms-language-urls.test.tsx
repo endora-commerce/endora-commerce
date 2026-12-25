@@ -266,6 +266,18 @@ describe('a CMS page asked for in a language it does not have', () => {
     expect(temporaryRedirects).toEqual([]);
   });
 
+  it('asks the rules about the address with the query it keeps', async () => {
+    const rule = { sourcePath: '/pl/o-nas', queryHandling: 'match', sourceQuery: [['ref', 'x']], target: { kind: 'path', path: '/en/o-nas' } };
+    redirectRules = Promise.resolve({ kind: 'map', map: vectorMap([vectorRule(rule as never)], { languages: ['pl-PL', 'en-US'] }) });
+    state.page = polishOnly();
+    requestSearch = '?ref=x&lang=en';
+    expect(await render(['o-nas'])).toContain('O nas');
+    expect(temporaryRedirects).toEqual([]);
+    requestSearch = '?ref=y';
+    await expect(render(['o-nas'])).rejects.toThrow('NEXT_REDIRECT');
+    expect(temporaryRedirects).toEqual(['/pl/o-nas?ref=y']);
+  });
+
   it('redirects past rules for other addresses', async () => {
     redirectRules = Promise.resolve({ kind: 'map', map: vectorMap([vectorRule({ sourcePath: '/pl/inna' })], { languages: ['pl-PL', 'en-US'] }) });
     state.page = polishOnly();

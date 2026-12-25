@@ -1,6 +1,6 @@
 import { headers } from 'next/headers';
 import { permanentRedirect, redirect } from 'next/navigation';
-import { withoutRedirectedAlternates } from '../seo/hreflang-redirects';
+import { mayRedirectWithinPage, withoutRedirectedAlternates } from '../seo/hreflang-redirects';
 import { getServerContext } from '../server-context';
 import { localizePath, pageAlternates, withoutLang } from './locale-path';
 
@@ -33,10 +33,12 @@ export async function localePermanentRedirect(path: string): Promise<never> {
 /**
  * A temporary redirect from a language a page does not have to `url`, its address in one it has
  * (issue #3211). The query is kept, except `lang`: on an address without a prefix it would lead
- * straight back.
+ * straight back. Returns, and the page is served where it is, when a redirect rule covers the
+ * target, the query included: an "always" rule may lead from there straight back too.
  */
-export async function redirectToExistingVersion(url: string): Promise<never> {
-  redirect(`${url}${withoutLang((await headers()).get('x-search') ?? '').query}`);
+export async function redirectToExistingVersion(url: string): Promise<void> {
+  const target = `${url}${withoutLang((await headers()).get('x-search') ?? '').query}`;
+  if (await mayRedirectWithinPage(target)) redirect(target);
 }
 
 /**

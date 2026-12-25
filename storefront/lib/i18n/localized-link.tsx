@@ -42,17 +42,18 @@ type LinkProps = ComponentProps<typeof Link>;
  */
 export const LocalizedLink = forwardRef<HTMLAnchorElement, LinkProps>(function LocalizedLink({ href, ...rest }, ref) {
   const state = useContext(LocalePathContext);
-  if (typeof href === 'string' && /^\/(?!\/)/.test(href) && leavesLanguage(href.split(/[?#]/)[0]!, state)) {
-    const { as: _as, replace: _replace, scroll: _scroll, shallow: _shallow, passHref: _passHref, prefetch: _prefetch,
-      locale: _locale, legacyBehavior: _legacyBehavior, onNavigate: _onNavigate, ...anchor } = rest;
-    return <a ref={ref} href={href} {...anchor} />;
-  }
   const localized =
     typeof href === 'string'
       ? localizePath(href, state)
       : href.pathname
         ? { ...href, pathname: localizePath(href.pathname, state) }
         : href;
+  // Asked of the address the link ends up with: a logical path names no language of its own.
+  if (typeof localized === 'string' && /^\/(?!\/)/.test(localized) && leavesLanguage(localized.split(/[?#]/)[0]!, state)) {
+    const { as: _as, replace: _replace, scroll: _scroll, shallow: _shallow, passHref: _passHref, prefetch: _prefetch,
+      locale: _locale, legacyBehavior: _legacyBehavior, onNavigate: _onNavigate, ...anchor } = rest;
+    return <a ref={ref} href={localized} {...anchor} />;
+  }
   return <Link ref={ref} href={localized} {...rest} />;
 });
 

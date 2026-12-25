@@ -56,11 +56,21 @@ beforeEach(() => {
 
 describe('<LocalizedLink>', () => {
   it.each([
-    ['/pl/o-nas?a=1', true],
-    ['/en/about-us', false],
-    ['//cdn.example.com/x', false],
-    ['https://example.com/pl/x', false],
-  ])('leaves %s to the browser only when it leads into another language', (href, plain) => {
+    // [default language prefixed, current language, href, address, left to the browser]
+    [true, 'en-US', '/pl/o-nas?a=1', '/pl/o-nas?a=1', true],
+    [true, 'en-US', '/en/about-us', '/en/about-us', false],
+    [true, 'en-US', '/cart', '/en/cart', false],
+    [true, 'pl-PL', '/cart', '/pl/cart', false],
+    [false, 'en-US', '/', '/en', false],
+    [false, 'en-US', '/cart', '/en/cart', false],
+    [false, 'en-US', '/p/drill?a=1#b', '/en/p/drill?a=1#b', false],
+    [false, 'en-US', '/en/account/orders', '/en/account/orders', false],
+    [false, 'pl-PL', '/', '/', false],
+    [false, 'pl-PL', '/cart', '/cart', false],
+    [false, 'pl-PL', '/en/about-us', '/en/about-us', true],
+    [true, 'en-US', '//cdn.example.com/x', '//cdn.example.com/x', false],
+    [true, 'en-US', 'https://example.com/pl/x', 'https://example.com/pl/x', false],
+  ])('prefix on the default language %s, in %s: %s leads to %s, left to the browser only into another language: %s', (prefixed, current, href, address, plain) => {
     const element = (LocalizedLink as unknown as { render: (props: object, ref: null) => ReactElement }).render;
     let type: unknown;
     function Spy() {
@@ -69,12 +79,12 @@ describe('<LocalizedLink>', () => {
       return rendered;
     }
     const html = renderToString(
-      <LocalePathProvider value={{ languages: plEn(true), aliases: [], current: 'en-US' }}>
+      <LocalePathProvider value={{ languages: plEn(prefixed), aliases: [], current }}>
         <Spy />
       </LocalePathProvider>,
     );
     expect(type === 'a').toBe(plain);
-    expect(html).toContain(`href="${href}"`);
+    expect(html).toContain(`href="${address}"`);
     expect(html).not.toContain('prefetch');
   });
 

@@ -89,6 +89,19 @@ describe('readKnown', () => {
     expect(await harness(MODULE_DISABLED).reader.readKnown('b2b')).toEqual({ kind: 'none' });
     expect(await harness({ status: 502 }).reader.readKnown('b2b')).toEqual({ kind: 'unknown' });
   });
+
+  it('counts a backend without the redirects module, which has no such route, as one without redirects', async () => {
+    const h = harness({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'Not found.' } } });
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'none' });
+    h.advance(STALE);
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'none' });
+    h.advance(STALE);
+    h.answerWith(ok(MAP_A));
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'map', map: MAP_A });
+    h.advance(STALE);
+    h.answerWith({ status: 404 });
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'map', map: MAP_A });
+  });
 });
 
 describe('a readable map', () => {
