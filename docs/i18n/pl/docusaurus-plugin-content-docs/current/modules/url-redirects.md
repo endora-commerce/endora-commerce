@@ -300,7 +300,8 @@ innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, wła
   adres tak, jakby żadna reguła nie pasowała. Zapisanie takiego celu jest odrzucane (zob. *Cele*);
   to zachowanie obejmuje reguły zapisane przed wprowadzeniem tej odmowy.
 - **`410`.** Reguła `410` odpowiada stroną *Ta strona już nie istnieje* z odnośnikami do strony
-  głównej i wyszukiwania, w języku odwiedzającego, ze statusem `410` i `X-Robots-Tag: noindex`.
+  głównej i wyszukiwania, w języku strony — z prefiksu językowego adresu, a bez niego w domyślnym
+  języku kanału, tym samym co `lang` dokumentu, niezależnie od języka przeglądarki — ze statusem `410` i `X-Robots-Tag: noindex`.
   Strona mieści się pod `/gone`, do którego prowadzi tylko reguła `410`: zapytanie o samo `/gone`
   zwraca zwykłą stronę „nie znaleziono”, a strona CMS o slugu `gone` nie jest osiągalna ani pod
   `/gone`, ani z prefiksem języka (`/en/gone`).

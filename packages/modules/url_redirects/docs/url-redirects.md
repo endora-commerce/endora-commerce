@@ -288,7 +288,8 @@ address takes one redirect to its target.
   if no rule matched. Saving such a target is refused (see *Targets*); this covers rules saved
   before that refusal.
 - **`410`.** A `410` rule answers *This page no longer exists*, with links to the home page and to
-  search, in the visitor's language, with status `410` and `X-Robots-Tag: noindex`. The page lives
+  search, in the page's language — the address's language prefix, else the channel's default
+  language, the same as the document's `lang` and whatever the browser asks for — with status `410` and `X-Robots-Tag: noindex`. The page lives
   at `/gone`, which only a `410` rule reaches: asking for `/gone` itself answers the ordinary
   not-found page, and a CMS page with the slug `gone` cannot be reached, at `/gone` or under a
   language prefix (`/en/gone`).
