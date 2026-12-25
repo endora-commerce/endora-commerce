@@ -54,3 +54,16 @@ describe('serializeOrderForAdmin', () => {
     expect(reply.placedOnBehalfByAdminUserId).toBe(ADMIN_ID);
   });
 });
+
+/** Issue #3253 — the surcharge is part of the total, so every reply says how much it is. */
+describe('the payment surcharge', () => {
+  it.each([
+    ['the additional price stored at placement', { additionalPrice: 4.5 }, 4.5],
+    ['0 for a method without one', { additionalPrice: 0 }, 0],
+    ['0 on an order placed before it was stored', {}, 0],
+  ])('is %s', async (_name, stored, expected) => {
+    const placed = { ...order, paymentMethodSnapshot: { ...order.paymentMethodSnapshot, ...stored } } as Order;
+    expect((await serializeOrderForCustomer(em, placed, undefined)).paymentSurcharge).toBe(expected);
+    expect((await serializeOrderForAdmin(em, placed)).paymentSurcharge).toBe(expected);
+  });
+});

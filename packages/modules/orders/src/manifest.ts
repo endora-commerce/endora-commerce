@@ -822,7 +822,7 @@ export const manifest = defineModuleManifest({
           key: 'order.summaryText',
           label: 'Order summary',
           sampleValue:
-            '  Subtotal: 99.99 PLN\n  Tax: 23.00 PLN\n  Delivery: 15.00 PLN\n  Total: 137.99 PLN',
+            '  Subtotal net: 99.99 PLN\n  Tax: 23.00 PLN\n  Delivery: 15.00 PLN\n  Payment surcharge: 5.00 PLN\n  Total gross: 142.99 PLN',
         },
         {
           key: 'order.shippingAddressText',

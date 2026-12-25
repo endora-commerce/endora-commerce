@@ -3,7 +3,8 @@
  * F-2): the guest's tracking page, `/returns/track/<token>`, which reads a case's personal
  * data and writes to it, and the verification page, `/returns/guest/verify?token=…`. And the
  * withdrawal link of an e-mail, `/consent/withdraw/link?token=…` (spec 215): it renders no page of
- * its own, but the outage notice is answered at the address asked for.
+ * its own, but the outage notice is answered at the address asked for. And `/verify?token=…`,
+ * the page that verifies an e-mail address (issue #3174).
  *
  * No such address may reach a third party. The root layout renders no analytics script on
  * such a document, and a client-side navigation into one — where the scripts are already
@@ -16,7 +17,7 @@
  */
 const LANGUAGE = '(?:/[a-z]{2,3}(?:-[a-z0-9]{1,8})*)?';
 const TRACK = new RegExp(`^(${LANGUAGE}/returns/track)/[^?#]*`);
-const VERIFY = new RegExp(`^(${LANGUAGE}/(?:returns/guest/verify|consent/withdraw/link))(?=$|[/?#])`);
+const VERIFY = new RegExp(`^(${LANGUAGE}/(?:returns/guest/verify|consent/withdraw/link|verify))(?=$|[/?#])`);
 
 /** Whether `path` (path, optional query) is one of them. */
 export function isSecretBearingPath(path: string | null | undefined): boolean {

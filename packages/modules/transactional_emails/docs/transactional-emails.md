@@ -213,7 +213,7 @@ override and no per-channel customization. A deactivated email answers
 `{ status: 'deactivated' }` at send time and **no fallback mail goes out**.
 
 Emails required to create an account or to get back into one may not be switched
-off at all: today `email_verification`, `organization_invitation`,
+off at all: today `email_verification`, `customer_email_verification`, `organization_invitation`,
 `customer_password_reset` and `customer_password_reset_by_admin`. Nor may
 `newsletter_confirmation`, without which a newsletter signup under double opt-in
 cannot be completed. The declaration lives on the owning module's registry entry

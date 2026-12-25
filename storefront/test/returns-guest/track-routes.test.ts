@@ -202,7 +202,7 @@ describe('the secret-bearing pages’ headers (F-5)', () => {
     const rules = await config.headers();
     const headersFor = (source: string): Record<string, string> =>
       Object.fromEntries((rules.find((r) => r.source === source)?.headers ?? []).map((h) => [h.key, h.value]));
-    for (const source of ['/returns/track/:path*', `${LANGUAGE}/returns/track/:path*`, '/returns/guest/verify', `${LANGUAGE}/returns/guest/verify`]) {
+    for (const source of ['/returns/track/:path*', `${LANGUAGE}/returns/track/:path*`, '/returns/guest/verify', `${LANGUAGE}/returns/guest/verify`, '/verify', `${LANGUAGE}/verify`]) {
       expect(headersFor(source)).toMatchObject({ 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' });
     }
     // The later rule wins: the specific ones come after the catch-all.
@@ -271,7 +271,7 @@ describe('a shop page whose address looks like one of them', () => {
 
 describe('analytics never sees a token (F-2)', () => {
   it('recognises the secret-bearing paths, with or without a language prefix', () => {
-    for (const path of ['/returns/track/tok', '/pl/returns/track/tok', '/returns/guest/verify', '/en/returns/guest/verify?token=x', '/returns/track/tok/files/1']) {
+    for (const path of ['/returns/track/tok', '/pl/returns/track/tok', '/returns/guest/verify', '/en/returns/guest/verify?token=x', '/returns/track/tok/files/1', '/verify?token=x', '/pl/verify']) {
       expect(isSecretBearingPath(path)).toBe(true);
     }
     for (const path of ['/returns', '/returns/guest', '/returns/guest/new', '/returns/1234', '/track']) {
@@ -283,6 +283,7 @@ describe('analytics never sees a token (F-2)', () => {
     expect(redactSecretPath('/returns/track/tok_abc?comment=added')).toBe('/returns/track/[token]');
     expect(redactSecretPath('/pl/returns/track/tok_abc/files/1')).toBe('/pl/returns/track/[token]');
     expect(redactSecretPath('/returns/guest/verify?token=abc&state=invalid')).toBe('/returns/guest/verify');
+    expect(redactSecretPath('/pl/verify?token=abc')).toBe('/pl/verify');
     expect(redactSecretPath('/returns/guest/new?error=refused')).toBe('/returns/guest/new?error=refused');
   });
 

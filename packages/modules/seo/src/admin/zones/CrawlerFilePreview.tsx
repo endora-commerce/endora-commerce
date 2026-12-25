@@ -8,6 +8,7 @@ import {
   SYSTEM_DEFAULT_CHANNEL,
   reloadCrawlerPreviews,
   useCrawlerFilePreview,
+  useChannelNameByCode,
   usePreviewChannels,
 } from './preview-client.js';
 import {
@@ -175,7 +176,8 @@ export function CrawlerFilePreview({
 
   const allChannels = channelCode === null;
   const mode = allChannels ? 'all-channels' : 'channel';
-  const channels = usePreviewChannels(allChannels);
+  const channels = usePreviewChannels(true);
+  const channelName = useChannelNameByCode(channels.items);
   const [picked, setPicked] = useState<string | null>(null);
   const pickedStillOffered = picked !== null && channels.items.some((item) => item.code === picked);
   // For all channels: the picked channel, else the first offered — the system
@@ -234,9 +236,9 @@ export function CrawlerFilePreview({
           <h2 id={headingId} className="text-sm font-medium">
             {t(copy.heading[model.shows])}
           </h2>
-          {model.previewedChannel !== null && !(allChannels && channels.items.length > 0) ? (
+          {model.previewedChannel !== null && channels.status === 'ready' && !(allChannels && channels.items.length > 0) ? (
             <p className="text-xs text-muted-foreground">
-              {t('crawlerPreview.channel.label', { channel: model.previewedChannel })}
+              {t('crawlerPreview.channel.label', { channel: channelName(model.previewedChannel) })}
             </p>
           ) : null}
           {model.storefrontUrl !== null ? (
@@ -259,7 +261,7 @@ export function CrawlerFilePreview({
               >
                 {channels.items.map((item) => (
                   <option key={item.code} value={item.code}>
-                    {item.code}
+                    {channelName(item.code)}
                   </option>
                 ))}
               </Select>
@@ -313,7 +315,7 @@ export function CrawlerFilePreview({
               ) : null}
               {t(
                 copy.notice[notice.kind],
-                notice.channels === undefined ? undefined : { channels: notice.channels.join(', ') },
+                notice.channels === undefined ? undefined : { channels: notice.channels.map(channelName).join(', ') },
               )}
             </AlertDescription>
           </Alert>
