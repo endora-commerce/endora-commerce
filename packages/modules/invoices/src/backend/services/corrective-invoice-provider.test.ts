@@ -677,3 +677,106 @@ describe('CorrectiveInvoiceProvider — the correction reason and cause (issue #
     });
   });
 });
+
+// Issue #2903 — a settlement retried after a failed commit asks again under the
+// case's key. The correction already issued is answered only when it credits
+// what is asked now; other amounts are refused, and the document never changes.
+describe('CorrectiveInvoiceProvider — a correction already issued for the case (#2903)', () => {
+  const A = { orderItemId: 'A', productName: 'Bolt', quantity: 1, basis: 'returned_goods' as const };
+  const B = { orderItemId: 'B', productName: 'Washer', quantity: 1, basis: 'returned_goods' as const };
+  const asked = (lines: CorrectiveInvoiceInput['lines'], extra: Partial<CorrectiveInvoiceInput> = {}): CorrectiveInvoiceInput => ({
+    orderId: ORDER_ID,
+    lines,
+    total: Number(lines.reduce((sum, l) => sum + l.amount, 0).toFixed(2)),
+    currency: 'PLN',
+    caseReference: 'RMA-2026-0007',
+    returnedOn: '2026-12-20',
+    idempotencyKey: 'case-7',
+    ...extra,
+  });
+  const first = asked([
+    { ...A, amount: 6, fee: { amount: 5.03, reason: 'Opened' } },
+    { ...B, amount: 5.4 },
+  ]);
+  const snapshot = (store: ReturnType<typeof fakeStore>) => JSON.stringify([store.invoices, store.lines]);
+
+  it('answers the issued one for the same amounts: another line order, day or wording changes nothing', async () => {
+    const store = fakeStore();
+    const { p, events } = provider(store);
+    const issued = await p.createCorrection(first);
+    const before = snapshot(store);
+    const same = asked([{ ...B, amount: 5.4 }, { ...A, amount: 6, fee: { amount: 5.03, reason: 'Another wording' } }], {
+      returnedOn: '2026-12-21',
+    });
+    await expect(p.validateCorrection(same)).resolves.toBeUndefined();
+    expect(await p.createCorrection(same)).toEqual(issued);
+    expect(snapshot(store)).toBe(before);
+    expect(events).toHaveLength(1);
+  });
+
+  it('answers the issued one after another case of the order was corrected in between', async () => {
+    const store = fakeStore();
+    const { p } = provider(store);
+    const issued = await p.createCorrection(first);
+    await p.createCorrection(asked([{ ...A, amount: 11.03, discount: 1.29 }], { idempotencyKey: 'case-8' }));
+    expect(await p.createCorrection(first)).toEqual(issued);
+  });
+
+  for (const [label, retry, requestedTotal] of [
+    ['another approved amount', asked([{ ...A, amount: 7, fee: { amount: 4.03 } }, { ...B, amount: 5.4 }]), '12.40'],
+    ['a fee turned into damages, credited in full', asked([{ ...A, amount: 11.03 }, { ...B, amount: 5.4 }]), '16.43'],
+    ['the same total over other lines', asked([{ ...A, amount: 6.4 }, { ...B, amount: 5 }]), '11.40'],
+    ['a line fewer', asked([{ ...A, amount: 6 }]), '6.00'],
+    ['another quantity', asked([{ ...A, amount: 6, quantity: 2 }, { ...B, amount: 5.4 }]), '11.40'],
+  ] as const) {
+    it(`refuses ${label} with INVOICE_CORRECTION_AMOUNT_CHANGED, naming the issued document, and writes nothing`, async () => {
+      const store = fakeStore();
+      const { p, events } = provider(store);
+      const issued = (await p.createCorrection(first)) as { invoiceId: string; number: string };
+      const before = snapshot(store);
+      for (const run of [() => p.validateCorrection(retry), () => p.createCorrection(retry)]) {
+        const err = await refusal(run);
+        expect(err.statusCode).toBe(422);
+        expect(err.code).toBe('INVOICE_CORRECTION_AMOUNT_CHANGED');
+        expect(err.details).toMatchObject({
+          idempotencyKey: 'case-7',
+          correctionId: issued.invoiceId,
+          number: issued.number,
+          currency: 'PLN',
+          total: '11.40',
+          lines: [
+            { orderItemId: 'A', chargeKind: null, quantity: 1, amount: '6.00' },
+            { orderItemId: 'B', chargeKind: null, quantity: 1, amount: '5.40' },
+          ],
+          requestedTotal,
+        });
+        expect(err.details.lineAmounts).toContain('Bolt: 6.00 PLN');
+      }
+      expect(snapshot(store)).toBe(before);
+      expect(events).toHaveLength(1);
+    });
+  }
+
+  it('refuses a complaint retried with another price reduction', async () => {
+    const store = fakeStore();
+    const { p } = provider(store);
+    await p.createCorrection(complaint(6.15, { idempotencyKey: 'case-9' }));
+    const err = await refusal(() => p.validateCorrection(complaint(5, { idempotencyKey: 'case-9' })));
+    expect(err.code).toBe('INVOICE_CORRECTION_AMOUNT_CHANGED');
+    expect(err.details).toMatchObject({ total: '6.15', requestedTotal: '5.00' });
+  });
+
+  it('a settlement asking for no correction is refused while one stands, and answers nothing without one', async () => {
+    const store = fakeStore();
+    const { p } = provider(store);
+    await expect(p.validateNoCorrection('case-7')).resolves.toBeUndefined();
+    await p.createCorrection(first);
+    const before = snapshot(store);
+    const err = await refusal(() => p.validateNoCorrection('case-7'));
+    expect(err.statusCode).toBe(422);
+    expect(err.code).toBe('INVOICE_CORRECTION_AMOUNT_CHANGED');
+    expect(err.details).toMatchObject({ idempotencyKey: 'case-7', total: '11.40', requestedTotal: '0.00', requestedLines: [] });
+    await expect(p.validateNoCorrection('case-8')).resolves.toBeUndefined();
+    expect(snapshot(store)).toBe(before);
+  });
+});

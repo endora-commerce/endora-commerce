@@ -54,7 +54,7 @@ function harness(
     transitions: { prepare: vi.fn() },
     graphService: { loadGraph: vi.fn(async () => ({ canTransition: () => true })) },
     paymentRefund: { refund: vi.fn() },
-    correctiveInvoice: { validateCorrection: vi.fn(), createCorrection: vi.fn() },
+    correctiveInvoice: { validateCorrection: vi.fn(), validateNoCorrection: vi.fn(), createCorrection: vi.fn() },
     creditTopup: { creditFromReturn: vi.fn() },
     orderContext: { getReturnContext: vi.fn(getReturnContext) },
     // Issue #2787 — the prefill asks for a return too whether its correction is mandatory.
@@ -292,6 +292,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
           asked = input;
           throw stop;
         }),
+        validateNoCorrection: vi.fn(),
         createCorrection: vi.fn(),
       },
       creditTopup: { creditFromReturn: vi.fn() },
@@ -695,6 +696,7 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       paymentRefund: { refund: vi.fn(async () => ({ state: 'succeeded' })) },
       correctiveInvoice: {
         validateCorrection: vi.fn(),
+        validateNoCorrection: vi.fn(),
         createCorrection: vi.fn(async () => ({ issued: true, invoiceId: 'eeeeeeee-0000-4000-8000-0000000000c1', number: 'FK 1/2026' })),
       },
       creditTopup: { creditFromReturn: vi.fn() },
@@ -896,6 +898,49 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       const { service, deps } = settled();
       await settle(service, DAMAGES);
       expect(deps.debitNote.validateNoNoteForReturn).not.toHaveBeenCalled();
+    });
+  });
+
+  // Issue #2903 — a retry after a failed commit finds the correction of that
+  // attempt: refused before any money moves when this settlement asks for
+  // another one, or for none.
+  describe('a corrective invoice issued by a failed attempt (#2903)', () => {
+    const refusal = Object.assign(new Error('correction issued'), { statusCode: 422, code: 'INVOICE_CORRECTION_AMOUNT_CHANGED' });
+    const nothingMoved = (deps: ReturnType<typeof settled>['deps']) => {
+      expect(deps.paymentRefund.refund).not.toHaveBeenCalled();
+      expect(deps.creditTopup.creditFromReturn).not.toHaveBeenCalled();
+      expect(deps.correctiveInvoice.createCorrection).not.toHaveBeenCalled();
+      expect(deps.debitNote.issueForReturn).not.toHaveBeenCalled();
+      expect(deps.commandBus.run).not.toHaveBeenCalled();
+    };
+
+    it('other amounts refuse the settlement, with nothing moved', async () => {
+      const { service, deps } = settled();
+      deps.correctiveInvoice.validateCorrection.mockRejectedValueOnce(refusal);
+      await expect(settle(service, [{}, {}])).rejects.toBe(refusal);
+      nothingMoved(deps);
+    });
+
+    it('a replacement asks that the case has no correction, and is refused while one stands', async () => {
+      const { service, deps } = settled();
+      deps.correctiveInvoice.validateNoCorrection.mockRejectedValueOnce(refusal);
+      await expect(settle(service, [{}, {}], 'replacement')).rejects.toBe(refusal);
+      expect(deps.correctiveInvoice.validateNoCorrection).toHaveBeenCalledWith(CASE_ID);
+      nothingMoved(deps);
+    });
+
+    it('a settlement that asks for its correction does not also ask that there is none', async () => {
+      const { service, deps } = settled();
+      await settle(service, [{}, {}]);
+      expect(deps.correctiveInvoice.validateNoCorrection).not.toHaveBeenCalled();
+    });
+
+    it('with invoices absent, a replacement asks nothing and settles', async () => {
+      const { service, deps } = settled();
+      deps.debitNoteAvailable.mockReturnValue(false);
+      await settle(service, [{}, {}], 'replacement');
+      expect(deps.correctiveInvoice.validateNoCorrection).not.toHaveBeenCalled();
+      expect(deps.commandBus.run).toHaveBeenCalled();
     });
   });
 });

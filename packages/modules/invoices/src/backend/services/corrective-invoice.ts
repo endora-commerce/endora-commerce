@@ -575,6 +575,82 @@ function mirrorFor(
   return mirrored;
 }
 
+/** Issue #2903 — what one line of a correction credits, as an issued one is compared with a retry. */
+interface CorrectionCreditedLine {
+  /** `null` on a charge line and on the order-level discount's. */
+  orderItemId: string | null;
+  chargeKind: string | null;
+  /** 0 on a price reduction. */
+  quantity: number;
+  /** Gross, two places. */
+  amount: string;
+}
+
+/** The correction already issued under a caller's key, whatever its status. */
+function issuedUnder(em: EntityManager, idempotencyKey: string): Promise<Invoice | null> {
+  return em.findOne(Invoice, { correctionIdempotencyKey: idempotencyKey, kind: 'correction' });
+}
+
+function linesOfCorrection(em: EntityManager, correction: Invoice): Promise<InvoiceLine[]> {
+  return em.find(InvoiceLine, { invoiceId: correction.id }, { orderBy: { ordinal: 'asc' } });
+}
+
+function creditedLineOf(l: InvoiceLine): CorrectionCreditedLine {
+  return {
+    orderItemId: l.orderItemId ?? null,
+    chargeKind: l.lineKind ?? null,
+    quantity: Number(l.quantity),
+    amount: roundHalfUp(l.grossValue),
+  };
+}
+
+/** Whether two corrections credit the same, line by line, in any order. */
+function sameCreditedLines(issued: readonly CorrectionCreditedLine[], requested: readonly CorrectionCreditedLine[]): boolean {
+  const keys = (lines: readonly CorrectionCreditedLine[]) =>
+    lines.map((l) => JSON.stringify([l.orderItemId, l.chargeKind, l.quantity, l.amount])).sort();
+  const [a, b] = [keys(issued), keys(requested)];
+  return a.length === b.length && a.every((key, i) => key === b[i]);
+}
+
+/**
+ * Issue #2903 — the refusal of a retry that disagrees with the correction
+ * already issued. The sentence names each line by its product, as the operator
+ * settles it; a line the request no longer has, by the text the document states.
+ */
+function correctionAmountChanged(input: {
+  already: Invoice;
+  stored: readonly InvoiceLine[];
+  idempotencyKey: string;
+  requested: readonly CorrectionCreditedLine[];
+  requestedTotal: string;
+  productNames?: ReadonlyMap<string, string>;
+}): HttpError {
+  const { already } = input;
+  const total = roundHalfUp(already.total);
+  const lineAmounts = input.stored
+    .map((l) => `${(l.orderItemId && input.productNames?.get(l.orderItemId)) || l.name}: ${roundHalfUp(l.grossValue)} ${already.currency}`)
+    .join('; ');
+  return new HttpError(
+    422,
+    ERROR_CODES.INVOICE_CORRECTION_AMOUNT_CHANGED,
+    `Corrective invoice ${already.number} was already issued for this case for ${total} ${already.currency} (${lineAmounts}), ` +
+      'so the case cannot be settled with a correction for other amounts or without one. Settle it with a refund or store ' +
+      'credit that credits these amounts. Damages withheld on a line are part of the amount credited on it; a fee is not. ' +
+      'Nothing was issued.',
+    {
+      idempotencyKey: input.idempotencyKey,
+      correctionId: already.id,
+      number: already.number,
+      currency: already.currency,
+      total,
+      lineAmounts,
+      lines: input.stored.map(creditedLineOf),
+      requestedTotal: input.requestedTotal,
+      requestedLines: input.requested,
+    },
+  );
+}
+
 /**
  * Invoices-side implementation of the returns module's `CorrectiveInvoicePort`
  * (feature 046 / 047 US3). Creates an `invoices` row of kind `correction`:
@@ -631,19 +707,65 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
    */
   async validateCorrection(input: CorrectiveInvoiceInput): Promise<void> {
     const em = this.emFactory();
-    if (input.idempotencyKey) {
-      const already = await em.findOne(Invoice, { correctionIdempotencyKey: input.idempotencyKey, kind: 'correction' });
-      if (already) return;
-    }
+    if (await this.#issuedWithSameAmounts(em, input)) return;
     await this.#prepare(em, input);
+  }
+
+  async validateNoCorrection(idempotencyKey: string): Promise<void> {
+    const em = this.emFactory();
+    const already = await issuedUnder(em, idempotencyKey);
+    if (!already) return;
+    throw correctionAmountChanged({ already, stored: await linesOfCorrection(em, already), idempotencyKey, requested: [], requestedTotal: ZERO });
+  }
+
+  /**
+   * Issue #2903 — the correction already issued under the input's key, or
+   * `null`. A retry is answered with it only when it credits what the input
+   * asks for: the same units and gross on each order line, the same charges,
+   * the same discount, the same total. Anything else is refused, so no
+   * settlement stores amounts its correction does not state, and the issued
+   * document is never changed.
+   *
+   * What the input would credit is computed as for a first request, with the
+   * issued correction itself left out of the history. Only gross amounts are
+   * compared: a net may move by a cent once another case of the order is
+   * corrected in between. Neither are the texts, which name the day of the
+   * attempt.
+   */
+  async #issuedWithSameAmounts(em: EntityManager, input: CorrectiveInvoiceInput): Promise<Invoice | null> {
+    if (!input.idempotencyKey) return null;
+    const already = await issuedUnder(em, input.idempotencyKey);
+    if (!already) return null;
+    const plan = await this.#prepare(em, input, already.id);
+    const requested: CorrectionCreditedLine[] = plan
+      ? [
+          ...plan.snapshots.map((s) => ({ orderItemId: s.orderItemId, chargeKind: null, quantity: s.quantity, amount: roundHalfUp(s.gross) })),
+          ...plan.chargeSnapshots.map((c) => ({ orderItemId: null, chargeKind: c.kind, quantity: 1, amount: roundHalfUp(c.gross) })),
+          ...(plan.discountLine && compareDecimals(plan.amounts.discountCredit, 0) !== 0
+            ? [{ orderItemId: null, chargeKind: null, quantity: 1, amount: roundHalfUp(plan.amounts.discountCredit) }]
+            : []),
+        ]
+      : [];
+    const requestedTotal = plan ? roundHalfUp(plan.amounts.credited) : ZERO;
+    const stored = await linesOfCorrection(em, already);
+    if (sameCreditedLines(stored.map(creditedLineOf), requested) && compareDecimals(already.total, requestedTotal) === 0) return already;
+    throw correctionAmountChanged({
+      already,
+      stored,
+      idempotencyKey: input.idempotencyKey,
+      requested,
+      requestedTotal,
+      productNames: new Map(input.lines.map((l) => [l.orderItemId, l.productName])),
+    });
   }
 
   /**
    * Everything a correction is computed from, and every refusal, before a
    * number is drawn: the original invoice (or `null` when the order was never
-   * invoiced), its channel, the amounts and the line snapshots.
+   * invoiced), its channel, the amounts and the line snapshots. `exceptId`
+   * leaves one correction out of what was credited before (issue #2903).
    */
-  async #prepare(em: EntityManager, input: CorrectiveInvoiceInput) {
+  async #prepare(em: EntityManager, input: CorrectiveInvoiceInput, exceptId?: string) {
     const original = await em.findOne(Invoice, { orderId: input.orderId, kind: 'invoice' });
     // No original, no correction (#135). The caller records the refund on the
     // return case and the payment; only the VAT document is skipped, and the
@@ -719,7 +841,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     // A cancelled correction credits nothing, so it is neither in the cap nor in
     // the cumulative nets (review of PR #423).
     const earlierCorrections = (await em.find(Invoice, { originalInvoiceId: original.id, kind: 'correction' })).filter(
-      (c) => c.status !== 'cancelled',
+      (c) => c.status !== 'cancelled' && c.id !== exceptId,
     );
     const earlierLines =
       earlierCorrections.length > 0
@@ -971,20 +1093,16 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     // step leaves a retryable case and the retry arrives here with the key of
     // the correction this call already issued. Answering with that document is
     // what keeps one return case to one credit note; the partial unique index
-    // on the column is what keeps two concurrent retries to one as well.
-    if (input.idempotencyKey) {
-      const already = await em.findOne(Invoice, {
-        correctionIdempotencyKey: input.idempotencyKey,
-        kind: 'correction',
-      });
-      if (already) {
-        return {
-          issued: true,
-          invoiceId: already.id,
-          number: already.number,
-          status: already.status,
-        };
-      }
+    // on the column is what keeps two concurrent retries to one as well. A
+    // retry asking for other amounts is refused (issue #2903).
+    const already = await this.#issuedWithSameAmounts(em, input);
+    if (already) {
+      return {
+        issued: true,
+        invoiceId: already.id,
+        number: already.number,
+        status: already.status,
+      };
     }
 
     const plan = await this.#prepare(em, input);

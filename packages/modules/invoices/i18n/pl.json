@@ -184,6 +184,7 @@
   "actions.openDebitNotes.label": "Noty księgowe",
   "actions.openDebitNotes.description": "Noty za odszkodowania potrącone przy zwrotach",
   "actions.openDebitNotes.keywords": "nota księgowa, noty, odszkodowanie, kara umowna",
+  "errors.INVOICE_CORRECTION_AMOUNT_CHANGED": "Dla tej sprawy wystawiono już fakturę korygującą {number} na {total} {currency} ({lineAmounts}), więc nie można jej rozliczyć z korektą na inne kwoty ani bez korekty. Rozlicz ją zwrotem pieniędzy albo zaliczeniem na poczet przyszłych zamówień, na te kwoty. Odszkodowanie zatrzymane na pozycji wchodzi do kwoty korekty tej pozycji, a opłata nie. Niczego nie wystawiono.",
   "errors.DEBIT_NOTE_EMPTY": "Nota księgowa nie ma pozycji z kwotą, więc jej nie wystawiono.",
   "errors.DEBIT_NOTE_AMOUNT_CHANGED": "Dla tego zwrotu wystawiono już notę księgową {number} na {total} {currency} ({lineAmounts}), więc nie można wystawić noty na inne kwoty. Rozlicz zwrot z tymi kwotami odszkodowania w każdej pozycji. Niczego nie wystawiono."
 }

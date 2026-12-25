@@ -184,6 +184,7 @@
   "actions.openDebitNotes.label": "Debit notes",
   "actions.openDebitNotes.description": "Debit notes for damages withheld on returns",
   "actions.openDebitNotes.keywords": "debit note, damages, penalty",
+  "errors.INVOICE_CORRECTION_AMOUNT_CHANGED": "Corrective invoice {number} was already issued for this case for {total} {currency} ({lineAmounts}), so the case cannot be settled with a correction for other amounts or without one. Settle it with a refund or store credit that credits these amounts. Damages withheld on a line are part of the amount credited on it; a fee is not. Nothing was issued.",
   "errors.DEBIT_NOTE_EMPTY": "The debit note has no line with an amount, so nothing was issued.",
   "errors.DEBIT_NOTE_AMOUNT_CHANGED": "Debit note {number} was already issued for this return for {total} {currency} ({lineAmounts}), so a note for other amounts cannot be issued. Settle the return with these damages on each line. Nothing was issued."
 }

@@ -776,6 +776,18 @@ What the screen and the API ask for:
   `invoices` is off nothing can be asked: a settlement with damages records the
   note as *Not issued* as above, and one without damages settles as it always
   did, even if an earlier attempt issued a note.
+- **A retry keeps the correction's amounts.** The same holds for the corrective
+  invoice a failed attempt issued. Settled again so that the correction credits
+  the same units and gross amount on each line, the same delivery and surcharge
+  and the same order discount, the case takes that document. With another
+  approved amount, a fee turned into damages (damages are credited, a fee is
+  not), or a replacement or a repair, which has no correction, the settlement is
+  refused with `422 INVOICE_CORRECTION_AMOUNT_CHANGED` before anything is issued
+  or refunded. The case page names the issued document, its total and the amount
+  on each line: settle with those amounts (issue #2903). When both documents
+  disagree, the debit note's refusal is the one shown. An issued document is
+  never changed. While `invoices` is off, a replacement or a repair settles
+  without this question.
 - **Issuing it later.** On a case whose note failed or waited for `invoices`,
   an operator with `returns:write` chooses *Issue debit note* on the case page
   (`POST /api/v1/admin/returns/:id/debit-note`). It answers the note's id and

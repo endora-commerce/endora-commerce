@@ -319,6 +319,7 @@ Pozostałe odmowy wystawienia faktury i korekty (zgłoszenie #633; każda była 
 | Korekta w innej walucie niż korygowana faktura | `422 INVOICE_CORRECTION_CURRENCY_MISMATCH` | `requestedCurrency`, `invoiceCurrency`, `originalInvoiceId` |
 | Suma korekty wyższa niż to, co uznają jej pozycje i opłaty, albo (`details.code: below_charges`) niższa niż same opłaty | `400 INVOICE_CORRECTION_TOTAL_EXCEEDS_LINES` | `total`, `linesTotal`, `currency` |
 | Korekta bez pozycji i bez opłaty, która niczego by nie korygowała (zgłoszenie #2787); numer nie jest pobierany, niezależnie od tego, kto o nią prosi | `422 INVOICE_CORRECTION_EMPTY` | `originalInvoiceId` |
+| Korekta żądana ponownie dla sprawy zwrotu na inne kwoty niż korekta już dla niej wystawiona albo rozliczenie bez korekty, gdy taka korekta istnieje (zgłoszenie #2903); wystawiony dokument nigdy się nie zmienia | `422 INVOICE_CORRECTION_AMOUNT_CHANGED` | `idempotencyKey`, `correctionId`, `number`, `currency`, `total`, `lineAmounts`, `lines`, `requestedTotal`, `requestedLines` |
 
 **Kwota do zapłaty** to kwota brutto pomniejszona o to, co zapłacono, i nigdy nie jest ujemna. Gdy
 zapłacono więcej niż kwota brutto, do zapłaty jest 0, a faktura podaje różnicę jako **nadpłatę**

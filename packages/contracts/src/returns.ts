@@ -1775,8 +1775,9 @@ export interface CorrectiveInvoiceInput {
    * A settlement attempts every external effect **before** it writes any state,
    * so a refusal from a later step leaves a retryable case behind and the retry
    * asks for the same correction again. With a key, the second call returns the
-   * document the first one issued; without it, the order carries two corrections
-   * for one return.
+   * document the first one issued when it credits the same amounts, and is
+   * refused with `INVOICE_CORRECTION_AMOUNT_CHANGED` when it does not (issue
+   * #2903); without it, the order carries two corrections for one return.
    *
    * It keys the **return case**, not the order: a second partial return against
    * the same order is a different case and legitimately gets its own correction.
@@ -1853,11 +1854,27 @@ export type CorrectiveInvoiceResult = CorrectiveInvoiceIssued | CorrectiveInvoic
  * `nonDeactivatable` never enters one.
  */
 export interface CorrectiveInvoicePort {
+  /**
+   * Issue the correction, or answer the one already issued under the input's
+   * `idempotencyKey` when it credits the input's amounts; other amounts are
+   * refused as {@link validateCorrection} refuses them.
+   */
   createCorrection(input: CorrectiveInvoiceInput): Promise<CorrectiveInvoiceResult>;
   /**
    * Refuse, writing nothing, what `createCorrection` would refuse for the same
    * input (issue #417): a settlement asks before it moves any money, so a
-   * correction that cannot be made never follows a refund that was made.
+   * correction that cannot be made never follows a refund that was made. That
+   * includes a correction already issued under the input's `idempotencyKey`
+   * that credits other amounts (`INVOICE_CORRECTION_AMOUNT_CHANGED`, issue
+   * #2903).
    */
   validateCorrection(input: CorrectiveInvoiceInput): Promise<void>;
+  /**
+   * Issue #2903 — refuse, writing nothing, a settlement that asks for no
+   * correction while one is already issued under `idempotencyKey`: one issued
+   * by an earlier attempt whose commit failed. The refusal is
+   * `INVOICE_CORRECTION_AMOUNT_CHANGED`, with `requestedTotal` `0.00` and no
+   * `requestedLines`. A key with no correction answers nothing.
+   */
+  validateNoCorrection(idempotencyKey: string): Promise<void>;
 }

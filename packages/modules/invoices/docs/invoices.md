@@ -366,6 +366,7 @@ The other refusals of issuance and correction (issue #633; each was
 | A correction in another currency than the corrected invoice's | `422 INVOICE_CORRECTION_CURRENCY_MISMATCH` | `requestedCurrency`, `invoiceCurrency`, `originalInvoiceId` |
 | A correction total above what its lines and charges credit, or (`details.code: below_charges`) below the charges alone | `400 INVOICE_CORRECTION_TOTAL_EXCEEDS_LINES` | `total`, `linesTotal`, `currency` |
 | A correction with no line and no charge, which would credit nothing (issue #2787); no number is drawn, whoever asks | `422 INVOICE_CORRECTION_EMPTY` | `originalInvoiceId` |
+| A correction asked again for a return case with other amounts than the one already issued for it credits, or a settlement asking for none while one stands (issue #2903); the issued document is never changed | `422 INVOICE_CORRECTION_AMOUNT_CHANGED` | `idempotencyKey`, `correctionId`, `number`, `currency`, `total`, `lineAmounts`, `lines`, `requestedTotal`, `requestedLines` |
 
 The **amount due** is the gross less what was paid, and never negative. When
 more was paid than the gross, the amount due is 0 and the invoice states the
