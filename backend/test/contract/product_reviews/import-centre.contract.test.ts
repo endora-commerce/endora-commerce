@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { parseCsv } from '@endora-commerce/contracts';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { seedCrmAdmin } from '../../helpers/seed-crm.js';
 import { PR_ADMIN, clearProductReviews, offerEnglishOnChannelA, readRows } from '../../helpers/seed-product-reviews.js';
@@ -57,7 +58,7 @@ describe('product_reviews — the file in the import/export centre', () => {
     expect(res.statusCode, res.body).toBe(200);
     return (res.json().data.entities as Array<{ name: string; canExport: boolean; canImport: boolean }>).find((row) => row.name === 'product-reviews');
   };
-  const send = (csv: string, query = '', cookies: Cookies = PR_ADMIN) =>
+  const send = (csv: string | Buffer, query = '', cookies: Cookies = PR_ADMIN) =>
     h.app.inject({ method: 'POST', url: `${IMPORT}${query}`, headers: { 'content-type': 'text/csv' }, cookies, payload: csv });
   const get = (cookies: Cookies = PR_ADMIN) => h.app.inject({ method: 'GET', url: EXPORT, cookies });
   const count = async () => Number((await readRows<{ n: string }>(h, `select count(*) as n from "product_reviews"`))[0]!.n);
@@ -93,6 +94,32 @@ describe('product_reviews — the file in the import/export centre', () => {
     const exported = await get();
     expect(exported.headers['content-type']).toContain('text/csv');
     expect((await send(exported.body)).json().data).toMatchObject({ imported: 0, summary: { unchanged: 3, refused: 0 } });
+  });
+
+  it('refuses a Windows-1250 file whole, naming its first row that is not UTF-8', async () => {
+    const [header, line] = SAMPLE.split('\n');
+    const body = Buffer.concat([
+      Buffer.from(`${header}\n${line!.replace(/[^\x00-\x7f]/g, 'x')}\n`),
+      // `ż` is 0xBF in Windows-1250, which is not UTF-8.
+      Buffer.from(`${line!.replace('1001', '1002').replace(/[^\x00-\x7f]/g, '\u00bf')}\n`, 'latin1'),
+    ]);
+    for (const query of ['?dryRun=true', '']) {
+      const res = await send(body, query, polish.cookies);
+      expect(res.statusCode, res.body).toBe(400);
+      expect(res.json().error).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ code: 'not_utf8', row: 3 }] });
+    }
+    expect(await count()).toBe(0);
+  });
+
+  it('reads the same reviews from a file separated by semicolons', async () => {
+    const cell = (value: string) => (/[";\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+    const semicolons = `\uFEFF${parseCsv(SAMPLE).map((row) => row.map(cell).join(';')).join('\n')}\n`;
+    expect(semicolons.split('\n')[0]).not.toContain(',');
+    const res = await send(semicolons, '', polish.cookies);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().data).toMatchObject({ imported: 3, summary: { created: 3, unchanged: 1, refused: 3 } });
+    // The comma-separated original then holds nothing new: both files were read as the same reviews.
+    expect((await send(SAMPLE)).json().data).toMatchObject({ imported: 0, summary: { created: 0, unchanged: 4, refused: 3 } });
   });
 
   it('takes a file larger than the other entities may send, and no option of theirs', async () => {
