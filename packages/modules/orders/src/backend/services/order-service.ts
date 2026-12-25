@@ -27,6 +27,7 @@ import {
   type RelatedPayerPolicyPort,
   type UsablePayer,
   isUuidShape,
+  taxRatesByProductType,
   type CartRecord,
 } from '@endora-commerce/contracts';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
@@ -1380,20 +1381,11 @@ export class OrderService {
     // refused; the refusal is loud, and an audit six months later is not.
     const resolveTaxRate = this.resolveTaxRate;
     if (!resolveTaxRate) throw new MissingTaxAuthorityError();
-    const rateByType = new Map<string, number>();
-    for (const productType of new Set(
+    const rateByType = await taxRatesByProductType(
+      { vatStatus: input.vatStatus, country: input.taxCountry },
       items.map((it) => productById.get(it.productId)?.type ?? 'simple'),
-    )) {
-      const rate =
-        input.vatStatus === 'vat_payer'
-          ? await resolveTaxRate({
-              country: input.taxCountry,
-              productType,
-              vatStatus: input.vatStatus,
-            })
-          : 0;
-      rateByType.set(productType, rate);
-    }
+      resolveTaxRate,
+    );
     // Every product type in `items` seeded the map above, so a miss here is a
     // programming error rather than an unpriced line — and 0 is the only value
     // that cannot be mistaken for a resolved rate.
