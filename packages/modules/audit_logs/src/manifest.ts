@@ -28,6 +28,18 @@ export const manifest = defineModuleManifest({
   version: '1.0.0',
   // `auth` owns the `requireAdmin` port both route files are gated by.
   dependencies: ['auth'],
+  nonBindingDependencies: [
+    {
+      moduleId: 'admin_users',
+      name: 'adminUserReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'The audit log shows the ids of the administrators instead of their names.',
+      reason:
+        'The actor column names an administrator (issue #3112). Not `dependencies`: the record has to outlive the ' +
+        'directory, so the lifecycle must not refuse to take admin_users away while the audit log is on. The port ' +
+        'refuses while its owner is absent, and `resolveActors` in `backend/index.ts` turns that one refusal into raw ids.',
+    },
+  ],
   settings: {
     moduleCode: 'audit_logs',
     groups: [{ code: 'audit_logs', name: 'Audit log' }],

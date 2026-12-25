@@ -117,5 +117,6 @@ describe('the tree itself', () => {
       analyzeSource(readFileSync(file, 'utf8'), file),
     );
     expect(findings.map((f) => `${f.moduleId}: ${layout.displayOf(f.file)}:${f.line}`)).toEqual([]);
-  });
+    // Reads the whole backend tree, which took 19 s on a loaded runner; the default is 30 s.
+  }, 90_000);
 });

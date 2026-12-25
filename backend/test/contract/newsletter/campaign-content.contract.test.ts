@@ -44,8 +44,16 @@ describe('the content of a campaign', () => {
 
   it('keeps the link of the footer the module comes with, and adds none beside it', async () => {
     const mail = await preview(tree(text('Hello'), embed('newsletter_default_footer')), 'pl-PL');
-    expect(mail['html']).toContain('href="https://example.com/newsletter/unsubscribe?token=sample"');
-    expect(mail['html']).not.toContain('zapisano ten adres do naszego newslettera');
+    const url = 'https://example.com/newsletter/unsubscribe?token=sample';
+    // The stored footer has a divider; the mandatory fallback is just a legal line.
+    expect(mail['html']).toContain('<hr');
+    expect(mail['html']).toContain(`href="${url}"`);
+    expect(mail['html']).toContain('>Wypisz się</a>');
+    expect(mail['text']).toContain(`Wypisz się: ${url}`);
+    for (const part of [mail['html']!, mail['text']!]) {
+      expect(part).toContain('zapisano ten adres do naszego newslettera');
+      expect(part.split(url)).toHaveLength(2);
+    }
   });
 
   it('gets an unsubscribe link in its language when its author added none', async () => {

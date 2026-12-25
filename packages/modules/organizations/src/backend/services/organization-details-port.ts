@@ -113,10 +113,12 @@ export class OrganizationDetailsService implements OrganizationDetailsPort {
   async searchByName(
     query: string,
     limit: number,
-    options?: EntityExtensionReadOptions,
+    options?: { liveOnly?: boolean } & EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<OrganizationRecord>[]> {
     const em = this.emFactory();
-    const organizations = await em.find(Organization, this.#where(query), {
+    // A merged Organization is a deleted one: `organizations_merged_is_archived` holds it.
+    const live = options?.liveOnly === true ? { deletedAt: null } : {};
+    const organizations = await em.find(Organization, { ...this.#where(query), ...live }, {
       orderBy: { name: 'asc' },
       limit,
     });

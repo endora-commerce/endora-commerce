@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { apiBaseUrl, onUnauthorized } from '@endora-commerce/admin-kit/lib';
@@ -106,7 +107,7 @@ function tooManyColumns(columns: number): Response {
 async function renderPage(language: 'en' | 'pl' = 'en'): Promise<HTMLElement> {
   render(
     <TranslationProvider language={language} initialBundle={{ import_export: language === 'pl' ? plBundle : enBundle }}>
-      <ImportExportPage />
+      <MemoryRouter><ImportExportPage /></MemoryRouter>
     </TranslationProvider>,
   );
   await waitFor(() => expect(document.querySelector('[data-entity="products"]')).not.toBeNull());
@@ -399,7 +400,7 @@ describe('the SEO metadata sheet card (T092)', () => {
     getSpy.mockResolvedValue({ data: { entities: [SHEET] } });
     render(
       <TranslationProvider language="en" initialBundle={{ import_export: enBundle }}>
-        <ImportExportPage />
+        <MemoryRouter><ImportExportPage /></MemoryRouter>
       </TranslationProvider>,
     );
     await waitFor(() => expect(document.querySelector('[data-entity="seo-meta"]')).not.toBeNull());
@@ -418,5 +419,43 @@ describe('the SEO metadata sheet card (T092)', () => {
     const card = await renderSheet();
     expect(within(card).queryByRole('radiogroup')).toBeNull();
     expect(within(card).getByRole('link', { name: tr('exportCsv') }).getAttribute('href')).toBe(`${apiBaseUrl}/api/v1/admin/export/seo-meta.csv`);
+  });
+});
+
+/** Issue #3130 — a screen that sends its operator here names the card: `/import-export#<entity>`. */
+describe('the card the address names', () => {
+  const scrolled: string[] = [];
+  const original = Element.prototype.scrollIntoView;
+  beforeEach(() => {
+    scrolled.length = 0;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+  });
+  afterEach(() => {
+    Element.prototype.scrollIntoView = original;
+  });
+
+  async function open(address: string): Promise<void> {
+    render(
+      <MemoryRouter initialEntries={[address]}>
+        <TranslationProvider language="en" initialBundle={{ import_export: enBundle }}>
+          <ImportExportPage />
+        </TranslationProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(document.querySelector('[data-entity="categories"]')).not.toBeNull());
+  }
+
+  it('is scrolled to and takes focus once the cards are there', async () => {
+    await open('/import-export#categories');
+    expect(scrolled).toEqual(['categories']);
+    expect((document.activeElement as HTMLElement).dataset['entity']).toBe('categories');
+  });
+
+  it.each(['/import-export', '/import-export#gone'])('is none for %s: the page opens at its top', async (address) => {
+    await open(address);
+    expect(scrolled).toEqual([]);
+    expect(document.activeElement).toBe(document.body);
   });
 });

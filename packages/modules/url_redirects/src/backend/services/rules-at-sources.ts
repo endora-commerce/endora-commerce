@@ -1,14 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   channelUrlLanguages,
-  joinSegments,
-  normalizeRequestPath,
   storefrontPagePath,
   type ChannelUrlFacts,
   type RuleAtSource,
   type RuleAtSourceItem,
 } from '@endora-commerce/contracts';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
+import { pagesAtSource, sourceKey } from './source-page.js';
 
 /**
  * `urlRedirectRuleReadPort.rulesAtSources` (issue #2682, `contracts/events-and-ports.md` §2) —
@@ -22,7 +21,8 @@ import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
  * normalised, and case-folded unless the channel is case-sensitive. A rule targeting
  * `exceptTarget` is left out — the owner's own entity moving to the address is not a shadow.
  *
- * Each rule is compared with the path it is matched against at request time. A language rule
+ * Which page a rule is on is {@link pagesAtSource}'s answer, the compile's and the validator's too:
+ * each rule is compared with the path it is matched against at request time. A language rule
  * meets the **logical** path (`/c/akku`; the storefront strips the language prefix first). A
  * language-neutral rule meets the **browser** path — the item's page in its language as
  * `storefrontPagePath` composes it (`/en/c/akku` where English sits under `/en`, `/c/akku` for an
@@ -59,19 +59,14 @@ interface ItemKeys {
   readonly browser: string | null;
 }
 
-function keyOf(path: string, caseSensitive: boolean): string | null {
-  const normalized = normalizeRequestPath(path, { caseSensitive });
-  return normalized === null ? null : joinSegments(normalized.folded);
-}
-
 function itemKeys(item: RuleAtSourceItem, caseSensitive: boolean, urlFacts: ChannelUrlFacts | null): ItemKeys {
-  const logical = keyOf(item.logicalPath, caseSensitive);
+  const logical = sourceKey(item.logicalPath, caseSensitive);
   if (logical === null) return { logical: null, browser: null };
   if (item.languageCode === null) return { logical, browser: logical };
   const wanted = item.languageCode.toLowerCase();
   const served = urlFacts !== null && channelUrlLanguages(urlFacts).some((l) => l.languageCode.toLowerCase() === wanted);
   if (!served) return { logical, browser: null };
-  return { logical, browser: keyOf(storefrontPagePath({ path: logical, languageCode: item.languageCode, channel: urlFacts }), caseSensitive) };
+  return { logical, browser: sourceKey(storefrontPagePath({ path: logical, languageCode: item.languageCode, channel: urlFacts }), caseSensitive) };
 }
 
 /** The match over rows already read; one list per item, in the order asked, each ordered by rule id. */
@@ -92,15 +87,17 @@ export function matchRulesAtSources(
     )
     .slice()
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const pages = new Map(candidates.map((row) => [row.id, pagesAtSource(row, channel.urlFacts, channel.caseSensitive).served]));
   return items.map((item) => {
-    const keys = itemKeys(item, channel.caseSensitive, channel.urlFacts);
-    if (keys.logical === null) return [];
+    const logical = sourceKey(item.logicalPath, channel.caseSensitive);
+    if (logical === null) return [];
     const language = item.languageCode === null ? null : item.languageCode.toLowerCase();
     return candidates
       .filter((row) => {
-        const source = channel.caseSensitive ? row.sourcePath : row.sourcePathFolded;
-        if (row.languageCode === null) return source === keys.browser;
-        return row.languageCode.toLowerCase() === language && source === keys.logical;
+        // An item with no language is a raw address: the rules without a language at it.
+        if (language === null) return row.languageCode === null && sourceKey(row.sourcePath, channel.caseSensitive) === logical;
+        const page = pages.get(row.id) ?? null;
+        return page !== null && page.languageCode.toLowerCase() === language && page.logicalPath === logical;
       })
       .map((row) => ({ ruleId: row.id, applies: row.applies }));
   });

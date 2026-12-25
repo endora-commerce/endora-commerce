@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { NEWSLETTER_SETTING_CODES, type ProviderConfig, type PutProviderRequest } from '@endora-commerce/contracts';
+import { NEWSLETTER_SETTING_CODES, type ProviderConfig, type PutProviderRequest, type TestProviderResponse } from '@endora-commerce/contracts';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { AdminAuditContext } from './provider-admin.types.js';
-import type { NewsletterProviderRegistry } from './provider/provider-registry.js';
+import { NO_USABLE_CREDENTIAL_ERROR, type NewsletterProviderRegistry } from './provider/provider-registry.js';
 
 /** Minimal write surface of the Settings admin service used here. */
 export interface SettingsWriter {
@@ -69,7 +69,15 @@ export class NewsletterProviderAdminService {
     return this.getConfig();
   }
 
-  async test(): Promise<{ ok: true } | { ok: false; error: string }> {
+  /**
+   * Whether the chosen credential connects. Without a usable one the answer is
+   * no, also where the console sink stands in for it (issue #3179): that sink
+   * reaches no mailbox, so there is nothing an operator could rely on.
+   */
+  async test(): Promise<TestProviderResponse> {
+    if (!(await this.providers.hasCredential())) {
+      return { ok: false, error: NO_USABLE_CREDENTIAL_ERROR, reason: 'not_configured' };
+    }
     const provider = await this.providers.resolveProvider();
     return provider.verify();
   }

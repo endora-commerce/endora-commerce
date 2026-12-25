@@ -243,7 +243,7 @@ never set them:
 
 | Header | Set when | Read by |
 | --- | --- | --- |
-| `x-endora-not-found-log: 1` | the channel's map says `notFoundLog: true` | `app/not-found.tsx`'s reporter (§5) — so the render runtime holds no copy of the map |
+| `x-endora-not-found-log: 1` | the channel's map says `notFoundLog: true` | the not-found reporter (§5) — so the render runtime holds no copy of the map |
 | `x-endora-gone: 1` | a `gone` decision rewrites to `/gone` | `app/gone/page.tsx` (§6) |
 
 ## 5. `POST /api/v1/storefront/url-redirects/telemetry`
@@ -264,8 +264,9 @@ never set them:
   window); the module page says so beside the resolve prerequisite (re-review nit).
 - **Storefront side**: `storefront/lib/redirects/telemetry.ts`, one aggregator per runtime.
   The middleware's hit counts flush through `event.waitUntil` (`NextFetchEvent`); the not-found
-  reporter, called by `app/not-found.tsx` only when `x-endora-not-found-log` is present, flushes
-  through `after()` from `next/server`. Flush at most every 60 s; a failure drops the batch (counts
+  reporter, called by `notFoundOrRedirect()` right before `notFound()`, once per request and only
+  when `x-endora-not-found-log` is present, flushes through `after()` from `next/server`. Not by
+  `app/not-found.tsx`: Next renders it into the payload of every page, the found ones included. Flush at most every 60 s; a failure drops the batch (counts
   are approximate, FR-035).
 
 ## 6. `/gone`

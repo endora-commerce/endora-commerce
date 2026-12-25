@@ -11,6 +11,9 @@ import { format } from '../../lib/i18n/format';
  * 159 (FR-031, FR-033, FR-063): grouped read-only when the order has groups,
  * each group with its summary, then *Other items*; exactly the rows the page
  * always rendered when it has none. A server component.
+ *
+ * A line links by its product's URL key. Without one the product has no page
+ * here, so its name stands as text: a link by the product's id answers 404.
  */
 export function OrderItemRows(props: {
   order: Pick<OrderSummary, 'items' | 'itemGroups' | 'currency'>;
@@ -27,12 +30,15 @@ export function OrderItemRows(props: {
       currency={order.currency}
       moneyLocale={locale}
       // Unused: the order's own rule below totals every section.
-      taxRate={0}
       totals={orderSectionTotals}
       renderRow={(it) => (
         <tr key={it.id}>
           <td>
-            <LocalizedLink href={`/p/${it.productId}`} className="b2b-account__link">{it.productSnapshot.name}</LocalizedLink>
+            {it.productSlug ? (
+              <LocalizedLink href={`/p/${encodeURIComponent(it.productSlug)}`} className="b2b-account__link">{it.productSnapshot.name}</LocalizedLink>
+            ) : (
+              it.productSnapshot.name
+            )}
             <br />
             <small className="text-subtle">
               {format(t('account.common.sku'), { sku: it.variantSnapshot?.sku ?? it.productSnapshot.sku })}

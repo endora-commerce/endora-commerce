@@ -345,7 +345,14 @@ describe('a product key without a language prefix', () => {
   const redirectTo = (path: string, permanent = true) =>
     Response.json({ data: { kind: 'redirect', key: path.split('/').at(-1), languageCode: 'pl-PL', path, permanent } });
 
+  // The middleware's own question remembers a "no" for a minute and rests after a failure: each
+  // case, and each answer of the case that has several, is asked a day after the last.
+  let clock = Date.now();
+  const nextDay = () => vi.setSystemTime((clock += 86_400_000));
+
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    nextDay();
     resolveCalls.length = 0;
     resolveAnswer = () => Response.json({ error: { code: 'PRODUCT_NOT_FOUND' } }, { status: 404 });
     vi.stubGlobal(
@@ -361,6 +368,7 @@ describe('a product key without a language prefix', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -399,8 +407,9 @@ describe('a product key without a language prefix', () => {
 
   it('asks as the signed-in buyer, whose product may be one an anonymous visitor cannot open', async () => {
     resolveAnswer = () => redirectTo('/pl/p/new');
-    await answer('/p/old', { cookie: 'b2b_session=abc' });
+    await answer('/p/old', { cookie: 'b2b_session=abc', 'x-forwarded-for': '203.0.113.7' });
     expect(resolveCalls[0]!.headers['cookie']).toBe('b2b_session=abc');
+    expect(resolveCalls[0]!.headers['x-forwarded-for']).toBe('203.0.113.7');
   });
 
   it('a live product, a temporary answer, an unknown key and a failing backend keep the language redirect', async () => {
@@ -414,6 +423,7 @@ describe('a product key without a language prefix', () => {
       () => redirectTo('/pl/c/not-a-product'),
     ];
     for (const [index, next] of answers.entries()) {
+      nextDay();
       resolveAnswer = next;
       const got = await answer('/p/old', { 'accept-language': 'pl' });
       expect(got.status, String(index)).toBe(307);

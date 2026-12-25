@@ -36,6 +36,7 @@ import type { RuleRewrite, RuleWriteGuard } from '../commands/rule.commands.js';
 import type { AddressSourceEntry, UrlAddressSourceRegistry } from './address-source-registry.js';
 import type { FlattenedTarget, GraphReport, GraphRule } from './graph-check.js';
 import { hopLanguages } from './hop-language.js';
+import { pagesAtSource, pageToCheck } from './source-page.js';
 import { loopRefusal, refusalError, refusalSentence, warningSentence, type RuleMessageTranslate } from './issues.js';
 import { lockRules } from './natural-key.js';
 import { draftOf, formerKeyId, graphRule, languagesOf, type GraphRemoval } from './rule.service.js';
@@ -614,11 +615,11 @@ export class RuleImportService {
       }
       if (input.matchType !== 'exact' || state.key === null) continue;
       for (const channel of covered) {
-        const languageCode = input.languageCode ?? (channel.prefixDefaultLanguage ? null : channel.defaultLanguage);
-        if (languageCode === null) continue;
-        const logicalPath = sensitivity.get(channel.id) === true ? state.key.sourcePath : state.key.sourcePathFolded;
+        const source = { sourcePath: state.key.sourcePath, languageCode: input.languageCode };
+        const page = pageToCheck(input, pagesAtSource(source, channel, sensitivity.get(channel.id) === true));
+        if (page === null) continue;
         const items = byChannel.get(channel.id) ?? [];
-        items.push({ languageCode, logicalPath });
+        items.push(page);
         byChannel.set(channel.id, items);
       }
     }

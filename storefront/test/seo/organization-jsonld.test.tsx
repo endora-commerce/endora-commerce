@@ -22,7 +22,11 @@ const SHOP: ShopInfo = {
   socialProfiles: [],
 };
 
-const state: { shop: ShopInfo; page: CmsResolvedPage | null } = { shop: SHOP, page: null };
+const state: { shop: ShopInfo; page: CmsResolvedPage | null; storefrontOrigin: string | null } = {
+  shop: SHOP,
+  page: null,
+  storefrontOrigin: null,
+};
 
 vi.mock('../../lib/api/shop', () => ({
   getShopInfo: async () => state.shop,
@@ -31,6 +35,7 @@ vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
     ctx: { locale: 'en-US', salesChannelCode: 'web' },
     locale: 'en-US',
+    storefrontOrigin: state.storefrontOrigin,
   }),
 }));
 vi.mock('../../lib/api/cms', () => ({
@@ -81,6 +86,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   state.shop = SHOP;
   state.page = null;
+  state.storefrontOrigin = null;
 });
 
 describe('OrganizationJsonLd', () => {
@@ -100,6 +106,11 @@ describe('OrganizationJsonLd', () => {
       logo: 'https://cdn.example.com/assets/file/logo.png?v=1',
       sameAs: ['https://social.example.com/company', 'https://video.example.org/@company'],
     });
+  });
+
+  it("names the channel's storefront origin as its url, over the build-time origin", async () => {
+    state.storefrontOrigin = 'http://vip.localhost:3000';
+    expect((await organization())['url']).toBe('http://vip.localhost:3000/');
   });
 
   it('leaves logo and sameAs out while they are unset', async () => {

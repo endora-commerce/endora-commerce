@@ -33,10 +33,19 @@ import type {
   DefaultChannelIdResolver,
 } from './content.service.js';
 import { withEmailBranding } from './content.service.js';
+import type { StoredAutomationStep } from './automation-steps.js';
 import type { NewsletterOptInService } from './opt-in.service.js';
 import type { NewsletterLinkBuilder } from './subscriber.service.js';
 
 const DAY_MS = 86_400_000;
+
+/** How many waiting runs *Activate* reads and queues at a time. */
+const RESUME_PAGE = 500;
+
+/** The time left until `at`, in milliseconds; `0` when it has come, or was never set. */
+function delayUntil(at: Date | null): number {
+  return at ? Math.max(0, at.getTime() - Date.now()) : 0;
+}
 
 /**
  * A committed subscriber write, as automation enrolment reads it (issue
@@ -127,10 +136,33 @@ export class NewsletterAutomationService {
     return { items: rows.map((a) => this.toSummary(a)) };
   }
 
+  /**
+   * Activate, and queue the step of every subscriber already in the automation
+   * (issue #3169): at once when it fell due during the pause, else at its
+   * original time. After the commit, so that a worker finds the automation
+   * active. A repeated call queues them again, which sends nothing twice.
+   */
   async activate(id: string, expectedVersion: number): Promise<AutomationDetail> {
-    return this.toDetail(await this.deps.commandBus.run(makeActivateAutomationCommand({ id, expectedVersion })));
+    const automation = await this.deps.commandBus.run(makeActivateAutomationCommand({ id, expectedVersion }));
+    await this.resumeRuns(automation.id);
+    return this.toDetail(automation);
   }
 
+  private async resumeRuns(automationId: string): Promise<void> {
+    let after: string | null = null;
+    for (;;) {
+      const page: NewsletterAutomationRun[] = await this.deps.emFactory().find(
+        NewsletterAutomationRun,
+        { automationId, status: 'active', ...(after ? { id: { $gt: after } } : {}) },
+        { orderBy: { id: 'asc' }, limit: RESUME_PAGE },
+      );
+      await Promise.all(page.map((run) => this.deps.enqueueStep(run.id, run.currentStep, delayUntil(run.nextStepAt))));
+      if (page.length < RESUME_PAGE) return;
+      after = page.at(-1)!.id;
+    }
+  }
+
+  /** Pause: nobody new enters, and those already in the automation stay at their step until it is active again. */
   async pause(id: string, expectedVersion: number): Promise<AutomationDetail> {
     return this.toDetail(await this.deps.commandBus.run(makePauseAutomationCommand({ id, expectedVersion })));
   }
@@ -227,12 +259,19 @@ export class NewsletterAutomationService {
     return runIds;
   }
 
-  /** Execute one automation step for a run. Idempotent on (run, stepIndex). */
+  /**
+   * Execute one automation step for a run. Idempotent on (run, step).
+   *
+   * While the automation is paused nothing happens: the run stays at its step,
+   * and `activate` queues it again. A job that comes before its step is due —
+   * one queued before the list was edited — waits for the rest of the time.
+   */
   async processStep(runId: string, stepIndex: number): Promise<void> {
     // command-coverage-ignore: automation run execution — advances a run to its
     // next step; background workflow execution, not an operator write.
     const em = this.deps.emFactory();
-    const run = await em.findOne(NewsletterAutomationRun, { id: runId });
+    // `advance` writes past the identity map, so the run is always read anew.
+    const run = await em.findOne(NewsletterAutomationRun, { id: runId }, { refresh: true });
     if (!run || run.status !== 'active') return;
     if (run.currentStep !== stepIndex) return; // already advanced — idempotent
 
@@ -247,33 +286,65 @@ export class NewsletterAutomationService {
       return;
     }
 
-    const automation = await em.findOneOrFail(NewsletterAutomation, { id: run.automationId });
-    const steps = automation.steps as unknown as AutomationStep[];
-    const step = steps[stepIndex];
-    if (!step) {
-      run.status = 'completed';
-      await em.persist(run).flush();
+    const automation = await em.findOneOrFail(NewsletterAutomation, { id: run.automationId }, { refresh: true });
+    if (automation.status !== 'active') return;
+    const earlyMs = delayUntil(run.nextStepAt);
+    if (earlyMs > 0) {
+      await this.deps.enqueueStep(runId, stepIndex, earlyMs);
       return;
     }
 
-    if (step.type === 'send') {
-      const recordId = await this.claimStep(em, runId, stepIndex, run.subscriberId);
+    const steps = automation.steps as unknown as StoredAutomationStep[];
+    const step = steps[stepIndex];
+    if (step?.type === 'send') {
+      const recordId = await this.claimStep(em, automation, runId, step.id, stepIndex, run.subscriberId);
       if (recordId) await this.sendStep(em, automation, step, run.subscriberId, recordId);
     }
 
     const nextIndex = stepIndex + 1;
-    run.currentStep = nextIndex;
-    if (nextIndex >= steps.length) {
-      run.status = 'completed';
-      run.nextStepAt = null;
-      run.nextStepJobId = null;
-      await em.persist(run).flush();
+    const completed = nextIndex >= steps.length;
+    // The wait counts from now, not from when the step was due: after a pause
+    // the late e-mail goes out alone, and the next one after its own wait.
+    const delayMs = step?.type === 'wait' ? step.days * DAY_MS : 0;
+    const advanced = await this.advance(em, automation, run, {
+      currentStep: step ? nextIndex : stepIndex,
+      status: completed ? 'completed' : 'active',
+      nextStepAt: completed ? null : new Date(Date.now() + delayMs),
+    });
+    if (advanced) {
+      if (!completed) await this.deps.enqueueStep(runId, nextIndex, delayMs);
       return;
     }
-    const delayMs = step.type === 'wait' ? step.days * DAY_MS : 0;
-    run.nextStepAt = new Date(Date.now() + delayMs);
-    await em.persist(run).flush();
-    await this.deps.enqueueStep(runId, nextIndex, delayMs);
+    // Paused and edited, and perhaps activated, while the step was being sent:
+    // the run is where the edit put it, and what was sent is not sent again.
+    const now = await em.findOne(NewsletterAutomationRun, { id: runId }, { refresh: true });
+    if (now?.status === 'active' && now.currentStep === stepIndex) await this.deps.enqueueStep(runId, stepIndex, 0);
+  }
+
+  /**
+   * Moves `run` on, only if it still waits where it was read and the automation
+   * is as it was read — `for share` waits for an edit under way, which moves
+   * the run itself. Answers whether it did: of two jobs for one step, one.
+   */
+  private async advance(
+    em: EntityManager,
+    automation: NewsletterAutomation,
+    run: NewsletterAutomationRun,
+    to: Pick<NewsletterAutomationRun, 'currentStep' | 'status' | 'nextStepAt'>,
+  ): Promise<boolean> {
+    const rows = (await em.getConnection().execute(
+      `with unchanged as (
+         select id from newsletter_automations where id = ? and version = ? for share)
+       update newsletter_automation_runs r
+          set current_step = ?, status = ?, next_step_at = ?, next_step_job_id = null, updated_at = now()
+         from unchanged
+        where r.id = ? and r.automation_id = unchanged.id and r.status = 'active' and r.current_step = ?
+       returning r.id`,
+      [automation.id, automation.version, to.currentStep, to.status, to.nextStepAt, run.id, run.currentStep],
+      'all',
+      em.getTransactionContext(),
+    )) as Array<{ id: string }>;
+    return rows.length > 0;
   }
 
   /** Cancel all active runs for a subscriber (on unsubscribe/delete — FR-021). */
@@ -290,20 +361,29 @@ export class NewsletterAutomationService {
     if (runs.length > 0) await em.flush();
   }
 
+  /**
+   * Claims the step for sending: `null` when it was claimed before, or the
+   * automation is no longer as it was read — a pause that has committed lets
+   * no further e-mail out.
+   */
   private async claimStep(
     em: EntityManager,
+    automation: NewsletterAutomation,
     runId: string,
+    stepId: string,
     stepIndex: number,
     subscriberId: string,
   ): Promise<string | null> {
     const id = randomUUID();
     const rows = (await em.getConnection().execute(
-      `insert into newsletter_send_records (id, automation_run_id, step_index, subscriber_id, status, click_count, created_at)
-       values (?, ?, ?, ?, 'queued', 0, now())
-       on conflict (automation_run_id, step_index, subscriber_id) where automation_run_id is not null
+      `with unchanged as (
+         select id from newsletter_automations where id = ? and version = ? for share)
+       insert into newsletter_send_records (id, automation_run_id, step_id, step_index, subscriber_id, status, click_count, created_at)
+       select ?::uuid, ?::uuid, ?::uuid, ?::int, ?::uuid, 'queued', 0, now() from unchanged
+       on conflict (automation_run_id, step_id, subscriber_id) where automation_run_id is not null
        do nothing
        returning id`,
-      [id, runId, stepIndex, subscriberId],
+      [automation.id, automation.version, id, runId, stepId, stepIndex, subscriberId],
       'all',
       em.getTransactionContext(),
     )) as Array<{ id: string }>;
@@ -324,7 +404,7 @@ export class NewsletterAutomationService {
     const subscriber = await em.findOneOrFail(NewsletterSubscriber, { id: subscriberId });
     const provider = await this.deps.resolveProvider();
     const sender = await this.deps.resolveSender();
-    const unsubscribeUrl = this.deps.links.unsubscribe(this.deps.optIn.mintUnsubscribeToken(subscriberId));
+    const unsubscribeUrl = this.deps.links.unsubscribe(this.deps.optIn.mintUnsubscribeToken(subscriberId, automation.language));
     const branded = await withEmailBranding(
       {
         subscriber: { email: subscriber.email },

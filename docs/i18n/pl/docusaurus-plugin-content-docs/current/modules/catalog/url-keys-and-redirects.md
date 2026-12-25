@@ -29,9 +29,12 @@ kluczem globalnym, kluczem kanału, kluczem kanału × języka ani przekierowani
 Zmiana klucza zachowuje poprzedni jako stałe przekierowanie w tym kanale i języku, prosto do
 produktu; przekierowania są przechowywane, dopóki operator ich nie usunie. Przekierowania działają,
 gdy moduł `seo` jest włączony; przy wyłączonym `seo` stary klucz odpowiada „nie znaleziono”, a po
-ponownym włączeniu `seo` przekierowania wracają. Pozostałe **bieżące** klucze produktu nie są
-przekierowaniami: także przy wyłączonym `seo` żądanie jego klucza kanału lub klucza globalnego, gdy
-zastępuje go węższy klucz, nadal prowadzi do jego adresu w danym kanale.
+ponownym włączeniu `seo` przekierowania wracają.
+
+Klucz globalny, który zastąpił klucz kanału, jest w tym kanale dawnym adresem, więc także prowadzi do
+produktu tylko przy włączonym `seo`. Inaczej jest z kluczem zastąpionym tylko w jednym języku: dopóki
+używa go inny język kanału, prowadzi on tymczasowym przekierowaniem do adresu produktu w języku
+żądania, niezależnie od tego, czy `seo` jest włączony.
 
 Reguła *Przekierowań URL* (`url_redirects`) na starym adresie produktu
 odpowiada przed własnym przekierowaniem produktu, bo sklep stosuje te reguły przed jakąkolwiek
@@ -103,11 +106,11 @@ kluczem ani przekierowaniem istniejących produktów.
 `GET /api/v1/catalog/products/resolve/:key` rozpoznaje klucz w kanale sprzedaży i języku żądania:
 
 - klucz obowiązujący produktu w tym miejscu daje odpowiedź `{ kind: "product", productId, key }`;
-- inny bieżący klucz produktu w tym kanale i języku (jego klucz kanału lub klucz globalny, gdy
-  zastępuje go węższy klucz) oraz — przy włączonym `seo` — jego przekierowania w tym miejscu dają
-  odpowiedź `{ kind: "redirect", key, languageCode, path, permanent: true }`, gdzie `path` to adres
-  produktu, pod który należy przekierować;
-- bieżący klucz produktu w innym języku kanału daje tę samą odpowiedź z `permanent: false`: klucz
+- przy włączonym `seo` dawny klucz produktu w tym miejscu, na przykład klucz globalny zastąpiony
+  kluczem kanału, daje odpowiedź `{ kind: "redirect", key, languageCode, path, permanent: true }`,
+  gdzie `path` to adres produktu, pod który należy przekierować;
+- klucz produktu w innym języku kanału daje tę samą odpowiedź, niezależnie od tego, czy `seo` jest
+  włączony, z `permanent: false`: klucz
   używany dziś w innym języku jutro może należeć do innego produktu;
 - klucz żadnego produktu w tym miejscu i produkt, który nie jest tam dostępny dla wywołującego, dają
   tę samą odpowiedź `404 PRODUCT_NOT_FOUND`; produkt zarchiwizowany daje `410 PRODUCT_ARCHIVED`.
@@ -119,7 +122,9 @@ o klucz w tym języku: gdy odpowiedzią jest przekierowanie z `permanent: true`,
 od razu na adres produktu w tym języku jednym przekierowaniem **308**, a nie najpierw do języka, a
 potem do produktu. Tak jak przekierowanie do języka, ta odpowiedź zależy od odwiedzającego i nigdy
 nie jest przechowywana we współdzielonej pamięci podręcznej. Każda inna odpowiedź, albo brak
-odpowiedzi w ciągu 1,5 sekundy, pozostawia przekierowanie do języka bez zmian. Gdy `seo` jest
+odpowiedzi w ciągu pół sekundy, pozostawia przekierowanie do języka bez zmian. Sklep pamięta przez
+minutę, że klucz nie ma takiego przekierowania dla anonimowych odwiedzających, więc klucz zmieniony w
+tym czasie prowadzi do jej końca przez dwa przekierowania, a po błędzie nie pyta przez pięć sekund. Gdy `seo` jest
 wyłączony, dawny klucz jest więc przekierowywany do języka, gdzie nie zostaje znaleziony.
 
 `GET /api/v1/catalog/products/:idOrSlug` przyjmuje identyfikator, bieżący klucz w kanale i języku

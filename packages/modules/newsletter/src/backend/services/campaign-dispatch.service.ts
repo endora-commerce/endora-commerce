@@ -156,7 +156,7 @@ export class NewsletterCampaignDispatchService {
     const provider = await this.deps.resolveProvider();
     const sender = await this.deps.resolveSender();
     const unsubscribeUrl = this.deps.links.unsubscribe(
-      this.deps.optIn.mintUnsubscribeToken(subscriber.id),
+      this.deps.optIn.mintUnsubscribeToken(subscriber.id, campaign.language),
     );
 
     const branded = await withEmailBranding(

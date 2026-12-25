@@ -25,7 +25,7 @@ proces nadrzędny ma własną pętlę zdarzeń i zawsze może zabić proces poto
 
 ## Co robi
 
-1. Opróżnia `.next/cache/fetch-cache`, czyli odpowiedzi backendu zapisane podczas wcześniejszego
+1. Opróżnia `.next/cache/fetch-cache` obok `server.js`, czyli odpowiedzi backendu zapisane podczas wcześniejszego
    uruchomienia ([dlaczego](#what-a-restart-keeps)), po czym uruchamia `storefront/server.js` jako
    proces potomny. Wyjście serwera trafia do logu kontenera tak jak wcześniej.
 2. Po okresie rozruchu wysyła w stałych odstępach żądanie HTTP `GET` na adres sondy — zawsze
@@ -89,7 +89,10 @@ dochodzi czas ponownego startu kontenera.
 
 ## Co zostaje po restarcie {#what-a-restart-keeps}
 
-Storefront przechowuje odpowiedzi backendu w `.next/cache/fetch-cache`. Gdy zmieniasz produkt, cenę
+Storefront przechowuje odpowiedzi backendu w `.next/cache/fetch-cache` obok swojego `server.js`. W obrazie to
+`storefront/.next/cache/fetch-cache`; `pnpm run start` uruchamia serwer z
+`.next/standalone/<katalog storefrontu>/`, więc tam jest to
+`.next/standalone/<katalog storefrontu>/.next/cache/fetch-cache`. Gdy zmieniasz produkt, cenę
 albo stronę, backend informuje storefront, które odpowiedzi są nieaktualne, a storefront zapamiętuje
 to tylko w pamięci. Storefront uruchomiony ponownie na tym samym katalogu już tego nie wie, więc
 strona, której od czasu zmiany nikt nie otworzył, może pokazać stan sprzed zmiany.
@@ -98,18 +101,20 @@ Trwa to do końca czasu życia zapisanej odpowiedzi: najwyżej 5 minut dla prawi
 dla listy języków. Pierwsze wejście po tym czasie może jeszcze dostać stary stan, następne dostaje już
 nowy. Ceny i inne treści dla zalogowanego kupującego nie są przechowywane, więc ich to nie dotyczy.
 
-**Pod nadzorcą nie trzeba nic robić.** Opróżnia on katalog przy każdym swoim uruchomieniu, zanim
+**Pod nadzorcą nie trzeba nic robić**, od wydania 0.117.0. Własny storefront ma nadzorcę z wydania, w którym
+powstał, a wcześniejszy tego nie robi: przenieś `scripts/supervise.mjs` i zbuduj obraz ponownie. Nadzorca opróżnia katalog przy każdym swoim uruchomieniu, zanim
 ruszy serwer. Jeśli nie może tego zrobić, zapisuje w logu `could not empty` z katalogiem i przyczyną,
 a serwer i tak uruchamia.
 
 **Bez nadzorcy**, przy `pnpm run start` na serwerze bez kontenerów, zatrzymaj storefront i przed
-uruchomieniem samodzielnie opróżnij katalog, w katalogu storefrontu. `pnpm run build` go nie opróżnia.
+uruchomieniem samodzielnie usuń ten katalog, poleceniem wydanym w katalogu storefrontu. `pnpm run build` zastępuje `.next/standalone` razem
+z nim, więc przy starcie zaraz po budowaniu jest to potrzebne tylko wtedy, gdy stary storefront jeszcze działał.
 
 ```bash
-rm -rf .next/cache/fetch-cache
+rm -rf .next/standalone/*/.next/cache/fetch-cache
 ```
 
-Każdy proces storefrontu potrzebuje własnego katalogu. Nie umieszczaj `.next/cache` na wolumenie
+Każdy proces storefrontu potrzebuje własnego katalogu. Nie umieszczaj `.next/cache` serwera na wolumenie
 współdzielonym przez kilka kontenerów storefrontu: uruchamiany kontener usunąłby odpowiedzi
 pozostałych. Dostarczane przykłady compose nie umieszczają go na żadnym wolumenie.
 

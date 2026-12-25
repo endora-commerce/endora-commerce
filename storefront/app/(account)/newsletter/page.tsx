@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { getSessionCookie } from '../../../lib/session';
 import {
   NewsletterConsentRequiredError,
-  getAccountNewsletterConsents,
+  getNewsletterConsents,
   getSelfNewsletter,
   selfSubscribeNewsletter,
   selfUnsubscribeNewsletter,
@@ -41,13 +41,13 @@ export default async function AccountNewsletterPage({
   if (!session) return await localeRedirect('/login?next=/newsletter');
 
   const status = await getSelfNewsletter(session);
-  const { locale, ctx, anonymousAccess } = await getServerContext();
+  const { locale, ctx } = await getServerContext();
   const t = tForLocale(locale);
   const sp = (await searchParams) ?? {};
-  const consents = status.subscribed ? [] : await getAccountNewsletterConsents(ctx, anonymousAccess);
+  const consents = status.subscribed ? [] : await getNewsletterConsents(ctx);
   const missing = sp.error === 'consent' ? newsletterConsentCodes((sp.missing ?? '').split(',')) : [];
   // A missing code this page does not show: the consents changed since it was rendered.
-  const unknownMissing = sp.error === 'consent' && (missing.length === 0 || missing.some((code) => !consents.some((c) => c.code === code)));
+  const unknownMissing = sp.error === 'consent' && (missing.length === 0 || missing.some((code) => !(consents ?? []).some((c) => c.code === code)));
 
   async function subscribe(formData: FormData): Promise<void> {
     'use server';
@@ -99,24 +99,30 @@ export default async function AccountNewsletterPage({
           <p className="text-sm">
             {t(status.status === 'pending' ? 'account.newsletter.pending' : 'account.newsletter.notSubscribed')}
           </p>
-          <form action={subscribe} className="flex flex-col gap-3 sm:max-w-md">
-            <NewsletterConsentList
-              consents={consents}
-              name="consents"
-              required="browser"
-              idPrefix="account-newsletter-consent"
-              missing={missing}
-              errorText={t('account.newsletter.consentMissing')}
-            />
-            {unknownMissing ? (
-              <p role="alert" className="text-sm text-destructive">
-                {t('account.newsletter.consentReload')}
-              </p>
-            ) : null}
-            <button type="submit" className="self-start rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
-              {t('account.newsletter.subscribe')}
-            </button>
-          </form>
+          {consents === null ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t('newsletter.signup.unavailable')}
+            </p>
+          ) : (
+            <form action={subscribe} className="flex flex-col gap-3 sm:max-w-md">
+              <NewsletterConsentList
+                consents={consents}
+                name="consents"
+                required="browser"
+                idPrefix="account-newsletter-consent"
+                missing={missing}
+                errorText={t('account.newsletter.consentMissing')}
+              />
+              {unknownMissing ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {t('account.newsletter.consentReload')}
+                </p>
+              ) : null}
+              <button type="submit" className="self-start rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
+                {t('account.newsletter.subscribe')}
+              </button>
+            </form>
+          )}
         </>
       )}
     </section>

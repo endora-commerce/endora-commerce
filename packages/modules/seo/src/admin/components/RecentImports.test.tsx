@@ -550,7 +550,7 @@ describe('RecentImports — undo (FR-031)', () => {
     );
   });
 
-  it('words the counts in the confirmation with the Polish plural forms', async () => {
+  it('words the counts in the confirmation in Polish, for 0 as well', async () => {
     state.list = () =>
       Promise.resolve({
         data: [importOf({ id: IMPORT_A, counts: { created: 1, updated: 3, removed: 5, unchanged: 0, refused: 0 } })],
@@ -565,7 +565,9 @@ describe('RecentImports — undo (FR-031)', () => {
     expect(question.getByText(trPlural('recentImports.confirm.created', 1, {}, 'pl'))).toBeTruthy();
     expect(question.getByText(trPlural('recentImports.confirm.updated', 3, {}, 'pl'))).toBeTruthy();
     expect(question.getByText(trPlural('recentImports.confirm.removed', 5, {}, 'pl'))).toBeTruthy();
-    expect(trPlural('recentImports.confirm.created', 1, {}, 'pl')).toMatch(/zostanie/);
+    // An import often removes nothing: the line has to read true for 0 as well (issue #3215).
+    expect(trPlural('recentImports.confirm.removed', 0, {}, 'pl')).toBe('Usunięte nadpisania do odtworzenia: 0');
+    expect(trPlural('recentImports.confirm.created', 1, {}, 'pl')).toBe('Utworzone nadpisania do usunięcia: 1');
   });
 
   it('puts Undo among the card actions on a phone: no card ends with a bare label (audit B3)', async () => {
@@ -628,7 +630,7 @@ describe('RecentImports — states', () => {
     expect(screen.getByText(tr('recentImports.empty.description'))).toBeTruthy();
     expect(
       screen.getByRole('link', { name: tr('recentImports.empty.action') }).getAttribute('href'),
-    ).toBe('/import-export');
+    ).toBe('/import-export#seo-meta');
   });
 
   it('offers no link to the import centre while import_export is off, and still lists the imports (research R-11)', async () => {

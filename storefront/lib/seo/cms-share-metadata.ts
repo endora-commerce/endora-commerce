@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { CmsResolvedPage } from '@endora-commerce/contracts';
+import { firstShareableImage } from './share-image';
 
 /**
  * Sharing metadata for a CMS page
@@ -7,7 +8,9 @@ import type { CmsResolvedPage } from '@endora-commerce/contracts';
  * research R-18, R-19).
  *
  * - The image is `share.imageUrl`, which the backend has already resolved —
- *   the page's own image, else the deployment default for the channel.
+ *   the page's own image, else the deployment default for the channel — when it
+ *   is an image a link preview can fetch (issue #3209, `share-image.ts`); else
+ *   none, and the Twitter card is the small one.
  * - `og:locale` is the served language and `og:locale:alternate` the page's
  *   other languages. `<html lang>` is set by the root layout. Since R24 each
  *   language has its own URL, so the CMS route also declares them as
@@ -33,7 +36,7 @@ export function cmsSocialMetadata(page: CmsResolvedPage, canonical: string): Cms
   const title = page.meta.title ?? page.name;
   const description = page.meta.description ?? undefined;
   // `?? null` / `?? [page.language]` cover a response cached before the fields existed.
-  const imageUrl = page.share?.imageUrl ?? null;
+  const imageUrl = firstShareableImage([page.share?.imageUrl]);
   const alternates = (page.languages ?? [page.language])
     .filter((language) => language !== page.language)
     .map(openGraphLocale);

@@ -94,7 +94,9 @@ if you put the value back.
 - **Changing the channel's languages changes addresses too**: a new language gets a prefix,
   and adding a second variant of a language (`en-GB` beside `en-US`) switches both to full
   prefixes (`/en-us`, `/en-gb`) while `/en` keeps redirecting.
-- Browsers may keep a permanent redirect they cached for up to an hour after a change.
+- The redirects between the old and the new addresses are not kept by browsers. Each storefront
+  server learns of the change within about a minute, so where several serve the shop, they can
+  redirect to different addresses for that minute.
 - Operators with read-only access to sales channels see the switch disabled.
 - A CMS page whose slug starts with a language prefix (for example `en`) cannot be saved;
   an existing one is marked in the CMS page list as hidden by the language prefix.

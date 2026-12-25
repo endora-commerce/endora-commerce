@@ -17,7 +17,7 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | --- | --- | --- |
 | `POST /api/v1/orders` | customer | Place order from active Cart |
 | `GET /api/v1/orders` | customer | List orders: own orders, or the Organization's with `orders.view_organization` (see below) |
-| `GET /api/v1/orders/:id` | customer | Order detail |
+| `GET /api/v1/orders/:id` | customer | Order detail. Each line carries `productSlug`, the product's URL key now, on the sales channel and in the language of the request: `/p/<key>` opens the product. It is `null` when the product cannot be opened there (deleted, switched off, not in the channel or not for this customer): show the name without a link |
 | `GET /api/v1/orders/:id/invoice` | customer | Invoice download: the order's newest ready invoice (kind `invoice`, never a proforma or correction), rendered from the invoice template by the `invoices` module (`404 INVOICE_NOT_READY` until one is ready). Every document of the order is listed at `…/invoices` |
 | `GET /api/v1/admin/orders` | admin | List every order (cross-organization) |
 | `GET /api/v1/admin/orders/:id` | admin | Order detail (bypasses customer scope) |
@@ -953,6 +953,11 @@ before. Every order reply — admin, customer and the external order API —
 carries `itemGroups` (`{ id, name, position }`) and, per line, `groupId` and
 `position`, lines in display order; an integration that ignores them keeps
 working.
+
+**Net and gross on the buyer's order.** The unit price and the subtotal are net, the
+line total and the total are gross, and each says so, whichever of the two the shop
+shows its prices in. An order the buyer's Organization pays for reads the same, and so
+does an order without VAT.
 
 **What does not carry groups.** Invoices, returns, reorder (it fills a basket),
 *order again as a quote request*, the cart and checkout, e-mails, webhooks and

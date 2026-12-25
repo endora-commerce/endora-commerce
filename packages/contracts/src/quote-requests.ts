@@ -83,6 +83,19 @@ export type BaseQuoteOnShare = z.infer<typeof baseQuoteOnShareSchema>;
 // Items
 // ---------------------------------------------------------------------------
 
+/**
+ * How to read a quote's `taxRate` (issue #3166). A quote stores net prices and
+ * no VAT; one that became an order shows the VAT its order was placed with.
+ *
+ * - `single` — `taxRate` holds for every line. An absent status reads as this.
+ * - `mixed` — the order charged the quote's lines at different rates: `taxRate`
+ *   is `0` and says nothing, each line carries its own.
+ * - `unknown` — the quote became an order whose rate for these lines cannot be
+ *   read: every rate is `0` and none is one. Show net amounts and no VAT.
+ */
+export const quoteTaxRateStatusSchema = z.enum(['single', 'mixed', 'unknown']);
+export type QuoteTaxRateStatus = z.infer<typeof quoteTaxRateStatusSchema>;
+
 export const quoteRequestItemSchema = z.object({
   id: uuidSchema,
   productId: uuidSchema,
@@ -804,9 +817,11 @@ export const quoteRequestSchema = z.object({
    * The VAT rate (fraction, e.g. `0.23`) applied across this quote's net
    * line prices. Resolved at read time from the Organization's VAT status
    * and the tax rules; `0` when VAT-exempt / reverse-charge. Per-line rates
-   * live on each item's `taxRate`.
+   * live on each item's `taxRate`. Once the quote became an order, the rate
+   * its order was placed with; read {@link quoteTaxRateStatusSchema} first.
    */
   taxRate: z.number().finite().nonnegative().default(0),
+  taxRateStatus: quoteTaxRateStatusSchema.optional(),
   /**
    * Admin-detail enrichment (optional): the requesting Organization and
    * Customer resolved to display fields, so the admin RFQ detail can show
@@ -936,6 +951,7 @@ export const quoteRequestSummarySchema = z.object({
   totalAtAgreedPrice: z.number().nullable(),
   /** Flat VAT rate (fraction) applied to this quote's net totals. */
   taxRate: z.number().finite().nonnegative().default(0),
+  taxRateStatus: quoteTaxRateStatusSchema.optional(),
   currency: z.string().length(3),
   submittedAt: isoDateTimeSchema.nullable(),
   expiresAt: isoDateTimeSchema.nullable(),
@@ -2394,6 +2410,8 @@ export const quoteRequestDocumentDataSchema = z.object({
     headerNote: z.string().nullable(),
     /** A fraction: `0.23`. */
     taxRate: z.number(),
+    /** Issue #3166 — absent reads as `single`. */
+    taxRateStatus: quoteTaxRateStatusSchema.optional(),
     currency: z.string(),
   }),
   channel: z.object({ id: z.string(), name: z.string() }).nullable(),
@@ -2446,6 +2464,8 @@ export const quoteRequestDocumentDataSchema = z.object({
       referenceUnitPrice: z.number().nullable(),
       referenceCurrency: z.string().nullable(),
       lineCurrency: z.string(),
+      /** Issue #3166 — the line's own rate, a fraction; absent = the quote's. */
+      taxRate: z.number().optional(),
       lineNote: z.string().nullable(),
       /** Spec 208 (FR-002) — the representative's description; `null` = none. */
       lineDescription: z.string().nullable().default(null),

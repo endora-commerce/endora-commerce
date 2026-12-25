@@ -104,7 +104,7 @@ interface CreatedRow {
  * The two reads the load makes — the platform axis, then the operator axis —
  * plus a record of every row the reconciler created.
  *
- * A flushed row is visible to the next `find`, because that is what the real
+ * An inserted row is visible to the next `find`, because that is what the real
  * EntityManager does and it is exactly the step under test: the registry cache
  * re-reads `module_registrations` *after* the reconciler has converged it, so a
  * stub that forgot the insert would report the narrowing as working while
@@ -115,7 +115,6 @@ function stubEm(
   created: CreatedRow[],
 ): () => EntityManager {
   const rows = [...registrations];
-  const pending: CreatedRow[] = [];
   return () =>
     ({
       find: async (entity: unknown): Promise<unknown[]> => {
@@ -123,13 +122,16 @@ function stubEm(
         if (entity === Setting) return [];
         return [];
       },
-      create: (_entity: unknown, data: unknown): unknown => {
-        created.push(data as CreatedRow);
-        pending.push(data as CreatedRow);
-        return data;
-      },
-      flush: async (): Promise<void> => {
-        rows.push(...pending.splice(0));
+      // The reconciler's one statement: its rows are one JSON parameter.
+      execute: async (_sql: string, params: unknown[]): Promise<unknown[]> => {
+        const proposed = JSON.parse(params[0] as string) as Array<{ moduleId: string }>;
+        const inserted = proposed.map((row): CreatedRow => ({
+          moduleId: row.moduleId,
+          state: 'installed',
+        }));
+        created.push(...inserted);
+        rows.push(...inserted);
+        return inserted.map((row) => ({ module_id: row.moduleId }));
       },
     }) as unknown as EntityManager;
 }

@@ -16,6 +16,11 @@ const POLISH = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
 let locale = 'en-US';
 let shop = { supportEmail: '', contactEmail: '', phone: '' };
 let absentModules: string[] = [];
+const CATEGORIES = [
+  { urlKey: 'fasteners', name: 'Fasteners', productCount: 4218, children: [] },
+  { urlKey: 'electronics', name: 'Electronics', productCount: 6104, children: [] },
+];
+let tree: typeof CATEGORIES = [];
 
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
@@ -25,7 +30,7 @@ vi.mock('../../lib/server-context', () => ({
   }),
 }));
 vi.mock('../../lib/api/catalog', () => ({
-  getCategoryTree: async () => [],
+  getCategoryTree: async () => tree,
   listProducts: async () => ({ data: [], pagination: { limit: 4, cursor: null, hasMore: false } }),
 }));
 vi.mock('../../lib/api/homepage', () => ({ getHomepageConfig: async () => ({ cmsPageSlug: null }) }));
@@ -51,6 +56,7 @@ beforeEach(() => {
   locale = 'en-US';
   shop = { supportEmail: '', contactEmail: '', phone: '' };
   absentModules = [];
+  tree = CATEGORIES;
 });
 
 describe('the built-in home page', () => {
@@ -91,7 +97,6 @@ describe('the built-in home page', () => {
     expect(html).toContain('dostępne <em>od ręki</em>.');
     expect(html).toContain('Przeglądaj katalog');
     expect(html).toContain('<h2>Sześć kluczowych działów</h2>');
-    expect(html).toContain('>Łączniki</h3>');
     expect(html).toContain('4218 produktów');
     expect(html).toContain('Nośność dynamiczna');
     expect(html).toContain('14,0 kN');
@@ -99,6 +104,30 @@ describe('the built-in home page', () => {
     expect(html).toContain('Zamówienia do 14:00 wysyłamy tego samego dnia.');
     expect(html).toContain('<h4>Wysyłka tego samego dnia</h4>');
     expect(html).not.toContain('Same-day shipping');
+  });
+});
+
+// Issue #3042 — the demo shop's departments led a shop without categories to "not found".
+describe('a shop without categories', () => {
+  beforeEach(() => {
+    tree = [];
+  });
+
+  it('has no department section on its home page', async () => {
+    const html = await render(() => HomePage({}));
+    expect(html).not.toContain('Six key departments');
+    expect(html).not.toContain('href="/c/');
+    expect(html).toContain('href="/catalog"');
+  });
+
+  it('has no popular categories on the 404 page, which keeps the help lines', async () => {
+    expect(await render(() => NotFound())).not.toContain('<aside');
+    shop = { supportEmail: 'help@example.test', contactEmail: '', phone: '' };
+    const html = await render(() => NotFound());
+    expect(html).not.toContain('Most popular');
+    expect(html).not.toContain('href="/c/');
+    expect(html).toContain('<aside class="rounded-lg border border-line bg-surface p-[20px] shadow-sm" aria-label="Need help?"');
+    expect(html).toContain('help@example.test');
   });
 });
 
@@ -125,7 +154,6 @@ describe('the 404 page', () => {
     expect(html).toContain('Nie znaleźliśmy tej strony.');
     expect(html).toContain('>Szukaj</button>');
     expect(html).toContain('Wróć na stronę główną');
-    expect(html).toContain('>Elektronika</span>');
     // 6104 ends in 4 (and not in 14): the 2–4 form, which the page's old
     // hand-written "produktów" got wrong.
     expect(html).toContain('6104 produkty');

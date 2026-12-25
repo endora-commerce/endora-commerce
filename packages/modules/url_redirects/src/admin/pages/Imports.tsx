@@ -18,8 +18,8 @@ import { issueOfError, RefusalItem } from '../components/IssueList.js';
 import { listImports, revertImport } from '../lib/api.js';
 
 
-/** The import centre, where a URL redirects file is checked and applied. */
-const IMPORT_CENTRE = '/import-export';
+/** The import centre at its URL redirects card, where a file is checked and applied. */
+const IMPORT_CENTRE = '/import-export#url-redirects';
 
 /**
  * The applied imports (`specs/213-url-redirects/` T081, US2; `contracts/admin-api.md` §2), newest
@@ -84,7 +84,8 @@ export function Imports(): ReactNode {
     setReloadKey((key) => key + 1);
   };
 
-  const centreLink = (
+  // Only a role that may write finds an import there (issue #3130).
+  const centreLink = !canWrite ? null : (
     <Button asChild variant="outline" size="sm">
       <Link to={IMPORT_CENTRE}>
         <FileUp size={14} aria-hidden="true" />
@@ -198,9 +199,11 @@ export function Imports(): ReactNode {
               title={t('imports.empty')}
               description={t('imports.emptyBody')}
               action={
-                <Button asChild variant="outline">
-                  <Link to={IMPORT_CENTRE}>{t('imports.openImportCentre')}</Link>
-                </Button>
+                canWrite ? (
+                  <Button asChild variant="outline">
+                    <Link to={IMPORT_CENTRE}>{t('imports.openImportCentre')}</Link>
+                  </Button>
+                ) : undefined
               }
             />
           }

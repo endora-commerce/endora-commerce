@@ -41,7 +41,7 @@ function post(author: BlogBySlugPostResponse['post']['author']): BlogBySlugPostR
 }
 
 const render = (payload: BlogBySlugPostResponse) =>
-  renderToString(<BlogPostPage presence={ALL_PRESENT} payload={payload} language="pl-PL" locale="pl-PL" relatedProducts={[]} salesChannelCode="b2b" />);
+  renderToString(<BlogPostPage origin="https://shop.example.com/" presence={ALL_PRESENT} payload={payload} language="pl-PL" locale="pl-PL" relatedProducts={[]} salesChannelCode="b2b" />);
 
 describe('the post shows its author (feature 171)', () => {
   it('shows the name, the avatar and the biography, and names a Person in the structured data', () => {

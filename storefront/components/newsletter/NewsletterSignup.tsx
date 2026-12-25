@@ -2,9 +2,10 @@ import type { ReactNode } from 'react';
 import {
   NewsletterConsentRequiredError,
   getNewsletterConsents,
-  getNewsletterStatus,
   subscribeNewsletter,
 } from '../../lib/api/newsletter';
+import type { RequestContext } from '../../lib/api/client';
+import { getServerContext } from '../../lib/server-context';
 import { localeRedirect } from '../../lib/i18n/navigation';
 import { tForLocale } from '../../lib/i18n/messages';
 import { CartSubmitButton } from '../CartSubmitButton';
@@ -15,8 +16,9 @@ import { newsletterConsentCodes } from './consent-codes';
  * Reusable newsletter signup form (feature 048, US1). Server-action form that
  * subscribes the entered email on the given sales channel, attaching any
  * preset tags (e.g. a "Promotions" footer form passes `tags={['promotions']}`).
- * Renders nothing when the newsletter module is disabled. Redirects to a
- * thank-you page reflecting the opt-in outcome.
+ * Rendered only where `offersNewsletterSignup` says so. Redirects to a
+ * thank-you page reflecting the opt-in outcome. When the consents cannot be read it says that
+ * signing up is not possible at the moment instead of standing without them (issue #3178).
  *
  * `locale` is the page language (issue #85): the form's words, and the default
  * `title`, are the catalogue's in that language.
@@ -30,11 +32,11 @@ import { newsletterConsentCodes } from './consent-codes';
  *
  * `place="footer"` is the form at the foot of every page: the same sign-up in the footer's dark
  * column. The footer has no address of its own to come back to, so its refusal comes back
- * to the form on the outcome page. It asks for no module status either: the layout renders it only
- * where `offersNewsletterSignup` says so.
+ * to the form on the outcome page.
  */
 export async function NewsletterSignup({
   channelCode,
+  ctx,
   tags,
   title,
   locale,
@@ -43,6 +45,8 @@ export async function NewsletterSignup({
   place = 'page',
 }: {
   channelCode: string;
+  /** The page's context: a closed channel answers the consents to the buyer's session only. */
+  ctx: RequestContext;
   tags?: string[];
   title?: string;
   locale: string;
@@ -53,11 +57,10 @@ export async function NewsletterSignup({
   place?: 'page' | 'footer';
 }): Promise<ReactNode> {
   const t = tForLocale(locale);
-  if (place === 'page') {
-    const status = await getNewsletterStatus(channelCode);
-    if (!status.enabled) return null;
+  const consents = await getNewsletterConsents({ ...ctx, salesChannelCode: channelCode, locale });
+  if (consents === null) {
+    return <p className={place === 'footer' ? 'text-[13px] text-[#a1a1aa]' : 'text-sm text-muted-foreground'}>{t('newsletter.signup.unavailable')}</p>;
   }
-  const consents = await getNewsletterConsents({ salesChannelCode: channelCode, locale });
   const refused = outcome?.newsletter === 'error' && outcome.reason === 'consent';
   const missing = refused ? newsletterConsentCodes((outcome.missing ?? '').split(',')) : [];
   // A missing code this form does not show: the consents changed since it was rendered.
@@ -69,6 +72,7 @@ export async function NewsletterSignup({
     if (!email) return await localeRedirect('/newsletter/subscribed?status=error');
     const codes = newsletterConsentCodes(formData.getAll('consents'));
     let status: 'pending' | 'active' = 'pending';
+    const { ctx: requestCtx, anonymousAccess } = await getServerContext();
     try {
       const res = await subscribeNewsletter({
         email,
@@ -77,7 +81,7 @@ export async function NewsletterSignup({
         source: 'storefront',
         ...(codes.length > 0 ? { consents: codes } : {}),
         language: locale,
-      });
+      }, anonymousAccess ? {} : { sessionCookie: requestCtx.viewerSession });
       status = res.status;
     } catch (err) {
       if (err instanceof NewsletterConsentRequiredError) {

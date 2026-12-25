@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { formatMoneyObject } from '../lib/i18n/money';
+import { formatMoney } from '../lib/i18n/money';
+import { linkedPrice, type LinkedPriceLabels } from '../lib/linked-price';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
 
 /**
@@ -14,6 +15,8 @@ export interface UpsellLineViewModel {
   productName: string;
   productSlug: string;
   unitPrice: { amount: number; currency: string } | null;
+  /** The VAT rate this basket is charged for the product, a fraction; absent from an older backend. */
+  vatRate?: number | null | undefined;
 }
 
 interface UpsellStripProps {
@@ -23,16 +26,11 @@ interface UpsellStripProps {
   strings: {
     heading: string;
     noPriceLabel: string;
-    /** Set in a basket that shows gross prices: a suggestion carries the net price alone, so it says so. */
-    netLabel?: string | undefined;
-  };
+  } & LinkedPriceLabels;
 }
 
 export function UpsellStrip({ upsells, locale, strings }: UpsellStripProps): ReactNode {
   if (upsells.length === 0) return null;
-  // A unit price: its significant places, up to four (owner ruling of 2026-10-25).
-  const formatMoney = (m: { amount: number; currency: string }): string =>
-    formatMoneyObject(m, locale, { unitPrice: true });
   return (
     <section className="mt-[28px]" aria-label={strings.heading}>
       <div className="mb-3 flex items-end justify-between">
@@ -57,15 +55,32 @@ export function UpsellStrip({ upsells, locale, strings }: UpsellStripProps): Rea
                     : 'font-mono text-[13px] font-normal italic text-muted'
                 }
               >
-                {u.unitPrice ? formatMoney(u.unitPrice) : strings.noPriceLabel}
-                {u.unitPrice && strings.netLabel ? (
-                  <span className="text-[11px] font-normal text-muted"> {strings.netLabel}</span>
-                ) : null}
+                {u.unitPrice ? (
+                  <UpsellPrice price={u.unitPrice} vatRate={u.vatRate} locale={locale} labels={strings} />
+                ) : (
+                  strings.noPriceLabel
+                )}
               </span>
             </LocalizedAnchor>
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** A unit price: its significant places, up to four (owner ruling of 2026-10-25). */
+function UpsellPrice(props: {
+  price: { amount: number; currency: string };
+  vatRate: number | null | undefined;
+  locale: string | undefined;
+  labels: LinkedPriceLabels;
+}): ReactNode {
+  const shown = linkedPrice(props.price.amount, props.vatRate, props.labels, { unitPrice: true });
+  return (
+    <>
+      {formatMoney(shown.amount, props.price.currency, props.locale, { unitPrice: true })}
+      {shown.label ? <span className="text-[11px] font-normal text-muted"> {shown.label}</span> : null}
+    </>
   );
 }

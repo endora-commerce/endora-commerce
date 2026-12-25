@@ -27,13 +27,6 @@ export const chrome = defineMessages({
     'chrome.shared.productCount.few': '{count} products',
     'chrome.shared.productCount.many': '{count} products',
     'chrome.shared.productCount.other': '{count} products',
-    /** The demo shop's departments, by slug, shown while the catalogue has no tree. */
-    'chrome.shared.category.fasteners': 'Fasteners',
-    'chrome.shared.category.tools': 'Tools',
-    'chrome.shared.category.electronics': 'Electronics',
-    'chrome.shared.category.safety': 'Safety',
-    'chrome.shared.category.screws': 'Screws',
-    'chrome.shared.category.bolts': 'Bolts',
 
     'chrome.layout.title': 'B2B Platform',
     'chrome.layout.description':
@@ -189,12 +182,6 @@ export const chrome = defineMessages({
     'chrome.shared.productCount.few': '{count} produkty',
     'chrome.shared.productCount.many': '{count} produktów',
     'chrome.shared.productCount.other': '{count} produktu',
-    'chrome.shared.category.fasteners': 'Łączniki',
-    'chrome.shared.category.tools': 'Narzędzia',
-    'chrome.shared.category.electronics': 'Elektronika',
-    'chrome.shared.category.safety': 'BHP',
-    'chrome.shared.category.screws': 'Wkręty',
-    'chrome.shared.category.bolts': 'Śruby',
 
     'chrome.layout.title': 'B2B Platform',
     'chrome.layout.description':

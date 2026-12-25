@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { ReactElement } from 'react';
 import type { RfqDetail } from '../../lib/api/rfq';
@@ -154,11 +154,62 @@ describe('quote page — the currency on every price (checkpoint B CR-8, FR-023)
     expect(html).toContain(format(t('account.quoteRequest.currency'), { currency: 'EUR' }));
     // Owner manual test 2026-12-04, item 7: unit prices through the formatter the totals use.
     // EUR is formatted in its home locale (de-DE): comma decimals, a no-break space, the symbol after.
-    expect(html).toContain('10,50\u00a0€');
-    expect(html).toContain('9,25\u00a0€');
-    expect(html).toContain('18,50\u00a0€');
+    expect(html).toContain('€10.50');
+    expect(html).toContain('€9.25');
+    expect(html).toContain('€18.50');
     expect(html).not.toContain('10.50 EUR');
     expect(html).not.toContain('9.25 EUR');
+  });
+});
+
+/** Issue #3166 — a quote that became an order shows the VAT its order was placed with. */
+describe('quote page — the VAT of a quote that became an order', () => {
+  const saved = { ...detail };
+  afterEach(() => {
+    Object.assign(detail, saved);
+    delete (detail as { taxRateStatus?: unknown }).taxRateStatus;
+  });
+  const vatLabel = (rate: string): string => format(t('account.quoteRequest.totals.vat'), { rate });
+
+  it('prints one VAT row per rate its order charged', async () => {
+    Object.assign(detail, {
+      taxRate: 0,
+      taxRateStatus: 'mixed',
+      items: [
+        { ...saved.items[0]!, taxRate: 0.23 },
+        { ...saved.items[0]!, id: 'line-2', taxRate: 0.08 },
+      ],
+    });
+    const html = await renderDetail();
+    expect(html).toContain(vatLabel('23'));
+    expect(html).toContain(vatLabel('8'));
+    // 2 × 18.50 net; 4.26 at 23 % (4.255) and 1.48 at 8 %; 42.74 gross.
+    expect(html).toContain('€4.26');
+    expect(html).toContain('€1.48');
+    expect(html).toContain('€42.74');
+  });
+
+  // Issue #3222 — the amount to pay says it is gross also when no VAT stands above it.
+  it('says the total is gross on a quote without VAT, and prints no VAT row', async () => {
+    Object.assign(detail, { taxRate: 0 });
+    const html = await renderDetail();
+    expect(html).toMatch(/Gross total<\/th>.*?<td[^>]*>€18\.50</);
+    expect(html).not.toContain(t('account.quoteRequest.totals.net'));
+    expect(html).not.toMatch(/VAT \(/);
+  });
+
+  it('writes the summary of a group in the page language too (issue #3222)', async () => {
+    const group = { id: 'g1', name: 'Hall A', position: 0 };
+    Object.assign(detail, { taxRate: 0.23, itemGroups: [group], items: [{ ...saved.items[0]!, groupId: 'g1', position: 0 }] });
+    expect(await renderDetail()).toContain('net €18.50 · VAT €4.26 · gross €22.76');
+  });
+
+  it('prints the net and names no VAT when its order cannot be read', async () => {
+    Object.assign(detail, { taxRate: 0, taxRateStatus: 'unknown' });
+    const html = await renderDetail();
+    expect(html).toContain(t('account.quoteRequest.totals.net'));
+    expect(html).not.toContain(t('account.quoteRequest.totals.gross'));
+    expect(html).not.toMatch(/VAT \(/);
   });
 });
 

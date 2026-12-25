@@ -7,6 +7,7 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { NewsletterAutomation } from '../entities/newsletter-automation.entity.js';
+import { NewsletterAutomationRun } from '../entities/newsletter-automation-run.entity.js';
 import { NewsletterCampaignSubscriber } from '../entities/newsletter-campaign-subscriber.entity.js';
 import { NewsletterCampaign } from '../entities/newsletter-campaign.entity.js';
 import { NewsletterCustomField } from '../entities/newsletter-custom-field.entity.js';
@@ -78,6 +79,7 @@ function harness(options: HarnessOptions = {}) {
     [NewsletterEmailBlock, [...(options.blocks ?? [])] as unknown as Row[]],
     [NewsletterCampaign, [...(options.campaigns ?? [])] as unknown as Row[]],
     [NewsletterAutomation, [...(options.automations ?? [])] as unknown as Row[]],
+    [NewsletterAutomationRun, []],
     [NewsletterCampaignSubscriber, [...(options.groupLinks ?? [])] as unknown as Row[]],
   ]);
   const audits: Array<Record<string, unknown>> = [];

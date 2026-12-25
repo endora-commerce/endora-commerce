@@ -14,6 +14,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { QuickOrderDefaultPreference } from '../entities/quick-order-default-preference.entity.js';
 import type { PreferenceAuditContext } from '@endora-commerce/contracts';
 import {
@@ -63,6 +64,8 @@ export interface DefaultPreferenceCollaborators {
   readonly addresses: AddressReadPort;
   /** `organizations` — the buyer organisation's method allow-lists. */
   readonly restriction: OrganizationRestrictionPort;
+  /** `platform` — the channel currency against which a delivery default is used. */
+  readonly salesChannels: SalesChannelResolutionPort;
 }
 
 export class DefaultPreferenceService {
@@ -228,10 +231,10 @@ export class DefaultPreferenceService {
     const method = await this.ports.deliveryMethods.findById(id);
     if (!method || method.status !== 'active') return false;
     if (!(unrestricted(allowed) || allowed.includes(id))) return false;
-    return (
-      salesChannelId === null ||
-      (await this.ports.deliveryMethods.isAvailableInChannel(id, salesChannelId))
-    );
+    if (salesChannelId === null) return true;
+    const channel = await this.ports.salesChannels.getById(salesChannelId);
+    if (!channel || method.currency !== channel.defaultCurrency) return false;
+    return this.ports.deliveryMethods.isAvailableInChannel(id, salesChannelId);
   }
 
   /**

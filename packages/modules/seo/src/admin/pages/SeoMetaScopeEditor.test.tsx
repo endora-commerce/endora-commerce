@@ -97,6 +97,7 @@ function serve(rows: Record<string, Stored | null>, status: SeoDirectiveStatus[]
         },
       };
     }
+    if (url.startsWith('/api/v1/admin/sales-channels/retail')) return { languages: ['de-DE', 'en-US', 'pl-PL'] };
     if (url.startsWith('/api/v1/admin/sales-channels')) {
       return { items: [{ id: RETAIL, code: 'retail', name: { 'en-US': 'Retail' } }], total: 1, page: 1, pageSize: 100 };
     }
@@ -391,13 +392,13 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     });
     await user.click(screen.getByRole('button', { name: CORE['seo.meta.saveOverride'] }));
     await waitFor(() => expect((within(region).getByLabelText(tr('directives.canonical.path.label')) as HTMLInputElement).value).toBe('/en/c/b-saved'));
-    const language = screen.getByLabelText(tr('metaScope.language'));
-    await user.clear(language);
-    await user.type(language, 'pl-PL{Enter}');
+    const listed = (): number => getSpy.mock.calls.filter(([url]) => String(url).startsWith('/api/v1/admin/sales-channels')).length;
+    const before = listed();
+    await user.selectOptions(screen.getByLabelText(tr('metaScope.language')), 'pl-PL');
     region = await section();
     await waitFor(() => expect(canonicalKind(region).value).toBe('category'));
     // The channel names are read once, not again for every language.
-    expect(getSpy.mock.calls.filter(([url]) => String(url).startsWith('/api/v1/admin/sales-channels'))).toHaveLength(1);
+    expect(listed()).toBe(before);
     expect(within(region).queryByLabelText(tr('directives.canonical.path.label'))).toBeNull();
   });
 
@@ -413,9 +414,7 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect(dialog.textContent).toContain(tr('directives.canonical.kind.label'));
     await user.click(within(dialog).getByRole('button', { name: tr('metaScope.inherit.cancel') }));
     await user.selectOptions(robotsSelect(region), tr('directives.robots.choice.indexNofollow'));
-    const language = screen.getByLabelText(tr('metaScope.language'));
-    await user.clear(language);
-    await user.type(language, 'de-DE{Enter}');
+    await user.selectOptions(screen.getByLabelText(tr('metaScope.language')), 'de-DE');
     expect(await screen.findByText(tr('metaScope.discard.title'))).toBeTruthy();
   });
 
@@ -480,9 +479,9 @@ describe('SeoMetaScopeEditor — Indexing section (220 T040)', () => {
     expect((within(region).getByLabelText(tr('directives.canonical.path.label')) as HTMLInputElement).disabled).toBe(true);
     // One sentence for the whole editor (#2926); no field, Save or removal is left to try.
     expect(screen.getAllByText(tr('directives.screen.readOnly'))).toHaveLength(1);
-    // The language input alone stays open: it chooses what is shown.
-    const open = screen.getAllByRole('textbox').filter((box) => !(box as HTMLInputElement).disabled);
-    expect(open).toEqual([screen.getByLabelText(tr('metaScope.language'))]);
+    // The language alone stays open: it chooses what is shown.
+    await waitFor(() => expect((screen.getByLabelText(tr('metaScope.language')) as HTMLSelectElement).disabled).toBe(false));
+    expect(screen.queryAllByRole('textbox').filter((box) => !(box as HTMLInputElement).disabled)).toEqual([]);
     expect((screen.getByLabelText(CORE['seo.meta.field.title']) as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: CORE['seo.meta.saveOverride'] })).toBeNull();
     expect(screen.queryByRole('button', { name: tr('metaScope.useInherited') })).toBeNull();

@@ -18,13 +18,34 @@ import { channelHeaders } from '../channel/channel-header';
  * redirect itself. Everything else — a live key, a temporary answer (a key of another language), no
  * product, an error, a slow backend — leaves the language redirect as it was. The resolve serves a
  * former key only while `seo` is on, so this follows the switch the product's own redirect follows.
+ *
+ * It is the one backend read of the middleware made after the others, and only for a product address
+ * without a prefix, so it is kept cheap (issue #3205):
+ *
+ * - **An anonymous visitor's "no"** — a live key above all — is remembered for
+ *   {@link PRODUCT_KEY_HOP_NEGATIVE_TTL_MS} per channel, language and key. A signed-in buyer is
+ *   always asked about: the answer depends on who they are. A redirect is never remembered, as a
+ *   former key can be taken again.
+ * - **A slow or failing backend** costs one wait of {@link PRODUCT_KEY_HOP_TIMEOUT_MS}, after which
+ *   nobody asks for {@link PRODUCT_KEY_HOP_BACKOFF_MS}; the language redirect is sent at once.
+ * - **The visitor's `x-forwarded-for`** goes along as received, so the backend's request limit counts
+ *   the visitor and not this server.
  */
 
 /** The resolve the product page asks (`lib/api/catalog.ts` `resolveProductKey`). */
 export const PRODUCT_RESOLVE_PATH = '/api/v1/catalog/products/resolve/';
 
 /** How long the middleware waits for it before it sends the language redirect as before. */
-export const PRODUCT_KEY_HOP_TIMEOUT_MS = 1_500;
+export const PRODUCT_KEY_HOP_TIMEOUT_MS = 500;
+
+/** How long nobody asks after a timeout, a connection error or a 5xx. */
+export const PRODUCT_KEY_HOP_BACKOFF_MS = 5_000;
+
+/** How long an anonymous visitor's "no" is remembered. */
+export const PRODUCT_KEY_HOP_NEGATIVE_TTL_MS = 60_000;
+
+/** How many of them are remembered at once. */
+export const PRODUCT_KEY_HOP_CACHE_MAX = 5_000;
 
 export interface ProductKeyHopRequest {
   /** The channel the backend is to answer on; `undefined` = its default. */
@@ -35,11 +56,14 @@ export interface ProductKeyHopRequest {
   readonly logicalPath: string;
   /** The visitor's session cookie value, or `null`: a product may be open to some buyers only. */
   readonly sessionCookie: string | null;
+  /** The visitor's `x-forwarded-for` exactly as it reached this server, or `null`. */
+  readonly forwardedFor: string | null;
 }
 
 export interface ProductKeyHopDeps {
   readonly fetch: (input: string, init?: RequestInit) => Promise<Response>;
   readonly baseUrl: () => string;
+  readonly now: () => number;
 }
 
 /**
@@ -77,9 +101,23 @@ function permanentPathOf(body: unknown): string | null {
  * `null`. Never rejects.
  */
 export function createProductKeyHop(deps: ProductKeyHopDeps): (request: ProductKeyHopRequest) => Promise<string | null> {
+  /** Question → when its "no" stops counting. Insertion order is age order. */
+  const negatives = new Map<string, number>();
+  let pausedUntil = 0;
+
+  function remember(question: string): void {
+    negatives.delete(question);
+    const oldest = negatives.keys().next().value;
+    if (negatives.size >= PRODUCT_KEY_HOP_CACHE_MAX && oldest !== undefined) negatives.delete(oldest);
+    negatives.set(question, deps.now() + PRODUCT_KEY_HOP_NEGATIVE_TTL_MS);
+  }
+
   return async (request) => {
     const key = productKeyOf(request.logicalPath);
-    if (key === null) return null;
+    if (key === null || deps.now() < pausedUntil) return null;
+    const anonymous = !request.sessionCookie;
+    const question = JSON.stringify([request.channelCode ?? null, request.languageCode, key]);
+    if (anonymous && deps.now() < (negatives.get(question) ?? 0)) return null;
     try {
       const response = await deps.fetch(`${deps.baseUrl()}${PRODUCT_RESOLVE_PATH}${encodeURIComponent(key)}`, {
         method: 'GET',
@@ -88,19 +126,26 @@ export function createProductKeyHop(deps: ProductKeyHopDeps): (request: ProductK
           'accept-language': request.languageCode,
           ...channelHeaders(request.channelCode),
           ...(request.sessionCookie ? { cookie: `b2b_session=${request.sessionCookie}` } : {}),
+          ...(request.forwardedFor ? { 'x-forwarded-for': request.forwardedFor } : {}),
         },
         cache: 'no-store',
         signal: AbortSignal.timeout(PRODUCT_KEY_HOP_TIMEOUT_MS),
       });
-      if (response.status !== 200) return null;
-      return permanentPathOf(await response.json());
+      if (response.status >= 500) {
+        pausedUntil = deps.now() + PRODUCT_KEY_HOP_BACKOFF_MS;
+        return null;
+      }
+      const moved = response.status === 200 ? permanentPathOf(await response.json()) : null;
+      if (moved === null && anonymous && [200, 404, 410].includes(response.status)) remember(question);
+      return moved;
     } catch {
+      pausedUntil = deps.now() + PRODUCT_KEY_HOP_BACKOFF_MS;
       return null;
     }
   };
 }
 
-const hop = createProductKeyHop({ fetch: (input, init) => fetch(input, init), baseUrl: backendBaseUrl });
+const hop = createProductKeyHop({ fetch: (input, init) => fetch(input, init), baseUrl: backendBaseUrl, now: () => Date.now() });
 
 /** This process's {@link createProductKeyHop}. Never rejects. */
 export function productKeyHop(request: ProductKeyHopRequest): Promise<string | null> {

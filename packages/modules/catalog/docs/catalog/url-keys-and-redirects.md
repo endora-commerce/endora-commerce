@@ -27,9 +27,12 @@ product's Global key, Channel key, Channel × language key or redirect anywhere.
 keeps the previous one as a permanent redirect at that channel and language, straight to the
 product; redirects are kept until an operator deletes them. Redirects are served while the `seo`
 module is switched on; with `seo` off an old key answers "not found", and the redirects come back
-when `seo` is switched on. A product's other **current** keys are not redirects: with `seo` off too,
-a request for its Channel or Global key where a narrower key overrides it still leads to its URL in
-that channel.
+when `seo` is switched on.
+
+A Global key that a Channel key replaces is a former address on that channel, so it too leads to the
+product only while `seo` is on. A key replaced in one language only is different: while another
+language of the channel still uses it, it leads to the product's address in the requested language,
+as a temporary redirect, with `seo` on or off.
 
 A rule of *URL redirects* (`url_redirects`) on a product's old address answers
 before the product's own redirect, because the storefront applies those rules before any page. The
@@ -98,11 +101,10 @@ every live product's keys and redirects.
 language:
 
 - the product's effective key there answers `{ kind: "product", productId, key }`;
-- another current key of the product at that channel and language (its Channel or Global key where
-  a narrower key overrides it), and — while `seo` is on — its redirects there, answer
-  `{ kind: "redirect", key, languageCode, path, permanent: true }`, `path` being the product's URL to
-  redirect to;
-- a current key of the product in another language of the channel answers the same with
+- while `seo` is on, a former key of the product there, such as the Global key a Channel key
+  replaced, answers `{ kind: "redirect", key, languageCode, path, permanent: true }`, `path` being
+  the product's URL to redirect to;
+- the product's key in another language of the channel answers the same, with `seo` on or off, and
   `permanent: false`: a key held in another language today may be another product's tomorrow;
 - a key of no product there, and a product that is not available to the caller there, answer the
   same `404 PRODUCT_NOT_FOUND`; an archived product answers `410 PRODUCT_ARCHIVED`.
@@ -113,7 +115,10 @@ language cookie or `Accept-Language`. The reference storefront first asks the re
 in that language: when it answers a redirect with `permanent: true`, the visitor goes straight to
 the product's address in that language with one **308**, rather than to the language first and then
 to the product. Like the language redirect, this answer depends on the visitor and is never kept by a
-shared cache. Any other answer, or none within 1.5 seconds, leaves the language redirect as it was.
+shared cache. Any other answer, or none within half a second, leaves the language redirect as it
+was. The storefront remembers for a minute that a key has no such redirect for anonymous visitors,
+so a key renamed in that minute takes two redirects until it is over, and after a failure it does not
+ask for five seconds.
 While `seo` is off, a former key is therefore sent to the language, where it is not found.
 
 `GET /api/v1/catalog/products/:idOrSlug` accepts an id, a current key at the request's channel and

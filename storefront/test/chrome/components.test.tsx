@@ -207,8 +207,8 @@ describe('ImpersonationBanner', () => {
 describe('the smaller chrome labels', () => {
   it('names the breadcrumb trail in the page language', () => {
     const crumbs = [{ href: '/', label: 'Home' }, { href: null, label: 'Here' }];
-    expect(renderToString(<Breadcrumbs crumbs={crumbs} locale="en-US" />)).toContain('aria-label="Breadcrumb"');
-    expect(renderToString(<Breadcrumbs crumbs={crumbs} locale="pl-PL" />)).toContain('aria-label="Ścieżka nawigacji"');
+    expect(renderToString(<Breadcrumbs crumbs={crumbs} locale="en-US" origin="https://shop.example.com/" />)).toContain('aria-label="Breadcrumb"');
+    expect(renderToString(<Breadcrumbs crumbs={crumbs} locale="pl-PL" origin="https://shop.example.com/" />)).toContain('aria-label="Ścieżka nawigacji"');
   });
 
   it('names the mobile tab bar from the labels it is given', () => {

@@ -94,7 +94,7 @@ export default async function PayersPage({
         <>
           <section>
             <h2>{t('account.payers.requests.heading')}</h2>
-            <SentRequestsTable requests={sent} locale={locale} withdrawAction={withdrawPayerRequestAction} />
+            <SentRequestsTable requests={sent} locale={locale} label={t('account.payers.requests.heading')} withdrawAction={withdrawPayerRequestAction} />
           </section>
           <section>
             <h2>{t('account.payers.request.heading')}</h2>
@@ -137,7 +137,7 @@ export default async function PayersPage({
           {invitations.length === 0 ? (
             <p>{t('account.payers.invitations.empty')}</p>
           ) : (
-            <SentRequestsTable requests={invitations} locale={locale} withdrawAction={withdrawPayeeInvitationAction} />
+            <SentRequestsTable requests={invitations} locale={locale} label={t('account.payers.invitations.heading')} withdrawAction={withdrawPayeeInvitationAction} />
           )}
           <InviteBuyerForm locale={locale} action={invitePayeeAction} />
         </section>

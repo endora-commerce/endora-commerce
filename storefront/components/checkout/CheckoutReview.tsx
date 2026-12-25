@@ -1,0 +1,295 @@
+'use client';
+
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { compareDecimals, decimalDifference, decimalSum, lineAmountHalfUp } from '@endora-commerce/contracts';
+import type { CartItem, CartSummary } from '../../lib/api/cart';
+import type { CreditLimitView } from '../../lib/api/credit-limit';
+import type { OrderTotalPreview } from '../../lib/api/orders';
+import { canPlaceOrder, checkoutBelowMinimumRows, type CheckoutBelowMinimumLine } from '../../lib/cartMinimum';
+import { currencyMismatchText, type CheckoutCurrencyMismatch } from '../../lib/checkout/currency-mismatch';
+import { blockTitle, placeOrderBlock } from '../../lib/checkout/place-order-gate';
+import { commerceApiErrorKey } from '../../lib/commerce-errors';
+import { format } from '../../lib/i18n/format';
+import { LocalizedLink } from '../../lib/i18n/localized-link';
+import { formatMoney } from '../../lib/i18n/money';
+import { useTranslator } from '../../lib/i18n/translation-overrides';
+import { formatCount } from '../../lib/orderMinimum';
+import { BelowMinimumSummary } from './BelowMinimumSummary';
+import { useCheckoutSubmitGuard } from './CheckoutForm';
+import { useCheckoutCoupon } from './CouponField';
+import { PlaceOrderButton } from './PlaceOrderButton';
+import { PAYMENT_OPTIONS_CHANGED } from './PaymentMethods';
+import { QuoteValidityNotice } from './QuoteValidityNotice';
+import { TableScroll } from '../TableScroll';
+
+export interface PreviewSelection {
+  deliveryMethodId: string;
+  paymentMethodId: string;
+  payerOrganizationId: string;
+  billingAddressId: string;
+}
+
+export type CheckoutPreview =
+  | { kind: 'ready'; totals: OrderTotalPreview }
+  | { kind: 'currency-mismatch'; detail: CheckoutCurrencyMismatch | null }
+  | { kind: 'product-refusal'; code: 'CART_PRODUCT_UNPRICED' | 'PRODUCT_NOT_FOUND' }
+  | { kind: 'idle' | 'checking' | 'unavailable' };
+
+export type CheckoutPreviewAction = (selection: PreviewSelection) => Promise<CheckoutPreview>;
+export interface InitialCheckoutPreview { selection: PreviewSelection; result: CheckoutPreview }
+type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'unavailable' | 'belowMinimum'>;
+type ReviewCart = Pick<CartSummary, 'subtotal' | 'discount' | 'grandTotal'> & { items: readonly ReviewItem[] };
+
+const PREVIEW_FIELDS = new Set([
+  'deliveryMethodId', 'paymentMethodId', 'payerOrganizationId', 'payerBillingAddressId',
+  'billingSameAsShipping', 'billingMode', 'billingAddressId', 'shippingMode', 'deliveryAddressId',
+]);
+
+function readSelection(data: FormData): PreviewSelection {
+  const read = (name: string) => {
+    const value = data.get(name);
+    return typeof value === 'string' ? value : '';
+  };
+  const payerOrganizationId = read('payerOrganizationId').trim();
+  return {
+    payerOrganizationId,
+    deliveryMethodId: read('deliveryMethodId'),
+    paymentMethodId: read('paymentMethodId'),
+    billingAddressId: (payerOrganizationId ? read('payerBillingAddressId')
+      : data.has('billingSameAsShipping') ? read('deliveryAddressId') : read('billingAddressId')).trim(),
+  };
+}
+
+function sameSelection(left: PreviewSelection, right: PreviewSelection): boolean {
+  return left.deliveryMethodId === right.deliveryMethodId && left.paymentMethodId === right.paymentMethodId &&
+    left.payerOrganizationId === right.payerOrganizationId && left.billingAddressId === right.billingAddressId;
+}
+
+function cartMinimums(cart: ReviewCart): CheckoutBelowMinimumLine[] {
+  const lines: CheckoutBelowMinimumLine[] = [];
+  for (const item of cart.items) {
+    if (item.unavailable === true) {
+      lines.push({ cartItemId: item.id, productId: item.productId, kind: 'product_unavailable' });
+    } else if (item.belowMinimum) {
+      lines.push({ cartItemId: item.id, productId: item.productId, ...item.belowMinimum });
+    }
+  }
+  return lines;
+}
+
+/** One preview for the review, payer totals and placement gate, read from the existing checkout form. */
+export function CheckoutReview({
+  action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
+  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], labelLinesNet = false,
+}: {
+  action: CheckoutPreviewAction;
+  initial: InitialCheckoutPreview;
+  cart: ReviewCart;
+  locale: string;
+  deliveryMethodCount: number;
+  canTransact: boolean;
+  moderationMessage: string | null;
+  quoteRequestsPresent: boolean;
+  creditLimit: Pick<CreditLimitView, 'availableAmount' | 'currency'> | null;
+  creditSummary?: ReactNode;
+  buyerCreditMethodIds?: readonly string[];
+  /** Prices are shown gross only in this shop, so the review's net line amounts say that they are net. */
+  labelLinesNet?: boolean;
+}): ReactNode {
+  const t = useTranslator(locale);
+  const anchor = useRef<HTMLDivElement>(null);
+  const { pending: couponPending, state: coupon } = useCheckoutCoupon();
+  const cartRevision = coupon?.cartRevision ?? 0;
+  const previous = useRef({ initial, cartRevision });
+  const invalidatedInitial = useRef<InitialCheckoutPreview | null>(null);
+  const [updated, setUpdated] = useState<{
+    initial: InitialCheckoutPreview; cartRevision: number; selection: PreviewSelection; result: CheckoutPreview;
+  } | null>(null);
+  const { selection, result } = updated?.initial === initial && updated.cartRevision === cartRevision ? updated : initial;
+
+  useLayoutEffect(() => {
+    const form = anchor.current?.closest('form');
+    if (!form) return undefined;
+    // A coupon action can settle before the refreshed page is committed. In that
+    // case the old initial preview is no longer evidence for any selection.
+    if (previous.current.initial === initial && previous.current.cartRevision !== cartRevision) {
+      invalidatedInitial.current = initial;
+    }
+    previous.current = { initial, cartRevision };
+    let lastSelection = invalidatedInitial.current === initial ? null : initial.selection;
+    let request = 0;
+    let active = true;
+    let queued = false;
+    const show = (selection: PreviewSelection, result: CheckoutPreview) => setUpdated({ initial, cartRevision, selection, result });
+    const check = () => {
+      queued = false;
+      if (!active) return;
+      const choices = readSelection(new FormData(form));
+      if (lastSelection && sameSelection(choices, lastSelection)) return;
+      lastSelection = choices;
+      const ticket = ++request;
+      if (!choices.deliveryMethodId || !choices.paymentMethodId) {
+        show(choices, { kind: 'idle' });
+        return;
+      }
+      show(choices, { kind: 'checking' });
+      const settle = (reply: CheckoutPreview) => {
+        if (!active || ticket !== request) return;
+        if (sameSelection(choices, readSelection(new FormData(form)))) show(choices, reply);
+        else check();
+      };
+      void action(choices).then(
+        settle,
+        () => settle({ kind: 'unavailable' }),
+      );
+    };
+    const recheck = () => {
+      // Let the payer/address controls commit before reading their dependent fields.
+      if (!queued) {
+        queued = true;
+        queueMicrotask(check);
+      }
+    };
+    const onChange = (event: Event) => {
+      const target = event.target;
+      if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && PREVIEW_FIELDS.has(target.name)) recheck();
+    };
+    form.addEventListener('change', onChange);
+    form.addEventListener(PAYMENT_OPTIONS_CHANGED, recheck);
+    check();
+    return () => {
+      active = false;
+      form.removeEventListener('change', onChange);
+      form.removeEventListener(PAYMENT_OPTIONS_CHANGED, recheck);
+    };
+  }, [action, initial, cartRevision]);
+
+  const totals = result.kind === 'ready' ? result.totals : null;
+  const lines = totals ? totals.belowMinimumLines ?? [] : cartMinimums(cart);
+  const quote = totals?.quoteCommitmentRefusal ?? null;
+  const isPayer = Boolean(selection.payerOrganizationId);
+  const estimate = !isPayer && !selection.billingAddressId;
+  // The payer catalogue exposes grant availability but not the grant currency.
+  // Only the buyer grant is comparable here; placement checks either grant in full.
+  const usesBuyerCredit = !isPayer && buyerCreditMethodIds.includes(selection.paymentMethodId);
+  // Without a selected saved billing address, the preview uses the registered
+  // country and its gross is only an estimate; placement uses the submitted country.
+  const overLimit = !estimate && totals && creditLimit && totals.currency === creditLimit.currency &&
+    compareDecimals(totals.total, creditLimit.availableAmount) > 0;
+  const creditRefusal = totals && usesBuyerCredit && (
+    !creditLimit ? t('commerce.error.CREDIT_LIMIT_NOT_GRANTED')
+      : totals.currency !== creditLimit.currency ? t('commerce.error.CURRENCY_MISMATCH')
+        : overLimit ? t('commerce.error.LIMIT_INSUFFICIENT') : null
+  );
+  const unavailableKey = isPayer ? 'checkout.payer.totalsUnavailable' : 'commerce.checkout.previewUnavailable';
+  const checking = couponPending || result.kind === 'checking';
+  const notice = checking ? t('commerce.checkout.previewChecking')
+    : result.kind === 'currency-mismatch'
+    ? result.detail ? currencyMismatchText(result.detail, t) : t('commerce.checkout.currencyPreviewMismatch')
+    : result.kind === 'product-refusal' ? t(commerceApiErrorKey(result.code) ?? unavailableKey)
+    : result.kind === 'unavailable' ? t(unavailableKey)
+    : creditRefusal || (deliveryMethodCount === 0 ? t('commerce.checkout.currencyNoDelivery') : null);
+  const block = placeOrderBlock({
+    canTransact, deliveryMethodCount, paymentMethodCount: selection.paymentMethodId ? 1 : 0,
+    belowMinimum: !canPlaceOrder({ belowMinimumLines: lines }), quoteEnded: quote !== null,
+  });
+  // A preview that could not be read stops nobody, a named payer included: placement checks the amounts.
+  const previewBlocksPlacement = checking || result.kind === 'currency-mismatch' || result.kind === 'product-refusal' ||
+    (result.kind !== 'unavailable' && (!totals || Boolean(creditRefusal)));
+  const blocked = block ?? (previewBlocksPlacement ? 'preview' : null);
+  useCheckoutSubmitGuard((data) => blocked === null && sameSelection(selection, readSelection(data)));
+  const blockedBy = block === 'below-minimum' ? 'checkout-below-minimum'
+    : block === 'quote-ended' ? 'checkout-quote-ended' : blocked === 'preview' && notice ? 'checkout-preview-status' : undefined;
+
+  // Keep the non-orderable, no-method review as a cart snapshot, never as a
+  // fallback for a refused preview or a mixture of stored currencies.
+  const snapshot = result.kind === 'idle' && !selection.payerOrganizationId &&
+    cart.items.every((item) => item.unitPrice.currency === cart.subtotal.currency) &&
+    (!cart.discount || cart.discount.currency === cart.subtotal.currency) &&
+    (!cart.grandTotal || cart.grandTotal.currency === cart.subtotal.currency) ? cart : null;
+  // Preview subtotal is the sum of rounded line nets, before order-level adjustments.
+  const previewLineAmountsMatch = totals !== null && !checking && totals.currency === cart.subtotal.currency &&
+    cart.items.every((item) => item.unitPrice.currency === totals.currency) &&
+    compareDecimals(decimalSum(...cart.items.map((item) => lineAmountHalfUp(item.unitPrice.amount, item.quantity))), totals.subtotal) === 0;
+  const currency = totals?.currency ?? snapshot?.subtotal.currency;
+  const subtotal = !checking ? totals?.subtotal ?? snapshot?.subtotal.amount : undefined;
+  const discount = totals?.discountTotal ?? snapshot?.discount?.amount ?? 0;
+  // The discount is a gross amount, so it can exceed the net; the cart's net total stops at zero too.
+  const net = totals ? Math.max(0, Number(decimalDifference(totals.subtotal, totals.discountTotal))) : snapshot?.grandTotal?.amount;
+  const creditTotal = totals?.total ?? snapshot?.subtotal.amount;
+  const money = (amount: number, code: string) => formatMoney(amount, code, locale);
+  const lineMoney = (item: ReviewItem) => {
+    const amount = money(Number(lineAmountHalfUp(item.unitPrice.amount, item.quantity)), item.unitPrice.currency);
+    return labelLinesNet ? format(t('commerce.checkout.lineAmountNet'), { amount }) : amount;
+  };
+
+  return (
+    <div ref={anchor}>
+      <QuoteValidityNotice id="checkout-quote-ended" refusal={quote} locale={locale} quoteRequestsPresent={quoteRequestsPresent} t={t} />
+      <BelowMinimumSummary id="checkout-below-minimum" rows={checkoutBelowMinimumRows(lines, cart.items, locale)} locale={locale} t={t} />
+      <div aria-live="polite">{checking ? <p id="checkout-preview-status" className="b2b-auth__hint">{notice}</p> : null}</div>
+      {notice && !checking && !(isPayer && result.kind === 'unavailable') ? (
+        <p id="checkout-preview-status" role="alert" className="b2b-auth__hint">{notice}</p>
+      ) : null}
+      {creditSummary && creditLimit && currency && !isPayer && !checking ? (
+        <div className="mt-[16px]">
+          {creditSummary}
+          {!creditRefusal && currency === creditLimit.currency && creditTotal !== undefined && creditLimit.availableAmount < creditTotal ? (
+            <p className="b2b-auth__hint">{format(t('commerce.checkout.creditExceeded'), { total: money(creditTotal, currency) })}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      <h3>{t('commerce.checkout.review')}</h3>
+      <TableScroll label={t('commerce.checkout.review')}>
+        <table className="b2b-account__table">
+          <tbody>
+            {cart.items.map((item) => (
+              <tr key={item.id}>
+                <td style={{ fontFamily: 'var(--font-sans)' }}>
+                  <div>{item.displayName || item.productName || item.productId}</div>
+                  {item.productSku ? <div className="font-mono text-[11px] uppercase text-muted">{item.productSku}</div> : null}
+                </td>
+                <td className="text-right">{format(t('commerce.checkout.quantity'), { count: formatCount(item.quantity, locale) })}</td>
+                {previewLineAmountsMatch || (snapshot && !checking) ? <td className="text-right">{lineMoney(item)}</td> : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+      {currency && subtotal !== undefined ? (
+        <section data-testid={isPayer ? 'payer-totals' : undefined} aria-live="polite">
+          {isPayer ? <h3>{t('checkout.payer.totalsTitle')}</h3> : null}
+          <TableScroll label={t(isPayer ? 'checkout.payer.totalsTitle' : 'commerce.checkout.review')}>
+            <table className="b2b-account__table">
+              <tbody>
+                <tr><th scope="row">{t('commerce.common.subtotal')}</th><td className="text-right">{money(subtotal, currency)}</td></tr>
+                {discount > 0 ? <tr><th scope="row">{cart.discount?.code ? format(t('commerce.common.discountWithCode'), { code: cart.discount.code }) : t('commerce.common.discount')}</th><td className="text-right">−{money(discount, currency)}</td></tr> : null}
+                {net !== undefined ? <tr><th scope="row"><strong>{t('commerce.checkout.netTotal')}</strong></th><td className="text-right">{money(net, currency)}</td></tr> : null}
+                {totals ? <>
+                  <tr><th scope="row">{t('checkout.payer.delivery')}</th><td className="text-right">{money(Number(decimalSum(totals.deliveryTotal, totals.paymentSurcharge)), currency)}</td></tr>
+                  <tr><th scope="row">{t('checkout.payer.vat')}</th><td className="text-right">{money(totals.taxTotal, currency)}</td></tr>
+                  <tr><th scope="row"><strong>{t(estimate ? 'commerce.checkout.estimatedTotal' : 'checkout.payer.gross')}</strong></th><td className="text-right"><strong>{money(totals.total, currency)}</strong></td></tr>
+                </> : null}
+              </tbody>
+            </table>
+          </TableScroll>
+          {totals && estimate ? <p className="b2b-auth__hint">{t('commerce.checkout.estimatedTotalTax')}</p> : null}
+        </section>
+      ) : isPayer && !checking && result.kind === 'unavailable' ? (
+        <section data-testid="payer-totals" role="alert" id="checkout-preview-status">
+          <h3>{t('checkout.payer.totalsTitle')}</h3>
+          <p className="b2b-auth__hint">{notice}</p>
+        </section>
+      ) : null}
+
+      <div className="b2b-auth__actions items-center justify-between">
+        <LocalizedLink href="/cart" className="inline-flex items-center gap-2 rounded-sm border border-line bg-surface px-[16px] py-[10px] text-sm font-medium text-fg-soft transition-[background-color,border-color,color] duration-150 hover:border-line-strong hover:bg-surface-alt hover:text-[color:var(--ink-900)]">
+          ← {t('commerce.checkout.backToCart')}
+        </LocalizedLink>
+        <PlaceOrderButton blocked={blocked} label={t('commerce.checkout.placeOrder')} pendingLabel={t('commerce.checkout.placingOrder')}
+          title={blocked === 'preview' ? notice ?? undefined : blockTitle(block, t, moderationMessage)} describedBy={blockedBy} />
+      </div>
+    </div>
+  );
+}

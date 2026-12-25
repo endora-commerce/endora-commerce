@@ -165,7 +165,7 @@ URLs would move at upgrade without an operator's decision).
 | --- | --- | --- |
 | Setting on, unprefixed (OR-2, OR-11) | 307 | `Vary: Accept-Language, Cookie`, `Cache-Control: private, no-store` |
 | Split alias `/en/…` (FR-015) | 307 | same (the variant is chosen by cookie → `Accept-Language` → first, in both setting states) |
-| Setting off, default prefix (OR-3) | 308 | `Cache-Control: public, max-age=3600` |
+| Setting off, default prefix (OR-3) | 308 | `Cache-Control: private, no-store` |
 | Setting off, unprefixed with `?lang=<channel language>` | 308 | same |
 | Mixed-case prefix (FR-014) | 308 | same |
 | PDP key of another language (FR-024) | 307 | page default (dynamic) |
@@ -173,9 +173,10 @@ URLs would move at upgrade without an operator's decision).
 
 **Rationale**: 307 where the answer depends on the visitor (OR-2) or on mutable data (a key held in
 another language today may be another product's tomorrow). 308 where the mapping is a property of
-the URL. The 308s carry a **bounded** `max-age` because the channel setting can be flipped: a
-browser that cached `/pl/x → /x` forever would loop after the operator switches the setting back
-on (`/x → /pl/x`). One hour bounds the stale window; search engines still read a 308.
+the URL. The 308s are **not stored**, because the channel setting can be flipped: a browser that
+kept `/pl/x → /x` loops after the operator switches the setting on (`/x → /pl/x`). They carried a
+`max-age` of one hour at first, which left every returning visitor in that loop for up to an hour
+(issue #3050). Search engines still read a 308.
 
 **Alternatives rejected**: 301/302 (method-changing; a POST to an unprefixed form action would
 become a GET); uncached 308 (no-store makes every bookmark a round-trip forever); 307 for setting

@@ -143,8 +143,12 @@ describe('a product block of a page', () => {
     });
   });
 
+  it('says that the price is net on a store that shows both (#3164)', () => {
+    expect(withDisplayPrice(product('both'), 'pl-PL').displayPrice).toEqual({ amount: 100, currency: 'PLN', label: 'netto' });
+  });
+
   it('is left as it was in the other modes, and without a price', () => {
-    for (const mode of ['net_only', 'both', 'none'] as const) {
+    for (const mode of ['net_only', 'none'] as const) {
       expect(withDisplayPrice(product(mode), 'pl-PL')).not.toHaveProperty('displayPrice');
     }
     expect(withDisplayPrice({ ...product('gross_only'), price: null }, 'pl-PL')).not.toHaveProperty('displayPrice');
@@ -172,8 +176,12 @@ describe('a search suggestion', () => {
     },
   );
 
-  it('is left as it was in the other modes', () => {
-    for (const mode of ['net_only', 'both'] as const) expect(show(suggestion(mode))).not.toMatch(/\bnet\b/);
+  it('says so on a store that shows both prices too (#3164)', () => {
+    expect(show(suggestion('both'))).toMatch(/\bnet\b/);
+  });
+
+  it('is left as it was on a store that shows net prices', () => {
+    expect(show(suggestion('net_only'))).not.toMatch(/\bnet\b/);
   });
 });
 
@@ -234,5 +242,44 @@ describe('the other prices of a product page that shows gross prices', () => {
     expect(set('netto')).toContain('200,00 zł netto');
     expect(strip()).not.toContain('netto');
     expect(set()).not.toContain('netto');
+  });
+
+  // Issue #3164 — each carries its own rate, so a store that shows gross prices can show gross here too.
+  it('a linked product and a set line show the gross at their own rate, and the net without one', () => {
+    const at = (vatRate?: number | null) => ({
+      id: 'p',
+      sku: 'S',
+      slug: 's',
+      name: 'N',
+      primaryAssetUrl: null,
+      price: { amount: 16.5, currency: 'PLN' },
+      ...(vatRate === undefined ? {} : { vatRate }),
+    });
+    const labels = { netLabel: 'netto', grossLabel: 'brutto' };
+    const strip = (vatRate?: number | null): string =>
+      text(
+        renderToString(
+          <ProductLinksSections
+            related={[{ id: 'l', kind: 'related', position: 0, product: at(vatRate) }]}
+            upSell={[]}
+            labels={{ related: 'r', upSell: 'u', seeAll: 'a' }}
+            locale="pl-PL"
+            {...labels}
+          />,
+        ),
+      );
+    const set = (vatRate?: number | null): string =>
+      text(
+        renderToString(
+          <GroupedSummary items={[{ id: 'i', position: 0, quantity: 2, product: at(vatRate) }]} addToCartLabel="add" addToCartAction={() => undefined} locale="pl-PL" {...labels} />,
+        ),
+      );
+    expect(strip(0.23)).toContain('20,30 zł brutto');
+    expect(strip(0.08)).toContain('17,82 zł brutto');
+    expect(set(0.23)).toContain('40,59 zł brutto');
+    for (const none of [undefined, null]) {
+      expect(strip(none)).toContain('16,50 zł netto');
+      expect(set(none)).toContain('33,00 zł netto');
+    }
   });
 });

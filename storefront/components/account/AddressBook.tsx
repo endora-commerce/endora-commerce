@@ -10,6 +10,7 @@ import {
   setDefaultAddressAction,
 } from '../../lib/actions/addresses';
 import { AddressForm } from './AddressForm';
+import { TableScroll } from '../TableScroll';
 
 /**
  * The one address book (`specs/173-b2c-address-book-merge/`, Principle IX): the
@@ -69,58 +70,60 @@ export function AddressBook({
         </p>
       ) : null}
 
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>{t('account.addresses.col.kind')}</th>
-            <th>{t('account.addresses.col.recipient')}</th>
-            <th>{t('account.addresses.col.address')}</th>
-            <th>{t('account.addresses.col.default')}</th>
-            {canManage ? <th></th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {addresses.length === 0 ? (
+      <TableScroll label={t(heading)}>
+        <table className="b2b-account__table">
+          <thead>
             <tr>
-              <td colSpan={canManage ? 5 : 4}>{t('account.addresses.empty')}</td>
+              <th>{t('account.addresses.col.kind')}</th>
+              <th>{t('account.addresses.col.recipient')}</th>
+              <th>{t('account.addresses.col.address')}</th>
+              <th>{t('account.addresses.col.default')}</th>
+              {canManage ? <th></th> : null}
             </tr>
-          ) : (
-            addresses.map((a) => (
-              <tr key={a.id}>
-                <td>{codeLabel(t, 'account.addressKind', a.kind)}</td>
-                <td>{a.recipientName}</td>
-                <td>
-                  {a.street}, {a.postalCode} {a.city}, {a.country}
-                </td>
-                <td>
-                  {a.isDefault ? (
-                    t('account.addresses.isDefault')
-                  ) : canManage ? (
-                    <form action={setDefaultAddressAction} className="inline">
-                      <input type="hidden" name="id" value={a.id} />
-                      <input type="hidden" name="returnTo" value={returnTo} />
-                      <button type="submit" className={ROW_ACTION_CLASS}>
-                        {t('account.addresses.makeDefault')}
-                      </button>
-                    </form>
-                  ) : null}
-                </td>
-                {canManage ? (
-                  <td>
-                    <form action={removeAddressAction}>
-                      <input type="hidden" name="id" value={a.id} />
-                      <input type="hidden" name="returnTo" value={returnTo} />
-                      <button type="submit" className={`${ROW_ACTION_CLASS} border-bad text-bad`}>
-                        {t('account.common.remove')}
-                      </button>
-                    </form>
-                  </td>
-                ) : null}
+          </thead>
+          <tbody>
+            {addresses.length === 0 ? (
+              <tr>
+                <td colSpan={canManage ? 5 : 4}>{t('account.addresses.empty')}</td>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+            ) : (
+              addresses.map((a) => (
+                <tr key={a.id}>
+                  <td>{codeLabel(t, 'account.addressKind', a.kind)}</td>
+                  <td>{a.recipientName}</td>
+                  <td>
+                    {a.street}, {a.postalCode} {a.city}, {a.country}
+                  </td>
+                  <td>
+                    {a.isDefault ? (
+                      t('account.addresses.isDefault')
+                    ) : canManage ? (
+                      <form action={setDefaultAddressAction} className="inline">
+                        <input type="hidden" name="id" value={a.id} />
+                        <input type="hidden" name="returnTo" value={returnTo} />
+                        <button type="submit" className={ROW_ACTION_CLASS}>
+                          {t('account.addresses.makeDefault')}
+                        </button>
+                      </form>
+                    ) : null}
+                  </td>
+                  {canManage ? (
+                    <td>
+                      <form action={removeAddressAction}>
+                        <input type="hidden" name="id" value={a.id} />
+                        <input type="hidden" name="returnTo" value={returnTo} />
+                        <button type="submit" className={`${ROW_ACTION_CLASS} border-bad text-bad`}>
+                          {t('account.common.remove')}
+                        </button>
+                      </form>
+                    </td>
+                  ) : null}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </TableScroll>
 
       {canManage ? (
         <>

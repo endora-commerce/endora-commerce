@@ -1,9 +1,11 @@
-import type {
-  ProductUrlKeysResponse,
-  UrlKeyRedirectTakeoverRequiredDetails,
-  UrlKeyTakenDetails,
+import {
+  normaliseUrlKey,
+  productSlugSchema,
+  type ProductUrlKeysResponse,
+  type UrlKeyRedirectTakeoverRequiredDetails,
+  type UrlKeyTakenDetails,
 } from '@endora-commerce/contracts';
-import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, mapDeclaredFormError } from '@endora-commerce/admin-kit/lib';
 
 /**
  * Feature 163 (US7; `contracts/url-keys-and-redirects.md` §1–§3) — the product's redirects
@@ -82,4 +84,25 @@ export function urlKeyErrorMessage(err: unknown, t: Translate): string | null {
     return t('productEditor.urlKeys.error.languageNotOffered');
   }
   return null;
+}
+
+/**
+ * Whether a typed URL key fits the key grammar, decided as the server decides it: normalised (NFC,
+ * lower case), then the contract's own `productSlugSchema` — lower-case Latin letters, digits and
+ * single hyphens. The editor refuses a key that does not on its field, before the request.
+ */
+export function isValidUrlKey(raw: string): boolean {
+  return productSlugSchema.safeParse(normaliseUrlKey(raw)).success;
+}
+
+/**
+ * The request validation's refusal of the scoped write's URL key (`400 VALIDATION_FAILED` with an
+ * issue at `changes.urlKey`), mapped with the kit's declared-form mapping so the key's field can say
+ * it in the operator's words; `unmapped` counts the issues of the same answer at other paths. `null`
+ * for any other answer.
+ */
+export function urlKeyGrammarRefusal(err: unknown): { readonly unmapped: number } | null {
+  const mapped = mapDeclaredFormError(err, ['changes.urlKey']);
+  if (mapped === null || mapped.code !== 'VALIDATION_FAILED' || mapped.fields['changes.urlKey'] === undefined) return null;
+  return { unmapped: mapped.unmapped.length };
 }

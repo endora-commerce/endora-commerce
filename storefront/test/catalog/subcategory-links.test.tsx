@@ -159,3 +159,25 @@ describe('the subcategories of a category page', () => {
     expect(subcategories(document)).toBeNull();
   });
 });
+
+/** Issue #3213 — the trail of a category page names every category above it. */
+describe('the breadcrumb of a category page', () => {
+  /** The trail's links as `[address, name]`, and the current page's name last. */
+  function trail(document: string): string[] {
+    const nav = /<nav aria-label="[^"]*">(.*?)<\/nav>/s.exec(document);
+    return nav ? [...nav[1]!.matchAll(/<li[^>]*>(.*?)<\/li>/gs)].map((m) => m[1]!.replace(/<script.*?<\/script>/gs, '').replace(/<[^>]+>/g, '')) : [];
+  }
+
+  it('names the categories above a nested category, root first', async () => {
+    show(TOOLS.children[0]!.children[0]!);
+    const document = await html();
+    expect(trail(document)).toEqual(['Strona główna', 'Katalog', 'Narzędzia', 'Piły', 'Piły ręczne']);
+    expect(document).toContain('href="/c/narzedzia"');
+    expect(document).toContain('href="/c/pily"');
+  });
+
+  it('names the category alone under its root', async () => {
+    show(TOOLS);
+    expect(trail(await html())).toEqual(['Strona główna', 'Katalog', 'Narzędzia']);
+  });
+});

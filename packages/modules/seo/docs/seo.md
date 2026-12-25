@@ -27,13 +27,13 @@ sitemap, and what search engines are told about a sales channel's storefront as 
 | `GET /api/v1/admin/seo/sitemap/:channelCode/files` | admin (`catalog:write`) | The files of that channel's sitemap, each with its type, module, addresses, size and last change; a file of a module that is off is marked `withheld` |
 | `GET /api/v1/admin/seo/sitemap/:channelCode/xml` | admin (`catalog:write`) | That channel's sitemap index, or one of its files (`?file=`), inline or as a download (`?download=1`); `409 SITEMAP_NOT_BUILT` before the first build |
 | `GET /api/v1/admin/seo/meta/product/:id` | admin (`catalog:read`) | A product's metadata at a scope (`?channelId=`, `?languageCode=`): each field's own or inherited value, the resolved metadata and where each value came from; `directives` holds the robots directive and canonical page at that scope and where the canonical page applies |
-| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:read` or `catalog:write`; a CMS page also needs `cms.read` or `catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there; `directives` holds the robots directive and canonical page in force there and, per sales channel, where the canonical page applies |
+| `GET /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:read` or `catalog:write`; a CMS page also needs `cms.read` or `catalog:write`) | A category's or CMS page's resolved meta at a language (`?locale=`) + the override row there; `overrideLanguages` names every language with an override; `directives` holds the robots directive and canonical page in force there and, per sales channel, where the canonical page applies |
 | `PUT /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Create or update a category's or CMS page's override at a language (`locale` in the body), `robots` and `canonical` included; a refused canonical page answers `422 SEO_CANONICAL_INVALID`, a product `422 VALIDATION_FAILED` |
 | `DELETE /api/v1/admin/seo/meta/:entityType/:entityId` | admin (`catalog:write`) | Remove a category's or CMS page's override at a language (`?locale=`); a product answers `422 VALIDATION_FAILED` |
 | `GET /api/v1/admin/seo/meta-imports` | admin (`catalog:write`) | The 20 most recent imports of the SEO metadata sheet, newest first: when, the file's name, who, the counts and whether each can still be undone |
 | `POST /api/v1/admin/seo/meta-imports/:id/revert` | admin (`catalog:write`) | Undo one of them: every category's or CMS page's override goes back to its state before the import, except one changed since, or one whose page was deleted, which stay and are listed as conflicts. An import already undone, or no longer among the 20 most recent, answers `409 SEO_META_IMPORT_NOT_REVERTIBLE` |
 
-## Search engine robots
+## Search engine robots {#search-engine-robots}
 
 **Settings → SEO → Default robots** decides what search engines are told about every page of a
 sales channel's storefront. It is the switch for taking a whole storefront out of search — a
@@ -461,7 +461,8 @@ empty by default, and the file is then the generated part alone.
 
 1. **The part the storefront generates**: the shop's name as a heading, links to its main public
    pages — the home page, the catalog, the contact page, the blog — and a link to the channel's
-   sitemap, each with a full address.
+   sitemap, each with a full address. When the channel's default language has a path prefix, the
+   pages are linked under it (`/pl/catalog`), so no link answers with a redirect.
 2. **A blank line.**
 3. **Your text**, as you wrote it — a description of the shop, links to the pages you most want
    an assistant to read, anything the convention allows.
@@ -495,9 +496,11 @@ search page, which is never indexed. A listed page that is not there at the mome
 the blog link is not written while the `blog` module is switched off or the channel has no blog.
 The blog link names the address the blog is served at in the channel's default language, with its
 language prefix and blog prefix, so it answers without a redirect.
-The page links use the storefront's one public origin: a storefront that serves several sales
-channels names that origin in every channel's file, with each channel's own shop name. The
-sitemap link is the channel's sitemap as the backend advertises it, on the channel's own
+The page links use the channel's storefront address: its **Storefront URL** setting, else the
+backend's `STOREFRONT_BASE_URL`, reduced to its origin — the same origin the channel's sitemap
+lists and its pages name in their canonical links. A storefront that serves several sales
+channels on several hosts names each channel's own host in its file. Only when neither is set do
+the links use the storefront's build-time `NEXT_PUBLIC_SITE_URL`. The sitemap link is the channel's sitemap as the backend advertises it, on the channel's own
 storefront address, and the *Sitemap* section is left out when the channel advertises none. The
 generated part is in English, and cannot be edited on the Settings
 screen.
@@ -602,6 +605,45 @@ serves the generated `robots.txt` and no `llms.txt`, as it does on every store.
 The previews on the Settings screen do not take a closed store into account yet: they show your
 text joined to the generated part, while a closed store serves the file above without it.
 
+## What decides what a page tells search engines {#page-head-order}
+
+Several settings and modules decide what a storefront page tells search engines: whether it may be
+listed (its robots directive), which address it names as its canonical, which other language
+versions it names (`hreflang`), and whether the sitemap lists it. This table puts them together.
+Find your case, from the top: **the first row that matches decides**. Two settings are added on top
+of whatever row decides, and are listed below the table. Each row links to its full rules.
+
+| Case | Robots directive | Canonical address | Other language versions | Sitemap |
+| --- | --- | --- | --- | --- |
+| The sales channel is closed to anonymous visitors | — every anonymous visitor, a crawler among them, gets the sign-in page | — | — | No sitemap |
+| The address is the source of a redirect rule, or a former address of a product, category or post | — the visitor is redirected, or gets `410` with `X-Robots-Tag: noindex` | — | Other pages do not name this address as one of their language versions | Left out |
+| A search page, or the catalogue with a search phrase (`/catalog?q=…`) | Not listed, links followed | None | None | Never listed |
+| A category or the catalogue with two or more filters ([*Do not index filtered listings*](#filtered-listings) at its default) | Not listed, links followed | None | None | Not listed |
+| A filter landing page that lists no product (the *Filter landing pages* module page, *Search engines*) | Not listed, links followed | None | None | Not listed |
+| A page set to stay out of search in this language ([details](#page-robots-and-canonical-precedence)) | Not listed | None | None | Left out in this language; its other languages stop naming it |
+| A page that names a canonical page which [applies](#page-robots-and-canonical-inactive) | Listed | The chosen page, in the same language | None | Left out in this language; its other languages stop naming it |
+| Page 2 or later of a category, the catalogue or a filter landing page, without filters and in the default order (the *Filter landing pages* module page, *Page numbers*) | As page 1's own settings say (the rows above); otherwise listed | Itself, at 24 products per page; the page without a number at another page size | None | Only page 1 is listed |
+| A category or the catalogue with one filter, another sort order, or *Next page* | Listed | The listing without filters | Those of the listing without filters | Only the listing without filters is listed |
+| Any other page | Listed | Its own address | Every language version that can be opened, except one kept out of search, one that points to a canonical page, or one whose address a redirect rule covers (the *URL redirects* module page, *Sitemaps*) | Listed in every such language |
+
+**Added on top, whatever the row:**
+
+- [*Default robots*](#search-engine-robots), when it restricts something, is added to every page of
+  the channel. It only adds a restriction: no page can undo it, and it removes no canonical address
+  and no language version. With `NOINDEX` the channel has no sitemap.
+- A page set **not to follow links** adds "do not follow my links" and changes nothing else.
+
+When a language version is left out, the version in the default language included, the others no
+longer name it, and they name no `x-default` when it was the default language's. A page in only one
+language, from the start or once the others are left out, names no language versions at all, neither
+itself nor `x-default`, as its sitemap entry names none.
+
+**When `seo` is switched off**, the page's own settings, *Default robots* and *Do not index filtered
+listings* are withdrawn, there is no sitemap, and former addresses of products, categories and posts
+no longer redirect; the rules of *URL redirects* still apply. The
+search page, the catalogue with a search phrase and an empty filter landing page stay out of search,
+because the storefront's route says so itself.
+
 ## Robots directive and canonical page of a single page {#page-robots-and-canonical}
 
 *Default robots* speaks for a whole sales channel. Two settings speak for one page — a product, a
@@ -632,7 +674,9 @@ these settings existed.
   same audit entry as the product's other changes.
 - **A category or a CMS page**: on the SEO screen, in the *Indexing* section below a language's meta
   tags. A value is for that language on every sales channel, and it is saved with the fields above
-  it, as one entry in the audit log.
+  it, as one entry in the audit log. The language is one of the sales channels' languages. A language
+  no sales channel uses any more is offered only while this page has an override in it, so that you can
+  remove it with *Use inherited*.
 
 Below the fields, *Where the canonical page applies* lists every sales channel and language that
 shows the page: whether the canonical page applies there, and whether that language version is *Left
@@ -642,7 +686,9 @@ out of search also names a canonical page, the editor warns that the canonical p
 ### What wins when settings disagree {#page-robots-and-canonical-precedence}
 
 Read the table from the top. The first row that matches decides, except that *Default robots* and
-*do not follow links* are added on top of whatever the other rows decide.
+*do not follow links* are added on top of whatever the other rows decide. For every case a page can
+be in, filters, page numbers and redirects included, see [What decides what a page tells search
+engines](#page-head-order).
 
 | When | What the page tells search engines |
 | --- | --- |
@@ -846,6 +892,11 @@ are optional inputs for a route that is itself kept out of search. Keep *Default
 `head.robots` is not `null`; a crawler applies the most restrictive of them. The shared test vectors
 are `PAGE_HEAD_VECTORS` in `@endora-commerce/contracts/seo-page-head.vectors`.
 
+Pass the alternates through the channel's public URL redirect map before you pass them as `own`:
+leave out every language whose address a public rule covers, and the `x-default` together with the
+default language, as the reference storefront does in `lib/seo/hreflang-redirects.ts`. The sitemap
+leaves those languages out too; the *URL redirects* module page, *Sitemaps*, describes the rule.
+
 ## Meta-tag resolution
 
 ### Products: Global, Channel, Channel × language
@@ -890,9 +941,17 @@ scope on the caller's transaction, without an audit entry of its own; `catalog`'
 duplicate are its callers, and they check the scope first.
 
 **The product page serves them.** The storefront's product page takes its title, description and
-Open Graph tags from this resolution at the request's sales channel and language. While `seo` is
-switched off the page shows the derived metadata, and every override comes back when the module
-is switched on.
+Open Graph tags from this resolution at the request's sales channel and language, with its own
+address as `og:url`. While `seo` is switched off the page shows the derived metadata, and every
+override comes back when the module is switched on.
+
+**Only an image a link preview can fetch.** Every storefront page names an Open Graph image only
+when its address is an `http(s)` address, after a relative address is resolved against the page's
+origin, as the sitemap lists images. A product whose resolved image is not one, such as an inline
+SVG placeholder (`data:image/svg+xml,…`), names its next image that is: its other gallery images in
+order, then its other images. With none, the page has no `og:image` and no `twitter:image`. The
+product's structured data names the same images, and its own address, and leaves out an empty
+description.
 
 ### Categories and CMS pages
 
@@ -912,7 +971,9 @@ as it is chosen (**Load** reads it again). Leaving a language with unsaved chang
 **The storefront serves them.** A category page and a CMS page take their title, description and
 Open Graph title, description and image from these overrides at the language the page is served
 in, field by field; a field without an override keeps the page's own value — the category's name
-as the title, the CMS page's own meta title, description and sharing image. A category without a
+as the title and the Open Graph title, the CMS page's own meta title, description and sharing image.
+A category page always has Open Graph tags: its name and address, with or without an override. A
+category without a
 description override, and a CMS page with neither an override nor a meta description, has no
 description: the shop's general sentence is never shown as theirs. A CMS page selected as
 the home page carries its overrides at `/`, and there the general sentence fills a missing
@@ -1134,8 +1195,9 @@ a sitemap keeps answering "not built yet" (`503`). The index stays available: on
 answers `503` for that file. With *URL redirects* switched off there are no rules to read, and the
 build succeeds.
 
-The redirects that products, categories and blog posts keep from their former URL keys follow this module's
-switch; the rules of *URL redirects* do not. Switching `seo` off does not stop
+The redirects that products and blog posts keep from their former URL keys follow this module's
+switch; the rules of *URL redirects* do not. A category's former spellings answer whatever this
+switch says: they belong to the category, not to `seo`. Switching `seo` off does not stop
 those rules, and switching URL redirects off does not stop the redirects from former keys: the two
 switches are independent.
 
@@ -1327,7 +1389,7 @@ A problem is shown on the row itself, as a badge and a message that names the fi
 | Message | What to do |
 | --- | --- |
 | *Storefront URL not set* | Enter the channel's *Storefront URL* in *Settings → Sales channels*, or have the deployment's default storefront address (`STOREFRONT_BASE_URL`) set |
-| *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must pass the original host — see [the storefront's host](#sitemap-host-check). The host is reported by the requester and is not verified; the message goes 24 hours after the last such request |
+| *Host header does not match* | A sitemap request reported a host other than the channel's. If it is your storefront's address, the proxy in front of it must pass the original host — see [the storefront's host](#sitemap-host-check). The host is reported by the requester and is not verified. The message goes once requests on the channel's host are seen and none on another host for an hour; with no request on the channel's host it stays 24 hours after the last such request |
 | *Redirect rules could not be read* | The sitemap was not rebuilt, because it could have listed addresses that redirect. It is retried by itself within minutes; if the message stays, look for `seo.sitemap.build_failed` in the server log |
 | *Sitemap rebuild failed* or *was interrupted* | The message names the reason — a module's content with no sitemap source, a worker that stopped, an error — and how old the sitemap still served is |
 
