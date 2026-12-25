@@ -1464,6 +1464,17 @@ export interface OrderRecord {
   payer?: OrderPayer | null;
 }
 
+/** Whether the shop waits for a bank transfer for the order (issue #3291). */
+export function orderAwaitsTransfer(
+  order: Pick<OrderRecord, 'status' | 'paymentStatus'> & { paymentMethodSnapshot: Pick<OrderPaymentMethodSnapshot, 'kind'> },
+): boolean {
+  return (
+    order.paymentMethodSnapshot.kind === 'bank_transfer' &&
+    order.paymentStatus === 'awaiting_payment' &&
+    order.status !== 'cancelled'
+  );
+}
+
 /** One line of an order, as `invoices` reads it. */
 export interface OrderItemRecord {
   id: string;

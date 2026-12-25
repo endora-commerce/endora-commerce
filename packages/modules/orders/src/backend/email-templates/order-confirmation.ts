@@ -2,6 +2,7 @@ import { unitPriceDisplayText } from '@endora-commerce/contracts';
 import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import type {
   EmailMailerSendInput,
+  OrderTransferDetails,
   PaymentEmailRendererPort,
   ShippingEmailRendererPort,
 } from '@endora-commerce/contracts';
@@ -71,6 +72,8 @@ export interface BuildOrderConfirmationEmailInput {
     };
     /** Adapter's e-mail renderer key (adapter.renderers.email), resolved by the caller. */
     paymentRendererKey: string | null;
+    /** How to pay an order that awaits a bank transfer (issue #3302); absent for any other. */
+    transfer?: OrderTransferDetails | null;
     /** Shipping adapter's e-mail renderer key (feature 035), resolved by the caller. */
     shippingRendererKey?: string | null;
     subtotal: string;
@@ -109,6 +112,41 @@ function formatAddress(a: OrderConfirmationAddress, labels: OrderTotalsLabels): 
   return lines.map((l) => `  ${l}`).join('\n');
 }
 
+/**
+ * The payment method and, under it, how to pay by transfer (issue #3302). They share one variable
+ * so that a shop which has edited its template gets the details without editing it again.
+ */
+function paymentText(
+  order: BuildOrderConfirmationEmailInput['order'],
+  renderers: OrderConfirmationRenderers,
+  prose: OrderConfirmationProse,
+): string {
+  const line = renderers.payment.render(order.paymentRendererKey, {
+    name: order.paymentMethodSnapshot.name,
+    kind: order.paymentMethodSnapshot.kind,
+    additionalPrice: Number(order.paymentMethodSnapshot.additionalPrice ?? 0),
+    currency: order.currency,
+  });
+  const { transfer } = order;
+  if (!transfer) return line;
+  if (transfer.kind === 'sent_by_shop') return `${line}\n${prose['email.orderConfirmation.transfer.sentByShop']}`;
+  if (transfer.kind === 'proforma') {
+    return `${line}\n${fillPlaceholders(prose['email.orderConfirmation.transfer.proforma'], { number: transfer.number })}`;
+  }
+  const rows: ReadonlyArray<readonly [string, string]> = [
+    [prose['email.orderConfirmation.transfer.bankAccount'], transfer.bankAccount],
+    [prose['email.orderConfirmation.transfer.bankName'], transfer.bankName],
+    [prose['email.orderConfirmation.transfer.swift'], transfer.swift],
+    [prose['email.orderConfirmation.transfer.title'], transfer.title],
+    [prose['email.orderConfirmation.transfer.amount'], money(order.total, order.currency)],
+  ];
+  return [
+    line,
+    prose['email.orderConfirmation.transfer.account'],
+    ...rows.filter(([, value]) => value).map(([label, value]) => `  ${label}: ${value}`),
+  ].join('\n');
+}
+
 function buildSummaryLines(
   order: BuildOrderConfirmationEmailInput['order'],
   labels: OrderTotalsLabels,
@@ -138,17 +176,14 @@ export function buildOrderConfirmationVariables(
   renderers: OrderConfirmationRenderers,
   /** The totals and address labels in the e-mail's language ({@link resolveOrderTotalsLabels}). */
   labels: OrderTotalsLabels = orderTotalsLabels(input.language),
+  /** The sentences in the e-mail's language; read only for an order that awaits a transfer. */
+  prose: OrderConfirmationProse = ORDER_CONFIRMATION_PROSE_EN,
 ): Record<string, unknown> {
   const { order, items } = input;
   const currency = order.currency;
   const discountTotal = Number(order.discountTotal);
 
-  const paymentLine = renderers.payment.render(order.paymentRendererKey, {
-    name: order.paymentMethodSnapshot.name,
-    kind: order.paymentMethodSnapshot.kind,
-    additionalPrice: Number(order.paymentMethodSnapshot.additionalPrice ?? 0),
-    currency,
-  });
+  const paymentLine = paymentText(order, renderers, prose);
   const shippingLine = renderers.shipping.render(order.shippingRendererKey ?? null, {
     name: order.deliveryMethodSnapshot.name,
     cost: Number(order.deliveryTotal),
@@ -272,12 +307,7 @@ export function buildOrderConfirmationEmail(
       `  ${it.quantity} × ${it.productSnapshot.name} (${it.productSnapshot.sku}) — ${money(it.lineTotal, currency)}`,
   );
 
-  const paymentLine = renderers.payment.render(order.paymentRendererKey, {
-    name: order.paymentMethodSnapshot.name,
-    kind: order.paymentMethodSnapshot.kind,
-    additionalPrice: Number(order.paymentMethodSnapshot.additionalPrice ?? 0),
-    currency,
-  });
+  const paymentLine = paymentText(order, renderers, prose);
 
   // Feature 035 — render the shipping line through the shipping-email renderer
   // registry (adapter renderer or platform default), mirroring the payment line.
