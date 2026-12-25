@@ -109,6 +109,23 @@ language:
 - a key of no product there, and a product that is not available to the caller there, answer the
   same `404 PRODUCT_NOT_FOUND`; an archived product answers `410 PRODUCT_ARCHIVED`.
 
+Some product addresses are first redirected to a language. On a sales channel whose default language
+carries a path prefix, an address without one — such as the `x-default` address `/p/<key>` — is sent
+to a language chosen from the visitor's language cookie or `Accept-Language`. On a channel whose
+default language carries none, `/pl/p/<key>` with that language's prefix is sent to `/p/<key>`. An
+address with `?lang=`, a prefix in upper case and a prefix that several languages of the channel
+share are redirected too. Before each such redirect the reference storefront asks the resolve about
+the key in the language it leads to: when the answer is a redirect with `permanent: true`, the visitor goes
+straight to the product's address in that language with one **308**, rather than to the language first
+and then to the product. This answer is never kept by a shared cache. Any other answer, or none
+within half a second, leaves the language redirect as it was. An address that needs no language
+redirect is not asked about here.
+
+The storefront remembers for a minute that a key has no such redirect for anonymous visitors, so a
+key renamed in that minute takes two redirects until it is over. After three failures in a row it does
+not ask for five seconds. While `seo` is off, a former key is sent to the language, where it is not
+found.
+
 `GET /api/v1/catalog/products/:idOrSlug` accepts an id, a current key at the request's channel and
 language, or a product's Global key — never a redirect. The product detail carries
 `paths: { canonical, alternates, xDefault }`: the page's URL at the request's channel and language,
