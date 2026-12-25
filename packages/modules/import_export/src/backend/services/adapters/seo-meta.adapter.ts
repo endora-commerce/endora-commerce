@@ -10,7 +10,7 @@ import {
   type SeoSheetCellOp,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { ImportFileError, type AdapterImportReport, type ImportExportAdapter, type ImportExportPorts, type ImportFileIssueDetail } from '../adapter.js';
+import { ImportFileError, tooManyRows, type AdapterImportReport, type ImportExportAdapter, type ImportExportPorts, type ImportFileIssueDetail } from '../adapter.js';
 
 /** The rows one export call asks the owner for. Each call reads every page's key again, so few large ones. */
 const EXPORT_PAGE = 10_000;
@@ -97,7 +97,7 @@ export function seoMetaAdapter(
       checkHeader(options.header ?? []);
       if (records.length > SEO_META_SHEET_ROWS_MAX) {
         throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `An SEO metadata file holds at most ${SEO_META_SHEET_ROWS_MAX} rows.`, [
-          { path: 'rows', issue: `the file has ${records.length} rows` },
+          tooManyRows(records.length, SEO_META_SHEET_ROWS_MAX),
         ]);
       }
 

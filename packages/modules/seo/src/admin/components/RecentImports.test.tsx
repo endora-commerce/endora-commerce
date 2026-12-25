@@ -628,7 +628,7 @@ describe('RecentImports — states', () => {
     expect(screen.getByText(tr('recentImports.empty.description'))).toBeTruthy();
     expect(
       screen.getByRole('link', { name: tr('recentImports.empty.action') }).getAttribute('href'),
-    ).toBe('/import-export');
+    ).toBe('/import-export#seo-meta');
   });
 
   it('offers no link to the import centre while import_export is off, and still lists the imports (research R-11)', async () => {

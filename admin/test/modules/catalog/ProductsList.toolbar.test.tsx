@@ -123,7 +123,7 @@ describe('ProductsList — header actions (CAT-02)', () => {
     mount();
     await screen.findByText('Hex bolt');
     const link = await screen.findByRole('link', { name: 'Import / export' });
-    expect(link.getAttribute('href')).toBe('/import-export');
+    expect(link.getAttribute('href')).toBe('/import-export#products');
     expect(screen.queryByRole('button', { name: /productsList\.action\.(import|export)$/ })).toBeNull();
   });
 
