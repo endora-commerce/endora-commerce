@@ -340,8 +340,20 @@ describe('sales-channel access step', () => {
     '/api/v1/cms/blocks/by-code?code=footer',
     '/api/v1/storefront/homepage',
     '/api/v1/storefront/shop-info',
+    '/api/v1/newsletter/status',
+    '/api/v1/newsletter/consents',
   ])('still refuses %s without a session on a closed channel', async (url) => {
     const res = await h.app.inject({ method: 'GET', url, headers: { 'x-sales-channel': 'trade' } });
+    expect(res.statusCode).toBe(403);
+    expect(errorOf(res).code).toBe(ERROR_CODES.SALES_CHANNEL_SIGN_IN_REQUIRED);
+  });
+
+  it.each([
+    ['/api/v1/newsletter/subscribe', { email: 'visitor@example.com', consents: [] }],
+    ['/api/v1/search/record', { phrase: 'drill', resultCount: 1 }],
+    ['/api/v1/storefront/pwa/subscriptions', { endpoint: 'https://push.example.com/1', keys: { p256dh: 'k', auth: 'a' } }],
+  ] as const)('still refuses to write to %s without a session on a closed channel', async (url, payload) => {
+    const res = await h.app.inject({ method: 'POST', url, headers: { 'x-sales-channel': 'trade' }, payload });
     expect(res.statusCode).toBe(403);
     expect(errorOf(res).code).toBe(ERROR_CODES.SALES_CHANNEL_SIGN_IN_REQUIRED);
   });

@@ -15,7 +15,9 @@
     "open, default prefixed /pl": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/",
@@ -29,7 +31,9 @@
     "open, default prefixed /en": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/",
@@ -43,7 +47,9 @@
     "open, default prefixed /pl/p/wiertarka": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/p/wiertarka",
@@ -57,7 +63,9 @@
     "open, default prefixed /en/p/drill": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/p/drill",
@@ -93,7 +101,9 @@
     "open, default prefixed /pl/p/old-key": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/p/old-key",
@@ -118,7 +128,9 @@
     "open, default prefixed /pl/c/narzedzia": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/c/narzedzia",
@@ -132,7 +144,9 @@
     "open, default prefixed /en/c/tools": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/c/tools",
@@ -146,7 +160,9 @@
     "open, default prefixed /pl/o-nas": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/o-nas",
@@ -160,7 +176,9 @@
     "open, default prefixed /en/about-us": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/about-us",
@@ -196,7 +214,9 @@
     "open, default prefixed /pl/blog/post": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/blog/post",
@@ -210,7 +230,9 @@
     "open, default prefixed /en/news/post": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/news/post",
@@ -245,7 +267,9 @@
     "open, default prefixed /pl/cart": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/cart",
@@ -281,7 +305,9 @@
     "open, default prefixed /pl/account/orders": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/account/orders",
@@ -306,7 +332,9 @@
     "open, default prefixed /pl/search?q=x&utm_source=y": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/search",
@@ -332,7 +360,9 @@
     "open, default prefixed /pl/unknown/deep/path": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/unknown/deep/path",
@@ -357,7 +387,9 @@
     "open, default prefixed /pl/%C5%BC%C3%B3%C5%82w": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/%C5%BC%C3%B3%C5%82w",
@@ -371,7 +403,9 @@
     "open, default prefixed /pl/c/x?utm_source=a": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/c/x",
@@ -386,7 +420,9 @@
     "open, default prefixed /pl/gone": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/gone",
@@ -472,7 +508,9 @@
     "open, default prefixed /api/x": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/api/x",
@@ -495,7 +533,9 @@
     "open, default prefixed /pl/login?next=%2Fpl": {
       "status": 200,
       "location": null,
-      "headers": {},
+      "headers": {
+        "x-storefront-anonymous-page": "1"
+      },
       "forwarded": {
         "accept-language": "en",
         "x-pathname": "/login",
@@ -611,7 +651,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/",
@@ -639,7 +680,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/",
@@ -667,7 +709,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/p/drill",
@@ -683,7 +726,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/p/wiertarka",
@@ -699,7 +743,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/p/old-key",
@@ -727,7 +772,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/c/narzedzia",
@@ -755,7 +801,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/c/tools",
@@ -783,7 +830,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/about-us",
@@ -799,7 +847,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/o-nas",
@@ -815,7 +864,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/blog",
@@ -843,7 +893,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/news/post",
@@ -870,7 +921,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/cart",
@@ -898,7 +950,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/checkout",
@@ -914,7 +967,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/account/orders",
@@ -942,7 +996,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/search",
@@ -971,7 +1026,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/unknown-page",
@@ -999,7 +1055,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/Old-Page",
@@ -1134,7 +1191,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/api/x",
@@ -1148,7 +1206,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-robots-tag": "noindex"
+        "x-robots-tag": "noindex",
+        "x-storefront-anonymous-page": "1"
       },
       "forwarded": {
         "x-pathname": "/login",

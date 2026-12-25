@@ -4,6 +4,7 @@ import type { ChannelUrlLanguage } from '@endora-commerce/contracts';
 import type { RobotsPolicyRead } from '../../lib/seo/crawler-policy';
 import type { ReachabilityVerdict } from '../../lib/api/backend-reachability';
 import type { ChannelIdentity, ChannelIdentityRead } from '../../lib/channel/channel-identity';
+import { ANONYMOUS_PAGE_HEADER } from '../../lib/pwa/anonymous-page';
 
 /**
  * Feature 167 — the middleware's language handling, run through the exported
@@ -226,4 +227,48 @@ describe('without a channel identity (FR-019)', () => {
     const response = await middleware(request('/', { 'accept-language': 'en' }));
     expect(response.headers.get('x-middleware-next')).toBe('1');
   });
+});
+
+describe('the mark of a page the service worker may keep for offline use', () => {
+  const mark = async (path: string, headers: Record<string, string> = {}) =>
+    (await middleware(request(path, headers))).headers.get(ANONYMOUS_PAGE_HEADER);
+
+  it('is on a page rendered without a session, prefixed or not', async () => {
+    expect(await mark('/pl/catalog')).toBe('1');
+    state.identity = channel(false);
+    expect(await mark('/catalog')).toBe('1');
+    expect(await mark('/en/p/drill')).toBe('1');
+  });
+
+  it.each(['b2b_session=s1', 'b2b_session=', 'lang=pl-PL; b2b_session=expired'])('is not there with the cookie "%s"', async (cookie) => {
+    state.identity = channel(false);
+    for (const path of ['/', '/catalog', '/en/catalog']) expect(await mark(path, { cookie }), path).toBeNull();
+  });
+
+  it('is not taken from the request', async () => {
+    state.identity = channel(false);
+    const response = await middleware(request('/catalog', { cookie: 'b2b_session=s1', [ANONYMOUS_PAGE_HEADER]: '1' }));
+    expect(response.headers.get(ANONYMOUS_PAGE_HEADER)).toBeNull();
+  });
+
+  it('is on no page of a closed channel, nor where the channel is not known', async () => {
+    state.identity = channel(false, { anonymousAccess: false });
+    for (const path of ['/catalog', '/login', '/offline']) expect(await mark(path), path).toBeNull();
+    state.identity = { kind: 'unknown' };
+    expect(await mark('/catalog')).toBeNull();
+  });
+
+  it('is on no redirect, file or outage notice', async () => {
+    expect(await mark('/catalog')).toBeNull();
+    expect(await mark('/robots.txt')).toBeNull();
+    state.reachability = 'unreachable';
+    expect(await mark('/pl/catalog')).toBeNull();
+  });
+});
+
+it('renders the offline page, which the browser keeps, with the language cookie alone', async () => {
+  const cookieOf = async (cookie: string) => forwarded(await middleware(request('/offline', { cookie }))).get('cookie');
+  expect(await cookieOf('b2b_session=s1; lang=pl-PL; b2b_cart_anon=c1')).toBe('lang=pl-PL');
+  expect((await cookieOf('b2b_session=s1')) ?? '').toBe('');
+  expect(forwarded(await middleware(request('/pl/catalog', { cookie: 'b2b_session=s1' }))).get('cookie')).toBe('b2b_session=s1');
 });

@@ -19,10 +19,16 @@ workera oraz opcjonalne powiadomienia push za warstwą niezależną od dostawcy.
   włączenie pamięci podręcznej i powiadomień push ustawia się w **Settings → PWA**. Każda wartość
   może być globalna albo nadpisana dla kanału sprzedaży. Zmiany zaczynają obowiązywać po około
   minucie, bez wdrożenia.
+  Nazwę aplikacji, kolory i ikony można odczytać bez logowania, także w kanale zamkniętym dla
+  niezalogowanych: przeglądarka potrzebuje ich do zainstalowania aplikacji.
 - **Szybszy storefront, odporniejszy na brak sieci** — przy włączonej pamięci podręcznej kolejne
-  wizyty wczytują szkielet strony z urządzenia, a po utracie połączenia pojawia się czytelna strona
-  offline. Ceny, stany magazynowe i koszyk nigdy nie trafiają do pamięci podręcznej — zawsze
-  pokazują aktualne dane.
+  wizyty wczytują pliki skryptów i stylów sklepu z urządzenia. Strony zawsze pochodzą ze sklepu,
+  dopóki jest połączenie, więc ceny, stany magazynowe i koszyk są aktualne. Po utracie połączenia
+  strona główna, listy produktów, strony produktów i wyniki wyszukiwania oglądane wcześniej bez
+  logowania pokazują się tak, jak wyglądały wtedy, razem z cenami publicznymi; każdą inną stronę
+  zastępuje czytelna strona offline. Dotyczy to adresów bez prefiksu języka; strona pod `/en/…` nie
+  jest jeszcze zachowywana. Strona oglądana przez zalogowanego klienta nigdy nie zostaje na
+  urządzeniu, podobnie jak żadna strona kanału zamkniętego dla niezalogowanych.
 - **Powiadomienia push** — po włączeniu kupujący mogą sami zgodzić się na powiadomienia. W panelu
   administracyjnym można wysłać wiadomość do wszystkich albo do wybranych odbiorców; panel najpierw
   prosi o potwierdzenie, a przy wysyłce do wszystkich podaje liczbę subskrybowanych urządzeń, bo
@@ -146,7 +152,16 @@ według `(message_id, subscription_id)`; martwe endpointy (`404`/`410`) są auto
 Nazwy pamięci podręcznej zawierają identyfikator buildu. Przy każdym wdrożeniu ustaw
 `NEXT_PUBLIC_BUILD_ID` (storefront) i `VITE_BUILD_ID` (panel). Service worker storefrontu nie wywołuje
 sam `skipWaiting` — `PwaRegister` pokazuje komunikat „dostępna nowa wersja” i aktywuje ją dopiero po
-kliknięciu użytkownika, więc aktualizacja nigdy nie przerywa trwającej pracy.
+kliknięciu użytkownika, więc aktualizacja nigdy nie przerywa trwającej pracy. Nowy worker przy
+aktywacji usuwa wszystko, co zachował poprzedni.
+
+### Strony zachowywane na czas braku sieci
+
+`storefront/public/service-worker.js` odpowiada na wejście na stronę z sieci, a zachowanej kopii używa
+tylko wtedy, gdy żądanie się nie powiedzie. Zachowuje stronę tylko wtedy, gdy odpowiedź ma nagłówek
+`x-storefront-anonymous-page`, który `storefront/middleware.ts` dodaje do strony pobranej bez
+ciasteczka sesji w kanale otwartym dla niezalogowanych. Te dwa pliki należą do siebie: storefront, który
+przejmie worker bez middleware, nie zachowa żadnej strony na czas braku sieci.
 
 ## Lista kontrolna przed publikacją w sklepach z aplikacjami
 
