@@ -423,6 +423,14 @@ has committed, and never for one that was refused or rolled back. The
 customer's approval or rejection e-mail follows the commit, and a message
 that cannot be sent does not undo the transition.
 
+The e-mail is written in the language recorded on the buyer's account, with the
+template of the sales channel the company registered on
+(`organizations.registered_sales_channel_id`). When the company is no longer
+connected to that channel, or the channel is not active or was deleted, the
+default channel's template is used. A company registered before 0.117.0 has no such record: its
+only channel is used, and with several the default one. An account with no
+recorded language gets the default language of the channel used.
+
 The legacy `suspended` status was renamed to `blocked` by migration
 `20260611T140349_organizations_consolidation.ts`, which writes an explanatory
 `blocked_reason` on every remapped row (it writes no audit-log entry).
@@ -1332,6 +1340,9 @@ so it is a migration of `name_search`, not an edit.
   organization with `vat_status = vat_exempt` a `vat_payer`, as a new one is created. One whose
   VAT status an operator or an integration set, by the audit log, keeps it. The log line of the
   migration says how many were changed and how many were left. Placed orders are not changed.
+- `20261224T230137_organizations_registered_sales_channel.ts` — adds
+  `organizations.registered_sales_channel_id`, the channel a company registered on. Existing
+  companies keep `null`.
 
 ### Personal organizations (B2C)
 
