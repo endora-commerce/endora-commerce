@@ -76,8 +76,9 @@ export function OrganizationAssignmentField({
   const label = t('detail.field.organization');
   // Issue #3239 — a customer whose organization is their own personal one has
   // nothing to be detached from: the request succeeds and changes nothing. The
-  // customer read does not say which kind it is, so the organization is read;
-  // while that is unknown, or if it fails, the action stays offered as before.
+  // customer read does not say which kind it is, so the organization is read,
+  // and the action appears once it says a company — not offered and then taken
+  // back. If the read fails, the action is offered as before.
   const [isPersonal, setIsPersonal] = useState<boolean | null>(null);
   useEffect(() => {
     if (!organizationId || !canManage) return;
@@ -88,7 +89,7 @@ export function OrganizationAssignmentField({
         if (live) setIsPersonal(res.data.isPersonal === true);
       })
       .catch(() => {
-        if (live) setIsPersonal(null);
+        if (live) setIsPersonal(false);
       });
     return (): void => {
       live = false;
@@ -140,7 +141,7 @@ export function OrganizationAssignmentField({
           {t('detail.org.assign')}
         </Button>
       </div>
-      {organizationId && canManage && isPersonal !== true ? (
+      {organizationId && canManage && isPersonal === false ? (
         <div className="space-y-1">
           <Button
             variant="ghost"
