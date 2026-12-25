@@ -3084,5 +3084,5 @@
   "seededHooks.register.bottom.name": "Strona rejestracji — dół",
   "module.name": "CMS",
   "module.description": "Strony, bloki, szablony i haki do zarządzania treścią.",
-  "pageEditor.readOnly": "Możesz przeglądać tę stronę, ale nie możesz jej zmienić. Zmiana stron CMS wymaga uprawnienia do edycji treści CMS."
+  "pageEditor.readOnly": "Możesz obejrzeć tę stronę, ale nie możesz jej zmieniać. Zmiana stron CMS wymaga uprawnienia do edycji treści CMS."
 }
