@@ -21,7 +21,7 @@ const mfa = {
   recoveryFlash: null as string[] | null,
   setup: null as { secret: string; otpauthUri: string } | null,
 };
-const verify = { fails: false };
+const session = { cookie: 'session' as string | null };
 
 vi.mock('../../lib/server-context', () => ({
   getServerContext: vi.fn(async () => ({
@@ -38,7 +38,7 @@ vi.mock('../../lib/api/federated-sign-in', () => ({ getFederatedSignInProviders:
 vi.mock('../../components/newsletter/NewsletterConsent', () => ({ NewsletterConsent: () => null }));
 vi.mock('../../lib/dictionary/pickers/CountryPicker', () => ({ CountryPicker: () => null }));
 vi.mock('../../lib/session', () => ({
-  getSessionCookie: vi.fn(async () => 'session'),
+  getSessionCookie: vi.fn(async () => session.cookie),
   getMfaChallengeCookie: vi.fn(async () => 'challenge'),
   getMfaSetupTicketCookie: vi.fn(async () => ({
     setupTicket: 'ticket',
@@ -57,9 +57,6 @@ vi.mock('../../lib/api/mfa', () => ({
   getMfaStatus: vi.fn(async () => mfa.status),
 }));
 vi.mock('../../lib/api/auth', () => ({
-  verifyEmail: vi.fn(async () => {
-    if (verify.fails) throw new Error('network');
-  }),
   registerOrganization: vi.fn(),
 }));
 // Feature 173 — the registration page renders the registry lookup when it is on.
@@ -127,7 +124,7 @@ beforeEach(() => {
   };
   mfa.recoveryFlash = null;
   mfa.setup = null;
-  verify.fails = false;
+  session.cookie = 'session';
 });
 
 inBoth('the sign-in page', () => render(LoginPage), {
@@ -232,19 +229,34 @@ inBoth('the password updated page', () => render(ResetConfirmPage, { status: 'do
   'pl-PL': ['Hasło zostało zmienione', 'Przejdź do logowania'],
 });
 
-inBoth('the verified e-mail', () => render(VerifyPage, { token: 'abc' }), {
+const verifySignedOut = (params: Record<string, string>) => () => {
+  session.cookie = null;
+  return render(VerifyPage, params);
+};
+
+inBoth('the page of a verification link', () => render(VerifyPage, { token: 'abc' }), {
+  'en-US': ['Email verification', 'Confirm that this email address is yours.', 'Confirm address'],
+  'pl-PL': ['Weryfikacja adresu e-mail', 'Potwierdź, że ten adres e-mail należy do Ciebie.', 'Potwierdź adres'],
+});
+
+inBoth('a verification that failed for want of an answer', () => render(VerifyPage, { token: 'abc', error: 'failed' }), {
+  'en-US': ['Verification failed. Try again.', 'Confirm address'],
+  'pl-PL': ['Weryfikacja nie powiodła się. Spróbuj ponownie.', 'Potwierdź adres'],
+});
+
+inBoth('the verified e-mail', verifySignedOut({ status: 'done' }), {
   'en-US': ['Email verification', 'Your email is verified.', 'Sign in to continue'],
   'pl-PL': ['Weryfikacja adresu e-mail', 'Twój adres e-mail został zweryfikowany.', 'Zaloguj się, aby kontynuować'],
 });
 
-describe('a verification that failed for want of an answer', () => {
-  it('says so in the page language', async () => {
-    verify.fails = true;
-    context.locale = 'pl-PL';
-    const html = await render(VerifyPage, { token: 'abc' });
-    expect(html).toContain('Weryfikacja nie powiodła się.');
-    expect(html).toContain('Potrzebujesz nowego linku?');
-  });
+inBoth('the verified e-mail of a signed-in customer', () => render(VerifyPage, { status: 'done' }), {
+  'en-US': ['Your email is verified.', 'Go to your account'],
+  'pl-PL': ['Twój adres e-mail został zweryfikowany.', 'Przejdź do swojego konta'],
+});
+
+inBoth('a verification link that was refused', () => render(VerifyPage, { status: 'invalid' }), {
+  'en-US': ['This link is invalid or has expired.', 'Send it again from your account'],
+  'pl-PL': ['Ten link jest nieprawidłowy lub wygasł.', 'Wyślij go ponownie ze swojego konta'],
 });
 
 inBoth('the account security page with 2FA off', () => render(SecurityPage), {
