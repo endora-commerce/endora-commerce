@@ -1,6 +1,7 @@
 'use server';
 
 import { headers } from 'next/headers';
+import { ERROR_CODES, taxIdProblem } from '@endora-commerce/contracts';
 import { registerOrganization } from '../../../lib/api/auth';
 import { StorefrontApiError } from '../../../lib/api/client';
 import { getRegistrationCustomFields } from '../../../lib/api/custom-field-input';
@@ -14,6 +15,7 @@ import {
   lookupStateOf,
   refusedRegistration,
   valuesFromFormData,
+  type RegisterCustomFieldGroups,
   type RegisterFormState,
   type RegisterFormValues,
   type RegisterLookupState,
@@ -69,12 +71,32 @@ async function lookupOrEmpty(values: Pick<RegisterFormValues, 'taxId' | 'country
   return await lookupCompany({ taxId: values.taxId, country: values.country, forwardedFor: await forwardedFor() });
 }
 
+/** Issue #3292 — a refused tax id, said at its field and in the form's alert. */
+function refusedTaxId(
+  previous: RegisterFormState,
+  formData: FormData,
+  message: string,
+  customFields: RegisterCustomFieldGroups,
+): RegisterFormState {
+  const refusal = { code: ERROR_CODES.ORGANIZATION_TAX_ID_INVALID, message };
+  return refusedRegistration(previous, formData, refusal, {
+    customFields,
+    fieldErrors: { 'organization.taxId': refusal },
+  });
+}
+
 export async function registerFormAction(previous: RegisterFormState, formData: FormData): Promise<RegisterFormState> {
   const values = valuesFromFormData(formData);
   const { locale, ctx } = await getServerContext();
   const customFields = customFieldsFromFormData(formData, await getRegistrationCustomFields({ locale }));
   if (formData.get('intent') === 'lookup') {
     return applyLookupOutcome({ ...previous, values, customFields: customFields.typed }, await lookupOrEmpty(values));
+  }
+
+  // Issue #3292 — the backend's own rule, before anything is sent: a Polish tax id whose last
+  // digit does not match is refused at its field, with everything typed kept.
+  if (taxIdProblem({ taxId: values.taxId, country: values.country }) !== null) {
+    return refusedTaxId(previous, formData, tForLocale(locale)('auth.register.taxIdChecksum'), customFields.typed);
   }
 
   const registryLookupId = lookupIdFromFormData(formData);
@@ -111,6 +133,9 @@ export async function registerFormAction(previous: RegisterFormState, formData: 
       ctx,
     );
   } catch (err) {
+    if (err instanceof StorefrontApiError && err.code === ERROR_CODES.ORGANIZATION_TAX_ID_INVALID) {
+      return refusedTaxId(previous, formData, tForLocale(locale)('auth.register.taxIdChecksum'), customFields.typed);
+    }
     if (err instanceof StorefrontApiError) {
       return refusedRegistration(
         previous,

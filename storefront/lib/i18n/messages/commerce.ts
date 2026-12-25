@@ -350,6 +350,8 @@ export const commerce = defineMessages({
       'The credit limit is held in a different currency than this order. Pay with another method, or ask your account manager for a credit limit in this currency.',
     'commerce.error.ADDRESS_NOT_OWNED':
       'That address does not belong to your organization. Choose one of your organization’s saved addresses, or add a new one.',
+    'commerce.error.ORDER_BILLING_TAX_ID_INVALID':
+      'Check the tax ID: the last digit does not match. Go back to checkout and correct the billing tax ID.',
     'commerce.error.ORGANIZATION_SUSPENDED':
       'This organization is not active, so orders cannot be placed. Contact your sales representative to have it reactivated.',
     'commerce.error.QUOTE_VALIDITY_ENDED':
@@ -708,6 +710,8 @@ export const commerce = defineMessages({
       'Limit kupiecki jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kupiecki w tej walucie.',
     'commerce.error.ADDRESS_NOT_OWNED':
       'Ten adres nie należy do Twojej organizacji. Wybierz jeden z zapisanych adresów organizacji albo dodaj nowy.',
+    'commerce.error.ORDER_BILLING_TAX_ID_INVALID':
+      'Sprawdź numer NIP: ostatnia cyfra się nie zgadza. Wróć do zamówienia i popraw NIP do faktury.',
     'commerce.error.ORGANIZATION_SUSPENDED':
       'Ta organizacja nie jest aktywna, więc nie można składać zamówień. Skontaktuj się ze swoim opiekunem handlowym, aby ją ponownie aktywować.',
     'commerce.error.QUOTE_VALIDITY_ENDED':
