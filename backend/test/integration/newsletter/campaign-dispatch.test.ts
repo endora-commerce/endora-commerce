@@ -122,6 +122,43 @@ describe('newsletter campaign dispatch (US2)', () => {
     expect(provider.sent.every((m) => m.headers?.['List-Unsubscribe'])).toBe(true);
   });
 
+  it('sends the embedded blocks in the language of the campaign, and an unsubscribe link', async () => {
+    const languages: string[] = [];
+    service = new NewsletterCampaignDispatchService({
+      ...(service as unknown as { deps: ConstructorParameters<typeof NewsletterCampaignDispatchService>[0] }).deps,
+      resolveEmbeds: async (language) => {
+        languages.push(language);
+        return { blocks: { promo: textTree('From the block') }, templates: {} };
+      },
+    });
+    const em = db.em();
+    const tag = em.create(NewsletterTag, { code: 'promo', name: 'Promo' });
+    const a = em.create(NewsletterSubscriber, { email: 'a@x.test', status: 'active' });
+    await em.flush();
+    em.create(NewsletterSubscriberTag, { subscriberId: a.id, tagId: tag.id });
+    const campaign = em.create(NewsletterCampaign, {
+      name: 'C',
+      subject: 'S',
+      content: {
+        root: { props: {} },
+        content: [{ type: 'transactional_emails.EmailInsertBlock', props: { id: 'e', code: 'promo' } }],
+        zones: {},
+      },
+      language: 'pl-PL',
+      targetType: 'tag',
+      targetTagIds: [tag.id],
+    });
+    await em.flush();
+
+    await service.dispatchCampaign(campaign.id);
+
+    expect(languages).toEqual(['pl-PL']);
+    const [message] = provider.sent;
+    expect(message?.html).toContain('From the block');
+    expect(message?.html).toMatch(/<a href="https:\/\/api\.shop\.test\/api\/v1\/newsletter\/unsubscribe\?token=[^"]+"[^>]*>Wypisz się<\/a>/);
+    expect(message?.text).toContain('/api/v1/newsletter/unsubscribe?token=');
+  });
+
   it('is idempotent — a second dispatch claims and sends nothing new', async () => {
     const em = db.em();
     const tag = em.create(NewsletterTag, { code: 'promo', name: 'Promo' });

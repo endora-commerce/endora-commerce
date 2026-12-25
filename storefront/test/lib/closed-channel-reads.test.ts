@@ -72,13 +72,20 @@ describe('a public read on a closed channel', () => {
     ['category tree', getCategoryTree],
     ['category key', (ctx) => resolveCategoryKey('tools', ctx)],
     ['blog index', (ctx) => getBlogIndex(ctx, undefined)],
-    ['delivery methods', listDeliveryMethods],
     ['payment methods', listPaymentMethods],
   ])('answers a signed-in buyer, and refuses an anonymous visitor: %s', async (_name, read) => {
     await expect(read(buyer('a'))).resolves.toBeDefined();
     expect(sent.map(({ cookie }) => cookie)).toEqual([undefined, 'b2b_session=a']);
     newRender();
     await expect(read(ANONYMOUS)).rejects.toMatchObject(REFUSED);
+  });
+
+  it('reads the delivery methods as the signed-in buyer at once, and refuses an anonymous visitor', async () => {
+    await expect(listDeliveryMethods(buyer('a'))).resolves.toBeDefined();
+    expect(sent.map(({ cookie }) => cookie)).toEqual(['b2b_session=a']);
+    expect(sent[0]!.init).toMatchObject({ cache: 'no-store' });
+    newRender();
+    await expect(listDeliveryMethods(ANONYMOUS)).rejects.toMatchObject(REFUSED);
   });
 
   // The middleware sends an anonymous visitor to sign in, except from a file-like address (`/blog/x.jpg`).

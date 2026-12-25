@@ -109,6 +109,22 @@ beforeEach(() => {
 
 const mentionsLegacy = (text: string): boolean => text.toLowerCase().includes(LEGACY.toLowerCase());
 
+describe('an old spelling outside ASCII', () => {
+  // The App Router hands a page its segment percent-encoded; the backend is asked for the key itself.
+  it('is resolved as the key it spells, and answers its 308', async () => {
+    const key = 'Śruby_M8';
+    catalog.resolveCategoryKey.mockImplementation(async (asked: string, ctx: { locale?: string }) =>
+      answer(asked === key ? LEGACY : asked, ctx.locale ?? 'pl-PL'),
+    );
+    const params = Promise.resolve({ slug: encodeURIComponent(key) });
+    await expect(page.default({ params, searchParams: Promise.resolve({}) } as never)).rejects.toMatchObject({
+      path: '/pl/c/akcesoria-ogrodowe',
+    });
+    await page.generateMetadata({ params } as never);
+    expect(catalog.resolveCategoryKey.mock.calls.map(([asked]) => asked)).toEqual([key, key]);
+  });
+});
+
 describe('no recorded old spelling is emitted by the storefront', () => {
   it.each(['pl-PL', 'en-US'])('the page reached through the legacy 308 (%s) declares no old spelling', async (language) => {
     server.locale = language;

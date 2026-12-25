@@ -31,6 +31,7 @@ import {
 import { CategorySelect, CmsPagePicker, ProductPicker, RowActionMenu, RowActionMenuItem } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { SeoMetaScopeEditor } from './SeoMetaScopeEditor.js';
+import { usePageName } from '../lib/use-page-name.js';
 import { RecentImports } from '../components/RecentImports.js';
 import {
   seoEntityTypeLabels,
@@ -953,6 +954,16 @@ function MetaEditorCard(): ReactNode {
   const chosenOffered = offered.includes(chosenType);
   const entityType: SeoEntityType = chosenOffered ? chosenType : 'product';
   const entityId = chosenOffered ? chosenId : '';
+  const shownRef = useRef({ entityType, entityId });
+  shownRef.current = { entityType, entityId };
+  // A page opened by a link was never searched for, so the picker does not know its name.
+  const cmsPageName = usePageName(entityType === 'cms_page' && entityId !== '' ? { entityType, entityId } : null, true);
+  // Another type or page takes the editor away: it asks first about a draft not saved.
+  const leaveEditor = useRef<((action: () => void) => void) | null>(null);
+  const leaving = useCallback((action: () => void): void => {
+    if (leaveEditor.current) leaveEditor.current(action);
+    else action();
+  }, []);
   // Feature 163 (owner decision UX-4 = A) — `?entityType=product&entityId=<id>` opens the
   // screen on that entity; the product editor's SEO link points here. Applied on mount and on
   // every navigation to such an address, the same one again included (each has its own location
@@ -969,15 +980,23 @@ function MetaEditorCard(): ReactNode {
   const linkedLanguage = searchParams.get('language');
   /** The last deep link applied: its language, and a number bumped by every application. */
   const [link, setLink] = useState<{ readonly language: string | null; readonly seq: number }>({ language: null, seq: 0 });
-  const appliedKeyRef = useRef<string | null>(null);
+  /** The address last seen, and whether its link was applied: Back to an earlier address applies it again. */
+  const addressRef = useRef<{ key: string; applied: boolean } | null>(null);
   useEffect(() => {
-    if (appliedKeyRef.current === location.key) return;
+    if (addressRef.current?.key !== location.key) addressRef.current = { key: location.key, applied: false };
+    if (addressRef.current.applied) return;
     if (!isOfferedType(offered, linkedType) || !isEntityId(linkedId)) return;
-    appliedKeyRef.current = location.key;
-    setEntityType(linkedType);
-    setEntityId(linkedId);
-    setLink((previous) => ({ language: isLanguageTag(linkedLanguage) ? linkedLanguage : null, seq: previous.seq + 1 }));
-  }, [offered, location.key, linkedType, linkedId, linkedLanguage]);
+    addressRef.current.applied = true;
+    const apply = (): void => {
+      setEntityType(linkedType);
+      setEntityId(linkedId);
+      setLink((previous) => ({ language: isLanguageTag(linkedLanguage) ? linkedLanguage : null, seq: previous.seq + 1 }));
+    };
+    // The page already open stays open, and its editor asks about a change of language itself.
+    const shown = shownRef.current;
+    if (shown.entityType === linkedType && shown.entityId === linkedId) apply();
+    else leaving(apply);
+  }, [offered, location.key, linkedType, linkedId, linkedLanguage, leaving]);
 
   // Spec 216 (design audit T099, B4) — a deep link applied here (a Recent imports conflict, which
   // only changes this page's address) brings the editor into view and puts focus on its heading:
@@ -1010,9 +1029,12 @@ function MetaEditorCard(): ReactNode {
             aria-label={tSeo('entityType.label')}
             value={entityType}
             onChange={(e): void => {
-              setEntityType(e.target.value as SeoEntityType);
-              setEntityId('');
-              forgetLinkedLanguage();
+              const next = e.target.value as SeoEntityType;
+              leaving(() => {
+                setEntityType(next);
+                setEntityId('');
+                forgetLinkedLanguage();
+              });
             }}
           >
             {offered.map((et) => (
@@ -1025,10 +1047,13 @@ function MetaEditorCard(): ReactNode {
             <EntityPicker
               type={entityType}
               value={entityId}
-              onChange={(id): void => {
-                setEntityId(id);
-                forgetLinkedLanguage();
-              }}
+              valueLabel={cmsPageName}
+              onChange={(id): void =>
+                leaving(() => {
+                  setEntityId(id);
+                  forgetLinkedLanguage();
+                })
+              }
             />
           </div>
         </div>
@@ -1050,6 +1075,7 @@ function MetaEditorCard(): ReactNode {
             entityId={entityId}
             linkedLanguage={link.language ?? undefined}
             linkSeq={link.seq}
+            leaveRef={leaveEditor}
           />
         ) : null}
       </CardContent>
@@ -1061,6 +1087,8 @@ function MetaEditorCard(): ReactNode {
 function EntityPicker(props: {
   readonly type: SeoEntityType;
   readonly value: string;
+  /** The name of a CMS page chosen by its address; the other pickers read theirs. */
+  readonly valueLabel?: string | undefined;
   readonly onChange: (id: string) => void;
 }): ReactNode {
   const value = props.value || null;
@@ -1071,7 +1099,7 @@ function EntityPicker(props: {
     case 'category':
       return <CategorySelect value={value} onChange={onChange} />;
     case 'cms_page':
-      return <CmsPagePicker value={value} onChange={onChange} />;
+      return <CmsPagePicker value={value} onChange={onChange} {...(props.valueLabel !== undefined ? { selectedLabel: props.valueLabel } : {})} />;
   }
 }
 
