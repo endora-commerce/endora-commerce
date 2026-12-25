@@ -1,0 +1,131 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CustomerPasswordResetPort } from '@endora-commerce/contracts';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
+
+/**
+ * Issue #3174 — a completed password reset verifies the address its link was
+ * sent to, as the verification link of that address does: the same Command, so
+ * a request to join a company that waits for the address is submitted with it.
+ * Only while the address is still the account's.
+ */
+const POLICY = 'organizations.registration.conflict_policy';
+const PASSWORD = 'a-very-strong-password-3174!';
+const NEXT = 'another-strong-password-3174!';
+
+describe('a completed password reset verifies the e-mail address (issue #3174)', () => {
+  let h: BackendServerHandle;
+  const stamp = Date.now().toString().slice(-8);
+  let seq = 0;
+  const sql = <T extends object[] = object[]>(query: string, params: unknown[] = []) =>
+    h.em().fork().getConnection().execute(query, params) as Promise<T>;
+  const resets = () => h.container.resolve<CustomerPasswordResetPort>('passwordResetService');
+
+  async function registrant(): Promise<{ id: string; organizationId: string; email: string }> {
+    const company = await seedAdHocOrganization(h.em().fork(), `Reset company ${stamp} ${seq++}`);
+    const email = `reset-3174-${stamp}-${seq++}@example.test`;
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/organizations/register',
+      payload: {
+        organization: {
+          name: `Reset typed ${stamp}`,
+          taxId: company.taxId,
+          registeredAddress: { street: 'ul. Resetowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+        },
+        firstUser: { email, password: PASSWORD, firstName: 'Reg', lastName: 'Istrant' },
+        acceptedTermsVersion: '1.0.0',
+      },
+    });
+    expect(res.statusCode, res.body).toBe(202);
+    const [row] = await sql<Array<{ id: string; organization_id: string }>>(
+      `select "id", "organization_id" from "customer_accounts" where "email" = ?`,
+      [email],
+    );
+    return { id: row!.id, organizationId: row!.organization_id, email };
+  }
+
+  const confirm = async (token: string, newPassword = NEXT) =>
+    (await h.app.inject({ method: 'POST', url: '/api/v1/auth/password-reset/confirm', payload: { token, newPassword } })).statusCode;
+
+  async function state(account: { id: string; organizationId: string }) {
+    const [row] = await sql<Array<{ email_verified_at: Date | null; password_set_at: Date | null }>>(
+      `select "email_verified_at", "password_set_at" from "customer_accounts" where "id" = ?`,
+      [account.id],
+    );
+    const requests = await sql<Array<{ state: string }>>(
+      `select "state" from "organization_join_requests" where "customer_account_id" = ?`,
+      [account.id],
+    );
+    const entries = await sql<Array<{ action: string }>>(
+      `select "action" from "audit_log_entries" where "object_id" in (?, ?) and "action" in ('customer_account.password_reset', 'customer_account.email_verified', 'organization.email_verified') order by "action"`,
+      [account.id, account.organizationId],
+    );
+    return { verified: row!.email_verified_at !== null, requests: requests.map((r) => r.state), entries: entries.map((e) => e.action) };
+  }
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    await h.settings.adminService.setValueForAllChannels(POLICY, 'join_request', null, { actorAdminUserId: null });
+  });
+  afterAll(async () => {
+    await h.settings.adminService.setValueForAllChannels(POLICY, 'refuse', null, { actorAdminUserId: null });
+    await teardownBackendServer(h);
+  });
+
+  it('verifies the account and submits the request that waited for the address', async () => {
+    const account = await registrant();
+    expect(await state(account)).toEqual({ verified: false, requests: ['awaiting_email_confirmation'], entries: [] });
+
+    const { rawToken } = await resets().issueResetToken(account.email);
+    expect(await confirm(rawToken!)).toBe(200);
+    const after = {
+      verified: true,
+      requests: ['pending'],
+      entries: ['customer_account.email_verified', 'customer_account.password_reset', 'organization.email_verified'],
+    };
+    expect(await state(account)).toEqual(after);
+
+    // Verified already: the next reset sets the password and verifies nothing again.
+    const second = await resets().issueResetToken(account.email);
+    expect(await confirm(second.rawToken!, PASSWORD)).toBe(200);
+    expect((await state(account)).entries).toEqual([
+      'customer_account.email_verified',
+      'customer_account.password_reset',
+      'customer_account.password_reset',
+      'organization.email_verified',
+    ]);
+  });
+
+  it('verifies through the link an administrator had sent, too', async () => {
+    const account = await registrant();
+    const issued = await resets().issueResetTokenForAccount(account.id);
+    expect(issued.recipientEmail).toBe(account.email);
+    expect(await confirm(issued.rawToken!)).toBe(200);
+    expect((await state(account)).verified).toBe(true);
+  });
+
+  it.each([
+    ['the account has another address by then', `update "customer_accounts" set "email" = 'moved-' || "email" where "id" = ?`],
+    ['the link was issued before it was bound to an address', `update "password_reset_tokens" set "recipient_proof" = null where "customer_account_id" = ?`],
+  ])('verifies nothing when %s', async (_label, change) => {
+    const account = await registrant();
+    const { rawToken } = await resets().issueResetToken(account.email);
+    await sql(change, [account.id]);
+    expect(await confirm(rawToken!)).toBe(200);
+    expect(await state(account)).toEqual({
+      verified: false,
+      requests: ['awaiting_email_confirmation'],
+      entries: ['customer_account.password_reset'],
+    });
+  });
+
+  it('stores and records neither the address nor the token beside the proof', async () => {
+    const account = await registrant();
+    const { rawToken } = await resets().issueResetToken(account.email);
+    const [row] = await sql(`select * from "password_reset_tokens" where "customer_account_id" = ?`, [account.id]);
+    expect((row as { recipient_proof: string }).recipient_proof).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(row)).not.toContain(account.email);
+    expect(JSON.stringify(row)).not.toContain(rawToken!);
+  });
+});

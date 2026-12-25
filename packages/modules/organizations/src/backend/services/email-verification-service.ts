@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountMemberCommandPort, CustomerAccountReadPort } from '@endora-commerce/contracts';
+import type { CustomerAccountMemberCommandPort, CustomerAccountReadPort, CustomerPasswordResetResult } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { Organization } from '../entities/organization.entity.js';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
@@ -10,6 +10,7 @@ import {
   verificationTokenRefused,
   type EmailVerificationJoinRequests,
   type EmailVerifiedOutcome,
+  type VerifyEmailCommandInput,
 } from '../commands/verify-email.command.js';
 
 export type { EmailVerificationJoinRequests } from '../commands/verify-email.command.js';
@@ -80,15 +81,12 @@ export class EmailVerificationService {
     }
 
     try {
-      return await this.deps.commandBus.run(
-        makeVerifyEmailCommand(
-          {
-            stamp: this.deps.accounts.commands,
-            ...(this.deps.joinRequests ? { joinRequests: this.deps.joinRequests } : {}),
-          },
-          { tokenId: token.id, customerAccountId: customer.id, provenEmail: customer.email, organizationId: organization.id, now: new Date() },
-        ),
-      );
+      return await this.#run({
+        tokenId: token.id,
+        customerAccountId: customer.id,
+        provenEmail: customer.email,
+        organizationId: organization.id,
+      });
     } catch (err) {
       // The other of two clicks at once consumed the token first and has committed.
       if (!(err instanceof VerificationTokenConsumed)) throw err;
@@ -96,6 +94,38 @@ export class EmailVerificationService {
       if (!verified) throw err;
       return alreadyVerified(verified, organization.id);
     }
+  }
+
+  /**
+   * Issue #3174 — a completed password reset proved an address: the person
+   * opened a link sent to it. Verifies the account as its own verification link
+   * would, and answers whether it did. An account that is verified already, was
+   * removed or has another address by now is left alone.
+   */
+  async verifyFromPasswordReset(reset: CustomerPasswordResetResult): Promise<boolean> {
+    if (reset.provenEmail === null) return false;
+    const customer = await this.deps.accounts.read.findById(reset.customerAccountId);
+    if (!customer || customer.deletedAt || customer.emailVerifiedAt || !customer.organizationId) return false;
+    if (customer.email !== reset.provenEmail) return false;
+    await this.#run({
+      tokenId: null,
+      customerAccountId: customer.id,
+      provenEmail: reset.provenEmail,
+      organizationId: customer.organizationId,
+    });
+    return true;
+  }
+
+  #run(input: Omit<VerifyEmailCommandInput, 'now'>): Promise<EmailVerifiedOutcome> {
+    return this.deps.commandBus.run(
+      makeVerifyEmailCommand(
+        {
+          stamp: this.deps.accounts.commands,
+          ...(this.deps.joinRequests ? { joinRequests: this.deps.joinRequests } : {}),
+        },
+        { ...input, now: new Date() },
+      ),
+    );
   }
 
   /**

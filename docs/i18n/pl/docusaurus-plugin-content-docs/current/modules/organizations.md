@@ -25,7 +25,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `POST /api/v1/auth/customer/login` | anonimowy | Logowanie klienta → ustawia ciasteczko `b2b_session`; łączy koszyk anonimowy |
 | `POST /api/v1/auth/customer/logout` | klient | Zakończenie sesji |
 | `POST /api/v1/auth/password-reset/request` | anonimowy | Zawsze pusta odpowiedź 202 (ochrona przed sprawdzaniem, czy konto istnieje). Po sprawdzeniu limitu żądanie trafia do kolejki dla każdego adresu i w samym żądaniu nic więcej się nie dzieje; proces roboczy wyszukuje adres i, gdy należy on do konta, tworzy token i wysyła e-mail `customer_password_reset` z linkiem do resetu hasła — w sklepie kanału sprzedaży, z którego przyszło żądanie, pod prefiksem jego języka |
-| `POST /api/v1/auth/password-reset/confirm` | anonimowy | Użycie tokenu resetu z e-maila. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. |
+| `POST /api/v1/auth/password-reset/confirm` | anonimowy | Użycie tokenu resetu z e-maila. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. Potwierdza też adres, na który wysłano link, o ile konto nadal go ma (patrz *Weryfikacja adresu e-mail klienta* niżej). |
 | `GET /api/v1/me` | klient | Bieżący klient (z `organizationRole`, `permissions` i `preferredLanguage`, `null`, dopóki nieznany) i jego organizacja oraz `impersonation: { impersonatorAdminUserId }`, gdy administrator działa jako kupujący |
 | `POST /api/v1/me/password` | klient | Zmiana hasła (odrzucana przy błędnym `currentPassword`). Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
 | `GET /api/v1/organizations/mine/members` | administrator organizacji | Lista członków, każdy z `organizationRole` |
@@ -140,6 +140,13 @@ Odpowiedź jest taka sama niezależnie od tego, czy e-mail wychodzi, a strona m�
 
 E-mail wychodzi z kolejki `organizations.email_verification.request` w procesie roboczym, w najwyżej
 pięciu próbach. Zadanie zawiera konto, kanał sprzedaży i język, nigdy adres, token ani link.
+
+Dokończony reset hasła także weryfikuje adres, bo jego link otwarto w tej samej
+skrzynce: konto zostaje zweryfikowane tak jak linkiem weryfikacyjnym, a prośba
+o dołączenie do firmy, która czeka na potwierdzenie adresu, zostaje zgłoszona.
+Dotyczy to resetu zamówionego przez klienta i rozpoczętego przez administratora.
+Jeśli od wysłania linku konto dostało inny adres, reset ustawia hasło i niczego
+nie weryfikuje.
 
 **Niezweryfikowany klient prywatny może wszystko to, co zweryfikowany**: logować się, zamawiać i
 korzystać z konta. Konta niezweryfikowane przed tą wersją nie dostają e-maila same z siebie; ich

@@ -16,6 +16,10 @@ import { EmailVerificationToken } from '../entities/email-verification-token.ent
  * join request's submit commit together with their entries and the
  * `organization.verified.v1` event, or none of them does.
  *
+ * The link of a completed password reset proves an address as well
+ * (`EmailVerificationService.verifyFromPasswordReset`): the Command then has no
+ * token, and starts at step 3.
+ *
  * 1. The token is read again **under a row lock** (`for update`) and refused
  *    if it was consumed or has expired meanwhile. Two clicks on one link
  *    therefore serialise on the token's row: the second waits for the first
@@ -57,8 +61,8 @@ export interface VerifyEmailCommandDeps {
 }
 
 export interface VerifyEmailCommandInput {
-  /** The token the caller found by its hash, outside the transaction. */
-  readonly tokenId: string;
+  /** The token the caller found by its hash, outside the transaction; `null`: the proof was not a verification link. */
+  readonly tokenId: string | null;
   readonly customerAccountId: string;
   /** The address the link was sent to; the stamp is refused when the account has another by then. */
   readonly provenEmail: string;
@@ -113,19 +117,21 @@ export function makeVerifyEmailCommand(
     }),
     run: async ({ em, run }) => {
       if (!run) throw new Error(`${EMAIL_VERIFIED_ACTION} runs the account's stamp as a child Command; run it on the bus.`);
-      // 1.
-      const token = await em.findOne(
-        EmailVerificationToken,
-        { id: input.tokenId },
-        { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
-      );
-      if (!token || token.customerAccountId !== input.customerAccountId) {
-        throw verificationTokenRefused('Verification token is invalid or expired.');
+      if (input.tokenId !== null) {
+        // 1.
+        const token = await em.findOne(
+          EmailVerificationToken,
+          { id: input.tokenId },
+          { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
+        );
+        if (!token || token.customerAccountId !== input.customerAccountId) {
+          throw verificationTokenRefused('Verification token is invalid or expired.');
+        }
+        if (token.consumedAt) throw new VerificationTokenConsumed();
+        if (token.expiresAt.getTime() <= input.now.getTime()) throw verificationTokenRefused('Verification token has expired.');
+        // 2.
+        token.consumedAt = input.now;
       }
-      if (token.consumedAt) throw new VerificationTokenConsumed();
-      if (token.expiresAt.getTime() <= input.now.getTime()) throw verificationTokenRefused('Verification token has expired.');
-      // 2.
-      token.consumedAt = input.now;
       // 3.
       await run(
         asChildCommand(

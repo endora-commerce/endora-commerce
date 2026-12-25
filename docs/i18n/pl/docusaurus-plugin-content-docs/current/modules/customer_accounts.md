@@ -20,7 +20,7 @@ modułu.
 | `POST /api/v1/auth/customer/logout` | Zakończenie sesji |
 | `POST /api/v1/me/password` | Zmiana hasła (odrzuca błędne `currentPassword`). Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
 | `POST /api/v1/auth/password-reset/request` | Rozpoczęcie resetu hasła. Nowy link unieważnia wszystkie wcześniejsze niewykorzystane, więc działa tylko ten z najnowszej wiadomości. Powtarzane żądania dla jednego adresu są ograniczane (zob. niżej) |
-| `POST /api/v1/auth/password-reset/confirm` | Użycie tokenu resetu hasła. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. |
+| `POST /api/v1/auth/password-reset/confirm` | Użycie tokenu resetu hasła. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. Potwierdza też adres, na który wysłano link, o ile konto nadal go ma. |
 | `GET /api/v1/admin/customer-groups` | Panel: lista grup klientów (`customer_groups:read`) |
 | `PUT /api/v1/admin/customer-groups/:code` | Panel: utworzenie lub aktualizacja grupy o tym kodzie — `name`, opcjonalnie `description` (`customer_groups:write`) |
 | `DELETE /api/v1/admin/customer-groups/:id` | Panel: usunięcie grupy klientów, `204` (`customer_groups:write`) |
@@ -163,6 +163,11 @@ i nie zapisuje nic w dzienniku; nieznany identyfikator kończy się kodem
 **404 `NOT_FOUND`**. Polecenie podrzędne przyjmuje też `expectedEmail`, czyli
 adres, którego potwierdzenie ma wywołujący: jeśli konto ma już inny, kończy się
 kodem **400 `TOKEN_INVALID_OR_EXPIRED`** i nie zostaje oznaczone.
+
+`passwordResetService.confirmReset(token, newPassword)` zwraca
+`{ customerAccountId, provenEmail }`: adres, na który wysłano link resetu, albo
+`null`, gdy konto ma już inny. Samo nie oznacza konta; robi to `organizations`
+powyższym poleceniem podrzędnym.
 
 ### Co zawiera dziennik audytu
 

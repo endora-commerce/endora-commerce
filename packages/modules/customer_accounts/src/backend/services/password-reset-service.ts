@@ -5,6 +5,7 @@ import {
   type AuthSessionPort,
   type CustomerAuthenticationOrigin,
   type CustomerAuthenticationThrottlePort,
+  type CustomerPasswordResetResult,
   type MfaLoginPort,
 } from '@endora-commerce/contracts';
 // Feature 075, Phase C — a pure function over its argument, so it lives in the
@@ -21,7 +22,7 @@ import {
 import { makeRequestCustomerAccountPasswordResetCommand } from '../commands/customer-account-password-reset-request.command.js';
 import { withdrawCustomerCredentials } from './credential-withdrawal.js';
 import { CUSTOMER_THROTTLE_PROFILE } from './customer-authentication-throttle.js';
-import { hashResetToken, stageResetToken } from './reset-token.js';
+import { hashResetToken, resetRecipientProof, stageResetToken } from './reset-token.js';
 
 /**
  * Password reset flow (FR-045 / T119).
@@ -104,7 +105,7 @@ export class PasswordResetService {
     });
     if (!customer) return { rawToken: null };
 
-    const rawToken = await stageResetToken(em, customer.id);
+    const rawToken = await stageResetToken(em, customer);
     await em.flush();
     return { rawToken };
   }
@@ -120,7 +121,9 @@ export class PasswordResetService {
    * answers `{ rawToken: null }` and is counted nowhere: there is no address
    * to count it under.
    */
-  async issueResetTokenForAccount(customerAccountId: string): Promise<{ rawToken: string | null }> {
+  async issueResetTokenForAccount(
+    customerAccountId: string,
+  ): Promise<{ rawToken: string | null; recipientEmail?: string }> {
     const commandBus = this.commandBus;
     if (!commandBus) throw new Error('PasswordResetService: issueResetTokenForAccount needs the Command Bus');
     if (!isUuidShape(customerAccountId)) return { rawToken: null };
@@ -132,7 +135,7 @@ export class PasswordResetService {
     const run = () =>
       commandBus.run(makeRequestCustomerAccountPasswordResetCommand({ customerAccountId: customer.id }));
     if (!this.throttle) return run();
-    let issued: { rawToken: string | null } = { rawToken: null };
+    let issued: { rawToken: string | null; recipientEmail?: string } = { rawToken: null };
     // As in `countResetRequest`: the check always answers `ok: false`, so only the
     // end of the window clears a request.
     await this.throttle.verify(
@@ -176,9 +179,10 @@ export class PasswordResetService {
    * Issue #2474 — the `customer_account.password_reset` Command. The token is
    * checked and the new password hashed before the Command's transaction opens,
    * so a refusal (400 `TOKEN_INVALID_OR_EXPIRED`) writes nothing and records
-   * nothing; the sessions and pending logins end after the commit.
+   * nothing; the sessions and pending logins end after the commit. The answer
+   * names the address the link proved (`CustomerPasswordResetPort`).
    */
-  async confirmReset(rawToken: string, newPassword: string): Promise<void> {
+  async confirmReset(rawToken: string, newPassword: string): Promise<CustomerPasswordResetResult> {
     const commandBus = this.commandBus;
     if (!commandBus) throw new Error('PasswordResetService: confirmReset needs the Command Bus');
     const em = this.emFactory();
@@ -198,6 +202,8 @@ export class PasswordResetService {
     );
     // After the commit. Whoever redeems a token holds no session, so there is none to keep.
     await withdrawCustomerCredentials(this.sessions, this.getMfaLoginPort?.(), customer.id);
+    const proven = token.recipientProof === resetRecipientProof(rawToken, customer.email);
+    return { customerAccountId: customer.id, provenEmail: proven ? customer.email : null };
   }
 
   /** Test-only — returns the latest unconsumed token id for probe tests. */

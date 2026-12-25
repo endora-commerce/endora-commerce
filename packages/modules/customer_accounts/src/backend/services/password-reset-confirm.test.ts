@@ -8,7 +8,7 @@ import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { PasswordResetToken } from '../entities/password-reset-token.entity.js';
 import { CUSTOMER_ACCOUNT_AUDIT_KEYS } from './customer-account-audit-state.js';
 import { PasswordResetService } from './password-reset-service.js';
-import { hashResetToken } from './reset-token.js';
+import { hashResetToken, resetRecipientProof } from './reset-token.js';
 
 /**
  * Issue #2474 — redeeming a password-reset token is the
@@ -176,6 +176,20 @@ describe('passwordResetService.confirmReset — the customer_account.password_re
     // The writes and the entry commit together, and the sessions end after the commit.
     expect(w.steps).toEqual(['begin', 'retire-in-transaction', 'flush-in-transaction', 'end', 'withdraw']);
     expect(w.withdrawn).toEqual([ACCOUNT_ID]);
+  });
+
+  it.each([
+    ['the address the link was sent to', EMAIL, EMAIL],
+    ['none when the account has another address since', 's3174-earlier@example.test', null],
+    ['none for a token bound to no address', null, null],
+  ])('answers what the link proved: %s', async (_label, sentTo, provenEmail) => {
+    const w = await world();
+    w.token.recipientProof = sentTo === null ? null : resetRecipientProof(RAW_TOKEN, sentTo);
+    expect(await asAnonymousRequest(() => w.service.confirmReset(RAW_TOKEN, NEXT))).toEqual({
+      customerAccountId: ACCOUNT_ID,
+      provenEmail,
+    });
+    expect(await verifyPassword(w.account.passwordHash, NEXT)).toBe(true);
   });
 
   it('records no e-mail, token, token hash, password or hash, and only keys the module allows', async () => {

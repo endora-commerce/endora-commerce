@@ -753,9 +753,12 @@ export interface CustomerPasswordResetPort {
    * requests and rejects with 429 `CUSTOMER_AUTHENTICATION_THROTTLED` once the
    * address has asked too often; a refused request mints nothing and writes
    * nothing. An id no live account has answers `{ rawToken: null }`, counted
-   * nowhere.
+   * nowhere. `recipientEmail` is the address the token is bound to: the link
+   * goes there.
    */
-  issueResetTokenForAccount(customerAccountId: string): Promise<{ rawToken: string | null }>;
+  issueResetTokenForAccount(
+    customerAccountId: string,
+  ): Promise<{ rawToken: string | null; recipientEmail?: string }>;
   /**
    * Looks the normalised address up and, when an account has it, writes one
    * `customer_account.authentication_throttled` audit entry for it
@@ -768,7 +771,21 @@ export interface CustomerPasswordResetPort {
     email: string,
     details: { readonly retryAfterSeconds: number },
   ): Promise<{ recorded: boolean }>;
-  confirmReset(rawToken: string, newPassword: string): Promise<void>;
+  /**
+   * Sets the new password and answers what the link proved: whoever opened it
+   * reads the mailbox it was sent to, so `provenEmail` is that address while the
+   * account still has it, and `null` otherwise (issue #3174). This port does not
+   * stamp the account; the caller has the address verified, naming
+   * `provenEmail` as the expected one.
+   */
+  confirmReset(rawToken: string, newPassword: string): Promise<CustomerPasswordResetResult>;
+}
+
+/** What a completed password reset proved. */
+export interface CustomerPasswordResetResult {
+  readonly customerAccountId: string;
+  /** The account's address, when the link was sent to it; `null`: the account has another one since. */
+  readonly provenEmail: string | null;
 }
 
 /**
