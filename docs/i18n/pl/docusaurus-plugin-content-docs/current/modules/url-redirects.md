@@ -542,7 +542,7 @@ Raport można pobrać jako CSV.
 | *Usunięty (410)* | Symulacja, bez oczekiwanego adresu: reguła odpowiada kodem `410` |
 | *Brak reguły* | Symulacja, bez oczekiwanego adresu: do adresu nie stosuje się żadna reguła |
 | *Bez przekierowania* | Na żywo, bez oczekiwanego adresu: sklep odpowiedział bez przekierowania; zob. status końcowy |
-| *To nie jest adres* | Wiersz nie zaczyna się od `/` ani od `https://`; test na żywo podaje go jako błąd i nie wysyła żądania |
+| *To nie jest adres* | Wiersz nie zaczyna się od `/` ani od `http://` lub `https://`; test na żywo podaje go jako błąd i nie wysyła żądania |
 
 Jako zgodne i niezgodne liczone są tylko wiersze z oczekiwanym adresem.
 

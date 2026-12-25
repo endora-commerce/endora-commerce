@@ -103,6 +103,7 @@
   "health.in_force": "Działa",
   "health.in_force_lazy": "Działa dla części kupujących",
   "health.shadowed_by_live_page": "Czeka: pod adresem działa strona",
+  "health.behind_redirect_to_live_page": "Czeka: adres prowadzi do działającej strony",
   "health.shadows_live_page": "Zasłania działającą stronę",
   "health.lazy_only_when_not_found": "Nie zasłoni działającej strony",
   "health.target_moved": "Cel przeniesiony",
