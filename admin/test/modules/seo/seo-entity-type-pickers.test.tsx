@@ -1,7 +1,7 @@
 import { StrictMode, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, useNavigate } from 'react-router-dom';
 import type { AdminModulePresenceResponse, SeoEntityType } from '@endora-commerce/contracts';
 import { AppLanguageContext, TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import seoEn from '../../../../packages/modules/seo/i18n/en.json';
@@ -57,6 +57,7 @@ beforeEach(() => {
         data: [{ id: CATEGORY_ID, slug: 'tools', name: { 'en-US': 'Tools' }, parentId: null, position: 0 }],
       });
     }
+    if (path === `/api/v1/admin/cms/pages/${PAGE_ID}`) return Promise.resolve({ data: { id: PAGE_ID, name: 'About us' } });
     if (path.startsWith('/api/v1/admin/cms/pages')) {
       return Promise.resolve({
         data: [{ id: PAGE_ID, name: 'About us', slug: 'about-us', status: 'published' }],
@@ -78,6 +79,24 @@ const CMS_SWITCHED_OFF: AdminModulePresenceResponse = {
   degraded: false,
 };
 
+/** Two ways the address changes under the open screen: from code (the command palette) and by a link. */
+function OtherPage(): ReactElement {
+  const navigate = useNavigate();
+  const to = `/seo?entityType=cms_page&entityId=${PAGE_ID}`;
+  return (
+    <nav>
+      <button type="button" onClick={(): void => void navigate(to)}>
+        by code
+      </button>
+      <Link to={to}>by link</Link>
+      <Link to="/seo">plain</Link>
+      <button type="button" onClick={(): void => void navigate(-1)}>
+        back
+      </button>
+    </nav>
+  );
+}
+
 interface RenderOptions {
   readonly url?: string;
   readonly presence?: AdminModulePresenceResponse;
@@ -96,6 +115,7 @@ function renderScreen(options: RenderOptions = {}): void {
       <MemoryRouter initialEntries={[options.url ?? '/seo']}>
         <AppLanguageContext.Provider value={{ language, setLanguage: (): void => undefined }}>
           <TranslationProvider language={language} initialBundle={bundle}>
+            <OtherPage />
             {withSession(<SeoPage />, {
               session: adminSession({
                 permissions: options.permissions ?? ['catalog:read', 'catalog:write', 'cms.read'],
@@ -182,6 +202,24 @@ describe('the SEO meta card — each entity type has its own picker (issue #2703
     expect(requested('/api/v1/admin/cms/pages')).toBe(false);
   });
 
+  it('asks before another type takes an unsaved override away', async () => {
+    renderScreen();
+    chooseType('category');
+    await waitFor(() => expect(requested('/api/v1/admin/catalog/categories')).toBe(true));
+    fireEvent.focus(screen.getByRole('combobox', { name: coreEn['categorySelect.ariaLabel'] }));
+    fireEvent.click(await screen.findByRole('option', { name: /Tools/ }));
+    const title = await screen.findByLabelText(coreEn['seo.meta.field.title']);
+    fireEvent.change(title, { target: { value: 'Hand tools' } });
+    chooseType('product');
+    const stay = await screen.findByRole('button', { name: coreEn['form.unsavedChanges.stay'] });
+    expect(typeSelect().value).toBe('category');
+    fireEvent.click(stay);
+    expect(screen.getByLabelText(coreEn['seo.meta.field.title'])).toHaveValue('Hand tools');
+    chooseType('product');
+    fireEvent.click(await screen.findByRole('button', { name: coreEn['form.unsavedChanges.discard'] }));
+    await waitFor(() => expect(typeSelect().value).toBe('product'));
+  });
+
   it('a CMS page is picked from the CMS page picker, never from the categories', async () => {
     renderScreen();
     chooseType('cms_page');
@@ -198,8 +236,46 @@ describe('the SEO meta card — each entity type has its own picker (issue #2703
     renderScreen({ url: `/seo?entityType=cms_page&entityId=${PAGE_ID}` });
     await waitFor(() => expect(requested(`/api/v1/admin/seo/meta/cms_page/${PAGE_ID}?`)).toBe(true));
     expect(typeSelect().value).toBe('cms_page');
-    expect(screen.getByRole('combobox', { name: coreEn['cmsPicker.pages.label'] })).toBeInTheDocument();
+    const picker = screen.getByRole('combobox', { name: coreEn['cmsPicker.pages.label'] });
+    await waitFor(() => expect(picker).toHaveValue('About us'));
     expect(requested('/api/v1/admin/catalog/categories')).toBe(false);
+  });
+
+  it('asks before a changed address takes an unsaved override away, and asks once', async () => {
+    renderScreen({ url: `/seo?entityType=category&entityId=${CATEGORY_ID}` });
+    const title = await screen.findByLabelText(coreEn['seo.meta.field.title']);
+    fireEvent.change(title, { target: { value: 'Hand tools' } });
+    fireEvent.click(screen.getByRole('button', { name: 'by code' }));
+    const stay = await screen.findByRole('button', { name: coreEn['form.unsavedChanges.stay'] });
+    expect(typeSelect().value).toBe('category');
+    fireEvent.click(stay);
+    expect(screen.getByLabelText(coreEn['seo.meta.field.title'])).toHaveValue('Hand tools');
+    fireEvent.click(screen.getByRole('button', { name: 'by code' }));
+    fireEvent.click(await screen.findByRole('button', { name: coreEn['form.unsavedChanges.discard'] }));
+    await waitFor(() => expect(typeSelect().value).toBe('cms_page'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Back to an address already opened once applies it again, asking first', async () => {
+    renderScreen({ url: `/seo?entityType=cms_page&entityId=${PAGE_ID}` });
+    await waitFor(() => expect(typeSelect().value).toBe('cms_page'));
+    fireEvent.click(screen.getByRole('link', { name: 'plain' }));
+    chooseType('category');
+    fireEvent.focus(screen.getByRole('combobox', { name: coreEn['categorySelect.ariaLabel'] }));
+    fireEvent.click(await screen.findByRole('option', { name: /Tools/ }));
+    fireEvent.change(await screen.findByLabelText(coreEn['seo.meta.field.title']), { target: { value: 'Hand tools' } });
+    fireEvent.click(screen.getByRole('button', { name: 'back' }));
+    fireEvent.click(await screen.findByRole('button', { name: coreEn['form.unsavedChanges.discard'] }));
+    await waitFor(() => expect(typeSelect().value).toBe('cms_page'));
+  });
+
+  it('a link followed after Discard is not asked about a second time', async () => {
+    renderScreen({ url: `/seo?entityType=category&entityId=${CATEGORY_ID}` });
+    fireEvent.change(await screen.findByLabelText(coreEn['seo.meta.field.title']), { target: { value: 'Hand tools' } });
+    fireEvent.click(screen.getByRole('link', { name: 'by link' }));
+    fireEvent.click(await screen.findByRole('button', { name: coreEn['form.unsavedChanges.discard'] }));
+    await waitFor(() => expect(typeSelect().value).toBe('cms_page'));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

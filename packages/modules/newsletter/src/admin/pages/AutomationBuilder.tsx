@@ -9,7 +9,7 @@ import type {
   NewsletterTag,
   ReentryPolicy,
 } from '@endora-commerce/contracts';
-import { cn, isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
+import { cn, isDraftEqual, randomUUID, useAuth } from '@endora-commerce/admin-kit/lib';
 import { UnsavedChangesHint, useChannelLanguages, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
@@ -40,22 +40,28 @@ import { TagChoice } from '../components/TagChoice.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
 
+/** `id` tells a step from the others after an edit: a subscriber waiting in the automation goes on from theirs (issue #3169). */
 type LocalStep =
-  | { type: 'send'; subject: string; content: Data }
-  | { type: 'wait'; days: number };
+  | { id: string; type: 'send'; subject: string; content: Data }
+  | { id: string; type: 'wait'; days: number };
+
+const newSendStep = (): LocalStep => ({ id: randomUUID(), type: 'send', subject: '', content: emptyData });
 
 function toApiSteps(steps: LocalStep[]): AutomationStep[] {
   return steps.map((s) =>
     s.type === 'send'
-      ? { type: 'send', subject: s.subject, content: s.content as Record<string, unknown> }
-      : { type: 'wait', days: s.days },
+      ? { id: s.id, type: 'send', subject: s.subject, content: s.content as Record<string, unknown> }
+      : { id: s.id, type: 'wait', days: s.days },
   );
 }
 
 function fromApiSteps(steps: AutomationStep[]): LocalStep[] {
-  return steps.map((s) => {
-    if (s.type === 'wait') return { type: 'wait', days: s.days };
+  return steps.map((s, index) => {
+    // The server names every step; the fallback only keeps the list keyed.
+    const id = s.id ?? `step-${index}`;
+    if (s.type === 'wait') return { id, type: 'wait', days: s.days };
     return {
+      id,
       type: 'send',
       subject: s.subject,
       content: (s.content as Data) ?? emptyData,
@@ -79,7 +85,7 @@ const blankDraft: AutomationDraft = {
   triggerType: 'all',
   triggerTagIds: [],
   reentryPolicy: 'once',
-  steps: [{ type: 'send', subject: '', content: emptyData }],
+  steps: [newSendStep()],
 };
 
 function draftOf(detail: AutomationDetail | null): AutomationDraft {
@@ -113,7 +119,7 @@ export function AutomationBuilder(): React.ReactElement {
   const [triggerTagIds, setTriggerTagIds] = useState<string[]>([]);
   const [reentryPolicy, setReentryPolicy] = useState<ReentryPolicy>('once');
   const reentryName = useId();
-  const [steps, setSteps] = useState<LocalStep[]>([{ type: 'send', subject: '', content: emptyData }]);
+  const [steps, setSteps] = useState<LocalStep[]>(blankDraft.steps);
   const [error, setError] = useState<string | null>(null);
   const status = useInlineStatus();
 
@@ -334,10 +340,13 @@ export function AutomationBuilder(): React.ReactElement {
             bordered box per step inside the card (Common Region) — an ordered
             list, because the order is the automation.
           */}
+          {detail?.status === 'paused' ? (
+            <p className="text-sm text-muted-foreground">{t('automation.steps.pausedHint')}</p>
+          ) : null}
           {steps.length > 0 ? (
             <ol className="divide-y">
               {steps.map((step, idx) => (
-                <li key={idx} className="space-y-2 py-4 first:pt-0 last:pb-0">
+                <li key={step.id} className="space-y-2 py-4 first:pt-0 last:pb-0">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium">
                       {t(step.type === 'send' ? 'automation.step.send' : 'automation.step.wait', { index: idx + 1 })}
@@ -389,7 +398,7 @@ export function AutomationBuilder(): React.ReactElement {
                         )}
                       </FormField>
                       <EmailEditorPane
-                        editorKey={`automation:${id ?? 'new'}:step:${idx}:${language}`}
+                        editorKey={`automation:${id ?? 'new'}:step:${step.id}:${language}`}
                         // Issue #3034 — what the canvas completes while it loads is no edit.
                         onLoadNormalized={ignoreLoadCompletion}
                         data={step.content}
@@ -441,11 +450,11 @@ export function AutomationBuilder(): React.ReactElement {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setSteps((p) => [...p, { type: 'send', subject: '', content: emptyData }])}
+                onClick={() => setSteps((p) => [...p, newSendStep()])}
               >
                 {t('automation.step.addSend')}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setSteps((p) => [...p, { type: 'wait', days: 1 }])}>
+              <Button variant="outline" size="sm" onClick={() => setSteps((p) => [...p, { id: randomUUID(), type: 'wait', days: 1 }])}>
                 {t('automation.step.addWait')}
               </Button>
             </div>

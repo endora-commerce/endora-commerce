@@ -528,6 +528,7 @@ export async function registerSeoRoutes(
       // Feature 220 (`directives-api.md` §2) — the directives at the row's language and their state
       // on every channel serving the page there; additive members.
       const directives = await metaResolver.directivesFor(target);
+      const overrideLanguages = await metaResolver.overrideLanguages(target);
       return {
         data: {
           resolved,
@@ -544,6 +545,8 @@ export async function registerSeoRoutes(
                 canonical: canonicalCellOf(override),
               }
             : null,
+          // The languages this page holds an override in, one no sales channel uses included.
+          overrideLanguages,
           ...(directives !== null ? { directives } : {}),
         },
       };

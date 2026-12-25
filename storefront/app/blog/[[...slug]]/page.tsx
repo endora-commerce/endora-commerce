@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { routeSegment } from '../../../lib/route-segment';
 import { withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
 import { permanentRedirect } from 'next/navigation';
@@ -118,7 +119,7 @@ function listHead(title: string, description: string | null | undefined, page: n
 }
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
+  const slug = (await params).slug?.map(routeSegment);
   const sp = await searchParams;
   const { ctx, locale } = await getServerContext();
   const t = tForLocale(locale);
@@ -182,7 +183,7 @@ export default async function BlogCatchAllPage({
   params,
   searchParams,
 }: PageProps): Promise<ReactNode> {
-  const { slug } = await params;
+  const slug = (await params).slug?.map(routeSegment);
   const sp = await searchParams;
   const { ctx, locale, modules } = await getServerContext();
   const language = ctx.locale ?? locale ?? 'en-US';

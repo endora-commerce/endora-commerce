@@ -3,6 +3,7 @@ import { ERROR_CODES, isUuidShape, type AutomationStep, type CreateAutomationReq
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { NewsletterAutomation } from '../entities/newsletter-automation.entity.js';
+import { positionAfterEdit, withStepIds } from '../services/automation-steps.js';
 import { ChangedFields, automationSnapshot } from './content-audit-state.js';
 
 /**
@@ -70,7 +71,7 @@ export function makeCreateAutomationCommand(input: CreateAutomationInput): Comma
         salesChannelId: input.salesChannelId ?? null,
         language: input.language,
         reentryPolicy: input.reentryPolicy,
-        steps: input.steps,
+        steps: withStepIds(input.steps),
       });
       await em.flush();
       return { result: automation, before: null, after: automationSnapshot(automation) };
@@ -118,12 +119,16 @@ export function makeUpdateAutomationCommand(input: UpdateAutomationInput): Comma
         changed.note('reentryPolicy', a.reentryPolicy, input.reentryPolicy);
         a.reentryPolicy = input.reentryPolicy;
       }
+      const stepsBefore = a.steps;
       if (input.steps !== undefined) {
-        changed.note('steps', a.steps, input.steps);
-        a.steps = input.steps;
+        const steps = withStepIds(input.steps, stepsBefore);
+        changed.note('steps', stepsBefore, steps);
+        a.steps = steps;
       }
       a.version += 1;
+      // The automation first: its row lock is what a step being processed waits for.
       await em.flush();
+      if (a.steps !== stepsBefore) await moveWaitingRuns(em, a.id, stepsBefore, a.steps);
       return { result: a, before, after: { ...automationSnapshot(a), changedFields: changed.sorted } };
     },
   };
@@ -174,6 +179,36 @@ export function makePauseAutomationCommand(input: {
       return { result: a, before, after: automationSnapshot(a) };
     },
   };
+}
+
+/**
+ * Keeps the subscribers waiting in a paused automation at their step after its
+ * list was edited (issue #3169), in the edit's own transaction. One statement
+ * for every position that moves, so that no run is moved twice.
+ */
+async function moveWaitingRuns(em: EntityManager, automationId: string, before: StoredSteps, after: StoredSteps): Promise<void> {
+  const waiting = (await em
+    .getConnection()
+    .execute(
+      `select distinct current_step from newsletter_automation_runs where automation_id = ? and status = 'active'`,
+      [automationId],
+      'all',
+      em.getTransactionContext(),
+    )) as Array<{ current_step: number }>;
+  const moves = waiting
+    .map((row) => row.current_step)
+    .map((from) => ({ from, to: positionAfterEdit(before, after, from) }))
+    .filter((move) => move.from !== move.to);
+  if (moves.length === 0) return;
+  await em.getConnection().execute(
+    `update newsletter_automation_runs r
+        set current_step = move."to", updated_at = now()
+       from (values ${moves.map(() => '(?::int, ?::int)').join(', ')}) as move("from", "to")
+      where r.automation_id = ? and r.status = 'active' and r.current_step = move."from"`,
+    [...moves.flatMap((move) => [move.from, move.to]), automationId],
+    'run',
+    em.getTransactionContext(),
+  );
 }
 
 async function loadAutomation(em: EntityManager, id: string): Promise<NewsletterAutomation> {

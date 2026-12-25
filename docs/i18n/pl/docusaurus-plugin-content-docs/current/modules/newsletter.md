@@ -82,8 +82,38 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   przebiegi toczą się dalej. Po przełączeniu na **Raz na subskrybenta** subskrybent, który ukończył
   już przebieg, nie jest ponownie dopuszczany; po przełączeniu na **Przy każdym dopasowaniu
   wyzwalacza** taki subskrybent może wejść ponownie przy najbliższym dopasowaniu.
+
+  **Wstrzymanie** automatyzacji zatrzymuje wszystkich, którzy w niej są. Nikt nowy nie wchodzi, żaden
+  krok nie jest wysyłany, a każdy subskrybent zostaje na kroku, na który czeka. Po kliknięciu
+  **Aktywuj** rusza dalej od tego kroku: od razu, jeśli opóźnienie minęło w czasie wstrzymania,
+  a w przeciwnym razie wtedy, gdy minie. Spóźniony może być tylko ten jeden e-mail; następne
+  opóźnienie liczy się od chwili jego wysłania, więc nikt nie dostaje kilku zaległych e-maili naraz.
+  Żaden krok nie jest wysyłany dwa razy, bez względu na to, ile razy automatyzacja była wstrzymywana
+  i aktywowana. Gdy zaległych kroków jest dużo, wychodzą w tempie
+  `newsletter.rate_limit_per_second`. Subskrybent, który wypisze się w czasie wstrzymania, nic już
+  nie dostaje.
+
+  Każdy krok ma `id`, więc kroki wstrzymanej automatyzacji można zmieniać i nikt nie traci swojego
+  miejsca:
+
+  | Zmiana w czasie wstrzymania | Subskrybent czekający na krok |
+  | --- | --- |
+  | Ten krok został zmieniony | dostaje jego nową treść |
+  | Kroki przed nim zostały dodane, usunięte lub przeniesione | rusza od kroku, na który czekał; dodany krok nie jest do niego wysyłany |
+  | Ten krok został usunięty | rusza od kroku, który zajął jego miejsce |
+  | Za jego miejscem nie ma już żadnego kroku | przebieg kończy się po najbliższej aktywacji |
+
+  W API krok bez `id` jest nowy. Zapis, w którym żaden krok nie ma `id`, jest porównywany z zapisaną
+  listą: niezmienione kroki na początku i na końcu zachowują swoje `id`, a przy tej samej liczbie
+  kroków zachowują je także kroki zmienione. Dwa kroki o tym samym `id` są odrzucane z
+  `400 VALIDATION_FAILED`.
 - **Bloki e-mail** — wielokrotnego użytku fragmenty bezpieczne dla programów pocztowych, edytowane
-  tym samym edytorem Puck i wstawiane przez `EmailInsertBlock` tam, gdzie to skonfigurowano.
+  tym samym edytorem Puck. Blok **Insert block** wstawia taki fragment do kampanii lub kroku
+  automatyzacji po jego kodzie; nieaktywny jest pomijany. Moduł ma od razu
+  `newsletter_default_header` i `newsletter_default_footer`.
+- **Link do wypisania** — e-mail, którego treść nie zawiera linku do wypisania, dostaje na końcu wiersz
+  z takim linkiem: po polsku, gdy kampania lub automatyzacja jest po polsku, w przeciwnym razie po
+  angielsku. Widać go w podglądzie.
 - **Zmienne** — katalog zmiennych newslettera obejmuje `subscriber.email`, `customFields.*`,
   `unsubscribeUrl`, `webviewUrl`, `channel.id` oraz klucze identyfikacji wizualnej; **Insert
   variable** w panelu działa w temacie i w treści.
@@ -243,6 +273,11 @@ dostanie już e-maili. Gdy konto klienta zostaje zanonimizowane, należący do n
 usuwani w ten sam sposób, z rekordami, a ich adresy zostają zablokowane. Subskrybent zapisany bez
 konta nie jest ruszany, nawet z tym samym adresem.
 
+Klienci, którzy zaznaczyli newsletter przy rejestracji albo zapisali się w stopce, nie są powiązani
+ze swoim kontem. **Zanim zanonimizujesz klienta, wyszukaj jego adres w newsletterze** (*Subskrybenci*,
+wyszukiwanie po e-mailu). Usuń subskrybenta tylko wtedy, gdy e-mail klienta jest zweryfikowany albo
+klient potwierdził, że adres należy do niego.
+
 Samo usunięcie konta klienta nie kończy jego zapisu: do anonimizacji konta, domyślnie po 365 dniach,
 newsletter przychodzi dalej. Dlatego okno usuwania klienta o to pyta. Gdy konto ma aktywny lub
 oczekujący zapis, pokazuje **Wypisz też z newslettera**, od razu zaznaczone. Pozostaw zaznaczenie, aby
@@ -281,7 +316,8 @@ Wysyłka działa na kolejkach Redis/BullMQ:
   identyfikatora rekordu wysyłki (używanego jako `messageId` u dostawcy), z ograniczeniem
   przepustowości workera wysyłki (`newsletter.rate_limit_per_second`).
 - `newsletter.automation.step` — wykonuje krok; kroki `wait` planują następny krok jako **zadanie
-  opóźnione** BullMQ. Przebieg sam się anuluje, gdy subskrybent wypisze się w trakcie sekwencji.
+  opóźnione** BullMQ. Przebieg sam się anuluje, gdy subskrybent wypisze się w trakcie sekwencji,
+  a gdy jego automatyzacja jest wstrzymana — czeka. Tempo ma ten sam limit co worker wysyłki.
 
 Workery działają w osobnym punkcie wejścia `worker.ts` i wstrzymują się, gdy moduł jest wyłączony.
 Producenci tylko dodają zadania do kolejki — nigdy nie wykonują ich od razu — więc przy dwóch lub
