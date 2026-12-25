@@ -86,7 +86,7 @@ describe('the parts a module fills itself, on an instance', () => {
       kind: 'image',
       filename: 'logo.png',
       mimeType: 'image/png',
-      sizeBytes: 128,
+      sizeBytes: '128',
       storageUrl: `/assets/file/${logoAssetId}`,
       storageLocator: `aa/bb/${logoAssetId}.png`,
       storageBackend: 'local',
