@@ -1,6 +1,4 @@
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
-import { after } from 'next/server';
 import type { ReactNode } from 'react';
 import { categoryLogicalPath } from '@endora-commerce/contracts';
 import { getCategoryTree } from '../lib/api/catalog';
@@ -10,7 +8,6 @@ import { LocalizedLink, LocalizedForm } from '../lib/i18n/localized-link';
 import { tForLocale } from '../lib/i18n/messages';
 import { format } from '../lib/i18n/format';
 import { productCountLabel } from '../lib/i18n/chrome-counts';
-import { reportNotFound } from '../lib/redirects/telemetry';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { locale } = await getServerContext();
@@ -29,9 +26,8 @@ interface PopularCategory {
 }
 
 export default async function NotFound(): Promise<ReactNode> {
-  // Spec 213 US6 — the address nobody found, for the channel's not-found log: only where the
-  // middleware stamped that the channel keeps one; sent after the response, at most every minute.
-  reportNotFound(await headers(), after);
+  // Nothing here may stand for "this request was a 404": Next renders this component into the
+  // payload of every page, the found ones included. The not-found log is fed by `notFoundOrRedirect`.
   const { ctx, locale, modules } = await getServerContext();
   const t = tForLocale(locale);
   const [tree, shop] = await Promise.all([
