@@ -638,10 +638,6 @@ longer name it, and they name no `x-default` when it was the default language's.
 language, from the start or once the others are left out, names no language versions at all, neither
 itself nor `x-default`, as its sitemap entry names none.
 
-An address in a language the page does not have, such as a CMS page, a product, a blog post or a filter
-landing page asked for under the prefix of a language it has no version in, answers "not found": the
-sitemap lists no such address, and the page is never served there as a second copy.
-
 **When `seo` is switched off**, the page's own settings, *Default robots* and *Do not index filtered
 listings* are withdrawn, there is no sitemap, and former addresses of products, categories and posts
 no longer redirect; the rules of *URL redirects* still apply. The

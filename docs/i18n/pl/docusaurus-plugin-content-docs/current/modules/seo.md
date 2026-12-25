@@ -663,10 +663,6 @@ wskazywać, a jeśli była to wersja w języku domyślnym, nie wskazują też `x
 tylko języku, od początku albo po pominięciu pozostałych, nie wskazuje żadnych wersji językowych, ani
 siebie, ani `x-default`, tak jak jej wpis w mapie witryny nie wskazuje żadnych.
 
-Adres w języku, którego strona nie ma, na przykład strona CMS, produkt, wpis na blogu albo strona
-docelowa filtrów otwarta pod prefiksem języka, w którym nie ma wersji, odpowiada „nie znaleziono”:
-mapa witryny nie zawiera takiego adresu, a strona nigdy nie jest tam wyświetlana jako druga kopia.
-
 **Gdy moduł `seo` jest wyłączony**, własne ustawienia strony, *Domyślna dyrektywa dla robotów* i
 *Nie indeksuj filtrowanych list* przestają działać, nie ma mapy witryny, a dawne adresy produktów,
 kategorii i wpisów przestają przekierowywać; reguły modułu *Przekierowania URL* nadal działają. Strona wyszukiwania, katalog z frazą wyszukiwania i pusta strona

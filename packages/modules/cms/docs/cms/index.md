@@ -443,11 +443,6 @@ On the storefront:
   and served in the visitor's language. When the address asked for is not the
   page's address in that language — a visitor switched language on the page —
   the storefront answers a permanent (308) redirect to the right one.
-- **A page is not found under a language it does not have.** A page in Polish
-  only answers "not found" at `/en/o-nas`, as a product, a blog post or a
-  filter landing page does under a language it has no version in, and as the
-  sitemap, which lists no such address. A URL redirect rule for the address
-  still applies.
 - **Two pages cannot share an address in one channel and one language.** The
   same slug may be one page's in Polish and another page's in English. A save
   that breaks this is refused with `409 CMS_SLUG_CONFLICT` (`details.language`

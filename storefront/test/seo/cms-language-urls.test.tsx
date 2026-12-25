@@ -161,9 +161,9 @@ describe('a CMS page in several languages', () => {
 });
 
 /**
- * Issue #3211 — an address in a language the page does not have answers as the sitemap treats it:
- * not found, as a product, a blog post and a filter landing page do. The backend serves such a
- * request in another of the page's languages; the storefront does not serve that as a second copy.
+ * Issue #3211 stays open: a page asked for under the prefix of a language it does not have is still
+ * served, because the header's language switcher and links inside content lead there. It names the
+ * existing version as its canonical and no language alternates, and its sitemap lists no such address.
  */
 describe('a CMS page asked for in a language it does not have', () => {
   const polishOnly = (): CmsResolvedPage =>
@@ -176,28 +176,13 @@ describe('a CMS page asked for in a language it does not have', () => {
     contextLanguage = 'pl-PL';
   });
 
-  it('answers not found rather than the Polish content under an English address', async () => {
+  it('answers with the content, the Polish address as canonical and no hreflang', async () => {
     state.page = polishOnly();
-    await expect(render(['o-nas'])).rejects.toThrow('NEXT_NOT_FOUND');
-    expect(redirects).toEqual([]);
-  });
-
-  it('has the not-found head: not indexed, no canonical', async () => {
-    state.page = polishOnly();
-    const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: ['o-nas'] }) });
-    expect(metadata.robots).toEqual({ index: false, follow: false });
-    expect(metadata.alternates).toBeUndefined();
-  });
-
-  it('still serves a page that has the language', async () => {
-    state.page = page({ language: 'en-US', url: '/en/about-us', path: 'about-us', name: 'About us' });
-    const html = await render(['about-us']);
-    expect(html).toContain('About us');
-  });
-
-  it('still serves an answer that names no languages (one cached before the field existed)', async () => {
-    state.page = page({ alternates: undefined, path: 'o-nas' });
     const html = await render(['o-nas']);
     expect(html).toContain('O nas');
+    expect(redirects).toEqual([]);
+    const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: ['o-nas'] }) });
+    expect(metadata.alternates).toEqual({ canonical: '/pl/o-nas' });
+    expect(metadata.robots).toBeUndefined();
   });
 });

@@ -460,11 +460,6 @@ W storefroncie:
   własnym slugu, a wyświetla się w języku odwiedzającego. Gdy żądany adres nie
   jest adresem strony w tym języku — odwiedzający zmienił język na stronie —
   storefront odpowiada trwałym przekierowaniem (308) na właściwy.
-- **Strony nie ma pod językiem, którego nie ma.** Strona tylko po polsku
-  odpowiada „nie znaleziono” pod `/en/o-nas`, tak jak produkt, wpis na blogu czy
-  strona docelowa filtrów pod językiem, w którym nie mają wersji, i tak jak mapa
-  witryny, która nie zawiera takiego adresu. Reguła przekierowania URL dla tego
-  adresu nadal działa.
 - **Dwie strony nie mogą mieć tego samego adresu w jednym kanale i jednym
   języku.** Ten sam slug może należeć do jednej strony po polsku i do innej po
   angielsku. Zapis, który łamie tę zasadę, jest odrzucany kodem

@@ -54,10 +54,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const path = normalizeCmsUrlPath(slug.join('/'));
   const { ctx, urlState, locale, modules } = await getServerContext();
   const page = await getCmsPageBySlug(path, ctx);
-  // Issue #3211 — a language the page does not have is the page's not-found, as the component answers.
-  if (!page || !hasRequestedLanguage(page, urlState)) {
-    return { title: tForLocale(locale)('content.notFound.title'), robots: { index: false, follow: false } };
-  }
+  if (!page) return { title: tForLocale(locale)('content.notFound.title'), robots: { index: false, follow: false } };
   // R19D: the canonical address is the page's public path, which differs from
   // the request for the flat slug of a nested page (that request redirects).
   // R24 (amended by feature 167): the backend's URL for the served language — the
@@ -112,7 +109,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   const { slug } = await params;
   const query = (await searchParams) ?? {};
   const path = normalizeCmsUrlPath(slug.join('/'));
-  const { ctx, locale, modules, urlState } = await getServerContext();
+  const { ctx, locale, modules } = await getServerContext();
   const t = tForLocale(locale);
   const [page, { cmsPageSlug }] = await Promise.all([
     getCmsPageBySlug(path, ctx),
@@ -149,12 +146,6 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   if (cmsPageSlug !== null && [path, canonical, ...flatSlugs].includes(normalizeCmsUrlPath(cmsPageSlug))) {
     return await localePermanentRedirect('/');
   }
-
-  // Issue #3211 — an address in a language the page does not have answers as the sitemap treats it,
-  // which lists no such address: not found, as a product, a blog post and a filter landing page in a
-  // language they lack. The backend serves the request in another of the page's languages; that is
-  // not served here as a second copy under this language's prefix and `<html lang>`.
-  if (!hasRequestedLanguage(page, urlState)) return notFoundOrRedirect();
 
   // R19D (T285): one address per page. The flat slug of a page served under
   // its parent's path still resolves, and answers a permanent redirect to it.
@@ -243,19 +234,6 @@ function hreflangAlternates(page: CmsResolvedPage, urlState: UrlLanguageState): 
   const defaultUrl = defaultLanguage ? languages[defaultLanguage] : undefined;
   if (defaultUrl) languages['x-default'] = stripLocalePrefix(defaultUrl, urlState);
   return languages;
-}
-
-/**
- * Whether the page has the request's language on this channel (issue #3211): the language of the
- * path is one of those its `alternates` name — the languages it is served in that the channel has
- * an address for, exactly the ones its sitemap entry lists. An answer naming none (cached before the
- * field existed, or a page in no language of the channel's) and a channel whose languages could not
- * be read decide nothing: the page is served as before.
- */
-function hasRequestedLanguage(page: CmsResolvedPage, urlState: UrlLanguageState): boolean {
-  const languages = (page.alternates ?? []).map((alternate) => alternate.language.toLowerCase());
-  if (languages.length === 0 || urlState.languages.length === 0) return true;
-  return languages.includes(urlState.current.toLowerCase());
 }
 
 /**
