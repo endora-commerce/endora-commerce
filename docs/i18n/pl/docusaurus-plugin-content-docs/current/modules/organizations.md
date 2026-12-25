@@ -422,6 +422,12 @@ zmiany w bazie i nigdy dla zmiany odrzuconej lub wycofanej. Wiadomość e-mail d
 zatwierdzeniu lub odrzuceniu wysyłana jest po zapisie, a wiadomość, której nie udało się wysłać, nie
 cofa przejścia.
 
+Wiadomość jest napisana w języku zapisanym na koncie kupującego, według szablonu kanału sprzedaży, na
+którym firma się zarejestrowała (`organizations.registered_sales_channel_id`). Gdy firma nie jest już
+połączona z tym kanałem albo kanał jest nieaktywny lub usunięty, używany jest szablon kanału domyślnego. Firma
+zarejestrowana przed wersją 0.117.0 nie ma takiego zapisu: używany jest jej jedyny kanał, a gdy ma ich
+kilka, kanał domyślny. Konto bez zapisanego języka dostaje wiadomość w domyślnym języku użytego kanału.
+
 Dawny status `suspended` zmieniono na `blocked` w migracji
 `20260611T140349_organizations_consolidation.ts`, która w każdym przepisanym wierszu zapisuje
 wyjaśniający `blocked_reason` (nie tworzy wpisu w dzienniku audytu).
@@ -1277,6 +1283,9 @@ edycji.
   `vat_status = vat_exempt` staje się `vat_payer`, tak jak nowo tworzona. Organizacja, której status VAT
   ustawił operator albo integracja (według dziennika audytu), zachowuje go. Wiersz logu migracji podaje,
   ile organizacji zmieniono, a ile pozostawiono. Złożone zamówienia się nie zmieniają.
+- `20261224T230137_organizations_registered_sales_channel.ts` — dodaje kolumnę
+  `organizations.registered_sales_channel_id`: kanał, na którym firma się zarejestrowała. Istniejące
+  firmy mają w niej `null`.
 
 ### Organizacje osobiste (B2C)
 

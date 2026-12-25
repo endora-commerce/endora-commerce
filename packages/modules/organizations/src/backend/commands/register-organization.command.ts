@@ -161,6 +161,7 @@ export function makeRegisterOrganizationCommand(
           country: request.organization.registeredAddress.country,
         },
         customFieldValues: input.customFieldValues.organization,
+        registeredSalesChannelId: input.salesChannelId,
       });
       try {
         await em.persist(organization).flush();
