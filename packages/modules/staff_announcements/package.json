@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-staff-announcements",
-  "version": "0.116.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "Announcements written in the admin panel to all staff or to roles, delivered to the bell, with read confirmation and a read report.",
