@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { RotateCw } from 'lucide-react';
-import type { AdminZoneProps, ResolvedMeta, ScopeRef, ScopedFieldView } from '@endora-commerce/contracts';
+import { SEO_PRODUCT_META_MAX, ogImageUrlSchema, type AdminZoneProps, type ResolvedMeta, type ScopeRef, type ScopedFieldView } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { Button, EditorSection, Input, Textarea } from '@endora-commerce/admin-kit/ui';
 import { ScopedField, ScopedFieldGrid } from '@endora-commerce/admin-kit/components';
@@ -31,7 +31,6 @@ const GROUPS: readonly { key: 'search' | 'social'; fields: readonly SeoField[] }
   { key: 'social', fields: ['ogTitle', 'ogDescription', 'ogImageUrl'] },
 ];
 const MULTILINE = new Set<SeoField>(['description', 'ogDescription']);
-const MAX_LENGTH: Record<SeoField, number> = { title: 255, description: 1000, ogTitle: 255, ogDescription: 1000, ogImageUrl: 2048 };
 
 interface SeoProductRead {
   scope: ScopeRef;
@@ -69,6 +68,8 @@ export function ProductSeoSection(props: ProductSeoSectionProps): ReactNode {
   const [read, setRead] = useState<SeoProductRead | null>(null);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
+  /** The image address is being typed: it is checked once the operator leaves the field or saves. */
+  const [typingImage, setTypingImage] = useState(false);
   const scopeQuery = query(scope);
 
   const load = useCallback(async (): Promise<SeoProductRead> => {
@@ -141,14 +142,14 @@ export function ProductSeoSection(props: ProductSeoSectionProps): ReactNode {
         textField
         wide={MULTILINE.has(field)}
         note={note}
-        error={errors[field]}
+        error={errors[field] ?? (field === 'ogImageUrl' && !typingImage && op?.op === 'set' && !ogImageUrlSchema.safeParse(op.value).success ? t('metaScope.problem.ogImageUrl') : undefined)}
         renderControl={({ value, readOnly: ro, onChange, inputProps }): ReactNode =>
           MULTILINE.has(field) ? (
             <Textarea
               {...inputProps}
               rows={3}
               readOnly={ro}
-              maxLength={MAX_LENGTH[field]}
+              maxLength={SEO_PRODUCT_META_MAX[field]}
               placeholder={derived ?? undefined}
               value={value ?? ''}
               onChange={(e): void => onChange(e.target.value === '' ? null : e.target.value)}
@@ -158,10 +159,17 @@ export function ProductSeoSection(props: ProductSeoSectionProps): ReactNode {
               {...inputProps}
               type={field === 'ogImageUrl' ? 'url' : 'text'}
               readOnly={ro}
-              maxLength={MAX_LENGTH[field]}
+              maxLength={SEO_PRODUCT_META_MAX[field]}
               placeholder={derived ?? undefined}
               value={value ?? ''}
-              onChange={(e): void => onChange(e.target.value === '' ? null : e.target.value)}
+              onChange={(e): void => {
+                if (field === 'ogImageUrl') setTypingImage(true);
+                onChange(e.target.value === '' ? null : e.target.value);
+              }}
+              onBlur={(): void => setTypingImage(false)}
+              onKeyDown={(e): void => {
+                if (e.key === 'Enter') setTypingImage(false);
+              }}
             />
           )
         }

@@ -925,6 +925,9 @@ export interface CartItemRecord {
    * the line's agreed quantity, the one its agreed price holds at.
    */
   quoteSeededQuantity: number | null;
+  /** The agreement's price, independent of the price at the line's current quantity. */
+  agreedUnitPrice?: string | null;
+  agreedCurrency?: string | null;
   /**
    * Issue #167 — the accepted Quote Request this line's agreement was seeded from; `null` (or
    * absent) on every line that carries none. Written with {@link quoteSeededQuantity}, and read
@@ -1041,6 +1044,28 @@ export interface CartSeedUnorderableLine {
 export interface CartReadPort {
   findActiveForCustomer(ctx: CartCustomerContext): Promise<CartWithItems | null>;
   findById(cartId: string): Promise<CartWithItems | null>;
+  /** Price the already-read checkout snapshot, without reloading or writing the basket. */
+  findPriceDrift(input: {
+    cart: Readonly<CartRecord>;
+    items: readonly Readonly<CartItemRecord>[];
+    organizationId: string | null;
+  }): Promise<CartLinePriceDrift[]>;
+}
+
+/** A basket line whose stored price or currency is no longer current. */
+export interface CartLinePriceDrift {
+  cartItemId: string;
+  productId: string;
+  variantId: string | null;
+  quantity: number;
+  /** Decimal string — the price the line holds. */
+  storedUnitPrice: string;
+  storedCurrency: string;
+  /** Decimal string — the price it may be ordered at now; `null` when it may not be ordered. */
+  currentUnitPrice: string | null;
+  currentCurrency: string | null;
+  /** Feature 160 (FR-030) — the tier that prices the line now; `null` when it may not be ordered. */
+  currentPriceSource?: 'agreed' | 'base' | 'catalogue' | 'buyer' | 'sale' | null;
 }
 
 /**
@@ -1292,4 +1317,3 @@ export interface CartQueryPort {
 export interface CartAnonymizationPort {
   anonymizeForCustomerAccount(customerAccountId: string): Promise<number>;
 }
-

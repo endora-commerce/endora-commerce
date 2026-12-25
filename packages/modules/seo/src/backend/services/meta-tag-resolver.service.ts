@@ -398,6 +398,17 @@ export class MetaTagResolverService implements SeoProductMetaPort {
     return this.emFactory().findOne(SeoMetaOverride, seoMetaOverrideWhere(seoMetaAddress(input)));
   }
 
+  /** The languages of the page's language rows, sorted; a channel's rows are not among them. */
+  async overrideLanguages(input: Pick<SeoMetaScopeRequest, 'entityType' | 'entityId'>): Promise<string[]> {
+    this.#assertPageOwner(input);
+    const rows = await this.emFactory().find(
+      SeoMetaOverride,
+      { entityType: input.entityType, entityId: input.entityId, salesChannelId: null, locale: { $ne: null } },
+      { fields: ['locale'] },
+    );
+    return rows.flatMap((row) => (row.locale ? [row.locale] : [])).sort();
+  }
+
   async upsertOverride(
     input: SeoMetaScopeRequest & Omit<SeoMetaOverrideFields, 'robots' | 'canonical'> & SeoMetaDirectiveWrite,
   ): Promise<SeoMetaOverride> {
