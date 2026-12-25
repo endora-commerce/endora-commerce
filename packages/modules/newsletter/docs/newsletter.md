@@ -404,7 +404,9 @@ neither. Automation e-mails are not tracked.
 
 Per-campaign counts of sent / delivered / failed / opened / clicked (plus
 per-link clicks) are aggregated from `newsletter_send_records` and
-`newsletter_engagement_events`. Opens are approximate: a mail client that
+`newsletter_engagement_events`. An e-mail counts as opened when it was sent and
+then opened or clicked, once however often; the rates divide by the sent e-mails.
+Opens are approximate: a mail client that
 blocks images reports none, and one that loads images for the reader reports
 an open that may not be one.
 
