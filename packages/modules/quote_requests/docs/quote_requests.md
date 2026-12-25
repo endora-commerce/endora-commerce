@@ -851,9 +851,10 @@ organization's VAT status and the tax rules. Once it became an order, it shows
 the rates stored on that order's lines, also when the VAT status or a tax rule
 changes later: in the buyer's and the administrator's detail and list replies
 and in the PDF. Where the order charged several rates, the detail prints a VAT
-row per rate. Where the rates cannot be read — the order's lines are gone, or a
-product of the quote is not in an order with several rates — the quote shows its
-net amounts and no VAT. In the API, `taxRateStatus` says which it is: `single`
+row per rate. When the whole order has one rate, that rate is also shown for a
+product the order no longer holds. Where the rates cannot be read — the order's
+lines are gone, a product of the quote is not in an order with several rates, or
+the orders module is off — the quote shows its net amounts and no VAT. In the API, `taxRateStatus` says which it is: `single`
 (`taxRate` holds for every line), `mixed` (`taxRate` is `0`, each line carries
 its own) or `unknown` (every rate is `0` and none is one).
 

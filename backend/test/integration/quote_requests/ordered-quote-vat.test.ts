@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { Organization, Tax } from '../../helpers/package-entities.js';
 import {
   acceptedQuoteRequest,
@@ -94,6 +95,20 @@ describe('Quote Requests — the VAT of a quote that became an order (issue #316
       for (const item of row.items ?? []) expect(item.taxRate).toBe(0);
     }
     for (const row of await everywhere(open.id)) expect(row).toMatchObject({ taxRate: 0.23, taxRateStatus: 'single' });
+  });
+
+  // `orders` is not deactivatable, so the platform axis is the only one it can be off on.
+  it('reads the ordered quote with its VAT not known while `orders` is off, and its rate once it is back', async () => {
+    const quote = await acceptedQuoteRequest(h);
+    await setVatStatus(quote.id, 'vat_payer');
+    await order(quote.id);
+    const pdf = () => h.app.inject({ method: 'GET', url: `/api/v1/admin/quote-requests/${quote.id}/pdf`, cookies: ADMIN });
+    await withModuleOff('orders', 'platform-unavailable', async () => {
+      for (const row of await everywhere(quote.id)) expect(row).toMatchObject({ taxRate: 0, taxRateStatus: 'unknown' });
+      const document = await pdf();
+      expect(document.statusCode, document.body.slice(0, 300)).toBe(200);
+    });
+    for (const row of await everywhere(quote.id)) expect(row).toMatchObject({ taxRate: 0.23, taxRateStatus: 'single' });
   });
 
   it('says the rate is not known, and names none, when the order’s lines cannot be read', async () => {

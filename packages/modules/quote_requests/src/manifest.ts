@@ -372,7 +372,9 @@ export const manifest = defineModuleManifest({
    * install and migration order: `cartWritePort` is the quote-to-cart
    * conversion (the write that used to be `em.create(Cart, …)` from inside this
    * module), and `orderReadPort` is the `order.created.v1` reactor reading the
-   * order that names the quote request it completes. Both fail closed, and both
+   * order that names the quote request it completes, and the VAT rates of an
+   * ordered quote (issue #3166), which are asked for only while `orders` is
+   * present. The conversion and the reactor fail closed, and both
    * owners are the ones that would have to be off for the path to be reachable
    * at all — a conversion with no cart module has nowhere to convert to.
    */
@@ -394,7 +396,10 @@ export const manifest = defineModuleManifest({
         'The order.created.v1 reactor reads the order that names the quote request it ' +
         'completes. Declaring it closes a cycle through carts. The seam fails closed, and ' +
         'the event that triggers it cannot be emitted by an absent orders module, so the ' +
-        'acknowledged edge adds no refusal that was reachable before.',
+        'acknowledged edge adds no refusal that was reachable before. The detail, the lists and ' +
+        'the PDF of a quote that became an order read the VAT rates of its order lines as well ' +
+        '(issue #3166), and ask only while orders is present: without it the quote shows its net ' +
+        'amounts and says its VAT is not known.',
     },
     {
       moduleId: 'orders',

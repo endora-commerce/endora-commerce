@@ -805,9 +805,10 @@ zamówieniem, pokazuje stawkę, którą naliczyłoby zamówienie złożone teraz
 organizacji i reguł podatkowych. Gdy stała się zamówieniem, pokazuje stawki zapisane w pozycjach
 tego zamówienia, także wtedy, gdy status VAT albo reguła podatkowa zmieni się później: w widoku
 szczegółów i na liście, u kupującego i u administratora, oraz w pliku PDF. Jeżeli zamówienie ma
-kilka stawek, szczegóły pokazują osobny wiersz VAT dla każdej z nich. Jeżeli stawek nie da się
-odczytać — zamówienie nie ma już pozycji albo produktu z oferty nie ma w zamówieniu z kilkoma
-stawkami — oferta pokazuje kwoty netto bez VAT. W API mówi o tym pole `taxRateStatus`: `single`
+kilka stawek, szczegóły pokazują osobny wiersz VAT dla każdej z nich. Gdy całe zamówienie ma jedną
+stawkę, oferta pokazuje ją także przy produkcie, którego w zamówieniu już nie ma. Jeżeli stawek nie
+da się odczytać — zamówienie nie ma już pozycji, produktu z oferty nie ma w zamówieniu z kilkoma
+stawkami albo moduł zamówień jest wyłączony — oferta pokazuje kwoty netto bez VAT. W API mówi o tym pole `taxRateStatus`: `single`
 (`taxRate` dotyczy każdej pozycji), `mixed` (`taxRate` wynosi `0`, a stawkę ma każda pozycja) albo
 `unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką).
 
