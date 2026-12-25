@@ -1462,12 +1462,14 @@ export interface OrganizationDetailsPort {
   countByIds(ids: readonly string[]): Promise<number>;
   /**
    * Diacritic-insensitive name search over `nameSearch`, ordered by name.
-   * An empty `query` returns the first `limit` organisations.
+   * An empty `query` returns the first `limit` organisations. `liveOnly` leaves
+   * out the deleted and the merged ones, before `limit` counts; without it both
+   * are answered, because a historical record still has to resolve.
    */
   searchByName(
     query: string,
     limit: number,
-    options?: EntityExtensionReadOptions,
+    options?: { liveOnly?: boolean } & EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<OrganizationRecord>[]>;
   /** The same search, ids only — for the order list's organisation filter. */
   searchIdsByName(query: string): Promise<string[]>;

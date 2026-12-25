@@ -116,10 +116,8 @@ export interface AdminModuleHandle {
   permissionService: PermissionReadPort;
   auditLogService: AuditPort;
   /**
-   * Exposed so a composition root can contribute `auditActorResolver` to
-   * `audit_logs` (feature 072, T084). That module used to be mounted from
-   * inside this plugin and reached `listByIds` directly; it owns its routes
-   * now, and identity lookup is the one thing it still wants from here.
+   * Exposed for the container, which registers it as `adminUserService`
+   * (feature 072, T084).
    */
   adminUserService: AdminUserService;
   /**
