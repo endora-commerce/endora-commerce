@@ -26,6 +26,11 @@ Otwórz `Admin -> Operations -> Dictionary`. Strona ma trzy zakładki:
   kod, nazwa angielska i nazwa w danym języku, kraje, w których język jest używany, flaga
   aktywności, etykieta domyślna i etykiety w poszczególnych językach.
 
+**Kolejność krajów w sklepie.** W sklepie kraje z numerem *Kolejność* poniżej 100 są na początku
+listy, w tej kolejności. Pozostałe są ułożone alfabetycznie w języku strony. Polska ma fabrycznie 0,
+a każdy inny kraj 110 lub więcej. Wśród numerów od 100 w górę numer i strzałki zmieniają kolejność
+tylko w panelu.
+
 Dezaktywacja wpisu blokuje nowe zapisy z tym kodem, ale istniejące rekordy nadal mogą go odczytywać.
 To zamierzone: zamówienia, adresy, zakresy treści i rekordy konfiguracji muszą pozostać możliwe do
 skontrolowania także po wycofaniu kodu z bieżącego użycia.
