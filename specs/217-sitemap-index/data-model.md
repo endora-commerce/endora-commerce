@@ -89,6 +89,7 @@ path, never by a build, so not fenced and never locked against one (re-review NF
 | `sales_channel_id` | uuid PK, FK → `sitemap_channel_state(sales_channel_id)` ON DELETE CASCADE | |
 | `mismatch_host` | varchar(253) NULL | the last host seen that differed from the configured origin's host, validated as a hostname (else `invalid`) |
 | `mismatch_at` | timestamptz NULL | when it was last seen; written at most once a minute per channel per process |
+| `mismatch_configured_host` | varchar(259) NULL | the configured origin's host when that mismatch was seen; a mismatch recorded against another configured host is not reported. Added by `Migration20261225T065651SeoSitemapHostCheckConfiguredHost` (FR-065 as ruled on 2026-12-25); `null` on a row written before it, which still counts |
 | `match_at` | timestamptz NULL | when a request on the configured host was last seen; same throttle |
 
 ## `sitemap_file`

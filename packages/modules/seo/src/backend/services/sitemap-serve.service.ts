@@ -61,6 +61,7 @@ interface AdminStateRow {
   readonly last_failure_module: string | null;
   readonly mismatch_host: string | null;
   readonly mismatch_at: Date | string | null;
+  readonly mismatch_configured_host: string | null;
   readonly match_at: Date | string | null;
 }
 
@@ -73,7 +74,10 @@ export class SitemapNotAdvertisedError extends Error {
 }
 
 const HOST_CHECK_WRITE_EVERY_MS = 60_000;
+/** How long a mismatch, or a match with no mismatch, is reported at all. */
 const HOST_CHECK_WINDOW_MS = 24 * 60 * 60_000;
+/** How long after the last mismatch a later match clears it (FR-065, ruling of 2026-12-25). */
+const HOST_CHECK_CLEAR_AFTER_MS = 60 * 60_000;
 const HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?)*\.?|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?$/;
 
 export class SitemapServeService {
@@ -293,7 +297,7 @@ export class SitemapServeService {
   private async adminState(channelId: string): Promise<AdminStateRow | undefined> {
     const rows = await this.deps.emFactory().execute<AdminStateRow[]>(
       `select s.served_generation, s.status, s.last_built_at, s.last_failed_at, s.last_error, s.last_failure_code, s.last_failure_type,
-              s.last_failure_module, c.mismatch_host, c.mismatch_at, c.match_at
+              s.last_failure_module, c.mismatch_host, c.mismatch_at, c.mismatch_configured_host, c.match_at
          from sitemap_channel_state s left join sitemap_channel_host_check c on c.sales_channel_id = s.sales_channel_id
         where s.sales_channel_id = ?`,
       [channelId],
@@ -328,7 +332,7 @@ export class SitemapServeService {
       servedGeneratedAt: builtAt,
       servedAgeSeconds: builtAt === null ? null : Math.max(0, Math.floor((this.now() - Date.parse(builtAt)) / 1_000)),
       hostCheck: {
-        state: this.hostCheckState(state),
+        state: this.hostCheckState(state, new URL(context.origin).host),
         configuredHost: configured,
         seenHost: state?.mismatch_host ?? null,
         lastMismatchAt: iso(state?.mismatch_at),
@@ -345,10 +349,20 @@ export class SitemapServeService {
     };
   }
 
-  private hostCheckState(state: AdminStateRow | undefined): SitemapHostCheckState {
-    const recent = (at: Date | string | null | undefined) => at != null && this.now() - new Date(at).getTime() < HOST_CHECK_WINDOW_MS;
-    if (recent(state?.mismatch_at)) return 'mismatch';
-    return recent(state?.match_at) ? 'ok' : 'unchecked';
+  /**
+   * FR-065 as ruled on 2026-12-25. A mismatch is reported first, because traffic can be mixed: some
+   * requests on the configured host and some on another. It clears once a match has been seen after
+   * it and no mismatch for {@link HOST_CHECK_CLEAR_AFTER_MS}; with no later match it stands for the
+   * whole window. A mismatch recorded while another host was configured is not reported: it says
+   * nothing about the present setting. A row from before that host was kept (`null`) still counts.
+   */
+  private hostCheckState(state: AdminStateRow | undefined, configuredHost: string): SitemapHostCheckState {
+    const age = (at: Date | string | null | undefined) => (at == null ? Number.POSITIVE_INFINITY : this.now() - new Date(at).getTime());
+    const recordedAgainst = state?.mismatch_configured_host ?? null;
+    const mismatchAge = recordedAgainst === null || bareHost(recordedAgainst) === bareHost(configuredHost) ? age(state?.mismatch_at) : Number.POSITIVE_INFINITY;
+    const matchAge = age(state?.match_at);
+    if (mismatchAge < HOST_CHECK_WINDOW_MS && (mismatchAge < HOST_CHECK_CLEAR_AFTER_MS || matchAge >= mismatchAge)) return 'mismatch';
+    return matchAge < HOST_CHECK_WINDOW_MS ? 'ok' : 'unchecked';
   }
 
   /**
@@ -359,8 +373,8 @@ export class SitemapServeService {
   private async checkHost(context: SitemapChannelContext, header: string | undefined): Promise<SitemapHostCheck> {
     if (header === undefined || header.trim() === '') return 'unchecked';
     const seen = header.trim().toLowerCase();
-    const bare = (host: string) => host.replace(/:(?:80|443)$/, '').replace(/\.$/, '');
-    const matches = bare(seen) === bare(new URL(context.origin).host);
+    const configured = new URL(context.origin).host;
+    const matches = bareHost(seen) === bareHost(configured);
     const id = context.channel.id;
     const key = `${id}:${matches ? 'match' : 'mismatch'}`;
     if (this.now() - (this.hostWrittenAt.get(key) ?? Number.NEGATIVE_INFINITY) < HOST_CHECK_WRITE_EVERY_MS) return matches ? 'ok' : 'mismatch';
@@ -377,16 +391,22 @@ export class SitemapServeService {
     }
     const host = HOST_RE.test(seen) ? seen : 'invalid';
     await em.execute(
-      `insert into sitemap_channel_host_check (sales_channel_id, mismatch_host, mismatch_at) values (?, ?, now())
-       on conflict (sales_channel_id) do update set mismatch_host = excluded.mismatch_host, mismatch_at = now()`,
-      [id, host],
+      `insert into sitemap_channel_host_check (sales_channel_id, mismatch_host, mismatch_at, mismatch_configured_host) values (?, ?, now(), ?)
+       on conflict (sales_channel_id) do update
+         set mismatch_host = excluded.mismatch_host, mismatch_at = now(), mismatch_configured_host = excluded.mismatch_configured_host`,
+      [id, host, configured],
     );
     this.deps.log.warn(
-      { module: 'seo', event: 'seo.sitemap.host_mismatch', salesChannelId: id, salesChannelCode: context.channel.code, seenHost: host, configuredHost: new URL(context.origin).host },
+      { module: 'seo', event: 'seo.sitemap.host_mismatch', salesChannelId: id, salesChannelCode: context.channel.code, seenHost: host, configuredHost: configured },
       'seo: a sitemap was requested on a host other than the channel’s storefront address',
     );
     return 'mismatch';
   }
+}
+
+/** A host as compared: lower case, without a default port or a trailing dot. */
+function bareHost(host: string): string {
+  return host.toLowerCase().replace(/:(?:80|443)$/, '').replace(/\.$/, '');
 }
 
 /** The type and part a stored file's name gives; `null` for any other name. */

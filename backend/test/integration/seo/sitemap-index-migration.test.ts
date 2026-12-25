@@ -46,7 +46,8 @@ describe('seo sitemap_index migration (217 T009)', () => {
         'last_failure_code', 'last_failure_type', 'last_failure_module',
       ]),
     );
-    expect((await columns('sitemap_channel_host_check')).sort()).toEqual(['match_at', 'mismatch_at', 'mismatch_host', 'sales_channel_id']);
+    // `mismatch_configured_host` is the later host-check migration's (FR-065, ruling of 2026-12-25).
+    expect((await columns('sitemap_channel_host_check')).sort()).toEqual(['match_at', 'mismatch_at', 'mismatch_configured_host', 'mismatch_host', 'sales_channel_id']);
     expect(await columns('sitemap_file')).toContain('contributor_module_id');
     expect(await columns('sitemap_cache')).toEqual([]);
     const indexes = await rows<{ indexdef: string }>(`select indexdef from pg_indexes where tablename = 'sitemap_file'`);
