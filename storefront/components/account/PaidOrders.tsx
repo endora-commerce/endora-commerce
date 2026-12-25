@@ -8,6 +8,7 @@ import { formatMoney } from '../../lib/i18n/money';
 import { codeLabel } from '../../lib/account/labels';
 import { can, isAdministrator, type OrganizationPermissionSession } from '../../lib/organization-permissions';
 import { publicApiBaseUrl } from '../../lib/env.mjs';
+import { TableScroll } from '../TableScroll';
 
 /**
  * `specs/182-related-payers/` US3 — *Orders we pay for*, the payer's read-only view of the
@@ -40,34 +41,36 @@ export function PaidOrdersTable({ orders, locale }: { orders: readonly PaidOrder
   const t = tForLocale(locale);
   if (orders.length === 0) return <p>{t('account.paidOrders.empty')}</p>;
   return (
-    <table className="b2b-account__table">
-      <thead>
-        <tr>
-          <th>{t('account.orders.col.order')}</th>
-          <th>{t('account.paidOrders.col.buyer')}</th>
-          <th>{t('account.orders.col.placed')}</th>
-          <th>{t('account.common.status')}</th>
-          <th>{t('account.orders.col.payment')}</th>
-          <th className="text-right">{t('account.common.total')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {orders.map((o) => (
-          <tr key={o.id}>
-            <td>
-              <LocalizedLink href={`/paid-orders/${o.id}`} className="b2b-account__link">
-                {o.businessId}
-              </LocalizedLink>
-            </td>
-            <td>{o.buyerName}</td>
-            <td>{new Date(o.placedAt).toLocaleDateString(locale)}</td>
-            <td>{o.statusLabel}</td>
-            <td>{codeLabel(t, 'account.paymentStatus', o.paymentStatus)}</td>
-            <td className="text-right">{formatMoney(o.total, o.currency, locale)}</td>
+    <TableScroll label={t('account.paidOrders.heading')}>
+      <table className="b2b-account__table">
+        <thead>
+          <tr>
+            <th>{t('account.orders.col.order')}</th>
+            <th>{t('account.paidOrders.col.buyer')}</th>
+            <th>{t('account.orders.col.placed')}</th>
+            <th>{t('account.common.status')}</th>
+            <th>{t('account.orders.col.payment')}</th>
+            <th className="text-right">{t('account.common.total')}</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {orders.map((o) => (
+            <tr key={o.id}>
+              <td>
+                <LocalizedLink href={`/paid-orders/${o.id}`} className="b2b-account__link">
+                  {o.businessId}
+                </LocalizedLink>
+              </td>
+              <td>{o.buyerName}</td>
+              <td>{new Date(o.placedAt).toLocaleDateString(locale)}</td>
+              <td>{o.statusLabel}</td>
+              <td>{codeLabel(t, 'account.paymentStatus', o.paymentStatus)}</td>
+              <td className="text-right">{formatMoney(o.total, o.currency, locale)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   );
 }
 
@@ -95,30 +98,32 @@ export function PaidOrderDetailView({ order, locale }: { order: PaidOrderDetail;
         </LocalizedLink>
       </div>
 
-      <table className="b2b-account__table">
-        <tbody>
-          <tr>
-            <th scope="row">{t('account.paidOrders.col.buyer')}</th>
-            <td>{order.buyerName}</td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.order.status.order')}</th>
-            <td>{order.statusLabel}</td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.order.status.payment')}</th>
-            <td>{codeLabel(t, 'account.paymentStatus', order.paymentStatus)}</td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.order.status.placed')}</th>
-            <td>{new Date(order.placedAt).toLocaleString(locale)}</td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.paidOrders.deliveryMethod')}</th>
-            <td>{order.deliveryMethodName}</td>
-          </tr>
-        </tbody>
-      </table>
+      <TableScroll label={t('account.common.status')}>
+        <table className="b2b-account__table">
+          <tbody>
+            <tr>
+              <th scope="row">{t('account.paidOrders.col.buyer')}</th>
+              <td>{order.buyerName}</td>
+            </tr>
+            <tr>
+              <th scope="row">{t('account.order.status.order')}</th>
+              <td>{order.statusLabel}</td>
+            </tr>
+            <tr>
+              <th scope="row">{t('account.order.status.payment')}</th>
+              <td>{codeLabel(t, 'account.paymentStatus', order.paymentStatus)}</td>
+            </tr>
+            <tr>
+              <th scope="row">{t('account.order.status.placed')}</th>
+              <td>{new Date(order.placedAt).toLocaleString(locale)}</td>
+            </tr>
+            <tr>
+              <th scope="row">{t('account.paidOrders.deliveryMethod')}</th>
+              <td>{order.deliveryMethodName}</td>
+            </tr>
+          </tbody>
+        </table>
+      </TableScroll>
 
       <h2 className="mt-10">{t('account.paidOrders.billedTo')}</h2>
       <address className="not-italic">
@@ -134,47 +139,49 @@ export function PaidOrderDetailView({ order, locale }: { order: PaidOrderDetail;
       </address>
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>{t('account.common.product')}</th>
-            <th>{t('account.common.quantity')}</th>
-            <th>{t('account.order.items.unitPrice')}</th>
-            <th className="text-right">{t('account.order.items.lineTotal')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <OrderItemRows order={{ items: order.items, itemGroups: [], currency: order.currency }} locale={locale} />
-        </tbody>
-        <tfoot>
-          <tr>
-            <th colSpan={3} className="text-right">{t('account.order.totals.subtotal')}</th>
-            <td className="text-right">{money(order.subtotal)}</td>
-          </tr>
-          <tr>
-            <th colSpan={3} className="text-right">{t('account.order.totals.tax')}</th>
-            <td className="text-right">{money(order.taxTotal)}</td>
-          </tr>
-          {order.discountTotal > 0 ? (
+      <TableScroll label={t('account.common.items')}>
+        <table className="b2b-account__table">
+          <thead>
             <tr>
-              <th colSpan={3} className="text-right">{t('account.order.totals.discount')}</th>
-              <td className="text-right">−{money(order.discountTotal)}</td>
+              <th>{t('account.common.product')}</th>
+              <th>{t('account.common.quantity')}</th>
+              <th>{t('account.order.items.unitPrice')}</th>
+              <th className="text-right">{t('account.order.items.lineTotal')}</th>
             </tr>
-          ) : null}
-          <tr>
-            <th colSpan={3} className="text-right">{t('account.order.totals.delivery')}</th>
-            <td className="text-right">{money(order.deliveryTotal)}</td>
-          </tr>
-          <tr>
-            <th colSpan={3} className="text-right">
-              <strong>{t('account.common.total')}</strong>
-            </th>
-            <td className="text-right">
-              <strong>{money(order.total)}</strong>
-            </td>
-          </tr>
-        </tfoot>
-      </table>
+          </thead>
+          <tbody>
+            <OrderItemRows order={{ items: order.items, itemGroups: [], currency: order.currency }} locale={locale} />
+          </tbody>
+          <tfoot>
+            <tr>
+              <th colSpan={3} className="text-right">{t('account.order.totals.subtotal')}</th>
+              <td className="text-right">{money(order.subtotal)}</td>
+            </tr>
+            <tr>
+              <th colSpan={3} className="text-right">{t('account.order.totals.tax')}</th>
+              <td className="text-right">{money(order.taxTotal)}</td>
+            </tr>
+            {order.discountTotal > 0 ? (
+              <tr>
+                <th colSpan={3} className="text-right">{t('account.order.totals.discount')}</th>
+                <td className="text-right">−{money(order.discountTotal)}</td>
+              </tr>
+            ) : null}
+            <tr>
+              <th colSpan={3} className="text-right">{t('account.order.totals.delivery')}</th>
+              <td className="text-right">{money(order.deliveryTotal)}</td>
+            </tr>
+            <tr>
+              <th colSpan={3} className="text-right">
+                <strong>{t('account.common.total')}</strong>
+              </th>
+              <td className="text-right">
+                <strong>{money(order.total)}</strong>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </TableScroll>
     </>
   );
 }

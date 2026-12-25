@@ -3,7 +3,15 @@
 import { getMe } from '../api/account';
 import { addCartItem, getCartItemCount, type CartCookieJar } from '../api/cart';
 import { StorefrontApiError } from '../api/client';
-import { commerceAbilities, memberSession, type CommerceAbilities } from '../commerce-permissions';
+import { getProductCardButtons } from '../api/product-card-buttons';
+import {
+  commerceAbilities,
+  memberSession,
+  VISITOR_ABILITIES,
+  type CommerceAbilities,
+  type ProductCardButtonsConfig,
+} from '../commerce-permissions';
+import { getServerContext } from '../server-context';
 import { getAnonCartCookie, getSessionCookie, setAnonCartCookie } from '../session';
 
 /**
@@ -94,4 +102,25 @@ export async function getCommerceViewerAction(): Promise<{
   if (!session) return { abilities: commerceAbilities(null), organizationId: null };
   const me = await getMe(session).catch(() => null);
   return { abilities: commerceAbilities(memberSession(me)), organizationId: me?.customerAccount.organizationId ?? null };
+}
+
+/**
+ * What a product card needs to decide on its buttons, in one call: the shop's toggles and the
+ * buyer's abilities. `buttons` is `null` when the toggles could not be read, and the abilities are
+ * the visitor's when those could not: neither failure takes the other answer with it.
+ *
+ * The toggles are read here and not by the browser: a store closed to anonymous visitors answers
+ * them to a signed-in buyer only, and the browser holds no session for the backend's origin.
+ */
+export async function getProductCardStateAction(): Promise<{
+  buttons: ProductCardButtonsConfig | null;
+  abilities: CommerceAbilities;
+}> {
+  const [buttons, abilities] = await Promise.all([
+    getServerContext()
+      .then(({ ctx }) => getProductCardButtons(ctx))
+      .catch(() => null),
+    getCommerceAbilitiesAction().catch(() => VISITOR_ABILITIES),
+  ]);
+  return { buttons, abilities };
 }
