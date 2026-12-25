@@ -3331,7 +3331,7 @@
   "pageBuilder.fieldText.panel.tab.responsive": "Responsywność",
   "pageBuilder.fieldText.panel.tab.advanced": "Zaawansowane",
   "pageBuilder.fieldText.panel.scope": "Zakres ustawień",
-  "pageBuilder.fieldText.panel.scope.hint": "Pola poniżej dotyczą wybranego zakresu. Przełącz podgląd (Telefon / Tablet / Komputer), aby zobaczyć każdą szerokość.",
+  "pageBuilder.fieldText.panel.scope.hint": "Dotyczy wybranego zakresu. Przełącz podgląd, aby zobaczyć każdą szerokość.",
   "pageBuilder.slides.previousPage": "Poprzednia strona slajdów",
   "pageBuilder.slides.nextPage": "Następna strona slajdów",
   "pageBuilder.slides.position": "Strona {page} / {pages}",

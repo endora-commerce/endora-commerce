@@ -27,7 +27,7 @@ export const PAGE_BUILDER_FIELD_TEXT = {
   'panel.tab.advanced': 'Advanced',
   'panel.scope': 'Scope settings',
   'panel.scope.hint':
-    'Fields below apply to the selected scope. Switch the preview (Mobile / Tablet / Desktop) to see each breakpoint.',
+    'Applies to the selected scope. Switch the preview to see each breakpoint.',
   // Per-breakpoint switch.
   'tier.base': 'Mobile',
   'tier.tablet': 'Tablet',
