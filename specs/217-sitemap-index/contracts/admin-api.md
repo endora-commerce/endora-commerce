@@ -37,13 +37,12 @@ servedAgeSeconds: z.number().int().nonnegative().nullable(),
 /** Host seen on storefront sitemap requests vs the configured one (owner ruling OQ-11, R-21). */
 hostCheck: z.object({
   /**
-   * `ok`: a request reporting the configured host seen in the last 24 h, and none reporting another
-   * in the last hour or since it; `mismatch`: a request reporting another host in the last hour, or
+   * `ok`: a request reporting the configured host seen in the last 24 h, after the last one reporting
+   * another host and with none reporting another in the last hour; `mismatch`: a request reporting another host in the last hour, or
    * in the last 24 h with no request reporting the configured host after it; `unchecked`: no request
    * reported its host in the last 24 h (a storefront that does not send `x-sitemap-request-host`, or
-   * no traffic) — the check says nothing, so the screen must not show `ok` (final review D4). A
-   * mismatch recorded while another storefront host was configured is not counted (FR-065 as ruled
-   * on 2026-12-25).
+   * no traffic) — the check says nothing, so the screen must not show `ok` (final review D4). The
+   * one-hour clearance is FR-065 as ruled on 2026-12-25.
    * @extensible unknown values: show as a warning with the code as text.
    */
   state: sitemapHostCheckStateSchema,     // z.enum(['ok', 'mismatch', 'unchecked'])

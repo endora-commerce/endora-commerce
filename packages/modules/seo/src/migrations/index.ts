@@ -24,7 +24,6 @@ import { Migration20261103T171312SeoProductMetaThreeLevels } from './20261103T17
 import { Migration20261222T144943SeoSitemapIndex } from './20261222T144943_seo_sitemap_index.js';
 import { Migration20261222T185627SeoPageDirectives } from './20261222T185627_seo_page_directives.js';
 import { Migration20261223T125545SeoMetaImports } from './20261223T125545_seo_meta_imports.js';
-import { Migration20261225T065651SeoSitemapHostCheckConfiguredHost } from './20261225T065651_seo_sitemap_host_check_configured_host.js';
 
 export const migrations = [
   Migration20260425T154404SeoInit,
@@ -33,7 +32,6 @@ export const migrations = [
   Migration20261222T144943SeoSitemapIndex,
   Migration20261222T185627SeoPageDirectives,
   Migration20261223T125545SeoMetaImports,
-  Migration20261225T065651SeoSitemapHostCheckConfiguredHost,
 ];
 
 export {
@@ -43,5 +41,4 @@ export {
   Migration20261222T144943SeoSitemapIndex,
   Migration20261222T185627SeoPageDirectives,
   Migration20261223T125545SeoMetaImports,
-  Migration20261225T065651SeoSitemapHostCheckConfiguredHost,
 };

@@ -15,13 +15,6 @@ export class SitemapChannelHostCheck {
   @Property({ type: 'datetime', nullable: true })
   mismatchAt?: Date | null;
 
-  /**
-   * The storefront host configured when that mismatch was seen: a mismatch recorded against another
-   * configured host is not reported. `null` on a row written before it was kept.
-   */
-  @Property({ type: 'string', length: 259, nullable: true })
-  mismatchConfiguredHost?: string | null;
-
   @Property({ type: 'datetime', nullable: true })
   matchAt?: Date | null;
 }
