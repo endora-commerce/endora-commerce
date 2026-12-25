@@ -102,8 +102,8 @@ describe('the order table names net and gross (issue #3222)', () => {
       const totals = all.slice(3).map((row) => figure(row[1]!));
       expect(totals.slice(0, -1).reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(totals.at(-1)!, 2);
     }
-    for (const none of [0, undefined]) {
-      expect(table({ ...WITH_VAT, paymentSurcharge: none }, locale).flat()).not.toContain(label);
+    for (const order of [WITH_VAT, { ...WITH_VAT, paymentSurcharge: 0 }]) {
+      expect(table(order, locale).flat()).not.toContain(label);
     }
   });
 
