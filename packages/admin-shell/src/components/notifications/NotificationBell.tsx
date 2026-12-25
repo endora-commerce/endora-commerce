@@ -1,4 +1,4 @@
-import { useId, useState, type ReactElement } from 'react';
+import { useId, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, CheckCheck } from 'lucide-react';
 import { useTranslationContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -47,11 +47,24 @@ export function NotificationBell(): ReactElement {
     setOpen(next);
   };
 
+  // Issue #3152 — the notification chosen, left once the panel has closed: the question about
+  // unsaved changes then opens with focus back on the bell, which is where Stay returns it.
+  const leaveToRef = useRef<string | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
   const handleSelect = (entry: AdminNotificationItem): void => {
     void markRead(entry.id);
-    const to = entry.linkPath;
-    // Issue #3152 — the same question about unsaved changes a link gets.
-    if (to) confirmLeaveScreen(() => void navigate(to));
+    leaveToRef.current = entry.linkPath ?? null;
+  };
+
+  const onCloseAutoFocus = (event: Event): void => {
+    const to = leaveToRef.current;
+    leaveToRef.current = null;
+    if (!to) return;
+    event.preventDefault();
+    triggerRef.current?.focus();
+    // The same question about unsaved changes a link gets.
+    confirmLeaveScreen(() => void navigate(to));
   };
 
   const badge = formatUnreadBadge(unreadCount);
@@ -64,7 +77,7 @@ export function NotificationBell(): ReactElement {
     <div className="relative">
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
-          <button type="button" className="b2b-topbar__icon-btn" title={buttonName} aria-label={buttonName}>
+          <button ref={triggerRef} type="button" className="b2b-topbar__icon-btn" title={buttonName} aria-label={buttonName}>
             {/*
               The badge hangs off the icon, not off the button's corner, so it
               keeps its place when a coarse pointer grows the button to 44 px
@@ -87,6 +100,7 @@ export function NotificationBell(): ReactElement {
           // Named by its visible heading; Radix would otherwise borrow the
           // trigger's name, unread count included.
           aria-labelledby={titleId}
+          onCloseAutoFocus={onCloseAutoFocus}
           sideOffset={6}
           className="w-[340px] max-w-[calc(100vw-24px)] rounded-lg p-0 shadow-lg"
         >
