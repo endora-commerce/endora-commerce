@@ -4,9 +4,7 @@ import {
   buildRedirectMap,
   channelUrlLanguageAliases,
   channelUrlLanguages,
-  joinSegments,
   matchRedirect,
-  normalizeRequestPath,
   storefrontPagePath,
   validateTarget,
   type CompiledEntityAddresses,
@@ -16,6 +14,7 @@ import {
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
 import { hopLanguages, underLanguage, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
+import { pagesAtSource, pageToCheck, sourceKey } from './source-page.js';
 
 /**
  * The compile of one sales channel into its two tiers (`specs/213-url-redirects/contracts/
@@ -219,7 +218,7 @@ export async function compileChannel(input: CompileInput): Promise<CompileResult
   }
 
   // 4. Live addresses under each rule's bare source.
-  const live = await liveSources(candidates, channel, languages, sources);
+  const live = await liveSources(candidates, channel, sources);
 
   // 5. Tiers.
   const placed: Placed[] = [];
@@ -352,8 +351,7 @@ function descriptorOf(rule: CompilerRule, channel: CompilerChannel, target: Redi
 
 /** The path a request would take to `pathname` with no query, normalised as the map keys are. */
 function keyPath(pathname: string, caseSensitive: boolean): string | null {
-  const normalized = normalizeRequestPath(pathname, { caseSensitive });
-  return normalized === null ? null : joinSegments(normalized.folded);
+  return sourceKey(pathname, caseSensitive);
 }
 
 /** The language and logical path a rule's path target lands on: its own language, or the parse of the address. */
@@ -378,7 +376,8 @@ function movedTargets(
   for (const rule of rules) {
     const entity = entityOf(rule);
     if (rule.origin !== 'automatic' || rule.matchType !== 'exact' || rule.languageCode === null || entity === null) continue;
-    const source = channel.caseSensitive ? rule.sourcePath : rule.sourcePathFolded;
+    const source = keyPath(rule.sourcePath, channel.caseSensitive);
+    if (source === null) continue;
     automatic.set(addressClassKey(rule.languageCode.toLowerCase(), source), entity);
   }
   const out = new Map<string, { entityType: string; entityId: string }>();
@@ -412,29 +411,23 @@ function entityPath(found: CompiledEntityAddresses, rule: CompilerRule, language
   return storefrontPagePath({ path: logical, languageCode: code, channel });
 }
 
-/** Ids of the rules whose bare source is a live address on the channel (exact and prefix rules). */
+/** Ids of the rules whose bare source is on a live page of the channel ({@link pageToCheck}; exact and prefix rules). */
 async function liveSources(
   rules: readonly CompilerRule[],
   channel: CompilerChannel,
-  languages: HopChannelLanguages,
   sources: CompilerSources,
 ): Promise<Set<string>> {
   const byKey = new Map<string, string[]>();
   const items: { languageCode: string; logicalPath: string }[] = [];
   for (const rule of rules) {
     if (rule.matchType === 'pattern') continue;
-    const source = channel.caseSensitive ? rule.sourcePath : rule.sourcePathFolded;
-    let language: { code: string; logicalPath: string } | null;
-    if (rule.languageCode !== null) language = { code: rule.languageCode, logicalPath: source };
-    else language = hopLanguages(source, languages)[0] ?? null;
-    if (language === null) continue;
-    const logicalPath = keyPath(language.logicalPath, channel.caseSensitive);
-    if (logicalPath === null) continue;
-    const key = addressClassKey(language.code, logicalPath);
+    const page = pageToCheck(rule, pagesAtSource(rule, channel, channel.caseSensitive));
+    if (page === null) continue;
+    const key = addressClassKey(page.languageCode, page.logicalPath);
     const ids = byKey.get(key);
     if (ids === undefined) {
       byKey.set(key, [rule.id]);
-      items.push({ languageCode: language.code, logicalPath });
+      items.push(page);
     } else {
       ids.push(rule.id);
     }

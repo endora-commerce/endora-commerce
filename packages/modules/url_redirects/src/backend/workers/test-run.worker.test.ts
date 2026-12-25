@@ -100,7 +100,7 @@ describe('executeTestRun (213 T103)', () => {
       hops: 0,
       finalUrl: `${OWN}/old-0`,
       finalStatus: 200,
-      outcome: 'pass',
+      outcome: 'not_redirected',
       errorCode: null,
       chain: [{ url: `${OWN}/old-0`, status: 200 }],
     });
@@ -164,8 +164,25 @@ describe('executeTestRun (213 T103)', () => {
       { runId: RUN, rows: [{ url: '/public' }, { url: '/b2b-old' }] },
     );
     expect(requested).toEqual(['/public']);
-    expect(results.get(RUN)!.map((r) => r.outcome)).toEqual(['pass', 'restricted_not_checked']);
+    expect(results.get(RUN)!.map((r) => r.outcome)).toEqual(['not_redirected', 'restricted_not_checked']);
     expect(results.get(RUN)![1]).toMatchObject({ firstStatus: null, finalUrl: null, finalStatus: null, hops: 0, chain: [] });
+  });
+
+  it('requests nothing for a line that is no address, and calls it an error (issue #3131)', async () => {
+    const { store, results } = memoryStore();
+    const requested: string[] = [];
+    await executeTestRun(
+      deps(store, (input) => {
+        requested.push(input.url.pathname);
+        return completed(input.url.href);
+      }),
+      { runId: RUN, rows: [{ url: 'zle adres' }, { url: '/public' }] },
+    );
+    expect(requested).toEqual(['/public']);
+    expect(results.get(RUN)!.map((r) => [r.outcome, r.errorCode])).toEqual([
+      ['error', 'not_an_address'],
+      ['not_redirected', null],
+    ]);
   });
 
   it('makes at most 50 000 requests per run; rows beyond end as error request_limit', async () => {
@@ -185,8 +202,8 @@ describe('executeTestRun (213 T103)', () => {
       { runId: RUN, rows: rows(4) },
     );
     expect(results.get(RUN)!.map((r) => [r.outcome, r.errorCode])).toEqual([
-      ['pass', null],
-      ['pass', null],
+      ['redirected', null],
+      ['redirected', null],
       ['error', 'request_limit'],
       ['error', 'request_limit'],
     ]);

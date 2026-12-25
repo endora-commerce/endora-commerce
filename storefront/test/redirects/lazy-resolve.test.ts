@@ -168,6 +168,15 @@ describe('the negative cache (ruling R3)', () => {
     expect(h.calls).toHaveLength(2);
   });
 
+  it('remembers one answer for the two spellings of an accented address, and keeps case apart (issue #3147)', async () => {
+    const h = harness();
+    await h.resolver.resolve(lazy({ path: '/caf%C3%A9' }));
+    await h.resolver.resolve(lazy({ path: '/cafe%CC%81' }));
+    expect(h.calls).toHaveLength(1);
+    await h.resolver.resolve(lazy({ path: '/CAF%C3%89' }));
+    expect(h.calls).toHaveLength(2);
+  });
+
   it('keys on the query and the channel too', async () => {
     const h = harness();
     await h.resolver.resolve(lazy());
