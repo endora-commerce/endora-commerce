@@ -31,6 +31,8 @@ export interface ServerContext {
   locale: string;
   /** Buyer-selected display currency (from the `currency` cookie), or undefined. */
   currency: string | undefined;
+  /** The resolved channel's default currency — the authoritative order currency. */
+  defaultCurrency: string | undefined;
   ctx: RequestContext;
   /**
    * The effective enabled-set (feature 073). A page renders a module's
@@ -130,6 +132,7 @@ export async function getServerContext(): Promise<ServerContext> {
     config,
     locale,
     currency,
+    defaultCurrency: channel?.defaultCurrency,
     modules,
     theme,
     anonymousAccess: channel?.anonymousAccess !== false,

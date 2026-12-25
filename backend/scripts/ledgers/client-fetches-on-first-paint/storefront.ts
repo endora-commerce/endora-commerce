@@ -54,13 +54,6 @@ const STILL_NOINDEX = (route: string): string =>
 
 export const entries: Readonly<Record<string, ClientFetchLedgerEntry>> = {
   // --- Checkout. Every one of these is on a route Phase 2 declared `noindex`.
-  'storefront/components/checkout/PaymentMethods.tsx#visibleMethods': {
-    firstPaint: false,
-    reason:
-      'FR-020 — the payment methods available for *this* cart and this visitor’s browser, on ' +
-      'a `noindex` route.',
-    retiredBy: STILL_NOINDEX('/checkout'),
-  },
   // --- Comparison. Both routes are `noindex`; the header toggle is not.
   'storefront/components/ComparisonTable.tsx#error': {
     firstPaint: false,

@@ -361,7 +361,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         options.registerWorker(
           createAutomationStepWorker(options.redis, async (job) => {
             await automations.processStep(job.data.runId, job.data.stepIndex);
-          }),
+          }, rate),
           { logger: app.log },
         );
       }

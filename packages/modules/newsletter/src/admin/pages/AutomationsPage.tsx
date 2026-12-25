@@ -12,7 +12,9 @@ import { automationStatusLabels, automationTriggerLabels } from '../lib/labels.j
 /**
  * The newsletter automations. The kit's `ListPage` since issue #1749. *Pause*
  * / *Activate* stays the row's one outline action; a failed toggle is said in
- * the results region, and the rows stay on screen while the list reloads.
+ * the results region, and the rows stay on screen while the list reloads. What
+ * *Pause* does to the subscribers already in an automation is said once, under
+ * the title (issue #3169).
  */
 export function AutomationsPage(): React.ReactElement {
   const { hasPermission } = useAuth();
@@ -67,6 +69,7 @@ export function AutomationsPage(): React.ReactElement {
   return (
     <ListPage
       title={t('automations.title')}
+      description={t('automations.pauseHint')}
       actions={canWrite && !nothingYet ? newAutomation : null}
       count={t('automations.count', { count: items.length })}
       notice={
