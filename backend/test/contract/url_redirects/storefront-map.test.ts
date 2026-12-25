@@ -124,6 +124,7 @@ describe('url_redirects storefront map (213 T037)', () => {
     const row = rows.find((r) => r['salesChannelId'] === open.id);
     expect(row).toMatchObject({
       code: open.code,
+      name: { 'en-US': '213 map' },
       active: true,
       anonymousAccess: true,
       ruleCount: expect.any(Number),

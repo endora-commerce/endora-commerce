@@ -567,6 +567,20 @@ describe('FilterLandingPageEditor (218 T031)', () => {
     expect(screen.queryByRole('button', { name: /common\.action\.more/ })).toBeNull();
   });
 
+  it("waits for the channel's languages, so the tabs never move into another order (issue #3214)", async () => {
+    // The stored versions arrive by language code; the channel offers Polish first.
+    const held = deferred();
+    state.holdGet = [['/api/v1/admin/filter-landing-pages/sales-channels', held]];
+    const stored = page();
+    await openStored({ ...stored, languages: [...stored.languages].sort((a, b) => a.languageCode.localeCompare(b.languageCode)) });
+    expect(screen.queryByRole('tab', { name: 'en-US' })).toBeNull();
+    expect(screen.getByText(k('version.loading'))).toBeInTheDocument();
+    held.resolve();
+    await screen.findByRole('tab', { name: 'pl-PL' });
+    expect(languageTabs().map((tab) => tab.textContent)).toEqual(['pl-PL', 'en-US']);
+    expect(screen.getByRole('tab', { name: 'pl-PL' }).getAttribute('aria-selected')).toBe('true');
+  });
+
   it('links the category to its error, and a refused save focuses it (T038 B1)', async () => {
     render('/filter-landing-pages/new');
     fireEvent.change(await screen.findByLabelText(k('form.field.channel'), { exact: false }), { target: { value: RETAIL } });
