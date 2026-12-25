@@ -1,4 +1,4 @@
-import type { CategoryNode } from '@endora-commerce/contracts';
+import { categoryLogicalPath, type CategoryNode } from '@endora-commerce/contracts';
 
 /** The category `id` anywhere in the tree, or `null`. */
 export function categoryNodeById(tree: readonly CategoryNode[], id: string): CategoryNode | null {
@@ -21,4 +21,15 @@ export function categoryTrail(tree: readonly CategoryNode[], id: string): Catego
     if (below.length > 0) return [node, ...below];
   }
   return [];
+}
+
+/**
+ * The crumbs of every category above `id`, root first, each at its address at this channel and
+ * language (feature 214: `categoryLogicalPath(urlKey)`); `[]` for a root or a category the tree does
+ * not hold. A category page and a filter landing page put them before their own crumb (issue #3213).
+ */
+export function categoryAncestorCrumbs(tree: readonly CategoryNode[], id: string): { href: string; label: string }[] {
+  return categoryTrail(tree, id)
+    .slice(0, -1)
+    .map((category) => ({ href: categoryLogicalPath(category.urlKey), label: category.name }));
 }

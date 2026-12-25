@@ -30,7 +30,7 @@ import { tForLocale } from '../../../../lib/i18n/messages';
 import { parseCatalogPriceQuery } from '../../../../lib/catalog-price-query';
 import { getCategoryLandingPages } from '../../../../lib/api/filter-landing-pages';
 import { routeSegment } from '../../../../lib/route-segment';
-import { categoryNodeById } from '../../../../lib/catalog/category-tree';
+import { categoryAncestorCrumbs, categoryNodeById } from '../../../../lib/catalog/category-tree';
 import { landingHrefOf, landingRedirectFor } from '../../../../lib/catalog/landing-pages';
 import { collectAttributeFilters, parseChromeQuery } from '../../../../lib/catalog/listing-query';
 import { localizedPath } from '../../../../lib/i18n/navigation';
@@ -286,7 +286,8 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
       modules={modules}
       heading={node.name}
       productCount={node.productCount}
-      trail={[{ href: basePath, label: node.name }]}
+      // Issue #3213 — every category above this one, then this one.
+      trail={[...categoryAncestorCrumbs(tree, node.id), { href: basePath, label: node.name }]}
       products={products}
       ratings={ratings}
       filters={filters}
