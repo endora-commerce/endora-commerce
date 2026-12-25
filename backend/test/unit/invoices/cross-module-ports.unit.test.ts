@@ -183,6 +183,7 @@ function readPort(
       calls.push(`listItems:${orderId}`);
       return items;
     },
+    listItemsForOrders: async () => items,
     findIdsByBusinessIdLike: async (fragment, limit) => {
       calls.push(`findIdsByBusinessIdLike:${fragment}:${limit}`);
       return order ? [order.id] : [];

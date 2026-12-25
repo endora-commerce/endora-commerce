@@ -312,3 +312,37 @@ describe('RfqDetail — Overview with groups (FR-032)', () => {
     expect(within(table).queryByText(/Net 40\.00/)).toBeNull();
   });
 });
+
+/** Issue #3166 — a quote that became an order shows the VAT its order was placed with. */
+describe('RfqDetail — the VAT of a quote that became an order', () => {
+  const ordered = (taxRateStatus: string, rates: Record<string, number>): Record<string, unknown> => {
+    const base = groupedPayload('Completed');
+    return {
+      ...base,
+      taxRate: 0,
+      taxRateStatus,
+      items: (base['items'] as Array<Record<string, unknown>>).map((it) => ({ ...it, taxRate: rates[it['id'] as string] ?? 0 })),
+    };
+  };
+  const open = async (payload: Record<string, unknown>): Promise<string> => {
+    answer(payload);
+    renderRfqDetail(RfqDetail, 'en', BUNDLE_WITH_GROUPS);
+    return (await screen.findByText('Washer')).closest('table')!.textContent!;
+  };
+
+  it('prints one VAT row per rate, and a group’s VAT at its lines’ own rates', async () => {
+    // Hall: 20 net at 23 % and 20 at 8 % = 6.20; Washer: 10 at 8 %. In all 4.60 + 2.40.
+    const text = await open(ordered('mixed', { [L1]: 0.23, [L2]: 0.08, [L3]: 0.08 }));
+    expect(text).toContain('Net 40.00 PLN · VAT 6.20 PLN · Gross 46.20 PLN');
+    // The totals' labels are the host's `core` keys, passthrough here.
+    expect(text).toMatch(/netLabel50\.00 PLN.*taxLabel2\.40 PLN.*taxLabel4\.60 PLN.*57\.00 PLN/);
+//DEL
+  });
+
+  it('prints the net and names no VAT when its order cannot be read', async () => {
+    const text = await open(ordered('unknown', {}));
+    expect(text).toContain('Net 40.00 PLN');
+    expect(text).not.toContain('VAT');
+    expect(text).not.toContain('Gross');
+  });
+});

@@ -1,7 +1,8 @@
 import { useMemo, type ReactNode } from 'react';
 import type { LineGroupsEditorLabels, SplitLineDialogLabels } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { compareDecimals, moneyDifference, moneySum, taxAmountHalfUp } from '@endora-commerce/contracts';
+import { compareDecimals, moneyDifference, moneySum } from '@endora-commerce/contracts';
+import { vatOf } from './quote-totals.js';
 import { useRfqNumberFormat } from './number-format.js';
 
 /**
@@ -53,6 +54,8 @@ export interface SummaryLine {
   readonly net: number | null;
   /** The line's reference total (list price × quantity); `null` = none. */
   readonly reference: number | null;
+  /** The line's own VAT rate, a fraction; `null` = not known; absent = the section's (issue #3166). */
+  readonly taxRate?: number | null;
 }
 
 export interface SectionTotals {
@@ -66,17 +69,18 @@ export interface SectionTotals {
 }
 
 
-/** `taxRate: null` — a screen that shows no VAT (the create screen): net only. */
+/** `taxRate: null` — no VAT to show (the create screen, a quote whose VAT is not known): net only. */
 export function sectionTotals(lines: readonly SummaryLine[], taxRate: number | null): SectionTotals {
   const count = lines.length;
   if (count === 0 || lines.some((line) => line.net === null)) {
     return { count, net: null, vat: null, gross: null, discount: null };
   }
   // Exact decimal arithmetic (issue #417).
-  const net = moneySum(lines.map((line) => line.net!));
+  const nets = lines.map((line) => line.net!);
+  const net = moneySum(nets);
   // The section's VAT from its net, as the PDF computes it; the document total
   // stays authoritative (a section may differ from it by a cent).
-  const vat = taxRate === null ? null : taxAmountHalfUp(net, taxRate, 'fraction');
+  const vat = vatOf(nets, lines.map((line) => (line.taxRate === undefined ? taxRate : line.taxRate)));
   const everyReference = lines.every((line) => line.reference !== null);
   const reference = everyReference ? moneySum(lines.map((line) => line.reference!)) : null;
   const discount =
@@ -84,8 +88,8 @@ export function sectionTotals(lines: readonly SummaryLine[], taxRate: number | n
   return {
     count,
     net: Number(net),
-    vat: vat === null ? null : Number(vat),
-    gross: vat === null ? null : Number(moneySum([net, vat])),
+    vat: vat === null ? null : Number(vat.vat),
+    gross: vat === null ? null : Number(vat.gross),
     discount,
   };
 }

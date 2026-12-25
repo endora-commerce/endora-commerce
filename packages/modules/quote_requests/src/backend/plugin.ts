@@ -402,6 +402,12 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     negotiationPolicy: options.negotiationPolicy,
     businessId: businessIdGenerator,
     resolveTaxRate: options.resolveTaxRate,
+    // Issue #3166: with `orders` off, an ordered quote's VAT is unknown and the
+    // quote still reads. Any other failure of the port is the caller's to see.
+    orders: {
+      listItemsForOrders: async (orderIds) =>
+        options.delivery.isPresent('orders') ? options.orders.listItemsForOrders(orderIds) : [],
+    },
     orgWideViewerRoleIds: orgWideViewers,
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.log ? { log: options.log } : {}),
