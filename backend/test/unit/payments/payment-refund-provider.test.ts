@@ -96,11 +96,12 @@ const ledgerAnswering = (answer: () => Promise<RefundLedgerClaim>): FakeLedger =
     record: async (recordId, _input, result) => {
       recorded.push({ recordId, state: result.state });
     },
+    stateNotMade: async () => true,
   };
 };
 
 const dispatchingLedger = (): FakeLedger =>
-  ledgerAnswering(async () => ({ kind: 'dispatch', recordId: 'record-1' }));
+  ledgerAnswering(async () => ({ kind: 'dispatch', recordId: 'record-1', mayHaveMoved: false }));
 
 const providerFor = (adapter: string | null, ledger: RefundLedger = dispatchingLedger()): PaymentRefundProvider =>
   new PaymentRefundProvider(orderReadFor(adapter), refusingPaymentMethodRead, ledger);
@@ -176,7 +177,7 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
   });
 
   /** A handler that counts its calls and answers `result`, or throws `error`. */
-  function registerHandler(answer: () => Promise<{ state: 'issued' | 'failed' | 'pending_manual'; externalReference?: string }>): {
+  function registerHandler(answer: () => Promise<{ state: 'issued' | 'failed' | 'pending_manual'; externalReference?: string; nothingMoved?: true }>): {
     calls: () => number;
   } {
     let calls = 0;
@@ -223,8 +224,8 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
     }
   });
 
-  it('records a failed outcome, so the next attempt is capped again', async () => {
-    registerHandler(async () => ({ state: 'failed' }));
+  it('records a refund confirmed as not made, so the next attempt is capped again', async () => {
+    registerHandler(async () => ({ state: 'failed', nothingMoved: true }));
     const ledger = dispatchingLedger();
     try {
       const result = await providerFor(ADAPTER, ledger).refund(input);

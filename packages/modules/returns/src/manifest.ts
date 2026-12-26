@@ -371,10 +371,11 @@ export const manifest = defineModuleManifest({
       name: 'creditTopupPort',
       kind: 'refuses-without',
       whenAbsent:
-        'a return cannot be settled as store credit — the credit resolution refuses; refunds, ' +
-        'replacements and repairs are unaffected',
+        'a return cannot be settled as store credit, nor refunded to the credit limit its unpaid order ' +
+        'was bought on — both refuse; other refunds, replacements and repairs are unaffected',
       reason:
-        'Only the `credit` resolution reaches this port, and only for a case that carries an ' +
+        'Only the `credit` resolution, and a refund of an order still owed on the credit limit it is ' +
+        'refunded to (issue #3377), reach this port, and only for a case that carries an ' +
         'organisation — a case without one already answers `applied: false` without asking. A ' +
         '`lazyPort` forward with no fallback. Binding it would be the sharpest of the three ' +
         'false couplings: a shop that grants no deferred-payment credit has every reason to ' +

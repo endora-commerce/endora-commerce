@@ -151,9 +151,18 @@ klucz jest wyszukiwany w zapisach zwrotów (`payment_refund_records`, jeden wier
   zostało już nic do zwrotu.
 - **Klucz użyty już dla innej kwoty** jest odrzucany kodem `422 PAYMENT_REFUND_AMOUNT_CHANGED`;
   `recorded` to kwota, o którą poproszono za pierwszym razem.
-- **Klucz nadal oczekujący** — wywołanie bramki skończyło się bez odpowiedzi — jest wysyłany do bramki
-  ponownie z tym samym kluczem, aby moduł bramki go rozpoznał.
-- **Klucz, którego zwrot się nie powiódł**, jest ograniczany ponownie jak nowy.
+- **Klucz nadal oczekujący** — wywołanie bramki skończyło się bez odpowiedzi albo błędem, którego nic nie
+  potwierdza — jest wysyłany do bramki ponownie z tym samym kluczem, aby moduł bramki go rozpoznał.
+- **Klucz, którego zwrotu na pewno nie wykonano**, jest ograniczany ponownie jak nowy.
+
+Moduł bramki odpowiada `failed` tylko wtedy, gdy bramka na pewno odmówiła zwrotu, zanim ruszyły
+pieniądze, i ustawia wtedy `nothingMoved: true`. Gdy czegoś nie wie — przekroczony czas, zerwane
+połączenie, błąd po przyjęciu zwrotu przez bramkę — rzuca wyjątek. Odpowiedź `failed` bez `nothingMoved`
+pozostaje oczekująca, bo może kryć wykonany zwrot. Tak samo każda odpowiedź `failed` na powtórzoną
+prośbę: bramka może ją odrzucić właśnie dlatego, że pierwsza się udała. Niepowodzenie zapisane przez
+wcześniejszą wersję też jest odczytywane jako oczekujące. Taki zwrot kończy się, gdy potwierdzi go
+bramka albo gdy operator, po sprawdzeniu u operatora płatności, oświadczy przy zwrocie towaru, że go nie
+wykonano (`paymentRefundPort.stateNotMade`, w dzienniku audytu `payment.refund_stated_not_made`).
 
 Bramka jest wywoływana po zwolnieniu blokady płatności, a jej odpowiedź zostaje zapisana przy kluczu.
 Zlecenie i jego wynik trafiają do dziennika audytu jako `payment.refund_claim` i
@@ -161,7 +170,7 @@ Zlecenie i jego wynik trafiają do dziennika audytu jako `payment.refund_claim` 
 
 Zamówienie opłacone przez bramkę bez opłaconego wiersza płatności nie ma czego ograniczać: jego zwrot
 trafia do bramki bez ograniczenia. Mimo to jest zapisywany, więc ponowienie z tym samym kluczem zostaje
-rozpoznane.
+rozpoznane, a gdy zamówienie ma już opłaconą płatność, zwrot się do niej wlicza.
 
 ## Emitowane zdarzenia
 

@@ -44,6 +44,14 @@ export type RefundClaimDecision =
   /** Within the remainder: claim it and call the gateway. */
   | { kind: 'claim' };
 
+/**
+ * Whether it is confirmed that no money moved (issue #2903). An older version
+ * stored any failure a gateway module reported as `failed`, a timeout included.
+ */
+export function confirmedNotMade(record: Pick<RefundRecordView, 'state' | 'result'>): boolean {
+  return record.state === 'failed' && record.result?.nothingMoved === true;
+}
+
 /** The states that hold money against the payment: refunded, or possibly being refunded. */
 const COMMITTED: ReadonlySet<RefundRecordState> = new Set(['issued', 'pending']);
 

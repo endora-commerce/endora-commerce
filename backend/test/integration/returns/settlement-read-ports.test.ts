@@ -101,7 +101,7 @@ describe('returns — what an unfinished settlement can read back (#2903)', () =
     });
 
     expect(await system(() => read.findForReturnCase(returnCaseId))).toBeNull();
-    await system(() => topup.creditFromReturn({ organizationId, amount: 12.5, currency: 'PLN', returnCaseId }));
+    await system(() => topup.creditFromReturn({ organizationId, amount: 12.5, currency: 'PLN', returnCaseId, owedOrderId: null }));
     const elsewhere = resolveTenantContext(
       { kind: 'admin', adminUserId: TEST_ADMIN_ID },
       { allowAll: false, allowedOrganizationIds: [randomUUID()] },
@@ -109,7 +109,12 @@ describe('returns — what an unfinished settlement can read back (#2903)', () =
     await runWithTenantContext(elsewhere, async () => {
       // The reader does not reach the credited Organization's rows.
       expect(await h.em().fork().findOne(CreditLimit, { organizationId })).toBeNull();
-      expect(await read.findForReturnCase(returnCaseId)).toEqual({ amount: '12.50', currency: 'PLN' });
+      expect(await read.findForReturnCase(returnCaseId)).toEqual({
+        amount: '12.50',
+        currency: 'PLN',
+        resolution: 'credit',
+        reservationLowered: '0.00',
+      });
     });
   });
 

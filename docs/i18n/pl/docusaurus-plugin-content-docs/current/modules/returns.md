@@ -472,7 +472,9 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   zwracanych sztuk, a wszystkie zwroty zamówienia razem nadal zwracają dokładnie to, co zapłacono. Sposoby rozliczenia: zwrot pieniędzy, środki na koncie (zasilają limit
   kredytowy organizacji w `credit_limits`), wymiana albo naprawa; odstąpienie konsumenta od umowy
   rozlicza się zwrotem pieniędzy, chyba że zapisano zgodę konsumenta na inne rozliczenie (zob.
-  *Odstąpienie konsumenta od umowy*). Przy rozliczeniu pieniędzmi lub
+  *Odstąpienie konsumenta od umowy*). Przy zamówieniu
+  kupionym na limit kredytowy i jeszcze nieopłaconym środki albo zwrot na ten limit najpierw obniżają
+  kwotę należną za zamówienie (zob. *Limity kredytowe*). Przy rozliczeniu pieniędzmi lub
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,
   które nigdy nie zostało zafakturowane, nie ma dokumentu VAT do skorygowania, więc korekta nie
   powstaje: rozliczenie się udaje, zwrot jest zapisany w sprawie i w rekordzie płatności, a wynik
@@ -775,7 +777,15 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   odmowy przyjęcia przesyłki i zgody konsumenta oraz usunięcie przejścia, którego sprawa potrzebuje do
   zamknięcia (albo statusu `resolved`). Czeka też pierwsza faktura VAT zamówienia; jeśli miała zostać
   wystawiona automatycznie, wystawi się potem sama (zob. *Faktury*).
-- **Kiedy decyzja jest usuwana.** Jeśli pieniądze na pewno nie zostały wysłane — bramka odrzuciła zwrot
+- **Gdy zwrot jest niepotwierdzony.** Bramka mogła zwrócić pieniądze, a jej odpowiedź przepadła, albo
+  zgłosiła niepowodzenie, z którego nie wynika, że pieniądze nie ruszyły (zob. *Zwroty przez bramkę
+  płatności* w *Płatnościach*). Decyzja wtedy zostaje, a strona prosi operatora o sprawdzenie u operatora
+  płatności. *Dokończ rozliczenie* pyta bramkę ponownie z tym samym kluczem. Jeśli operator płatności
+  odpowie, że zwrotu nie wykonano, operator to oświadcza i rozlicza sprawę inaczej (`refundNotMade: true`
+  w żądaniu, dostępne tam, gdzie odczyt rozliczenia podaje `refundUnconfirmed`); dziennik audytu zapisuje
+  to oświadczenie (`refundStatedNotMade`). Nie jest ono dostępne po wystawieniu faktury korygującej ani
+  gdy moduł `invoices` jest wyłączony i nie może tego powiedzieć.
+- **Kiedy decyzja jest usuwana.** Jeśli pieniądze na pewno nie zostały wysłane — bramka na pewno odrzuciła zwrot
   albo moduł `payments` odrzucił go przed zapytaniem bramki — decyzja jest usuwana i sprawę rozlicza
   się od nowa. Dotyczy to także ponowionej próby, gdy moduł `payments` albo `credit_limits`
   potwierdza, że wcześniej o pieniądze nie proszono. Dopóki pieniądze nie są odnotowane, ponowiona
@@ -799,7 +809,8 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   zgłoszoną przed aktualizacją jest odrzucane z `409 RETURN_EARLIER_ATTEMPT_UNKNOWN`, z nazwą modułu.
   Włącz go albo potwierdź na stronie sprawy, że niczego nie wypłacono, nie przyznano ani nie
   wystawiono (`nothingDoneEarlier: true` w żądaniu); dziennik audytu zapisuje to oświadczenie i moduły
-  (`nothingEarlierStatedFor`). Zamówienia, których wszystkie otwarte sprawy zgłoszono po aktualizacji,
+  (`nothingEarlierStatedFor`). Oświadczenie jest odrzucane, gdy wystawiono już fakturę korygującą tej
+  sprawy, bo dzieje się to dopiero po ruchu pieniędzy: włącz wtedy moduł. Zamówienia, których wszystkie otwarte sprawy zgłoszono po aktualizacji,
   niczego nie wymagają, podobnie jak moduł, którego nigdy nie zainstalowano.
 
 Usunięcie danych osobowych klienta usuwa powody z otwartej decyzji; rozliczenie nadal można dokończyć.
@@ -825,7 +836,7 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | trasa rozliczenia — zapisanej decyzji nie da się odczytać | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
-| `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone | `settlementState`, `failureReason` (słowa bramki), `providerDetails` |
+| `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone. Z `code` `unconfirmed` nic nie potwierdza, że pieniądze nie ruszyły, i rozliczenie pozostaje otwarte | `code`, `settlementState`, `failureReason` (słowa bramki), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — inny status ma już ten kod | `statusCode` |
 | `RETURN_STATUS_TERMINAL_HAS_TRANSITIONS` | `409` / `422` | oznaczenie statusu z przejściami wychodzącymi jako końcowego (`code` `mark_terminal`) albo przejście ze statusu końcowego w `PUT …/transitions` (`code` `add_transition`) | `statusCode` oraz `outgoingCount` albo `toStatusCode` |
 | `RETURN_STATUS_NOT_DELETABLE` | `409` | usunięcie statusu początkowego (`code` `initial`) | `statusCode` |

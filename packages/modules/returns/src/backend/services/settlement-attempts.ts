@@ -2,12 +2,12 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
-  ReturnCreditTopup,
   SettlementMoneyState,
   SettlementWitness,
 } from '@endora-commerce/contracts';
 import { compareDecimals, settlementWitnessSchema } from '@endora-commerce/contracts';
 import type { EarlierAttempt } from '../domain/earlier-attempt.js';
+import type { SettlementDecision } from '../domain/settlement-decision.js';
 
 export interface SettlementAttemptsDeps {
   /** Each owner is asked only while it is present: a switched-off one refuses the resolution it serves, and no other. */
@@ -19,13 +19,16 @@ export interface SettlementAttemptsDeps {
   issuedCorrections: IssuedCorrectionReadPort;
 }
 
+/** How a decided settlement moves its money; `lowersDebt`: it lowers what is owed on a credit limit first (issue #3377). */
+export type DecidedMoney = Pick<SettlementDecision, 'resolutionType' | 'lowersDebt'>;
+
 /** What an unfinished settlement left behind in the modules that move money and issue documents (issue #2903). */
 export class SettlementAttempts {
   constructor(private readonly deps: SettlementAttemptsDeps) {}
 
   /**
    * What an attempt that stored no decision made, or `null` when nothing
-   * recorded one. A refund the gateway refused moved nothing, so it is none.
+   * recorded one. A refund confirmed as not made is none.
    */
   async withoutDecision(returnCaseId: string): Promise<EarlierAttempt | null> {
     const { isPresent, refundRecords, creditTopups, issuedCorrections } = this.deps;
@@ -52,29 +55,43 @@ export class SettlementAttempts {
    * something only for an order the gateway refunds; a refund by hand is never
    * recorded.
    */
-  async noMoneyAsked(returnCaseId: string, resolutionType: 'refund' | 'credit'): Promise<boolean> {
+  async noMoneyAsked(returnCaseId: string, { resolutionType, lowersDebt }: DecidedMoney): Promise<boolean> {
     if (resolutionType === 'credit') {
       return this.deps.isPresent('credit_limits') && (await this.deps.creditTopups.findForReturnCase(returnCaseId)) === null;
     }
-    if (!this.deps.isPresent('payments') || (await this.#debtLowered(returnCaseId))) return false;
+    if (!this.deps.isPresent('payments')) return false;
+    if (lowersDebt && (!this.deps.isPresent('credit_limits') || (await this.deps.creditTopups.findForReturnCase(returnCaseId)))) return false;
     const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
     return !record || record.state === 'failed';
   }
 
-  /** Issue #3377 — what a refund took off the debt of an order bought on a credit limit. */
-  async #debtLowered(returnCaseId: string): Promise<ReturnCreditTopup | null> {
-    return this.deps.isPresent('credit_limits') ? this.deps.creditTopups.findForReturnCase(returnCaseId) : null;
+  /**
+   * Whether the operator may state that this case's refund was not made: the
+   * gateway was asked, and nothing says that the money moved. A corrective
+   * invoice does, because it is issued only after the money step; so may one a
+   * switched-off `invoices` cannot tell of. `decided`: a refund confirmed as not
+   * made, whose decision could not be taken back, is the operator's to release too.
+   */
+  async refundUnconfirmed(returnCaseId: string, decided: boolean): Promise<boolean> {
+    const { isPresent, isOff, refundRecords, issuedCorrections } = this.deps;
+    if (!isPresent('payments') || isOff('invoices')) return false;
+    const record = await refundRecords.findByIdempotencyKey(returnCaseId);
+    if (record?.state !== 'pending' && !(decided && record?.state === 'failed')) return false;
+    return !isPresent('invoices') || (await issuedCorrections.findByIdempotencyKey(returnCaseId)) === null;
   }
 
   /** What is known of the money of a decided settlement. */
-  async moneyState(returnCaseId: string, resolutionType: 'refund' | 'credit'): Promise<SettlementMoneyState> {
+  async moneyState(returnCaseId: string, { resolutionType, lowersDebt }: DecidedMoney): Promise<SettlementMoneyState> {
     if (resolutionType === 'credit') {
       if (!this.deps.isPresent('credit_limits')) return 'unknown';
       return (await this.deps.creditTopups.findForReturnCase(returnCaseId)) ? 'moved' : 'not_recorded';
     }
-    const lowered = await this.#debtLowered(returnCaseId);
-    // Nothing was left to pay out.
-    if (lowered && compareDecimals(lowered.reservationLowered, lowered.amount) === 0) return 'moved';
+    if (lowersDebt) {
+      if (!this.deps.isPresent('credit_limits')) return 'unknown';
+      const done = await this.deps.creditTopups.findForReturnCase(returnCaseId);
+      // Nothing was left to pay out.
+      if (done && compareDecimals(done.reservationLowered, done.amount) === 0) return 'moved';
+    }
     if (!this.deps.isPresent('payments')) return 'unknown';
     const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
     if (!record || record.state === 'failed') return 'not_recorded';

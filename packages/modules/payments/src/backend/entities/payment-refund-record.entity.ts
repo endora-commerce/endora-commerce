@@ -12,7 +12,9 @@ import type { RefundRecordState } from '../domain/refund-claim.js';
  * with the payment row locked, and given the gateway's answer afterwards. A
  * second request with the same key is answered from this row: an issued
  * refund is replayed, a pending one is asked for again with the same key, and
- * a failed one is capped again like a first request.
+ * a failed one is capped again like a first request. A failure nothing confirms
+ * stays `pending` (issue #2903); a version before that stored it as `failed`,
+ * without `result.nothingMoved`.
  *
  * Classified as the payment it belongs to is: `Payment` is `@GlobalEntity()`.
  */
@@ -28,6 +30,10 @@ export class PaymentRefundRecord {
   @Property({ type: 'uuid', nullable: true })
   @Index()
   paymentId?: string | null = null;
+
+  @Property({ type: 'uuid' })
+  @Index()
+  orderId!: string;
 
   /** The caller's key — a return settlement passes its return case id. */
   @Property({ type: 'string', length: 255 })

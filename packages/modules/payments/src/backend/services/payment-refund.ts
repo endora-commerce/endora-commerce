@@ -54,8 +54,8 @@ import type { RefundLedger } from './payment-refund-ledger.js';
  *    replayed: its stored answer is returned and the handler is not called;
  *  - a key already used for **another amount** is refused,
  *    `422 PAYMENT_REFUND_AMOUNT_CHANGED`;
- *  - a key still **pending** — the handler threw, so nobody knows whether the
- *    money moved — is asked of the gateway again with the same key, uncapped;
+ *  - a key still **pending** — the handler threw, or reported a failure it did
+ *    not mark `nothingMoved`, so nobody knows whether the money moved — is asked of the gateway again with the same key, uncapped;
  *  - a **new or failed** key is capped at `amount − max(refundedAmount, the
  *    payment's other issued and pending refunds)` and refused above it,
  *    `422 PAYMENT_REFUND_EXCEEDS_REMAINING`, or recorded `pending`.
@@ -91,7 +91,13 @@ export class PaymentRefundProvider implements PaymentRefundPort {
         if (claim.kind === 'replay') return claim.result;
         const result = await handler.refund(input);
         // A throw above leaves the record `pending`: the next attempt asks the
-        // gateway again with the same key rather than capping it.
+        // gateway again with the same key rather than capping it. So does a
+        // failure nothing confirms (issue #2903): a handler written before
+        // `nothingMoved`, or a gateway refusing to repeat a refund it has made.
+        if (result.state === 'failed' && (claim.mayHaveMoved || !result.nothingMoved)) {
+          const { nothingMoved: _unconfirmed, ...unconfirmed } = result;
+          return unconfirmed;
+        }
         await this.ledger.record(claim.recordId, input, result);
         return result;
       }
@@ -112,6 +118,10 @@ export class PaymentRefundProvider implements PaymentRefundPort {
       };
     }
     return { state: 'issued', externalReference: input.idempotencyKey };
+  }
+
+  stateNotMade(idempotencyKey: string): Promise<boolean> {
+    return this.ledger.stateNotMade(idempotencyKey);
   }
 
   /**

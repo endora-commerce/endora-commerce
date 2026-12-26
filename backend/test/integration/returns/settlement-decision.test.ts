@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { UnfinishedSettlementReadPort } from '@endora-commerce/contracts';
 import type { SettlementDecisionView } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { AuditLogEntry, ModuleDisabledError } from '@endora-commerce/platform/kernel';
@@ -344,7 +345,7 @@ describe('returns — a settlement finished after its commit failed (#2903)', ()
     const refundPort = h.container.resolve<{ refund: (...args: unknown[]) => Promise<unknown> }>('paymentRefundPort');
     const refund = vi.spyOn(refundPort, 'refund');
 
-    refund.mockResolvedValueOnce({ state: 'failed', failureReason: 'declined' });
+    refund.mockResolvedValueOnce({ state: 'failed', failureReason: 'declined', nothingMoved: true });
     expect((await settle(caseId, itemId, 50)).statusCode).toBe(502);
     expect((await decisionOf(caseId)).decision).toBeNull();
 
@@ -488,6 +489,45 @@ describe('returns — a settlement finished after its commit failed (#2903)', ()
       });
     },
   );
+
+  it('refuses the operator\'s word that nothing was done when the correction was issued', async () => {
+    const { caseId, itemId, before, orderId } = await oldAttempt();
+    await filedEarlier(caseId);
+    const credit = creditSpy();
+    await withModuleOff('payments', 'deactivated', async () => {
+      const prefill = (await admin('GET', `/api/v1/admin/returns/${caseId}/settlement`)).json() as { data: object };
+      expect(prefill.data).toMatchObject({ earlierAttemptUnknownTo: ['payments'], earlierCorrectionIssued: true });
+      const res = await post(caseId, { resolutionType: 'credit', lines: [line(itemId, 50)], nothingDoneEarlier: true });
+      expect(res.statusCode, res.body).toBe(409);
+      expect(errorOf(res).code).toBe('RETURN_EARLIER_ATTEMPT_UNKNOWN');
+    });
+    expect(credit).not.toHaveBeenCalled();
+    expect(await state(caseId, orderId)).toEqual(before);
+  });
+
+  it('finishes a settlement decided without a correction once the order\'s invoice requires one', async () => {
+    const { orderId, itemIds } = await seedReturnableOrder(h.em());
+    const { caseId, itemId } = await returnOf(orderId, itemIds[0]!);
+    const refundPort = h.container.resolve<{ refund: (...args: unknown[]) => Promise<unknown> }>('paymentRefundPort');
+    vi.spyOn(refundPort, 'refund').mockRejectedValueOnce(new Error('test: the process ended'));
+    const body = { resolutionType: 'refund', refundPaymentMethodId: METHOD, lines: [line(itemId, 100)] };
+    expect((await post(caseId, { ...body, createCorrectiveInvoice: false })).statusCode).toBe(500);
+    const stored = (await decisionOf(caseId)).decision as object;
+    await writeDecision(caseId, { ...stored, createCorrection: false }, new Date());
+    // Issued while `invoices` was off for the settlement: seeded past the wait of the first invoice.
+    vi.spyOn(h.container.resolve<UnfinishedSettlementReadPort>('unfinishedSettlementReadPort'), 'findForOrder').mockResolvedValue(null);
+    const invoice = await admin('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'invoice' });
+    expect(invoice.statusCode, invoice.body).toBe(201);
+    vi.restoreAllMocks();
+
+    const prefill = (await admin('GET', `/api/v1/admin/returns/${caseId}/settlement`)).json() as {
+      data: { decision: { createCorrectiveInvoice: boolean } };
+    };
+    expect(prefill.data.decision.createCorrectiveInvoice).toBe(true);
+    const res = await post(caseId, { ...body, createCorrectiveInvoice: prefill.data.decision.createCorrectiveInvoice });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await state(caseId, orderId)).corrections).toHaveLength(1);
+  });
 
   it('takes the decision back on a repeat too, when the first attempt is known to have asked for no money', async () => {
     const { caseId, itemId } = await receivedCase();

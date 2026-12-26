@@ -89,6 +89,9 @@ export const returnsClient = {
       surchargeRefundAmount?: number;
       /** 180 FR-B33a — how an off-platform case was settled outside the platform. */
       resolutionNote?: string;
+      /** Issue #2903 — what the operator checked themselves. */
+      nothingDoneEarlier?: true;
+      refundNotMade?: true;
     },
   ): Promise<SettlementResult> =>
     unwrap(apiClient.post<Wrap<SettlementResult>>(`/api/v1/admin/returns/${id}/settlement`, body)),

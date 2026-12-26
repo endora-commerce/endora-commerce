@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { PaymentRefundInput, PaymentRefundPort, PaymentRefundResult } from '@endora-commerce/contracts';
+import type { PaymentRefundInput, PaymentRefundPort, PaymentRefundRecordReadPort, PaymentRefundResult } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -195,10 +195,10 @@ describe('payments — the per-key refund ledger (#1630)', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('keeps a failed refund retryable, and caps the retry again', async () => {
+  it('keeps a refund confirmed as not made retryable, and caps the retry again', async () => {
     const { orderId } = await paidGatewayOrder('300.00');
     const key = randomUUID();
-    answer = async () => ({ state: 'failed', failureReason: 'declined' });
+    answer = async () => ({ state: 'failed', failureReason: 'declined', nothingMoved: true });
     expect((await refund(orderId, 100, key)).state).toBe('failed');
     expect(await recordOf(key)).toMatchObject({ state: 'failed' });
 
@@ -228,6 +228,90 @@ describe('payments — the per-key refund ledger (#1630)', () => {
     answer = issued;
     expect((await refund(orderId, 100, key)).state).toBe('issued');
     expect(calls.map((c) => c.idempotencyKey)).toEqual([key, key]);
+  });
+
+  // Issue #2903 — a failure that may hide a refund made.
+  const seenAs = async (key: string) =>
+    (await h.container.resolve<PaymentRefundRecordReadPort>('paymentRefundRecordReadPort').findByIdempotencyKey(key))?.state;
+
+  it('keeps a failure the gateway module does not mark as definite unconfirmed', async () => {
+    const { orderId } = await paidGatewayOrder('300.00');
+    const key = randomUUID();
+    answer = async () => ({ state: 'failed', failureReason: 'caught' });
+    expect(await refund(orderId, 100, key)).toEqual({ state: 'failed', failureReason: 'caught' });
+    expect(await seenAs(key)).toBe('pending');
+    // It still counts against the payment.
+    expect((await refusalOf(refund(orderId, 250))).details).toMatchObject({ maximum: '200.00' });
+  });
+
+  it('never takes a failed answer to a repeated request for "no money moved", however it is marked', async () => {
+    const { orderId } = await paidGatewayOrder('300.00');
+    const key = randomUUID();
+    answer = async () => {
+      throw new Error('the gateway refunded, and the process died');
+    };
+    await expect(refund(orderId, 100, key)).rejects.toThrow('process died');
+    answer = async () => ({ state: 'failed', failureReason: 'already refunded', nothingMoved: true });
+    expect(await refund(orderId, 100, key)).toEqual({ state: 'failed', failureReason: 'already refunded' });
+    expect(await seenAs(key)).toBe('pending');
+  });
+
+  it('reads a failure an older version stored as unconfirmed, and its retry too', async () => {
+    const { orderId } = await paidGatewayOrder('300.00');
+    const key = randomUUID();
+    answer = async () => ({ state: 'failed', nothingMoved: true });
+    await refund(orderId, 100, key);
+    expect(await seenAs(key)).toBe('failed');
+    await h.em().getConnection().execute(`update payment_refund_records set result = '{"state":"failed"}' where idempotency_key = ?`, [key]);
+    expect(await seenAs(key)).toBe('pending');
+    expect(await refund(orderId, 100, key)).toEqual({ state: 'failed' });
+    expect(await seenAs(key)).toBe('pending');
+  });
+
+  it('counts an unconfirmed refund as not made on the operator\'s word, and an issued one never', async () => {
+    const { orderId } = await paidGatewayOrder('300.00');
+    const key = randomUUID();
+    const state = (k: string) => withSystemScope('test: state it was not made', () => port.stateNotMade(k));
+    expect(await state(key)).toBe(false);
+    answer = async () => ({ state: 'failed' });
+    await refund(orderId, 100, key);
+    expect(await state(key)).toBe(true);
+    expect(await state(key)).toBe(true);
+    expect(await seenAs(key)).toBe('failed');
+    const stated = await h.em().getConnection().execute<Array<{ state_after: object }>>(
+      `select state_after from audit_log_entries where action = 'payment.refund_stated_not_made' and state_after->>'idempotencyKey' = ?`,
+      [key],
+    );
+    expect(stated).toEqual([{ state_after: { refundRecordId: expect.any(String), idempotencyKey: key, state: 'failed' } }]);
+
+    answer = issued;
+    const other = randomUUID();
+    await refund(orderId, 100, other);
+    expect(await state(other)).toBe(false);
+    expect(await seenAs(other)).toBe('issued');
+  });
+
+  it.each([
+    ['no payment', { withPayment: false }],
+    ['an unpaid attempt', { status: 'pending' }],
+  ])('counts a refund made with %s once the order is paid', async (_name, opts) => {
+    const { orderId } = await paidGatewayOrder('300.00', opts);
+    answer = issued;
+    await refund(orderId, 200);
+    const add = (amount: string) =>
+      withSystemScope('test: the order is paid', async () => {
+        const em = h.em().fork();
+        const order = await em.findOneOrFail(Order, { id: orderId });
+        const attemptNo = 1 + (await em.count(Payment, { orderId }));
+        em.create(Payment, { orderId, paymentMethodId: order.paymentMethodId, status: 'paid', amount, refundedAmount: '0.00', currency: 'PLN', attemptNo });
+        await em.flush();
+      });
+    await add('300.00');
+    expect((await refusalOf(refund(orderId, 150))).details).toMatchObject({ maximum: '100.00' });
+    // What was refunded from this payment is not taken off another paid one.
+    await refund(orderId, 100);
+    await add('90.00');
+    expect((await refusalOf(refund(orderId, 95))).details).toMatchObject({ maximum: '0.00' });
   });
 
   it('serialises two refunds of one payment, so the second is capped by the first', async () => {
