@@ -109,6 +109,17 @@ describe.each(SCREENS)('the $entity import', ({ entity, element }) => {
     for (const [, , options] of [check, apply]) expect(options.headers?.['Content-Type']).toBe('text/csv');
   });
 
+  it.each(['en', 'pl'] as const)('counts what will happen after the check, and what happened once applied (%s, issue #3363)', async (language) => {
+    const label = async () => (await screen.findByTestId(`${entity}-count-created`)).previousElementSibling?.textContent;
+    renderScreen(element, language);
+    await pick(file(), language);
+    expect(await label()).toBe(tr('urlRedirects.count.created', {}, language));
+    postSpy.mockResolvedValueOnce({ data: { ...REPORT, dryRun: false } });
+    await userEvent.click(screen.getByRole('button', { name: tr('urlRedirects.apply', {}, language) }));
+    await screen.findByText(tr('urlRedirects.countApplied.created', {}, language));
+    expect(await label()).toBe(tr('urlRedirects.countApplied.created', {}, language));
+  });
+
   it.each(['en', 'pl'] as const)('says which row is not UTF-8 and to save it as CSV UTF-8 (%s)', async (language) => {
     postSpy.mockRejectedValue(
       new ApiError(400, {

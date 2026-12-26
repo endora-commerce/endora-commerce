@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
+import { taxIdProblem } from '@endora-commerce/contracts';
 import { Alert, AlertDescription, Button, Checkbox, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { CountrySelect } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -80,6 +81,8 @@ export function ConvertToCompanyForm(props: ConvertToCompanyFormProps): ReactNod
     const normalised = normalizeTaxIdInput(taxId);
     if (!normalised) found.taxId = required;
     else if (normalised.length < 8 || normalised.length > 32) found.taxId = t('convertToCompany.error.taxIdLength');
+    // Issue #3292 — the backend's own rule, read by the registered address's country.
+    else if (taxIdProblem({ taxId: normalised, country }) !== null) found.taxId = t('taxId.error.checksum');
     if (!street.trim()) found.street = required;
     if (!postalCode.trim()) found.postalCode = required;
     if (!city.trim()) found.city = required;
@@ -111,7 +114,9 @@ export function ConvertToCompanyForm(props: ConvertToCompanyFormProps): ReactNod
       props.onConverted(result);
     } catch (err) {
       setSaving(false);
-      if (err instanceof ApiError && err.envelope.error.code === 'ORGANIZATION_TAX_ID_EXISTS') {
+      if (err instanceof ApiError && err.envelope.error.code === 'ORGANIZATION_TAX_ID_INVALID') {
+        setErrors({ taxId: t('taxId.error.checksum') });
+      } else if (err instanceof ApiError && err.envelope.error.code === 'ORGANIZATION_TAX_ID_EXISTS') {
         setErrors({ taxId: err.envelope.error.message });
       } else {
         setRefusal(err instanceof ApiError ? err.envelope.error.message : t('convertToCompany.error.generic'));

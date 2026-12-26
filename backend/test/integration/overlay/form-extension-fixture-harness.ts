@@ -4,6 +4,7 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
 
 import { FORM_EXTENSION_FIXTURE_ID } from '../../../src/apps/example/modules/form_extension_fixture/manifest.js';
 import { deploymentDatabase, type DeploymentDatabase } from '../../helpers/deployment-database.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -108,9 +109,10 @@ export async function refusalOf(promise: Promise<unknown>): Promise<{ statusCode
   throw new Error('expected the write to be refused');
 }
 
-/** A tax ID unique to this run. */
-export function taxIdFactory(prefix: string): () => string {
-  const stamp = Date.now().toString().slice(-8);
-  let seq = 0;
-  return () => `${prefix}${stamp}${(seq++).toString().padStart(3, '0')}`;
+/**
+ * A tax ID unique to this run: `PL` and a checksum-valid NIP (issue #3292 — the writes these tests
+ * make refuse a Polish id whose check digit does not match).
+ */
+export function taxIdFactory(): () => string {
+  return () => `PL${uniqueNip()}`;
 }
