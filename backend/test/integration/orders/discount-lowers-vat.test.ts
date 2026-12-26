@@ -140,13 +140,16 @@ describe('orders — a discount lowers the VAT (#926) [integration]', () => {
   }
 
   async function expectDocumentsAgree(order: Amounts): Promise<Document[]> {
-    // Placement opens a proforma that states the total alone; a full one is issued in its place.
-    const opened = await sql<{ total: string }>(`delete from "invoices" where "order_id" = ? and "kind" = 'proforma' returning "total"`, [order.id]);
-    expect(opened.map((row) => Number(row.total))).toEqual([order.total]);
-    const documents: Document[] = [];
+    // The proforma the placement opened, then one issued from the panel in its place, then the invoice.
+    const opened = await sql<{ id: string }>(`select "id" from "invoices" where "order_id" = ? and "kind" = 'proforma'`, [order.id]);
+    expect(opened).toHaveLength(1);
+    const placed = await call<Document>('GET', `/api/v1/admin/invoices/${opened[0]!.id}`, ADMIN_COOKIE);
+    await sql(`delete from "invoices" where "id" = ?`, [opened[0]!.id]);
+    const documents: Document[] = [placed];
     for (const kind of ['proforma', 'invoice']) {
       documents.push(await call<Document>('POST', `/api/v1/admin/orders/${order.id}/invoices`, ADMIN_COOKIE, { kind }, 201));
     }
+    expect(placed.lines).toEqual(documents[1]!.lines);
     for (const document of documents) {
       expect([document.grossTotal, document.taxTotal]).toEqual([order.total, order.taxTotal]);
       expect(document.lines.every((line) => line.lineKind !== null)).toBe(true);
@@ -241,7 +244,7 @@ describe('orders — a discount lowers the VAT (#926) [integration]', () => {
       expect([order.deliveryTotal, order.paymentSurcharge]).toEqual([15.99, 2.5]);
       expect(Number(moneySum(order.items.map((it) => it.discountAmount)))).toBe(order.discountTotal);
       expectRowsAddUp(order);
-      const [, invoice] = await expectDocumentsAgree(order);
+      const invoice = (await expectDocumentsAgree(order)).at(-1);
       expect(invoice!.lines.some((l) => l.lineKind === 'discount')).toBe(false);
       expect(Number(moneySum(invoice!.lines.map((l) => l.netValue)))).toBe(invoice!.netTotal);
     });
@@ -257,8 +260,11 @@ describe('orders — a discount lowers the VAT (#926) [integration]', () => {
       const before = await call<Amounts>('GET', `/api/v1/orders/${order.id}`, STUB);
       expect(before).toMatchObject({ subtotalGross: 175.5, discountTotal: 17.55, discountNet: 17.55, taxTotal: 25.5, total: 157.95 });
       expectRowsAddUp(before);
-      const [, invoice] = await expectDocumentsAgree(before);
-      expect(invoice!.lines.map((l) => [l.lineKind, l.taxRate, l.netValue])).toEqual([
+      // The proforma this version opened has the discount on its lines, so it goes.
+      await sql(`delete from "invoices" where "order_id" = ?`, [order.id]);
+      const invoice = await call<Document>('POST', `/api/v1/admin/orders/${order.id}/invoices`, ADMIN_COOKIE, { kind: 'invoice' }, 201);
+      expect([invoice.grossTotal, invoice.taxTotal]).toEqual([157.95, 25.5]);
+      expect(invoice.lines.map((l) => [l.lineKind, l.taxRate, l.netValue])).toEqual([
         ['goods', 0.23, 100],
         ['goods', 0.05, 50],
         ['discount', 0, -17.55],

@@ -12,8 +12,8 @@ import {
  * server's, still parses.
  */
 describe('order charge lines (#904)', () => {
-  it('names the VAT method an order with taxed charges is placed under', () => {
-    expect(orderVatMethodSchema.options).toEqual(['per_rate', 'per_rate_charges']);
+  it('names the VAT methods, with taxed charges and with a discount that lowers the VAT (#926)', () => {
+    expect(orderVatMethodSchema.options).toEqual(['per_rate', 'per_rate_charges', 'per_rate_discount']);
   });
 
   it('holds one stored part of a charge as two-place decimal strings', () => {
