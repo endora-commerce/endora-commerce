@@ -37,8 +37,13 @@ pnpm run dev                          # the development server, rebuilding as yo
 pnpm run build && pnpm run start      # the production build, then the server that build emits
 ```
 
-Both servers listen on `PORT` from `.env`. The API has to be running: every page is rendered
-from it, and a page whose API does not answer is an error page.
+`dev`, `build` and `start` read `.env` and `.env.local`. **A value in `.env.local` wins over the
+same one in `.env`**, and a variable that is already set in the environment wins over both. So
+remove an old `.env.local` that you no longer mean to use: the running server takes its values too,
+not only the build.
+
+Both servers listen on `PORT`. The API has to be running: every page is rendered from it, and a
+page whose API does not answer is an error page.
 
 `pnpm run start` serves what `pnpm run build` produced and nothing older, so build first. The
 build is a standalone one — a self-contained server under `.next/standalone/` — which is also
