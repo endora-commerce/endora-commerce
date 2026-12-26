@@ -407,8 +407,8 @@ buyer pays is chosen.
 - **A related or up-sell product and a line of a set carry their own `vatRate` too.** On a store
   that shows gross prices only, their prices on the product page are gross, each at its own rate. On a
   store that shows both, these small tiles have room for one price: the net, labelled net. The same
-  goes for the product blocks of a content page and for the suggestions under the search field; a
-  suggestion carries no rate, so on a store that shows gross prices only it stays net, labelled net.
+  goes for the product blocks of a content page, the suggestions under the search field, the product
+  comparison and the up-sells of the basket.
 
 For developers: the listing paths price a whole page in one batched call —
 `resolveListingPrices`, or `resolveListingPriceDetails` where the page renders the split
@@ -422,8 +422,8 @@ category and attribute writes publish the events `price_lists` subscribes to, wh
 pricing caches and mark on the price surface the products each event concerns, for the surface
 worker to refresh.
 
-`vatRate` is resolved per reply by `createProductTaxRateResolver` (`@endora-commerce/contracts`),
-the rule the cart uses too, over `organizations`' `organizationTaxProfilePort` and `taxes`'
+`vatRate` is resolved per reply by `createBuyerTaxRateReader` (`@endora-commerce/contracts`), which
+reads the buyer's tax profile once per request and applies the rule the cart uses too, over `organizations`' `organizationTaxProfilePort` and `taxes`'
 `taxService`. It depends on the viewer's organization and nothing else about the viewer, so it
 follows the same cache rule as the price: a reply for a viewer naming an organization is
 `Cache-Control: private, no-store`, and the shareable reply is the anonymous one, which carries the
