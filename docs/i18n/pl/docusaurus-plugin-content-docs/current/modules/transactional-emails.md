@@ -96,6 +96,13 @@ Edytor e-maili transakcyjnych (i newslettera) korzysta ze wspólnego `EmailEdito
   confirmation**). Potwierdzenie zamówienia udostępnia też opisane bloki szczegółów: Order ID,
   Billing/Shipping address, Summary, Applied discounts, Delivery method, Payment method (każdy
   dostępny tylko wtedy, gdy istnieje jego zmienna szablonu).
+- **Linki do produktów i kategorii.** `EmailProductCard`, `EmailProductGrid` i
+  `EmailCategoryGrid` zapisują produkt albo kategorię. Link powstaje przy wysyłce e-maila, dla
+  jego kanału sprzedaży i języka: z adresu *Storefront URL* kanału, prefiksu języka i klucza URL
+  w tym kanale. E-mail lub kampania bez kanału sprzedaży prowadzi do sklepu kanału domyślnego.
+  Produkt lub kategoria bez strony w tym sklepie jest pokazywana bez linku. Aby karta produktu
+  prowadziła gdzie indziej, wpisz pełny adres w polu **Link (override)**; puste pole oznacza
+  stronę tego produktu.
 - Bloki treści obejmują układ (`EmailSection`, `EmailRow`/`EmailColumn`, tabelę, odstęp, separator),
   tekst (`EmailText`, `EmailRichText`, nagłówki, wyróżnienie, stopkę i informacje prawne), media
   (`EmailImage`, `EmailLogo`), handel (`EmailProductCard`, `EmailOrderSummary` i opisane wyżej bloki

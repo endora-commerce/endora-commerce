@@ -1,4 +1,5 @@
 import { BACKEND_BASE_URL_VAR, absoluteHttpUrlProblem, environmentRefusal } from './lib/env.mjs';
+import { cookieSecretStartWarning } from './lib/cookie-secret';
 
 /**
  * The serving process refuses to start without knowing where its backend is.
@@ -37,6 +38,10 @@ import { BACKEND_BASE_URL_VAR, absoluteHttpUrlProblem, environmentRefusal } from
  * stack trace. Exit 1 is also what a container orchestrator reads as "this did
  * not start".
  *
+ * `STOREFRONT_COOKIE_SECRET` is only warned about here (issue #3248): it is
+ * needed by two-step verification alone, so its refusal is where a cookie would
+ * be sealed (`lib/cookie-secret.ts`).
+ *
  * The `NEXT_RUNTIME` guard is Next's own idiom: `register()` is compiled for
  * every runtime that is instrumented, and `process.exit` does not exist in the
  * edge one. The node server hosts the edge middleware, so asking once in the
@@ -46,7 +51,13 @@ export function register(): void {
   if (process.env['NEXT_RUNTIME'] !== 'nodejs') return;
   const value = process.env[BACKEND_BASE_URL_VAR];
   const problem = absoluteHttpUrlProblem(value);
-  if (problem === null) return;
-  process.stderr.write(`${environmentRefusal(BACKEND_BASE_URL_VAR, problem, value)}\n`);
-  process.exit(1);
+  if (problem !== null) {
+    process.stderr.write(`${environmentRefusal(BACKEND_BASE_URL_VAR, problem, value)}\n`);
+    process.exit(1);
+    return;
+  }
+  // Issue #3248 — a warning, not a refusal: a shop that does not use two-step verification works
+  // without this key, so the process starts, and its operator reads why that function will not.
+  const warning = cookieSecretStartWarning();
+  if (warning !== null) process.stderr.write(`${warning}\n`);
 }

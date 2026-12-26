@@ -58,6 +58,7 @@ export interface CartBuyingForRoutes extends Pick<CartBuyingForService, 'set' | 
 import { agreementOf } from './services/cart-line-pricing.js';
 import { productMetaOf, type ProductMeta } from './services/cart-line-meta.js';
 import { derivePrimaryCta } from './services/cart-state-machine.js';
+import { previousOrganizationOf } from './services/cart-organization-change.js';
 import { previousRejectionOf } from './services/cart-previous-rejection.js';
 import {
   evaluateCartViewMinimums,
@@ -331,7 +332,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
    *
    * Issue #650 — and, for a signed-in buyer, with the rejection of their
    * previous basket on the channel (`previousRejectionOf`), which no state of
-   * this basket can carry.
+   * this basket can carry. Issue #3375 — and with what was carried over from
+   * the basket of an Organization they have left.
    */
   const answer = async (
     actor: {
@@ -347,7 +349,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     const previousRejection = customer
       ? await previousRejectionOf(emFactory(), payload)
       : null;
-    const answered: CartFullPayload = { ...payload, previousRejection };
+    const previousOrganization = customer ? await previousOrganizationOf(emFactory(), payload.id) : null;
+    const answered: CartFullPayload = { ...payload, previousRejection, previousOrganization };
     if (answered.primaryCta !== 'checkout' || answered.approvalStatus !== 'not_required') return { data: answered };
     if (!customer?.organizationId) return { data: answered };
     const requiresApproval = await deps.cartApprovalPolicy({
@@ -477,7 +480,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     },
   );
 
-  /** The full cart view (`GET /api/v1/cart`), shared with the *Buying for* write. */
+  /** The full cart view (`GET /api/v1/cart`), shared with the *Buying for* and the coupon writes. */
   async function fullCartView(
     request: FastifyRequest,
     actor: ReturnType<typeof resolveCartActor>,
@@ -880,8 +883,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
           detailsBody,
         );
       }
-      const freshItems = await cartService.getItems(cart.id);
-      return answer(actor, serializeCart(cart, freshItems));
+      // Issue #3293 — the basket as its next read shows it, with the discount.
+      return fullCartView(request, actor, cart);
     },
   );
 
@@ -896,8 +899,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     const cart = await basketFor(actor);
     if (!cart) return { data: emptyCart() };
     await deps.cartCouponService.clear(cart);
-    const items = await cartService.getItems(cart.id);
-    return answer(actor, serializeCart(cart, items));
+    return fullCartView(request, actor, cart);
   });
 
   // ── Feature 027 US3 — three conversions
@@ -1044,6 +1046,7 @@ function emptyCart(): CartFullPayload {
     updatedAt: null,
     lastActivityAt: null,
     previousRejection: null,
+    previousOrganization: null,
     vat: null,
     buyingFor: null,
     buyingForReset: null,
@@ -1236,6 +1239,7 @@ function serializeCart(
     lastActivityAt: cart.lastActivityAt.toISOString(),
     // Issue #650 — a read of other baskets, made by `answer()`.
     previousRejection: null,
+    previousOrganization: null,
     vat: vat
       ? {
           currency,

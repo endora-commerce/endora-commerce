@@ -36,7 +36,7 @@ writes `product_url_keys` or `products.slug` (T149).
 | S = G, and `k` is any other product's slug, row key or redirect anywhere | `409 URL_KEY_TAKEN` / takeover required, naming the holders |
 | `k` is Q's redirect in C | `409 URL_KEY_REDIRECT_TAKEOVER_REQUIRED` naming Q, unless `confirmTakeover` contains `k` (interactive `catalog:write` routes only) → Q's redirects for `k` in C deleted and listed in the audit before-state |
 | `k` is P's own redirect in C | that redirect deleted (no self-redirect) |
-| P's effective key at a pair changes from `k0` (any write at S, including `inherit`) | redirect `(C, L, k0) → P` at each such pair, unless `k0` is still one of P's keys in C |
+| P's effective key at a pair changes from `k0` (any write at S, including `inherit`) | redirect `(C, L, k0) → P` at each such pair, unless a language of C still uses `k0`. When the last language stops using the C key or the slug, the redirect is written for every language of C (issue #3267). A C key no language uses stays P's key in C: taken, and a redirect |
 | `inherit` at C or C×L | the row deleted; the key that becomes effective is checked as a write at the covered pairs (taken → refused, naming the holder) |
 | `empty` | refused — the URL key is required (FR-062) |
 | writing at an orphaned scope / removing an orphaned row | removing always allowed (163 FR-015); writing `422 SCOPE_INVALID` |

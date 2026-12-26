@@ -8,13 +8,15 @@ export function buildReturnRejectedEmail(params: {
   to: string;
   reason: string;
   returnCaseId: string;
+  kind: 'return' | 'complaint';
 }): EmailMailerSendInput {
+  const subject = params.kind === 'complaint' ? 'complaint' : 'return request';
   return {
     messageId: `return_rejected:${params.returnCaseId}`,
     to: params.to,
-    subject: 'Your return request was declined',
+    subject: `Your ${subject} was declined`,
     text: [
-      'We have reviewed your return request and are unable to accept it.',
+      `We have reviewed your ${subject} and are unable to accept it.`,
       params.reason ? `Reason: ${params.reason}` : '',
       'If you have questions, you can reply on the case from your account under Returns.',
     ]

@@ -54,4 +54,11 @@ export function refusalText(t: Translate, refusal: CellRefusal): string {
   }
 }
 
-export const inactiveText = (t: Translate, reason: NonNullable<EditLine['inactiveReason']>): string => t(`grid.inactive.${reason}`);
+/**
+ * What the grid says under a line that needs a word: why it prices nothing, or that its category was
+ * deleted and it still prices (issue #3325).
+ */
+export function lineNotice(t: Translate, line: Pick<EditLine, 'inactiveReason' | 'targetDeleted'>): string | null {
+  if (line.inactiveReason) return t('grid.line.inactive', { reason: t(`grid.inactive.${line.inactiveReason}`) });
+  return line.targetDeleted ? t('grid.line.categoryDeleted') : null;
+}

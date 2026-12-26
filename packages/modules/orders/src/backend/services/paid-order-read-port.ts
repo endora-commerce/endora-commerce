@@ -93,6 +93,28 @@ export class PaidOrderReadService implements PaidOrderReadPort {
     return { ...detail, items: await withProductSlugs(this.deps.lineLinks, detail.items, reader) };
   }
 
+  /**
+   * Issue #3383 — each asked order that names the payer: its number and its buyer, for the payer's
+   * credit-limit table. Same scope and predicate as `list` and `find` (FR-070).
+   */
+  async numbersByIds(
+    payerOrganizationId: string,
+    orderIds: readonly string[],
+  ): Promise<Array<{ id: string; businessId: string; buyerName: string }>> {
+    if (orderIds.length === 0) return [];
+    const orders = await withSystemScope(SCOPE_REASON, () =>
+      this.deps.emFactory().find(Order, { id: { $in: [...new Set(orderIds)] }, payerOrganizationId }),
+    );
+    if (orders.length === 0) return [];
+    const buyers = new Map(
+      (await this.deps.organizations.findByIds([...new Set(orders.map((o) => o.organizationId))])).map((o) => [o.id, o]),
+    );
+    return orders.map((order) => {
+      const buyer = buyers.get(order.organizationId);
+      return { id: order.id, businessId: order.businessId, buyerName: buyer ? buyer.legalName || buyer.name : '' };
+    });
+  }
+
   async #detail(payerOrganizationId: string, orderId: string): Promise<PaidOrderDetail | null> {
     return withSystemScope(SCOPE_REASON, async () => {
       const em = this.deps.emFactory();

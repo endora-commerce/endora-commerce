@@ -1170,7 +1170,7 @@ export interface OrganizationCommandPort {
   /**
    * `organization.create` — the Command the admin create runs, the channels
    * bound in the same transaction, optionally as a branch under `parentId`.
-   * Refusals: `409 ORGANIZATION_TAX_ID_EXISTS`, `422 UNKNOWN_SALES_CHANNEL`,
+   * Refusals: `409 ORGANIZATION_TAX_ID_EXISTS`, `422 ORGANIZATION_TAX_ID_INVALID`, `422 UNKNOWN_SALES_CHANNEL`,
    * `409 DICTIONARY_ENTRY_NOT_FOUND` / `DICTIONARY_ENTRY_INACTIVE` (the
    * country), `422 CUSTOM_FIELD_VALUE_INVALID`, `404 NOT_FOUND` (the parent),
    * `422 ORGANIZATION_TREE_INVALID` (the depth bound). Ignores
@@ -1256,7 +1256,7 @@ export interface OrganizationCommandPort {
    * `withSystemScope` in a worker). For admin routes and server code — an ERP
    * import — and never for a customer-facing route. No VAT validation: trigger
    * one after it resolves if you need it. Refusals: `404 NOT_FOUND`,
-   * `409 ORGANIZATION_CONVERSION_REFUSED`, `409 ORGANIZATION_TAX_ID_EXISTS`,
+   * `409 ORGANIZATION_CONVERSION_REFUSED`, `409 ORGANIZATION_TAX_ID_EXISTS`, `422 ORGANIZATION_TAX_ID_INVALID`,
    * and whatever a command hook on the action vetoes with. `options.extensions`
    * reaches those hooks (issue #1057). Ignores `expectedVersion`.
    */
@@ -1274,7 +1274,7 @@ export interface OrganizationCommandPort {
    * is not audited, unless a command hook on the action noted a write of its
    * own; `options.extensions` reaches those hooks (issue #1057). No VAT validation runs: trigger one after it resolves if you
    * need it. Refusals: `404 NOT_FOUND`, `409 ORGANIZATION_TAX_ID_CHANGE_REFUSED`
-   * (`not_company` | `deleted`), `409 ORGANIZATION_TAX_ID_EXISTS`,
+   * (`not_company` | `deleted`), `409 ORGANIZATION_TAX_ID_EXISTS`, `422 ORGANIZATION_TAX_ID_INVALID` (a new value only),
    * `409 ORGANIZATION_WRITE_CONTENDED`. Ignores `expectedVersion`.
    */
   changeTaxId(
@@ -2099,6 +2099,20 @@ export interface OrganizationTaxProfilePort {
     vatStatus: 'vat_payer' | 'vat_exempt' | 'reverse_charge';
     country: string | null;
   } | null>;
+}
+
+/**
+ * Container name: `organizationMailChannelPort`. Owner: `organizations`.
+ *
+ * The sales channel an e-mail to a customer is written on when no request names one
+ * (issue #3206): the channel their Organization registered on, while it is still connected to it
+ * and the channel is active; else the only active channel it is connected to; else the default one. It is the rule the
+ * module's own e-mails follow (issue #3174).
+ *
+ * **Owner off:** the seam fails closed — the call answers 503 `MODULE_DISABLED`.
+ */
+export interface OrganizationMailChannelPort {
+  mailChannelIdFor(organizationId: string): Promise<string>;
 }
 
 // --- Sales-channel assignment and admin creation (feature 154) ------------

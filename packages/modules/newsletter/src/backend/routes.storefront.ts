@@ -31,15 +31,13 @@ export interface NewsletterStorefrontDeps {
   resolveChannelIdByCode: (code: string) => Promise<string | null>;
   /** The channel a request with no `?channel=` belongs to; null = none. */
   resolveDefaultChannelId: () => Promise<string | null>;
-  /** Storefront base used for post-confirm/unsubscribe redirects. */
-  storefrontBaseUrl: string;
   /**
-   * Feature 167 (FR-034) — a storefront page path under the language prefix of the
-   * subscriber's channel: `language` where the link carries one, else the channel's
-   * default (a subscriber records none). Absent,
-   * or for no subscriber: the logical path.
+   * The address of a page in the shop of the subscriber's channel (issue #3206), under its
+   * language prefix (feature 167, FR-034): `language` where the link carries one, else the
+   * channel's default (a subscriber records none). For no subscriber: the page on the
+   * deployment's storefront, without a prefix. Never anything the request names.
    */
-  subscriberPagePath?: (subscriberId: string | null, path: string, language?: string) => Promise<string>;
+  subscriberPageUrl: (subscriberId: string | null, path: string, language?: string) => Promise<string>;
 }
 
 /**
@@ -51,9 +49,6 @@ export async function registerNewsletterStorefrontRoutes(
   app: FastifyInstance,
   deps: NewsletterStorefrontDeps,
 ): Promise<void> {
-  const pagePath = (subscriberId: string | null, path: string, language?: string): Promise<string> =>
-    deps.subscriberPagePath ? deps.subscriberPagePath(subscriberId, path, language) : Promise.resolve(path);
-
   app.get('/api/v1/newsletter/status', async (request, reply) => {
     const { channel } = request.query as { channel?: string };
     const channelId = channel ? await deps.resolveChannelIdByCode(channel) : null;
@@ -109,20 +104,19 @@ export async function registerNewsletterStorefrontRoutes(
     const claims = token ? deps.tokens.verify(token, 'confirm') : null;
     const confirmed = claims !== null && (await deps.subscribers.confirm(claims.id, claims.signupId ?? null)).ok;
     const status = confirmed ? 'ok' : 'invalid';
-    const path = await pagePath(claims?.id ?? null, `/newsletter/confirm?status=${status}`, claims?.language);
-    return reply.redirect(`${deps.storefrontBaseUrl}${path}`);
+    return reply.redirect(await deps.subscriberPageUrl(claims?.id ?? null, `/newsletter/confirm?status=${status}`, claims?.language));
   });
 
   app.get('/api/v1/newsletter/unsubscribe', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const { token } = request.query as { token?: string };
     const claims = token ? deps.tokens.verify(token, 'unsubscribe') : null;
     const valid = claims !== null;
-    const path = await pagePath(
+    const page = await deps.subscriberPageUrl(
       claims?.id ?? null,
       `/newsletter/unsubscribe?token=${encodeURIComponent(token ?? '')}&valid=${valid}`,
       claims?.language,
     );
-    return reply.redirect(`${deps.storefrontBaseUrl}${path}`);
+    return reply.redirect(page);
   });
 
   app.post('/api/v1/newsletter/unsubscribe', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
@@ -164,8 +158,8 @@ export async function registerNewsletterStorefrontRoutes(
       matchesClickDestination(u, claims.urlHash)
         ? u
         : null;
-    await deps.tracking.recordClick(claims.id, claims.linkId ?? null, dest);
-    return reply.redirect(dest ?? `${deps.storefrontBaseUrl}/`);
+    const subscriberId = await deps.tracking.recordClick(claims.id, claims.linkId ?? null, dest);
+    return reply.redirect(dest ?? (await deps.subscriberPageUrl(subscriberId, '/')));
   });
 }
 

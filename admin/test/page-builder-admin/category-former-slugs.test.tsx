@@ -116,7 +116,7 @@ describe('a stored former slug in the canvases (#3087)', () => {
     ]);
   });
 
-  it('the e-mail category grid keeps the card, with the name and the current address', async () => {
+  it('the e-mail category grid keeps the card, with the name and the current key', async () => {
     renderWithI18n(
       withSession(
         <EmailEditorPane data={{ root: { props: {} }, content: [] }} onChange={() => undefined} editorKey="pb3087" previewLanguage="en-US" />,
@@ -131,7 +131,7 @@ describe('a stored former slug in the canvases (#3087)', () => {
     };
     expect(props.categorySlugs).toEqual(['wiertarki.html']);
     expect(props.items).toHaveLength(1);
-    expect(props.items[0]).toMatchObject({ categoryId: 'c1', title: 'Drills' });
-    expect(props.items[0]!['href']).toMatch(/\/c\/wiertarki-html$/);
+    // The address is built when the e-mail is sent, for its channel (#3269).
+    expect(props.items[0]).toMatchObject({ categoryId: 'c1', categorySlug: 'wiertarki-html', title: 'Drills', href: '' });
   });
 });

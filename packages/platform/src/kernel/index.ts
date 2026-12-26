@@ -78,6 +78,12 @@ export {
   resolvePublicApiBaseUrl,
 } from './public-api-base-url.js';
 
+/** Where a sales channel's shop is, for the links a module sends out (issue #3206). */
+export {
+  createStorefrontAddressResolver,
+  storefrontAddressFor,
+} from './storefront-address.js';
+
 /**
  * The Admin UI's base address (issue #185): `null` when unset or malformed, so
  * a module that mails an administrator omits the link rather than breaking it.

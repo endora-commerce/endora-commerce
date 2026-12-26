@@ -218,7 +218,8 @@ export function NotFoundLog(): ReactNode {
     },
     {
       id: 'actions',
-      header: <span className="sr-only">{t('notFound.column.actions')}</span>,
+      header: t('notFound.column.actions'),
+      headerHidden: true,
       className: 'text-right',
       render: (entry) => actionsCell(entry),
     },

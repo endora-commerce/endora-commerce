@@ -459,6 +459,10 @@ A reusable signup component (server action, tag-attachable), a double-opt-in
 confirmation landing, an unsubscribe page (optional reason), and an account
 panel showing subscription status + tags with subscribe/unsubscribe actions.
 
+The confirmation and unsubscribe links in e-mails lead to the API, which redirects to
+the page in the shop of the subscriber's sales channel: its **Storefront URL**, else
+`STOREFRONT_BASE_URL`.
+
 **Consents on every signup.** Every first-party signup shows the consents of
 the *Consents* screen that apply to the page's sales channel, with their text in
 the page language (the platform's default language where a consent has no text

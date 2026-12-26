@@ -26,7 +26,7 @@ describe('POST /api/v1/organizations/register — integration', () => {
     const payload = {
       organization: {
         name: 'Integration Reg Co',
-        taxId: 'PL1122334455',
+        taxId: 'PL1122334056',
         registeredAddress: {
           street: 'ul. Integracyjna 3',
           city: 'Gdańsk',

@@ -117,8 +117,8 @@ describe('the language and the channel of the e-mail (issue #3107)', () => {
 
   it.each([
     ['the channel the company registered on, among several', { registeredOn: SHOP_B, connected: [on(SHOP_A), on(SHOP_B)] }, SHOP_B],
-    ['the default channel when the company is no longer connected to it', { registeredOn: SHOP_B, connected: [on(SHOP_A)] }, null],
-    ['the default channel when it is not active', { registeredOn: SHOP_B, connected: [on(SHOP_A), on(SHOP_B, false)] }, null],
+    ['the only channel left when the company is no longer connected to it', { registeredOn: SHOP_B, connected: [on(SHOP_A)] }, SHOP_A],
+    ['the only active channel when it is not active', { registeredOn: SHOP_B, connected: [on(SHOP_A), on(SHOP_B, false)] }, SHOP_A],
     ['the only channel of a company registered before it was recorded', { connected: [on(SHOP_B)] }, SHOP_B],
     ['the default channel when that only channel is not active', { connected: [on(SHOP_B, false)] }, null],
     ['the default channel when it was not recorded and there are several', { connected: [on(SHOP_A), on(SHOP_B)] }, null],

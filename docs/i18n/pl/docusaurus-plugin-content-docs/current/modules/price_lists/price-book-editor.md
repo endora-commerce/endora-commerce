@@ -168,8 +168,11 @@ zawęża do jednego rodzaju. Niezapisane zmiany na innych stronach są zachowywa
 między stronami i wyszukiwania.
 
 Linie, które niczego nie wyceniają, są pokazywane jako *Nieaktywne* z przyczyną — atrybut, który
-stracił *Reguły cennika* albo został usunięty, usunięty produkt, wariant lub kategoria — i nadal się
-otwierają.
+stracił *Reguły cennika* albo został usunięty, usunięty produkt lub wariant — i nadal się otwierają.
+
+Linia **usuniętej kategorii** działa inaczej: jej cena nadal obowiązuje, bo produkty pozostają
+przypisane do kategorii. Linia o tym informuje. Aby usunąć cenę, wyczyść komórki linii i zapisz.
+Ceny w takiej linii nie można już zmienić na inną.
 
 Cennik inny niż cennik cen bazowych może mieć najwyżej 5 000 wierszy cen; siatka odrzuca zmianę, która
 przekroczyłaby ten limit, jeszcze przed zapisem.

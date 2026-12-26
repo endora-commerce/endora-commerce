@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, productPath, type CatalogProductCommandPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, productPath, type CatalogProductCommandPort, type ProductUrlRedirect } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ADMIN, scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/scoped-values-fixture.js';
@@ -31,7 +31,7 @@ describe('174 US2 — URL keys at G, C and C×L (T030)', () => {
   const ok = async (productId: string, body: object) => {
     const res = await putKeys(productId, body);
     expect(res.statusCode, res.body).toBe(200);
-    return res.json() as { data: { redirects?: Array<{ channelId: string; languageCode: string; key: string }> } };
+    return res.json() as { data: { redirects?: ProductUrlRedirect[] } };
   };
   const errorOf = (res: Awaited<ReturnType<typeof putKeys>>) => (res.json() as { error: { code: string; details: Record<string, unknown> } }).error;
 
@@ -131,6 +131,129 @@ describe('174 US2 — URL keys at G, C and C×L (T030)', () => {
     expect(body.data.path).toBe(
       productPath({ key: key('is'), languageCode: 'pl-PL', channel: { languages: ['pl-PL', 'en-US'], defaultLanguage: 'pl-PL', prefixDefaultLanguage: true } }),
     );
+  });
+
+  describe('a key no language of the channel uses any more leads on (issue #3267)', () => {
+    const answerFor = async (text: string, language: string) => {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/catalog/products/resolve/${encodeURIComponent(text)}`,
+        headers: { 'x-sales-channel': channelCode, 'accept-language': language },
+        cookies: { b2b_session: 'stub-customer-session' },
+      });
+      return res.statusCode === 200 ? (res.json() as { data: { kind: string; key: string; permanent?: boolean } }).data : { status: res.statusCode };
+    };
+    const at = (languageCode: string | null, base: string) => ({ channelId: channel, languageCode, key: key(base) });
+    // The keys this block writes; the slug the fixture gave the product is left out.
+    const redirectsOf = async (productId: string) =>
+      (await fx.sql<{ language_code: string; key: string }>(`select language_code, key from product_url_redirects where product_id = ? and sales_channel_id = ?`, [productId, channel]))
+        .filter((row) => row.key.endsWith(`-${fx.run}`))
+        .map((row) => `${row.language_code} ${row.key}`)
+        .sort();
+
+    it('the Channel key, covered in every language by one write', async () => {
+      const p = await fx.product({ channels: [channel] });
+      await ok(p, { channelKeys: [at(null, 'cov-c')] });
+      expect(await answerFor(key('cov-c'), 'en-US')).toMatchObject({ kind: 'product' });
+      await ok(p, { channelKeys: [at('pl-PL', 'cov-pl'), at('en-US', 'cov-en')] });
+      expect(await answerFor(key('cov-c'), 'pl-PL')).toMatchObject({ kind: 'redirect', key: key('cov-pl'), permanent: true });
+      expect(await answerFor(key('cov-c'), 'en-US')).toMatchObject({ kind: 'redirect', key: key('cov-en'), permanent: true });
+    });
+
+    it('stays reserved while it leads on, and loses its redirects once a language uses it again', async () => {
+      const p = await fx.product({ channels: [channel] });
+      await ok(p, { channelKeys: [at(null, 'back-c')] });
+      await ok(p, { channelKeys: [at('pl-PL', 'back-pl'), at('en-US', 'back-en')] });
+      const other = await fx.product({ channels: [channel] });
+      const taken = await putKeys(other, { channelKeys: [at(null, 'back-c')], confirmTakeover: [key('back-c')] });
+      expect(errorOf(taken).code).toBe(ERROR_CODES.URL_KEY_TAKEN);
+      // An unrelated key write keeps them.
+      await ok(p, { channelKeys: [at('pl-PL', 'back-pl2')] });
+      expect(await redirectsOf(p)).toEqual([`en-US ${key('back-c')}`, `pl-PL ${key('back-c')}`, `pl-PL ${key('back-pl')}`]);
+      await ok(p, { channelKeys: [{ channelId: channel, languageCode: 'en-US', key: { inherit: true } }] });
+      expect(await answerFor(key('back-c'), 'en-US')).toMatchObject({ kind: 'product', key: key('back-c') });
+      expect(await redirectsOf(p)).toEqual([`en-US ${key('back-en')}`, `pl-PL ${key('back-pl')}`]);
+    });
+
+    it('the Channel key, covered one language after another', async () => {
+      const byChannel = await fx.product({ channels: [channel] });
+      await ok(byChannel, { channelKeys: [at(null, 'seq-c')] });
+      await ok(byChannel, { channelKeys: [at('pl-PL', 'seq-pl')] });
+      // Another language still uses it: a temporary redirect, and no row.
+      expect(await answerFor(key('seq-c'), 'pl-PL')).toMatchObject({ kind: 'redirect', key: key('seq-pl'), permanent: false });
+      expect(await redirectsOf(byChannel)).toEqual([]);
+      await ok(byChannel, { channelKeys: [at('en-US', 'seq-en')] });
+      expect(await answerFor(key('seq-c'), 'pl-PL')).toMatchObject({ kind: 'redirect', key: key('seq-pl'), permanent: true });
+      expect(await answerFor(key('seq-c'), 'en-US')).toMatchObject({ kind: 'redirect', key: key('seq-en'), permanent: true });
+    });
+
+    it('the Global key, covered one language after another', async () => {
+      const byGlobal = await fx.product({ channels: [channel] });
+      await ok(byGlobal, { globalKey: key('seq-g') });
+      await ok(byGlobal, { channelKeys: [at('pl-PL', 'seqg-pl')] });
+      await ok(byGlobal, { channelKeys: [at('en-US', 'seqg-en')] });
+      expect(await answerFor(key('seq-g'), 'pl-PL')).toMatchObject({ kind: 'redirect', key: key('seqg-pl'), permanent: true });
+      expect(await answerFor(key('seq-g'), 'en-US')).toMatchObject({ kind: 'redirect', key: key('seqg-en'), permanent: true });
+    });
+
+    /** A covered Channel key with no redirect: broken before issue #3267, or removed by an operator — the rows are the same. */
+    const coveredWithoutRedirect = async (base: string) => {
+      const p = await fx.product({ channels: [channel] });
+      await ok(p, { channelKeys: [at(null, `${base}-c`)] });
+      const covered = await ok(p, { channelKeys: [at('pl-PL', `${base}-pl`), at('en-US', `${base}-en`)] });
+      for (const { id } of (covered.data.redirects ?? []).filter((row) => row.key === key(`${base}-c`))) {
+        const res = await h.app.inject({ method: 'DELETE', url: `/api/v1/admin/catalog/products/${p}/url-redirects/${id}`, ...ADMIN });
+        expect(res.statusCode, res.body).toBeLessThan(300);
+      }
+      expect(await answerFor(key(`${base}-c`), 'pl-PL')).toEqual({ status: 404 });
+      return p;
+    };
+
+    it('a redirect an operator removed does not come back with a later change of another key', async () => {
+      const p = await coveredWithoutRedirect('gone');
+      await ok(p, { channelKeys: [at('pl-PL', 'gone-pl2')] });
+      expect(await redirectsOf(p)).toEqual([`pl-PL ${key('gone-pl')}`]);
+      expect(await answerFor(key('gone-c'), 'pl-PL')).toEqual({ status: 404 });
+    });
+
+    it('a covered key without a redirect leads on again once a language has used it and left it', async () => {
+      const p = await coveredWithoutRedirect('rep');
+      await ok(p, { channelKeys: [{ channelId: channel, languageCode: 'en-US', key: { inherit: true } }] });
+      await ok(p, { channelKeys: [at('en-US', 'rep-en')] });
+      expect(await answerFor(key('rep-c'), 'pl-PL')).toMatchObject({ kind: 'redirect', key: key('rep-pl'), permanent: true });
+      expect(await answerFor(key('rep-c'), 'en-US')).toMatchObject({ kind: 'redirect', key: key('rep-en'), permanent: true });
+    });
+
+    it('the Global key left without a redirect in one language is repaired the same way', async () => {
+      const p = await fx.product({ channels: [channel] });
+      await ok(p, { globalKey: key('repg') });
+      await ok(p, { channelKeys: [at('pl-PL', 'repg-pl')] });
+      await ok(p, { channelKeys: [at('en-US', 'repg-en')] });
+      // What the writer left before issue #3267: a redirect in the language changed last, none in the other.
+      await fx.sql(`delete from product_url_redirects where product_id = ? and language_code = 'pl-PL' and key = ?`, [p, key('repg')]);
+      expect(await answerFor(key('repg'), 'pl-PL')).toEqual({ status: 404 });
+      await ok(p, { channelKeys: [{ channelId: channel, languageCode: 'en-US', key: { inherit: true } }] });
+      await ok(p, { channelKeys: [at('en-US', 'repg-en')] });
+      expect(await answerFor(key('repg'), 'pl-PL')).toMatchObject({ kind: 'redirect', key: key('repg-pl'), permanent: true });
+      expect(await answerFor(key('repg'), 'en-US')).toMatchObject({ kind: 'redirect', key: key('repg-en'), permanent: true });
+    });
+
+    it('the Channel key changed while covered: the old one still leads on, the new one was never an address', async () => {
+      const p = await fx.product({ channels: [channel] });
+      await ok(p, { channelKeys: [at(null, 'chg-c')] });
+      await ok(p, { channelKeys: [at('pl-PL', 'chg-pl'), at('en-US', 'chg-en')] });
+      await ok(p, { channelKeys: [at(null, 'chg-c2')] });
+      expect(await redirectsOf(p)).toEqual([`en-US ${key('chg-c')}`, `pl-PL ${key('chg-c')}`]);
+      expect(await answerFor(key('chg-c'), 'en-US')).toMatchObject({ kind: 'redirect', key: key('chg-en'), permanent: true });
+      expect(await answerFor(key('chg-c2'), 'en-US')).toEqual({ status: 404 });
+    });
+
+    it('a key of one language only leads on in that language alone', async () => {
+      const p = await fx.product({ channels: [channel] });
+      await ok(p, { channelKeys: [at('pl-PL', 'one-a'), at('en-US', 'one-en')] });
+      await ok(p, { channelKeys: [at('pl-PL', 'one-b')] });
+      expect((await redirectsOf(p)).filter((row) => row.endsWith(key('one-a')))).toEqual([`pl-PL ${key('one-a')}`]);
+    });
   });
 
   it('the scoped-values save writes the key at its scope, through the same checks, and audits the redirects', async () => {

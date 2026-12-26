@@ -49,6 +49,8 @@ export const auth = defineMessages({
     'auth.register.organizationLegend': 'Organization',
     'auth.register.legalName': 'Legal name',
     'auth.register.taxId': 'Tax ID',
+    // Issue #3292 — a Polish tax id whose last digit does not match.
+    'auth.register.taxIdChecksum': 'Check the tax ID: the last digit does not match.',
     'auth.register.street': 'Street',
     'auth.register.country': 'Country',
     'auth.register.ownerLegend': 'Account owner',
@@ -115,9 +117,11 @@ export const auth = defineMessages({
     'auth.invitation.invalidLink': 'Invitation link is invalid.',
     'auth.invitation.signInToContinue': 'Account created. Please sign in to continue.',
     'auth.invitation.failed': 'Could not accept invitation. Try again.',
+    'auth.invitation.noLongerValid': 'This invitation is no longer valid. If you already have an account,',
+    'auth.invitation.noLongerValidSignIn': 'sign in.',
     // Password reset — request.
     'auth.passwordReset.sent.heading': 'Check your inbox',
-    'auth.passwordReset.sent.expiry': 'The link expires in 24 hours.',
+    'auth.passwordReset.sent.expiry': 'The link expires in 1 hour.',
     'auth.passwordReset.sent.backToSignIn': 'Back to sign-in',
     'auth.passwordReset.request.heading': 'Reset your password',
     'auth.passwordReset.request.intro':
@@ -134,6 +138,7 @@ export const auth = defineMessages({
     'auth.passwordReset.confirm.newPassword': 'New password (at least 12 characters)',
     'auth.passwordReset.confirm.submit': 'Update password',
     'auth.passwordReset.confirm.failed': 'Could not reset your password.',
+    'auth.passwordReset.confirm.askNew': 'Ask for a new link',
     // E-mail verification landing.
     'auth.verify.missing.heading': 'Verification link missing',
     'auth.verify.missing.after': 'query parameter from your verification email.',
@@ -160,6 +165,7 @@ export const auth = defineMessages({
       'Your account requires two-step verification. Add this account to your authenticator app, then enter a code.',
     'auth.mfaSetup.submit': 'Confirm and continue',
     'auth.mfaSetup.failed': 'Setup failed. Please try again.',
+    'auth.mfa.unavailable': 'Two-step verification is not available at the moment. Please contact the store.',
     // The account security page.
     'auth.security.heading': 'Account security',
     // Issue #3221 — instead of the forms, where the store has no encryption key.
@@ -276,6 +282,7 @@ export const auth = defineMessages({
     'auth.register.organizationLegend': 'Organizacja',
     'auth.register.legalName': 'Pełna nazwa firmy',
     'auth.register.taxId': 'NIP',
+    'auth.register.taxIdChecksum': 'Sprawdź numer NIP: ostatnia cyfra się nie zgadza.',
     'auth.register.street': 'Ulica',
     'auth.register.country': 'Kraj',
     'auth.register.ownerLegend': 'Właściciel konta',
@@ -333,8 +340,10 @@ export const auth = defineMessages({
     'auth.invitation.invalidLink': 'Link z zaproszeniem jest nieprawidłowy.',
     'auth.invitation.signInToContinue': 'Konto zostało utworzone. Zaloguj się, aby kontynuować.',
     'auth.invitation.failed': 'Nie udało się przyjąć zaproszenia. Spróbuj ponownie.',
+    'auth.invitation.noLongerValid': 'To zaproszenie jest już nieważne. Jeśli masz już konto,',
+    'auth.invitation.noLongerValidSignIn': 'zaloguj się.',
     'auth.passwordReset.sent.heading': 'Sprawdź skrzynkę odbiorczą',
-    'auth.passwordReset.sent.expiry': 'Link wygasa po 24 godzinach.',
+    'auth.passwordReset.sent.expiry': 'Link wygasa po godzinie.',
     'auth.passwordReset.sent.backToSignIn': 'Wróć do logowania',
     'auth.passwordReset.request.heading': 'Zresetuj hasło',
     'auth.passwordReset.request.intro':
@@ -350,6 +359,7 @@ export const auth = defineMessages({
     'auth.passwordReset.confirm.newPassword': 'Nowe hasło (co najmniej 12 znaków)',
     'auth.passwordReset.confirm.submit': 'Zmień hasło',
     'auth.passwordReset.confirm.failed': 'Nie udało się zresetować hasła.',
+    'auth.passwordReset.confirm.askNew': 'Poproś o nowy link',
     'auth.verify.missing.heading': 'Brak linku weryfikacyjnego',
     'auth.verify.missing.after': 'z linku w wiadomości weryfikacyjnej.',
     'auth.verify.heading': 'Weryfikacja adresu e-mail',
@@ -374,6 +384,7 @@ export const auth = defineMessages({
       'Twoje konto wymaga weryfikacji dwuetapowej. Dodaj to konto do aplikacji uwierzytelniającej, a następnie wpisz kod.',
     'auth.mfaSetup.submit': 'Potwierdź i kontynuuj',
     'auth.mfaSetup.failed': 'Konfiguracja nie powiodła się. Spróbuj ponownie.',
+    'auth.mfa.unavailable': 'Weryfikacja dwuetapowa jest w tej chwili niedostępna. Skontaktuj się ze sklepem.',
     'auth.security.heading': 'Bezpieczeństwo konta',
     'auth.security.notSetUp': 'Ten sklep nie oferuje weryfikacji dwuetapowej.',
     'auth.security.start.heading': 'Weryfikacja dwuetapowa',

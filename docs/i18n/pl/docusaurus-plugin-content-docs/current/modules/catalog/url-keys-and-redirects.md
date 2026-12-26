@@ -36,6 +36,11 @@ produktu tylko przy włączonym `seo`. Inaczej jest z kluczem zastąpionym tylko
 używa go inny język kanału, prowadzi on tymczasowym przekierowaniem do adresu produktu w języku
 żądania, niezależnie od tego, czy `seo` jest włączony.
 
+Gdy każdy język kanału ma już własny klucz, pod kluczem kanału nie otwiera się żadna strona. Tak jak
+zastąpiony klucz globalny staje się on wtedy dawnym adresem i przy włączonym `seo` prowadzi do
+produktu w każdym języku kanału, bez względu na to, czy języki zmieniono razem, czy po kolei. Sam
+klucz kanału nadal należy do produktu, więc nie może go użyć inny produkt w tym kanale.
+
 Reguła *Przekierowań URL* (`url_redirects`) na starym adresie produktu
 odpowiada przed własnym przekierowaniem produktu, bo sklep stosuje te reguły przed jakąkolwiek
 stroną. Lista reguł pokazuje przekierowania produktów tylko do odczytu, jako *Utrzymywane przez

@@ -25,13 +25,14 @@ export class NewsletterTrackingService {
     await em.flush();
   }
 
-  async recordClick(sendRecordId: string, linkId: string | null, url: string | null): Promise<void> {
+  /** Answers the subscriber the clicked e-mail was sent to, or `null` for a send that is gone. */
+  async recordClick(sendRecordId: string, linkId: string | null, url: string | null): Promise<string | null> {
     // command-coverage-ignore: engagement telemetry — records a link click,
     // high-volume delivery tracking, not an audited domain-state mutation.
     const em = this.emFactory();
-    if (!isUuidShape(sendRecordId)) return;
+    if (!isUuidShape(sendRecordId)) return null;
     const record = await em.findOne(NewsletterSendRecord, { id: sendRecordId });
-    if (!record) return;
+    if (!record) return null;
     em.create(NewsletterEngagementEvent, {
       sendRecordId,
       type: 'click',
@@ -41,5 +42,6 @@ export class NewsletterTrackingService {
     record.clickCount += 1;
     record.openedAt ??= new Date(); // a click without an open counts as one
     await em.flush();
+    return record.subscriberId;
   }
 }

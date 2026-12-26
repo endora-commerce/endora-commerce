@@ -500,7 +500,7 @@ export function registerModule(ctx: ModuleContext): void {
    * channel's currencies), so their events bump the pricing generation, which
    * clears every process's cached prices, and mark on the price surface what
    * they concern (`contracts/price-surface.md` §4, owner ruling 2026-10-23): a
-   * product event that product, a category event the products of its subtree,
+   * product event that product, a category event the products whose display mode it can change,
    * an attribute event the products the rows on that attribute select, a
    * channel event every profile of the channel. `ctx.subscribe`, so nothing
    * runs while the module is off. A product's category assignment change is a
@@ -544,7 +544,7 @@ export function registerModule(ctx: ModuleContext): void {
 
   /**
    * Issue #3312 — `category.updated.v1` too, collected: a categories import announces one per
-   * category it changed, and each bump recomputes the prices of the category's products. The bus
+   * category it changed, and each bump clears every process's cached prices. The bus
    * dispatches the signal after the commit's own events, so it bumps once for all of them. One
    * signal per event, so that one lost to a switch-off leaves no change waiting.
    */

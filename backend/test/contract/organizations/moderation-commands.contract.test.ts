@@ -10,6 +10,7 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { manifest as organizationsManifest } from '../../../../packages/modules/organizations/src/manifest.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/186-aggregate-ports/` T026 — the four moderation transitions are
@@ -113,7 +114,7 @@ describe('organization moderation as Commands (186 T026)', () => {
         payload: {
           organization: {
             name: `Auto Moderation 186 ${stamp}`,
-            taxId: `PL7${stamp}`,
+            taxId: `PL${uniqueNip()}`,
             registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
           },
           firstUser: {

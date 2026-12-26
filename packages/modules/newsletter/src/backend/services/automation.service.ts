@@ -415,11 +415,12 @@ export class NewsletterAutomationService {
       this.deps.resolveEmailBranding,
       this.deps.resolveDefaultChannelId,
     );
-    const rendered = this.deps.content.render({
+    const rendered = await this.deps.content.render({
       subject: step.subject,
       content: step.content,
       ...(branded.accentColor !== undefined ? { accentColor: branded.accentColor } : {}),
       language: automation.language,
+      salesChannelId: automation.salesChannelId,
       ...(this.deps.resolveEmbeds ? { embeds: await this.deps.resolveEmbeds(automation.language) } : {}),
       context: {
         variables: branded.variables,

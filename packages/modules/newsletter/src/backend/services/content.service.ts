@@ -6,8 +6,10 @@ import {
 import { renderEmailHtml } from '@endora-commerce/email-components/render/render-email-html';
 import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
 import { isPolishLocale } from '@endora-commerce/email-components/render/order-labels';
+import { resolveCatalogLinks, type EmailCatalogLinkResolver } from '@endora-commerce/email-components/tree/catalog-links';
 import { renderDirectives } from '@endora-commerce/email-components/directives/directive-engine';
 import { DEFAULT_FOOTER_TEXT } from '@endora-commerce/email-components/defaults/layout-texts';
+import { memoisedCatalogLinks } from './catalog-links-memo.js';
 
 /**
  * Newsletter content rendering (feature 048, research R2/R4). Reuses the shared
@@ -36,6 +38,8 @@ export interface RenderInput {
   accentColor?: string;
   /** The language of the campaign or automation: the document declares it, and the line below is in it. */
   language?: string;
+  /** The channel whose shop the product and category links open; `null` or absent, the default channel's. */
+  salesChannelId?: string | null;
   context: RenderContext;
 }
 
@@ -52,6 +56,8 @@ export interface NewsletterBlockRendering {
   readonly blockRenderers?: () => EmailBlockRenderers;
   /** Told about a contributed block that threw; the message still renders. */
   readonly onBlockFailure?: EmailBlockFailureReporter;
+  /** The product and category links of a message, for its channel and language (issue #3269). */
+  readonly catalogLinks?: EmailCatalogLinkResolver;
 }
 
 export interface RenderedNewsletterEmail {
@@ -170,10 +176,29 @@ export function renderNewsletterEmail(
 }
 
 export class NewsletterContentService {
-  constructor(private readonly rendering: NewsletterBlockRendering = {}) {}
+  readonly #mailingLinks: EmailCatalogLinkResolver | undefined;
 
-  /** Render a campaign/automation email for one recipient. */
-  render(input: RenderInput): RenderedNewsletterEmail {
-    return renderNewsletterEmail(input, this.rendering);
+  constructor(private readonly rendering: NewsletterBlockRendering = {}) {
+    this.#mailingLinks = rendering.catalogLinks && memoisedCatalogLinks(rendering.catalogLinks);
+  }
+
+  /** Render a campaign/automation email for one recipient of a mailing; its links are looked up once for all of them. */
+  render(input: RenderInput): Promise<RenderedNewsletterEmail> {
+    return this.#render(input, this.#mailingLinks);
+  }
+
+  /** Render one e-mail for the operator, with its links as they are now. */
+  renderPreview(input: RenderInput): Promise<RenderedNewsletterEmail> {
+    return this.#render(input, this.rendering.catalogLinks);
+  }
+
+  /** A failed link lookup rejects: the job is retried, and nobody gets a newsletter without its links. */
+  async #render(input: RenderInput, links: EmailCatalogLinkResolver | undefined): Promise<RenderedNewsletterEmail> {
+    const parts = await resolveCatalogLinks(
+      { content: input.content, embeds: input.embeds ?? EMPTY_EMBEDS },
+      { salesChannelId: input.salesChannelId ?? null, language: input.language ?? null },
+      links,
+    );
+    return renderNewsletterEmail({ ...input, ...parts }, this.rendering);
   }
 }

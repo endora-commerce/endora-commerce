@@ -14,6 +14,7 @@ import type {
   PaymentReadPort,
   PaymentReferencePort,
   PaymentRefundPort,
+  PaymentRefundRecordReadPort,
   ReceivePaymentPort,
 } from '@endora-commerce/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -34,6 +35,7 @@ import {
 } from './services/receive-payment-handler.js';
 import { PaymentService } from './services/payment-service.js';
 import { PaymentRetryService } from './services/payment-retry-service.js';
+import { PaymentRefundRecordReadService } from './services/payment-refund-record-read-port.js';
 import { PaymentReadService } from './services/payment-read-port.js';
 import { PaymentReferenceService } from './services/payment-reference-port.js';
 import { PaymentPlacementApplyService } from './services/payment-placement-apply-port.js';
@@ -236,6 +238,12 @@ export function registerModule(ctx: ModuleContext): void {
           ),
       )
       .singleton(),
+  );
+
+  // Issue #2903 — what became of a refund asked under a key.
+  ctx.di.providePort<PaymentRefundRecordReadPort>(
+    'paymentRefundRecordReadPort',
+    ctx.asFunction(({ emFactory }: PaymentsCradle) => new PaymentRefundRecordReadService(emFactory)).singleton(),
   );
 
   // ---------------------------------------------------------------------------

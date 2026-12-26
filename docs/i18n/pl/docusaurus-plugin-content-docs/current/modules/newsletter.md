@@ -418,6 +418,9 @@ Komponent formularza zapisu wielokrotnego użytku (server action, z możliwości
 strona potwierdzenia podwójnej zgody, strona wypisania (z opcjonalnym powodem) oraz panel na koncie
 klienta pokazujący stan subskrypcji i tagi, z przyciskami zapisu i wypisania.
 
+Linki potwierdzenia i wypisania w e-mailach prowadzą do API, które przekierowuje na stronę w sklepie
+kanału sprzedaży subskrybenta: pod jego **Adres sklepu**, a bez niego pod `STOREFRONT_BASE_URL`.
+
 **Zgody przy każdym zapisie.** Każdy własny formularz zapisu pokazuje zgody z
 ekranu *Zgody*, które dotyczą kanału sprzedaży strony, z treścią w języku strony
 (w domyślnym języku platformy, gdy zgoda nie ma treści w tym języku), po jednym

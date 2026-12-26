@@ -29,9 +29,11 @@
 
 export {
   SCHEDULE_PRESETS,
+  cronExpressionProblem,
   describeCronExpression,
   isValidCronExpression,
   isValidTimezone,
   presetForCron,
+  type CronExpressionProblem,
   type SchedulePreset,
 } from '@endora-commerce/contracts';

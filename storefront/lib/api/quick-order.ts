@@ -45,6 +45,8 @@ export interface QuickOrderImportSummary {
   rejectedCount: number;
   mergedCount: number;
   truncated: boolean;
+  /** Issue #3384 — the file has no usable `sku,quantity` header row. */
+  missingHeader?: boolean;
 }
 
 export interface QuickOrderImportResponse {

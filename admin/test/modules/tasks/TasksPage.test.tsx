@@ -227,6 +227,13 @@ describe('TasksPage — the list', () => {
     await waitFor(() => expect(lastListQuery().get('q')).toBe('rack'));
   });
 
+  it('lets the due range wrap between its dates, so a phone does not cut the second one off (#3277)', async () => {
+    renderTasks(<TasksPage />, { path: '/tasks', pattern: '/tasks' });
+    const range = await screen.findByRole('group', { name: en('filter.due') });
+    expect(range).toHaveClass('flex-wrap');
+    expect(range).toContainElement(screen.getByLabelText(en('filter.dueTo')));
+  });
+
   it('reads the filters from the address it was opened at', async () => {
     renderTasks(<TasksPage />, { path: '/tasks?status=done&priority=high&tagId=00000000-0000-4000-8000-0000000000a1', pattern: '/tasks' });
     await screen.findByText('Order the racking');

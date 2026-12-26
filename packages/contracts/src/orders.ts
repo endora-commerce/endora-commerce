@@ -1390,6 +1390,8 @@ export interface OrderDeliveryPointSnapshot {
 export interface OrderPaymentMethodSnapshot {
   code: string;
   name: string;
+  /** Issue #2556 — its name in every language of the order's channel; absent on older orders. */
+  names?: Record<string, string>;
   kind: 'bank_transfer' | 'pickup' | 'credit_limit' | 'gateway';
   /** Feature 034 — adapter registry key the order was placed with. */
   adapter?: string;
@@ -1424,6 +1426,13 @@ export interface OrderRecord {
   placedByCustomerAccountId: string;
   placedOnBehalfByAdminUserId: string | null;
   salesChannelId: string;
+  /**
+   * Issue #3346 — the channel language (a BCP-47 tag) the order was placed in, in which its
+   * products' and methods' names are stored. `null` on an order placed before the column
+   * existed; ask `orderEmailLanguagePort` for the language to write to the buyer in. Always
+   * filled by `orders`; optional on the type only so a record built before it still compiles.
+   */
+  language?: string | null;
   status: string;
   paymentStatus: OrderPaymentStatus;
   deliveryAddress: OrderAddressSnapshot;
@@ -1487,9 +1496,16 @@ export interface OrderItemRecord {
   orderId: string;
   productId: string;
   productSnapshot: { sku: string; name: string; slug?: string | null };
+  /**
+   * Issue #2556 — the product's name in every language of the order's channel, by language tag, as
+   * it stood at placement, without a packaging unit's name. `null` on a line placed before it was
+   * recorded, whose only name is the snapshot's. Always present on a record of `orders` itself.
+   */
+  productNames?: Record<string, string> | null;
   variantId: string | null;
   variantSnapshot: { sku: string; label: string } | null;
-  packagingUnitSnapshot: { name: string; baseQuantity: number } | null;
+  /** `names`: as `productNames`, for the packaging unit; absent on a line placed before it. */
+  packagingUnitSnapshot: { name: string; names?: Record<string, string>; baseQuantity: number } | null;
   quantity: number;
   unitPrice: string;
   taxRate: string;
@@ -1500,9 +1516,12 @@ export interface OrderItemRecord {
 /**
  * Container name: `orderEmailLanguagePort`. Owner: `orders`.
  *
- * The language (a BCP-47 tag) of the buyer's e-mails about an order. The order
- * confirmation asks the same rule, so an e-mail another module sends about the
- * order — a payment, a shipment — comes in the language of its confirmation.
+ * The language (a BCP-47 tag) of the messages about an order: the one the order
+ * was placed in ({@link OrderRecord.language}). An order that records none gets
+ * the buyer's `preferredLanguage` when its channel offers it, else the channel's
+ * default (`accountMessageLanguage`, issue #3346). The order confirmation asks the
+ * same rule, so a message another module sends about the order — a payment, a
+ * shipment, an invoice — comes in the language of its confirmation.
  */
 export interface OrderEmailLanguagePort {
   languageOf(order: OrderRecord): Promise<string>;
@@ -1834,9 +1853,11 @@ export interface OrderPlacementPort {
    * resolved against that channel's own languages) — the language the same
    * request's `CartWritePort.addItems` judged them in, so a line it admitted
    * is not refused here for being off in the channel's default language.
-   * Absent: the language `options.language` names on the channel, else the
-   * channel's default, as before — the answer for a caller with no storefront
-   * request (an API-key order, an operator naming a customer's channel). The
+   * Absent: the lines are judged at the language `options.language` names on
+   * the channel, else the channel's default, as before — the answer for a caller
+   * with no storefront request — and the order is recorded and named in the
+   * buyer's account language when the channel offers it, else the channel's
+   * default (issue #3346). The
    * field is additive: an implementation outside this repository may ignore it
    * and keep that behaviour.
    *
@@ -2095,9 +2116,12 @@ export interface OrderPlaceOptions extends AggregateCommandOptions {
   /**
    * The buyer request's scope language (issue #1308): the basket's lines are
    * judged for availability, and the order's lines named, at the order's
-   * channel with this tag resolved against that channel's languages. Absent:
-   * the language `language` names on the channel, else the channel's default —
-   * the answer for a caller with no storefront request.
+   * channel with this tag resolved against that channel's languages. It is the
+   * language the order records ({@link OrderRecord.language}). Absent — a caller
+   * with no storefront request — the lines are judged at the language `language`
+   * names on the channel, else the channel's default, and the order is recorded
+   * and named in the buyer's account language when the channel offers it, else
+   * the channel's default (issue #3346).
    */
   readonly languageTag?: string;
   /**
@@ -2345,7 +2369,8 @@ export interface OrderLineReader {
 }
 
 /**
- * Container name: `paidOrderReadPort`. Owner: `orders`. Consumer: `related_payers` only.
+ * Container name: `paidOrderReadPort`. Owner: `orders`. Consumers: `related_payers`, and
+ * `credit_limits` for `numbersByIds` (issue #3383).
  * Implemented under `withSystemScope('orders: orders billed to a related payer', …)` with the predicate `payer_organization_id = payerOrganizationId`. The
  * caller has already checked the reader's `related_payers.view_paid_orders`; the
  * port does not know about that permission.
@@ -2361,4 +2386,13 @@ export interface PaidOrderReadPort {
    * With `reader` the lines carry `productSlug`, for a page that links them.
    */
   find(payerOrganizationId: string, orderId: string, reader?: OrderLineReader): Promise<PaidOrderDetail | null>;
+  /**
+   * Issue #3383 — the number and the buyer of each of `orderIds` that names this payer, for the
+   * payer's credit-limit table; an id naming another payer, or none, is absent. One batched read;
+   * none for no ids.
+   */
+  numbersByIds(
+    payerOrganizationId: string,
+    orderIds: readonly string[],
+  ): Promise<ReadonlyArray<{ id: string; businessId: string; buyerName: string }>>;
 }

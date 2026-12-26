@@ -358,6 +358,7 @@ function harness(options: Options): Harness {
       listProductIdsInCategory: async () => [],
       listProductIdsInSubtrees: async () => [],
       listAssignmentsForProducts: async () => [],
+      ancestorsOf: async () => [],
     },
     bookChannels: async () => ['ch'],
   });

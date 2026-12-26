@@ -1,4 +1,3 @@
-import type { ChannelUrlFacts } from '@endora-commerce/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AuditPort, AuditRedactionPort, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
@@ -60,6 +59,7 @@ import {
   registerCustomersAdminRoutes,
   type RequireAdminGuard,
   type ResolveModerationActor,
+  type CustomersAdminDeps,
 } from './routes.admin.js';
 
 /**
@@ -251,9 +251,9 @@ export interface CustomersModuleOptions {
    */
   emailDeliveryAnonymizationPort: EmailDeliveryAnonymizationPort;
   /** Base URL for the storefront set-password link in reset emails. */
-  storefrontBaseUrl: string;
+  storefrontAddressFor: CustomersAdminDeps['storefrontAddressFor'];
   /** Feature 167 — the channel admin-sent storefront links are composed for (system default). */
-  linkChannel?: () => Promise<ChannelUrlFacts | null>;
+  linkChannel?: CustomersAdminDeps['linkChannel'];
   /** Reads `customers.deletion_retention_days`. */
   resolveDeletionRetentionDays: () => Promise<number>;
   /** Reads `customers.presence_freshness_minutes`. */
@@ -413,7 +413,7 @@ export function customersModule(options: CustomersModuleOptions): {
       passwordResetService,
       mailer: options.mailer,
       ...(options.templateEmail ? { templateEmail: options.templateEmail } : {}),
-      storefrontBaseUrl: options.storefrontBaseUrl,
+      storefrontAddressFor: options.storefrontAddressFor,
       ...(options.linkChannel ? { linkChannel: options.linkChannel } : {}),
       ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
       ...(options.schemaExtensionReads ? { schemaExtensionReads: options.schemaExtensionReads } : {}),

@@ -54,6 +54,7 @@ export const core = defineMessages({
     'product.listPrice': 'List price',
     'product.yourPrice': 'Your price',
     'product.addToCart': 'Add to cart',
+    'product.orderCurrency': 'You order in {currency}. Prices in {chosen} are shown in the catalogue only; the cart shows the price in {currency}.',
     'product.addToCartFailed': 'Could not add the product to the cart.',
     'product.oneClickFailed': 'Could not place the order.',
     'product.details': 'Details',
@@ -125,6 +126,7 @@ export const core = defineMessages({
     'quickOrder.preview.addAll': 'Add all to cart',
     'quickOrder.preview.sendAsQuote': 'Send as quote request',
     'quickOrder.preview.noneMatched': 'No rows matched the catalog.',
+    'quickOrder.preview.missingHeader': 'The first row must name the columns sku and quantity, separated the same way as your rows. Add it above your rows and try again.',
     'quickOrder.preview.rejectedHeading': 'Rejected rows',
     'quickOrder.problem.no_input': 'Provide a file or paste CSV.',
     'quickOrder.problem.nothing_to_build': 'Nothing to build.',
@@ -147,6 +149,7 @@ export const core = defineMessages({
     'cart.line.quantityInvalid': 'Enter a whole number. 0 removes the line.',
     'cart.line.updateFailed': 'Could not update the quantity. Please try again.',
     'cart.line.removeFailed': 'Could not remove the line. Please try again.',
+    'cart.orderCurrency': 'The cart and the order are in {currency}, the currency of this shop. Prices in {chosen}, which you chose, are shown in the catalogue only.',
     'cart.checkoutBlocked': 'Change or remove the flagged lines to continue to checkout.',
     'cart.approvalBlocked': 'Change or remove the flagged lines to submit the cart for approval.',
     'cart.buyingFor.label': 'Paid by',
@@ -261,6 +264,8 @@ export const core = defineMessages({
       'You will pay on collection / delivery. No further action is needed now.',
     'checkout.success.creditLimitHint':
       'This order draws on your organization’s credit limit and is now being processed.',
+    'checkout.success.payerCreditLimitHint':
+      'This order draws on the credit limit of {payer} and is now being processed.',
     'checkout.success.viewOrder': 'View order details',
     'checkout.success.allOrders': 'All orders',
     'checkout.success.continueShopping': 'Continue shopping',
@@ -359,6 +364,7 @@ export const core = defineMessages({
       'Defaults to your organization. Override for this order if needed.',
     'checkout.address.companyName': 'Company name',
     'checkout.address.taxId': 'Tax ID (NIP)',
+    'checkout.address.taxIdChecksum': 'Check the tax ID: the last digit does not match.',
     'checkout.address.companyInvoice': 'I need a company invoice',
     'checkout.address.companyInvoiceHint': 'Enter the company the invoice is issued to.',
     // `specs/182-related-payers/` — the checkout's *Paid by* choice.
@@ -667,6 +673,7 @@ export const core = defineMessages({
     'product.listPrice': 'Cena katalogowa',
     'product.yourPrice': 'Twoja cena',
     'product.addToCart': 'Dodaj do koszyka',
+    'product.orderCurrency': 'Zamówienie złożysz w walucie {currency}. Ceny w walucie {chosen} pokazujemy tylko w katalogu; w koszyku zobaczysz cenę w walucie {currency}.',
     'product.addToCartFailed': 'Nie udało się dodać produktu do koszyka.',
     'product.oneClickFailed': 'Nie udało się złożyć zamówienia.',
     'product.details': 'Szczegóły',
@@ -736,6 +743,7 @@ export const core = defineMessages({
     'quickOrder.preview.addAll': 'Dodaj wszystko do koszyka',
     'quickOrder.preview.sendAsQuote': 'Wyślij jako zapytanie ofertowe',
     'quickOrder.preview.noneMatched': 'Żaden wiersz nie pasuje do katalogu.',
+    'quickOrder.preview.missingHeader': 'Pierwszy wiersz musi zawierać nazwy kolumn sku i quantity, rozdzielone tak samo jak Twoje wiersze. Dodaj go nad wierszami i spróbuj ponownie.',
     'quickOrder.preview.rejectedHeading': 'Odrzucone wiersze',
     'quickOrder.problem.no_input': 'Dodaj plik albo wklej CSV.',
     'quickOrder.problem.nothing_to_build': 'Nie ma z czego utworzyć koszyka ani zapytania.',
@@ -759,6 +767,7 @@ export const core = defineMessages({
     'cart.line.quantityInvalid': 'Wpisz liczbę całkowitą. 0 usuwa pozycję.',
     'cart.line.updateFailed': 'Nie udało się zmienić ilości. Spróbuj ponownie.',
     'cart.line.removeFailed': 'Nie udało się usunąć pozycji. Spróbuj ponownie.',
+    'cart.orderCurrency': 'Koszyk i zamówienie są w walucie {currency}, czyli w walucie tego sklepu. Ceny w wybranej przez Ciebie walucie {chosen} pokazujemy tylko w katalogu.',
     'cart.checkoutBlocked': 'Zmień lub usuń oznaczone pozycje, aby przejść do kasy.',
     'cart.approvalBlocked': 'Zmień lub usuń oznaczone pozycje, aby wysłać koszyk do akceptacji.',
     'cart.buyingFor.label': 'Płaci',
@@ -870,6 +879,8 @@ export const core = defineMessages({
       'Płatność przy odbiorze. Żadne dalsze czynności nie są obecnie wymagane.',
     'checkout.success.creditLimitHint':
       'Zamówienie zostało rozliczone z limitu kredytowego Organizacji i jest obecnie przetwarzane.',
+    'checkout.success.payerCreditLimitHint':
+      'Zamówienie zostało rozliczone z limitu kredytowego płatnika {payer} i jest obecnie przetwarzane.',
     'checkout.success.viewOrder': 'Szczegóły zamówienia',
     'checkout.success.allOrders': 'Wszystkie zamówienia',
     'checkout.success.continueShopping': 'Kontynuuj zakupy',
@@ -946,6 +957,7 @@ export const core = defineMessages({
       'Domyślnie dane Twojej organizacji. Możesz je nadpisać dla tego zamówienia.',
     'checkout.address.companyName': 'Nazwa firmy',
     'checkout.address.taxId': 'NIP',
+    'checkout.address.taxIdChecksum': 'Sprawdź numer NIP: ostatnia cyfra się nie zgadza.',
     'checkout.address.companyInvoice': 'Chcę fakturę na firmę',
     'checkout.address.companyInvoiceHint': 'Podaj dane firmy, na którą wystawimy fakturę.',
     // `specs/182-related-payers/` — the checkout's *Paid by* choice.

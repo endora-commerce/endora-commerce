@@ -348,12 +348,37 @@ export function requestScopeLanguage(
   channel: { id: string; languages?: readonly string[] | undefined; defaultLanguage: string },
   header: string | readonly string[] | undefined,
 ): string {
-  const { languages, defaultLanguage } = toScopeChannel(channel);
+  return requestLanguageNamed(channel, header) ?? channel.defaultLanguage;
+}
+
+/**
+ * The channel language an `Accept-Language` header *names*, as {@link requestScopeLanguage}
+ * matches one, or `undefined` when it names none the channel serves: for a caller that must
+ * tell a language asked for from the channel's default. An HTTP client that sends `*` names none.
+ */
+export function requestLanguageNamed(
+  channel: { id: string; languages?: readonly string[] | undefined; defaultLanguage: string },
+  header: string | readonly string[] | undefined,
+): string | undefined {
+  const { languages } = toScopeChannel(channel);
   for (const tag of parseAcceptLanguage(header)) {
     const match = matchChannelLanguage(languages, tag);
     if (match !== undefined) return match;
   }
-  return defaultLanguage;
+  return undefined;
+}
+
+/**
+ * The language of a message written to a customer account outside a request (issue #3346): the
+ * account's `preferredLanguage` when the channel the message is sent for offers it, else that
+ * channel's default. With no channel, the account's own, else `en-US`. The one rule for every
+ * e-mail and push to a buyer; a message about an order asks `orderEmailLanguagePort` instead.
+ */
+export function accountMessageLanguage(
+  channel: { id: string; languages?: readonly string[] | undefined; defaultLanguage: string } | null | undefined,
+  preferredLanguage: string | null | undefined,
+): string {
+  return channel ? scopeLanguageOf(channel, preferredLanguage) : preferredLanguage?.trim() || 'en-US';
 }
 
 /**

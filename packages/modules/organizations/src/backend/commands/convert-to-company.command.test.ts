@@ -69,7 +69,7 @@ function world(members: CustomerAccountRecord[]) {
       organizationId: ORG,
       input: {
         name: 'Lovelace Analytical',
-        taxId: 'PL1234567890',
+        taxId: 'PL1234563218',
         registeredAddress: { street: 'ul. Firmowa 1', city: 'Gdańsk', postalCode: '80-001', country: 'PL' },
         vatStatus: 'vat_payer',
       },

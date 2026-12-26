@@ -9,7 +9,7 @@ describe('CategoryUpdateBatch', () => {
     for (const id of ['a', 'b', 'a']) batch.collect(id);
     await batch.markCollected();
     await batch.markCollected();
-    expect(bumps).toEqual([{ kind: 'categories', categoryIds: ['a', 'b'] }]);
+    expect(bumps).toEqual([{ kind: 'category_tree', categoryIds: ['a', 'b'] }]);
   });
 
   it('marks every profile when a payload names no category', async () => {
@@ -27,7 +27,7 @@ describe('CategoryUpdateBatch', () => {
     const held = new Promise<void>((resolve) => (release = resolve));
     const batch = new CategoryUpdateBatch(async (change) => {
       await held;
-      log.push(`marked ${change.kind === 'categories' ? change.categoryIds.join(',') : change.kind}`);
+      log.push(`marked ${change.kind === 'category_tree' ? change.categoryIds.join(',') : change.kind}`);
     });
     // Both commits' events are collected before the first signal is handled, so its pass takes both.
     batch.collect('a');
@@ -53,6 +53,6 @@ describe('CategoryUpdateBatch', () => {
     fail = false;
     batch.collect('b');
     await batch.markCollected();
-    expect(bumps).toEqual([{ kind: 'categories', categoryIds: ['b'] }]);
+    expect(bumps).toEqual([{ kind: 'category_tree', categoryIds: ['b'] }]);
   });
 });

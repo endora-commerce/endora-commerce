@@ -48,7 +48,7 @@ function options(salesRepVisibility: SalesRepVisibility): CustomersModuleOptions
     resolveModerationActor: nothing,
     vatValidator: {},
     mailer: {},
-    storefrontBaseUrl: 'https://shop.example.com',
+    storefrontAddressFor: async () => 'https://shop.example.com',
     resolveDeletionRetentionDays: async () => 365,
     resolvePresenceFreshnessMinutes: async () => 10,
   } as unknown as CustomersModuleOptions;

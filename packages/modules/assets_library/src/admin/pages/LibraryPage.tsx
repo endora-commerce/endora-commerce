@@ -202,9 +202,9 @@ export function LibraryPage(): ReactNode {
 
         {/* Grid */}
         <Card className={selected ? 'col-span-6' : 'col-span-9'}>
-          <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>{t('assets.title')}</CardTitle>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <Input
                 value={q}
                 onChange={(e): void => setQ(e.target.value)}
@@ -212,7 +212,7 @@ export function LibraryPage(): ReactNode {
                   if (e.key === 'Enter') setDebouncedQ(q);
                 }}
                 placeholder={t('assets.searchPlaceholder')}
-                className="w-64"
+                className="w-64 min-w-0"
               />
               <Button type="button" variant="outline" size="sm" onClick={(): void => setDebouncedQ(q)}>
                 {t('common.search')}

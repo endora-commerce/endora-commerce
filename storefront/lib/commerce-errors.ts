@@ -22,6 +22,8 @@ const COMMERCE_API_ERROR_KEYS = {
   CART_QUANTITY_INVALID: 'commerce.error.CART_QUANTITY_INVALID',
   LINE_QUANTITY_EXCEEDED: 'commerce.error.LINE_QUANTITY_EXCEEDED',
   CART_PRICE_CHANGED: 'commerce.error.CART_PRICE_CHANGED',
+  // Issue #3375 — the buyer was moved to another organization while the checkout was open.
+  'VERSION_CONFLICT.cart_organization_changed': 'commerce.error.VERSION_CONFLICT.cart_organization_changed',
   CART_APPROVAL_NOT_REQUIRED: 'commerce.error.CART_APPROVAL_NOT_REQUIRED',
   CART_APPROVAL_ALREADY_SUBMITTED: 'commerce.error.CART_APPROVAL_ALREADY_SUBMITTED',
   PRODUCT_NOT_FOUND: 'commerce.error.PRODUCT_NOT_FOUND',
@@ -53,6 +55,8 @@ const COMMERCE_API_ERROR_KEYS = {
   CREDIT_LIMIT_NOT_GRANTED: 'commerce.error.CREDIT_LIMIT_NOT_GRANTED',
   CURRENCY_MISMATCH: 'commerce.error.CURRENCY_MISMATCH',
   ADDRESS_NOT_OWNED: 'commerce.error.ADDRESS_NOT_OWNED',
+  // Issue #3292 — a Polish billing tax id whose last digit does not match.
+  ORDER_BILLING_TAX_ID_INVALID: 'commerce.error.ORDER_BILLING_TAX_ID_INVALID',
   ORGANIZATION_SUSPENDED: 'commerce.error.ORGANIZATION_SUSPENDED',
   QUOTE_VALIDITY_ENDED: 'commerce.error.QUOTE_VALIDITY_ENDED',
   'QUOTE_VALIDITY_ENDED.lapsed': 'commerce.error.QUOTE_VALIDITY_ENDED.lapsed',

@@ -36,6 +36,7 @@ import type {
   OrderListPort,
   OrderReadPort,
   OrganizationDetailsPort,
+  OrganizationMailChannelPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
   CustomerEmailVerificationPort,
@@ -56,6 +57,7 @@ import {
   currentSalesChannel,
   lazyPort,
   deferRequireAdmin,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
@@ -424,8 +426,14 @@ export function registerModule(ctx: ModuleContext): void {
             // the port's own contract: a switched-off `quick_order` answers 503
             // `MODULE_DISABLED` at the seam rather than half a set of defaults.
             defaultPreferencePort: lazyPort<DefaultPreferencePort>(ctx, 'defaultPreferencePort'),
-            storefrontBaseUrl: cradle().storefrontBaseUrl,
-            linkChannel: () => cradle().salesChannelResolutionPort.getSystemDefault(),
+            storefrontAddressFor: createStorefrontAddressResolver(
+              (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+              cradle().storefrontBaseUrl,
+            ),
+            linkChannel: async (organizationId) =>
+              cradle().salesChannelResolutionPort.getById(
+                await lazyPort<OrganizationMailChannelPort>(ctx, 'organizationMailChannelPort').mailChannelIdFor(organizationId),
+              ),
             requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
             resolveCustomerActor: (req: FastifyRequest) => cradle().customerActorResolver(req),

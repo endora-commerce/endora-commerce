@@ -202,6 +202,19 @@ export function InvoiceDetail(): ReactNode {
               <Section title={t('invoiceDetail.section.details')}>
                 <dl className="space-y-1 text-sm">
                   <Row label={t('invoiceDetail.field.kind')} value={t(`invoices.kind.${invoice.kind}`)} />
+                  {invoice.correctedInvoice ? (
+                    <Row
+                      label={t('invoiceDetail.field.correctedInvoice')}
+                      value={
+                        <Link
+                          to={`/invoices/${invoice.correctedInvoice.id}`}
+                          className="font-mono text-xs underline underline-offset-2"
+                        >
+                          {invoice.correctedInvoice.number}
+                        </Link>
+                      }
+                    />
+                  ) : null}
                   <Row label={t('invoiceDetail.field.issuedAt')} value={formatDateTime(invoice.issuedAt, language)} />
                   <Row label={t('invoiceDetail.field.saleDate')} value={invoice.saleDate ?? '—'} />
                   <Row label={t('invoiceDetail.field.paymentDueDate')} value={invoice.paymentDueDate ?? '—'} />
@@ -311,8 +324,19 @@ export function InvoiceDetail(): ReactNode {
                   <TotalRow label={t('invoiceDetail.totals.net')} value={money(invoice.netTotal)} first />
                   <TotalRow label={t('invoiceDetail.totals.tax')} value={money(invoice.taxTotal)} />
                   <TotalRow label={t('invoiceDetail.totals.gross')} value={money(invoice.grossTotal)} strong />
-                  <TotalRow label={t('invoiceDetail.totals.paid')} value={money(invoice.paidTotal)} />
-                  <TotalRow label={t('invoiceDetail.totals.due')} value={money(invoice.amountDue)} strong />
+                  {/* Issue #3282 — a reduction is nothing to pay: it replaces both rows. */}
+                  {invoice.reductionAmount != null ? (
+                    <TotalRow
+                      label={t('invoiceDetail.totals.reduction')}
+                      value={money(invoice.reductionAmount)}
+                      strong
+                    />
+                  ) : (
+                    <>
+                      <TotalRow label={t('invoiceDetail.totals.paid')} value={money(invoice.paidTotal)} />
+                      <TotalRow label={t('invoiceDetail.totals.due')} value={money(invoice.amountDue)} strong />
+                    </>
+                  )}
                   {invoice.overpayment > 0 ? (
                     <TotalRow label={t('invoiceDetail.totals.overpayment')} value={money(invoice.overpayment)} />
                   ) : null}

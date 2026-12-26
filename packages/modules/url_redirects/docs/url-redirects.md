@@ -428,6 +428,7 @@ entity: `url_redirects:read` exports, `url_redirects:write` imports. One row is 
 `target` is required unless the status is `410`. `target_type` may be left out, the whole column
 too: a target beginning with `/` is then a path, and one beginning with `http://` or `https://` a
 full address, so a two-column list of old and new addresses from another shop imports as it is.
+An old address with a query, such as `/old.php?id=7`, needs `match` in the `query` column.
 Any other target needs its `target_type`, and a row without it is refused. A `target_type` that is
 given always counts. An entity target may be its
 id or its business key: a product SKU, a category slug path such as `tools/drills` or a bare
@@ -464,7 +465,9 @@ written.
 
 **Undo.** Each applied file is one change in the audit log and is listed under **Imports**, where
 it can be undone: the rules it created are deleted and the ones it changed or deleted are put
-back. A rule changed since the import is left as it is and listed, and so is a rule whose old
+back. A rule changed since the import is left as it is and listed by its old address; one that a
+later import changed, or a bulk delete removed, counts as unchanged once that import or delete is
+undone, so several imports can be undone one by one, the newest first. Also left is a rule whose old
 address another redirect now uses in other capital letters on a channel that ignores case. An
 import can be undone once. The undo checks neither loops nor the per-channel limits: a rule it puts
 back may close a loop with a redirect saved after the import — the import changed `/a` → `/b` to
@@ -608,7 +611,7 @@ values before and after.
 | `GET /target-entity-types` | `url_redirects:read` | The entity types a rule's target may name: those registered by modules that are switched on |
 | `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, and its warnings, each naming the rule by its source and language |
 | `GET /imports` | `url_redirects:read` | The applied imports, newest first: file name, time, counts, and whether each can still be undone |
-| `POST /imports/:id/revert` | `url_redirects:write` | Undo an import: `{ reverted, conflicts: [{ ruleId, reason }] }` |
+| `POST /imports/:id/revert` | `url_redirects:write` | Undo an import: `{ reverted, conflicts: [{ ruleId, sourceDisplay, reason }] }` |
 | `GET /operations` | `url_redirects:read` | The bulk deletions that can still be undone, newest first: time, administrator (`requestedByAdminUserId` and `requestedByName`), count, `undoStatus`, the last undo's conflicts and `expiresAt`; 50 per page, at most 200, with a `cursor` |
 | `POST /operations/:id/undo` | `url_redirects:write` | Undo a bulk deletion: `{ operationId, undoStatus, restored, conflicts: [{ ruleId, sourceDisplay, reason, details }] }` |
 | `GET /not-found` | `url_redirects:read` | One channel's not-found log: `channelId` is required; `q`, `includeDismissed`; sort by `hits` or `lastSeenAt`; 50 per page, at most 200, with a `cursor`; `droppedLastDay` counts the paths not kept over the last day |
@@ -662,7 +665,7 @@ administrator may not see.
 | Code | Status | When |
 | --- | --- | --- |
 | `URL_REDIRECT_RULE_NOT_FOUND` | 404 | No rule has this id |
-| `URL_REDIRECT_SOURCE_INVALID` | 422 | Empty, `/`, not a path, too long, `.` or `..` segments, invalid encoding |
+| `URL_REDIRECT_SOURCE_INVALID` | 422 | Empty, `/`, not a path, too long, `.` or `..` segments, invalid encoding, or a query that does not fit the query handling (`details.reason`: `query_without_match`, `match_without_query`) |
 | `URL_REDIRECT_SOURCE_PROTECTED` | 422 | A technical address or a reserved storefront area (`details.segment`) |
 | `URL_REDIRECT_SOURCE_TAKEN` | 409 | Another rule has the same channel, language, match type and source (`details.ruleId`) |
 | `URL_REDIRECT_SOURCE_CASE_VARIANT` | 422 | Another rule's source differs only in case, on a channel that ignores case |

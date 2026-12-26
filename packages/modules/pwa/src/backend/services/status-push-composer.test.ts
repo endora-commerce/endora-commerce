@@ -116,6 +116,9 @@ function harness(
     customerAccounts: {
       findById: async () => ('account' in options ? options.account! : account()),
     },
+    orderLanguage: {
+      languageOf: async (record) => record.language ?? CHANNELS[record.salesChannelId]?.defaultLanguage ?? 'en-US',
+    },
     channels: {
       getById: async (id) => CHANNELS[id] ?? null,
       getSystemDefault: async () => CHANNELS[CHANNEL_DEFAULT]!,
@@ -233,6 +236,14 @@ describe('status push composer — order status', () => {
     expect(await createStatusPushComposer(h.deps).order(ORDER_EVENT)).toBe('enqueued');
     expect(h.enqueued[0]!.salesChannelId).toBe('chan-unknown');
     expect(h.enqueued[0]!.title).toContain('[pwa:en]');
+  });
+
+  it('is written in the language of the order, not the default of its channel (#3346)', async () => {
+    const h = harness({ order: order({ language: 'en-US' }) });
+    await createStatusPushComposer(h.deps).order(ORDER_EVENT);
+    expect(h.enqueued[0]!.salesChannelId).toBe(CHANNEL_PL);
+    expect(h.enqueued[0]!.title).toContain('[pwa:en]');
+    expect(h.enqueued[0]!.body).toContain('"status":"Shipped"');
   });
 
   it('uses the channel the order was placed on, not the event payload', async () => {

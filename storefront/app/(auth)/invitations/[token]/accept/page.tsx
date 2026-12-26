@@ -43,6 +43,20 @@ export default async function AcceptInvitationPage({
   const t = tForLocale(locale);
   const errorKey = INVITATION_ACCEPT_ERRORS.errorKey(error);
 
+  // Issue #3384 — an invitation that was used, revoked or has expired offers no form to fill in
+  // again: the page says so and points to sign-in.
+  if (error === 'TOKEN_INVALID_OR_EXPIRED') {
+    return (
+      <div className="b2b-auth">
+        <h1>{t('auth.invitation.heading')}</h1>
+        <div className="b2b-auth__error" role="alert">
+          {t('auth.invitation.noLongerValid')}{' '}
+          <LocalizedLink href="/login">{t('auth.invitation.noLongerValidSignIn')}</LocalizedLink>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="b2b-auth">
       <h1>{t('auth.invitation.heading')}</h1>

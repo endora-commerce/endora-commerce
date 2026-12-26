@@ -1042,7 +1042,8 @@ export interface CatalogueReferencePricePort {
 export const CATALOGUE_PRICES_CHANGED_EVENT = 'price_lists.catalogue_prices_changed';
 
 /**
- * Emitted once per pricing-generation bump by the writing process, after commit
+ * Emitted by the writing process, after commit, once per pricing-generation bump that can move a
+ * price; a changed category cannot, so it is not announced here (listen to `category.updated.v1`)
  * (`specs/202-product-visibility-rules/` contracts/events-and-errors.md §1). Names only — no
  * amounts. **A hint only** (TM-12): a consumer validates it, never copies a value from it, and
  * re-reads prices through {@link CatalogueReferencePricePort}.

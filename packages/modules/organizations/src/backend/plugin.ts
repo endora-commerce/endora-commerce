@@ -16,7 +16,6 @@ import type {
   EmailMailerPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
-  TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { OrganizationModerationService } from './services/organization-moderation-service.js';
@@ -30,16 +29,16 @@ import {
   type RegistrationRegistryLookup,
 } from './services/registration-service.js';
 import { EmailVerificationService, type EmailVerificationJoinRequests } from './services/email-verification-service.js';
-import { InvitationService } from './services/invitation-service.js';
+import { InvitationService, type InvitationServiceDeps } from './services/invitation-service.js';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './services/org-template-email.js';
 import type {
   AuditPort,
   SalesChannelMembershipPort,
   SchemaExtensionReads,
 } from '@endora-commerce/platform/kernel';
+import { createStorefrontAddressResolver } from '@endora-commerce/platform/kernel';
 import type { CustomerSignInSteps } from './complete-customer-sign-in.js';
 import { registerOrganizationsPublicRoutes } from './routes.public.js';
-import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { registerOrganizationsCustomerRoutes } from './routes.customer.js';
 import { registerOrganizationsStorefrontRoutes } from './routes.storefront.js';
 import { OrganizationContextService } from './services/organization-context-service.js';
@@ -120,13 +119,8 @@ export interface OrganizationsModuleOptions {
    */
   organizationRoles: OrganizationRoleReadPort;
   customerAccountRoles: CustomerAccountRoleCommandPort;
-  /**
-   * The language the template invitation e-mail is sent in — the
-   * system-default sales channel's, as `templateEmailPort` resolves it, reduced
-   * to an enabled translation language (issue #2457) — for the role label it
-   * shows (#667, FR-008).
-   */
-  resolveEmailLanguage: () => Promise<TranslationLanguage>;
+  /** The channel an operator's invitation is sent for: the company's own (issue #3206). */
+  companyChannel: NonNullable<InvitationServiceDeps['companyChannel']>;
   emFactory: () => EntityManager;
   eventBus: EventBus;
   requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
@@ -163,11 +157,11 @@ export interface OrganizationsModuleOptions {
   // until T120. They existed only to feed the template adapter this module used
   // to assemble; `transactional_emails` resolves both inside the one adapter it
   // now owns.
-  /** Storefront base URL for the invitation accept link. */
+  /** Where links to the shop start when the channel names no usable address. */
   storefrontBaseUrl?: string;
   /**
    * Issue #1371 — a channel's `sales_channels.storefront_url`, the storefront
-   * the self-service password-reset link opens. Absent, or answering nothing
+   * the self-service password-reset and the invitation links open. Absent, or answering nothing
    * usable: {@link storefrontBaseUrl}.
    */
   readChannelStorefrontUrl?: (salesChannelId: string) => Promise<string | null>;
@@ -296,6 +290,10 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     // resolves the same one.
     const orgTemplateEmail = options.templateEmail ?? noopOrgTemplateEmail;
     const storefrontBaseUrl = options.storefrontBaseUrl ?? 'http://localhost:3000';
+    const storefrontOriginFor = createStorefrontAddressResolver(
+      options.readChannelStorefrontUrl ?? (async () => null),
+      storefrontBaseUrl,
+    );
     const latestTokenByEmail = new Map<string, string>();
     const accountPorts = {
       read: options.customerAccountRead,
@@ -330,11 +328,11 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       accounts: accountPorts,
       commandBus: options.commandBus,
       mailer,
-      acceptBaseUrl: storefrontBaseUrl,
+      acceptBaseUrlFor: storefrontOriginFor,
       events: options.eventBus as OrganizationEventBus,
       templateEmail: orgTemplateEmail,
       ...(options.translate ? { translate: options.translate } : {}),
-      resolveEmailLanguage: options.resolveEmailLanguage,
+      companyChannel: options.companyChannel,
       // 189 D-296.15 — the caller grant the account create is claimed with.
       buyerSelfService: options.buyerSelfServiceGrants.invitationAccountCreate,
     });
@@ -353,10 +351,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       mailer,
       templateEmail: orgTemplateEmail,
       storefrontBaseUrl,
-      storefrontOriginFor: createStorefrontOriginResolver(
-        options.readChannelStorefrontUrl ?? (async () => null),
-        storefrontBaseUrl,
-      ),
+      storefrontOriginFor,
       passwordResetRequests: options.passwordResetRequests,
       passwordResetThrottleNotices: options.passwordResetThrottleNotices,
       organizationRoles: options.organizationRoles,

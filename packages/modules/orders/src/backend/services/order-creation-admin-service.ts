@@ -404,6 +404,7 @@ export class OrderCreationAdminService {
           orderId: order.id,
           code: 'admin_created_order',
           to: customer.email,
+          buyerLanguage: customer.preferredLanguage,
           messageId: `order_created_for_you:${order.id}`,
           variables: { order: { businessId: order.businessId, id: order.id } },
           meta: { orderId: order.id, kind: 'order_created_for_you' },

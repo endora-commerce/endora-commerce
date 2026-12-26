@@ -8,7 +8,7 @@ import type {
   QuoteRequestParties,
 } from '@endora-commerce/contracts';
 import { QuoteDocumentDataBuilder, type QuoteDocumentDataBuilderDeps, type QuoteDocumentLine, type QuoteDocumentQuote } from './data-builder.js';
-import { resolveCustomerStorefrontUrl } from '../services/notifications/storefront-url.js';
+import { storefrontAddressFor } from '@endora-commerce/platform/kernel';
 
 /** T036 — the quote's document data, built from the owners' ports, one call each. */
 
@@ -488,7 +488,7 @@ describe('QuoteDocumentDataBuilder', () => {
     it('falls back to STOREFRONT_BASE_URL when the channel has no storefront address', async () => {
       const d = deps({
         storefrontUrl: (channelId: string) =>
-          resolveCustomerStorefrontUrl(async () => '', channelId, { STOREFRONT_BASE_URL: 'https://env.example.com' }),
+          storefrontAddressFor(async () => '', channelId, 'https://env.example.com'),
       } as never);
       const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [line()], language: 'pl-PL' });
       expect(data.lines[0]!.productUrl).toBe('https://env.example.com/p/sruba');

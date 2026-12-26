@@ -34,6 +34,11 @@ product only while `seo` is on. A key replaced in one language only is different
 language of the channel still uses it, it leads to the product's address in the requested language,
 as a temporary redirect, with `seo` on or off.
 
+Once every language of the channel has a key of its own, no page answers at the Channel key any
+more. Like a replaced Global key, it is then a former address and leads to the product in every
+language of the channel while `seo` is on, whether the languages were changed together or one after
+another. The Channel key itself stays the product's, so no other product of the channel can use it.
+
 A rule of *URL redirects* (`url_redirects`) on a product's old address answers
 before the product's own redirect, because the storefront applies those rules before any page. The
 rule list shows the products' redirects read-only, as *Kept by products and blog*. The two are

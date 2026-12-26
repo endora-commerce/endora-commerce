@@ -1151,7 +1151,7 @@ export async function registerOrganizationsAdminRoutes(
         { organizationId: org.id, customerAccountId: null },
         { email: body.email, ...(body.roleId ? { roleId: body.roleId } : {}) },
         // The operator sees every Organization: an address already in use elsewhere is refused.
-        { refuseAddressOfAnotherOrganization: true },
+        { refuseAddressOfAnotherOrganization: true, onCompanyChannel: true },
       );
       reply.status(201);
       return {

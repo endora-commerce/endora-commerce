@@ -38,6 +38,7 @@ import type {
   PermissionReadPort,
   ReturnCaseCommandPort,
   ReturnRefundReadPort,
+  ReturnStoredFilePort,
   SettingWriteValidatorRegistryPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
@@ -50,11 +51,13 @@ import {
   lazyPort,
   deferRequireAdmin,
   messageLanguageOf,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
 import { ReturnEmailNotifier } from './services/return-email-notifier.js';
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
+import { ReturnStoredFileService } from './services/return-stored-file-service.js';
 import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
 import { createAwaitingFirstInvoiceReader, createFirstInvoiceReader, createVatInvoiceIssuerReader } from './services/order-invoiced.js';
@@ -91,7 +94,6 @@ import {
   createGuestRetentionReader,
 } from './services/guest/guest-erasure.js';
 import { trackingUrlOf } from './services/notifications/customer-message.js';
-import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { ReturnsNotificationDispatch, type ReturnsNotificationJob } from './services/notifications/dispatch.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
 import { createNotificationStore } from './services/notifications/store.js';
@@ -385,7 +387,7 @@ export function registerModule(ctx: ModuleContext): void {
     returnsStorefrontOrigin: ctx
       .asFunction(({ storefrontBaseUrl }: ReturnsCradle) => {
         const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
-        return createStorefrontOriginResolver(
+        return createStorefrontAddressResolver(
           (salesChannelId) => settings.get('sales_channels.storefront_url', salesChannelId, z.string()),
           storefrontBaseUrl,
         );
@@ -640,6 +642,17 @@ export function registerModule(ctx: ModuleContext): void {
             orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
             firstInvoice: createFirstInvoiceReader({ invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') }),
           }),
+      )
+      .singleton(),
+  );
+
+  /** Issue #2700 — the files whose attachment rows a demo reset has deleted, removed after its commit. */
+  ctx.di.providePort<ReturnStoredFilePort>(
+    'returnStoredFilePort',
+    ctx
+      .asFunction(
+        ({ emFactory }: ReturnsCradle) =>
+          new ReturnStoredFileService(emFactory, lazyPort<ObjectStoragePort>(ctx, 'objectStoragePort')),
       )
       .singleton(),
   );
