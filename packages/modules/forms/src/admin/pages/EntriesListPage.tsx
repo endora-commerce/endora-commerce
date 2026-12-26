@@ -141,7 +141,8 @@ export function EntriesListPage(): ReactNode {
       ? [
           {
             id: 'select',
-            header: <span className="sr-only">{t('entries.column.select')}</span>,
+            header: t('entries.column.select'),
+            headerHidden: true,
             render: (entry: FormEntrySummary) => (
               <Checkbox
                 aria-label={t('entries.select', { date: sent.format(new Date(entry.submittedAt)) })}

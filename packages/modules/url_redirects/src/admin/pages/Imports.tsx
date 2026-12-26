@@ -147,7 +147,8 @@ export function Imports(): ReactNode {
     },
     {
       id: 'undo',
-      header: <span className="sr-only">{t('imports.column.undo')}</span>,
+      header: t('imports.column.undo'),
+      headerHidden: true,
       className: 'text-right',
       render: (entry) => undoCell(entry),
     },

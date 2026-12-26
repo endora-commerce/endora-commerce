@@ -1,5 +1,5 @@
 ---
-'@endora-commerce/mod-price-lists': patch
+'@endora-commerce/mod-price-lists': minor
 '@endora-commerce/contracts': patch
 ---
 

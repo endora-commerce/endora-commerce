@@ -664,7 +664,7 @@ administrator may not see.
 | Code | Status | When |
 | --- | --- | --- |
 | `URL_REDIRECT_RULE_NOT_FOUND` | 404 | No rule has this id |
-| `URL_REDIRECT_SOURCE_INVALID` | 422 | Empty, `/`, not a path, too long, `.` or `..` segments, invalid encoding |
+| `URL_REDIRECT_SOURCE_INVALID` | 422 | Empty, `/`, not a path, too long, `.` or `..` segments, invalid encoding, or a query that does not fit the query handling (`details.reason`: `query_without_match`, `match_without_query`) |
 | `URL_REDIRECT_SOURCE_PROTECTED` | 422 | A technical address or a reserved storefront area (`details.segment`) |
 | `URL_REDIRECT_SOURCE_TAKEN` | 409 | Another rule has the same channel, language, match type and source (`details.ruleId`) |
 | `URL_REDIRECT_SOURCE_CASE_VARIANT` | 422 | Another rule's source differs only in case, on a channel that ignores case |
