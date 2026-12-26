@@ -139,15 +139,25 @@ describe('bulk-edit undo (feature 054, US2) [real DB]', () => {
     }
   });
 
-  it('does not offer undo for a non-reversible edit (category bridge touched)', async () => {
-    const opId = await runBulk([SEED_PRODUCT_102_ID], { categoryIds: [] });
-    const op = await orm.em.fork().findOne(
-      (await import('../../helpers/package-entities.js')).BulkOperation,
-      { id: opId },
-    );
-    expect(op?.reversible).toBe(false);
-    const res = await bulkOps.undo(SYSTEM_PRODUCT_SCOPE, opId);
-    expect(res).toEqual({ ok: false, code: 'NOT_REVERSIBLE' });
+  // Issue #3353: the undo restores product columns; a channel or category assignment is a row elsewhere.
+  it.each([
+    ['sales channels', { salesChannels: { mode: 'add', channelIds: [] } }],
+    ['categories', { categories: { mode: 'add', categoryIds: [] } }],
+    ['categories with a status', { status: 'inactive', categories: { mode: 'add', categoryIds: [] } }],
+  ])('offers no undo for an edit of %s, one finished before included', async (_name, fields) => {
+    const opId = await runBulk([SEED_PRODUCT_102_ID], fields);
+    const { BulkOperation } = await import('../../helpers/package-entities.js');
+    const em = orm.em.fork();
+    expect((await em.findOne(BulkOperation, { id: opId }))?.reversible).toBe(false);
+    expect(await bulkOps.undo(SYSTEM_PRODUCT_SCOPE, opId)).toEqual({ ok: false, code: 'NOT_REVERSIBLE' });
+
+    // As such an edit was stored until now: marked as one an undo can restore.
+    await em.nativeUpdate(BulkOperation, { id: opId }, {
+      reversible: true,
+      revertState: [{ recordId: SEED_PRODUCT_102_ID, before: { categories: null }, after: { categories: null } }],
+    } as never);
+    expect((await bulkOps.get(SYSTEM_PRODUCT_SCOPE, opId))?.reversible).toBe(false);
+    expect(await bulkOps.undo(SYSTEM_PRODUCT_SCOPE, opId)).toEqual({ ok: false, code: 'NOT_REVERSIBLE' });
   });
 
   it('is idempotent-safe: a second undo after a full revert is refused as already reverted (FR-014)', async () => {

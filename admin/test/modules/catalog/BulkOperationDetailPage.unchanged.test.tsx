@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 
@@ -105,5 +105,18 @@ describe('bulk operation detail — a row that changed nothing (issue #501)', ()
   it('says Bez zmian in Polish', async () => {
     renderPage('pl');
     expect(within(await rowOf('Already archived')).getByText('Bez zmian')).toBeTruthy();
+  });
+
+  it('says that an edit of sales channels or categories cannot be undone (issue #3353)', async () => {
+    const answer = (await getSpy()) as { data: Record<string, unknown> };
+    const note = catalogBundle('en')['bulkOperations.undo.notOffered']!;
+    getSpy.mockResolvedValue({ data: { ...answer.data, touchedFields: ['status', 'salesChannels'] } });
+    renderPage('en');
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    cleanup();
+    getSpy.mockResolvedValue(answer);
+    renderPage('en');
+    await rowOf('Moved');
+    expect(screen.queryByText(note)).toBeNull();
   });
 });

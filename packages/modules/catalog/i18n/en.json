@@ -777,6 +777,7 @@
   "bulkOperations.undo.result": "Undo complete: {reverted} restored, {conflicts} could not be reverted (changed since the edit).",
   "bulkOperations.undo.error": "The undo could not be completed.",
   "bulkOperations.undo.alreadyReverted": "This bulk edit has already been undone.",
+  "bulkOperations.undo.notOffered": "An edit of sales channels or categories cannot be undone. Put the products back with another bulk edit.",
   "activity.verb.product.archive": "archived product",
   "activity.verb.product.bulk_update": "bulk-updated products",
   "activity.verb.product.create": "created product",
