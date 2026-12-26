@@ -184,6 +184,10 @@ page, and the admin search finds a case by it, with or without the `#`.
   Marking a status sends nothing for the cases already in it. *Authorized* and
   *Rejected* cannot be marked: they send their own e-mail, so a customer gets one
   e-mail per transition.
+- **Return or complaint** — *Return or complaint authorized* and *Return or complaint
+  rejected* name what the customer filed. Their texts choose the wording with
+  `{{if isReturn}}…{{/if}}` and `{{if isComplaint}}…{{/if}}`; a text you saved yourself
+  stays as you wrote it.
 - **Language of the values** — the e-mails are sent in the case's sales channel's
   default language. The kind (*Return* / *Complaint*) is read from this module's
   translations in that language's primary language while it is enabled on the

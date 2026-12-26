@@ -380,20 +380,24 @@ export const manifest = defineModuleManifest({
   transactionalEmails: [
     {
       code: 'return_authorized',
-      name: 'Return authorized',
+      name: 'Return or complaint authorized (to the customer)',
       group: 'returns',
       variables: [
         { key: 'rmaNumber', label: 'RMA number', sampleValue: 'RMA-1042' },
         { key: 'returnCaseId', label: 'Return case ID', sampleValue: '…' },
+        variable('isReturn', 'The case is a return ("yes" or empty)', 'yes'),
+        variable('isComplaint', 'The case is a complaint ("yes" or empty)', ''),
       ],
     },
     {
       code: 'return_rejected',
-      name: 'Return rejected',
+      name: 'Return or complaint rejected (to the customer)',
       group: 'returns',
       variables: [
         { key: 'reason', label: 'Rejection reason', sampleValue: 'Item used beyond inspection' },
         { key: 'returnCaseId', label: 'Return case ID', sampleValue: '…' },
+        variable('isReturn', 'The case is a return ("yes" or empty)', 'yes'),
+        variable('isComplaint', 'The case is a complaint ("yes" or empty)', ''),
       ],
     },
     // `specs/180-off-platform-complaints/` phase A (contracts/settings-emails-events.md
