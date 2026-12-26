@@ -163,6 +163,37 @@ describe('newsletter automations (US4)', () => {
     expect(message?.text).toContain('Unsubscribe: u?');
   });
 
+  it('asks for the product links of the automation\'s channel and language (issue #3269)', async () => {
+    const asked: unknown[] = [];
+    svc = new NewsletterAutomationService({
+      ...(svc as unknown as { deps: ConstructorParameters<typeof NewsletterAutomationService>[0] }).deps,
+      content: new NewsletterContentService({
+        catalogLinks: async (input) => {
+          asked.push(input);
+          return { products: new Map([['p1', 'https://shop.test/pl/p/wiertarka']]), categories: new Map() };
+        },
+      }),
+    });
+    const content = { root: { props: {} }, content: [{ type: 'catalog.EmailProductCard', props: { id: 'p', productId: 'p1', productSlug: 'drill', href: '', ctaLabel: 'View' } }], zones: {} };
+    const { id, version } = await svc.create({
+      name: 'Links',
+      triggerType: 'all',
+      salesChannelId: db.systemDefaultChannelId,
+      language: 'pl-PL',
+      reentryPolicy: 'once',
+      steps: [{ type: 'send', subject: 'S', content }],
+    });
+    await svc.activate(id, version);
+    const subs = ['a', 'b'].map((name) => db.em().create(NewsletterSubscriber, { email: `${name}@x.test`, status: 'active' }));
+    await db.em().flush();
+    for (const sub of subs) await svc.processStep((await svc.enrol(id, sub.id))!, 0);
+
+    // One lookup for both of them.
+    expect(provider.sent).toHaveLength(2);
+    expect(asked).toEqual([{ productIds: ['p1'], categoryIds: [], salesChannelId: db.systemDefaultChannelId, language: 'pl-PL' }]);
+    expect(provider.sent[0]?.html).toContain('href="https://shop.test/pl/p/wiertarka"');
+  });
+
   it('runs send -> wait N days -> send, honouring the delay', async () => {
     const aid = await makeActive();
     const sub = db.em().create(NewsletterSubscriber, { email: 'a@x.test', status: 'active' });

@@ -24,6 +24,7 @@ import { InvoiceNumberGenerator, createSettingsPatternResolver } from './service
 import { DebitNoteService } from './services/debit-note-service.js';
 import { INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
 import { supportedLanguageOf } from '@endora-commerce/contracts';
+import { OrderTransferDetailsService } from './services/order-transfer-details.js';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
 import { InvoiceEmailDispatcher } from './services/invoice-email-dispatch.js';
 import { createAutoIssueReactor } from './services/auto-issue-reactor.js';
@@ -145,6 +146,8 @@ export interface InvoicesModuleHandle {
   emailDispatcher: InvoiceEmailDispatcher;
   /** Issue #2787 (PR 3) — the debit notes; published as `debitNotePort`. */
   debitNoteService: DebitNoteService;
+  /** Issue #3302 — how a buyer pays by transfer; published as `orderTransferDetailsPort`. */
+  transferDetails: OrderTransferDetailsService;
   /**
    * The logo loader this module resolved for itself (T118c).
    *
@@ -228,12 +231,15 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     lineProse: { translate: options.translate, language: lineLanguage },
   });
 
+  const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings);
+
   const handle: InvoicesModuleHandle = {
     autoIssueReactor,
     invoiceService,
     numberGenerator,
     emailDispatcher,
     debitNoteService,
+    transferDetails,
     loadAssetImage: options.loadAssetImage,
   };
 
@@ -258,6 +264,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       resolveCustomerContext: options.resolveCustomerContext,
       organizationPermissions: options.organizationPermissions,
       invoiceService,
+      transferDetails,
       documents: options.documents,
     });
   };

@@ -239,7 +239,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Przeniesienie pozycji na listę zakupów — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Jawny sygnał otwarcia strony; aktualizuje `last_activity_at` i przywraca porzucony koszyk |
 | `GET /api/v1/cart/upsells?limit=N` | Pasek droższych zamienników z `product_links` katalogu (kind = `up_sell`); każdy zawiera `vatRate` — stawkę VAT, którą ten koszyk płaci za dany produkt |
-| `POST /api/v1/cart/coupon` | Zastosowanie (albo zamiana, albo usunięcie) aktywnego kodu kuponu; przy odrzuceniu 422 `CART_COUPON_REJECTED` z powodem — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
+| `POST /api/v1/cart/coupon` | Zastosowanie (albo zamiana, albo usunięcie) aktywnego kodu kuponu; odpowiada koszykiem tak jak `GET /api/v1/cart`, razem z rabatem; przy odrzuceniu 422 `CART_COUPON_REJECTED` z powodem — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
 | `DELETE /api/v1/cart/coupon` | To samo co `POST {code: null}` — jak wyżej |
 | `POST /api/v1/cart/convert-to-quote-request` | Koszyk → zapytanie ofertowe; koszyk źródłowy przechodzi w stan `completed` z ustawionym `converted_to_quote_request_id` — `quote_requests.create` |
 | `POST /api/v1/cart/from-quote-request/:qrId` | Zapytanie ofertowe → koszyk; ceny pozycji są wyznaczane ponownie według bieżących cen klienta — `carts.create`. Oferta, której operator nie udostępnił jeszcze klientowi, odpowiada `404`, tak samo jak nieznana |

@@ -79,7 +79,7 @@ export interface QuoteDocumentDataBuilderDeps {
   /** Issue #1904 — the effective URL keys per channel language. */
   readonly catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   /**
-   * Issue #1904 — a channel's storefront address (`resolveCustomerStorefrontUrl`:
+   * Issue #1904 — a channel's storefront address (`storefrontAddressFor`:
    * the setting, then `STOREFRONT_BASE_URL`); `null` when neither is configured.
    */
   readonly storefrontUrl: (salesChannelId: string) => Promise<string | null>;

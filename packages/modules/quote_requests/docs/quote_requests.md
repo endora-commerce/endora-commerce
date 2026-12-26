@@ -846,11 +846,13 @@ edited and moved. The create screen shows no VAT, so its sections show the
 item count and the net.
 
 **Which VAT rate.** A quote stores net prices and no VAT rate. Until it becomes
-an order, it shows the rate an order placed now would be charged, from the
-organization's VAT status and the tax rules. Once it became an order, it shows
+an order, each line shows the rate an order placed now would be charged for its
+product, from the organization's VAT status and registered country and the tax
+rules, which can differ between product types. A line added while editing has a
+rate once the change is saved; until then its section shows the net only. Once it became an order, it shows
 the rates stored on that order's lines, also when the VAT status or a tax rule
 changes later: in the buyer's and the administrator's detail and list replies
-and in the PDF. Where the order charged several rates, the detail prints a VAT
+and in the PDF. Where the lines have several rates, the detail prints a VAT
 row per rate. When the whole order has one rate, that rate is also shown for a
 product the order no longer holds. Where the rates cannot be read — the order's
 lines are gone, a product of the quote is not in an order with several rates, or
@@ -1522,8 +1524,9 @@ total gross.
   total that does.
 - **VAT** is computed per rate from the sum of the nets at that rate and
   `gross = net + VAT`, as on the quote screens; a line's own VAT column is
-  rounded per line and may differ from the VAT total by a cent. A quote that
-  became an order prints the rates of that order; the total's *VAT rate* has no
+  rounded per line and may differ from the VAT total by a cent. An open
+  quote prints each product's present rate, one that became an order the rates
+  of that order; the total's *VAT rate* has no
   value where there are several, and no VAT is printed where they cannot be read.
 - The product name, SKU and attributes are read from the catalogue when the
   PDF is produced. The name is the product's name in the layout's language on

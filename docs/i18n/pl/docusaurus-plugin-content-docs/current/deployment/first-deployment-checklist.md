@@ -154,7 +154,7 @@ znaki szesnastkowe dekodują się do 48 bajtów, a nie 32).
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32` (szesnastkowo, nie base64: wartość trafia bez kodowania do `DATABASE_URL`, gdzie `/` albo `+` psuje adres) | `docker compose` nie uruchamia stosu: `required variable POSTGRES_PASSWORD is missing a value`. Wartości domyślnej nie ma. | Każda wartość uruchamia stos, więc wartość skopiowana z przykładu albo z innego wdrożenia to hasło, które zna ktoś inny. |
 | `REDIS_PASSWORD` | `openssl rand -hex 32` (szesnastkowo, z tego samego powodu: wartość trafia bez kodowania do `REDIS_URL`) | `docker compose` nie uruchamia stosu: `required variable REDIS_PASSWORD is missing a value`. `deploy/compose.prod.yml` uruchamia Redisa z `--requirepass` ustawionym na tę wartość, przekazuje backendowi `redis://:<hasło>@redis:6379`, a healthcheck Redisa uwierzytelnia się nią. | Jak przy `POSTGRES_PASSWORD`. Późniejsza zmiana działa od następnego `up -d`, jednocześnie dla Redisa i backendu: Redis nie przechowuje jej kopii w swoim wolumenie. |
 | `REVALIDATE_SECRET` | `openssl rand -hex 32` | Zobacz B2. | Wartość zastępcza albo krótsza niż 32 bajty zatrzymuje start w produkcji. Zobacz B2. |
-| `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | Storefront serwuje strony, ale storefront produkcyjny odmawia zapisania ciasteczka rejestracji drugiego składnika, więc żaden kupujący nie zarejestruje drugiego składnika: `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` To własny klucz storefrontu; backend nigdy go nie odczytuje. | Wartość zastępcza albo krótsza niż 32 bajty jest odrzucana w ten sam sposób. |
+| `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | Storefront serwuje strony i ostrzega przy starcie (`Warning: STOREFRONT_COOKIE_SECRET is not set. …`), ale storefront produkcyjny odmawia zapisania ciasteczka rejestracji drugiego składnika, więc żaden kupujący nie włączy weryfikacji dwuetapowej, a logowanie, które musi ją skonfigurować, nie może się zakończyć. Kupujący czyta, że weryfikacja dwuetapowa jest niedostępna i że ma się skontaktować ze sklepem; log storefrontu podaje `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` To własny klucz storefrontu; backend nigdy go nie odczytuje. | Wartość zastępcza albo krótsza niż 32 bajty jest odrzucana w ten sam sposób. |
 
 **Wygeneruj klucze szyfrujące raz i je zachowaj.** Samo zastąpienie działającego
 `SETTINGS_SECRET_ENCRYPTION_KEY` albo `MFA_SECRET_ENCRYPTION_KEY` niczego nie szyfruje ponownie:
@@ -229,7 +229,9 @@ działa gdzie indziej.
 backend odmawia startu, dopóki jest pusty: `Refusing to start with NODE_ENV=production: no mail
 transport is configured`. Jedyna droga dalej bez serwera pocztowego to `MAIL_DRIVER=console`, przy
 którym e-maile weryfikujące konto, zaproszenia, potwierdzenia zamówień i faktury trafiają do logu
-kontenera i nigdzie indziej. To właściwe dla instancji demo, a niewłaściwe dla sklepu klienta.
+kontenera i nigdzie indziej. Sterownik konsolowy nadaje się do sklepu lokalnego albo demo bez
+prawdziwych danych klientów, bo zapisuje w logu całe wiadomości, razem z linkami; każdy inny sklep
+potrzebuje prawdziwego serwera pocztowego.
 
 **Do zrobienia (inżynier).** Ustaw `SMTP_URL` i `SMTP_FROM` na serwer pocztowy klienta i adres
 nadawcy, w domenie z SPF i DKIM zgodnymi z tym nadawcą. Zostaw `MAIL_DRIVER` pusty.

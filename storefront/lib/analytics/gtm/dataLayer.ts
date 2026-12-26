@@ -7,6 +7,7 @@ import {
   type GtmStorefrontConfig,
 } from '@endora-commerce/contracts';
 import { readConsent } from '../consent';
+import { pageLocationOf } from '../gtag';
 import { channelHeaders } from '../../channel/channel-header';
 
 /**
@@ -114,7 +115,7 @@ export function pushGtmEvent(
 
 /** Page context as observed in the browser at emit time. */
 function pageContext(): GtmPageContext {
-  const location = typeof window !== 'undefined' ? window.location.href : '';
+  const location = typeof window !== 'undefined' ? pageLocationOf(window.location.href) : '';
   if (typeof document === 'undefined') return { location };
   const language = document.documentElement?.lang;
   return {
@@ -159,7 +160,7 @@ async function postToCollect(name: string, params: GtmEventParams): Promise<void
 export function sendGtmPageView(path: string): void {
   pushGtmEvent('page_view', {
     page_path: path,
-    page_location: typeof window !== 'undefined' ? window.location.href : path,
+    page_location: typeof window !== 'undefined' ? pageLocationOf(window.location.href) : path,
     page_title: typeof document !== 'undefined' ? document.title : '',
   });
 }

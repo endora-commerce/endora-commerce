@@ -92,13 +92,39 @@ describe('the order table names net and gross (issue #3222)', () => {
     expect(totals.slice(0, -1).reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(totals.at(-1)!, 2);
   });
 
+  it.each([
+    ['en-US', 'Payment surcharge'],
+    ['pl-PL', 'Dopłata za płatność'],
+  ])('gives the payment surcharge a row, so the rows add up (issue #3253), %s', (locale, label) => {
+    const all = table({ ...WITH_VAT, paymentSurcharge: 4.5, total: 72.93 }, locale);
+    expect(all.at(-2)![0]).toBe(label);
+    if (locale === 'en-US') {
+      const totals = all.slice(3).map((row) => figure(row[1]!));
+      expect(totals.slice(0, -1).reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(totals.at(-1)!, 2);
+    }
+    for (const order of [WITH_VAT, { ...WITH_VAT, paymentSurcharge: 0 }]) {
+      expect(table(order, locale).flat()).not.toContain(label);
+    }
+  });
+
   it('on an order the Organization pays for, the same table', () => {
+    const order = { ...WITH_VAT, paymentSurcharge: 4.5, total: 72.93 };
     const paid = {
-      ...WITH_VAT,
+      ...order,
       billingAddress: { recipientName: 'P', street: 'S 1', city: 'K', postalCode: '30-001', country: 'PL' },
       invoices: [],
       placedAt: '2026-11-18T10:00:00.000Z',
     } as unknown as PaidOrderDetail;
-    expect(rows(<PaidOrderDetailView order={paid} locale="pl-PL" />).slice(-8)).toEqual(table(WITH_VAT, 'pl-PL'));
+    expect(rows(<PaidOrderDetailView order={paid} locale="pl-PL" />).slice(-9)).toEqual(table(order, 'pl-PL'));
+  });
+
+  it('on a phone folds the quantity and the unit price into a line under the product (issue #3286)', () => {
+    const html = renderToString(<OrderItemsTable order={WITH_VAT} locale="pl-PL" />);
+    const line = />3 × 12,50\u00a0zł netto<\/small>/.exec(html.replace(/<!-- -->/g, ''));
+    expect(line).not.toBeNull();
+    // Shown on a phone alone, and to the eye alone: the cells stay for a screen reader.
+    expect(html).toContain('aria-hidden="true" class="mt-1 block text-fg-soft min-[721px]:hidden"');
+    // The two headings and two cells per line; the last column keeps its room.
+    expect(html.match(/<t[hd] class="max-\[720px\]:w-0 [^"]*max-\[720px\]:text-\[0px\]"/g)).toHaveLength(2 + 2 * 2);
   });
 });

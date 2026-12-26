@@ -146,7 +146,8 @@ export type PublicImageUrlResolver = (
 
 export interface FeedSettingsReader {
   getNumber(code: string, fallback: number): Promise<number>;
-  getStringForChannel(code: string, salesChannelId: string, fallback: string): Promise<string>;
+  /** Where links to the channel's shop start; empty when no usable address is configured. */
+  storefrontAddress(salesChannelId: string): Promise<string>;
 }
 
 /**
@@ -574,11 +575,7 @@ export class FeedGenerationService {
     // (FR-029), and an error raised mid-stream is recorded as a storage failure.
     await this.deps.selection.validateRule(feed.selectionRule);
 
-    const storefrontOrigin = await this.deps.settings.getStringForChannel(
-      STOREFRONT_URL_SETTING,
-      channel.id,
-      process.env['STOREFRONT_BASE_URL'] ?? '',
-    );
+    const storefrontOrigin = await this.deps.settings.storefrontAddress(channel.id);
 
     // A required `link` field cannot resolve without an origin, so every single
     // item would be skipped as `missing_required_field` and the run would die

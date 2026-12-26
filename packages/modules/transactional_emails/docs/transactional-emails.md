@@ -104,6 +104,13 @@ The transactional (and newsletter) editors share `EmailEditorPane`:
   (today: **Order confirmation** only). Order confirmation also exposes labeled
   detail blocks: Order ID, Billing/Shipping address, Summary, Applied discounts,
   Delivery method, Payment method (each gated on its template variable).
+- **Links to products and categories.** `EmailProductCard`, `EmailProductGrid` and
+  `EmailCategoryGrid` store the product or the category. The link is built when the e-mail
+  is sent, for its sales channel and its language: the channel's *Storefront URL*, the
+  language prefix and the channel's URL key. An e-mail or a campaign with no sales channel
+  links to the shop of the default one. A product or a category with no page in that shop is
+  shown without a link. To send readers of a product card somewhere else, type the full
+  address in **Link (override)**; leave it empty for the product's own page.
 - Content blocks include layout (`EmailSection`, `EmailRow`/`EmailColumn`, table,
   spacer, divider),
   copy (`EmailText`, `EmailRichText`, headings, callout, footer/legal), media
@@ -213,7 +220,7 @@ override and no per-channel customization. A deactivated email answers
 `{ status: 'deactivated' }` at send time and **no fallback mail goes out**.
 
 Emails required to create an account or to get back into one may not be switched
-off at all: today `email_verification`, `organization_invitation`,
+off at all: today `email_verification`, `customer_email_verification`, `organization_invitation`,
 `customer_password_reset` and `customer_password_reset_by_admin`. Nor may
 `newsletter_confirmation`, without which a newsletter signup under double opt-in
 cannot be completed. The declaration lives on the owning module's registry entry
@@ -256,6 +263,12 @@ anonymised marker and the subject, the envelope and the transport's error text
 are cleared, while the message id, email code, status, reason, sales channel,
 document reference and attempt time stay. Each scrubbed record gets one
 `email_delivery.anonymized` audit entry.
+
+The record keeps neither the message nor its links and tokens: a sender puts ids
+into the envelope, and names a message by a digest where one link means one
+message. The console driver is different: it writes whole messages, links
+included, to the server log, so it fits only a local or demo shop that holds no
+real customer data.
 
 ## Permissions
 

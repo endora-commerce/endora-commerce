@@ -24,7 +24,8 @@ zamiast być wyłączane jako przypadek szczególny.
   konto jest automatycznie logowane. Gdy
   ustawienie jest wyłączone, strona `/register-customer` w sklepie zamiast formularza pokazuje
   komunikat z linkiem do rejestracji organizacji, więc odwiedzający nie wypełnia formularza, który
-  zostałby odrzucony.
+  zostałby odrzucony. Nowe konto jest proszone o zweryfikowanie adresu e-mail; do tego czasu może
+  zamawiać i korzystać z konta (zob. *Weryfikacja adresu e-mail klienta* w module `organizations`).
 - Pierwsze logowanie przez zewnętrznego dostawcę tożsamości (np. Google) zakłada konto według tego
   samego ustawienia, odczytanego dla kanału sprzedaży, w którym logowanie rozpoczęto. Gdy w tym
   kanale ustawienie jest wyłączone, konto nie powstaje, a odwiedzający wraca na stronę logowania z
@@ -83,8 +84,11 @@ zamiast być wyłączane jako przypadek szczególny.
   wyłączony, akcja działa jak dotąd. Zasadę opisuje strona *Reguły widoczności produktów*.
 - Reset hasła z poziomu panelu (e-mail z linkiem do ustawienia hasła). Wiadomość to e-mail
   transakcyjny `customer_password_reset_by_admin`, który sklep edytuje w ekranie **Maile
-  transakcyjne** jak każdy inny; jest wysyłana w języku domyślnego kanału sprzedaży, a link
-  otwiera stronę resetu pod prefiksem tego języka. Nie można jej wyłączyć, bo to dzięki niej klient
+  transakcyjne** jak każdy inny; powstaje dla kanału sprzedaży, w którym zarejestrowała się
+  organizacja klienta, jeśli nadal jest z nim połączona, w przeciwnym razie dla jedynego
+  aktywnego kanału, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, dla domyślnego. Jest wysyłana w domyślnym języku tego kanału, a link
+  otwiera stronę resetu w sklepie tego kanału (ustawienie **Adres sklepu**, a bez niego
+  `STOREFRONT_BASE_URL`). Nie można jej wyłączyć, bo to dzięki niej klient
   odzyskuje dostęp do konta.
 - Walidacja NIP/VAT (VIES, port Białej listy).
 - Przypisanie do organizacji i odłączenie od organizacji, które przenosi klienta do jego własnej

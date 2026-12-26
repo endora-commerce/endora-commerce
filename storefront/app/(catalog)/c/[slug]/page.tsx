@@ -24,6 +24,8 @@ import {
   LISTING_DEFAULT_PAGE_SIZE,
   type CategoryKeyResolution,
 } from '@endora-commerce/contracts';
+import { PageLanguagePathsMarker } from '../../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 import { tForLocale } from '../../../../lib/i18n/messages';
@@ -176,7 +178,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // Spec 221 (FR-002 – FR-004) — `page` before the key, on the raw query.
   const pageRequest = readListingPageRequest(sp, { textQuery: false });
   // Spec 213 — like every 404 of this route, a redirect rule for the address may still answer it.
-  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect();
+  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect({ onlyPageNumber: true });
   const pageRedirect = pageRequest.param.kind === 'redirect' ? pageRequest.param : null;
 
   const priceQuery = parseCatalogPriceQuery(sp);
@@ -266,7 +268,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   ]);
   // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
   // never from the count, and here — before the count's boundary is returned — so the status is 404.
-  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect({ onlyPageNumber: true });
   const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   // The categories under this one belong to its landing view, like its content: not to page 2 and
@@ -278,33 +280,36 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   const basePath = categoryLogicalPath(resolution.key);
 
   return (
-    <CategoryListing
-      locale={locale}
-      origin={(await pageOrigin()).toString()}
-      urlState={urlState}
-      salesChannelCode={ctx.salesChannelCode}
-      modules={modules}
-      heading={node.name}
-      productCount={node.productCount}
-      // Issue #3213 — every category above this one, then this one.
-      trail={[...categoryAncestorCrumbs(tree, node.id), { href: basePath, label: node.name }]}
-      products={products}
-      ratings={ratings}
-      filters={filters}
-      selected={attributeFilters}
-      chrome={parsed}
-      price={priceQuery}
-      basePath={basePath}
-      filterPath={basePath}
-      landingHref={landingHrefOf(landingPages)}
-      count={countRead}
-      intro={
-        <>
-          <SubcategoryLinks categories={subcategories} locale={locale} />
-          <CategoryContent content={pageContent?.content} language={pageContent?.language} />
-        </>
-      }
-      links={<LandingPageLinks pages={landingPages} locale={locale} />}
-    />
+    <>
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
+      <CategoryListing
+        locale={locale}
+        origin={(await pageOrigin()).toString()}
+        urlState={urlState}
+        salesChannelCode={ctx.salesChannelCode}
+        modules={modules}
+        heading={node.name}
+        productCount={node.productCount}
+        // Issue #3213 — every category above this one, then this one.
+        trail={[...categoryAncestorCrumbs(tree, node.id), { href: basePath, label: node.name }]}
+        products={products}
+        ratings={ratings}
+        filters={filters}
+        selected={attributeFilters}
+        chrome={parsed}
+        price={priceQuery}
+        basePath={basePath}
+        filterPath={basePath}
+        landingHref={landingHrefOf(landingPages)}
+        count={countRead}
+        intro={
+          <>
+            <SubcategoryLinks categories={subcategories} locale={locale} />
+            <CategoryContent content={pageContent?.content} language={pageContent?.language} />
+          </>
+        }
+        links={<LandingPageLinks pages={landingPages} locale={locale} />}
+      />
+    </>
   );
 }

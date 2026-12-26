@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { Header } from '../components/Header';
 import { PageLocaleSwitcher } from '../components/PageLocaleSwitcher';
+import { ReloadOnLanguageChange } from '../components/ReloadOnLanguageChange';
 import { NewsletterSignup } from '../components/newsletter/NewsletterSignup';
 import { Footer } from '../components/Footer';
 import { getFooterLinks } from '../lib/footer-links';
@@ -17,6 +18,7 @@ import { NavigationFeedback } from '../components/NavigationFeedback';
 import { CartMergeToast } from '../components/CartMergeToast';
 import { CheckoutHeader } from '../components/checkout/CheckoutHeader';
 import { HeaderSwitch } from '../components/HeaderSwitch';
+import { PageShell } from '../components/PageShell';
 import { getActiveMegamenu } from '../lib/api/megamenu';
 import { getServerContext } from '../lib/server-context';
 import { LocalePathProvider } from '../lib/i18n/localized-link';
@@ -217,11 +219,11 @@ export default async function RootLayout({
         theme={{ code: DEFAULT_STOREFRONT_THEME_CODE, unknownRequest: null }}
       >
         {robotsDefault !== null ? <meta name="robots" content={robotsDefault} /> : null}
-        <div className="flex min-h-screen flex-col bg-bg">
+        <PageShell>
           <main id="main-content" tabIndex={-1} className="flex-1">
             {children}
           </main>
-        </div>
+        </PageShell>
       </StorefrontDocument>
     );
   }
@@ -229,8 +231,10 @@ export default async function RootLayout({
   const { config, locale, currency, ctx, theme, modules, brandTokens, urlState, anonymousAccess } = await getServerContext();
   const t = tForLocale(locale);
   // `specs/181-guest-complaints/` design review F-2 — the guest's tracking and verification
-  // pages carry a bearer token in their address: no third-party tag is loaded on them.
-  const trackers = !isSecretBearingPath((await headers()).get('x-pathname'));
+  // pages carry a bearer token in their address, as every page an e-mail links to does: no
+  // third-party tag is loaded on them.
+  const requestHeaders = await headers();
+  const trackers = !isSecretBearingPath(`${requestHeaders.get('x-pathname') ?? ''}${requestHeaders.get('x-search') ?? ''}`);
   // Feature 036 US5 — checkout uses a minimal, logo-only header. The full vs
   // minimal switch is decided per-route by the <HeaderSwitch> client component
   // (`usePathname`), because this Server-Component layout is NOT re-run on
@@ -326,6 +330,7 @@ export default async function RootLayout({
       {/* Feature 167 — every link below gets the current language's prefix through
           `LocalizedLink` / `useLocalizedPath`, which read this. */}
       <LocalePathProvider value={urlState}>
+      <ReloadOnLanguageChange />
       {/* Spec 206 — client components read the operator's wording through `useTranslator`,
           which reads this: the overridden entries only, never the catalogue. */}
       <TranslationOverridesProvider value={translationOverrides}>
@@ -338,7 +343,7 @@ export default async function RootLayout({
         locale={locale}
         channel={ctx.salesChannelCode}
       >
-        <div className="flex min-h-screen flex-col bg-bg">
+        <PageShell>
           {/* Bypass Blocks (WCAG 2.4.1). The first tab stop on every page,
               visible only while focused, so a keyboard reader is not made to
               traverse the header and the megamenu on every navigation. It is
@@ -375,7 +380,7 @@ export default async function RootLayout({
                   salesChannelCode={ctx.salesChannelCode}
                   modules={modules}
                   unreadNotificationCount={unreadNotificationCount}
-                  languageSwitcher={<PageLocaleSwitcher label={t('header.language')} />}
+                  languageSwitcher={<PageLocaleSwitcher label={t('header.language')} homeLabel={t('nav.home')} />}
                 />
                 <Hook code="header.bottom" />
               </>
@@ -452,7 +457,7 @@ export default async function RootLayout({
               account: t('nav.account'),
             }}
           />
-        </div>
+        </PageShell>
       </DictionaryProvider>
       <PwaRegister locale={locale} />
       <SpeculationRules enabled={speculation.enabled} eagerness={speculation.eagerness} />

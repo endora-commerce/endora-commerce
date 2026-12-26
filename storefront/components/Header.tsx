@@ -62,7 +62,7 @@ export function Header(props: {
   languageSwitcher?: ReactNode;
 }): ReactNode {
   const t = tForLocale(props.locale);
-  const languageSwitcher = props.languageSwitcher ?? <LocaleSwitcher label={t('header.language')} />;
+  const languageSwitcher = props.languageSwitcher ?? <LocaleSwitcher label={t('header.language')} homeLabel={t('nav.home')} />;
   const showNotifications = props.modules.isPresent('customer_notifications') && Boolean(props.user);
   const unread = showNotifications ? (props.unreadNotificationCount ?? 0) : 0;
   const unreadLabel = format(t('chrome.header.accountUnread'), { count: unread.toLocaleString(props.locale) });
