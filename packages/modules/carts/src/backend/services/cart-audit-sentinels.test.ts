@@ -55,6 +55,8 @@ const STATES: Record<CartAuditAction, readonly [string | null, string | null]> =
   line_qty_changed: [null, null],
   cart_merged_from_anon: [null, null],
   lines_restored_from_rejection: [null, null],
+  closed_organization_changed: ['active', 'abandoned'],
+  lines_carried_over: [null, null],
 };
 
 function expectClassifiedKeys(entries: readonly AuditStateCarrier[]): void {
