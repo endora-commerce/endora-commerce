@@ -93,6 +93,15 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   `newsletter.rate_limit_per_second`. Subskrybent, który wypisze się w czasie wstrzymania, nic już
   nie dostaje.
 
+  Krok, którego zadanie przepadło, na przykład po utracie danych przez Redis, worker dodaje do kolejki
+  ponownie: co dziesięć minut szuka kroków, których termin minął co najmniej piętnaście minut temu.
+  Nikt nie musi w tym celu wstrzymywać i aktywować automatyzacji. Krok spóźniony o więcej niż siedem
+  dni nie jest już wysyłany: przebieg tego subskrybenta się kończy, a przy ustawieniu **raz na
+  subskrybenta** nie wchodzi on ponownie. Czas wstrzymania się nie liczy. Sekcja **Subskrybenci w tej
+  automatyzacji** na stronie automatyzacji pokazuje, ile przebiegów czeka, zostało ukończonych,
+  skończyło się, bo subskrybent opuścił newsletter, albo skończyło się w ten sposób. Obok **Aktywuj**
+  przy wstrzymanej automatyzacji widać, ilu subskrybentów od razu dostanie kolejną wiadomość.
+
   Każdy krok ma `id`, więc kroki wstrzymanej automatyzacji można zmieniać i nikt nie traci swojego
   miejsca:
 
@@ -103,8 +112,12 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   | Ten krok został usunięty | rusza od kroku, który zajął jego miejsce |
   | Za jego miejscem nie ma już żadnego kroku | przebieg kończy się po najbliższej aktywacji |
 
+  Skrócone lub usunięte opóźnienie dotyczy tych, którzy dojdą do niego później. Nie skraca czekania
+  subskrybentowi, który już w nim jest.
+
   W API krok bez `id` jest nowy. Zapis, w którym żaden krok nie ma `id`, jest porównywany z zapisaną
-  listą: niezmienione kroki na początku i na końcu zachowują swoje `id`, a przy tej samej liczbie
+  listą: niezmienione kroki na początku i na końcu zachowują swoje `id`, krok przeniesiony między nimi
+  zachowuje swoje dzięki tej samej treści, a przy tej samej liczbie
   kroków zachowują je także kroki zmienione. Dwa kroki o tym samym `id` są odrzucane z
   `400 VALIDATION_FAILED`.
 - **Bloki e-mail** — wielokrotnego użytku fragmenty bezpieczne dla programów pocztowych, edytowane
@@ -248,8 +261,11 @@ w stopce, przy rejestracji, na stronie konta albo przez operatora. Powiązanie p
   powiązanie zostało odrzucone, bo organizacja konta jest właśnie scalana albo zabrania tego reguła
   wdrożenia, trafia do logu, a następnego dnia próba jest ponawiana.
 
-Subskrybent jednego konta nigdy nie przechodzi do innego. Gdy klient zmieni adres, subskrybent zostaje
-przy koncie, a newsletter nadal przychodzi na wcześniejszy adres.
+Gdy klient zmieni adres, subskrybent zostaje przy koncie, a newsletter nadal przychodzi na wcześniejszy
+adres, dopóki nie zweryfikuje go inne konto. Subskrybent przechodzi wtedy do tego konta, w tych samych
+trzech przypadkach co wyżej, z niezmienionym statusem, tagami i rekordami zgód oraz z wpisem w dzienniku
+audytu. Od chwili weryfikacji dotychczasowe konto nie pokazuje tej subskrypcji ani jej nie kończy, a jego
+usunięcie lub anonimizacja jej nie narusza.
 
 Klient, który zweryfikował adres, widzi na stronie **Newsletter** swojego konta stan faktyczny: jeśli się
 wypisał i zapisuje się tam ponownie, widzi prośbę o potwierdzenie e-mailem, a jeśli subskrybuje, zmienia
@@ -325,7 +341,7 @@ Zapis z adresem klienta, który nie należy do żadnego konta, to osobne pytanie
 
 Dla integracji `GET /api/v1/admin/newsletter/subscribers` przyjmuje `customerAccountId` i zwraca zapisy
 należące do tego konta. `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` zwraca to,
-o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`) oraz zapis z jego adresem, który
+o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`), bez tych, których adres zweryfikowało od tego czasu inne konto, oraz zapis z jego adresem, który
 nie należy do nikogo (`sameAddress`).
 
 Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Anonimizację, która nastąpiła przy
@@ -356,6 +372,9 @@ Wysyłka działa na kolejkach Redis/BullMQ:
 - `newsletter.automation.step` — wykonuje krok; kroki `wait` planują następny krok jako **zadanie
   opóźnione** BullMQ. Przebieg sam się anuluje, gdy subskrybent wypisze się w trakcie sekwencji,
   a gdy jego automatyzacja jest wstrzymana — czeka. Tempo ma ten sam limit co worker wysyłki.
+- `newsletter.automation.resume` — **Aktywuj** dodaje tu zadanie, a worker umieszcza w kolejce kroki
+  wszystkich, którzy czekają w tej automatyzacji. Zadanie cykliczne co dziesięć minut umieszcza w kolejce
+  kroki aktywnych automatyzacji, których zadania przepadły.
 
 Workery działają w osobnym punkcie wejścia `worker.ts` i wstrzymują się, gdy moduł jest wyłączony.
 Producenci tylko dodają zadania do kolejki — nigdy nie wykonują ich od razu — więc przy dwóch lub

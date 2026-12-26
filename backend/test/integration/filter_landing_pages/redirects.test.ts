@@ -342,7 +342,9 @@ describe('filter landing pages — automatic redirects (218 T074)', () => {
     /** The change's own drain, run as the worker would; never the periodic pass. */
     const drained = async () => {
       await vi.waitFor(() => expect(jobs.filter((job) => job.data.entityType === ENTITY_TYPE)).toHaveLength(1));
-      expect(await h.redis.smembers(`${prefix}reconcile-pending:${ENTITY_TYPE}`)).toContain('*');
+      // Issue #2966 — the channels whose assignments changed, not the whole type.
+      expect(await h.redis.smembers(`${prefix}reconcile-pending-channels:${ENTITY_TYPE}`)).toContain(web.id);
+      expect(await h.redis.smembers(`${prefix}reconcile-pending:${ENTITY_TYPE}`)).not.toContain('*');
       await reconciler().drain(ENTITY_TYPE);
       jobs.length = 0;
     };

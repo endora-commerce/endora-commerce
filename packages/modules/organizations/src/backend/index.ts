@@ -993,7 +993,6 @@ export function registerModule(ctx: ModuleContext): void {
             translateModule: (moduleId, key, language) =>
               lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(moduleId, key, language),
             emFactory,
-            eventBus,
             commandBus,
             auditLogService,
             // Feature 075, Phase C (issue #195) — the record-mapping adapter,

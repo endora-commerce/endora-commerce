@@ -128,7 +128,8 @@ A save is refused when the new rule would send a visitor through a second redire
 (`URL_REDIRECT_CHAIN`) or in a circle (`URL_REDIRECT_LOOP`). Resend a chain with `flattenChains`
 and the upstream rule is pointed at the final target in the same save; the status stays when every
 hop is permanent and becomes `302` otherwise. A target that is a product's or blog post's old
-address is a chain through that entity's own redirect: point the rule at the entity instead.
+address is a chain through that entity's own redirect, which no flattening removes: the refusal says
+so (`details.formerKey: true`), and the rule is to point at the entity instead.
 
 The check follows each step in the language the storefront would show it in: `/en/old` is matched
 both as that address and, in English, as `/old`. A rule whose target starts with a language prefix
@@ -528,19 +529,20 @@ report downloads as a CSV.
 
 | Result | Meaning |
 | --- | --- |
-| *Passed*, *Not as expected* | The row names an expected address, and the final address is that one, or is not |
+| *Passed*, *Not as expected* | The row names an expected address, and the final address is that one, or is not. A final page that answers `400` or more, such as `404`, is never the expected one |
 | *Redirected* | No expected address; at least one redirect was followed |
-| *Removed (410)* | Simulate, no expected address: a rule answers `410` |
-| *No redirect rule* | Simulate, no expected address: no rule applies to the address |
-| *Not redirected* | Live, no expected address: the storefront answered without a redirect; see the final status |
-| *Not an address* | The line starts with neither `/` nor `http://` or `https://`; a live run reports it as an error and sends no request |
+| *Removed (410)* | No expected address: the way ends in a `410` |
+| *Not redirected* | No expected address: simulate found no redirect for the address; live, the storefront answered without one, see the final status |
+| *Not an address* | The line starts with neither `/` nor `http://` or `https://`; a live run sends no request for it |
 
 Only rows with an expected address count as passed or not as expected.
 
 - **Simulate** (`url_redirects:read`) checks the list against the channel's rules as last
   compiled, following rule to rule, with no request to a storefront and nothing saved. An address
   only signed-in buyers who may see the target are redirected from is reported *Only for some
-  buyers*; an address a product or blog post keeps as a former key is named as such.
+  buyers*. An address a product or blog post keeps as a former key is named as such and followed as
+  the storefront follows it, with a `308` to the current address. While the `seo` module is off, or
+  where the product or post has no page in that language, it is named and not followed.
 - **Live** (`url_redirects:write`) requests each address from a storefront and follows its
   redirects, up to 10. The run is carried out in the background, four addresses at a time, and is
   kept for 14 days. The screen shows its progress and can stop it; the rows already checked are
@@ -559,8 +561,7 @@ redirect is checked against them again before it is followed:
 
 Changing either list needs `settings:write`. A redirect to any other host ends the row as *Left the
 allowed hosts*, without a request there. An address only some buyers may see is not requested: a
-live run sees the storefront as an anonymous visitor does, and reports it *Only for some buyers, not
-checked*.
+live run sees the storefront as an anonymous visitor does, and reports it *Only for some buyers*.
 
 **What a request carries and how far it goes.** Each request is a `GET` with the user agent
 `EndoraRedirectTester/1` and no cookies. The credentials in `url_redirects.tester_basic_auth`, when
@@ -643,8 +644,8 @@ list is filtered by, otherwise on the default channel.
 
 `origin=product` and `origin=blog` list the former keys products and blog keep themselves, read-only:
 they answer with a permanent redirect when the key is no longer a live one, cannot be edited here,
-and have the health `kept_by_owner`. While the `seo` module is off they do not redirect, although
-they are still listed, exported and named by the tester with that health. After `seo` is switched
+and have the health `kept_by_owner`. While the `seo` module is off they do not redirect: they are
+still listed and exported, turned off (`enabled: false`), with the health `kept_by_owner_inactive`. After `seo` is switched
 off or on, the storefront can keep the previous answer for a product's former key for a little over
 a minute, the time it caches that answer.
 
@@ -676,7 +677,7 @@ administrator may not see.
 | `URL_REDIRECT_TARGET_OFFSITE` | 422 | Protocol-relative, a backslash, not `https`, an address whose path starts with `//`, or a host that is not allowed (`details.host`) |
 | `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND` | 422 | No module registers that entity type, or the entity does not exist |
 | `URL_REDIRECT_LOOP` | 409 | The rule would close a loop (`details.ruleIds`) |
-| `URL_REDIRECT_CHAIN` | 409 | The rule would make a chain (`details.chain`); resend with `flattenChains` |
+| `URL_REDIRECT_CHAIN` | 409 | The rule would make a chain (`details.chain`); resend with `flattenChains`, except for a target that is a former address its owner redirects (`details.formerKey: true`) |
 | `URL_REDIRECT_SHADOWS_LIVE_PAGE` | 409 | An `always` rule over a live page; resend with `confirmShadowing` |
 | `URL_REDIRECT_LIMIT_REACHED` | 422 | The channel's limit is reached (`details.limit`: `rules` or `patterns`) |
 | `URL_REDIRECT_LANGUAGE_NOT_SERVED` | 422 | The channel does not offer the language |

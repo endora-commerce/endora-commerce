@@ -402,9 +402,23 @@ export const automationSummarySchema = z.object({
   status: automationStatusSchema,
   triggerType: automationTriggerTypeSchema,
   stepCount: z.number().int(),
+  /** The subscribers who are sent their next e-mail as soon as a paused automation is activated; 0 for any other. */
+  sendsOnActivation: z.number().int(),
   createdAt: z.string().datetime(),
 });
 export type AutomationSummary = z.infer<typeof automationSummarySchema>;
+
+/** How many subscribers' runs of an automation stand where. */
+export const automationRunCountsSchema = z.object({
+  /** Waiting for a step. */
+  active: z.number().int(),
+  completed: z.number().int(),
+  /** Ended because the subscriber left the newsletter. */
+  cancelled: z.number().int(),
+  /** Ended because a step was more than seven days late (issue #3185). */
+  expired: z.number().int(),
+});
+export type AutomationRunCounts = z.infer<typeof automationRunCountsSchema>;
 
 export const automationDetailSchema = automationSummarySchema.extend({
   triggerTagIds: z.array(z.string().uuid()),
@@ -412,6 +426,7 @@ export const automationDetailSchema = automationSummarySchema.extend({
   language: z.string(),
   reentryPolicy: reentryPolicySchema,
   steps: z.array(automationStepSchema),
+  runs: automationRunCountsSchema,
   version: z.number().int(),
   updatedAt: z.string().datetime(),
 });

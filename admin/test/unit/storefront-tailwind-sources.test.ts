@@ -44,12 +44,18 @@
  * is resolved against. Running `next build` instead would be the same answer for
  * ninety times the cost; running Tailwind's internals directly would be a third
  * toolchain that neither app uses.
+ *
+ * ## Why the admin's suite runs it
+ *
+ * It tests the storefront's stylesheet with a script of this repository, so it cannot live under
+ * `storefront/`: `endora new storefront` copies that directory into a shop's own repository, where
+ * the script does not exist (issue #3234). It stands beside the admin's own guard, which plants its
+ * probes in the same package directories, and the plugin is loaded from the storefront.
  */
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import postcss from 'postcss';
-import tailwindcss from '@tailwindcss/postcss';
 
 import {
   importedSourceProbeTargets,
@@ -58,11 +64,18 @@ import {
   removeTailwindSourceProbes,
   sweepStaleTailwindSourceProbes,
   writeTailwindSourceProbes,
-} from '../../scripts/tailwind-source-scan.js';
+} from '../../../scripts/tailwind-source-scan.js';
 
-const storefrontRoot = path.resolve(__dirname, '..');
-const repoRoot = path.resolve(storefrontRoot, '..');
+const repoRoot = path.resolve(__dirname, '../../..');
+const storefrontRoot = path.join(repoRoot, 'storefront');
 const stylesheet = path.join(storefrontRoot, 'app/globals.css');
+
+// The storefront's own copies: the admin depends on neither.
+const requireFromStorefront = createRequire(path.join(storefrontRoot, 'package.json'));
+const postcss = requireFromStorefront('postcss') as (plugins: unknown[]) => {
+  process(css: string, options: { from: string }): Promise<{ css: string }>;
+};
+const tailwindcss = requireFromStorefront('@tailwindcss/postcss') as () => unknown;
 
 /** `app/globals.css`, compiled by the plugin `postcss.config.mjs` declares. */
 async function compileStorefrontStylesheet(): Promise<string> {

@@ -155,6 +155,9 @@ export { currentRequestMeta, enterSystemScope } from './scope.js';
  */
 export { scopeRequestToActor } from './request-scope-hook.js';
 
+/** The gate of a route that serves whoever a token or a password names, not whoever is signed in (#3397). */
+export { runAsAnonymous } from './request-scope-hook.js';
+
 /**
  * The audit seam (D-160.10). `AuditLogService` is the host's implementation and
  * is deliberately **not** published: Principle XIII routes a domain write

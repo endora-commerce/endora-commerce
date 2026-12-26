@@ -62,13 +62,13 @@
     "@endora-commerce/email-components": "workspace:^",
     "@endora-commerce/page-builder-core": "workspace:^",
     "@puckeditor/core": "^0.23.0",
-    "@types/node": "^22.20.7",
-    "@types/react": "^19.3.3",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^6.0.3",
-    "vite": "^8.4.0"
+    "vite": "^8.4.5"
   }
 }

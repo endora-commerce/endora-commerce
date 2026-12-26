@@ -35,6 +35,8 @@ export const NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION = 'newsletter_subscriber.erase_
  */
 export function makeEraseSubscribersForAccountCommand(input: {
   customerAccountId: string;
+  /** Subscribers whose address another account has verified since: they stay (issue #3413). */
+  readonly keep?: ReadonlySet<string>;
   /** The module's erasure grant for this action; without it the composed bus refuses the erasure. */
   readonly erasure: ErasureGrant;
 }): Command<EraseSubscribersForAccountResult> {
@@ -44,7 +46,8 @@ export function makeEraseSubscribersForAccountCommand(input: {
     objectId: input.customerAccountId,
     erasure: input.erasure,
     run: async ({ em }) => {
-      const subscribers = await em.find(NewsletterSubscriber, { customerAccountId: input.customerAccountId });
+      const owned = await em.find(NewsletterSubscriber, { customerAccountId: input.customerAccountId });
+      const subscribers = owned.filter((subscriber) => !input.keep?.has(subscriber.id));
       if (subscribers.length === 0) {
         return { result: { deletedSubscribers: 0, deletedConsentRecords: 0 }, skipAudit: true };
       }

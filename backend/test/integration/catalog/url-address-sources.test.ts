@@ -145,6 +145,9 @@ describe('catalog product address source (213 T035)', () => {
     expect(classes.has(addressClassKey('en-US', `/c/${slug('pub')}`))).toBe(false);
     expect(classes.has(addressClassKey('en-US', `/p/${slug('out')}`))).toBe(false);
     expect(classes.size).toBe(3);
+    // The entity behind a former key, for the pairs that are one (issue #3219); redirected while SEO is on.
+    expect(await source.formerKeyTargets!(channelX, items)).toEqual(new Map([[addressClassKey('en-US', `/p/${slug('old-key')}`), ids.keyed]]));
+    expect(source.redirectsFormerKeys!()).toBe(true);
   });
 
   it('resolves SKUs to ids and tells which ids an administrator may see', async () => {

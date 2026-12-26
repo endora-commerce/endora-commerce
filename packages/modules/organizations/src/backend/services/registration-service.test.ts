@@ -22,7 +22,7 @@ import {
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { RegistryLookupSnapshot } from '../registry-lookup/company-registry-port.js';
-import { RegistrationService, type OrganizationEventBus } from './registration-service.js';
+import { RegistrationService } from './registration-service.js';
 import { sealedBuyerSelfServiceGrants } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
 
@@ -76,7 +76,6 @@ function harness(options: { runFails?: Error; emailTaken?: boolean } = {}) {
       return em;
     },
     commandBus,
-    events: { emit: () => undefined } as unknown as OrganizationEventBus,
     accounts: {
       read: {
         findByEmail: async () => {

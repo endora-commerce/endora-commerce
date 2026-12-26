@@ -205,12 +205,12 @@ koszyka, który przed aktualizacją pozostał w niewłaściwej organizacji; nicz
   powiadomienie i żadna aktywność go nie przywraca. Jeśli czekał na akceptację, prośba jest wycofywana,
   gdy tylko kupujący odejdzie.
 - **Uprawnienie.** Członek, którego rola nie ma uprawnienia *Tworzenie i edycja koszyków*
-  (`carts.create`), dostaje pusty koszyk.
+  (`carts.create`), dostaje pusty koszyk, a strona koszyka podaje powód.
 - **W trakcie składania zamówienia.** Zamówienie ze starego koszyka jest odrzucane z kodem
   `409 VERSION_CONFLICT` (`details.code`: `cart_organization_changed`), a kupujący wraca do koszyka.
 
 `GET /api/v1/cart` zwraca `previousOrganization` — `{ carriedLineCount, skippedLines,
-quoteLeftBehind }` — dopóki kupujący nie zmieni nowego koszyka. Połączenie organizacji samo przenosi
+quoteLeftBehind, creationNotAllowed }` — dopóki kupujący nie zmieni nowego koszyka. Połączenie organizacji samo przenosi
 koszyki członków i pozostają one bez zmian.
 
 Składanie zamówienia egzekwuje akceptację: koszyk członka, który nie jest `approved` — nigdy
@@ -330,6 +330,13 @@ Pozycja koszyka jest zamawiana po zapisanej cenie `unit_price`, dlatego ta cena 
   źródła nie ma: pozycji, której nie wycenia żaden cennik, nie można zamówić i jest odrzucana z
   kodem `422 CART_PRODUCT_UNPRICED` — kupujący może zamiast tego poprosić o ofertę. Produkt
   sprzedawany wyłącznie na zapytanie jest odrzucany z kodem `400 CART_PRODUCT_QUOTE_ONLY`.
+- **Zestaw** (`bundle`) i **produkt grupowany** (`grouped`) są sprzedawane jako produkty, z których się
+  składają: strona produktu dodaje osobną pozycję dla każdego z nich. Sam zestaw jest odrzucany na
+  każdej drodze do koszyka z kodem `422 CART_PRODUCT_COMPOSITE` (`details.productId`,
+  `details.productType`), bo pozycja samego zestawu nie mówi, co wysłać. Szybkie zamówienie zgłasza
+  taką pozycję, a lista zakupowa i ponowne zamówienie pomijają ją i wymieniają (`composite_product`).
+  Pozycja z zaakceptowanej oferty oraz taka, która była w koszyku przed wprowadzeniem tej reguły,
+  zostaje.
 - Pozycja wypełniona z zaakceptowanego zapytania ofertowego zachowuje uzgodnioną cenę tylko przy
   uzgodnionej ilości. Przy każdej innej ilości jest wyceniana z cenników, a po powrocie do
   uzgodnionej ilości odzyskuje uzgodnioną cenę.

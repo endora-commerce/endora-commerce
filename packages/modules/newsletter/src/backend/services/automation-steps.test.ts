@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { positionAfterEdit, withStepIds } from './automation-steps.js';
+import { positionAfterEdit, stepIdOf, withStepIds } from './automation-steps.js';
 
 /** Issue #3169 — automation steps are told apart by id, so a waiting subscriber keeps their step after an edit. */
 
@@ -48,7 +48,21 @@ describe('withStepIds', () => {
     ['a step added at the end', [...withoutIds, { type: 'wait', days: 1 }], ['a', 'b', 'c', NEW]],
     ['the first step removed', withoutIds.slice(1), ['b', 'c']],
     ['a step in the middle removed', [withoutIds[0], withoutIds[2]], ['a', 'c']],
+    ['the steps in another order (issue #3185)', [withoutIds[2], withoutIds[0], withoutIds[1]], ['c', 'a', 'b']],
+    ['another order, and one of them edited', [withoutIds[2], { ...withoutIds[0], subject: 'A2' }, withoutIds[1]], ['c', 'a', 'b']],
+    ['another order, and one added', [withoutIds[2], { type: 'wait', days: 1 }, withoutIds[1], withoutIds[0]], ['c', NEW, 'b', 'a']],
   ])('a client that sends no ids: %s', (_what, submitted, expected) => {
     expect(ids(submitted as Array<Record<string, unknown>>)).toEqual(expected);
+  });
+});
+
+describe('stepIdOf (issue #3185)', () => {
+  it('is the id of the step, and for a step stored without one always the same', () => {
+    const step = { type: 'send' };
+    expect(stepIdOf('x', { id: 'a', ...step }, 0)).toBe('a');
+    const given = stepIdOf('x', step, 0);
+    expect(given).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(stepIdOf('x', step, 0)).toBe(given);
+    expect(new Set([given, stepIdOf('x', step, 1), stepIdOf('y', step, 0)]).size).toBe(3);
   });
 });

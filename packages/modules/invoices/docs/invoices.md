@@ -45,7 +45,9 @@ emits `invoice.corrected.v1`). With `invoices.email.send_on_issue` on (off by
 default) the invoice e-mail goes out, carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
 `attachment`). The e-mail is written in the language of the order
-(`orderEmailLanguagePort` of `orders`). The PDF is not stored: every download is rendered from the
+(`orderEmailLanguagePort` of `orders`). For an order paid by a related payer it
+also goes to the payer's members with *View orders we pay for*, when the
+`related_payers` module is on. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
 ### Unit prices and line values
