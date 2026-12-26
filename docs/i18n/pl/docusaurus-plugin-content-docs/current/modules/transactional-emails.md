@@ -253,6 +253,11 @@ anonimizacji, a temat, koperta i treść błędu serwera pocztowego są usuwane;
 wiadomości, kod e-maila, status, powód, kanał sprzedaży, odwołanie do dokumentu i czas próby
 zostają. Każdy wyczyszczony zapis dostaje jeden wpis audytu `email_delivery.anonymized`.
 
+Zapis nie przechowuje ani wiadomości, ani jej linków i tokenów: nadawca wpisuje do koperty
+identyfikatory, a tam, gdzie jeden link to jedna wiadomość, nazywa ją skrótem. Inaczej działa
+sterownik konsolowy: zapisuje w logu serwera całe wiadomości, razem z linkami, więc nadaje się tylko
+do sklepu lokalnego albo demo bez prawdziwych danych klientów.
+
 ## Uprawnienia
 
 - `transactional_emails:read` — przeglądanie e-maili, bloków, szablonów, oznakowania marki i podglądu.

@@ -14,12 +14,12 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  */
 describe('admin password reset e-mail link', () => {
   let h: BackendServerHandle;
-  const sent: Array<{ text?: string }> = [];
+  const sent: Array<{ text?: string; messageId?: string }> = [];
 
   beforeAll(async () => {
     h = await setupBackendServer({
       organizationsMailer: {
-        send: async (message: { text?: string }) => {
+        send: async (message: { text?: string; messageId?: string }) => {
           sent.push(message);
           return { status: 'sent' as const };
         },
@@ -62,5 +62,9 @@ describe('admin password reset e-mail link', () => {
     const text = sent.map((m) => m.text ?? '').join('\n');
     expect(text).toMatch(new RegExp(`https?://[^\\s]*${prefix}/password-reset/confirm\\?token=[^\\s]+`));
     expect(text).not.toContain('/reset-password');
+    // The delivery log keeps the id: it names the token by its digest only.
+    const token = /token=([^\s&]+)/.exec(text)![1]!;
+    expect(sent[0]!.messageId).toMatch(new RegExp(`^admin-pwd-reset\\.${id}\\.[0-9a-f]{16}$`));
+    expect(sent[0]!.messageId).not.toContain(token.slice(0, 8));
   });
 });
