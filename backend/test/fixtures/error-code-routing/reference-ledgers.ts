@@ -1443,6 +1443,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'expression. `VALIDATION_FAILED` is not reused, because the sentence has to say what a ' +
       'valid value looks like.',
   },
+  PRODUCT_FEED_SCHEDULE_INVALID: {
+    to: 'product_feeds',
+    reason:
+      'Minted by issue #3271 for a feed schedule that can never run: a field out of range, a ' +
+      'step below 1, a reversed range, a day no chosen month has, or not five numeric fields ' +
+      '(`details.code`). It was `VALIDATION_FAILED` with an English literal the envelope never ' +
+      'replaces; the sentence has to name the field that is wrong, in the reader\'s language. ' +
+      'The raise sites are the module\'s admin routes and `product-feed.service.ts`.',
+  },
   RETURN_SAVED_VIEW_NAME_TAKEN: {
     to: 'returns',
     reason:
