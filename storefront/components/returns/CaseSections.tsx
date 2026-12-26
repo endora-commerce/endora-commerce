@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { codeLabel } from '../../lib/account/labels';
 import type { MessageKey } from '../../lib/i18n/messages';
-import { formatBytes } from '../../lib/returns/attachments';
+import { fileExtension, formatBytes } from '../../lib/returns/attachments';
 import type { CaseView, CaseViewFile } from '../../lib/returns/caseView';
 
 /**
@@ -21,7 +21,7 @@ export function CaseFileLink({ file, t, locale }: { file: CaseViewFile; t: T; lo
         <img src={file.href} alt="" loading="lazy" />
       ) : (
         <span className="b2b-stacked__file-icon" aria-hidden="true">
-          {t('returns.attachments.documentIcon')}
+          {fileExtension(file.filename) ?? t('returns.attachments.file')}
         </span>
       )}
       <span className="b2b-stacked__file-name">{file.filename}</span>
@@ -58,7 +58,7 @@ export function CaseItems({ view, t, locale }: { view: CaseView; t: T; locale: s
             {it.description ? (
               <>
                 <dt>{t('returns.case.description')}</dt>
-                <dd>{it.description}</dd>
+                <dd className="whitespace-pre-line">{it.description}</dd>
               </>
             ) : null}
           </dl>
