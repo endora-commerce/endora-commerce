@@ -16,6 +16,7 @@ const decision: SettlementDecision = {
   resolutionType: 'refund',
   refundPaymentMethodId: 'method-1',
   createCorrection: true,
+  lowersDebt: false,
   decidedAt: '2026-12-26T08:00:00.000Z',
   timeZone: 'Europe/Warsaw',
   lines: [
