@@ -71,6 +71,12 @@ describe('taxIdProblem', () => {
     expect(taxIdProblem({ taxId: 'GB123456789', country: 'gb' })).toBeNull();
   });
 
+  it('reads dots as the registry lookup and the admin form do (review of #3335)', () => {
+    expect(taxIdProblem({ taxId: 'PL123.456.32.18', country: 'PL' })).toBeNull();
+    expect(taxIdProblem({ taxId: '526.000.00.05', country: 'PL' })).toBeNull();
+    expect(taxIdProblem({ taxId: '526.000.00.06', country: 'PL' })).toBe(TAX_ID_CHECKSUM_PROBLEM);
+  });
+
   it('reads the country in any case', () => {
     expect(taxIdProblem({ taxId: '1234567890', country: 'pl' })).toBe(TAX_ID_CHECKSUM_PROBLEM);
   });
@@ -81,6 +87,7 @@ describe('sameTaxId', () => {
     expect(sameTaxId('PL1234567890', '123-456-78-90')).toBe(true);
     expect(sameTaxId('1234567890', 'pl 1234567890')).toBe(true);
     expect(sameTaxId('PL1234567890', 'PL1234567891')).toBe(false);
+    expect(sameTaxId('PL1234567890', '123.456.78.90')).toBe(true);
   });
 
   it('keeps another country’s prefix, and nothing equals a missing id', () => {
