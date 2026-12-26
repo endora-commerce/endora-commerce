@@ -96,7 +96,7 @@ export async function debitNoteDefinition(note: DebitNote, prose: DebitNoteProse
             { ...stacked(...(await say('pdf.column.name')), FONT_SIZE), bold: true },
             { ...stacked(...(await say('debitNote.column.amount')), FONT_SIZE), bold: true, alignment: 'right' },
           ],
-          ...note.lines.map((l): TableCell[] => [String(l.ordinal), stacked(l.name, l.secondaryName, FONT_SIZE), { text: amount(l.amount), alignment: 'right' as const }]),
+          ...note.lines.map((l): TableCell[] => [String(l.ordinal), stacked(l.name, l.secondaryName, FONT_SIZE), { text: amount(l.amount), alignment: 'right' as const, noWrap: true }]),
         ],
       },
       layout: 'lightHorizontalLines',
