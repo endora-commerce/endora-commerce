@@ -188,6 +188,19 @@ describe('offer page — descriptions and separators (208 T055)', () => {
     expect(pl).toMatch(/Opis od sprzedawcy:<\/span>(?:<!-- -->)?\s*(?:<!-- -->)?Oak, matt/);
   });
 
+  it('in a narrow table says the quantity and the prices under the product, and folds their columns (issue #3339)', async () => {
+    const html = (await render({
+      ...base,
+      items: [item(1, { quantity: 3, agreedUnitPrice: 9.5, desiredUnitPrice: 8 }), item(2, { quantity: 4, agreedUnitPrice: null })],
+    })).replace(/<!-- -->/g, '');
+    const lines = [...html.matchAll(/<small aria-hidden="true"[^>]*@min-\[600px\]:hidden[^>]*>([\s\S]*?)<\/small>/g)].map((m) =>
+      m[1]!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+    );
+    expect(lines).toEqual(['3 × PLN 9.50 net Requested price net: PLN 8.00', 'Quantity: 4']);
+    // Three headings and three cells per line; the product and the total keep their room.
+    expect(html.match(/<t[hd] class="@max-\[600px\]:w-0 /g)).toHaveLength(3 + 2 * 3);
+  });
+
   it('section totals are unchanged by separators', async () => {
     const withSeparators = await render(parityDetail());
     const without = await render({ ...parityDetail(), separators: [] });

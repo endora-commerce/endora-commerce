@@ -42,6 +42,7 @@ import type {
   OrganizationPermissionPort,
   OrganizationRestrictionPort,
   OrganizationRoleReadPort,
+  OrganizationMailChannelPort,
   OrganizationTaxProfilePort,
   PermissionReadPort,
   PersonalOrganizationPort,
@@ -66,6 +67,7 @@ import {
   lazyPort,
   deferRequireAdmin,
   deferRequireAdminAny,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type {
@@ -130,7 +132,6 @@ import { InvitationCreateLimit, type InvitationCreateLimitStore } from './servic
 import { EmailVerificationDelivery } from './services/email-verification-delivery.js';
 import { ownMailChannelId } from './services/mail-channel.js';
 import { EmailVerificationResendLimit } from './services/email-verification-resend-limit.js';
-import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import {
   createEmailVerificationRequestProducer,
   emailVerificationProcessor,
@@ -156,7 +157,6 @@ import {
 } from './services/sales-rep-assignment-service.js';
 import { OrgRegistrationNotifier } from './services/org-registration-notifier.js';
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
-import { invitationEmailLanguage } from './services/invitation-email-language.js';
 import { registrationEmailLanguage } from './services/registration-email-language.js';
 import { Organization } from './entities/organization.entity.js';
 import { OrganizationRole } from './entities/organization-role.entity.js';
@@ -568,6 +568,19 @@ export function registerModule(ctx: ModuleContext): void {
   /** The sales channels an Organization is connected to, through the kernel's membership reader, read per call. */
   const connectedChannels = (organizationId: string) =>
     lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity('organization', organizationId);
+
+  /** The channel an e-mail to a customer of the Organization is written on when no request names one. */
+  const mailChannelIdFor = async (organizationId: string): Promise<string> => {
+    const organization = isUuidShape(organizationId)
+      ? await cradle().emFactory().findOne(Organization, { id: organizationId })
+      : null;
+    const own = organization ? ownMailChannelId(organization, await connectedChannels(organizationId)) : null;
+    return own ?? (await cradle().salesChannelResolutionPort.getSystemDefault()).id;
+  };
+  ctx.di.providePort(
+    'organizationMailChannelPort',
+    ctx.asFunction((): OrganizationMailChannelPort => ({ mailChannelIdFor })).singleton(),
+  );
 
   const moderationPolicy = ctx.policyPoint(ORGANIZATION_POLICY_POINTS.moderation, {
     default: moderationDefaultRule(
@@ -1090,10 +1103,8 @@ export function registerModule(ctx: ModuleContext): void {
             // role Command `customer_accounts` publishes (research R-22).
             organizationRoles: lazyPort<OrganizationRoleReadPort>(ctx, 'organizationRoleReadPort'),
             customerAccountRoles: lazyPort<CustomerAccountRoleCommandPort<EntityManager>>(ctx, 'customerAccountRoleCommandPort'),
-            // #667 — the invitation e-mail's role label is written in the
-            // language the template path sends in: the system-default channel's.
-            // Issue #2457 — any enabled translation language, not only English or Polish.
-            resolveEmailLanguage: () => invitationEmailLanguage(cradle().salesChannelResolutionPort),
+            companyChannel: async (organizationId) =>
+              cradle().salesChannelResolutionPort.getById(await mailChannelIdFor(organizationId)),
             // Registered unconditionally. Before T138 each of these four was an
             // optional argument, and an omitted one silently removed a route
             // surface: no `restrictionService` meant no storefront preflight,
@@ -1623,13 +1634,9 @@ export function registerModule(ctx: ModuleContext): void {
           new EmailVerificationDelivery({
             emFactory,
             accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
-            accountChannelId: async (organizationId) => {
-              const organization = await emFactory().findOne(Organization, { id: organizationId });
-              const own = organization ? ownMailChannelId(organization, await connectedChannels(organizationId)) : null;
-              return own ?? (await cradle().salesChannelResolutionPort.getSystemDefault()).id;
-            },
+            accountChannelId: mailChannelIdFor,
             channelById: (salesChannelId) => cradle().salesChannelResolutionPort.getById(salesChannelId),
-            originFor: createStorefrontOriginResolver(
+            originFor: createStorefrontAddressResolver(
               (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
               storefrontBaseUrl,
             ),

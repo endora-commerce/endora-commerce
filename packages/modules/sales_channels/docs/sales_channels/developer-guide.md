@@ -165,6 +165,12 @@ hand — the derivation lives in `@endora-commerce/contracts`:
   requested language when the channel serves it, else the channel default; the logical
   path when no channel is known. **Every e-mail, redirect or feed that links a storefront
   page goes through this or `productPath`.**
+- `createStorefrontAddressResolver(readSetting, storefrontBaseUrl)` and
+  `storefrontAddressFor(readSetting, salesChannelId)`, from `@endora-commerce/platform/kernel` —
+  what goes before that path: the address of the channel's shop, from its *Storefront URL*, else
+  `STOREFRONT_BASE_URL`. The first always answers an address, the second `null` when none is
+  configured. `readSetting` is your module's read of `sales_channels.storefront_url` through
+  `settingsReadPort`. Take the path's channel and the address's channel from one place.
 - `productPath({ key, languageCode, channel })` — a product page. It used to take
   `channelDefaultLanguage` and append `?lang=`; it now takes `channel` and never appends
   `?lang=`. `productDefaultPath(key)` is the unprefixed `x-default` target.

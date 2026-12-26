@@ -15,8 +15,8 @@ import { Organization } from '../entities/organization.entity.js';
 import { OrganizationInvitation } from '../entities/organization-invitation.entity.js';
 import type { OrganizationRole } from '../entities/organization-role.entity.js';
 import type { Command } from '@endora-commerce/platform/commands';
-import { currentSalesChannel } from '@endora-commerce/platform/kernel';
-import { storefrontPagePathFor } from '@endora-commerce/contracts';
+import { currentSalesChannel, messageLanguageOf } from '@endora-commerce/platform/kernel';
+import { storefrontPagePathFor, type ChannelUrlFacts } from '@endora-commerce/contracts';
 import { buildInvitationEmail, invitationLinkOf } from '../email-templates/invitation.js';
 import { makeAcceptOrganizationInvitationCommand } from '../commands/organization-invite-accept.command.js';
 import { makeCreateOrganizationInvitationCommand } from '../commands/organization-invitation-create.command.js';
@@ -77,7 +77,15 @@ export interface InviteOptions {
    * address outside their Organization.
    */
   readonly refuseAddressOfAnotherOrganization?: boolean;
+  /**
+   * Send the invitation for the invited company's own channel and not the request's: an operator's
+   * request comes from the Admin UI, and the invitee is a buyer of the company's shop.
+   */
+  readonly onCompanyChannel?: boolean;
 }
+
+/** What the invitation takes from its sales channel: address, language prefix, language, template and wording. */
+export type InvitationChannel = ChannelUrlFacts & { readonly id: string };
 
 /**
  * `customer_accounts`' published read and write (feature 075, Phase C).
@@ -103,8 +111,8 @@ export interface InvitationServiceDeps {
   /** Runs the invitation Commands: create, revoke and accept (Principle XIII). */
   readonly commandBus: { run<T>(command: Command<T>): Promise<T> };
   readonly mailer?: EmailMailerPort | null;
-  /** Storefront base used when building the redemption link. */
-  readonly acceptBaseUrl?: string;
+  /** The address the redemption link starts with, for the sales channel the invitation is sent on (issue #3206). */
+  readonly acceptBaseUrlFor?: (salesChannelId: string | null) => Promise<string>;
   readonly events?: OrganizationEventBus;
   readonly templateEmail?: OrgTemplateEmail;
   /**
@@ -113,19 +121,10 @@ export interface InvitationServiceDeps {
    */
   readonly translate?: OrganizationsTranslate;
   /**
-   * The language the template e-mail is written in — the system-default sales
-   * channel's, which is what `templateEmailPort` resolves (the invitee's own
-   * language is not known), as an enabled translation language (issue #2457).
-   * Absent, English.
+   * The channel an e-mail to a customer of the Organization is written on when no request names one
+   * ({@link InviteOptions.onCompanyChannel}). Absent, none: English, without a language prefix.
    */
-  readonly resolveEmailLanguage?: () => Promise<TranslationLanguage>;
-  /**
-   * The sales channel the invitation is for — the one its accept link is built
-   * on, `currentSalesChannel()` by default — whose wording its role label uses
-   * (spec 206, FR-008). Named explicitly: an operator invites from an admin
-   * path, whose ambient scope is the instance, and the invitee is a buyer.
-   */
-  readonly invitationChannel?: () => string | null;
+  readonly companyChannel?: (organizationId: string) => Promise<InvitationChannel | null>;
   /**
    * `specs/189-command-middleware/` D-296.15 — this module's grant to claim
    * `customer_account.create` as the invitee's own write, from
@@ -137,12 +136,10 @@ export interface InvitationServiceDeps {
 
 export class InvitationService {
   private readonly mailer: EmailMailerPort | null;
-  private readonly acceptBaseUrl: string;
   private readonly templateEmail: OrgTemplateEmail;
 
   constructor(private readonly deps: InvitationServiceDeps) {
     this.mailer = deps.mailer ?? null;
-    this.acceptBaseUrl = deps.acceptBaseUrl ?? 'https://storefront.local';
     this.templateEmail = deps.templateEmail ?? noopOrgTemplateEmail;
   }
 
@@ -194,6 +191,12 @@ export class InvitationService {
       }
     }
 
+    // One channel for all of the e-mail. Read before anything is written, so a failure leaves no invitation behind.
+    const channel: InvitationChannel | null =
+      (options.onCompanyChannel ? null : currentSalesChannel()) ??
+      (await this.deps.companyChannel?.(actor.organizationId)) ??
+      null;
+
     const rawToken = randomBytes(32).toString('base64url');
     const { invitation, role } = await this.deps.commandBus.run(
       makeCreateOrganizationInvitationCommand({
@@ -217,9 +220,9 @@ export class InvitationService {
       const organizationName = organization?.name ?? 'your organization';
       const acceptUrl = invitationLinkOf({
         rawToken,
-        acceptBaseUrl: this.acceptBaseUrl,
+        acceptBaseUrl: (await this.deps.acceptBaseUrlFor?.(channel?.id ?? null)) ?? 'https://storefront.local',
         // Feature 167 — the invitee's language is not known: the channel default.
-        pagePath: (path) => storefrontPagePathFor({ path, channel: currentSalesChannel() }),
+        pagePath: (path) => storefrontPagePathFor({ path, channel }),
       });
       const message = buildInvitationEmail({
         invitationId: invitation.id,
@@ -227,7 +230,7 @@ export class InvitationService {
         inviterName,
         organizationName,
         // The in-code builder writes English, so it shows the English label.
-        roleLabel: await this.roleLabel(role, 'en'),
+        roleLabel: await this.roleLabel(role, 'en', channel),
         organizationRoleId: invitation.organizationRoleId,
         expiresAt: invitation.expiresAt,
         acceptUrl,
@@ -240,11 +243,13 @@ export class InvitationService {
           organizationName,
           inviterName,
           // #667 — the role's own label, in the language the template is sent in.
-          roleLabel: await this.roleLabel(role, await this.emailLanguage()),
+          roleLabel: await this.roleLabel(role, channel ? messageLanguageOf(channel.defaultLanguage) : 'en', channel),
           acceptUrl,
           expiresOn: invitation.expiresAt.toISOString().slice(0, 10),
         },
         meta: message.meta,
+        salesChannelId: channel?.id ?? null,
+        language: channel?.defaultLanguage ?? null,
       });
       if (!sentViaTemplate && this.mailer) {
         const outcome = await this.mailer.send(message);
@@ -303,18 +308,14 @@ export class InvitationService {
   private async roleLabel(
     role: Pick<OrganizationRole, 'kind' | 'name'>,
     language: TranslationLanguage,
+    channel: InvitationChannel | null,
   ): Promise<string> {
     if (role.kind === 'custom') return role.name ?? '';
     const english = PREDEFINED_ROLE_ENGLISH_NAMES[role.kind];
     if (!this.deps.translate) return english;
     const key = `organizationRoles.${role.kind}.name`;
-    const channel = this.deps.invitationChannel ? this.deps.invitationChannel() : (currentSalesChannel()?.id ?? null);
-    const text = await this.deps.translate(key, language, undefined, { channel });
+    const text = await this.deps.translate(key, language, undefined, { channel: channel?.id ?? null });
     return text === key || text === `organizations.${key}` ? english : text;
-  }
-
-  private async emailLanguage(): Promise<TranslationLanguage> {
-    return this.deps.resolveEmailLanguage ? this.deps.resolveEmailLanguage() : 'en';
   }
 
   /**

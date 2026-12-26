@@ -133,7 +133,7 @@ A private customer gets the `customer_email_verification` e-mail:
 
 It goes out on the sales channel and in the language of the request. After an
 administrator's change these are the channel the customer's organization
-registered on, or else its only channel or the default one, and the e-mail
+registered on, or else its only active channel or the default one, and the e-mail
 language of the account. The wording is a template under
 **Transactional emails**, in English and Polish; the e-mail cannot be switched
 off, and without a template definition it falls back to a plain English message.
@@ -168,6 +168,14 @@ is verified already.
   customerAccountId, salesChannelId, language })` queues the verification e-mail
   of an account that exists, after the caller's own write has committed. It is
   not limited: a route that lets a person ask counts first.
+- **The channel of an e-mail** — `organizationMailChannelPort.mailChannelIdFor(organizationId)`
+  answers the sales channel an e-mail to a customer is written on when no request names one: the
+  channel the Organization registered on, while it is connected to it and the channel is active,
+  else the only active channel it is connected to, else the default one.
+- **The channel of an invitation** — a company administrator's invitation is for the sales channel
+  they sent it on; one sent from the admin panel is for the company's own channel, by the rule above.
+  The e-mail uses that channel's template and default language, and its link opens that channel's
+  shop: its `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`.
 - **Password-reset dispatch** — the self-service reset request sends the
   `customer_password_reset` template, in the language of the request's sales
   channel, with a link to `/password-reset/confirm` on that channel's
@@ -468,9 +476,9 @@ that cannot be sent does not undo the transition.
 The e-mail is written in the language recorded on the buyer's account, with the
 template of the sales channel the company registered on
 (`organizations.registered_sales_channel_id`). When the company is no longer
-connected to that channel, or the channel is not active or was deleted, the
-default channel's template is used. A company registered before 0.117.0 has no such record: its
-only channel is used, and with several the default one. An account with no
+connected to that channel, or the channel is not active or was deleted, the only
+active channel it is connected to is used, and with none or several the default one. The
+same goes for a company registered before 0.117.0, which has no such record. An account with no
 recorded language gets the default language of the channel used.
 
 The legacy `suspended` status was renamed to `blocked` by migration
@@ -1918,7 +1926,7 @@ field (`organization_admin` / `regular_user`) any more.
 - **Invitations.** An invitation names a role of the organization — its Member
   role when the request names none; a role of another organization is `404`.
   The invitation e-mail shows the role's label in the e-mail's language — the
-  system-default sales channel's default language while its primary language is
+  default language of its sales channel while its primary language is
   enabled on the Languages screen, else English (a custom role's own name). The pending list leaves out accepted, revoked and
   expired invitations.
 - **Invitations to an address already in use.** An address that belongs to a

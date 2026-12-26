@@ -18,6 +18,7 @@ import { NavigationFeedback } from '../components/NavigationFeedback';
 import { CartMergeToast } from '../components/CartMergeToast';
 import { CheckoutHeader } from '../components/checkout/CheckoutHeader';
 import { HeaderSwitch } from '../components/HeaderSwitch';
+import { PageShell } from '../components/PageShell';
 import { getActiveMegamenu } from '../lib/api/megamenu';
 import { getServerContext } from '../lib/server-context';
 import { LocalePathProvider } from '../lib/i18n/localized-link';
@@ -218,11 +219,11 @@ export default async function RootLayout({
         theme={{ code: DEFAULT_STOREFRONT_THEME_CODE, unknownRequest: null }}
       >
         {robotsDefault !== null ? <meta name="robots" content={robotsDefault} /> : null}
-        <div className="flex min-h-screen flex-col bg-bg">
+        <PageShell>
           <main id="main-content" tabIndex={-1} className="flex-1">
             {children}
           </main>
-        </div>
+        </PageShell>
       </StorefrontDocument>
     );
   }
@@ -342,7 +343,7 @@ export default async function RootLayout({
         locale={locale}
         channel={ctx.salesChannelCode}
       >
-        <div className="flex min-h-screen flex-col bg-bg">
+        <PageShell>
           {/* Bypass Blocks (WCAG 2.4.1). The first tab stop on every page,
               visible only while focused, so a keyboard reader is not made to
               traverse the header and the megamenu on every navigation. It is
@@ -456,7 +457,7 @@ export default async function RootLayout({
               account: t('nav.account'),
             }}
           />
-        </div>
+        </PageShell>
       </DictionaryProvider>
       <PwaRegister locale={locale} />
       <SpeculationRules enabled={speculation.enabled} eagerness={speculation.eagerness} />

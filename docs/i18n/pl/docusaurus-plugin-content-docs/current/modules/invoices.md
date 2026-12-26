@@ -337,6 +337,21 @@ zapłacono więcej niż kwota brutto, do zapłaty jest 0, a faktura podaje róż
 (`overpayment` w API, wiersz *Nadpłata* na ekranie panelu i na PDF — etykieta jest ustawieniem
 bloku podsumowania i tam można ten wiersz ukryć).
 
+Korekta, która zmniejsza kwotę, nie wzywa do zapłaty (zgłoszenie #3282): jej kwota do zapłaty wynosi
+0, a `reductionAmount` podaje, o ile zmniejsza ona kwotę brutto. Taka jest każda korekta wystawiona
+przez platformę; korekta zaimportowana jest taka, gdy jej suma jest ujemna, a przy sumie dodatniej
+zwiększa kwotę i zachowuje kwotę do zapłaty. `correctedInvoice` wskazuje korygowaną fakturę: jej
+numer, datę wystawienia i, gdy jest zapisany, numer KSeF. Ekran panelu podaje odnośnik do niej
+i pokazuje zmniejszenie zamiast wierszy *Zapłacono* i *Do zapłaty*. Zapisane kwoty zachowują wartości
+i znaki.
+
+PDF takiej korekty drukuje, w języku dokumentu, *Dotyczy faktury: … z dnia …* pod tytułem, *Numer KSeF
+faktury korygowanej*, gdy ten numer jest zapisany, oraz *Kwota zmniejszenia (na korzyść nabywcy)*
+zamiast wierszy zapłacono, do zapłaty, nadpłata i razem. Przełączniki i etykiety tych wierszy w bloku
+podsumowania jej nie dotyczą. Treść nie mówi, czy pieniądze już zwrócono, więc dokument brzmi tak samo
+każdego dnia. Korekta wystawiona przed wprowadzeniem tej treści zachowuje wydruk, z którym została
+wystawiona (`correctionWording: null`).
+
 ## Zamówienia opłacane przez płatnika powiązanego {#orders-paid-by-a-related-payer}
 
 Zamówienie złożone z płatnikiem powiązanym (moduł *Related payers*) ma migawkę danych rozliczeniowych
@@ -476,7 +491,12 @@ Blok logo drukuje obraz wybrany z biblioteki zasobów. PDF nie wczytuje niczego 
 internetowego: szablon, który wskazuje logo adresem URL, jest odrzucany przy zapisie, a szablon
 zapisany wcześniej drukuje się bez logo, dopóki obraz nie zostanie wybrany z biblioteki.
 
-Numer KSeF jest drukowany dokładnie raz: przez umieszczony blok, który go drukuje, a w przeciwnym razie
+Blok uwag albo stopki może wydrukować wartości korekty przez `{{var invoice.correctedNumber}}`,
+`{{var invoice.correctedIssuedAt}}`, `{{var invoice.correctedKsefNumber}}` i
+`{{var invoice.reduction}}`. Na każdym innym dokumencie i na korekcie z wcześniejszym wydrukiem są
+puste.
+
+Własny numer KSeF dokumentu jest drukowany dokładnie raz: przez umieszczony blok, który go drukuje, a w przeciwnym razie
 przez nagłówek.
 
 Dawne API administracji szablonami faktur (`/api/v1/admin/invoice-templates*`) zostało wycofane;

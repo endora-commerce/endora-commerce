@@ -162,6 +162,7 @@ export const auth = defineMessages({
       'Your account requires two-step verification. Add this account to your authenticator app, then enter a code.',
     'auth.mfaSetup.submit': 'Confirm and continue',
     'auth.mfaSetup.failed': 'Setup failed. Please try again.',
+    'auth.mfa.unavailable': 'Two-step verification is not available at the moment. Please contact the store.',
     // The account security page.
     'auth.security.heading': 'Account security',
     // Issue #3221 — instead of the forms, where the store has no encryption key.
@@ -377,6 +378,7 @@ export const auth = defineMessages({
       'Twoje konto wymaga weryfikacji dwuetapowej. Dodaj to konto do aplikacji uwierzytelniającej, a następnie wpisz kod.',
     'auth.mfaSetup.submit': 'Potwierdź i kontynuuj',
     'auth.mfaSetup.failed': 'Konfiguracja nie powiodła się. Spróbuj ponownie.',
+    'auth.mfa.unavailable': 'Weryfikacja dwuetapowa jest w tej chwili niedostępna. Skontaktuj się ze sklepem.',
     'auth.security.heading': 'Bezpieczeństwo konta',
     'auth.security.notSetUp': 'Ten sklep nie oferuje weryfikacji dwuetapowej.',
     'auth.security.start.heading': 'Weryfikacja dwuetapowa',
