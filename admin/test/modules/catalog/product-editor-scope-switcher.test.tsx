@@ -75,11 +75,13 @@ describe('the scope switcher (feature 174, US5)', () => {
     const view = renderEditor(ProductEditor, { url: `/catalog/products/11111111-1111-4111-8111-111111111170?scope=channel&channel=${CH_RETAIL}` });
     const language = await screen.findByLabelText(en['productEditor.scope.languageSelect']!);
     await waitFor(() => expect(language).not.toBeDisabled());
-    expect(within(language).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      en['productEditor.scope.allLanguages'],
-      'Polish',
-      'English',
-    ]);
+    await waitFor(() =>
+      expect(within(language).getAllByRole('option').map((o) => o.textContent)).toEqual([
+        en['productEditor.scope.allLanguages'],
+        'Polish',
+        'English',
+      ]),
+    );
     fireEvent.change(language, { target: { value: 'pl-PL' } });
     await waitFor(() => expect(currentSearch(view).get('scope')).toBe('cl'));
     expect(currentSearch(view).get('language')).toBe('pl-PL');

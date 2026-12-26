@@ -293,7 +293,7 @@ export class CategoryAdminService {
     );
   }
 
-  /** Issue #3087 — the slugs the 0.117.0 upgrade replaced, by category id. */
+  /** Issues #3087, #3088 — the slugs a category had before, by category id. */
   async formerSlugs(): Promise<Map<string, string[]>> {
     return formerCategorySlugs(this.emFactory());
   }

@@ -7,8 +7,8 @@ import { ComparisonTable } from '../../components/ComparisonTable';
 import { SharedComparisonTable } from '../../components/SharedComparisonTable';
 
 /**
- * A comparison carries the net price alone, without the VAT rate. Both tables printed the raw amount
- * ("349 PLN"); they show it as the language writes it and say that it is net.
+ * Issue #3195 — a column shows its price as the store shows prices to this reader. A backend that sends no
+ * display mode sends the net alone, and both tables say that it is net.
  */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,7 +23,7 @@ const column = (id: string, amount: number | null) => ({
   available: true,
   addedAt: '2026-12-24T10:00:00.000Z',
 });
-const view: ComparisonOwnerView = {
+let view: ComparisonOwnerView = {
   id: 'c',
   shareToken: 'token-token',
   displayMode: 'all',
@@ -77,5 +77,26 @@ describe.each([
 
   it('does so in English', async () => {
     expect(await prices(table('en-US'))).toEqual(['PLN 1,349.00 net', 'PLN 14.4925 net', '—']);
+  });
+
+  it.each([
+    ['gross_only', ['PLN 108.00 gross', 'PLN 100.00 net', '—']],
+    ['both', ['PLN 100.00 net', 'PLN 100.00 net', '—']],
+    ['net_only', ['PLN 100.00', 'PLN 100.00', '—']],
+  ] as const)('on a store in %s, each column at its own VAT rate, a column without one net', async (priceDisplayMode, expected) => {
+    const before = view;
+    view = {
+      ...before,
+      products: [
+        { ...column('a', 100), priceDisplayMode, vatRate: 0.08 },
+        { ...column('b', 100), priceDisplayMode, vatRate: null },
+        { ...column('c', null), priceDisplayMode, vatRate: 0.08 },
+      ],
+    };
+    try {
+      expect(await prices(table('en-US'))).toEqual(expected);
+    } finally {
+      view = before;
+    }
   });
 });

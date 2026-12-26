@@ -205,6 +205,7 @@ export const manifest = defineModuleManifest({
     // Issue #86 — the two refusals `CartService.addItem` raised as
     // `VALIDATION_FAILED`, a code whose message the envelope never replaces.
     { code: 'CART_PRODUCT_QUOTE_ONLY' },
+    { code: 'CART_PRODUCT_COMPOSITE' },
     { code: 'CART_QUANTITY_INVALID' },
     // A cart line is ordered at its stored price, so a line with no price to
     // store is refused rather than stored at zero.

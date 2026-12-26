@@ -7,6 +7,7 @@ import {
   escapeLikePattern,
   type SubscriberConsentCsvEntry,
   type SubscriberConsentRecord,
+  type CustomerNewsletterSubscriptions,
   type SubscriberDetail,
   type SubscriberListQuery,
   type SubscriberListResponse,
@@ -19,6 +20,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { makeDeactivateSubscriberCommand } from '../commands/deactivate-subscriber.command.js';
 import { makeDeleteSubscriberCommand } from '../commands/delete-subscriber.command.js';
 import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
+import type { NewsletterAccountLinkService } from './account-link.service.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterTag } from '../entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
@@ -42,6 +44,7 @@ export class NewsletterSubscriberAdminService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly commandBus: CommandBus,
+    private readonly links: Pick<NewsletterAccountLinkService, 'heldByAnother'>,
   ) {}
 
   /**
@@ -132,6 +135,28 @@ export class NewsletterSubscriberAdminService {
       page: query.page,
       pageSize: query.pageSize,
       total,
+    };
+  }
+
+  /** The active and waiting subscriptions of one customer account, and the one that has only its address. Not one whose address another account has verified since. */
+  async forAccount(account: { readonly id: string; readonly email: string }): Promise<CustomerNewsletterSubscriptions> {
+    const em = this.emFactory();
+    const rows = await em.find(
+      NewsletterSubscriber,
+      {
+        status: { $in: ['active', 'pending'] },
+        $or: [{ customerAccountId: account.id }, { customerAccountId: null, email: account.email.toLowerCase() }],
+      },
+      { orderBy: { createdAt: 'desc', id: 'desc' } },
+    );
+    const tagMap = await this.tagsFor(em, rows.map((row) => row.id));
+    const summary = (row: NewsletterSubscriber): SubscriberSummary => this.toSummary(row, tagMap.get(row.id) ?? []);
+    const unowned = rows.find((row) => !row.customerAccountId);
+    const owned = rows.filter((row) => row.customerAccountId);
+    const held = await this.links.heldByAnother(account.id, owned);
+    return {
+      owned: owned.filter((row) => !held.has(row.id)).map(summary),
+      sameAddress: unowned ? summary(unowned) : null,
     };
   }
 

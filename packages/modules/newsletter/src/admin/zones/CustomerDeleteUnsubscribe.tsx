@@ -1,30 +1,34 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AdminZoneProps, SubscriberSummary } from '@endora-commerce/contracts';
+import type { AdminZoneProps, CustomerNewsletterSubscriptions } from '@endora-commerce/contracts';
 import { ApiError, useAuth, useSaveParticipant, type SaveParticipantHandlers } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { Checkbox } from '@endora-commerce/admin-kit/ui';
 import { newsletterClient } from '../api/newsletter-client.js';
 
 interface Choice {
+  /** The subscriptions the account owns. */
   readonly unsubscribe: boolean;
+  /** The one that has only the account's address. */
+  readonly sameAddress: boolean;
 }
 
 type Read =
   | { readonly phase: 'loading' }
   | { readonly phase: 'none' }
   | { readonly phase: 'failed' }
-  | { readonly phase: 'found'; readonly subscribers: readonly SubscriberSummary[] };
+  | { readonly phase: 'found'; readonly subscriptions: CustomerNewsletterSubscriptions };
 
 /** The state before the operator's answer: the subscription goes on. */
-const KEEPS: Choice = { unsubscribe: false };
-const STOPS: Choice = { unsubscribe: true };
+const KEEPS: Choice = { unsubscribe: false, sameAddress: false };
+const STOPS: Choice = { unsubscribe: true, sameAddress: false };
 
-/** The account's own subscriptions that still receive, or wait to receive, the newsletter. */
+/** The subscriptions that still receive, or wait to receive, the newsletter. */
 async function readSubscriptions(customerAccountId: string): Promise<Read> {
   try {
-    const page = await newsletterClient.listSubscribers({ customerAccountId, pageSize: 200 });
-    const subscribers = page.items.filter((item) => item.status === 'active' || item.status === 'pending');
-    return subscribers.length === 0 ? { phase: 'none' } : { phase: 'found', subscribers };
+    const subscriptions = await newsletterClient.accountSubscriptions(customerAccountId);
+    return subscriptions.owned.length === 0 && subscriptions.sameAddress === null
+      ? { phase: 'none' }
+      : { phase: 'found', subscriptions };
   } catch (err) {
     // Switched off since the dialog opened: there is nothing to ask.
     if (err instanceof ApiError && err.envelope.error.code === 'MODULE_DISABLED') return { phase: 'none' };
@@ -36,9 +40,10 @@ async function readSubscriptions(customerAccountId: string): Promise<Read> {
  * `newsletter`'s question in the dialog that deletes a customer
  * (`customer.delete.choices`): should the subscription end with the account.
  *
- * Preselected, and asked only when the account owns an active or pending
- * subscription — by owner, never by address, as the erasure matches them. The
- * dialog writes it after the deletion, through this module's own unsubscribe
+ * Preselected for an active or pending subscription the account owns, as the
+ * erasure matches them. One that has only the account's address is said to be
+ * there and is **not** preselected: nobody has shown whose it is, so the
+ * operator decides. The dialog writes it after the deletion, through this module's own unsubscribe
  * route, so the Command, its audit entry and the withdrawn consent records are
  * those of any other unsubscribe.
  *
@@ -55,8 +60,6 @@ export function CustomerDeleteUnsubscribe({
 }: AdminZoneProps<'customer.delete.choices'>): ReactNode {
   const t = useTranslation('newsletter');
   const canRead = useAuth().hasPermission('newsletter:read');
-  const checkboxId = useId();
-  const helpId = useId();
   const [read, setRead] = useState<Read>({ phase: 'loading' });
   const shown = useRef<Read['phase']>('loading');
   shown.current = read.phase;
@@ -66,7 +69,8 @@ export function CustomerDeleteUnsubscribe({
 
   const handlers = useMemo<SaveParticipantHandlers<Choice>>(
     () => ({
-      changeCount: (draft, baseline) => (draft.unsubscribe && !baseline.unsubscribe ? 1 : 0),
+      changeCount: (draft, baseline) =>
+        Number(draft.unsubscribe && !baseline.unsubscribe) + Number(draft.sameAddress && !baseline.sameAddress),
       validate: async () => {
         const seen = shown.current;
         const answer = await pending.current;
@@ -79,7 +83,9 @@ export function CustomerDeleteUnsubscribe({
       save: async (draft) => {
         const answer = await pending.current;
         if (answer?.phase === 'found') {
-          for (const { id } of answer.subscribers) {
+          const { owned, sameAddress } = answer.subscriptions;
+          const chosen = [...(draft.unsubscribe ? owned : []), ...(draft.sameAddress && sameAddress ? [sameAddress] : [])];
+          for (const { id } of chosen) {
             if (done.current.has(id)) continue;
             const { version } = await newsletterClient.getSubscriber(id);
             await newsletterClient.unsubscribe(id, version, t('customerDelete.reason'));
@@ -108,7 +114,7 @@ export function CustomerDeleteUnsubscribe({
     setChoice.current(STOPS);
     void request.then((answer) => {
       if (!alive) return;
-      if (answer.phase !== 'found') setChoice.current(KEEPS);
+      if (answer.phase !== 'found' || answer.subscriptions.owned.length === 0) setChoice.current(KEEPS);
       setRead(answer);
     });
     return (): void => {
@@ -118,21 +124,58 @@ export function CustomerDeleteUnsubscribe({
 
   if (read.phase === 'failed') return <p role="alert">{t('customerDelete.readFailed')}</p>;
   if (read.phase !== 'found') return null;
+  const { owned, sameAddress } = read.subscriptions;
+  const choice = draft ?? (owned.length > 0 ? STOPS : KEEPS);
+  return (
+    <div className="space-y-3">
+      {owned.length > 0 ? (
+        <Option
+          label={t('customerDelete.label')}
+          help={t('customerDelete.help')}
+          checked={choice.unsubscribe}
+          onChange={(unsubscribe): void => setDraft({ ...choice, unsubscribe })}
+        />
+      ) : null}
+      {sameAddress ? (
+        <Option
+          label={t('customerDelete.addressLabel')}
+          help={t('customerDelete.addressHelp')}
+          checked={choice.sameAddress}
+          onChange={(chosen): void => setDraft({ ...choice, sameAddress: chosen })}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function Option({
+  label,
+  help,
+  checked,
+  onChange,
+}: {
+  readonly label: string;
+  readonly help: string;
+  readonly checked: boolean;
+  readonly onChange: (checked: boolean) => void;
+}): ReactNode {
+  const checkboxId = useId();
+  const helpId = useId();
   return (
     <div className="flex items-start gap-2">
       <Checkbox
         id={checkboxId}
         className="mt-0.5"
-        checked={draft?.unsubscribe ?? true}
+        checked={checked}
         aria-describedby={helpId}
-        onChange={(event): void => setDraft(event.target.checked ? STOPS : KEEPS)}
+        onChange={(event): void => onChange(event.target.checked)}
       />
       <div>
         <label htmlFor={checkboxId} className="font-medium">
-          {t('customerDelete.label')}
+          {label}
         </label>
         <p id={helpId} className="text-muted-foreground">
-          {t('customerDelete.help')}
+          {help}
         </p>
       </div>
     </div>

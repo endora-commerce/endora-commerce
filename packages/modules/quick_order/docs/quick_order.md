@@ -23,6 +23,13 @@ normalized to the same row model and validated against the catalog:
   case-insensitive). Any other column is treated as a **variant attribute
   value** and resolved against the parent product's variant-axis attributes —
   a row resolves only when exactly one purchasable variant matches.
+- Cells may be separated by commas, semicolons or tabs: the import uses the
+  separator with which the header row names both required columns, so a
+  spreadsheet saved as CSV with semicolons reads as one saved with commas.
+- A file without a usable header row answers `summary.missingHeader: true`, and
+  each of its rows is rejected as `malformed_row`. The buyer's and the
+  operator's previews then ask for a first row naming `sku` and `quantity`,
+  separated the same way as the rows.
 - The response partitions rows into `recognized` + `rejected` (each with a
   per-row reason: `sku_missing`, `quantity_invalid`, `product_not_found`,
   `product_archived`, `malformed_row`, `variant_not_resolved`,
@@ -105,7 +112,8 @@ before anything else, for both targets and for buyer and operator alike.
     (`specs/163-product-data-scopes/contracts/consumers.md` row 13).
   - `refused`: the product resolved but the cart would not take the line. The
     entry has `code`, the API error code: `CART_PRODUCT_QUOTE_ONLY`,
-    `CART_PRODUCT_UNPRICED`, `CART_LINE_CAP_EXCEEDED` or
+    `CART_PRODUCT_UNPRICED`, `CART_PRODUCT_COMPOSITE` (a bundle or a grouped
+    product), `CART_LINE_CAP_EXCEEDED` or
     `LINE_QUANTITY_EXCEEDED`.
 
   The response also has `addedCount`, the number of lines added, so

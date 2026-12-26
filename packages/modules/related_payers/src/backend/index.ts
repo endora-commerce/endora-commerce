@@ -24,6 +24,7 @@ import {
   type TransactionalEmailSender,
   type InvoicePdfPort,
   type PaidOrderReadPort,
+  type PaidOrderRecipientsPort,
   type RelatedPayerLinkReadPort,
   type RelatedPayerPolicyPort,
   type RelatedPayerWritePort,
@@ -75,6 +76,7 @@ import {
   RELATED_PAYER_INVITATION_TO_REGISTER_DEFAULT,
   RELATED_PAYER_INVITATION_TO_REGISTER_EMAIL_CODE,
 } from './email-templates/invitation-defaults.js';
+import { PaidOrderRecipientsService } from './services/paid-order-recipients.js';
 import { sendPayerOrderEmails, type PayerOrderEmailCode } from './services/payer-order-emails.js';
 import {
   RELATED_PAYER_ORDER_CANCELLED_DEFAULT,
@@ -356,6 +358,21 @@ export function registerModule(ctx: ModuleContext): void {
               settings.get(RELATED_PAYERS_SETTING_CODES.ENABLED, salesChannelId, z.boolean()),
             defaultChannelId: async () =>
               (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getSystemDefault()).id,
+          }),
+      )
+      .singleton(),
+  );
+
+  // Issue #3387 — who at the payer hears of an order it pays for, read by `invoices`
+  // (`degrades-without`) for the invoice e-mail.
+  ctx.di.providePort<PaidOrderRecipientsPort>(
+    'paidOrderRecipientsPort',
+    ctx
+      .asFunction(
+        () =>
+          new PaidOrderRecipientsService({
+            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            permissions,
           }),
       )
       .singleton(),

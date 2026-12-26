@@ -8,7 +8,7 @@ import {
   CATALOG_WEBHOOK_EVENT_TYPES,
   ERROR_CODES,
   SEARCH_INDEX_PRODUCTS_SYNCED_EVENT,
-  createProductTaxRateResolver,
+  createBuyerTaxRateReader,
   type ListingPriceOrderPort,
   type ListingPricePort,
   type ListingPriceDetailPort,
@@ -109,6 +109,7 @@ import { ProductChannelScope } from './entities/product-channel-scope.entity.js'
 import { ProductContentValue } from './entities/product-content-value.entity.js';
 import { ProductUrlKey } from './entities/product-url-key.entity.js';
 import { CategoryUrlKey } from './entities/category-url-key.entity.js';
+import { CategoryFormerSlug } from './entities/category-former-slug.entity.js';
 import { CategoryUpgradeSlugRename } from './entities/category-upgrade-slug-rename.entity.js';
 import { ProductUrlRedirect } from './entities/product-url-redirect.entity.js';
 import { ProductEditorPreference } from './entities/product-editor-preference.entity.js';
@@ -964,7 +965,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #852 — the buyer's VAT rate per product, by the rule the
             // cart uses: `organizations`' tax profile and `taxes`' rules, both
             // owners non-deactivatable.
-            productTaxRates: createProductTaxRateResolver({
+            productTaxRates: createBuyerTaxRateReader({
               taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
               taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
             }),
@@ -2023,6 +2024,7 @@ export const entities = [
   BundleSlotOption,
   BundleSlot,
   Category,
+  CategoryFormerSlug,
   CategoryUpgradeSlugRename,
   CategoryUrlKey,
   GalleryItemLabel,

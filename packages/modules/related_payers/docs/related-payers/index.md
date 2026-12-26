@@ -101,9 +101,9 @@ Every setting except the activation switch and the time zone can be overridden p
 - **Tax follows the payer.** VAT is computed from the payer's VAT status and its billing
   country, in the preview and at placement alike.
 - **Payment methods follow the payer.** The checkout offers the payment methods the payer is
-  allowed; the credit-limit method is offered when the payer's available credit covers the total,
-  and the order reserves the payer's credit (or its credit owner's, when the payer shares a
-  parent's pool). The buyer's credit is untouched.
+  allowed. The credit-limit method is offered when the payer has a credit limit; the checkout
+  stops an order the payer's available credit does not cover, and a placed order reserves the
+  payer's credit (or its credit owner's, when the payer shares a parent's pool). The buyer's credit is untouched.
 - **Delivery stays the buyer's.** Delivery address and delivery methods are the buyer's own.
 - **The order stays the buyer's.** It belongs to the buyer Organization and carries a *payer*
   block (Organization, name, tax ID, terms). The buyer's account shows *Paid by*; the operator's
@@ -160,6 +160,11 @@ as you wrote it.
 | `related_payer_invitation_to_register` | The contact e-mail | A request names a tax ID with no account, under mode `invite` or when an operator chooses *Send invitation*. |
 | `related_payer_link_revoked` | The other side (both, when an operator or an integration revoked) | A link is revoked. |
 
+The `invoice_issued` e-mail of the *Invoices* module, for an invoice or a corrective invoice of an
+order paid by a payer, goes to the buyer and to the payer's members with *View orders we pay for*,
+each once. It does not depend on the link's payer e-mails, only on whether the store e-mails
+invoices.
+
 An operator bell entry is raised when a request enters the queue.
 
 ## For developers: the automation port
@@ -200,6 +205,10 @@ system scope. `quote_requests` reads it for a quote's payer candidates
 for the operator to pick. `salesChannelId: null` is judged on the default channel. While the
 module is off, `quote_requests` uses no linked payers and the candidates are the head office and
 the branch.
+
+`paidOrderRecipientsPort` (`PaidOrderRecipientsPort.recipientsOf(payerOrganizationId)`) lists the
+payer's active members whose role holds *View orders we pay for*. `invoices` reads it for the
+invoice e-mail; while the module is off, that e-mail goes to the buyer alone.
 
 **Hookable actions.** `related_payers.request.create`, `.request.accept`, `.request.reject`,
 `.request.expire`, `.request.route` and `related_payers.link.revoke` are public, `afterCommit`
