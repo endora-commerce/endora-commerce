@@ -77,6 +77,17 @@ describe('a discount on the lines (issue #926)', () => {
     expect(after.gross).toBe('1567.70');
   });
 
+  it('is 0.02 off with four lines each made free by a promotion of its own: accepted, a promised amount is not changed', () => {
+    // Each discount is the line's own gross, rounded on its own; one line of 100.00 is paid for.
+    const lines = ['23.59', '22.94', '37.72', '14.20', '100.00'].map((net) => ({ net, rate: '0.23' }));
+    const free = ['29.02', '28.22', '46.40', '17.47', '0.00'];
+    const { gross, nets, after } = discounted(lines, moneySum(free), free);
+    expect(gross).toEqual(free);
+    expect(nets).toEqual(['23.59', '22.94', '37.72', '14.20', '0.00']);
+    expect(after.gross).toBe('123.00');
+    expect(moneyDifference(vatByRate(lines, 'fraction').gross, moneySum(free))).toBe('122.98');
+  });
+
   it('never throws, never discounts a line without one, and keeps nothing of a free line, on 20,000 pairs', () => {
     let seed = 64;
     const next = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;

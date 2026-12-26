@@ -922,6 +922,9 @@ w dół: przy dwóch stawkach najwyżej o 0,02. Różnica jest w wierszu produkt
 w dopłacie. Koszyk i checkout przed wyborem dostawy pokazują same produkty, więc ich kwota może się
 tam o tyle samo różnić od wiersza produktów w podsumowaniu; wiersze podsumowania zawsze dają jego
 sumę.
+Gdy co najmniej cztery pozycje z jedną stawką są gratis, każda z osobnej promocji, a obok stoją inne
+towary, różnica przy tej stawce może wynieść 0,02 lub więcej, bo każdy z tych rabatów jest
+zaokrąglany osobno.
 
 Wiersz produktów nigdy nie spada poniżej 0,00. Gdy produkty są darmowe albo za tanie, żeby przyjąć
 różnicę, obniżana jest dopłata za płatność, a gdy jej nie ma, dostawa. Przykład: przy darmowych
