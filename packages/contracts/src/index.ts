@@ -290,6 +290,8 @@ export * from './customer-account-hooks.js';
 export * from './customer-account-form.js';
 // Issue #1844 — `promotions`' promotion and coupon writes.
 export * from './promotion-hooks.js';
+// Issue #3268 — `sales_channels`' channel update.
+export * from './sales-channel-hooks.js';
 // Issue #1906 — `quote_requests`' buyer create-and-submit.
 export * from './quote-request-hooks.js';
 // Issue #1887 — `orders`' placement, one hookable action behind three audit actions.

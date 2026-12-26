@@ -178,6 +178,19 @@ jest tam dawnym adresem innego produktu, nie zostaje dodany:
 
 Żaden klucz nie jest wybierany automatycznie.
 
+## Gdy kanał zmienia języki {#when-a-channel-changes-its-languages}
+
+- **Nowy język** jest odrzucany z kodem `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS`, gdy produkt używałby w
+  nim klucza globalnego, który w tym kanale ma inny produkt. W pozostałych przypadkach usuwane jest
+  przekierowanie, którego klucza używa nowy język: klucz otwiera w nim produkt, a w pozostałych
+  prowadzi do niego przekierowaniem tymczasowym (307).
+- **Usunięty język** mógł być jedynym, który używał klucza kanału albo klucza globalnego produktu. Taki
+  klucz zachowuje wtedy trwałe przekierowanie (308) w każdym z pozostałych języków.
+
+Wpis kanału w dzienniku zdarzeń, `sales_channel.product_url_redirects.follow_languages`, zawiera liczbę
+dodanych i usuniętych przekierowań oraz listę pierwszych 100 z każdej grupy. Sklep uwzględnia zmianę w
+ciągu około minuty.
+
 ## Dwa produkty pod jednym adresem {#two-products-at-one-address}
 
 Kanał sprzedaży ma pod każdym adresem jedną stronę, ale mogą się w nim znaleźć dwa produkty z tym
@@ -228,6 +241,7 @@ zmienia się sam.
 | Kod | Status | Kiedy |
 | --- | --- | --- |
 | `URL_KEY_TAKEN` | 409 | Klucz jest kluczem innego produktu w tym kanale (w dowolnym języku), a dla klucza globalnego — gdziekolwiek; także produkt, którego z powodu klucza nie można dodać do kanału |
+| `CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` | 409 | Kanał sprzedaży nie może oferować nowego języka: jego produkty używałyby klucza, który ma inny produkt |
 | `URL_KEY_REDIRECT_TAKEOVER_REQUIRED` | 409 | Klucz jest przekierowaniem innego produktu, a zapis nie potwierdził przejęcia |
 | `URL_REDIRECT_NOT_FOUND` | 404 | `:redirectId` nie jest przekierowaniem tego produktu |
 | `SCOPE_INVALID` | 422 | Klucz dla kanału, który nie istnieje, albo dla języka, którego kanał nie oferuje |

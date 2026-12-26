@@ -833,6 +833,7 @@ export const manifest = defineModuleManifest({
     { code: 'UNKNOWN_OPTION' },
     { code: 'URL_KEY_REDIRECT_TAKEOVER_REQUIRED' },
     // Issue #3268 — a product that cannot join a sales channel; without a token, a key write.
+    { code: 'CHANNEL_LANGUAGE_URL_KEY_CONFLICTS' },
     { code: 'URL_KEY_TAKEN', tokens: ['joins_channel', 'joins_channel_former', 'joins_channel_hidden'] },
     { code: 'URL_REDIRECT_NOT_FOUND' },
     { code: 'VARIANT_AXIS_MISSING' },

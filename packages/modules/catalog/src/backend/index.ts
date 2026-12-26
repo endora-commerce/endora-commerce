@@ -18,7 +18,7 @@ import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
 import { createCatalogAdminProductVisibility, hiddenProductIds, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
-import { toScopeChannel } from '@endora-commerce/contracts';
+import { SALES_CHANNEL_HOOKABLE_ACTIONS, toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
 import type {
   AdminI18nTranslatePort,
@@ -1669,31 +1669,40 @@ export function registerModule(ctx: ModuleContext): void {
     registry.register(createCategoryAdminSearchProvider({ search: (query) => service.searchCategories(query) }));
   });
 
+  // Issue #3268 — a sales channel has one product per URL key, whoever joins it and whatever it offers.
+  const channelUrlKeys = () =>
+    new UrlKeyService(() => cradle().emFactory(), lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'));
+  /** The products hidden from the acting administrator, left unnamed in a refusal; none for the system. */
+  const hiddenFrom = (adminUserId: string | null) => async (ids: readonly string[]) =>
+    adminUserId === null
+      ? new Set<string>()
+      : hiddenProductIds(cradle().emFactory(), adminProductVisibility, await adminProductVisibility.scopeFor(adminUserId), ids);
+  ctx.commandHooks([
+    {
+      id: 'url-keys-follow-channel-languages',
+      on: SALES_CHANNEL_HOOKABLE_ACTIONS.update,
+      phase: 'beforeCommit',
+      handler: ({ em, data, actor, run }) => channelUrlKeys().followChannelLanguages(em, run, data, hiddenFrom(actor.actorAdminUserId)),
+    },
+  ]);
+  ctx.onBoot(() => {
+    // The kernel's membership mutator asks before it adds a product to a channel. A contribution
+    // hook: presence is asked per mutation.
+    const urlKeys = channelUrlKeys();
+    lazyPort<ChannelMembershipAdmissionRegistryPort>(ctx, 'salesChannelMembershipAdmissionChecks').register({
+      moduleId: 'catalog',
+      entityTypes: ['product'],
+      refusals: (em, { channelId, entityIds, actorAdminUserId }) =>
+        urlKeys.joinRefusals(em, { channelId, productIds: entityIds }, hiddenFrom(actorAdminUserId)),
+    });
+  });
+
   /**
    * `specs/213-url-redirects/` T041 and T041b — the `product` and `category` address sources for
    * `url_redirects`' entity targets and, for categories, its automatic redirects. A **contribution**
    * hook: it pushes inert sources into the ungated registry and does nothing else, so it carries no
    * presence probe; the registry lists only sources whose contributor is present.
    */
-  ctx.onBoot(() => {
-    // Issue #3268 — a sales channel has one product per URL key. The kernel's membership mutator asks
-    // before it adds a product to a channel. A contribution hook: presence is asked per mutation.
-    const urlKeys = new UrlKeyService(() => cradle().emFactory(), lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'));
-    lazyPort<ChannelMembershipAdmissionRegistryPort>(ctx, 'salesChannelMembershipAdmissionChecks').register({
-      moduleId: 'catalog',
-      entityTypes: ['product'],
-      refusals: (em, { channelId, entityIds, actorAdminUserId }) =>
-        urlKeys.joinRefusals(
-          em,
-          { channelId, productIds: entityIds },
-          async (ids) =>
-            actorAdminUserId === null
-              ? new Set<string>()
-              : hiddenProductIds(cradle().emFactory(), adminProductVisibility, await adminProductVisibility.scopeFor(actorAdminUserId), ids),
-        ),
-    });
-  });
-
   ctx.onBoot(() => {
     const registry = lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry');
     registry.register(
