@@ -144,8 +144,8 @@ describe('sample order texts accept labels', () => {
       [
         '  Zwischensumme: 100.00 PLN',
         '  Versand net: 13.00 PLN',
-        '  Zahlungszuschlag net: 2.04 PLN',
-        '  MwSt. 23%: 26.45 PLN',
+        '  Zahlungszuschlag net: 2.03 PLN',
+        '  MwSt. 23%: 26.46 PLN',
         '  Gesamt: 141.49 PLN',
       ].join('\n'),
     );

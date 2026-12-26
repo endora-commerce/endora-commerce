@@ -47,11 +47,15 @@ export interface OrderLineMoney {
  *
  * exactly. The discount is subtracted from the gross, without tax of its own
  * (issue #926). Where the VAT method cannot produce a rate's gross the total is
- * a grosz off "goods gross + charges" (owner ruling E-904-6 of 2026-11-08);
- * `subtotalGross`, what the goods come to beside the charges and the discount
- * the buyer was shown, takes that grosz, so the gross figures add up as well:
+ * a grosz off "goods gross + charges" for each such rate (owner ruling E-904-6
+ * of 2026-11-08); `subtotalGross`, what the goods come to beside the charges and
+ * the discount the buyer was shown, takes it, so the gross figures add up as well:
  *
  *     subtotalGross + deliveryTotal + paymentSurcharge − discountTotal = total.
+ *
+ * Goods that cost nothing, or too little, cannot take it: the charge is then
+ * lowered instead ({@link payableCharges}), and the answer's `deliveryTotal` and
+ * `paymentSurcharge` are what the buyer is shown, pays and the order stores.
  *
  * `lines` is each line's stored amounts: a line's gross is its own rounding,
  * `round(net × (1 + rate))` — what the shop shows (owner ruling of
@@ -71,20 +75,12 @@ export function orderTotalsMoney(input: {
 }): OrderTotalsMoney {
   const nets = input.lines.map((l) => lineAmountHalfUp(l.unitPrice, l.quantity));
   const goods = input.lines.map((l, i) => ({ net: nets[i]!, rate: l.taxRate }));
-  const deliveryTotal = roundHalfUp(input.deliveryTotal);
-  const paymentSurcharge = roundHalfUp(input.paymentSurcharge);
   const discountTotal = roundHalfUp(input.discountTotal);
-  const chargeLines: OrderChargeLine[] =
-    goods.length === 0
-      ? []
-      : chargesByRate({
-          goods,
-          charges: [
-            { kind: 'delivery', gross: deliveryTotal },
-            { kind: 'payment_surcharge', gross: paymentSurcharge },
-          ],
-          unit: 'fraction',
-        });
+  const { deliveryTotal, paymentSurcharge } = payableCharges(goods, {
+    deliveryTotal: roundHalfUp(input.deliveryTotal),
+    paymentSurcharge: roundHalfUp(input.paymentSurcharge),
+  });
+  const chargeLines: OrderChargeLine[] = chargeLinesFor(goods, { deliveryTotal, paymentSurcharge });
   const vat = vatByRate([...goods, ...chargeLines], 'fraction');
   const untaxed = goods.length === 0 ? moneySum([deliveryTotal, paymentSurcharge]) : '0.00';
   const total = roundHalfUp(decimalDifference(decimalSum(vat.gross, untaxed), discountTotal));
@@ -108,6 +104,47 @@ export function orderTotalsMoney(input: {
   };
 }
 
+interface OrderCharges {
+  deliveryTotal: string;
+  paymentSurcharge: string;
+}
+
+function chargeLinesFor(goods: ReadonlyArray<{ net: string; rate: string | number }>, charges: OrderCharges): OrderChargeLine[] {
+  if (goods.length === 0) return [];
+  return chargesByRate({
+    goods,
+    charges: [
+      { kind: 'delivery', gross: charges.deliveryTotal },
+      { kind: 'payment_surcharge', gross: charges.paymentSurcharge },
+    ],
+    unit: 'fraction',
+  });
+}
+
+/**
+ * The charges as they can be charged. Where the VAT method cannot produce a
+ * rate's gross, the goods' gross takes the difference; it never goes below 0.00,
+ * and goods that cost nothing stay at 0.00. What they cannot take comes off the
+ * surcharge, then off the delivery, never below 0.00 and never up: free goods
+ * with a surcharge of 5.27 at 23 % are charged 5.26 (4.28 net and 0.98 VAT; no
+ * net gives 5.27).
+ */
+function payableCharges(goods: ReadonlyArray<{ net: string; rate: string | number }>, asked: OrderCharges): OrderCharges {
+  const charges = { ...asked };
+  const free = goods.every((g) => compareDecimals(g.net, 0) === 0);
+  while (goods.length > 0) {
+    const { gross } = vatByRate([...goods, ...chargeLinesFor(goods, charges)], 'fraction');
+    const goodsPart = moneyDifference(gross, moneySum([charges.deliveryTotal, charges.paymentSurcharge]));
+    const sign = compareDecimals(goodsPart, 0);
+    if (sign === 0 || (sign > 0 && !free)) break;
+    // A grosz at a time: a lower charge is split and rounded anew.
+    const last = compareDecimals(charges.paymentSurcharge, 0) > 0 ? 'paymentSurcharge' : 'deliveryTotal';
+    if (compareDecimals(charges[last], 0) <= 0) break;
+    charges[last] = moneyDifference(charges[last], '0.01');
+  }
+  return charges;
+}
+
 /** {@link orderTotalsMoney}'s answer: two-place decimal strings. */
 export interface OrderTotalsMoney {
   /** The goods' net. */
@@ -116,8 +153,10 @@ export interface OrderTotalsMoney {
   subtotalGross: string;
   /** The whole VAT: the goods' and the charges'. */
   taxTotal: string;
+  /** What is charged for the delivery: the price asked, or less ({@link payableCharges}). */
   deliveryTotal: string;
   deliveryNet: string;
+  /** What is charged for the payment method, as {@link deliveryTotal}. */
   paymentSurcharge: string;
   paymentSurchargeNet: string;
   discountTotal: string;

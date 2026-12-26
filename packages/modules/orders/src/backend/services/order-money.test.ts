@@ -118,6 +118,44 @@ describe('orderTotalsMoney — charges at the goods’ rates', () => {
     }
   });
 
+  it('takes the grosz off the charge when the goods are free', () => {
+    const t = totals([at('0.00', 0.23)], { paymentSurcharge: '5.27' });
+    expect([t.subtotalGross, t.paymentSurcharge, t.paymentSurchargeNet, t.taxTotal, t.total]).toEqual(['0.00', '5.26', '4.28', '0.98', '5.26']);
+    expect(t.chargeLines).toEqual([{ kind: 'payment_surcharge', rate: '0.23', gross: '5.26', net: '4.28' }]);
+  });
+
+  it('never shows products below 0.00, nor a charge above its price or below 0.00', () => {
+    let seed = 5;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    let lowered = 0;
+    for (let i = 0; i < 4000; i++) {
+      // Free products, and some that cost a few grosze.
+      const lines = Array.from({ length: 1 + next(4) }, () => ({
+        unitPrice: next(3) ? '0.00' : `0.0${next(4)}`,
+        quantity: 1 + next(3),
+        taxRate: [0.23, 0.08, 0.05, 0][next(4)]!,
+      }));
+      const asked = {
+        deliveryTotal: next(4) ? `${next(20)}.${String(next(100)).padStart(2, '0')}` : '0.00',
+        paymentSurcharge: next(4) ? `${next(6)}.${String(next(100)).padStart(2, '0')}` : '0.00',
+      };
+      const t = totals(lines, asked);
+      const context = JSON.stringify({ lines, asked, t });
+      const free = lines.every((l) => l.unitPrice === '0.00');
+      expect(Number(t.subtotalGross), context).toBeGreaterThanOrEqual(0);
+      if (free) expect(t.subtotalGross, context).toBe('0.00');
+      for (const kind of ['deliveryTotal', 'paymentSurcharge'] as const) {
+        expect(Number(t[kind]), context).toBeGreaterThanOrEqual(0);
+        expect(Number(t[kind]), context).toBeLessThanOrEqual(Number(asked[kind]));
+      }
+      expect(moneySum([t.subtotalGross, t.deliveryTotal, t.paymentSurcharge]), context).toBe(t.total);
+      expect(moneySum([t.subtotal, t.deliveryNet, t.paymentSurchargeNet, t.taxTotal]), context).toBe(t.total);
+      expect(moneySum(t.chargeLines.map((c) => c.gross)), context).toBe(moneySum([t.deliveryTotal, t.paymentSurcharge]));
+      if (t.deliveryTotal !== asked.deliveryTotal || Number(t.paymentSurcharge) !== Number(asked.paymentSurcharge)) lowered++;
+    }
+    expect(lowered).toBeGreaterThan(100);
+  });
+
   it('shows a charge as entered while there is no line to follow', () => {
     const t = totals([], { deliveryTotal: '15.99' });
     expect(orderSummaryNumbers(t)).toMatchObject({ subtotal: 0, taxTotal: 0, deliveryTotal: 15.99, deliveryNet: 15.99, total: 15.99, vatRows: [] });

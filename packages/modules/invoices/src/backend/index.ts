@@ -421,7 +421,9 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<InvoicePlacementApplyPort>(
     'invoicePlacementApplyPort',
-    ctx.asFunction(() => new InvoicePlacementApplyService()).singleton(),
+    ctx
+      .asFunction(() => new InvoicePlacementApplyService({ translate, language: supportedLanguageOf(INVOICE_RENDER_LANGUAGE) }))
+      .singleton(),
   );
 
   /**
@@ -471,6 +473,7 @@ export function registerModule(ctx: ModuleContext): void {
             },
             // A price-reduction line is named in the document's language (issue #885).
             { translate, language: supportedLanguageOf(INVOICE_RENDER_LANGUAGE) },
+            lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
           ),
       )
       .singleton(),

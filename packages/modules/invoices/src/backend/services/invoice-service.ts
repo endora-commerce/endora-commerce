@@ -5,7 +5,6 @@ import { HttpError } from '@endora-commerce/platform/http';
 import {
   ERROR_CODES,
   compareDecimals,
-  lineAmountHalfUp,
   moneyDifference,
   quotientHalfUp,
   supportedLanguageOf,
@@ -29,6 +28,13 @@ import { refuseDuplicateInvoiceNumber } from './duplicate-number-refusal.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { SellerSettingsResolver } from './seller-settings.js';
 import { buildInvoiceLines, readModelVatSummary, type RawOrderLine } from './invoice-line-builder.js';
+import {
+  INVOICE_LINE_NAME_KEYS,
+  chargeDocumentLines,
+  createDocumentLines,
+  discountDocumentLines,
+  goodsDocumentLine,
+} from './order-document-lines.js';
 import { chargesLeft } from './charges-left.js';
 import { invoicePaidPosition } from './invoice-paid.js';
 import { keptDiscount, keptOrderLines, priceAdjustmentLines } from './kept-quantities.js';
@@ -119,16 +125,6 @@ export type InvoiceCommandRunner = Pick<CommandBus, 'run'>;
 export interface InvoiceDomainEventEmitter {
   emit(eventName: string, payload: { eventId: string; occurredAt: string } & Record<string, unknown>): void;
 }
-
-/** The names of the lines an invoice itemises beside the products, in this module's bundle. */
-const INVOICE_LINE_NAME_KEYS = [
-  'lines.item',
-  'lines.unit.piece',
-  'lines.unit.service',
-  'lines.delivery',
-  'lines.paymentSurcharge',
-  'lines.discount',
-] as const;
 
 /**
  * Core invoice issuance + read service (feature 047, US1). Issues invoices /
@@ -248,10 +244,6 @@ export class InvoiceService {
 
     const seller = await this.sellerSettings.resolve(order.salesChannelId);
     const items = await this.orders.listItems(orderId);
-    // A line's net is its unit price times its quantity, exactly (issue #417).
-    // It is **not** the order line's `lineTotal`: placement stores that gross
-    // (`unitPrice × quantity × (1 + taxRate)`), and reading it as the net taxed
-    // every VAT-payer line twice — the invoice's net was the order's gross.
     const names = await invoicesProseTable(
       this.lineProse.translate,
       INVOICE_LINE_NAME_KEYS,
@@ -281,16 +273,19 @@ export class InvoiceService {
     const fullValue = kind === 'invoice';
     const allReturned = (await this.returnRefunds?.returnedQuantitiesFor(orderId)) ?? [];
     const returned = fullValue ? allReturned.filter((r) => r.deliveryRefused === true) : allReturned;
-    const raw: RawOrderLine[] = keptOrderLines(items, returned).map(({ item: it, quantity }) => ({
-      name: it.productSnapshot?.name ?? names['lines.item'],
-      unit: it.packagingUnitSnapshot?.name ?? names['lines.unit.piece'],
-      quantity,
-      unitNetPrice: it.unitPrice,
-      taxRate: it.taxRate,
-      netValue: lineAmountHalfUp(it.unitPrice, quantity),
-      orderItemId: it.id,
-      lineKind: 'goods',
-    }));
+    const raw: RawOrderLine[] = keptOrderLines(items, returned).map(({ item: it, quantity }) =>
+      goodsDocumentLine(
+        {
+          orderItemId: it.id,
+          name: it.productSnapshot?.name ?? null,
+          unit: it.packagingUnitSnapshot?.name ?? null,
+          quantity,
+          unitNetPrice: it.unitPrice,
+          taxRate: it.taxRate,
+        },
+        names,
+      ),
+    );
     // Issue #854 (owner ruling of 2026-11-07) — on a proforma, what a settled
     // return withheld is part of the goods' price, at the VAT rate of the line
     // it was withheld from: a `retained` line, quantity 1, naming no order
@@ -355,23 +350,14 @@ export class InvoiceService {
     // Issue #904 — each charge at the rates the order stored it at, one line per
     // rate; an order placed before that charged them without VAT, and its
     // documents keep saying so.
-    for (const part of chargesLeft({
+    const parts = chargesLeft({
       deliveryTotal: order.deliveryTotal ?? 0,
       paymentSurcharge: order.paymentMethodSnapshot?.additionalPrice ?? 0,
       chargeLines: order.chargeLines ?? null,
       refunded: refundedCharges,
       goods: raw.map((l) => ({ net: l.netValue, rate: l.taxRate })),
-    })) {
-      raw.push({
-        name: names[part.kind === 'delivery' ? 'lines.delivery' : 'lines.paymentSurcharge'],
-        unit: names['lines.unit.service'],
-        quantity: 1,
-        unitNetPrice: part.net,
-        taxRate: part.rate,
-        netValue: part.net,
-        lineKind: part.kind,
-      });
-    }
+    });
+    raw.push(...chargeDocumentLines(parts, names));
     // Whether anything is left to sell: a product line, an amount withheld on
     // a return (issue #854: part of the goods' price), the delivery or the
     // payment surcharge. A negative line is not a sale: neither a price
@@ -383,18 +369,7 @@ export class InvoiceService {
     // takes only this much off. Without a return — and on a VAT invoice, which
     // documents the sale as delivered (issue #2787) — it is the order's discount.
     const discountTotal = keptDiscount(order.discountTotal ?? 0, returned);
-    if (Number(discountTotal) > 0) {
-      const negative = `-${discountTotal}`;
-      raw.push({
-        name: names['lines.discount'],
-        unit: names['lines.unit.service'],
-        quantity: 1,
-        unitNetPrice: negative,
-        taxRate: 0,
-        netValue: negative,
-        lineKind: 'discount',
-      });
-    }
+    raw.push(...discountDocumentLines(discountTotal, names));
     const built = buildInvoiceLines(raw);
 
     const issuedAt = new Date();
@@ -491,23 +466,7 @@ export class InvoiceService {
         status: holdForVendor ? 'pending' : 'ready',
       });
       await tx.persist(inv).flush();
-      let ordinal = 0;
-      for (const l of built.lines) {
-        ordinal += 1;
-        tx.create(InvoiceLine, {
-          invoiceId: inv.id,
-          ordinal,
-          name: l.name,
-          unit: l.unit,
-          quantity: String(l.quantity),
-          unitNetPrice: l.stored.unitNetPrice,
-          taxRate: l.stored.taxRate,
-          netValue: l.stored.netValue,
-          grossValue: l.stored.grossValue,
-          orderItemId: l.orderItemId ?? null,
-          lineKind: l.lineKind,
-        });
-      }
+      createDocumentLines(tx, inv.id, built);
       await tx.flush();
       return inv;
     };

@@ -3278,6 +3278,20 @@ export class OrderService {
             orderId: order.id,
             currency,
             total: money.total,
+            // Issue #904 — an order has one proforma, so this one lists what the
+            // order charges, the delivery and the surcharge at each of their rates.
+            contents: {
+              goods: orderItems.map((it) => ({
+                orderItemId: it.id,
+                name: it.productSnapshot.name,
+                unit: it.packagingUnitSnapshot?.name ?? null,
+                quantity: it.quantity,
+                unitNetPrice: it.unitPrice,
+                taxRate: it.taxRate,
+              })),
+              chargeLines: money.chargeLines,
+              discountTotal: money.discountTotal,
+            },
           });
         }
 
