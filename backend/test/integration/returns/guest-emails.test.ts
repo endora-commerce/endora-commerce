@@ -4,7 +4,7 @@ import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/s
 import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
 import { complaintReasonId } from './off-platform-fixtures.js';
 import { captureReturnsNotificationJobs, processReturnsNotification, type CapturedReturnsJob } from './notification-jobs.js';
-import { allowGuests, fileGuestCase, trackingTokenOf } from './guest-fixtures.js';
+import { allowGuests, fileGuestCase, requestLink, trackingTokenOf, verificationsOf } from './guest-fixtures.js';
 
 /**
  * `specs/181-guest-complaints/` T037 (US2; FR-044, FR-072; research R-5, R-7): every
@@ -20,7 +20,7 @@ describe('returns — the e-mails of a guest’s case', () => {
 
   const mailsFor = (kind: string, id: string) =>
     mailer.sent.filter((m) => m.meta?.['kind'] === kind && m.meta?.['returnCaseId'] === id);
-  const linkOf = (caseId: string, version: number) => `http://localhost:3000/returns/track/${trackingTokenOf(h, caseId, version)}`;
+  const linkOf = (caseId: string, version: number) => `http://localhost:3000/en/returns/track/${trackingTokenOf(h, caseId, version)}`;
 
   beforeAll(async () => {
     mailer = new InMemoryMailer();
@@ -118,7 +118,7 @@ describe('returns — the e-mails of a guest’s case', () => {
       await notifiedComment(filed.caseId, 'From the second shop');
       const authorized = await admin('POST', `/api/v1/admin/returns/${filed.caseId}/authorize`);
       expect(authorized.statusCode, authorized.body).toBe(200);
-      const link = `https://second.returns.test/returns/track/${trackingTokenOf(h, filed.caseId, 1)}`;
+      const link = `https://second.returns.test/en/returns/track/${trackingTokenOf(h, filed.caseId, 1)}`;
       expect(mailsFor('return_guest_comment_added', filed.caseId).at(-1)!.text).toContain(link);
       expect(mailsFor('return_guest_authorized', filed.caseId).at(-1)!.text).toContain(link);
     } finally {
@@ -127,6 +127,56 @@ describe('returns — the e-mails of a guest’s case', () => {
         [channel!.id, code],
       );
       await h.settings.cache.invalidate(code);
+    }
+  });
+
+  // Issue #3346 — the language the guest asked for the link in stays the case's.
+  it('writes every e-mail in the language of the guest’s page, and an older case in the channel’s', async () => {
+    const em = h.em();
+    const [channel] = (await em.execute(
+      `select "id", "languages", "default_language" from "sales_channels" where "code" = 'default'`,
+    )) as Array<{ id: string; languages: string[]; default_language: string }>;
+    const setLanguages = async (languages: string[], fallback: string) => {
+      await em.execute(`update "sales_channels" set "languages" = ?::jsonb, "default_language" = ? where "id" = ?`, [
+        JSON.stringify(languages),
+        fallback,
+        channel!.id,
+      ]);
+      await h.salesChannels.cache.invalidateAll();
+    };
+    await setLanguages(['pl-PL', 'en-US'], 'pl-PL');
+    try {
+      const filed = await fileGuestCase(h, reasonId, { language: 'en-US' });
+      const jobOf = (kind: string, id: string) =>
+        jobs.find((j) => j.kind === kind && ((j as { returnCaseId?: string }).returnCaseId ?? (j as { verificationId?: string }).verificationId) === id)!;
+      await processReturnsNotification(h, jobOf('case_submitted', filed.caseId));
+      await notifiedComment(filed.caseId, 'In English');
+      expect((await admin('POST', `/api/v1/admin/returns/${filed.caseId}/authorize`)).statusCode).toBe(200);
+      const own = mailer.sent.filter((m) => m.to === filed.email);
+      expect(own.map((m) => m.meta?.['kind']).sort()).toEqual([
+        'return_guest_authorized',
+        'return_guest_comment_added',
+        'return_guest_submitted',
+      ]);
+      for (const mail of own) {
+        expect(mail.subject).toMatch(/complaint/i);
+        expect(mail.text).toContain('http://localhost:3000/en/returns/track/');
+      }
+      expect(mailsFor('return_new_case', filed.caseId).every((m) => !/complaint/i.test(m.subject))).toBe(true);
+
+      await em.execute(`update "return_cases" set "language" = null where "id" = ?`, [filed.caseId]);
+      await notifiedComment(filed.caseId, 'An older case');
+      const older = mailsFor('return_guest_comment_added', filed.caseId).at(-1)!;
+      expect(older.subject).not.toMatch(/complaint/i);
+
+      // The verification e-mail itself: a link not redeemed yet.
+      const email = `guest-language-${filed.caseId}@example.test`;
+      expect((await requestLink(h, { email }, { headers: { 'accept-language': 'en-US' } })).statusCode).toBe(202);
+      const [row] = await verificationsOf(h, email);
+      await processReturnsNotification(h, jobOf('guest_verification', row!.id));
+      expect(mailer.sent.find((m) => m.to === email)!.text).toContain('http://localhost:3000/en/returns/guest/verify');
+    } finally {
+      await setLanguages(channel!.languages, channel!.default_language);
     }
   });
 

@@ -213,10 +213,10 @@ Each approval step sends an e-mail, after the step has been saved:
 | Cart approved (`cart_approved`) | An approver approves the basket | The member who owns the basket, naming who approved it |
 | Cart rejected (`cart_rejected`) | An approver rejects the basket | The member who owns the basket, with the reason the approver gave |
 
-- The messages are written in the default language of the store (sales channel)
-  the basket belongs to, and in English when the store has none. A customer
-  account does not record a language of its own, so the store's language is
-  the one the platform knows for its reader.
+- Each message is written in its reader's own language, the one on their
+  account, when the store (sales channel) the basket belongs to offers it, and
+  in the store's default language otherwise. Two approvers of one basket can
+  each get it in a different language.
 - The subject and body of each message ship in English and Polish and can be
   edited per language and per store, or switched off, on the e-mail templates
   screen (group *carts*). The messages carry no link: the reader signs in to

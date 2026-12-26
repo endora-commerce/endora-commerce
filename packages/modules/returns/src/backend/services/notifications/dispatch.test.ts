@@ -38,6 +38,7 @@ function harness(
     send?: (input: TransactionalEmailSendInput) => Promise<TransactionalSendOutcome>;
     present?: boolean;
     adminBaseUrl?: string | null;
+    filerLanguage?: DispatchDeps['filerLanguage'];
     customerEmail?: string | null;
     guestVerification?: Awaited<ReturnType<DispatchDeps['store']['loadGuestVerification']>>;
     comment?: { id: string; returnCaseId: string; body: string; isCustomerVisible: boolean; notifyCustomer: boolean } | null;
@@ -88,6 +89,7 @@ function harness(
     },
     organizations: { findById: vi.fn(async () => ({ id: ORGANIZATION_ID, name: 'Acme' }) as never) },
     language: async () => 'pl-PL',
+    filerLanguage: opts.filerLanguage ?? (async () => 'pl-PL'),
     // Issue #2457 — the kind label from this module's own bundles.
     bundle: async (key: string, language: string) =>
       ((language === 'pl' ? pl : en) as Record<string, string>)[key] ?? `returns.${key}`,
@@ -141,6 +143,18 @@ describe('case_submitted', () => {
     expect(bell.announceNewCase).toHaveBeenCalledTimes(1);
     expect(report.bell).toEqual({ status: 'recorded', adminUserIds: ['a1'] });
     expect(report.messages).toContainEqual({ code: 'return_new_case', recipient: 'shop', status: 'invalid_recipient' });
+  });
+
+  it('writes the shop’s copy in the channel language and the filer’s in the filer’s (issue #3346)', async () => {
+    const { dispatch, sent } = harness({ filerLanguage: async () => 'en-US' });
+    await dispatch.dispatch({ kind: 'case_submitted', returnCaseId: CASE_ID });
+    await dispatch.dispatch({ kind: 'comment_notify', returnCaseCommentId: COMMENT_ID });
+    await dispatch.dispatch({ kind: 'status_entered', returnCaseId: CASE_ID, statusCode: 'received', eventId: 'e-1' });
+    const of = (code: string) => sent.find((m) => m.code === code)!;
+    expect(of('return_new_case')).toMatchObject({ language: 'pl-PL', variables: { kindLabel: 'Reklamacja' } });
+    expect(of('return_submitted')).toMatchObject({ language: 'en-US', variables: { kindLabel: 'Complaint' } });
+    expect(of('return_comment_added').language).toBe('en-US');
+    expect(of('return_status_entered')).toMatchObject({ language: 'en-US', variables: { statusName: 'Received' } });
   });
 
   it('names the RMA number as the reference once there is one, and leaves the admin link empty without a base URL', async () => {
@@ -321,6 +335,7 @@ describe('the links of a case on a channel with its own address', () => {
         id: 'v-1',
         salesChannelId: 'ch-2',
         email: 'guest@example.test',
+        language: 'en-US',
         linkExpiresAt: new Date(Date.now() + 60_000),
         redeemedAt: null,
       } as never,

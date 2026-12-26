@@ -476,7 +476,8 @@ template of the sales channel the company registered on
 connected to that channel, or the channel is not active or was deleted, the only
 active channel it is connected to is used, and with none or several the default one. The
 same goes for a company registered before 0.117.0, which has no such record. An account with no
-recorded language gets the default language of the channel used.
+recorded language, or with one that channel does not offer, gets the channel's default
+language. The e-mail that verifies an address follows the same rule.
 
 The legacy `suspended` status was renamed to `blocked` by migration
 `20260611T140349_organizations_consolidation.ts`, which writes an explanatory

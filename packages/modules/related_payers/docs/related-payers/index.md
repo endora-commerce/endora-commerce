@@ -138,9 +138,10 @@ A link on the **buyer's terms** changes no price: the payer only pays.
 
 ## Notifications
 
-E-mails are templates of the *Transactional e-mails* screen (group *related_payers*), sent in the
-store's default language, except the two about an order, which are in the language the order was
-placed in; in-account entries appear in the storefront notification centre and, for
+E-mails are templates of the *Transactional e-mails* screen (group *related_payers*), sent in
+the reader's own language when the store offers it, else in the store's default one. The two about
+an order are in the language the order was placed in, and the invitation to a company that has no
+account yet is in the store's default language; in-account entries appear in the storefront notification centre and, for
 operators, in the admin bell, when those modules are present.
 
 | Template | Sent to | When |

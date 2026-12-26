@@ -215,9 +215,9 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | Koszyk zaakceptowany (`cart_approved`) | Akceptujący akceptuje koszyk | Członek, do którego koszyk należy, z informacją, kto go zaakceptował |
 | Koszyk odrzucony (`cart_rejected`) | Akceptujący odrzuca koszyk | Członek, do którego koszyk należy, z powodem podanym przez akceptującego |
 
-- Wiadomości są pisane w domyślnym języku sklepu (kanału sprzedaży), do którego należy koszyk, a po
-  angielsku, gdy sklep nie ma języka domyślnego. Konto klienta nie zapisuje własnego języka, więc
-  język sklepu jest jedynym, jaki platforma zna dla odbiorcy.
+- Każda wiadomość jest pisana w języku odbiorcy zapisanym na jego koncie, o ile sklep (kanał
+  sprzedaży), do którego należy koszyk, go oferuje, a w przeciwnym razie w domyślnym języku sklepu.
+  Dwie osoby zatwierdzające ten sam koszyk mogą dostać ją w różnych językach.
 - Temat i treść każdej wiadomości są dostarczane po angielsku i po polsku; można je edytować dla
   każdego języka i sklepu albo wyłączyć na ekranie szablonów e-maili (grupa *carts*). Wiadomości nie
   zawierają linku: odbiorca loguje się na swoje konto, aby działać — akceptujący w sekcji

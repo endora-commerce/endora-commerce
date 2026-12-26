@@ -138,8 +138,7 @@ włączony, jest nadal pokazana, a zapis ją zachowuje.
 
 Każda z poniższych wiadomości to wiadomość transakcyjna, którą operator edytuje i może wyłączyć w
 **Maile transakcyjne** (grupa *returns*); domyślne treści są po angielsku i po polsku. Wiadomość
-jest wysyłana w języku kanału sprzedaży sprawy i nazywa sprawę jej **oznaczeniem**: numerem RMA, gdy
-już go nadano, a do tego czasu znakiem `#` i pierwszymi ośmioma znakami identyfikatora sprawy
+nazywa sprawę jej **oznaczeniem**: numerem RMA, gdy już go nadano, a do tego czasu znakiem `#` i pierwszymi ośmioma znakami identyfikatora sprawy
 (`#3F9A21C0`). To samo oznaczenie jest tekstem odnośnika na liście spraw w panelu i tytułem strony
 szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
 
@@ -149,6 +148,17 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
 | *Otrzymaliśmy zwrot lub reklamację* (`return_submitted`) | klient, który złożył sprawę | po złożeniu sprawy |
 | *Wiadomość w sprawie zwrotu lub reklamacji* (`return_comment_added`) | klient, który złożył sprawę | operator dodaje komentarz widoczny dla klienta z opcją *Powiadom klienta e-mailem* |
 | *Zmiana statusu zwrotu lub reklamacji* (`return_status_entered`) | klient, który złożył sprawę | sprawa wchodzi w status oznaczony *E-mail do klienta po wejściu* |
+
+**Język.** Wiadomość do klienta albo gościa, który złożył sprawę, jest pisana:
+
+- **sprawa z zamówieniem** — w języku, w którym złożono zamówienie (zob. *Język zamówienia* w
+  dokumentacji zamówień);
+- **reklamacja klienta bez zamówienia** — w języku zapisanym na koncie, o ile kanał sprzedaży sprawy
+  go oferuje, a w przeciwnym razie w domyślnym języku kanału;
+- **reklamacja gościa** — w języku strony, na której gość poprosił o link; sprawa go zapamiętuje.
+  Sprawa gościa złożona, zanim zaczęto go zapisywać, używa domyślnego języka kanału.
+
+Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku kanału.
 
 - **Odbiorcy powiadomień o nowych zgłoszeniach** — ustawienie `returns.new_case_recipients` w
   **Ustawienia → Zwroty**, globalnie albo dla kanału sprzedaży (lista kanału zastępuje globalną).
@@ -174,15 +184,16 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   reklamacji* nazywają to, co zgłosił klient. Ich teksty wybierają słowa przez
   `{{if isReturn}}…{{/if}}` i `{{if isComplaint}}…{{/if}}`; tekst zapisany przez Ciebie
   zostaje bez zmian.
-- **Język wartości** — wiadomości są wysyłane w domyślnym języku kanału sprzedaży sprawy. Rodzaj
-  (*Zwrot* / *Reklamacja*) jest odczytywany z tłumaczeń tego modułu w głównym języku tego języka,
+- **Język wartości** — rodzaj (*Zwrot* / *Reklamacja*) jest odczytywany z tłumaczeń tego
+  modułu w głównym języku wiadomości,
   o ile jest on włączony na ekranie Języki, więc stosowane jest Twoje tłumaczenie z ekranu
   Tłumaczenia; w przeciwnym razie jest po angielsku. Status jest nazywany w języku wiadomości, potem
   nazwą zapisaną dla tego samego języka głównego, potem swoją nazwą domyślną, a na końcu nazwą
   angielską.
 - **Odnośniki** — odnośnik w wiadomości do klienta albo gościa otwiera sklep kanału sprzedaży tej
   sprawy: jego **Storefront URL** (`sales_channels.storefront_url`), a gdy kanał go nie ma albo
-  wartość nie jest adresem http(s), `STOREFRONT_BASE_URL`.
+  wartość nie jest adresem http(s), `STOREFRONT_BASE_URL`. Strona otwiera się w języku
+  wiadomości.
 - **Dzwonek w panelu** — każdy aktywny administrator, który może przeglądać zwroty (`returns:read`),
   dostaje jeden wpis na nową sprawę z jej rodzajem, oznaczeniem i datą złożenia oraz odnośnikiem do
   niej. Wpis nie podaje klienta ani organizacji. Gdy moduł **Admin notifications** (`admin_notifications`) jest
@@ -1087,6 +1098,9 @@ skrót tokenu sesji. Jej wycofanie jest odrzucane, dopóki istnieje sprawa gośc
 Migracja `20261221T093810_returns_case_delivery_refused.ts` dodaje `return_cases.delivery_refused`,
 `false` dla każdej istniejącej sprawy (zob. *Odmowa przyjęcia przesyłki*). Jej wycofanie usuwa kolumnę
 i oznaczenia.
+
+Migracja `20261226T091959_returns_case_language.ts` dodaje `return_cases.language`, język sprawy
+gościa, `null` dla każdej istniejącej sprawy. Jej wycofanie usuwa kolumnę.
 
 Migracja `20261221T133825_returns_deduction_kind_and_debit_note.ts` dodaje
 `return_case_items.deduction_kind` (`fee` albo `damages`), `deduction_amount` i `deduction_reason`

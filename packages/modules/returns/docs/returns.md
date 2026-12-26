@@ -151,8 +151,7 @@ a save keeps it.
 
 Every e-mail below is a transactional e-mail an operator edits, and may switch
 off, under **Transactional emails** (group *returns*), shipped in English and
-Polish. Each is sent in the language of the case's sales channel and names the
-case by its **reference**: the RMA number once there is one, and until then `#`
+Polish. Each names the case by its **reference**: the RMA number once there is one, and until then `#`
 followed by the first eight characters of the case id (`#3F9A21C0`). The same
 reference is the case's link text in the admin list and its title on the detail
 page, and the admin search finds a case by it, with or without the `#`.
@@ -163,6 +162,17 @@ page, and the admin search finds a case by it, with or without the `#`.
 | *Return or complaint received* (`return_submitted`) | the customer who filed the case | a case is filed |
 | *Message on a return or complaint* (`return_comment_added`) | the customer who filed the case | an operator posts a customer-visible comment with *Notify customer by e-mail* |
 | *Return or complaint status changed* (`return_status_entered`) | the customer who filed the case | the case enters a status marked *E-mail customer on entry* |
+
+**The language.** A message to the customer or the guest who filed the case is written in:
+
+- **a case with an order** — the language the order was placed in (see *The language of an order*
+  in the Orders documentation);
+- **a customer's complaint without an order** — the language on their account, when the case's
+  sales channel offers it, else the channel's default language;
+- **a guest's complaint** — the language of the page the guest asked for the link on, which the
+  case keeps. A guest's case filed before this was recorded uses the channel's default language.
+
+The shop's own copy (*New return or complaint*) is always in the channel's default language.
 
 - **New-case recipients** — the setting `returns.new_case_recipients` on
   **Settings → Returns**, globally or per sales channel (a channel's list
@@ -191,16 +201,16 @@ page, and the admin search finds a case by it, with or without the `#`.
   rejected* name what the customer filed. Their texts choose the wording with
   `{{if isReturn}}…{{/if}}` and `{{if isComplaint}}…{{/if}}`; a text you saved yourself
   stays as you wrote it.
-- **Language of the values** — the e-mails are sent in the case's sales channel's
-  default language. The kind (*Return* / *Complaint*) is read from this module's
-  translations in that language's primary language while it is enabled on the
+- **Language of the values** — the kind (*Return* / *Complaint*) is read from this
+  module's translations in the primary language of the e-mail while it is enabled on the
   Languages screen, so your translation from the Translations screen applies;
   otherwise it is English. A status is named in the e-mail's language, then by a
   name stored for the same primary language, then by its default name, then by
   its English name.
 - **Links** — a link in an e-mail to a customer or a guest opens the shop of the case's own
   sales channel: its **Storefront URL** (`sales_channels.storefront_url`), or
-  `STOREFRONT_BASE_URL` when the channel has none or the value is not an http(s) address.
+  `STOREFRONT_BASE_URL` when the channel has none or the value is not an http(s) address. The page opens in the
+  language of the e-mail.
 - **Admin bell** — every active administrator who may view returns
   (`returns:read`) gets one bell entry per new case, naming its kind, reference and
   filing date and linking to it. The entry names no customer or organization.
@@ -1233,6 +1243,10 @@ refused while a guest case exists.
 Migration `20261221T093810_returns_case_delivery_refused.ts` adds
 `return_cases.delivery_refused`, `false` for every existing case (see *A parcel
 refused and never delivered*). Rolling it back drops the column and the marks.
+
+Migration `20261226T091959_returns_case_language.ts` adds `return_cases.language`, the
+language of a guest's case, `null` for every existing case. Rolling it back drops the
+column.
 
 Migration `20261221T133825_returns_deduction_kind_and_debit_note.ts` adds
 `return_case_items.deduction_kind` (`fee` or `damages`), `deduction_amount` and

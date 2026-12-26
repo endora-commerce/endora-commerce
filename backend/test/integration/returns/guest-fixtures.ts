@@ -162,10 +162,13 @@ export function verificationTokenOf(h: BackendServerHandle, verificationId: stri
  */
 export async function openGuestSession(
   h: BackendServerHandle,
-  options: { channel?: string; email?: string } = {},
+  options: { channel?: string; email?: string; language?: string } = {},
 ): Promise<{ sessionToken: string; email: string; verificationId: string }> {
   const email = options.email ?? freshEmail();
-  const requested = await requestLink(h, { email }, options.channel ? { channel: options.channel } : {});
+  const requested = await requestLink(h, { email }, {
+    ...(options.channel ? { channel: options.channel } : {}),
+    ...(options.language ? { headers: { 'accept-language': options.language } } : {}),
+  });
   if (requested.statusCode !== 202) throw new Error(`verification request answered ${requested.statusCode}: ${requested.body}`);
   const rows = await verificationsOf(h, email);
   const verificationId = rows[rows.length - 1]!.id;
@@ -356,11 +359,12 @@ export interface FiledGuestCase {
 export async function fileGuestCase(
   h: BackendServerHandle,
   reasonId: string,
-  options: { email?: string; over?: Record<string, unknown>; channel?: string } = {},
+  options: { email?: string; over?: Record<string, unknown>; channel?: string; language?: string } = {},
 ): Promise<FiledGuestCase> {
   const session = await openGuestSession(h, {
     ...(options.email ? { email: options.email } : {}),
     ...(options.channel ? { channel: options.channel } : {}),
+    ...(options.language ? { language: options.language } : {}),
   });
   const channelOptions = options.channel ? { channel: options.channel } : {};
   const uploaded = await guestUpload(h, session.sessionToken, GUEST_PDF, channelOptions);

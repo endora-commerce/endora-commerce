@@ -1401,8 +1401,9 @@ nie zmienia oferty, jej wersji ani numeru wersji, więc nigdy nie koliduje ze zm
 przez współpracownika. **Zarządzaj szablonami PDF** w oknie prowadzi do szablonów ofert, jeśli
 handlowiec może przeglądać szablony dokumentów.
 
-**Język.** Okno oferuje języki, które ma wybrany szablon, z zaznaczonym domyślnym językiem kanału
-sprzedaży oferty (dla oferty bez kanału — językiem domyślnego kanału systemowego). Według niego
+**Język.** Okno oferuje języki, które ma wybrany szablon, z zaznaczonym językiem osoby, która złożyła
+zapytanie, o ile kanał sprzedaży oferty go oferuje, a w przeciwnym razie z domyślnym językiem tego
+kanału (dla oferty bez kanału — domyślnego kanału systemowego). Według niego
 drukowane są wszystkie teksty, liczby, kwoty i daty; w nim powstaje też e-mail.
 
 **Co drukuje PDF.** **Bieżące** pozycje i ceny oferty, przygotowane dla handlowca, który o PDF prosi:
@@ -1767,8 +1768,9 @@ nie dodaje.
 ### Co niesie każdy kanał
 
 - **E-mail do kupującego** — jeden z dziewięciu e-maili w grupie *Zapytania
-  ofertowe* w **Szablonach e-maili**, w domyślnym języku kanału sprzedaży
-  zapytania (po angielsku dla zapytania złożonego bez kanału). Podaje numer
+  ofertowe* w **Szablonach e-maili**, w języku odbiorcy, o ile kanał sprzedaży zapytania
+  go oferuje, a w przeciwnym razie w domyślnym języku tego kanału (dla zapytania
+  złożonego bez kanału w języku zapisanym na koncie, a bez niego po angielsku). Podaje numer
   zapytania i prowadzi do zapytania w sklepie, gdy kanał ma adres sklepu:
   ustawienie `sales_channels.storefront_url` (*Storefront URL*), a gdy kanał
   pozostawia je puste — zmienną środowiskową `STOREFRONT_BASE_URL`. Bez żadnego
@@ -1780,7 +1782,8 @@ nie dodaje.
   sprzedaży zapytania (we wszystkich kanałach dla zapytania złożonego bez
   kanału). Zobacz stronę modułu *Powiadomienia klientów*.
 - **Push** — to samo zdanie, pod tytułem *Aktualizacja zapytania ofertowego*,
-  w domyślnym języku kanału sprzedaży zapytania (dowolnym języku włączonym
+  w języku odbiorcy według tej samej zasady co e-mail (dla zapytania bez kanału
+  liczy się domyślny kanał systemowy; w dowolnym języku włączonym
   na ekranie *Języki*; po angielsku, gdy ten język nie jest włączony); otwiera
   zapytanie. Wychodzi tylko
   wtedy, gdy w kanale są włączone powiadomienia push i powiadomienia o ofertach

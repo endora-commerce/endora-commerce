@@ -49,7 +49,8 @@ workera oraz opcjonalne powiadomienia push za warstwą niezależną od dostawcy.
   zapytanie otworzyć — tych samych osób, do których moduł zapytań ofertowych wysyła e-maile. Każde
   jest wysyłane na urządzenia zasubskrybowane w danym kanale sprzedaży. Powiadomienie o
   zamówieniu jest pisane w języku, w którym złożono zamówienie, a powiadomienie o zapytaniu
-  ofertowym w domyślnym języku kanału sprzedaży; jeśli ten język nie jest włączony na ekranie Języki,
+  ofertowym w języku odbiorcy, o ile kanał sprzedaży go oferuje, a w przeciwnym razie w domyślnym
+  języku kanału; jeśli ten język nie jest włączony na ekranie Języki,
   oba są po angielsku.
 - **Wybór zmian statusu, o których wysyłamy powiadomienia** — w **Settings → PWA**, pod
   przełącznikiem powiadomień push, opcje *Powiadamiaj o zmianach statusu zamówienia* i

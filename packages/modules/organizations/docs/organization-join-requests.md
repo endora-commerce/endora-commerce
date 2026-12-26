@@ -53,7 +53,8 @@ When the request is sent, it is **routed** once:
 
 - to the **company's administrators**, when `decided_by` is `organization_administrators`, the
   company is active, and it has at least one active Administrator. Each Administrator receives
-  an e-mail in their own language, with a link to the storefront's members screen;
+  an e-mail in their own language when the sales channel offers it, else in the channel's
+  default one, with a link to the storefront's members screen;
 - otherwise, to an **operator**: because of the setting, because the company has no active
   Administrator, or because the company is not active. Operators get an in-app notification
   that opens the request in the queue.
