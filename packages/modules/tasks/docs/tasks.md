@@ -272,8 +272,10 @@ tasks. Two tasks can be linked as **related**: the link shows on both and can
 be removed from either; it needs the permission to change both.
 
 **Linked records.** A task can be linked to up to twenty opportunities, orders
-and quote requests — each by somebody who may read it — besides the one
-record it may belong to. Linking a record twice keeps one link. A linked record
+and quote requests — each by somebody who may read it; a quote request by somebody
+who holds `rfqs:handle`, since `rfqs:read` reads one and does not link it — besides the
+one record it may belong to. On a quote request's *Tasks* panel, *Add task* is offered
+only with `rfqs:handle` for that reason. Linking a record twice keeps one link. A linked record
 you may not see, one that is gone, or one whose module is switched off is shown
 as *Unavailable record*; the link is kept, and shows the record again when its
 module is back.

@@ -10,7 +10,11 @@ import { errorMessage } from '../lib/labels.js';
 import { useEditorFocus } from '../lib/use-editor-focus.js';
 import { LookupPicker } from './LookupPicker.js';
 
-/** The module that owns each kind a Task may be linked to, and the code it reads its records with. */
+/**
+ * The module that owns each kind a Task may be linked to, and the code linking one of its records
+ * asks for: the code it reads its records with, except a Quote Request's — reading one also accepts
+ * `rfqs:read`, linking one stays on `rfqs:handle` (issue #3238). How a link is shown is the server's.
+ */
 const OWNER: Readonly<Record<TaskLinkKind, { module: string; readPermission: string }>> = {
   opportunity: { module: 'crm', readPermission: 'crm:read' },
   order: { module: 'orders', readPermission: 'orders:read' },

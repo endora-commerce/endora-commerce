@@ -294,8 +294,10 @@ uprawnienia do zmieniania obu.
 
 **Powiązane rekordy.** Zadanie można powiązać z maksymalnie dwudziestoma
 szansami sprzedażowymi, zamówieniami i zapytaniami ofertowymi — każdy przez
-kogoś, kto może go czytać — niezależnie od jednego rekordu, do którego może
-należeć. Ponowne powiązanie tego samego rekordu zostawia jedno powiązanie.
+kogoś, kto może go czytać; zapytanie ofertowe przez kogoś z `rfqs:handle`, bo
+`rfqs:read` pozwala je odczytać, ale nie powiązać — niezależnie od jednego rekordu,
+do którego może należeć. Z tego powodu na panelu *Zadania* zapytania ofertowego
+*Dodaj zadanie* jest dostępne tylko z `rfqs:handle`. Ponowne powiązanie tego samego rekordu zostawia jedno powiązanie.
 Powiązany rekord, którego nie możesz zobaczyć, który zniknął albo którego moduł
 jest wyłączony, jest pokazywany jako *Niedostępny rekord*; powiązanie zostaje
 i znów pokazuje rekord, gdy jego moduł wróci.

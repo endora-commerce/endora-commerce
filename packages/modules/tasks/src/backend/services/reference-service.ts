@@ -62,8 +62,8 @@ export interface TaskReferenceServiceDeps {
   owners: Pick<TaskRecordOwners, 'isPresent' | 'labels'>;
   /** Tasks the reader may see, by id — this module's own visibility seam. */
   tasks: (ids: readonly string[]) => Promise<ReadonlyArray<{ id: string; number: string }>>;
-  /** Whether the reader may read each kind of target in the module that owns it. */
-  mayRead: OwnerReadChecks;
+  /** Whether the reader may read each kind of target in the module that owns it. A reference reads; it never links. */
+  mayRead: Omit<OwnerReadChecks, 'linkQuoteRequests'>;
 }
 
 /** Where a chip leads. A person leads nowhere: an administrator's screen is `admin_users`'. */
@@ -90,7 +90,7 @@ function isActive(person: { status: string; deletedAt: Date | null }): boolean {
   return person.status === 'active' && person.deletedAt === null;
 }
 
-const SWITCHABLE: Readonly<Record<SwitchableRecordKind, keyof OwnerReadChecks>> = {
+const SWITCHABLE: Readonly<Record<SwitchableRecordKind, keyof Omit<OwnerReadChecks, 'linkQuoteRequests'>>> = {
   quote_request: 'quoteRequests',
   opportunity: 'opportunities',
   project: 'projects',
@@ -109,7 +109,7 @@ const SWITCHABLE: Readonly<Record<SwitchableRecordKind, keyof OwnerReadChecks>> 
  * the saving Command with its EntityManager, never part of its audited state.
  * **On read** the tokens are resolved from the text, in one batched call per
  * kind mentioned, under the reader's tenant scope and only with the owner's
- * read code (`orders:read`, `catalog:read`, `rfqs:handle`, `crm:read`,
+ * read code (`orders:read`, `catalog:read`, `rfqs:read` or `rfqs:handle`, `crm:read`,
  * `projects:read`); a Quote Request, an Opportunity or a Project is also
  * unavailable while its module is off — presence is decided before the port is
  * asked, and nothing is caught. A Task is resolved through this module's own

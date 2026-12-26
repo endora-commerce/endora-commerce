@@ -20,9 +20,14 @@ import { TASK_AUDIT_OBJECT_TYPE } from './task-history-service.js';
 export const RECORD_LOOKUP_LIMIT = 20;
 
 /** The read check of each switchable kind a Task may be linked to. */
-const SWITCHABLE_CHECK: Readonly<Record<Exclude<TaskLinkKind, 'order'>, 'quoteRequests' | 'opportunities'>> = {
+/**
+ * The check linking a record of a switchable kind asks, and the link picker offers by. A Quote
+ * Request's is `rfqs:handle` — `rfqs:read` reads one and does not link it (issue #3238); how a
+ * link is shown is the reference resolver's, which reads with either code.
+ */
+const SWITCHABLE_CHECK: Readonly<Record<Exclude<TaskLinkKind, 'order'>, 'linkQuoteRequests' | 'opportunities'>> = {
   opportunity: 'opportunities',
-  quote_request: 'quoteRequests',
+  quote_request: 'linkQuoteRequests',
 };
 
 export interface TaskRecordLinkServiceDeps {
@@ -36,7 +41,7 @@ export interface TaskRecordLinkServiceDeps {
   orderList: OrderListPort;
   /** The one door to Opportunities and Quote Requests — asked `isPresent` first. */
   owners: Pick<TaskRecordOwners, 'isPresent' | 'labels' | 'search'>;
-  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests' | 'opportunities'>;
+  mayRead: Pick<OwnerReadChecks, 'orders' | 'linkQuoteRequests' | 'opportunities'>;
 }
 
 /** A link as its audit states name it: the record, never its number. */
@@ -68,8 +73,8 @@ interface LinkRow {
  * kept in `task_record_links` by value.
  *
  * - **Validated when made, never after.** The record's owner is present, the
- *   caller holds that owner's read code (`crm:read`, `orders:read`,
- *   `rfqs:handle`) and the owner's port finds the record — otherwise 422
+ *   caller holds that owner's read code (`crm:read`, `orders:read`; for a
+ *   Quote Request `rfqs:handle`, issue #3238) and the owner's port finds the record — otherwise 422
  *   `TASK_LINK_INVALID`, the three alike. Presence is decided before the port
  *   is asked; nothing is caught. Removing a link is never validated: a link of
  *   a module that is off can be removed.
