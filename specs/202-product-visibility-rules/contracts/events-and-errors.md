@@ -27,7 +27,9 @@ const CataloguePricesChangedEventSchema = z.object({
 });
 ```
 
-`{ kind: 'none' }` changes are not emitted. Consumer: `product_visibility_rules` (marks /
+`{ kind: 'none' }` changes are not emitted and do not move `changeWatermark()`; nor is a changed
+category (issue #3323): it can move only a display mode, which the catalogue price leaves out. The
+`categories` kind is a category's display-mode override. Consumer: `product_visibility_rules` (marks /
 rebuilds — research R-6). **The event is a hint only (TM-12)**: the in-process bus does not check
 who emits, so the consumer validates the payload, never copies a value from it (flags come only
 from `catalogueReferencePricePort.resolve`), degrades arrays over 1 000 ids to a whole-currency

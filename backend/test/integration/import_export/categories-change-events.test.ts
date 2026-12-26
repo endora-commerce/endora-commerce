@@ -136,7 +136,7 @@ describe('a categories import announces what it changes', () => {
       expect(seen).toHaveLength(30);
       expect(prices).toHaveBeenCalledTimes(1);
       const change = prices.mock.calls[0]![0] as { kind: string; categoryIds: string[] };
-      expect({ ...change, categoryIds: [...change.categoryIds].sort() }).toEqual({ kind: 'categories', categoryIds: ids });
+      expect({ ...change, categoryIds: [...change.categoryIds].sort() }).toEqual({ kind: 'category_tree', categoryIds: ids });
       expect(search.mock.calls.map(([list]) => [...list].sort())).toEqual([ids]);
       expect(menus).toHaveBeenCalledTimes(1);
       expect(redirects.mock.calls).toEqual([[null]]);

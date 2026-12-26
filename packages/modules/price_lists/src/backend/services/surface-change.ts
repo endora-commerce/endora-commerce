@@ -56,8 +56,14 @@ export type SurfaceChange =
   | { kind: 'books'; books: readonly SurfaceBookChange[] }
   /** Products, in every profile (of these currencies, when named): base prices, catalogue product events. */
   | { kind: 'products'; productIds: readonly string[]; currencyCodes?: readonly string[] }
-  /** The products of these categories' subtrees, in every profile. */
+  /** The products of these categories' subtrees, in every profile: a category's display-mode override. */
   | { kind: 'categories'; categoryIds: readonly string[] }
+  /**
+   * These categories changed: a name, a parent, an order, a visibility, a deletion. No amount reads
+   * any of it — a row matches the product's own assignments — but the parent and the order rank the
+   * display modes set on categories, and a product whose mode is `none` is not on the surface.
+   */
+  | { kind: 'category_tree'; categoryIds: readonly string[] }
   /** The products the rows naming these attributes select, in the profiles of those books. */
   | { kind: 'attributes'; attributeKeys: readonly string[] };
 
