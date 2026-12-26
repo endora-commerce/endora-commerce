@@ -478,5 +478,11 @@
   "customerDelete.reason": "Usunięto konto klienta",
   "customerDelete.found": "Ten klient ma zapis na newsletter. Wybierz, czy ma się też zakończyć, i potwierdź ponownie.",
   "customerDelete.readFailed": "Nie udało się sprawdzić, czy ten klient ma zapis na newsletter. Jeśli usuniesz konto teraz, sprawdź to w menu Newsletter, Subskrybenci.",
-  "campaign.provider.missingLink": "Wybierz dane dostępowe e-mail"
+  "campaign.provider.missingLink": "Wybierz dane dostępowe e-mail",
+  "automation.runs.title": "Subskrybenci w tej automatyzacji",
+  "automation.runs.active": "Czekają na krok",
+  "automation.runs.completed": "Ukończyli",
+  "automation.runs.cancelled": "Opuścili newsletter",
+  "automation.runs.expired": "Zakończeni, krok zbyt późno",
+  "automation.runs.expiredHint": "Krok spóźniony o więcej niż 7 dni nie jest wysyłany, a przebieg subskrybenta kończy się w tym miejscu. Dzieje się tak, gdy przez ten czas worker był wyłączony albo kolejka straciła dane."
 }

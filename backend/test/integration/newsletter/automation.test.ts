@@ -16,7 +16,7 @@ import type { SettingsService } from '../../../src/kernel/settings/settings.serv
 import { SettingsService as KernelSettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { BrandingService } from '../../../../packages/modules/transactional_emails/src/backend/services/branding.service.js';
 import { automationDetailSchema, type AutomationStep, type ReentryPolicy } from '@endora-commerce/contracts';
-import { NewsletterAutomationRun, NewsletterSubscriber } from '../../helpers/package-entities.js';
+import { NewsletterAutomationRun, NewsletterSubscriber, NewsletterSuppression } from '../../helpers/package-entities.js';
 
 function tree(text: string): Record<string, unknown> {
   return { root: { props: {} }, content: [{ type: 'transactional_emails.EmailText', props: { id: 't', text } }], zones: {} };
@@ -522,6 +522,59 @@ describe('newsletter automations (US4)', () => {
         expect(pending).toContainEqual({ runId, stepIndex: 0, delayMs: 0 });
       });
 
+      it('is not sent when it is more than seven days late: the run ends, and is counted', async () => {
+        const { aid, runId } = await waiting();
+        pending = [];
+        await pass(runId, 3 + 8);
+        await svc.requeueLostSteps();
+        await drain();
+        expect(subjects()).toEqual(['A']);
+        const run = await runOf(runId);
+        expect(run).toMatchObject({ status: 'expired', currentStep: 2 });
+        expect((await svc.get(aid)).runs).toEqual({ active: 0, completed: 0, cancelled: 0, expired: 1 });
+        // Once per subscriber: they had their run.
+        expect(await svc.enrol(aid, run.subscriberId)).toBeNull();
+      });
+
+      it('is sent when it is six days late', async () => {
+        const { runId } = await waiting();
+        pending = [];
+        await pass(runId, 3 + 6);
+        await svc.requeueLostSteps();
+        await drain();
+        expect(subjects()).toEqual(['A', 'B']);
+      });
+
+      it('is not sent to a subscriber who left, or whose address was suppressed, in between', async () => {
+        for (const leave of ['unsubscribed', 'suppressed'] as const) {
+          provider.sent.length = 0;
+          const { aid, runId } = await waiting();
+          pending = [];
+          await pass(runId, 4);
+          const { subscriberId } = await runOf(runId);
+          const sub = await db.em().findOneOrFail(NewsletterSubscriber, { id: subscriberId });
+          if (leave === 'unsubscribed') sub.status = 'unsubscribed';
+          else db.em().create(NewsletterSuppression, { email: sub.email, reason: 'bounce' });
+          await db.em().flush();
+          await svc.requeueLostSteps();
+          await drain();
+          expect(subjects(), leave).toEqual(['A']);
+          expect((await runOf(runId)).status).toBe('cancelled');
+          expect((await svc.get(aid)).runs).toEqual({ active: 0, completed: 0, cancelled: 1, expired: 0 });
+        }
+      });
+
+      it('counts no time of a pause: after a long one the due step is sent, also by the repair', async () => {
+        const { aid, runId } = await waiting();
+        await pause(aid);
+        await pass(runId, 60);
+        await activate(aid);
+        pending = [];
+        await svc.requeueLostSteps(new Date(Date.now() + 16 * MINUTES * DAY));
+        await drain();
+        expect(subjects()).toEqual(['A', 'B']);
+      });
+
       it('is left alone while the automation is paused', async () => {
         const { aid, runId } = await waiting();
         await pause(aid);
@@ -543,7 +596,7 @@ describe('newsletter automations (US4)', () => {
         };
         expect((await activate(aid)).status).toBe('active');
         expect(pending).toEqual([]);
-        await svc.requeueLostSteps();
+        await svc.requeueLostSteps(new Date(Date.now() + 16 * MINUTES * DAY));
         await drain();
         expect(subjects()).toEqual(['A', 'B']);
       });

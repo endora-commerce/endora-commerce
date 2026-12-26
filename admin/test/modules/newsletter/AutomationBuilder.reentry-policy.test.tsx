@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -67,6 +67,7 @@ const STORED: AutomationDetail = {
   salesChannelId: null,
   language: 'en-US',
   reentryPolicy: 'every_trigger',
+  runs: { active: 1200, completed: 3, cancelled: 2, expired: 4 },
   steps: [{ type: 'send', subject: 'Hello', content: { root: { props: {} }, content: [] } }],
   version: 1,
   createdAt: '2026-11-01T00:00:00.000Z',
@@ -186,5 +187,23 @@ describe('AutomationBuilder — re-entry policy (#2466)', () => {
     expect(radio('automation.reentry.every_trigger')).toHaveAccessibleDescription(
       'automation.reentry.everyTriggerHint',
     );
+  });
+});
+
+describe('AutomationBuilder — the subscribers in it (#3185)', () => {
+  it('counts the runs, and says why some ended early', async () => {
+    await renderStored();
+    const counts = [...screen.getByText('automation.runs.active').closest('dl')!.querySelectorAll('dd')].map((dd) => dd.textContent);
+    expect(counts).toEqual(['1,200', '3', '2', '4']);
+    expect(screen.getByText('automation.runs.expiredHint')).toBeTruthy();
+  });
+
+  it('says nothing of late steps when no run ended by one, and nothing at all for a new automation', async () => {
+    client.getAutomation.mockResolvedValue({ ...STORED, runs: { ...STORED.runs, expired: 0 } });
+    await renderStored();
+    expect(screen.queryByText('automation.runs.expiredHint')).toBeNull();
+    cleanup();
+    renderBuilder('/newsletter/automations/new');
+    expect(screen.queryByText('automation.runs.title')).toBeNull();
   });
 });

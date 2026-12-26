@@ -11,7 +11,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { cn, isDraftEqual, randomUUID, useAuth } from '@endora-commerce/admin-kit/lib';
 import { UnsavedChangesHint, useChannelLanguages, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
   AlertDescription,
@@ -44,6 +44,9 @@ const emptyData: Data = { root: { props: {} }, content: [] };
 type LocalStep =
   | { id: string; type: 'send'; subject: string; content: Data }
   | { id: string; type: 'wait'; days: number };
+
+/** The report of an automation, in the order it is read. */
+const RUN_COUNTS = ['active', 'completed', 'cancelled', 'expired'] as const;
 
 const newSendStep = (): LocalStep => ({ id: randomUUID(), type: 'send', subject: '', content: emptyData });
 
@@ -107,6 +110,7 @@ export function AutomationBuilder(): React.ReactElement {
   const { hasPermission } = useAuth();
   const t = useTranslation('newsletter');
   const tc = useTranslation('core');
+  const { language: uiLanguage } = useTranslationContext();
   const canWrite = hasPermission('newsletter:write');
 
   const [detail, setDetail] = useState<AutomationDetail | null>(null);
@@ -332,6 +336,20 @@ export function AutomationBuilder(): React.ReactElement {
           </div>
         </FormField>
       </EditorSection>
+
+      {detail ? (
+        <EditorSection chrome="card" title={t('automation.runs.title')}>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+            {RUN_COUNTS.map((count) => (
+              <div key={count}>
+                <dt className="text-muted-foreground">{t(`automation.runs.${count}`)}</dt>
+                <dd className="tabular-nums">{new Intl.NumberFormat(uiLanguage).format(detail.runs[count])}</dd>
+              </div>
+            ))}
+          </dl>
+          {detail.runs.expired > 0 ? <p className="text-sm text-muted-foreground">{t('automation.runs.expiredHint')}</p> : null}
+        </EditorSection>
+      ) : null}
 
       <EmailVariablesProvider variables={variables}>
         <EditorSection chrome="card" title={t('automation.steps.title')} contentClassName="space-y-4">

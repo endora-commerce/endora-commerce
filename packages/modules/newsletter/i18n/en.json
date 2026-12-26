@@ -478,5 +478,11 @@
   "customerDelete.reason": "Customer account deleted",
   "customerDelete.found": "This customer has a newsletter subscription. Choose whether it ends too, then confirm again.",
   "customerDelete.readFailed": "Could not check whether this customer has a newsletter subscription. If you delete the account now, check it under Newsletter, Subscribers.",
-  "campaign.provider.missingLink": "Choose e-mail credentials"
+  "campaign.provider.missingLink": "Choose e-mail credentials",
+  "automation.runs.title": "Subscribers in this automation",
+  "automation.runs.active": "Waiting for a step",
+  "automation.runs.completed": "Completed",
+  "automation.runs.cancelled": "Left the newsletter",
+  "automation.runs.expired": "Ended, step too late",
+  "automation.runs.expiredHint": "A step more than 7 days late is not sent, and the subscriber’s run ends there. It happens when the worker was off or the queue lost its data for that long."
 }

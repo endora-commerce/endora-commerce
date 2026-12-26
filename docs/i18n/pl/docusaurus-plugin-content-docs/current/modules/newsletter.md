@@ -95,7 +95,11 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
 
   Krok, którego zadanie przepadło, na przykład po utracie danych przez Redis, worker dodaje do kolejki
   ponownie: co dziesięć minut szuka kroków, których termin minął co najmniej piętnaście minut temu.
-  Nikt nie musi w tym celu wstrzymywać i aktywować automatyzacji.
+  Nikt nie musi w tym celu wstrzymywać i aktywować automatyzacji. Krok spóźniony o więcej niż siedem
+  dni nie jest już wysyłany: przebieg tego subskrybenta się kończy, a przy ustawieniu **raz na
+  subskrybenta** nie wchodzi on ponownie. Czas wstrzymania się nie liczy. Sekcja **Subskrybenci w tej
+  automatyzacji** na stronie automatyzacji pokazuje, ile przebiegów czeka, zostało ukończonych,
+  skończyło się, bo subskrybent opuścił newsletter, albo skończyło się w ten sposób.
 
   Każdy krok ma `id`, więc kroki wstrzymanej automatyzacji można zmieniać i nikt nie traci swojego
   miejsca:

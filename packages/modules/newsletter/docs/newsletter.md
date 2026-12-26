@@ -102,6 +102,11 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   A step whose job was lost, for example after Redis lost its data, is queued
   again by the worker, which looks every ten minutes for steps that have been due
   for at least fifteen. Nobody has to pause and activate the automation for it.
+  A step more than seven days late is not sent any more: the run ends for that
+  subscriber, and under **Once per subscriber** they do not enter again. The time
+  of a pause does not count. *Subscribers in this automation* on the automation's
+  page counts the runs that wait, were completed, ended because the subscriber
+  left the newsletter, or ended this way.
 
   Every step has an `id`, so the steps of a paused automation can be changed
   without anybody losing their place:
