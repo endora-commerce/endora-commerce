@@ -126,6 +126,35 @@ describe('directive target changes (220 PR-1p)', () => {
     expect(h.revalidated).toEqual([[SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity('product', NAMER)]]);
   });
 
+  it('of two commits at once, the second answers only when its cache drops are asked for', async () => {
+    const h = harness();
+    const changes = new CategoryTargetChanges();
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const deps = { ...h.deps, namers: async (type: SeoEntityType, ids: readonly string[] | '*') => (await held, h.deps.namers(type, ids)) };
+    // Both commits' events are collected before the first signal is handled, so its pass takes both.
+    changes.collect({ ...envelope, categoryId: P1 });
+    changes.collect({ ...envelope, categoryId: P2 });
+    let answered = 0;
+    const both = [changes.drop(deps), changes.drop(deps)].map((pass) => pass.then(() => (answered += 1)));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(answered).toBe(0);
+    release();
+    await Promise.all(both);
+    expect(h.asked).toEqual([{ entityType: 'category', ids: [P1, P2] }]);
+    expect(h.revalidated).toHaveLength(1);
+  });
+
+  it('a lookup that fails loses no change: the next pass takes them with its own', async () => {
+    const h = harness();
+    const changes = new CategoryTargetChanges();
+    changes.collect({ ...envelope, categoryId: P1 });
+    await expect(changes.drop({ ...h.deps, namers: async () => Promise.reject(new Error('no database')) })).rejects.toThrow('no database');
+    changes.collect({ ...envelope, categoryId: P2 });
+    await changes.drop(h.deps);
+    expect(h.asked).toEqual([{ entityType: 'category', ids: [P1, P2] }]);
+  });
+
   it('a payload that names no category, or more than 1 000 of them, asks for every page naming one', async () => {
     const h = harness();
     const changes = new CategoryTargetChanges();

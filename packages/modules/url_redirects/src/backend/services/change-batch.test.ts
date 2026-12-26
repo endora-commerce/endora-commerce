@@ -28,6 +28,16 @@ describe('ChangeBatch', () => {
     expect(log).toEqual(['reconcile category *', 'reconcile page p1', 'compile a,b']);
   });
 
+  it('names a type once when every address of it is asked for, whatever ids came with it', async () => {
+    const { log, targets } = recorder();
+    const batch = new ChangeBatch();
+    batch.reconcile('category', ['c1']);
+    batch.reconcile('category', ['*']);
+    batch.reconcile('category', ['c2']);
+    await batch.flush(targets);
+    expect(log).toEqual(['reconcile category *']);
+  });
+
   it('compiles every channel when one event could not name its own', async () => {
     const { log, targets } = recorder();
     const batch = new ChangeBatch();

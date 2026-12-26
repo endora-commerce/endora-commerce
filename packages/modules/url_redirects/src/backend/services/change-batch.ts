@@ -1,3 +1,5 @@
+import { PENDING_ALL } from './address-reconcile.js';
+
 /**
  * Issue #3196 — this module's own signal: what the events of a commit changed has been collected,
  * and is asked for once. A bulk import announces one event per category; asking for a compile and a
@@ -39,7 +41,8 @@ export class ChangeBatch {
   /**
    * Ask for all that is collected. Resolves once everything collected before the call has been
    * asked for, by this call or by one another commit's signal made. The reconcile goes first, and a
-   * failure of either leaves the other: each target answers for its own.
+   * failure of either leaves the other: each target answers for its own. A type whose every address
+   * is asked for is named once, without the ids the same commit named beside it.
    */
   flush(targets: ChangeBatchTargets): Promise<void> {
     const moved = [...this.moved];
@@ -49,7 +52,7 @@ export class ChangeBatch {
     this.everyChannel = false;
     if (moved.length === 0 && channelIds?.length === 0) return this.flushing.catch(() => undefined);
     const run = async (): Promise<void> => {
-      for (const [entityType, ids] of moved) await targets.reconcile(entityType, [...ids]);
+      for (const [entityType, ids] of moved) await targets.reconcile(entityType, ids.has(PENDING_ALL) ? [PENDING_ALL] : [...ids]);
       if (channelIds === null || channelIds.length > 0) await targets.schedule(channelIds);
     };
     this.flushing = this.flushing.catch(() => undefined).then(run);
