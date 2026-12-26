@@ -693,6 +693,7 @@ function buyingForRoutes(
   return {
     set: service.set.bind(service),
     resetIfUnusable: service.resetIfUnusable.bind(service),
+    stillUsable: service.stillUsable.bind(service),
     available: () => effectiveState.isPresent('related_payers'),
     payerName: async (organizationId: string) =>
       (await lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort').findById(organizationId))?.name ?? '',

@@ -233,9 +233,9 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
 | `GET /api/v1/cart` | Aktywny koszyk kanału sprzedaży żądania (tworzony przy pierwszym odczycie); odpowiedź zawiera `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `vat` (zobacz *Ceny pozycji*). Nie wymaga żadnego uprawnienia |
-| `POST /api/v1/cart/items` | Dodanie pozycji (limit 200 pozycji) — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
-| `PATCH /api/v1/cart/items/:itemId` | Zmiana ilości (`0` usuwa pozycję) — jak wyżej |
-| `DELETE /api/v1/cart/items/:itemId` | Usunięcie pozycji — jak wyżej |
+| `POST /api/v1/cart/items` | Dodanie pozycji (limit 200 pozycji); odpowiada pozycjami w zapisanych cenach, bez rabatu i VAT, które pokazuje dopiero następne `GET /api/v1/cart` — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
+| `PATCH /api/v1/cart/items/:itemId` | Zmiana ilości (`0` usuwa pozycję); odpowiada koszykiem tak jak `GET /api/v1/cart`, razem z rabatem i VAT — uprawnienie jak wyżej |
+| `DELETE /api/v1/cart/items/:itemId` | Usunięcie pozycji; odpowiada koszykiem jak wyżej — uprawnienie jak wyżej |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Przeniesienie pozycji na listę zakupów — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Jawny sygnał otwarcia strony; aktualizuje `last_activity_at` i przywraca porzucony koszyk |
 | `GET /api/v1/cart/upsells?limit=N` | Pasek droższych zamienników z `product_links` katalogu (kind = `up_sell`); każdy zawiera `vatRate` — stawkę VAT, którą ten koszyk płaci za dany produkt |
