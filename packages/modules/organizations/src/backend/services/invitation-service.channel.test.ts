@@ -46,11 +46,12 @@ describe('InvitationService.invite — the role label is worded for the invitati
         asked.push(options);
         return key;
       },
-      invitationChannel: () => CHANNEL_ID,
+      companyChannel: async (organizationId) =>
+        organizationId === ORG_ID ? { id: CHANNEL_ID, languages: ['pl-PL'], defaultLanguage: 'pl-PL', prefixDefaultLanguage: false } : null,
     });
 
     await service.invite({ organizationId: ORG_ID, customerAccountId: null }, { email: 'buyer@example.test' }, {
-      refuseAddressOfAnotherOrganization: true,
+      onCompanyChannel: true,
     });
 
     expect(asked.length).toBeGreaterThan(0);
