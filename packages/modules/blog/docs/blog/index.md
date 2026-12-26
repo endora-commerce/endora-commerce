@@ -209,6 +209,11 @@ A change to any `blog.*` setting drops the platform-wide settings cache at the
 write seam and then fires an `EventBus` event, which wipes the storefront cache
 (see Cache strategy below).
 
+The storefront reads the page number of the index, a category and a tag as it does on a category of
+products. Page 1 is the list's own address: `?page=1`, an empty `page` and `?page=007` answer one `308`
+to the address without it or with the plain number, the rest of the query kept. A `page` that is not
+a number, is zero or is given twice answers `404`, as a page past the last does.
+
 ### The blog's address
 
 A `blog.url_prefix` write is judged by the blog itself, through the Settings module's

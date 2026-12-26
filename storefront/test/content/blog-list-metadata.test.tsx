@@ -126,3 +126,7 @@ describe('the descriptions of a list\'s pages (specs/221-numbered-pagination/ FR
     expect((await head(['porady'], '2')).description).toBeNull();
   });
 });
+
+it.each([['the index', undefined], ['a tag', ['tag', 'diy']], ['a category', ['porady']]])('%s: a malformed page number is not indexed', async (_name, slug) => {
+  for (const page of ['x', '7abc', '0']) expect((await head(slug, page)).robots, page).toEqual({ index: false, follow: false });
+});
