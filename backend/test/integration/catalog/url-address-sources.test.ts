@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addressClassKey, type UrlAddressSource } from '@endora-commerce/contracts';
+import { productsAtPaths } from '../../../../packages/modules/catalog/src/backend/services/url-address-sources.js';
+import { UrlKeyResolutionService } from '../../../../packages/modules/catalog/src/backend/services/url-key-resolution.service.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
@@ -176,6 +179,127 @@ describe('catalog product address source (213 T035)', () => {
     expect((await source.formerAddresses(channelY, null, 100)).items.some((item) => item.entityId === ids.keyed)).toBe(false);
     const first = await source.formerAddresses(null, null, 1);
     expect(first.items).toHaveLength(1);
+  });
+});
+
+describe('two products at one address (issue #3268)', () => {
+  let h: BackendServerHandle;
+  const tag = randomUUID().slice(0, 8);
+  const channel = randomUUID();
+  const facts = { id: channel, languages: ['en-US', 'pl-PL'] };
+  const sql = <T = unknown>(text: string, params: unknown[] = []) => h.em().getConnection().execute<T[]>(text, params);
+  const products: string[] = [];
+  const product = async (slug: string, member = true) => {
+    const id = randomUUID();
+    products.push(id);
+    await sql(
+      `insert into products (id, sku, slug, type, status, name, visibility, allowed_organization_ids, created_at, updated_at)
+       values (?, ?, ?, 'simple', 'active', 'Two holders', 'public', '[]'::jsonb, now(), now())`,
+      [id, `TWO-${slug}`, slug],
+    );
+    if (member) await sql(`insert into sales_channel_products (sales_channel_id, product_id) values (?, ?)`, [channel, id]);
+    return id;
+  };
+  const key = (productId: string, text: string, languageCode: string | null) =>
+    sql(`insert into product_url_keys (id, product_id, sales_channel_id, language_code, key, created_at, updated_at) values (?, ?, ?, ?, ?, now(), now())`, [
+      randomUUID(),
+      productId,
+      channel,
+      languageCode,
+      text,
+    ]);
+  /** The product the storefront's own lookup opens: reachable when it is on the channel. */
+  const opened = async (text: string, languageCode: string): Promise<string | null> => {
+    const service = new UrlKeyResolutionService(
+      () => h.em(),
+      {
+        async assertReachable(found) {
+          const rows = await sql(`select 1 from sales_channel_products where sales_channel_id = ? and product_id = ?`, [channel, found.id]);
+          if (rows.length === 0) throw new Error('not on the channel');
+        },
+      },
+      () => false,
+    );
+    const ctx = { resolvedChannel: { ...facts, code: `two-${tag}`, defaultLanguage: 'en-US', prefixDefaultLanguage: true }, preferredLanguage: languageCode };
+    const answer = await service.resolve(text, ctx as never).catch(() => null);
+    return answer !== null && answer.kind === 'product' ? answer.productId : null;
+  };
+  const listed = async (text: string, languageCode: string) =>
+    (await productsAtPaths(h.em(), facts, [{ languageCode, logicalPath: `/p/${text}` }])).get(addressClassKey(languageCode, `/p/${text}`))?.entityId ?? null;
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    await sql(
+      `insert into sales_channels (id, code, name, default_language, languages, currencies, default_currency, active, created_at, updated_at)
+       values (?, ?, '{"en-US":"3268"}'::jsonb, 'en-US', '["en-US","pl-PL"]'::jsonb, '["PLN"]'::jsonb, 'PLN', true, now(), now())`,
+      [channel, `two-${tag}`],
+    );
+  });
+
+  afterAll(async () => {
+    if (!h) return;
+    for (const table of ['product_url_keys', 'sales_channel_products']) await sql(`delete from ${table} where product_id = any(?::uuid[])`, [`{${products.join(',')}}`]);
+    await sql(`delete from products where id = any(?::uuid[])`, [`{${products.join(',')}}`]);
+    await sql(`delete from sales_channels where id = ?`, [channel]);
+    await teardownBackendServer(h);
+  });
+
+  it('answers the product the storefront opens, whichever was created first', async () => {
+    // Several pairs in both orders: without a rule the answer follows the order of the rows.
+    for (let i = 0; i < 6; i += 1) {
+      const text = `two-${i}-${tag}`;
+      let holder: string;
+      if (i % 2 === 0) {
+        holder = await product(`own-${i}-${tag}`);
+        await key(holder, text, null);
+        await product(text);
+      } else {
+        await product(text);
+        holder = await product(`own-${i}-${tag}`);
+        await key(holder, text, null);
+      }
+      for (const languageCode of facts.languages) {
+        expect(await opened(text, languageCode)).toBe(holder);
+        expect(await listed(text, languageCode)).toBe(holder);
+      }
+    }
+  });
+
+  it('follows the language: a key of one language leaves the other to the product with that Global key', async () => {
+    const text = `lang-${tag}`;
+    const bySlug = await product(text);
+    const byKey = await product(`lang-own-${tag}`);
+    await key(byKey, text, 'pl-PL');
+    expect([await opened(text, 'pl-PL'), await opened(text, 'en-US')]).toEqual([byKey, bySlug]);
+    expect([await listed(text, 'pl-PL'), await listed(text, 'en-US')]).toEqual([byKey, bySlug]);
+  });
+
+  it('opens the product of the channel where one outside it has the key set there', async () => {
+    const text = `away-${tag}`;
+    const onChannel = await product(text);
+    await key(await product(`away-own-${tag}`, false), text, null);
+    expect(await opened(text, 'en-US')).toBe(onChannel);
+    expect(await listed(text, 'en-US')).toBe(onChannel);
+  });
+
+  it('has a documented query that lists these pairs and no other', async () => {
+    const page = readFileSync(new URL('../../../../packages/modules/catalog/docs/catalog/url-keys-and-redirects.md', import.meta.url), 'utf8');
+    const query = /## Two products at one address[^]*?```sql\n([^]*?)```/.exec(page)![1]!;
+    // A key every language of its product overrides is no address, so the other product is the only holder.
+    const covered = await product(`covered-own-${tag}`);
+    await key(covered, `covered-${tag}`, null);
+    for (const languageCode of facts.languages) await key(covered, `covered-${languageCode.slice(0, 2)}-${tag}`, languageCode);
+    await product(`covered-${tag}`);
+    // A product with a key of its own on the channel does not use its Global key there.
+    const moved = await product(`moved-${tag}`);
+    await key(moved, `moved-own-${tag}`, null);
+    await key(await product(`moved-other-${tag}`), `moved-${tag}`, null);
+
+    const rows = (await sql<{ channel: string; key: string; opens_sku: string; hidden_sku: string; language_of_the_key: string | null }>(query)).filter(
+      (row) => row.channel === `two-${tag}`,
+    );
+    expect(rows.map((row) => row.key).sort()).toEqual([...Array.from({ length: 6 }, (_, i) => `two-${i}-${tag}`), `lang-${tag}`].sort());
+    expect(rows.find((row) => row.key === `lang-${tag}`)).toMatchObject({ opens_sku: `TWO-lang-own-${tag}`, hidden_sku: `TWO-lang-${tag}`, language_of_the_key: 'pl-PL' });
   });
 });
 

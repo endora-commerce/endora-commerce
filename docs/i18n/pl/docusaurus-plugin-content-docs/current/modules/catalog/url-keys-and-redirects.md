@@ -197,6 +197,50 @@ kategorię ponownie. Jeśli ten sam stary klucz wskazuje wiele bloków i nic inn
 powrotem jako klucz globalny, zapisz, a potem ustaw znowu nowy klucz. Druga zmiana zapisuje stary klucz
 i wszystkie te bloki znajdują produkt lub kategorię.
 
+## Dwa produkty pod jednym adresem {#two-products-at-one-address}
+
+Kanał sprzedaży ma pod każdym adresem jedną stronę, ale mogą się w nim znaleźć dwa produkty z tym
+samym kluczem: jeden ma go jako klucz kanału albo klucz kanału × języka, a drugi jako klucz globalny
+i został przypisany do kanału później. Strona otwiera wtedy produkt, którego klucz ustawiono dla
+kanału. Drugi produkt jest nadal na listach, ale jego link otwiera niewłaściwy produkt.
+
+To zapytanie tylko odczytuje dane i wypisuje takie przypadki:
+
+```sql
+select c.code as channel,
+       k.key,
+       a.sku as opens_sku,
+       b.sku as hidden_sku,
+       k.language_code as language_of_the_key
+  from product_url_keys k
+  join products a on a.id = k.product_id and a.deleted_at is null
+  join sales_channels c on c.id = k.sales_channel_id
+  join sales_channel_products ma on ma.product_id = a.id and ma.sales_channel_id = c.id
+  join products b on b.slug = k.key and b.id <> a.id and b.deleted_at is null
+  join sales_channel_products mb on mb.product_id = b.id and mb.sales_channel_id = c.id
+ where exists (
+         select 1
+           from (select c.default_language as code
+                 union
+                 select * from json_array_elements_text(c.languages::json)) l
+          where not exists (select 1 from product_url_keys bk
+                             where bk.product_id = b.id and bk.sales_channel_id = c.id
+                               and (bk.language_code is null or lower(bk.language_code) = lower(l.code)))
+            and (lower(k.language_code) = lower(l.code)
+                 or (k.language_code is null
+                     and not exists (select 1 from product_url_keys ak
+                                      where ak.product_id = a.id and ak.sales_channel_id = c.id
+                                        and lower(ak.language_code) = lower(l.code)))))
+ order by c.code, k.key;
+```
+
+- `opens_sku` to produkt, którego klucz ustawiono dla kanału, a `hidden_sku` to produkt, który nie ma
+  tam własnej strony.
+- `language_of_the_key` jest puste dla klucza kanału.
+
+Aby naprawić taki przypadek, nadaj ukrytemu produktowi własny klucz URL w tym kanale. Żaden klucz nie
+zmienia się sam.
+
 ## Błędy
 
 | Kod | Status | Kiedy |
