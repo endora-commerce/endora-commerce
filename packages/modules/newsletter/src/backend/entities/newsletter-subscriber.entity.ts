@@ -96,10 +96,10 @@ export class NewsletterSubscriber {
    * answer.
    *
    * It is written together with {@link customerAccountId} at both of this
-   * module's two write sites, and there is no third: `subscriber.service.ts`
-   * creates the row with an owner or without one, and adopts an ownerless row
-   * into an account when a subscriber who signed up anonymously later signs
-   * in. Nothing here ever clears the account, so unlike `pwa` there is no
+   * module's two write sites, and there is no third: a sign-up
+   * creates the row with an owner or without one, and gives a row to the account
+   * that has verified its address; `newsletter_subscriber.link_account` does the
+   * latter without a sign-up. Nothing here ever clears the account, so unlike `pwa` there is no
    * de-association direction, and unlike `pwa` the shape the implication
    * leaves open — an ownerless row still carrying an organisation — is not
    * reachable.

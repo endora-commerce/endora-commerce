@@ -8,6 +8,7 @@ import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  CUSTOMER_ACCOUNT_CREATED_EVENT,
   CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT,
   type CustomerAccountAnonymizedEventV1,
   type CustomerAccountEmailVerifiedEventV1,
@@ -228,8 +229,9 @@ export function registerModule(ctx: ModuleContext): void {
 
     newsletterErasureService: ctx
       .asFunction(
-        ({ emFactory, commandBus }: NewsletterCradle) =>
+        ({ emFactory, commandBus, newsletterAccountLinkService }: NewsletterCradle) =>
           new NewsletterErasureService({
+            links: newsletterAccountLinkService,
             emFactory,
             commandBus,
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
@@ -402,11 +404,11 @@ export function registerModule(ctx: ModuleContext): void {
 
   /**
    * Whose an address is, is known once an account has verified it, or was
-   * created with a verified one: the subscriber nobody owned is the account's
+   * created with a verified one: the subscriber of the address is the account's
    * from then on. A lost event, or one of a time when the newsletter was off, is
    * made up for by the daily pass below.
    */
-  for (const event of [CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, 'customer_account.created.v1']) {
+  for (const event of [CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, CUSTOMER_ACCOUNT_CREATED_EVENT]) {
     ctx.subscribe(event, async (payload) => {
       const { customerAccountId } = payload as CustomerAccountEmailVerifiedEventV1;
       await ctx.cradle<NewsletterCradle>().newsletterAccountLinkService.linkForAccount(customerAccountId);

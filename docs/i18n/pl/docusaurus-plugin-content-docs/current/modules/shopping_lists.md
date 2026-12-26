@@ -66,8 +66,8 @@ i dla dotychczasowych członków nic się nie zmienia.
   `details`, udzielana, zanim treść żądania albo lista zostaną odczytane.
 - **Zapisanie pozycji koszyka na liście** (`POST /api/v1/cart/items/:itemId/save-to-shopping-list`)
   to ścieżka modułu `carts`; także ona wymaga `shopping_lists.create`.
-- **Lista domyślna nadal powstaje** dla każdego nowego członka organizacji, niezależnie od jego
-  roli: należy do platformy, a nie jest zapisem członka.
+- **Lista domyślna nadal powstaje** dla każdego nowego konta klienta, także prywatnego, niezależnie
+  od jego roli: należy do platformy, a nie jest zapisem członka.
 - **Po wyłączeniu** modułu oba uprawnienia znikają z edytora ról i z efektywnych uprawnień każdego
   członka; przyznane uprawnienia pozostają zapisane i obowiązują ponownie po włączeniu modułu.
 
