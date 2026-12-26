@@ -37,7 +37,14 @@ function slidesPerViewFromProps(
   return Math.max(1, Math.round(resolveResponsiveNumber(value as never, tier, 1)));
 }
 
-export function ContentSliderActionBarExtras({ sliderId }: { sliderId: string }): ReactElement | null {
+export function ContentSliderActionBarExtras({
+  sliderId,
+  readOnly = false,
+}: {
+  sliderId: string;
+  /** Issue #3238 — a read-only editor: the preview pages stay, adding and removing a slide go. */
+  readOnly?: boolean;
+}): ReactElement | null {
   const dispatch = usePageBuilderPuck((s) => s.dispatch);
   const getItemById = usePageBuilderPuck((s) => s.getItemById);
   const data = usePageBuilderPuck((s) => safeGetPuckData(() => s.appState?.data));
@@ -166,12 +173,16 @@ export function ContentSliderActionBarExtras({ sliderId }: { sliderId: string })
           onNavigate={goToPreviewPage}
         />
       )}
-      <CarouselAddSlideMenu onAdd={addSlide} />
-      <QuickTooltip text={t('pageBuilder.slides.remove')}>
-        <ActionBar.Action label={t('pageBuilder.slides.remove')} onClick={removeSlide}>
-          <Minus size={16} />
-        </ActionBar.Action>
-      </QuickTooltip>
+      {readOnly ? null : (
+        <>
+          <CarouselAddSlideMenu onAdd={addSlide} />
+          <QuickTooltip text={t('pageBuilder.slides.remove')}>
+            <ActionBar.Action label={t('pageBuilder.slides.remove')} onClick={removeSlide}>
+              <Minus size={16} />
+            </ActionBar.Action>
+          </QuickTooltip>
+        </>
+      )}
     </>
   );
 }

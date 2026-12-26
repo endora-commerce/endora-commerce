@@ -1163,7 +1163,10 @@ export function PageBuilderEditor({
         label?: string;
         children: ReactNode;
         parentAction: ReactNode;
-      }): ReactElement => <PageBuilderActionBar {...props} />,
+      }): ReactElement => (
+        // Issue #3238 — read at render, as the drawer reads it: the bar's own writes go when read-only.
+        <PageBuilderActionBar {...props} readOnly={headerActionsStateRef.current.readOnly} />
+      ),
       componentOverlay: (props: {
         children: ReactNode;
         hover: boolean;
