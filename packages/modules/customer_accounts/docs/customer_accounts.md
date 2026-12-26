@@ -343,7 +343,9 @@ Every account can record the language its owner reads, as
 sales channel that captured it spells it (`pl-PL`, `en-US`), or `null` while it
 is not known. A message about an order is written in the language the order was
 placed in; this one is used for an order that no storefront page placed (see the
-`orders` module). Inside a request nothing changes: the response language
+`orders` module) and for every other message to the account: about a quote
+request, a basket waiting for approval, a payer request, a complaint without an
+order, or the account itself. Inside a request nothing changes: the response language
 still follows the request's `Accept-Language` header.
 
 **Where it comes from.**

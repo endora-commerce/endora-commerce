@@ -5,6 +5,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/176-command-hooks-outbox/` T008 (FR-008, US1 scenario 5) — the public
@@ -33,7 +34,7 @@ function registration(overrides: { taxId?: string; email?: string } = {}): Recor
   return {
     organization: {
       name: `Unchanged ${stamp}`,
-      taxId: overrides.taxId ?? `PL${stamp}`,
+      taxId: overrides.taxId ?? `PL${uniqueNip()}`,
       registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
     },
     firstUser: {
@@ -114,7 +115,7 @@ describe('POST /api/v1/organizations/register — the contract is unchanged (176
   });
 
   it('a tax-ID race is answered the same 202 for both, the constraint keeping one Organization, never 500', async () => {
-    const taxId = `PL${`${Date.now()}`.slice(-9)}7`;
+    const taxId = `PL${uniqueNip()}`;
     const answers = await Promise.all([register(registration({ taxId })), register(registration({ taxId }))]);
     const statuses = answers.map((res) => res.statusCode).sort();
     expect(statuses, answers.map((res) => res.body).join('\n')).toEqual([202, 202]);

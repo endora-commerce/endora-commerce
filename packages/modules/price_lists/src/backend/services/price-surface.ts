@@ -255,7 +255,35 @@ export class PriceSurface {
         throw err;
       }
     }
+    await this.requestRefresh();
+  }
+
+  /** Ask the worker to do what is marked; best effort. */
+  async requestRefresh(): Promise<void> {
     await this.deps.requestRebuild?.().catch(() => undefined);
+  }
+
+  /**
+   * Ask again for marks that wait (issue #3366). The request follows the commit that wrote them, so
+   * a process that ends in between, or a queue that refuses it, leaves them with no job.
+   */
+  async requestPending(): Promise<void> {
+    if (await this.hasPendingWork()) await this.requestRefresh();
+  }
+
+  /**
+   * The marks of a change inside the caller's transaction, so that both are kept or neither is
+   * (issue #3366: nothing later repairs a book whose marks were lost, because a change that moves no
+   * price marks nothing). The caller asks for the refresh once it has committed.
+   */
+  async markWithin(em: EntityManager, change: SurfaceChange): Promise<void> {
+    if (change.kind === 'none') return;
+    const within = (inner: EntityManager) => new PriceSurface({ ...this.deps, emFactory: () => inner });
+    try {
+      await em.transactional((inner) => within(inner).#mark(change));
+    } catch {
+      await within(em).#markEvery();
+    }
   }
 
   /**
@@ -344,13 +372,15 @@ export class PriceSurface {
             await this.#retire(book.facts.map((f) => f.bookId));
             profiles = null;
           }
+          const { marks } = book;
+          if (marks === 'none') continue;
           profiles ??= await this.#profileRefs();
           if (profiles.length === 0) break;
           const facts: ResolvedBookFacts[] = [];
           for (const f of book.facts) {
             facts.push({ ...f, channelIds: f.channelIds ?? (f.live && !f.isSystem ? await currentChannels(f.bookId) : []) });
           }
-          const targets = targetsForBooks(facts, profiles);
+          const targets = targetsForBooks(facts, marks ? profiles.filter((p) => marks.channelIds.includes(p.channelId)) : profiles);
           if (targets.own.length === 0 && targets.shared.length === 0) continue;
           const selections =
             book.selections === 'stored'
