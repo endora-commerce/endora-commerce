@@ -206,6 +206,7 @@
   "campaign.send.notice.queued": "Kampania czeka w kolejce do wysłania.",
   "campaign.send.failed": "Nie udało się wysłać kampanii i nic nie wyszło. Spróbuj ponownie.",
   "common.noPermission": "Nie masz uprawnień do przeglądania newslettera.",
+  "common.readOnly": "Możesz to obejrzeć, ale nie możesz tego zmieniać. Zmiana wymaga uprawnienia do edycji newslettera.",
   "common.loading": "Wczytywanie…",
   "common.saved": "Zapisano.",
   "common.yes": "Tak",
