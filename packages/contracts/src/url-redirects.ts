@@ -311,6 +311,19 @@ export const urlRedirectIssueSchema = z.object({
 });
 export type UrlRedirectIssue = z.infer<typeof urlRedirectIssueSchema>;
 
+/** `POST /rules/bulk/validate` (213 T140): the rules a disable or a delete would take out. */
+export const urlRedirectBulkValidateBodySchema = z
+  .object({
+    ids: z.array(uuidSchema).min(1).max(1000),
+    action: z.enum(['disable', 'delete']),
+  })
+  .strict();
+export type UrlRedirectBulkValidateBody = z.infer<typeof urlRedirectBulkValidateBodySchema>;
+
+/** What that change would leave behind. Warnings only: the change itself refuses what it must. */
+export const urlRedirectBulkValidateResponseSchema = z.object({ warnings: z.array(urlRedirectIssueSchema) });
+export type UrlRedirectBulkValidateResponse = z.infer<typeof urlRedirectBulkValidateResponseSchema>;
+
 /** The target a rule resolves to, per language, from the last compile (or the validator). */
 export const urlRedirectResolvedTargetSchema = z.object({
   languageCode: z.string().nullable(),
