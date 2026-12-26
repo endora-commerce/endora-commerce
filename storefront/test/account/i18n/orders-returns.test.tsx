@@ -180,7 +180,7 @@ describe('account orders — the shop language (issue #85)', () => {
     expect(text).toContain('Payment status Awaiting payment');
     expect(text).toContain('Product Qty Unit price net Line total gross');
     expect(text).toContain('SKU: SKU-1');
-    expect(text).toContain('Subtotal');
+    expect(text).toContain('Products net PLN 100.00');
     expect(text).toContain('This order is awaiting payment. Use the bank-transfer details above to pay.');
     expect(text).toContain('No comments yet.');
     expect(text).toContain('Add comment');
@@ -197,7 +197,7 @@ describe('account orders — the shop language (issue #85)', () => {
     expect(text).toContain('Pobierz fakturę FV/1/2026');
     expect(text).toContain('Status płatności Oczekuje na płatność');
     expect(text).toContain('Produkt Ilość Cena jednostkowa netto Wartość brutto');
-    expect(text).toContain('Suma częściowa');
+    expect(text).toContain('Produkty netto 100,00 zł');
     expect(text).toContain('To zamówienie oczekuje na płatność.');
     expect(text).toContain('Nie ma jeszcze komentarzy.');
     expect(text).toContain('Dodaj komentarz');
