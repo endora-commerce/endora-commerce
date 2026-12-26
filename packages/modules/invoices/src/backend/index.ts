@@ -415,7 +415,7 @@ export function registerModule(ctx: ModuleContext): void {
   );
 
   /**
-   * The proforma order placement opens, on the **caller's** `EntityManager`
+   * The empty proforma order placement opened until 0.118.0, on the **caller's** `EntityManager`
    * (feature 080, T048; D-169).
    *
    * `orders` imported this module's `Invoice` class for it until T048 — a
@@ -430,9 +430,10 @@ export function registerModule(ctx: ModuleContext): void {
    *
    * It is a **gated** registration like every other name here, which is the
    * half `orders` writing the row itself could never have: an operator who has
-   * switched invoicing off now gets no proforma, instead of one written into a
-   * switched-off module's table. `orders` declares the edge `degrades-without`
-   * and asks presence before the call.
+   * switched invoicing off gets no row in a switched-off module's table.
+   *
+   * No core module calls it since issue #3448: placement writes no document. It
+   * stays registered while the port is deprecated.
    */
   ctx.di.providePort<InvoicePlacementApplyPort>(
     'invoicePlacementApplyPort',

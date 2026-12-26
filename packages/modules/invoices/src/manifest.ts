@@ -381,6 +381,10 @@ export const manifest = defineModuleManifest({
     // Issue #2903 — the same service refuses a note asked again for a case
     // with other amounts than the note issued for it states. No token.
     { code: 'DEBIT_NOTE_AMOUNT_CHANGED' },
+    // Issue #3448 — `invoice-service.ts` refuses a second proforma, naming the
+    // issued one's number, and a proforma for a cancelled order. No token.
+    { code: 'PROFORMA_ALREADY_ISSUED' },
+    { code: 'PROFORMA_ORDER_CANCELLED' },
   ],
   actions: [
     {

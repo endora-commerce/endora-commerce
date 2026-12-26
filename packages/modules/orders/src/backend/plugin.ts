@@ -15,7 +15,6 @@ import {
   type CartPlacementApplyPort,
   type CreditLimitPort,
   type InventoryReservationApplyPort,
-  type InvoicePlacementApplyPort,
   type PaymentPlacementApplyPort,
   type PromotionUsageFinalizer,
 } from './services/order-service.js';
@@ -244,12 +243,6 @@ export interface OrdersModuleOptions {
    */
   invoiceRead: () => InvoiceReadPort | null;
   invoicePdf: () => InvoicePdfPort | null;
-  /**
-   * The proforma placement opens (feature 080, T048). An accessor for the same
-   * reason the two above are: the module is switchable, this one is not, and
-   * with invoicing off placement opens no document and changes nothing else.
-   */
-  invoicePlacementApply: () => InvoicePlacementApplyPort | null;
   /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
   orderTransferDetails: () => OrderTransferDetailsPort | null;
   /**
@@ -567,7 +560,6 @@ export function commerceModule(options: OrdersModuleOptions) {
           inventory: options.inventory,
           cartPlacementApply: options.cartPlacementApply,
           cartRead: options.cartRead,
-          invoicePlacementApply: options.invoicePlacementApply,
           orderTransferDetails: options.orderTransferDetails,
           quoteRequestRead: options.quoteRequestRead,
           customFieldCarry: options.customFieldCarry,

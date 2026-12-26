@@ -20,6 +20,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/invoices` | admin (`invoices:read`) | List with `filter[status]`, `filter[kind]`, `filter[orderId]`, `filter[orderNumber]`, `filter[salesChannelId]`, `filter[issuedFrom]` / `filter[issuedTo]`, `filter[totalMin]` / `filter[totalMax]`; default limit 50, capped at 200; newest first, paged by the opaque `pagination.cursor` passed back as `?cursor=` |
 | `GET /api/v1/admin/invoices/:id` | admin (`invoices:read`) | Invoice detail |
 | `GET /api/v1/admin/invoices/:id/pdf` | admin (`invoices:read`) | Download the PDF, rendered on demand |
+| `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue` | admin (`invoices:write`) | Whether issuing a document for the order e-mails it to the customer (`invoices.email.send_on_issue` of the order's sales channel): `{ data: { enabled } }` |
 | `POST /api/v1/admin/orders/:orderId/invoices` | admin (`invoices:write`) | Issue a VAT invoice or a proforma (`kind`, optional `saleDate`, `paymentDueDate`); `201` with the invoice and the e-mail outcome |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | admin (`invoices:write`) | Re-run the render to surface a template error; stores nothing |
 | `POST /api/v1/admin/invoices/:id/send-email` | admin (`invoices:write`) | (Re)send the invoice e-mail, optionally choosing `mode` (`attachment` / `link`) |
@@ -168,11 +169,18 @@ delivery and the surcharge less what a consumer's withdrawal refunded of them,
 and the kept goods' share of the discount. It is not refused for an order
 refunded in full.
 
-**An order placed in the shop cannot get a proforma yet**
-([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Checkout
-stores an empty `pending` one with it, without lines or languages. Buyers never see
-it, nothing completes it, and it makes issuing a proforma for that order answer
-`409 VERSION_CONFLICT`.
+An operator issues it with *Issue proforma* in the order's *More* menu, or over the
+API with `kind: "proforma"`. The panel offers it while the order has neither a VAT
+invoice nor a proforma and is not cancelled, and says before it issues whether the
+customer gets an e-mail (`GET …/invoices/email-on-issue`). An order has one
+proforma: another request answers `409 PROFORMA_ALREADY_ISSUED` with the issued
+number in `details.number`, and a cancelled order `409 PROFORMA_ORDER_CANCELLED`. A
+proforma always takes the shop's own number and is `ready` at once, also where a
+vendor numbers the invoices.
+
+Checkout writes no document. Until 0.118.0 it stored an empty `pending` proforma
+with every order. Those rows stay, no invoice list shows them, and issuing the
+order's proforma fills its row in.
 
 An **amount withheld on a return** — the operator approved less than the
 default refund — is a fee or damages, as the operator declares it on the

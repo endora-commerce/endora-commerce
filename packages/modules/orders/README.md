@@ -33,7 +33,6 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@endora-commerce/mod-carts`
 - `@endora-commerce/mod-credit-limits`
 - `@endora-commerce/mod-inventory`
-- `@endora-commerce/mod-invoices`
 - `@endora-commerce/mod-promotions`
 - `@endora-commerce/platform`
 

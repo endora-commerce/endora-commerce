@@ -614,6 +614,11 @@ export const ERROR_CODES = {
   // invoiced has no sale left to document (issue #417, owner ruling of
   // 2026-10-24), so issuance refuses it.
   INVOICE_ORDER_REFUNDED: 'INVOICE_ORDER_REFUNDED',
+  // Invoices — a proforma asked for an order that has one, or that is cancelled (issue #3448).
+  /** 409 — the order's proforma is issued already (`details.number`). */
+  PROFORMA_ALREADY_ISSUED: 'PROFORMA_ALREADY_ISSUED',
+  /** 409 — a cancelled order gets no request for payment. */
+  PROFORMA_ORDER_CANCELLED: 'PROFORMA_ORDER_CANCELLED',
   // Invoices — business refusals of issuance and correction (issue #633, #86),
   // `VALIDATION_FAILED` with an English sentence until then.
   /** 422 — the seller's VAT number and company data are not configured (`details.setting`). */
