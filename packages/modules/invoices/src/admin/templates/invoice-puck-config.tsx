@@ -817,6 +817,8 @@ function InvoiceTotalsCanvas(props: TotalsProps): ReactElement {
 
 type TextBlockProps = {
   text?: string;
+  /** Printed under `text` on an invoice in two languages (issue #2556); the canvas shows one. */
+  textSecondary?: string;
   align?: Align;
   fontSize?: number;
   color?: string;
@@ -864,6 +866,7 @@ const InvoiceNotes = invoiceSection({
   label: 'Notes (free text)',
   fields: {
     text: { type: 'textarea', label: 'Notes text' },
+    textSecondary: { type: 'textarea', label: 'Text in the second language' },
     align: alignField(),
     fontSize: { type: 'number', label: 'Font size' },
     color: createColorField({ label: 'Text color' }),
@@ -875,6 +878,7 @@ const InvoiceNotes = invoiceSection({
   },
   defaultProps: {
     text: '',
+    textSecondary: '',
     align: 'left' as Align,
     fontSize: 11,
     color: '#0f172a',
@@ -1103,6 +1107,7 @@ const InvoiceFooter = invoiceSection({
   label: 'Footer / legal',
   fields: {
     text: { type: 'textarea', label: 'Footer text' },
+    textSecondary: { type: 'textarea', label: 'Text in the second language' },
     align: alignField(),
     fontSize: { type: 'number', label: 'Font size' },
     color: createColorField({ label: 'Text color' }),
@@ -1114,6 +1119,7 @@ const InvoiceFooter = invoiceSection({
   },
   defaultProps: {
     text: DEFAULT_FOOTER_TEXT,
+    textSecondary: '',
     align: 'center' as Align,
     fontSize: 9,
     color: '#0f172a',

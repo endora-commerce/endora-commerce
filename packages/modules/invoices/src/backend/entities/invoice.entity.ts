@@ -44,6 +44,10 @@ export class Invoice {
     | 'correctionReason'
     | 'correctionCause'
     | 'correctionWording'
+    | 'primaryLanguage'
+    | 'secondaryLanguage'
+    | 'secondaryPaymentMethod'
+    | 'secondaryCorrectionReason'
     | 'templateId'
     | 'sellerSnapshot'
     | 'buyerSnapshot'
@@ -96,6 +100,25 @@ export class Invoice {
 
   @Property({ type: 'string', length: 64, nullable: true })
   paymentMethod?: string | null;
+
+  /** Issue #2556 — the payment method's name in `secondaryLanguage`. */
+  @Property({ type: 'string', length: 64, nullable: true })
+  secondaryPaymentMethod?: string | null;
+
+  /**
+   * Issue #2556 — the languages the document was issued in, never changed later: the seller's, and
+   * the buyer's when it is another one. A correction has those of the invoice it corrects. `null` on
+   * a document issued before and on an imported one, which are printed in Polish only.
+   */
+  @Property({ type: 'string', length: 16, nullable: true })
+  primaryLanguage?: string | null;
+
+  @Property({ type: 'string', length: 16, nullable: true })
+  secondaryLanguage?: string | null;
+
+  /** Issue #2556 — `correctionReason` in `secondaryLanguage`. */
+  @Property({ type: 'text', nullable: true })
+  secondaryCorrectionReason?: string | null;
 
   @Property({ type: 'string', length: 3 })
   currency!: string;

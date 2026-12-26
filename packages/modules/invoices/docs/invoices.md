@@ -48,6 +48,36 @@ link to the customer panel (`invoices.email.delivery_mode`, default
 (`orderEmailLanguagePort` of `orders`). The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
+### The languages of an invoice {#the-languages-of-an-invoice}
+
+An invoice, a proforma and a correction are one document in up to two languages:
+
+- **The primary language** is the language of the seller's accounting, the setting *Primary
+  language of invoices* (`invoices.primary_language`, default `pl-PL`), which a sales channel can
+  override. It offers Polish and English, the two languages the invoice's own texts are delivered in.
+- **The second language** is the one the messages about the order are written in
+  (`orderEmailLanguagePort`): the language the order was placed in or, for an order that keeps none,
+  the account's when the channel offers it, else the channel's default one. A second language that
+  is the primary one again, in another region too (`en-GB` beside `en-US`), is left out, and the
+  document is in one language.
+
+Both are decided when the document is issued and stored on it (`primaryLanguage`,
+`secondaryLanguage`), so a later download prints the same languages whatever the order or the setting
+says by then. **A correction has the names and the languages of the invoice it corrects**, never the
+order's. A document issued before the two languages, and an imported one, store none and are printed
+in Polish only, as before.
+
+A line's `name` and `unit` are the primary language's, and `secondaryName` and `secondaryUnit` the
+second one's. The product, the packaging unit and the payment method have the names the order kept
+for its channel's languages when it was placed, never the ones they have today. An order that kept no
+name in the primary language (one placed before the names were kept, or on a channel that does not
+offer that language) has its one name on the invoice, as `name`, and no second one. Delivery, the
+payment surcharge, the discount, the default units and the wording of a correction come from this
+module's translations.
+
+**An e-invoice or an accounting export reads `name` and `unit`**, so it carries one name, in the
+primary language.
+
 ### Unit prices and line values
 
 An invoice line carries the order line's **unit net price at up to four decimal places**
@@ -204,7 +234,7 @@ set-off against the refund.
   storefront, and no reader of invoices, such as `invoiceReadPort`, lists it.
 - **No event.** Issuing a note emits nothing: nothing downstream of invoices,
   a ledger or e-invoicing, may take it for an invoice.
-- **PDF.** A fixed layout, printed in Polish and drawn on demand; no document
+- **PDF.** A fixed layout, printed in Polish only and drawn on demand; no document
   template applies.
 
 A **complaint refunded before the order was invoiced** is a price reduction
@@ -336,7 +366,7 @@ net and gross values. A VAT invoice never carries one.
 the whole document, why it corrects and what caused it:
 
 - `correctionReason` — the reason of its lines without the product, from the same
-  wording and in the invoice's language:
+  wording and in the invoice's primary language (`secondaryCorrectionReason` in the second one):
   *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* for a return,
   *Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny* for a complaint. Lines that state different reasons (a fee withheld on
   one of them, say) give each reason once, joined with `; `. The text is at most 256
@@ -416,6 +446,11 @@ under the buyer. The payer downloads it through its read-only view of the order.
 `status ∈ {pending, ready, cancelled}`, `origin ∈ {platform, erp_import}`,
 issued/sale/due dates, currency and totals; immutable once `ready`, changed only
 by a correction).
+
+An `Invoice` also stores the languages it was issued in (`primaryLanguage`, `secondaryLanguage`) and
+its payment method and correction reason in the second one; an `InvoiceLine` stores the name and the
+unit in it. Migration `20261226T120551_invoices_two_languages.ts` adds these columns, `null` for every
+existing row; rolling it back drops them.
 
 `DebitNote` and `DebitNoteLine` (a debit note and its lines, immutable once
 issued; see *Debit notes*).
@@ -548,7 +583,19 @@ template's palette. Every invoice PDF — the administrator and customer
 downloads, the regenerate, and the PDF attached to the invoice e-mail — is
 produced from the default invoice template of the invoice's sales channel,
 else the default for all channels, else the built-in invoice layout. Invoice
-PDFs are printed in Polish.
+PDFs are printed in the languages of the invoice (see *The languages of an invoice*).
+
+On an invoice in two languages every label is printed in both, `Data wystawienia / Issue date`, a
+column header with the second language under the first, and an item as `name | second name`; a text
+that is the same in both is printed once. The amount in words and the format of the numbers are the
+primary language's. A label typed in the template is printed as typed. The notes and the
+footer block have a *Text in the second language*, printed under their text on an invoice in two
+languages only; a typed footer without one is printed alone.
+
+The labels of the second language are this module's translations. English and Polish are delivered;
+for another language the shop adds them on the *Translations* screen (`invoices`, the keys `pdf.*` and
+`lines.*`). Until then that language's labels are printed in English, beside the item names in the
+buyer's language.
 
 The logo block prints an image picked from the assets library. A PDF loads
 nothing from a web address: a template that names its logo by URL is refused

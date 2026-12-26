@@ -17,7 +17,10 @@ import { describeOwnBlock } from './block-descriptions.js';
 
 export const INVOICE_DOCUMENT_TYPE = 'invoices.invoice';
 
-/** The language invoice PDFs are printed in (owner answer N5). */
+/**
+ * The language an invoice is printed in when it stores none (issued before issue #2556, or
+ * imported), and the key of every invoice template's content.
+ */
 export const INVOICE_RENDER_LANGUAGE = 'pl-PL';
 
 /** What `prepareRender` computes once per invoice PDF. */
@@ -49,7 +52,8 @@ const OWN = new Set<string>(INVOICE_COMPONENT_NAMES);
  *   only while a present block that prints the number is placed.
  * - **Logo**: the logo block inlines its own image (asset or URL, 3 s timeout)
  *   when it renders, so pdfmake never fetches anything.
- * - Polish only (N5); A4 portrait, margins 40/40/48/40, 10 pt; the preview's
+ * - Printed in the languages the invoice was issued in (issue #2556): the labels of the second
+ *   one beside those of the first. A template is one for all of them; A4 portrait, margins 40/40/48/40, 10 pt; the preview's
  *   sample prints the amount in words in English, as the old editor did.
  * - **Labels** a template prop does not supply are drawn in the document's
  *   `language`, from this module's bundle through `translate`; without it, in
@@ -93,9 +97,15 @@ export function createInvoiceDocumentType(deps: {
           )) as { content: { props: Record<string, unknown> }[] };
           effective = embedded.content[0]?.props ?? effective;
         }
+        const { primaryLanguage, secondaryLanguage } = data.invoice;
+        const labels = await labelsFor(data, primaryLanguage ?? language);
+        const second = primaryLanguage && secondaryLanguage ? await labelsFor(data, secondaryLanguage) : null;
         return renderOwnBlock(name, effective, data.invoice, data.amountLocale, {
           suppressKsefNumber: prepared.suppressKsefNumber,
-          labels: await labelsFor(data, language),
+          labels,
+          // A second language whose labels nobody enabled reads English, which is the first one
+          // on an English document; each label then prints once.
+          secondLabels: second,
         });
       },
     }),

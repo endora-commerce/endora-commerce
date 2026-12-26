@@ -71,6 +71,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `invoices.numbering.debit_note.pattern` | Debit note numbering pattern | `string` |
 | `invoices.numbering.invoice.pattern` | Invoice numbering pattern | `string` |
 | `invoices.numbering.proforma.pattern` | Proforma numbering pattern | `string` |
+| `invoices.primary_language` | Primary language of invoices | `string` |
 | `invoices.seller.company_data` | Seller company data | `json` |
 | `invoices.seller.tax_id` | Seller VAT / NIP | `string` |
 | `invoices.storefront_base_url` | Storefront base URL (for invoice email links) | `string` |

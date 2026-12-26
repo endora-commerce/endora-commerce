@@ -1,0 +1,239 @@
+import { randomUUID } from 'crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { InvoiceDetail } from '@endora-commerce/contracts';
+import { Order, OrderItem, Product } from '../../helpers/package-entities.js';
+import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
+import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
+
+/**
+ * Issue #2556 — an order placed in English is invoiced in Polish with English beside it. A line's
+ * `name` and `unit`, which an e-invoice and an accounting export read, are the primary language's,
+ * on the correction as well; the document keeps its names and languages whatever happens to the
+ * order, the product or the setting later.
+ */
+describe('invoices — two languages (#2556)', () => {
+  let h: BackendServerHandle;
+  let channel: string;
+  const audit = { actorAdminUserId: '00000000-0000-0000-0000-000000000000' };
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    channel = await ensureSalesChannelId(h.em(), 'inv-two-lang');
+    await resetReturnGraph(h.em());
+    await setSellerSettings(h);
+    for (const [key, pattern] of [
+      ['invoices.numbering.invoice.pattern', 'FV2L {seq}/{YYYY}'],
+      ['invoices.numbering.proforma.pattern', 'PF2L {seq}/{YYYY}'],
+      ['invoices.numbering.correction.pattern', 'KOR2L {seq}/{YYYY}'],
+    ] as const) {
+      await h.settings.adminService.setValueForSubset(key, ['inv-two-lang'], pattern, null, audit);
+    }
+  });
+  afterAll(async () => {
+    await teardownBackendServer(h);
+  });
+
+  interface Seed {
+    language?: string | null;
+    /** `false`: an order placed before the names were kept for every language. */
+    kept?: boolean;
+  }
+
+  /** A paid order of one product line, 3 × 10.00 net at 23 %, with a delivery of 10.00. */
+  async function seedOrder(over: Seed = {}): Promise<{ orderId: string; itemId: string; productId: string }> {
+    const kept = over.kept ?? true;
+    const em = h.em().fork();
+    const stamp = randomUUID().slice(0, 8);
+    const product = em.create(Product, {
+      sku: `TWO-${stamp}`,
+      slug: `two-${stamp}`,
+      type: 'simple',
+      status: 'active',
+      name: 'Name of today',
+      description: '',
+      visibility: 'public',
+      attributeValues: {},
+    });
+    await em.persist(product).flush();
+    return withSystemScope('invoices test: seed an order', async () => {
+      const order = em.create(Order, {
+        organizationId: TEST_ORGANIZATION_ID,
+        placedByCustomerAccountId: TEST_CUSTOMER_ID,
+        salesChannelId: channel,
+        language: over.language === undefined ? 'en-US' : over.language,
+        status: 'completed',
+        paymentStatus: 'paid',
+        vatMethod: 'per_rate',
+        deliveryAddress: { recipientName: 'A', street: 'S', city: 'C', postalCode: '00-000', country: 'PL' },
+        billingAddress: {
+          recipientName: 'Buyer',
+          street: 'S 1',
+          city: 'Warszawa',
+          postalCode: '00-002',
+          country: 'PL',
+          companyName: 'Example Buyer',
+          taxId: '1231231230',
+        },
+        deliveryMethodId: randomUUID(),
+        deliveryMethodSnapshot: { code: 'dm', name: 'DM', cost: 10 },
+        paymentMethodId: randomUUID(),
+        paymentMethodSnapshot: {
+          code: 'pm',
+          name: 'Bank transfer',
+          kind: 'bank_transfer',
+          ...(kept ? { names: { 'pl-PL': 'Primary transfer', 'en-US': 'Bank transfer' } } : {}),
+        },
+        subtotal: '30.00',
+        taxTotal: '6.90',
+        deliveryTotal: '10.00',
+        discountTotal: '0.00',
+        total: '46.90',
+        currency: 'PLN',
+        placedAt: new Date(),
+      });
+      await em.persist(order).flush();
+      const line = em.create(OrderItem, {
+        orderId: order.id,
+        productId: product.id,
+        productSnapshot: { sku: product.sku, name: 'Cordless drill', primaryAssetUrl: null },
+        ...(kept ? { productNames: { 'pl-PL': 'Primary drill', 'en-US': 'Cordless drill' } } : {}),
+        quantity: 3,
+        position: 0,
+        unitPrice: '10.00',
+        taxRate: '0.2300',
+        lineTotal: '36.90',
+      });
+      await em.persist(line).flush();
+      return { orderId: order.id, itemId: line.id, productId: product.id };
+    });
+  }
+
+  async function issue(orderId: string, kind = 'invoice'): Promise<InvoiceDetail> {
+    const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${orderId}/invoices`, cookies: ADMIN_COOKIE, payload: { kind } });
+    expect(res.statusCode, res.body).toBe(201);
+    return detailOf((res.json() as { data: { id: string } }).data.id);
+  }
+
+  async function detailOf(id: string): Promise<InvoiceDetail> {
+    const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/invoices/${id}`, cookies: ADMIN_COOKIE });
+    expect(res.statusCode, res.body).toBe(200);
+    return (res.json() as { data: InvoiceDetail }).data;
+  }
+
+  /** Return one unit and refund it; the correction the settlement issued. */
+  async function correct(orderId: string, orderItemId: string): Promise<InvoiceDetail> {
+    const post = async (url: string, payload: Record<string, unknown> | undefined, cookies: Record<string, string>) => {
+      const res = await h.app.inject({ method: 'POST', url, cookies, ...(payload ? { payload } : {}) });
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      return (res.json() as { data: Record<string, unknown> }).data;
+    };
+    const filed = await post(
+      '/api/v1/returns',
+      { orderId, kind: 'return', lines: [{ orderItemId, quantity: 1, reasonId: await anyReasonId(h.em()) }] },
+      CUSTOMER_COOKIE,
+    );
+    const at = `/api/v1/admin/returns/${filed['id'] as string}`;
+    await post(`${at}/authorize`, undefined, ADMIN_COOKIE);
+    await post(`${at}/transition`, { to: 'received' }, ADMIN_COOKIE);
+    const items = filed['items'] as Array<{ id: string; defaultRefundAmount: number }>;
+    const settled = await post(
+      `${at}/settlement`,
+      {
+        resolutionType: 'refund',
+        lines: items.map((it) => ({ returnCaseItemId: it.id, approvedRefundAmount: it.defaultRefundAmount })),
+        refundPaymentMethodId: randomUUID(),
+      },
+      ADMIN_COOKIE,
+    );
+    return detailOf(settled['correctiveInvoiceId'] as string);
+  }
+
+  const sql = (statement: string, params: unknown[]) =>
+    withSystemScope('test: change the row', () => h.em().fork().getConnection().execute(statement, params));
+  const pdfOf = async (id: string) => {
+    const pdf = await h.app.inject({ method: 'GET', url: `/api/v1/admin/invoices/${id}/pdf`, cookies: ADMIN_COOKIE });
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+  };
+
+  it.each(['invoice', 'proforma'])('an English order’s %s has the primary names first and the order’s beside them', async (kind) => {
+    const { orderId, itemId } = await seedOrder();
+    const invoice = await issue(orderId, kind);
+    expect(invoice).toMatchObject({
+      primaryLanguage: 'pl-PL',
+      secondaryLanguage: 'en-US',
+      paymentMethod: 'Primary transfer',
+      secondaryPaymentMethod: 'Bank transfer',
+    });
+    expect(invoice.lines[0]).toMatchObject({
+      orderItemId: itemId,
+      name: 'Primary drill',
+      secondaryName: 'Cordless drill',
+      unit: 'szt.',
+      secondaryUnit: 'pcs',
+    });
+    expect(invoice.lines[1]).toMatchObject({ name: 'Dostawa', secondaryName: 'Delivery', secondaryUnit: 'svc' });
+    await pdfOf(invoice.id);
+  });
+
+  it('a correction takes its names and languages from the invoice, never from the order', async () => {
+    const { orderId, itemId } = await seedOrder();
+    const invoice = await issue(orderId);
+    await sql(`update "orders" set "language" = 'pl-PL' where "id" = ?`, [orderId]);
+    await sql(
+      `update "order_items" set "product_names" = '{"pl-PL":"Changed"}'::jsonb, "product_snapshot" = jsonb_set("product_snapshot", '{name}', '"Changed"') where "id" = ?`,
+      [itemId],
+    );
+    await h.settings.adminService.setValueForSubset('invoices.primary_language', ['inv-two-lang'], 'en-US', null, audit);
+    try {
+      const correction = await correct(orderId, itemId);
+      expect(correction).toMatchObject({ kind: 'correction', primaryLanguage: 'pl-PL', secondaryLanguage: 'en-US' });
+      const [line] = correction.lines;
+      expect(line!.name).toMatch(/^Zwrot towaru .*: Primary drill$/);
+      expect(line!.secondaryName).toMatch(/^Returned goods .*: Cordless drill$/);
+      expect([line!.unit, line!.secondaryUnit]).toEqual(['szt.', 'pcs']);
+      expect(correction.correctionReason).toMatch(/^Zwrot towaru /);
+      expect(correction.secondaryCorrectionReason).toMatch(/^Returned goods /);
+      expect(await detailOf(invoice.id)).toMatchObject({ primaryLanguage: 'pl-PL', lines: invoice.lines });
+      await pdfOf(correction.id);
+    } finally {
+      await h.settings.adminService.setValueForSubset('invoices.primary_language', ['inv-two-lang'], 'pl-PL', null, audit);
+    }
+  });
+
+  it('a line that kept no names prints the order’s own, never the product’s name of today', async () => {
+    const { orderId } = await seedOrder({ kept: false });
+    const invoice = await issue(orderId);
+    expect(invoice.lines[0]).toMatchObject({ name: 'Cordless drill', secondaryName: null, unit: 'szt.', secondaryUnit: 'pcs' });
+    expect(invoice).toMatchObject({ secondaryLanguage: 'en-US', paymentMethod: 'Bank transfer', secondaryPaymentMethod: null });
+    expect(JSON.stringify(invoice)).not.toContain('Name of today');
+  });
+
+  it('a Polish order is invoiced in Polish only', async () => {
+    const { orderId } = await seedOrder({ language: 'pl-PL' });
+    const invoice = await issue(orderId);
+    expect(invoice).toMatchObject({ primaryLanguage: 'pl-PL', secondaryLanguage: null, secondaryPaymentMethod: null });
+    for (const line of invoice.lines) expect([line.secondaryName, line.secondaryUnit]).toEqual([null, null]);
+  });
+
+  it('an order without a language gets the one its messages are written in, kept on the invoice', async () => {
+    const { orderId } = await seedOrder({ language: null });
+    const invoice = await issue(orderId);
+    expect(invoice.secondaryLanguage).toMatch(/^en/);
+  });
+
+  it('a correction of an invoice issued before the two languages stays in Polish only', async () => {
+    const { orderId, itemId } = await seedOrder();
+    const invoice = await issue(orderId);
+    await sql(`update "invoices" set "primary_language" = null, "secondary_language" = null, "secondary_payment_method" = null where "id" = ?`, [invoice.id]);
+    await sql(`update "invoice_lines" set "name" = 'Cordless drill', "secondary_name" = null, "secondary_unit" = null where "invoice_id" = ? and "ordinal" = 1`, [invoice.id]);
+    const correction = await correct(orderId, itemId);
+    expect(correction).toMatchObject({ primaryLanguage: null, secondaryLanguage: null, secondaryCorrectionReason: null });
+    expect(correction.lines[0]!.name).toMatch(/^Zwrot towaru .*: Cordless drill$/);
+    expect(correction.lines[0]!.secondaryName).toBeNull();
+  });
+});

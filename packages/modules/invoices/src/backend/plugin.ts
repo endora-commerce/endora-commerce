@@ -23,6 +23,7 @@ import type { LoadAssetImage } from './pdf-components/embed-logo-images.js';
 import { InvoiceNumberGenerator, createSettingsPatternResolver } from './services/invoice-number-generator.js';
 import { DebitNoteService } from './services/debit-note-service.js';
 import { INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
+import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
 import { supportedLanguageOf } from '@endora-commerce/contracts';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
@@ -189,6 +190,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     options.returnRefunds,
     { translate: options.translate },
     createOrderReturnsLock(options.emFactory),
+    createInvoiceLanguagesResolver(options.settingsService, options.resolveLanguage),
   );
   // T118c — built unconditionally. The three inputs used to be optional bridge
   // members, so a composition that supplied two of the three got no dispatcher
