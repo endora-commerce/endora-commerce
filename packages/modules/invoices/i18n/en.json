@@ -142,6 +142,8 @@
   "settingLabels.invoices.auto_issue.trigger_status.description": "Order status that issues a VAT invoice when reached, e.g. paid. Empty: manual issuance only.",
   "settingLabels.invoices.email.send_on_issue.name": "Email invoice on issue",
   "settingLabels.invoices.email.send_on_issue.description": "E-mails the invoice to the customer once it is issued.",
+  "template.textSecondary.label": "Text in the second language",
+  "template.textSecondary.hint": "Printed under the text, on invoices in two languages only.",
   "settingLabels.invoices.primary_language.options.pl-PL": "Polish",
   "settingLabels.invoices.primary_language.options.en-US": "English",
   "settingLabels.invoices.primary_language.name": "Primary language of invoices",

@@ -524,7 +524,7 @@ faktury. PDF faktury jest drukowany w językach faktury (zobacz *Języki faktury
 Na fakturze w dwóch językach każda etykieta jest drukowana w obu, `Data wystawienia / Issue date`,
 nagłówek kolumny ma drugi język pod pierwszym, a pozycja ma postać `nazwa | druga nazwa`; tekst taki sam
 w obu językach jest drukowany raz. Kwota słownie i format liczb są w języku głównym. Etykieta wpisana
-w szablonie jest drukowana tak, jak ją wpisano. Bloki uwag i stopki mają pole *Text in the second language*,
+w szablonie jest drukowana tak, jak ją wpisano. Bloki uwag i stopki mają pole *Tekst w drugim języku*,
 drukowany pod ich tekstem tylko na fakturze w dwóch językach; wpisana stopka bez niego jest drukowana
 sama.
 

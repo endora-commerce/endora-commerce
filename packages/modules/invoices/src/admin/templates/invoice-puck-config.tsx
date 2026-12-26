@@ -7,6 +7,7 @@ import { fetchAssetDetail } from '@endora-commerce/admin-kit/components';
 import { useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 import { toAbsoluteAssetUrl } from '@endora-commerce/admin-kit/lib';
 import { unitPriceFractionDigits } from '@endora-commerce/contracts';
+import { SecondaryTextField } from './SecondaryTextField.js';
 
 /**
  * Dedicated Puck config for invoice PDF templates (feature 047, US6). Kept in
@@ -815,6 +816,13 @@ function InvoiceTotalsCanvas(props: TotalsProps): ReactElement {
 /* InvoiceNotes                                                               */
 /* -------------------------------------------------------------------------- */
 
+const secondaryTextField = {
+  type: 'custom' as const,
+  render: ({ value, onChange, readOnly }: { value: unknown; onChange: (next: string) => void; readOnly?: boolean }) => (
+    <SecondaryTextField value={value} onChange={onChange} readOnly={readOnly === true} />
+  ),
+};
+
 type TextBlockProps = {
   text?: string;
   /** Printed under `text` on an invoice in two languages (issue #2556); the canvas shows one. */
@@ -866,7 +874,7 @@ const InvoiceNotes = invoiceSection({
   label: 'Notes (free text)',
   fields: {
     text: { type: 'textarea', label: 'Notes text' },
-    textSecondary: { type: 'textarea', label: 'Text in the second language' },
+    textSecondary: secondaryTextField,
     align: alignField(),
     fontSize: { type: 'number', label: 'Font size' },
     color: createColorField({ label: 'Text color' }),
@@ -1107,7 +1115,7 @@ const InvoiceFooter = invoiceSection({
   label: 'Footer / legal',
   fields: {
     text: { type: 'textarea', label: 'Footer text' },
-    textSecondary: { type: 'textarea', label: 'Text in the second language' },
+    textSecondary: secondaryTextField,
     align: alignField(),
     fontSize: { type: 'number', label: 'Font size' },
     color: createColorField({ label: 'Text color' }),
