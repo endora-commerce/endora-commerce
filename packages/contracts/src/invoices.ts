@@ -205,7 +205,10 @@ export const invoiceSchema = z.object({
   taxTotal: z.number().finite(),
   grossTotal: z.number().finite(),
   paidTotal: z.number().finite(),
-  /** What is still to pay: `max(0, grossTotal − paidTotal)` — never negative (issue #428). */
+  /**
+   * What is still to pay: `max(0, grossTotal − paidTotal)` — never negative
+   * (issue #428), and 0 on a correction that lowers the amount (issue #3282).
+   */
   amountDue: z.number().finite(),
   /** What was paid above the gross: `max(0, paidTotal − grossTotal)` (issue #428). */
   overpayment: z.number().finite(),
@@ -218,6 +221,24 @@ export const invoiceSchema = z.object({
   ksefProcessedAt: isoDateTimeSchema.nullable(),
 });
 export type Invoice = z.infer<typeof invoiceSchema>;
+
+/** Issue #3282 — the invoice a correction corrects, as its PDF names it. */
+export const correctedInvoiceRefSchema = z.object({
+  id: uuidSchema,
+  number: z.string(),
+  issuedAt: isoDateTimeSchema,
+  /** Its own KSeF number, `null` until one is recorded. */
+  ksefReferenceNumber: z.string().nullable(),
+});
+export type CorrectedInvoiceRef = z.infer<typeof correctedInvoiceRefSchema>;
+
+/**
+ * Issue #3282 — the wording a correction's PDF is printed in: `reduction` names
+ * the corrected invoice and states the amount as a reduction. A correction
+ * without one prints as it did before.
+ */
+export const correctionWordingSchema = z.enum(['reduction']);
+export type CorrectionWording = z.infer<typeof correctionWordingSchema>;
 
 export const invoiceDetailSchema = invoiceSchema.extend({
   /** Human-readable order business id (e.g. `ORD-…`); null if the order is gone. */
@@ -235,6 +256,16 @@ export const invoiceDetailSchema = invoiceSchema.extend({
   correctionReason: z.string().max(CORRECTION_REASON_MAX_LENGTH).nullable().optional(),
   /** Issue #2820 — on a correction, what caused it; `null` as `correctionReason` is. */
   correctionCause: correctionCauseSchema.nullable().optional(),
+  /** Issue #3282 — on a correction, the invoice it corrects; `null` on any other kind or when it names none. */
+  correctedInvoice: correctedInvoiceRefSchema.nullable().optional(),
+  /**
+   * Issue #3282 — on a correction that lowers the amount, by how much, gross and
+   * positive; `amountDue` is then 0. `null` on every other document, a
+   * correction that raises the amount included.
+   */
+  reductionAmount: z.number().finite().nonnegative().nullable().optional(),
+  /** Issue #3282 — what the PDF prints; `null` keeps the print from before the wording. */
+  correctionWording: correctionWordingSchema.nullable().optional(),
 });
 export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
 

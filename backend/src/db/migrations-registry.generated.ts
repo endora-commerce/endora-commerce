@@ -305,6 +305,7 @@ import { Migration20261108T073244InvoicesInvoiceLineKind } from '@endora-commerc
 import { Migration20261116T204304InvoicesInvoiceLineKindRetained } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261221T135630InvoicesDebitNotes } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261222T073820InvoicesCorrectionReason } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261225T205321InvoicesCorrectionWording } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261226T013200InvoicesInvoiceLineDiscount } from '@endora-commerce/mod-invoices/migrations';
 
 // ── languages ───────────────────────────────────────────────────────────────
@@ -845,6 +846,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('invoices', Migration20261116T204304InvoicesInvoiceLineKindRetained),
   migration('invoices', Migration20261221T135630InvoicesDebitNotes),
   migration('invoices', Migration20261222T073820InvoicesCorrectionReason),
+  migration('invoices', Migration20261225T205321InvoicesCorrectionWording),
   migration('invoices', Migration20261226T013200InvoicesInvoiceLineDiscount),
 
   // ── languages ───────────────────────────────────────────────────────────────

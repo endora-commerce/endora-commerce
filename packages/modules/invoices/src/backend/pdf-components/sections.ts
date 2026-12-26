@@ -80,16 +80,42 @@ function marginBox(
   return [0, num(p, 'marginTop', defaultTop), 0, num(p, 'marginBottom', defaultBottom)];
 }
 
+/**
+ * The amount a correction is printed as reducing, or `null` when the document
+ * prints as any other does: every other kind, a correction that raises the
+ * amount, and one issued before the wording (issue #3282).
+ */
+function printedReduction(inv: InvoiceDetail): number | null {
+  return inv.correctionWording === 'reduction' ? (inv.reductionAmount ?? null) : null;
+}
+
+/**
+ * The amount due as printed. `amountDue` is 0 on every correction that lowers
+ * the amount; one issued before the wording keeps the figure it was printed
+ * with, because an issued document's print does not change (issue #3282).
+ */
+function printedAmountDue(inv: InvoiceDetail): number {
+  if (inv.kind !== 'correction' || printedReduction(inv) !== null) return inv.amountDue;
+  return Math.max(inv.grossTotal - inv.paidTotal, 0);
+}
+
 /** Interpolate `{{var invoice.x}}` / `{{var order.x}}` style tokens. */
 export function interpolate(text: string, inv: InvoiceDetail): string {
+  const reduction = printedReduction(inv);
+  const corrected = reduction !== null ? inv.correctedInvoice : null;
   const map: Record<string, string> = {
     'invoice.number': inv.number,
     'invoice.total': money(inv.grossTotal),
     'invoice.currency': inv.currency,
     'invoice.issuedAt': inv.issuedAt.slice(0, 10),
     'invoice.saleDate': inv.saleDate ?? inv.issuedAt.slice(0, 10),
-    'invoice.amountDue': money(inv.amountDue),
+    'invoice.amountDue': money(printedAmountDue(inv)),
     'invoice.overpayment': money(inv.overpayment),
+    // Issue #3282 — empty on every document that prints no reduction.
+    'invoice.reduction': reduction !== null ? money(reduction) : '',
+    'invoice.correctedNumber': corrected?.number ?? '',
+    'invoice.correctedIssuedAt': corrected?.issuedAt.slice(0, 10) ?? '',
+    'invoice.correctedKsefNumber': corrected?.ksefReferenceNumber ?? '',
     'buyer.name': inv.buyer.name,
     'seller.legalName': inv.seller.legalName,
     'seller.taxId': inv.seller.taxId ?? '',
@@ -132,6 +158,26 @@ export function headerSection(
       },
     ],
   ];
+  // Issue #3282 — a correction names the invoice it corrects, with its date and,
+  // once stored, its KSeF number. Statutory, so no prop hides or relabels it.
+  const reduces = printedReduction(inv) !== null;
+  if (reduces && inv.correctedInvoice) {
+    const corrected = inv.correctedInvoice;
+    rows.push([
+      {
+        text: fillPlaceholders(labels['pdf.label.correctedInvoice'], {
+          number: corrected.number,
+          date: corrected.issuedAt.slice(0, 10),
+        }),
+        alignment: align,
+      },
+    ]);
+    if (corrected.ksefReferenceNumber) {
+      rows.push([
+        { text: `${labels['pdf.label.correctedKsefNumber']}: ${corrected.ksefReferenceNumber}`, alignment: align },
+      ]);
+    }
+  }
   // Issue #2820 — a correction states why it corrects (art. 106j ust. 2
   // pkt 2a of the Polish VAT Act), right under its title. A correction issued
   // before 0.117.0 stored none and prints none.
@@ -171,7 +217,8 @@ export function headerSection(
       },
     ]);
   }
-  if (bool(props, 'showPaymentDue', true)) {
+  // A reduction is paid by nobody: no payment date or method when it has none.
+  if (bool(props, 'showPaymentDue', true) && !(reduces && !inv.paymentDueDate)) {
     rows.push([
       {
         text: `${str(props, 'labelPaymentDue', labels['pdf.label.paymentDue'])}: ${inv.paymentDueDate ?? '-'}`,
@@ -179,7 +226,7 @@ export function headerSection(
       },
     ]);
   }
-  if (bool(props, 'showPaymentMethod', true)) {
+  if (bool(props, 'showPaymentMethod', true) && !(reduces && !inv.paymentMethod)) {
     rows.push([
       {
         text: `${str(props, 'labelPaymentMethod', labels['pdf.label.paymentMethod'])}: ${inv.paymentMethod ?? '-'}`,
@@ -420,7 +467,20 @@ export function totalsSection(
   const color = optStr(props, 'color');
   const amountDueColor = optStr(props, 'amountDueColor') ?? color;
   const stack: Content[] = [];
-  if (bool(props, 'showPaid', true)) {
+  const reduction = printedReduction(inv);
+  // Issue #3282 — a reduction replaces the paid, due, overpayment and gross
+  // rows. No prop hides or relabels it: a template's own amount-due label must not
+  // turn it back into an amount to pay. It takes the amount due's style.
+  if (reduction !== null) {
+    stack.push({
+      text: `${labels['pdf.label.reduction']}: ${money(reduction)} ${inv.currency}`,
+      alignment: align,
+      bold: bool(props, 'amountDueBold', true),
+      fontSize,
+      color: amountDueColor,
+    });
+  }
+  if (reduction === null && bool(props, 'showPaid', true)) {
     stack.push({
       text: `${str(props, 'labelPaid', labels['pdf.label.paid'])}: ${money(inv.paidTotal)} ${inv.currency}`,
       alignment: align,
@@ -428,9 +488,9 @@ export function totalsSection(
       color,
     });
   }
-  if (bool(props, 'showAmountDue', true)) {
+  if (reduction === null && bool(props, 'showAmountDue', true)) {
     stack.push({
-      text: `${str(props, 'labelAmountDue', labels['pdf.label.amountDue'])}: ${money(inv.amountDue)} ${inv.currency}`,
+      text: `${str(props, 'labelAmountDue', labels['pdf.label.amountDue'])}: ${money(printedAmountDue(inv))} ${inv.currency}`,
       alignment: align,
       bold: bool(props, 'amountDueBold', true),
       fontSize,
@@ -438,7 +498,7 @@ export function totalsSection(
     });
   }
   // Issue #428 — what was paid above the gross, beside an amount due of 0.
-  if (bool(props, 'showOverpayment', true) && inv.overpayment > 0) {
+  if (reduction === null && bool(props, 'showOverpayment', true) && inv.overpayment > 0) {
     stack.push({
       text: `${str(props, 'labelOverpayment', labels['pdf.label.overpayment'])}: ${money(inv.overpayment)} ${inv.currency}`,
       alignment: align,
@@ -446,7 +506,7 @@ export function totalsSection(
       color,
     });
   }
-  if (bool(props, 'showGross', true)) {
+  if (reduction === null && bool(props, 'showGross', true)) {
     stack.push({
       text: `${str(props, 'labelGross', labels['pdf.label.total'])}: ${money(inv.grossTotal)} ${inv.currency}`,
       alignment: align,
@@ -456,7 +516,7 @@ export function totalsSection(
   }
   if (bool(props, 'showAmountInWords', true)) {
     stack.push({
-      text: `${str(props, 'labelInWords', labels['pdf.label.inWords'])}: ${amountToWords(inv.grossTotal, inv.currency, locale)}`,
+      text: `${str(props, 'labelInWords', labels['pdf.label.inWords'])}: ${amountToWords(reduction ?? inv.grossTotal, inv.currency, locale)}`,
       alignment: align,
       italics: bool(props, 'amountInWordsItalics', true),
       fontSize,
