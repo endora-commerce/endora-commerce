@@ -305,6 +305,8 @@ export const manifest = defineModuleManifest({
     // scalar `details`.
     { code: 'PRICE_BOOK_BASE_PRICE_REQUIRED' },
     { code: 'PRICE_BOOK_BASE_HAS_NO_CHANNELS' },
+    // Issue #408 — saved views of the price-book list.
+    { code: 'PRICE_BOOK_SAVED_VIEW_NAME_TAKEN' },
   ],
   /**
    * `specs/192-organization-merge/` T048 — an Organization merge unions the

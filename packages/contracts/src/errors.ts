@@ -1524,6 +1524,8 @@ export const ERROR_CODES = {
   PRICE_BOOK_BASE_PRICE_REQUIRED: 'PRICE_BOOK_BASE_PRICE_REQUIRED',
   /** 400 — a base book is channel-independent and takes no channel set (`details.priceBookId`, `currency`). */
   PRICE_BOOK_BASE_HAS_NO_CHANNELS: 'PRICE_BOOK_BASE_HAS_NO_CHANNELS',
+  /** A saved view of the price-book list named as one its owner already has, case-insensitively (#408). */
+  PRICE_BOOK_SAVED_VIEW_NAME_TAKEN: 'PRICE_BOOK_SAVED_VIEW_NAME_TAKEN',
   /** Feature 160 — the precedence is read-only until the change flow ships (FR-023). */
   PRECEDENCE_CHANGE_UNAVAILABLE: 'PRECEDENCE_CHANGE_UNAVAILABLE',
 

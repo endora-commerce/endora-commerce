@@ -952,6 +952,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'every channel. It was `400 VALIDATION_FAILED` reading "The channel set was refused. A base ' +
       'book is channel-independent and has no channel set."',
   },
+  PRICE_BOOK_SAVED_VIEW_NAME_TAKEN: {
+    to: 'price_lists',
+    reason:
+      'Minted with saved views on the price-book list (issue #408): a saved view of the list named as one ' +
+      'its owner already has, case-insensitively. One raise site, `PriceBookListViewService`.',
+  },
   PRECEDENCE_CHANGE_UNAVAILABLE: {
     to: 'price_lists',
     reason:
