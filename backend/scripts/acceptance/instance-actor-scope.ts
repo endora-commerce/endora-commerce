@@ -36,6 +36,7 @@ import {
   type ActorOrderReads,
   type ActorScopeObservation,
 } from './instance-assertions.js';
+import { acceptancePolishTaxId } from './instance-tax-id.js';
 
 const CUSTOMER_LOGIN_PATH = '/api/v1/auth/customer/login';
 const REGISTER_PATH = '/api/v1/organizations/register';
@@ -244,7 +245,7 @@ export async function measureActorScope(
         body: {
           organization: {
             name: `A17 ${label} ${run}`,
-            taxId: `A17${run}${label}`.slice(0, 32),
+            taxId: acceptancePolishTaxId(`a17-${run}-${label}`),
             registeredAddress: { street: 'A17', city: 'A17', postalCode: '00-001', country: 'PL' },
           },
           firstUser: {

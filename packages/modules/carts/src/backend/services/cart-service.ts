@@ -20,13 +20,13 @@ import {
   makeCartLineAddedCommand,
   makeCartLineQuantityCommand,
   makeCartLineRemovedCommand,
-  makeCartLinesRestoredCommand,
   makeCartMergedFromAnonCommand,
   type CartHistoryActor,
   type CartLineAddPlan,
   type CartLinePrice,
   type CartMergeLinePlan,
 } from '../commands/cart-line.commands.js';
+import { makeCartOpenedCommand, type CartOpeningLine, type CartOpeningRecord } from '../commands/cart-open.commands.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
@@ -44,7 +44,12 @@ import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
 import type { CartRecomputeCache } from './cart-recompute-cache.js';
 import { discardWorkingBasketOn } from './working-basket.js';
-import { rejectedBasketToRestore, type RestoredFromRejection } from './cart-previous-rejection.js';
+import {
+  LINES_RESTORED_FROM_REJECTION,
+  rejectedBasketToRestore,
+  type RestoredFromRejection,
+} from './cart-previous-rejection.js';
+import { CARRIED_FROM_ORGANIZATION, type CarriedFromOrganization } from './cart-organization-change.js';
 import type { CartDroppedLine } from './cart-conversion-service.js';
 import {
   CartLinePricing,
@@ -304,27 +309,217 @@ export class CartService {
   }
 
   async #getOrCreateForCustomerOn(em: EntityManager, ctx: CustomerContext): Promise<Cart> {
-    const { cart, opened } = await this.#findOrOpen(
-      em,
-      () =>
-        em.findOne(Cart, {
-          customerAccountId: ctx.customerAccountId,
-          salesChannelId: ctx.salesChannelId,
-          status: 'active',
-        }),
-      {
+    // A basket another request opened or closed in between is read again.
+    for (let turn = 0; turn < 3; turn += 1) {
+      const held = await this.#activeOf(em, ctx);
+      if (held && !this.#leftBehind(held, ctx)) return held;
+      const opened = await this.#openStartedBasket(em, ctx, held);
+      if (opened) return opened;
+      if (held) continue;
+      const { cart } = await this.#findOrOpen(em, () => this.#activeOf(em, ctx), {
         customerAccountId: ctx.customerAccountId,
         organizationId: ctx.organizationId,
         salesChannelId: ctx.salesChannelId,
-      },
-    );
-    // Issue #755 — only a basket opened here, never one that exists (#169), so
-    // of several first reads at once only the one that opened it restores.
-    // The restore writes the basket through its own manager, so the row this
-    // one holds is re-read: a later flush of a stale version would fail its
-    // optimistic lock.
-    if (opened && (await this.#restoreRejectedLinesInto(em, cart, ctx))) await em.refresh(cart);
-    return cart;
+      });
+      if (!this.#leftBehind(cart, ctx)) return cart;
+    }
+    throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The basket is changing. Try again.');
+  }
+
+  #activeOf(em: EntityManager, ctx: CustomerContext): Promise<Cart | null> {
+    return em.findOne(Cart, {
+      customerAccountId: ctx.customerAccountId,
+      salesChannelId: ctx.salesChannelId,
+      status: 'active',
+    });
+  }
+
+  /**
+   * Issue #3375 — whether `cart` belongs to an Organization its buyer has left.
+   * While an Organization merge moves that Organization's records the basket is
+   * the merge's to move (`cart.merge_reassign`), so it is used as it is.
+   */
+  #leftBehind(cart: Cart, ctx: CustomerContext): boolean {
+    if (!ofAnotherOrganization(cart, ctx)) return false;
+    try {
+      assertMergeWritable('organization', cart.organizationId);
+    } catch (err) {
+      if (err instanceof HttpError && err.code === ERROR_CODES.RECORD_MERGE_IN_PROGRESS) return false;
+      // An archived Organization: nothing moves the basket any more.
+    }
+    return true;
+  }
+
+  /**
+   * Opens a basket that does not start empty, or answers `null` when there is
+   * nothing to start it with (or another request opened one meanwhile):
+   *
+   *  - issue #3375 — `held` is of an Organization the buyer has left: it is
+   *    closed, still of that Organization, and its lines go into a new basket of
+   *    the current one. A basket made from a quote carries none: the quote is
+   *    the old Organization's.
+   *  - issue #755 (owner ruling 2026-11-05) — the member's most recent basket on
+   *    the channel was rejected and the rejection is still in force
+   *    (`rejectedBasketToRestore`). Only where a basket is opened, never on one
+   *    that exists (the #169 rule), so it happens once.
+   *
+   * Each line is taken as one the member adds now: resolved, judged and priced
+   * afresh. Variant and packaging unit are kept; an agreed price, the coupon and
+   * the payer are not. A line that cannot be added is skipped and named on the
+   * new basket's own history row, which its notice reads. A member whose role
+   * does not hold `carts.create` gets no lines.
+   *
+   * The lines are planned first and written with the basket in one transaction
+   * (issue #3378): of several reads at once the one that opened the basket was
+   * still adding the lines when another answered it empty.
+   */
+  async #openStartedBasket(em: EntityManager, ctx: CustomerContext, held: Cart | null): Promise<Cart | null> {
+    const cartId = randomUUID();
+    const source =
+      held ??
+      (await rejectedBasketToRestore(em, {
+        id: cartId,
+        customerAccountId: ctx.customerAccountId,
+        organizationId: ctx.organizationId,
+        salesChannelId: ctx.salesChannelId,
+      }));
+    if (!source) return null;
+    const fromQuote = held !== null && Boolean(held.sourceQuoteRequestId);
+    const lines = fromQuote
+      ? []
+      : await em.find(CartItem, { cartId: source.id }, { orderBy: { createdAt: 'asc', id: 'asc' } });
+    const carries = lines.length > 0 && (await this.#mayCreateCarts(ctx));
+    if (!held && !carries) return null;
+
+    const plan = carries ? await this.#planOpeningLines(cartId, ctx, lines) : { lines: [], added: 0, skippedLines: [] };
+    let record: CartOpeningRecord;
+    if (held) {
+      const metadata: CarriedFromOrganization = {
+        fromCartId: held.id,
+        carriedLineCount: plan.added,
+        skippedLines: plan.skippedLines,
+        quoteLeftBehind: fromQuote,
+      };
+      record = { action: CARRIED_FROM_ORGANIZATION, metadata: { ...metadata } };
+    } else {
+      const metadata: RestoredFromRejection = {
+        fromCartId: source.id,
+        restoredLineCount: plan.added,
+        skippedLines: plan.skippedLines,
+      };
+      record = { action: LINES_RESTORED_FROM_REJECTION, metadata: { ...metadata } };
+    }
+    try {
+      await this.commandBus.run(
+        makeCartOpenedCommand({
+          cartId,
+          owner: {
+            customerAccountId: ctx.customerAccountId,
+            organizationId: ctx.organizationId,
+            salesChannelId: ctx.salesChannelId,
+          },
+          closes: held ? { cartId: held.id, organizationId: held.organizationId ?? null } : null,
+          lines: plan.lines,
+          record,
+        }),
+      );
+    } catch (err) {
+      if (err instanceof StaleCartLinePlan) return null;
+      throw err;
+    }
+    return em.findOneOrFail(Cart, { id: cartId });
+  }
+
+  /**
+   * What {@link #openStartedBasket} writes for `source`'s lines, planned as
+   * {@link addItems} plans a reported batch for an empty basket: equal lines
+   * summed, each priced at the quantity it then holds. Writes nothing.
+   */
+  async #planOpeningLines(
+    cartId: string,
+    ctx: CustomerContext,
+    source: readonly CartItem[],
+  ): Promise<{ lines: CartOpeningLine[]; added: number; skippedLines: CartDroppedLine[] }> {
+    const actor: CartActor = { customer: ctx };
+    const skipped = new Map<number, Omit<CartDroppedLine, 'productId'>>();
+    const names = async (indexes: number[]): Promise<Map<string, string>> =>
+      // Feature 174 (FR-030) — named as the basket's channel names them, in its
+      // default language (`languageCode` null, N2): the basket is opened before
+      // any request language is at hand. A product that is gone has no name.
+      basketNamesAt(this.availability, indexes.map((index) => source[index]!.productId), ctx.salesChannelId, null);
+    const refuse = (index: number, err: unknown): void => {
+      if (!(err instanceof HttpError)) throw err;
+      skipped.set(index, {
+        productName: source[index]!.productId,
+        reason: err.statusCode === 404 ? 'not_purchasable' : 'no_price_in_customer_list',
+      });
+    };
+
+    const resolvedLines: Array<{ index: number; input: CartBatchLineInput; resolved: ResolvedCartLine }> = [];
+    for (const [index, line] of source.entries()) {
+      const input = restoredLineInput(line);
+      try {
+        resolvedLines.push({ index, input, resolved: await this.#resolveLine(actor, input) });
+      } catch (err) {
+        refuse(index, err);
+      }
+    }
+    const rejections = await this.#judgeBatch({ sourceQuoteRequestId: null }, [], resolvedLines, ctx.salesChannelId);
+
+    const merged = new Map<string, Array<(typeof resolvedLines)[number]>>();
+    for (const entry of resolvedLines) {
+      const rejection = rejections.get(entry.index);
+      if (rejection) {
+        skipped.set(entry.index, {
+          productName: entry.resolved.product.name,
+          reason: 'below_minimum',
+          minimum: rejection.minimum,
+        });
+        continue;
+      }
+      const key = `${entry.input.productId}|${entry.input.variantId ?? ''}|${entry.input.packagingUnitId ?? ''}`;
+      merged.set(key, [...(merged.get(key) ?? []), entry]);
+    }
+
+    const lines: CartOpeningLine[] = [];
+    let added = 0;
+    const seedBase = Date.now();
+    for (const same of merged.values()) {
+      const first = same[0]!;
+      try {
+        const quantity = same.reduce((sum, entry) => sum + entry.resolved.effectiveQuantity, 0);
+        refuseLineQuantityPastBound(quantity);
+        const planned = await this.#planLine(
+          { id: cartId },
+          actor,
+          first.input,
+          { ...first.resolved, effectiveQuantity: quantity },
+          // A millisecond apart: the basket is read back by creation time.
+          { createdAt: new Date(seedBase + first.index) },
+        );
+        if (planned.kind !== 'create') throw new Error('[carts] a line of a basket being opened is always created');
+        lines.push({
+          plan: planned,
+          metadata: {
+            productId: first.input.productId,
+            ...(first.input.variantId ? { variantId: first.input.variantId } : {}),
+            quantity: same.reduce((sum, entry) => sum + entry.input.quantity, 0),
+          },
+        });
+        added += same.length;
+      } catch (err) {
+        for (const entry of same) refuse(entry.index, err);
+      }
+    }
+
+    const indexes = [...skipped.keys()].sort((x, y) => x - y);
+    const named = indexes.length > 0 ? await names(indexes) : new Map<string, string>();
+    const skippedLines = indexes.map((index) => {
+      const { productId } = source[index]!;
+      const line = skipped.get(index)!;
+      return { ...line, productId, productName: named.get(productId) ?? line.productName };
+    });
+    return { lines, added, skippedLines };
   }
 
   /**
@@ -333,8 +528,7 @@ export class CartService {
    * finds no basket: the insert yields to a row another of them wrote, and that
    * row is read instead of failing on the unique index. `on conflict do nothing`
    * rather than a caught violation, because a violation would abort a
-   * transaction the caller may be in. `opened` is true for the one call whose
-   * row was written.
+   * transaction the caller may be in.
    */
   async #findOrOpen(
     em: EntityManager,
@@ -345,11 +539,11 @@ export class CartService {
       anonymousCartToken?: string | null;
       salesChannelId: string;
     },
-  ): Promise<{ cart: Cart; opened: boolean }> {
+  ): Promise<{ cart: Cart }> {
     // The row that won can be closed before it is read; the next turn opens one.
     for (let turn = 0; turn < 3; turn += 1) {
       const held = await find();
-      if (held) return { cart: held, opened: false };
+      if (held) return { cart: held };
       // The Organization is written in SQL: a merge's freeze is asked first (FR-047).
       assertMergeWritable('organization', owner.organizationId);
       const now = new Date();
@@ -371,75 +565,9 @@ export class CartService {
           now,
         ],
       );
-      if (written[0]) return { cart: await em.findOneOrFail(Cart, { id: written[0].id }), opened: true };
+      if (written[0]) return { cart: await em.findOneOrFail(Cart, { id: written[0].id }) };
     }
     throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The basket is changing. Try again.');
-  }
-
-  /**
-   * Issue #755 (owner ruling 2026-11-05) — a basket just opened for `ctx`
-   * starts with the lines of the basket an approver rejected, when that
-   * rejection is the one `rejectedBasketToRestore` finds: still in force, and
-   * the member's most recent basket on the channel. Called only where a basket
-   * is created, never on one that exists (the #169 rule), so it happens once.
-   *
-   * Each line goes through {@link addItems} as a line the member adds now:
-   * resolved, judged and priced afresh, on its own `cart.line_added` Command. A line
-   * that cannot be added is skipped and named on the restore's own history row,
-   * which is what the rejection notice reads (`previousRejectionOf`). Variant
-   * and packaging unit are kept; an agreed price and the coupon are not — the
-   * member re-applies a coupon.
-   *
-   * A member whose role no longer holds `carts.create` gets nothing restored.
-   * Answers whether anything was written to the basket.
-   */
-  async #restoreRejectedLinesInto(em: EntityManager, basket: Cart, ctx: CustomerContext): Promise<boolean> {
-    const rejected = await rejectedBasketToRestore(em, {
-      id: basket.id,
-      customerAccountId: ctx.customerAccountId,
-      salesChannelId: ctx.salesChannelId,
-    });
-    if (!rejected) return false;
-    const lines = await em.find(CartItem, { cartId: rejected.id }, { orderBy: { createdAt: 'asc', id: 'asc' } });
-    if (lines.length === 0) return false;
-    if (!(await this.#mayCreateCarts(ctx))) return false;
-
-    const { outcomes } = await this.addItems(
-      { customer: ctx },
-      lines.map((line) => restoredLineInput(line)),
-      { onLineError: 'report' },
-    );
-    const skipped = outcomes.filter((outcome) => outcome.status !== 'added');
-    // Feature 174 (FR-030) — named as the basket's channel names them, in its
-    // default language (`languageCode` null, N2): the restore runs before any
-    // request language is at hand. A product that is gone has no name.
-    const names = await basketNamesAt(
-      this.availability,
-      skipped.map((outcome) => lines[outcome.index]!.productId),
-      basket.salesChannelId ?? ctx.salesChannelId,
-      null,
-    );
-    const skippedLines: CartDroppedLine[] = skipped.map((outcome) => {
-      const productId = lines[outcome.index]!.productId;
-      const productName = names.get(productId) ?? productId;
-      if (outcome.status === 'below_minimum') {
-        return { productId, productName: outcome.productName, reason: 'below_minimum', minimum: outcome.minimum };
-      }
-      return {
-        productId,
-        productName,
-        reason: outcome.status === 'failed' && outcome.error.status === 404 ? 'not_purchasable' : 'no_price_in_customer_list',
-      };
-    });
-    const restored: RestoredFromRejection = {
-      fromCartId: rejected.id,
-      restoredLineCount: outcomes.length - skipped.length,
-      skippedLines,
-    };
-    await this.commandBus.run(
-      makeCartLinesRestoredCommand({ cartId: basket.id, customerAccountId: ctx.customerAccountId, restored }),
-    );
-    return true;
   }
 
   /**
@@ -982,7 +1110,7 @@ export class CartService {
    * creation time given. Writes nothing.
    */
   async #planLine(
-    cart: Cart,
+    cart: Pick<Cart, 'id' | 'buyingForOrganizationId' | 'buyingForTerms'>,
     actor: CartActor,
     input: CartLineInput,
     resolved: ResolvedCartLine,
@@ -1371,11 +1499,7 @@ export class CartService {
     const em = this.emFactory();
     let cart: Cart | null = null;
     if (actor.customer) {
-      cart = await em.findOne(Cart, {
-        customerAccountId: actor.customer.customerAccountId,
-        salesChannelId: actor.customer.salesChannelId,
-        status: { $in: ['active', 'abandoned'] },
-      });
+      cart = await this.#touchedBasketOf(em, actor.customer);
     } else if (actor.anonymousToken) {
       cart = await em.findOne(Cart, {
         anonymousCartToken: actor.anonymousToken,
@@ -1391,6 +1515,29 @@ export class CartService {
     }
     await em.flush();
     return cart;
+  }
+
+  /**
+   * The basket a customer's page-open bumps: the active one, or — with none —
+   * the most recent the sweep marked abandoned, which comes back. Only a basket
+   * of the current Organization (issue #3375): one closed because its buyer
+   * left the Organization was never swept (`abandonmentNotifiedAt` is null) and
+   * stays closed, for good.
+   */
+  async #touchedBasketOf(em: EntityManager, ctx: CustomerContext): Promise<Cart | null> {
+    const active = await this.#activeOf(em, ctx);
+    if (active) return ofAnotherOrganization(active, ctx) ? null : active;
+    const swept = await em.findOne(
+      Cart,
+      {
+        customerAccountId: ctx.customerAccountId,
+        salesChannelId: ctx.salesChannelId,
+        status: 'abandoned',
+        abandonmentNotifiedAt: { $ne: null },
+      },
+      { orderBy: { lastActivityAt: 'desc' } },
+    );
+    return swept && !ofAnotherOrganization(swept, ctx) ? swept : null;
   }
 
   /**
@@ -1505,7 +1652,12 @@ export class CartService {
       salesChannelId: ctx.salesChannelId,
       status: 'active',
     });
-    const customerCart = preExistingDest ?? (await this.#getOrCreateForCustomerOn(em, ctx));
+    // Issue #3375 — a basket of an Organization the customer has left is replaced
+    // by one of the current Organization, its lines with it.
+    const customerCart =
+      preExistingDest && !ofAnotherOrganization(preExistingDest, ctx)
+        ? preExistingDest
+        : await this.#getOrCreateForCustomerOn(em, ctx);
 
     const anonItems = await em.find(CartItem, { cartId: anon.id });
     const destinationItems = await em.find(CartItem, { cartId: customerCart.id });
@@ -1679,7 +1831,9 @@ export class CartService {
       ((actor.customer !== undefined &&
         cart.customerAccountId === actor.customer.customerAccountId) ||
         (actor.anonymousToken !== undefined && cart.anonymousCartToken === actor.anonymousToken));
-    if (owned && cart.salesChannelId === this.#basketChannelOf(actor)) return cart;
+    // Issue #3375 — nor is a basket of an Organization the caller has left.
+    const left = owned && actor.customer !== undefined && ofAnotherOrganization(cart, actor.customer);
+    if (owned && !left && cart.salesChannelId === this.#basketChannelOf(actor)) return cart;
     throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart item not found.');
   }
 }
@@ -1696,6 +1850,14 @@ export class CartService {
 export function cartAudience(actor: CartActor): ProductAudience {
   if (!actor.customer) return ANONYMOUS_PRODUCT_AUDIENCE;
   return { organizationId: actor.customer.organizationId, authenticated: true };
+}
+
+/**
+ * Issue #3375 — a basket of an Organization other than its buyer's current one.
+ * A basket or a buyer with no Organization belongs to none and is never so.
+ */
+function ofAnotherOrganization(cart: Pick<Cart, 'organizationId'>, ctx: CustomerContext): boolean {
+  return Boolean(cart.organizationId && ctx.organizationId && cart.organizationId !== ctx.organizationId);
 }
 
 /** `401` for a cart operation with neither a customer session nor an anonymous token. */
@@ -1743,7 +1905,7 @@ function belowMinimumOutcome(
 }
 
 /**
- * Issue #755 — a rejected basket's line as the line a member adds now: the
+ * Issue #755 — a closed basket's line as the line a member adds now: the
  * product, its variant and packaging unit, and the quantity in the unit it was
  * added in. Nothing else carries over: the price is resolved afresh, and an
  * agreed price belongs to the quote that seeded the line, not to this basket.

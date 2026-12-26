@@ -481,9 +481,12 @@ o jedną regułę za dużo dla kanału — zastosowanie odrzuca cały plik i nic
 
 **Cofanie.** Każdy zastosowany plik to jedna zmiana w dzienniku audytu i jest widoczny w zakładce
 **Importy**, gdzie można go cofnąć: reguły przez niego utworzone są usuwane, a zmienione lub
-usunięte — przywracane. Reguła zmieniona od czasu importu pozostaje bez zmian i jest wymieniona,
-podobnie jak reguła, której stary adres zajmuje teraz inne przekierowanie zapisane innymi wielkimi
-literami w kanale, który nie rozróżnia wielkości liter. Import można cofnąć raz. Cofanie nie
+usunięte — przywracane. Reguła zmieniona od czasu importu pozostaje bez zmian i jest wymieniona ze
+swoim starym adresem. Reguła, którą zmienił późniejszy import albo usunęło zbiorcze usunięcie, liczy
+się jako niezmieniona, gdy ten import lub to usunięcie zostanie cofnięte, więc kilka importów można
+cofnąć jeden po drugim, od najnowszego. Bez zmian pozostaje też reguła, której stary adres zajmuje
+teraz inne przekierowanie zapisane innymi wielkimi literami w kanale, który nie rozróżnia wielkości
+liter. Import można cofnąć raz. Cofanie nie
 sprawdza ani pętli, ani limitów kanału: przywrócona reguła może zamknąć pętlę z przekierowaniem
 zapisanym po imporcie — import zmienił `/a` → `/b` na `/a` → `/c`, późniejszy zapis dodał
 `/b` → `/a`, a cofnięcie przywraca `/a` → `/b` — i wtedy następna kompilacja pomija wszystkie reguły
@@ -629,7 +632,7 @@ wartościami reguły przed i po.
 | `GET /target-entity-types` | `url_redirects:read` | Typy encji, które może wskazywać cel reguły: zarejestrowane przez włączone moduły |
 | `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
 | `GET /imports` | `url_redirects:read` | Zastosowane importy, od najnowszego: nazwa pliku, czas, liczby i to, czy każdy można jeszcze cofnąć |
-| `POST /imports/:id/revert` | `url_redirects:write` | Cofnięcie importu: `{ reverted, conflicts: [{ ruleId, reason }] }` |
+| `POST /imports/:id/revert` | `url_redirects:write` | Cofnięcie importu: `{ reverted, conflicts: [{ ruleId, sourceDisplay, reason }] }` |
 | `GET /operations` | `url_redirects:read` | Zbiorcze usunięcia, które można jeszcze cofnąć, od najnowszego: czas, administrator (`requestedByAdminUserId` i `requestedByName`), liczba, `undoStatus`, konflikty ostatniego cofnięcia i `expiresAt`; 50 na stronę, najwyżej 200, z `cursor` |
 | `POST /operations/:id/undo` | `url_redirects:write` | Cofnięcie zbiorczego usunięcia: `{ operationId, undoStatus, restored, conflicts: [{ ruleId, sourceDisplay, reason, details }] }` |
 | `GET /not-found` | `url_redirects:read` | Dziennik nieznalezionych adresów jednego kanału: `channelId` jest wymagany; `q`, `includeDismissed`; sortowanie według `hits` albo `lastSeenAt`; 50 na stronę, najwyżej 200, z `cursor`; `droppedLastDay` podaje liczbę ścieżek niezachowanych w ciągu ostatniej doby |

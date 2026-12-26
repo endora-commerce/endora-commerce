@@ -122,6 +122,9 @@ export class NumberingConfigurationService {
         // `HttpError`, so an `instanceof` or status test would let it through
         // by accident rather than by decision.
         rethrowIfModuleDisabled(err);
+        // The server and the worker both pin at boot: when the other one has stored the value
+        // meanwhile, nothing went wrong (issue #3200).
+        if (await this.emFactory().fork().findOne(SettingValue, { setting: setting.id, salesChannel: systemDefault.id })) continue;
         // The narrow tolerance, and it is D-95.4 written as code: another
         // channel already carries the historical pattern as an explicit value,
         // so pinning it here would duplicate it and the module's own write

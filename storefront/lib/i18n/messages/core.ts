@@ -361,6 +361,7 @@ export const core = defineMessages({
       'Defaults to your organization. Override for this order if needed.',
     'checkout.address.companyName': 'Company name',
     'checkout.address.taxId': 'Tax ID (NIP)',
+    'checkout.address.taxIdChecksum': 'Check the tax ID: the last digit does not match.',
     'checkout.address.companyInvoice': 'I need a company invoice',
     'checkout.address.companyInvoiceHint': 'Enter the company the invoice is issued to.',
     // `specs/182-related-payers/` — the checkout's *Paid by* choice.
@@ -950,6 +951,7 @@ export const core = defineMessages({
       'Domyślnie dane Twojej organizacji. Możesz je nadpisać dla tego zamówienia.',
     'checkout.address.companyName': 'Nazwa firmy',
     'checkout.address.taxId': 'NIP',
+    'checkout.address.taxIdChecksum': 'Sprawdź numer NIP: ostatnia cyfra się nie zgadza.',
     'checkout.address.companyInvoice': 'Chcę fakturę na firmę',
     'checkout.address.companyInvoiceHint': 'Podaj dane firmy, na którą wystawimy fakturę.',
     // `specs/182-related-payers/` — the checkout's *Paid by* choice.

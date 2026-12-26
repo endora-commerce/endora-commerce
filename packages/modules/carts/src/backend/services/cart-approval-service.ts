@@ -12,6 +12,7 @@ import { CartItem } from '../entities/cart-item.entity.js';
 import type {
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CustomerAccountOrganizationChangedEvent,
   CustomerAccountReadPort,
   OrderQuoteSourcePort,
   OrganizationPermissionPort,
@@ -371,6 +372,21 @@ export class CartApprovalService {
   }
 
   /**
+   * Issue #3375 — the account left `fromOrganizationId`
+   * (`customer_account.organization_changed.v1`): what it sent for approval
+   * there is withdrawn, so that Organization's approver is not asked to decide
+   * on a basket nobody will order from. The basket itself is closed on the
+   * buyer's next read (`CartService`). An Organization merge moves its members'
+   * baskets with them, approval included, so it withdraws nothing.
+   */
+  async onMemberLeftOrganization(event: CustomerAccountOrganizationChangedEvent): Promise<void> {
+    if (event.mode === 'merge') return;
+    await this.releasePendingApprovals(event.fromOrganizationId, [event.customerAccountId], {
+      reason: 'organization_changed',
+    });
+  }
+
+  /**
    * The cascade's one write: every `pending` cart of `customerAccountIds` in
    * `organizationId` returns to `not_required`, audited in this module's own
    * per-cart trail as `approval_policy_reset` — the transition switching the
@@ -384,7 +400,7 @@ export class CartApprovalService {
   private async releasePendingApprovals(
     organizationId: string,
     customerAccountIds: readonly string[],
-    cause: { reason: string; roleId: string },
+    cause: { reason: string; roleId?: string },
   ): Promise<void> {
     if (customerAccountIds.length === 0) return;
     const em = this.emFactory();

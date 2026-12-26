@@ -15,6 +15,7 @@ import {
   type RelatedPayerRequestDirection,
   type RelatedPayerSentRequest,
   type RelatedPayerUnregisteredMode,
+  taxIdProblem,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -77,6 +78,7 @@ export class RelatedPayerRequestService {
     body: CreateRelatedPayerRequestBody,
     direction: RelatedPayerRequestDirection = 'buyer_request',
   ): Promise<{ id: string; state: 'pending' }> {
+    await this.#assertTaxIdAcceptable(sender.organizationId, body.taxId);
     const settings = await this.deps.settings(sender.salesChannelId);
     const now = this.deps.now?.() ?? new Date();
     const since = dailyWindowStart(now, await this.deps.timeZone());
@@ -110,6 +112,22 @@ export class RelatedPayerRequestService {
       }),
     );
     return { id: request.id, state: 'pending' };
+  }
+
+  /**
+   * Issue #3292 — `422 RELATED_PAYER_TAX_ID_INVALID` for a Polish tax ID whose last digit does not
+   * match, from what was sent alone: before the daily limit counts it and before the tax ID is looked
+   * up, so the reply is the same whoever holds that number (FR-041). Bare digits are read by the
+   * country the sender's own Organization is registered in.
+   */
+  async #assertTaxIdAcceptable(senderOrganizationId: string, taxId: string): Promise<void> {
+    const [senderOrganization] = await this.deps.organizations.findByIds([senderOrganizationId]);
+    const problem = taxIdProblem({ taxId, country: senderOrganization?.registeredAddress.country ?? null });
+    if (problem === null) return;
+    throw new HttpError(422, ERROR_CODES.RELATED_PAYER_TAX_ID_INVALID, 'Check the tax ID: the last digit does not match.', {
+      field: 'taxId',
+      problem,
+    });
   }
 
   /** FR-041, FR-047 — the sender's view: no counterparty, routing or operator reason. */

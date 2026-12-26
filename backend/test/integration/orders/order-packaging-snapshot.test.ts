@@ -9,6 +9,7 @@ import {
   approveRegisteredOrganization,
   registeredOrganizationId,
 } from '../../helpers/approve-registered-organization.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Feature 043 (US3) — placing an order from a cart that contains a
@@ -35,7 +36,7 @@ describe('Cart → Order packaging snapshot (043)', () => {
       payload: {
         organization: {
           name: 'PkgOrder Sp. z o.o.',
-          taxId: `PL${String(Date.now()).slice(-10)}`,
+          taxId: `PL${uniqueNip()}`,
           registeredAddress: { street: 'ul. Pkg 1', city: 'Warszawa', postalCode: '00-999', country: 'PL' },
         },
         firstUser: { email, password: 'strong-password-1234!', firstName: 'Pkg', lastName: 'Buyer' },
