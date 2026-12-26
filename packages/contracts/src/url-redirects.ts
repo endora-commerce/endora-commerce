@@ -540,7 +540,7 @@ export type UrlRedirectImportListResponse = z.infer<typeof urlRedirectImportList
 /** What `POST /api/v1/admin/url-redirects/imports/:id/revert` answers: the rules restored, and those changed since. */
 export const urlRedirectImportRevertResultSchema = z.object({
   reverted: z.number().int(),
-  conflicts: z.array(z.object({ ruleId: uuidSchema, reason: z.string() })),
+  conflicts: z.array(z.object({ ruleId: uuidSchema, /** The rule's old address, as typed. */ sourceDisplay: z.string(), reason: z.string() })),
 });
 export type UrlRedirectImportRevertResult = z.infer<typeof urlRedirectImportRevertResultSchema>;
 
