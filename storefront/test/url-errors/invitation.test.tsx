@@ -108,7 +108,7 @@ describe('a crafted ?error= never reaches the invitation page', () => {
 
 describe('each invitation code reads in English and Polish', () => {
   it.each([
-    ['TOKEN_INVALID_OR_EXPIRED', 'This link is invalid or has expired.', 'Ten link jest nieprawidłowy lub wygasł.'],
+    // TOKEN_INVALID_OR_EXPIRED has a page of its own (issue #3384): see the last describe.
     ['EMAIL_ALREADY_REGISTERED', 'An account with this email address already exists.', 'Konto z tym adresem e-mail już istnieje.'],
     [
       'VALIDATION_FAILED',

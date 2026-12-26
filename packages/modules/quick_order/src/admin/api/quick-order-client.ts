@@ -58,6 +58,8 @@ export interface QuickOrderImportResponse {
     truncated: boolean;
     /** Feature 155 — operator's import: recognised rows carrying a `warning`. */
     warningCount?: number;
+    /** Issue #3384 — the file has no usable `sku,quantity` header row. */
+    missingHeader?: boolean;
   };
 }
 

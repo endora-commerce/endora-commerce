@@ -20,7 +20,7 @@ import type { CommerceAbilities } from '../../../lib/commerce-permissions';
 import { getServerContext } from '../../../lib/server-context';
 import { FileDropzone } from '../../../components/FileDropzone';
 import { QuickOrderPasteField, QuickOrderResultQuantity } from '../../../components/quick-order/QuickOrderKeptFields';
-import { previewOfImport, summarizeQuickOrderPreview } from '../../../lib/quick-order-preview';
+import { previewEmptyKey, previewOfImport, summarizeQuickOrderPreview } from '../../../lib/quick-order-preview';
 import { keptNotFoundLine, previewAfterBuild } from '../../../lib/quick-order-after-build';
 import {
   clearQuickOrderPreview,
@@ -468,7 +468,7 @@ function PreviewPanel({
           </form>
         </>
       ) : (
-        <p className="muted">{t('quickOrder.preview.noneMatched')}</p>
+        <p className="muted">{t(previewEmptyKey(preview.summary))}</p>
       )}
 
       {preview.rejected.length > 0 ? (

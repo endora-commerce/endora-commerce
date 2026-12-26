@@ -21,6 +21,7 @@
   "onBehalf.preview.summary": "{recognized} recognised, {rejected} rejected",
   "onBehalf.preview.truncated": "truncated",
   "onBehalf.preview.empty": "No rows matched the catalog.",
+  "onBehalf.preview.missingHeader": "The first row must be the header sku,quantity. Add it above your rows and try again.",
   "onBehalf.column.line": "Line",
   "onBehalf.column.sku": "SKU",
   "onBehalf.column.variant": "Variant",

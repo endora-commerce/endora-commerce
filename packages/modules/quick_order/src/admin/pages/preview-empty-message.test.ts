@@ -1,9 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import en from '../../../i18n/en.json' with { type: 'json' };
+import pl from '../../../i18n/pl.json' with { type: 'json' };
 import { previewEmptyKey } from './preview-empty-message.js';
 
-const bundle = (lang: string): Record<string, string> =>
-  JSON.parse(readFileSync(new URL(`../../../i18n/${lang}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+const bundles: Record<string, Record<string, string>> = { en, pl };
+const bundle = (lang: string): Record<string, string> => bundles[lang] ?? {};
 
 /** Issue #3384 (1) — the operator's import says that the header row is missing, as the buyer's does. */
 describe('the operator’s empty preview', () => {

@@ -16,6 +16,10 @@ import { getServerContext } from '../../../../lib/server-context';
 import { getProductBySlug } from '../../../../lib/api/catalog';
 import { ClearListButton } from '../../../../components/shopping-lists/ClearListButton';
 import {
+  ShoppingListProductCell,
+  type ShoppingListResolvedProduct,
+} from '../../../../components/shopping-lists/ShoppingListProductCell';
+import {
   type CarriedConversionSkip,
   type CarriedReport,
   decodeConversionSkips,
@@ -25,7 +29,6 @@ import {
 } from '../../../../lib/batchReport';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { shoppingListDisplayName } from '../../../../lib/shopping-list-name';
-import { format } from '../../../../lib/i18n/format';
 import { richText } from '../../../../lib/account/labels';
 import { readShoppingListEdits, shoppingListEditorKey } from '../../../../lib/account/shopping-list-edits';
 import { ShoppingListEditor } from '../../../../components/shopping-lists/ShoppingListEditor';
@@ -41,13 +44,6 @@ import { LocalizedLink } from '../../../../lib/i18n/localized-link';
  * page a search result should ever land a buyer on.
  */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
-
-/** Minimal product info shown for a shopping-list row. */
-interface ResolvedProduct {
-  name: string;
-  sku: string;
-  slug: string;
-}
 
 /**
  * Shopping list detail (T205). The list's name and every line quantity are
@@ -124,7 +120,7 @@ export default async function ShoppingListDetailPage({
   const rfqSkipReport = sp.rfqAdded !== undefined ? decodeConversionSkips(sp.rfqSkips) : { lines: [], more: 0 };
   const uniqueProductIds = [...new Set(list.items.map((it) => it.productId))];
   const resolvedEntries = await Promise.all(
-    uniqueProductIds.map(async (pid): Promise<[string, ResolvedProduct | null]> => {
+    uniqueProductIds.map(async (pid): Promise<[string, ShoppingListResolvedProduct | null]> => {
       try {
         const product = await getProductBySlug(pid, ctx);
         return [pid, { name: product.name, sku: product.sku, slug: product.slug }];
@@ -133,7 +129,7 @@ export default async function ShoppingListDetailPage({
       }
     }),
   );
-  const productsById = new Map<string, ResolvedProduct | null>(resolvedEntries);
+  const productsById = new Map<string, ShoppingListResolvedProduct | null>(resolvedEntries);
 
   return (
     <>
@@ -224,7 +220,7 @@ export default async function ShoppingListDetailPage({
           id: it.id,
           quantity: it.quantity,
           note: it.note ?? null,
-          product: <ProductCell product={productsById.get(it.productId) ?? null} productId={it.productId} variantId={it.variantId} t={t} />,
+          product: <ShoppingListProductCell product={productsById.get(it.productId) ?? null} variantId={it.variantId} t={t} />,
         }))}
         saveListAction={saveListAction}
         removeAction={removeAction}
@@ -237,38 +233,6 @@ export default async function ShoppingListDetailPage({
         <div className="mb-10 flex flex-wrap gap-2 border-t border-line pt-6">
           <ClearListButton listId={list.id} locale={locale} clearAction={clearListAction} />
         </div>
-      ) : null}
-    </>
-  );
-}
-
-/** A line's product: its name and SKU linking to its page, or the id of one that no longer resolves. */
-function ProductCell({
-  product,
-  productId,
-  variantId,
-  t,
-}: {
-  product: ResolvedProduct | null;
-  productId: string;
-  variantId: string | null;
-  t: ReturnType<typeof tForLocale>;
-}): ReactNode {
-  return (
-    <>
-      {product ? (
-        <LocalizedLink href={`/p/${product.slug}`} className="b2b-account__link b2b-account__link--stacked">
-          <span className="font-medium">{product.name}</span>
-          <span className="text-xs text-fg-soft">{format(t('account.common.sku'), { sku: product.sku })}</span>
-        </LocalizedLink>
-      ) : (
-        <span className="text-fg-soft">{productId.slice(0, 8)}</span>
-      )}
-      {variantId ? (
-        <span className="text-xs text-fg-soft">
-          {' · '}
-          {format(t('account.shoppingList.variant'), { id: variantId.slice(0, 8) })}
-        </span>
       ) : null}
     </>
   );

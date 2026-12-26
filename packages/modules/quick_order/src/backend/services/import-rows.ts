@@ -24,12 +24,15 @@ export interface ParseOutcome {
   rows: NormalizedRow[];
 }
 
+/** The cell separators a CSV file may use: a comma, a semicolon, or a tab. */
+export type CsvSeparator = ',' | ';' | '\t';
+
 /**
  * Minimal CSV row parser — handles double-quoted fields with embedded
- * commas and escaped quotes (`""`). Sufficient for the quick-order use
+ * separators and escaped quotes (`""`). Sufficient for the quick-order use
  * case; full RFC 4180 escapes are out of scope.
  */
-export function parseCsvLine(line: string): string[] {
+export function parseCsvLine(line: string, separator: CsvSeparator = ','): string[] {
   const cells: string[] = [];
   let current = '';
   let inQuotes = false;
@@ -44,7 +47,7 @@ export function parseCsvLine(line: string): string[] {
       } else {
         current += ch;
       }
-    } else if (ch === ',') {
+    } else if (ch === separator) {
       cells.push(current);
       current = '';
     } else if (ch === '"' && current.length === 0) {
@@ -103,18 +106,33 @@ export function rowsFromTable(
   return { headerOk: true, rows };
 }
 
+/**
+ * The separator a file's header row uses (issue #3384): a spreadsheet saved as CSV in a locale
+ * whose decimal mark is a comma (Polish among them) separates its cells with semicolons. The
+ * header is read with each separator in turn, and the first that yields both required columns
+ * wins; a comma when none does, so an unusable header reads as before.
+ */
+function headerSeparator(headerLine: string): CsvSeparator {
+  for (const separator of [',', ';', '\t'] as const) {
+    const names = parseCsvLine(headerLine, separator).map((h) => h.trim().toLowerCase());
+    if (names.includes('sku') && names.includes('quantity')) return separator;
+  }
+  return ',';
+}
+
 /** Parse a CSV blob into normalized rows. */
 export function parseCsvRows(csv: string): ParseOutcome {
   const lines = csv.replace(/\r\n?/g, '\n').split('\n');
   if (lines.length === 0 || !lines[0]?.trim()) {
     return { headerOk: false, rows: [] };
   }
-  const header = parseCsvLine(lines[0] ?? '');
+  const separator = headerSeparator(lines[0] ?? '');
+  const header = parseCsvLine(lines[0] ?? '', separator);
   const dataRows: Array<{ rowNumber: number; raw: string; cells: string[] }> = [];
   for (let i = 1; i < lines.length; i++) {
     const raw = lines[i] ?? '';
     if (!raw.trim()) continue;
-    dataRows.push({ rowNumber: i + 1, raw, cells: parseCsvLine(raw) });
+    dataRows.push({ rowNumber: i + 1, raw, cells: parseCsvLine(raw, separator) });
   }
   return rowsFromTable(header, dataRows);
 }

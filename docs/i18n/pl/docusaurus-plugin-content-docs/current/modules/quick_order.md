@@ -23,6 +23,12 @@ sprawdzane względem katalogu:
   wielkości liter). Każda inna kolumna jest traktowana jako **wartość atrybutu wariantu** i
   dopasowywana do atrybutów osi wariantów produktu nadrzędnego — wiersz zostaje rozpoznany tylko
   wtedy, gdy pasuje dokładnie jeden wariant dostępny do zakupu.
+- Komórki mogą być rozdzielone przecinkami, średnikami albo tabulatorami: import używa separatora,
+  z którym wiersz nagłówka zawiera obie wymagane kolumny, więc arkusz zapisany jako CSV ze
+  średnikami jest czytany tak samo jak zapisany z przecinkami.
+- Plik bez użytecznego wiersza nagłówka dostaje w odpowiedzi `summary.missingHeader: true`, a każdy
+  jego wiersz jest odrzucany jako `malformed_row`. Podgląd kupującego i operatora prosi wtedy
+  o wiersz nagłówka `sku,quantity`.
 - Odpowiedź dzieli wiersze na `recognized` i `rejected` (każdy odrzucony z powodem: `sku_missing`,
   `quantity_invalid`, `product_not_found`, `product_archived`, `malformed_row`,
   `variant_not_resolved`, `variant_ambiguous`, `row_limit_exceeded`, `below_minimum`) i zawiera

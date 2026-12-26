@@ -19,6 +19,8 @@ const FAILED = 'FAILED';
 
 const ERROR_KEYS = {
   CART_APPROVAL_NOT_PENDING: 'account.orgCart.error.CART_APPROVAL_NOT_PENDING',
+  // Issue #3384: the buyer changed the cart after submitting it, which withdraws the submission.
+  CART_APPROVAL_WITHDRAWN: 'account.orgCart.error.CART_APPROVAL_WITHDRAWN',
   // Feature 170 (FR-032): one's own pending cart, and a role without `carts.approve`.
   CART_APPROVAL_SELF_APPROVE: 'account.orgCart.error.CART_APPROVAL_SELF_APPROVE',
   ORGANIZATION_PERMISSION_REQUIRED: 'account.orgCart.error.ORGANIZATION_PERMISSION_REQUIRED',
@@ -35,9 +37,24 @@ function isKnown(code: string): code is OrgCartErrorCode {
   return Object.prototype.hasOwnProperty.call(ERROR_KEYS, code);
 }
 
-/** The code a failed approve or reject reports: the API's own when the page can name it. */
+/**
+ * The code a failed approve or reject reports: the API's own when the page can name it.
+ *
+ * Issue #3384 — `CART_APPROVAL_NOT_PENDING` is also the answer for a cart its buyer changed after
+ * submitting it (a change moves a pending cart to `not_required`, issue #649). No decision was
+ * made then, so that refusal, told apart by its `details.approvalStatus`, says the submission was
+ * withdrawn.
+ */
 export function orgCartFailureCode(err: unknown): OrgCartErrorCode {
-  return err instanceof StorefrontApiError && isKnown(err.code) ? err.code : FAILED;
+  if (!(err instanceof StorefrontApiError) || !isKnown(err.code)) return FAILED;
+  if (err.code === 'CART_APPROVAL_NOT_PENDING' && approvalStatusOf(err.details) === 'not_required') {
+    return 'CART_APPROVAL_WITHDRAWN';
+  }
+  return err.code;
+}
+
+function approvalStatusOf(details: unknown): unknown {
+  return typeof details === 'object' && details !== null ? (details as { approvalStatus?: unknown }).approvalStatus : undefined;
 }
 
 /** The sentence for `?error=<code>`, or `null` when there is no error parameter. */

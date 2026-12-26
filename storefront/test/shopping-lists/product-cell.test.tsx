@@ -8,25 +8,22 @@ import { tForLocale } from '../../lib/i18n/messages';
  * id. It says that the product is no longer available, as the report after adding the list to the
  * cart does.
  */
-const PRODUCT_ID = '51ef56be-0000-4000-8000-000000000001';
-
 describe('ShoppingListProductCell', () => {
   it.each([
     ['en-US', 'Product no longer available'],
     ['pl-PL', 'Produkt nie jest już dostępny'],
   ])('says a product that no longer resolves is no longer available (%s)', (locale, said) => {
     const html = renderToString(
-      <ShoppingListProductCell product={null} productId={PRODUCT_ID} variantId={null} t={tForLocale(locale)} />,
+      <ShoppingListProductCell product={null} variantId="7a2c90d1-0000-4000-8000-000000000002" t={tForLocale(locale)} />,
     );
     expect(html).toContain(said);
-    expect(html).not.toContain('51ef56be');
+    expect(html).not.toMatch(/[0-9a-f]{8}/);
   });
 
   it('names a product that resolves, with its SKU and link', () => {
     const html = renderToString(
       <ShoppingListProductCell
         product={{ name: 'Hex bolt', sku: 'BOLT-M8', slug: 'hex-bolt' }}
-        productId={PRODUCT_ID}
         variantId={null}
         t={tForLocale('en-US')}
       />,
