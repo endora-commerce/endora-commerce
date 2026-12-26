@@ -178,13 +178,13 @@ describe('organization carts list — issue #751', () => {
   });
 
   it.each([
-    ['en-US', 'net'],
-    ['pl-PL', 'netto'],
-  ])('labels the total as net, as the cart page does (%s)', async (l, net) => {
+    ['en-US', 'net', 'PLN\\s10\\.00'],
+    ['pl-PL', 'netto', '10,00\\s*zł'],
+  ])('labels the total as net, as the cart page does (%s)', async (l, net, amount) => {
     locale = l;
     carts = [summary('c1', 'pending')];
     const html = await render();
-    expect(html).toMatch(new RegExp(`10,00\\s*zł<span[^>]*>${net}</span>`));
+    expect(html).toMatch(new RegExp(`${amount}<span[^>]*>${net}</span>`));
   });
 });
 

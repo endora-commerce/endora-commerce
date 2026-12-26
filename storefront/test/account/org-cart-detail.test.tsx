@@ -261,7 +261,8 @@ describe('organization cart detail — issue #751', () => {
   ])('labels the total and the line prices as net (%s)', async (l, net) => {
     locale = l;
     const html = await render();
-    const labelled = html.match(new RegExp(`zł<span[^>]*>${net}</span>`, 'g')) ?? [];
+    // The amount ends in the currency (pl-PL "30,00 zł") or in its digits (en-US "PLN 30.00").
+    const labelled = html.match(new RegExp(`(?:zł|\\d)<span[^>]*>${net}</span>`, 'g')) ?? [];
     // The total, the line's unit price and its line total.
     expect(labelled).toHaveLength(3);
   });

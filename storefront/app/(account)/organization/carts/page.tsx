@@ -165,7 +165,7 @@ export default async function OrganizationCartsPage({
                           {cart.status === 'completed' ? (
                             '—'
                           ) : (
-                            <NetMoney money={cart.total} netLabel={t('commerce.common.net')} />
+                            <NetMoney locale={locale} money={cart.total} netLabel={t('commerce.common.net')} />
                           )}
                         </td>
                       </>
