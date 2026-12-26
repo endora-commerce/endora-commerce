@@ -169,7 +169,7 @@ describe('blog per-language URL keys (feature 171, T052)', () => {
     expect(await moved(slug, 'en-US')).toEqual({ kind: 'redirect', path: `/en/blog/${run}-drills`, permanent: false });
     expect(await moved(`${run}-drills`, 'pl-PL')).toBe(404);
     expect(await moved(slug, 'pl-PL', other.code)).toBe(404);
-    for (const key of ['no-such-key', 'tag', 'A b', 'ż', 'a'.repeat(200)]) expect(await moved(key, 'pl-PL'), key).toBe(404);
+    for (const key of ['no-such-key', 'tag', 'A b', 'ż', 'a\u0000b', 'a\u0007', 'a'.repeat(200)]) expect(await moved(key, 'pl-PL'), key).toBe(404);
   });
 
   it('answers the post’s other languages as its alternates', async () => {
