@@ -21,7 +21,7 @@ import type { RefundRecordState } from '../domain/refund-claim.js';
 @GlobalEntity()
 @Entity({ tableName: 'payment_refund_records' })
 export class PaymentRefundRecord {
-  [OptionalProps]?: 'id' | 'paymentId' | 'createdAt' | 'updatedAt' | 'result';
+  [OptionalProps]?: 'id' | 'paymentId' | 'createdAt' | 'updatedAt' | 'result' | 'reportedElsewhere';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -48,6 +48,13 @@ export class PaymentRefundRecord {
 
   @Property({ type: 'string', length: 32 })
   state!: RefundRecordState;
+
+  /**
+   * What the provider had reported on the payment when this refund was asked for,
+   * beyond the platform's other refunds. `null`: recorded before that was kept.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
+  reportedElsewhere?: string | null;
 
   /** The gateway's answer, replayed to a retry. Absent while `pending`. */
   @Property({ type: 'json', nullable: true })

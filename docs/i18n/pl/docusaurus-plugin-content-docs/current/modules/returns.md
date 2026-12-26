@@ -778,11 +778,22 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
 - **Gdy zwrot jest niepotwierdzony.** Bramka mogła zwrócić pieniądze, a jej odpowiedź przepadła, albo
   zgłosiła niepowodzenie, z którego nie wynika, że pieniądze nie ruszyły (zob. *Zwroty przez bramkę
   płatności* w *Płatnościach*). Decyzja wtedy zostaje, a strona prosi operatora o sprawdzenie u operatora
-  płatności. *Dokończ rozliczenie* pyta bramkę ponownie z tym samym kluczem. Jeśli operator płatności
-  odpowie, że zwrotu nie wykonano, operator to oświadcza i rozlicza sprawę inaczej (`refundNotMade: true`
-  w żądaniu, dostępne tam, gdzie odczyt rozliczenia podaje `refundUnconfirmed`); dziennik audytu zapisuje
-  to oświadczenie (`refundStatedNotMade`). Nie jest ono dostępne po wystawieniu faktury korygującej ani
-  gdy moduł `invoices` jest wyłączony i nie może tego powiedzieć.
+  płatności. *Dokończ rozliczenie* pyta bramkę ponownie z tym samym kluczem. W przeciwnym razie
+  operator oświadcza to, co mówi operator płatności, tam gdzie odczyt rozliczenia podaje
+  `refundUnconfirmed`; oba oświadczenia wymagają tego samego uprawnienia co rozliczenie i działają bez
+  modułu bramki:
+  - **Zwrot wykonano** (`refundMade`, z numerem `reference` u operatora płatności i datą `date`): zwrot
+    zostaje zapisany jako wykonany, pieniądze nie są wysyłane, a rozliczenie jest dokończone. Dziennik
+    audytu to odnotowuje (`refundStatedMade`).
+  - **Zwrotu nie wykonano** (`refundNotMade: true`): sprawę rozlicza się inaczej. Dziennik audytu to
+    odnotowuje (`refundStatedNotMade`). `refundUnconfirmed.notMade` podaje, kiedy to oświadczenie nie jest
+    przyjmowane: operator płatności zgłosił przy płatności zwrot, który może być właśnie tym
+    (`partly_reported`; strona pokazuje obie kwoty), wystawiono fakturę korygującą (`corrected`) albo moduł
+    `invoices` jest wyłączony, a może o niej wiedzieć (`invoices_off`). Wtedy go włącz; rozliczenie bez
+    faktury korygującej go nie potrzebuje.
+
+  Zwrot, który operator płatności zgłosił od tego czasu w całości, liczy się jako wykonany: *Dokończ
+  rozliczenie* zamyka wtedy sprawę bez pytania bramki.
 - **Kiedy decyzja jest usuwana.** Jeśli pieniądze na pewno nie zostały wysłane — bramka na pewno odrzuciła zwrot
   albo moduł `payments` odrzucił go przed zapytaniem bramki — decyzja jest usuwana i sprawę rozlicza
   się od nowa. Dotyczy to także ponowionej próby, gdy moduł `payments` albo `credit_limits`
@@ -833,6 +844,7 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_SETTLEMENT_UNFINISHED` | `409` | rozliczenie innej sprawy zamówienia albo zmiana sprawy lub przepływu, którego potrzebuje, gdy rozliczenie jest otwarte | `reference`, `returnCaseId` |
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | trasa rozliczenia — zapisanej decyzji nie da się odczytać | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia — oświadczenie o zwrocie pieniędzy w tej sprawie (`refundMade`, `refundNotMade`) nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` albo `future_date`), `returnCaseId`, a przy `partly_reported` także `amount`, `reported`, `currency` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone. Z `code` `unconfirmed` nic nie potwierdza, że pieniądze nie ruszyły, i rozliczenie pozostaje otwarte | `code`, `settlementState`, `failureReason` (słowa bramki), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — inny status ma już ten kod | `statusCode` |

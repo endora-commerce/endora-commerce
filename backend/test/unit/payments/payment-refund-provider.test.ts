@@ -96,7 +96,9 @@ const ledgerAnswering = (answer: () => Promise<RefundLedgerClaim>): FakeLedger =
     record: async (recordId, _input, result) => {
       recorded.push({ recordId, state: result.state });
     },
+    known: async () => null,
     stateNotMade: async () => true,
+    stateMade: async () => true,
   };
 };
 
@@ -263,7 +265,17 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
     }
   });
 
-  it('does not consult the ledger while the gateway module is switched off', async () => {
+  it.each([
+    ['answers a refund already made', { state: 'issued', externalReference: 're_1' } as const, { state: 'issued', externalReference: 're_1' }],
+    ['keeps an unconfirmed one unconfirmed', 'unconfirmed' as const, { state: 'failed', failureReason: expect.any(String) }],
+    ['books a new one for a person to pay', null, { state: 'pending_manual', failureReason: expect.any(String) }],
+  ])('%s when the gateway is not installed (issue #3342)', async (_name, known, answered) => {
+    const ledger = { ...dispatchingLedger(), known: async () => known };
+    expect(await providerFor('uninstalled', ledger).refund(input)).toEqual(answered);
+    expect(ledger.recorded).toEqual([]);
+  });
+
+  it('claims nothing while the gateway module is switched off', async () => {
     gatewayRefundRegistry.register({ adapterKey: FIXTURE_ADAPTER_KEY, refund: async () => ({ state: 'issued' }) }, FIXTURE_MODULE_ID);
     registryCache.__setEnabledForTesting(ALL_IDS, { deactivated: [FIXTURE_MODULE_ID] });
     const ledger = dispatchingLedger();

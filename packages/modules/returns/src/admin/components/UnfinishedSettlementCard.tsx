@@ -18,6 +18,7 @@ import {
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { SettlementDecisionView, SettlementPrefill, SettlementResult } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
+import { NO_REFUND_MADE, NotMadeRefused, RefundMadeFields, completeRefundMade, type RefundMade } from './RefundStatements.js';
 
 /**
  * A settlement that was started and not finished (issue #2903). What it
@@ -50,10 +51,12 @@ export function UnfinishedSettlementCard({
   const { language } = useTranslationContext();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What the operator states of a refund that was made; `null` until they open the form. */
+  const [made, setMade] = useState<RefundMade | null>(null);
   const money = (amount: number): string => formatMoney(amount, prefill.currency);
   const productOf = new Map(prefill.items.map((it) => [it.returnCaseItemId, it.productName]));
 
-  const finish = async (): Promise<void> => {
+  const finish = async (refundMade?: RefundMade): Promise<void> => {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -69,6 +72,7 @@ export function UnfinishedSettlementCard({
         deliveryRefundAmount: decision.deliveryRefundAmount,
         surchargeRefundAmount: decision.surchargeRefundAmount,
         createCorrectiveInvoice: decision.createCorrectiveInvoice,
+        ...(refundMade ? { refundMade } : {}),
       });
       await onFinished(settled);
     } catch (err) {
@@ -78,6 +82,12 @@ export function UnfinishedSettlementCard({
     } finally {
       setBusy(false);
     }
+  };
+
+  const finishAsMade = (): void => {
+    const complete = made && completeRefundMade(made);
+    if (complete) void finish(complete);
+    else setError(tr('detail.refundMade.missing'));
   };
 
   const charges = [
@@ -154,11 +164,47 @@ export function UnfinishedSettlementCard({
           {tr('detail.unfinishedSettlement.finish')}
         </Button>
         {prefill.refundUnconfirmed && (
-          <div className="space-y-2 border-t pt-3">
-            <p id="refundUnconfirmedHint" className="text-sm">{tr('detail.refundUnconfirmed.check')}</p>
-            <Button size="sm" variant="outline" disabled={busy} aria-describedby="refundUnconfirmedHint" onClick={onRefundNotMade}>
-              {tr('detail.refundUnconfirmed.settleAnew')}
-            </Button>
+          <div className="space-y-4 border-t pt-3">
+            <div className="space-y-2">
+              <p id="refundMadeHint" className="text-sm">{tr('detail.refundMade.check')}</p>
+              {made ? (
+                <form
+                  className="space-y-3"
+                  noValidate
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    finishAsMade();
+                  }}
+                >
+                  <RefundMadeFields value={made} onChange={setMade} />
+                  <Button size="sm" type="submit" variant="outline" disabled={busy} aria-busy={busy}>
+                    {tr('detail.refundMade.finish')}
+                  </Button>
+                </form>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  aria-describedby="refundMadeHint"
+                  onClick={() => setMade(NO_REFUND_MADE)}
+                >
+                  {tr('detail.refundMade.open')}
+                </Button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {prefill.refundUnconfirmed.notMade === 'allowed' ? (
+                <>
+                  <p id="refundUnconfirmedHint" className="text-sm">{tr('detail.refundUnconfirmed.check')}</p>
+                  <Button size="sm" variant="outline" disabled={busy} aria-describedby="refundUnconfirmedHint" onClick={onRefundNotMade}>
+                    {tr('detail.refundUnconfirmed.settleAnew')}
+                  </Button>
+                </>
+              ) : (
+                <NotMadeRefused prefill={prefill} />
+              )}
+            </div>
           </div>
         )}
       </CardContent>

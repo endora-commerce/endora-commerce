@@ -92,6 +92,7 @@ export const returnsClient = {
       /** Issue #2903 — what the operator checked themselves. */
       nothingDoneEarlier?: true;
       refundNotMade?: true;
+      refundMade?: { reference: string; date: string };
     },
   ): Promise<SettlementResult> =>
     unwrap(apiClient.post<Wrap<SettlementResult>>(`/api/v1/admin/returns/${id}/settlement`, body)),
