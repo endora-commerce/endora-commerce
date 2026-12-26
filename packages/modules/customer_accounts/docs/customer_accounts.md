@@ -286,6 +286,14 @@ unblock, a restore and a write that does not commit announce nothing. The
 anonymisation keeps its own `customer_account.anonymized.v1`. `api_keys`
 revokes the account's keys on all three.
 
+**Announcing a verified address.** When the stamp of `customer_account.email_verified`
+is set and committed, `customer_account.email_verified.v1`
+(`CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT`) is announced with the same four fields
+and no address. Verifying a verified address again announces nothing. A module that
+holds something by e-mail address asks `customerAccountReadPort.findVerifiedByEmails(emails)`
+for the live accounts that have verified those addresses; an account that merely
+has an address is not in the answer. `newsletter` links its subscribers this way.
+
 **Who wrote it.** The actor is the ambient one, never a parameter: an
 administrator inside an admin request, or under `withSystemScopeActingFor`; the
 **system** actor under `withSystemScope` in a worker, which records no
@@ -343,7 +351,9 @@ Every account can record the language its owner reads, as
 sales channel that captured it spells it (`pl-PL`, `en-US`), or `null` while it
 is not known. A message about an order is written in the language the order was
 placed in; this one is used for an order that no storefront page placed (see the
-`orders` module). Inside a request nothing changes: the response language
+`orders` module) and for every other message to the account: about a quote
+request, a basket waiting for approval, a payer request, a complaint without an
+order, or the account itself. Inside a request nothing changes: the response language
 still follows the request's `Accept-Language` header.
 
 **Where it comes from.**

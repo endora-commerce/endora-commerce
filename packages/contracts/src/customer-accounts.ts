@@ -78,6 +78,25 @@ export const CustomerAccountDeletedEventV1Schema = z
   .strict();
 export type CustomerAccountDeletedEventV1 = z.infer<typeof CustomerAccountDeletedEventV1Schema>;
 
+// --- the verification event ------------------------------------------------------
+//
+// Who holds the address is known from then on, so a module holding data under an
+// e-mail address alone can give it to the account. Ids only: a subscriber reads
+// the address as it is when it acts, not as it was when the event was written.
+
+/** `customer_account.email_verified` committed and verified the account's e-mail address. */
+export const CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT = 'customer_account.email_verified.v1';
+
+export const CustomerAccountEmailVerifiedEventV1Schema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    customerAccountId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+  })
+  .strict();
+export type CustomerAccountEmailVerifiedEventV1 = z.infer<typeof CustomerAccountEmailVerifiedEventV1Schema>;
+
 // --- customer groups ---------------------------------------------------------
 //
 // Feature 076, D-79 — the segmentation bucket a customer belongs to. It used to
@@ -234,6 +253,13 @@ export interface CustomerAccountLookupOptions {
 
 // --- ports -------------------------------------------------------------------
 
+/** An e-mail address, folded, and the live account that has verified it ({@link CustomerAccountReadPort.findVerifiedByEmails}). */
+export interface VerifiedCustomerAddress {
+  readonly email: string;
+  readonly customerAccountId: string;
+  readonly organizationId: string;
+}
+
 /**
  * Container name: `customerAccountReadPort`. Owner: `customer_accounts`.
  *
@@ -271,6 +297,14 @@ export interface CustomerAccountReadPort {
     email: string,
     options?: CustomerAccountLookupOptions,
   ): Promise<CustomerAccountRecord | null>;
+
+  /**
+   * The accounts that hold one of these addresses **and have verified it**:
+   * the answer to "whose address is this". A deleted or anonymised account
+   * holds none. An address nobody has verified is absent from the answer; the
+   * addresses are compared folded, and `email` is the folded one.
+   */
+  findVerifiedByEmails(emails: readonly string[]): Promise<readonly VerifiedCustomerAddress[]>;
 
   /**
    * The account, but only if it belongs to that organisation. The two-argument

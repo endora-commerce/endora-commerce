@@ -426,12 +426,14 @@ describe('related payers — placement with a payer (US2)', () => {
     expect(payer).toMatchObject({ payerOrganizationId: y, commercialTerms: 'buyer', paymentMethodIds: null });
     // RP-16 (c) — Y's available credit, as `GET /api/v1/me/credit-limit` would answer Y: its
     // grant less its active reservations (seeded by the FR-065 case above).
-    const [credit] = await sql<{ granted_amount: string; reserved: string | null }>(
-      `select l.granted_amount, (select sum(r.amount) from credit_limit_reservations r where r.credit_limit_id = l.id and r.status = 'active') as reserved
+    const [credit] = await sql<{ granted_amount: string; currency: string; reserved: string | null }>(
+      `select l.granted_amount, l.currency, (select sum(r.amount) from credit_limit_reservations r where r.credit_limit_id = l.id and r.status = 'active') as reserved
          from credit_limits l where l.organization_id = ?`,
       [y],
     );
     expect(payer.creditAvailable).toBe(Number(credit!.granted_amount) - Number(credit!.reserved ?? 0));
+    // Issue #3380 — the currency it is held in, so the checkout can compare it with the total.
+    expect(payer.creditCurrency).toBe(credit!.currency);
     expect(payer.billingAddresses.map((a: { id: string }) => a.id)).toEqual([yBilling]);
   });
 });
