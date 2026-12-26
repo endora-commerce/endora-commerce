@@ -4,7 +4,7 @@ import { createKeyHop, type KeyHopDeps, type KeyHopVisitor } from './key-hop';
 /**
  * The product half of "an old address takes one redirect" (`specs/213-url-redirects/` FR-021).
  *
- * A CMS page or a category that moves leaves an automatic rule in the channel's public redirect map,
+ * A CMS page, or a category whose key changes, leaves an automatic rule in the channel's public redirect map,
  * and the middleware answers it before the language redirect, in the language the visitor is about
  * to be sent to. A **product** keeps its former URL keys itself (`catalog`'s `product_url_redirects`,
  * its address source declares `tracksMoves: false`), so no rule of the map knows them: only the
@@ -74,7 +74,7 @@ export function createProductKeyHop(deps: KeyHopDeps): (request: ProductKeyHopRe
   const hop = createKeyHop(deps, { resolvePath: PRODUCT_RESOLVE_PATH, isPagePath: isProductPagePath });
   return async ({ logicalPath, ...visitor }) => {
     const key = productKeyOf(logicalPath);
-    return key !== null && canBeProductKey(key) ? hop(key, visitor) : null;
+    return key !== null && canBeProductKey(key) ? ((await hop(key, visitor))?.path ?? null) : null;
   };
 }
 
