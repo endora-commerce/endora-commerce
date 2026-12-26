@@ -683,7 +683,7 @@ może widzieć.
 | Kod | Status | Kiedy |
 | --- | --- | --- |
 | `URL_REDIRECT_RULE_NOT_FOUND` | 404 | Żadna reguła nie ma tego identyfikatora |
-| `URL_REDIRECT_SOURCE_INVALID` | 422 | Puste, `/`, nie jest ścieżką, za długie, segmenty `.` lub `..`, nieprawidłowe kodowanie |
+| `URL_REDIRECT_SOURCE_INVALID` | 422 | Puste, `/`, nie jest ścieżką, za długie, segmenty `.` lub `..`, nieprawidłowe kodowanie albo parametry zapytania niepasujące do ich ustawienia (`details.reason`: `query_without_match`, `match_without_query`) |
 | `URL_REDIRECT_SOURCE_PROTECTED` | 422 | Adres techniczny albo zastrzeżony obszar sklepu (`details.segment`) |
 | `URL_REDIRECT_SOURCE_TAKEN` | 409 | Inna reguła ma ten sam kanał, język, typ dopasowania i źródło (`details.ruleId`) |
 | `URL_REDIRECT_SOURCE_CASE_VARIANT` | 422 | Źródło innej reguły różni się tylko wielkością liter, w kanale, który jej nie rozróżnia |
