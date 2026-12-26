@@ -12,15 +12,17 @@
  * `Referrer-Policy: no-referrer` alone does not stop a tag from reading `location`.
  *
  * Pure, so the server layout and the client tracker share one answer. A path may carry the
- * channel's language prefix: one leading segment is allowed.
+ * channel's language prefix: one leading segment of a prefix's form is
+ * allowed, and no other: `/c/invitations/…` is a category.
  */
-const TRACK = /^((?:\/[^/?#]+)?\/returns\/track)\/[^?#]*/;
-const VERIFY = /^((?:\/[^/?#]+)?\/(?:returns\/guest\/verify|consent\/withdraw\/link|verify))(?=$|[/?#])/;
+const LANGUAGE = '(?:/[a-z]{2,3}(?:-[a-z0-9]{1,8})*)?';
+const TRACK = new RegExp(`^(${LANGUAGE}/returns/track)/[^?#]*`);
+const VERIFY = new RegExp(`^(${LANGUAGE}/(?:returns/guest/verify|consent/withdraw/link|verify))(?=$|[/?#])`);
 
 /** Whether `path` (path, optional query) is one of them. */
 export function isSecretBearingPath(path: string | null | undefined): boolean {
   if (!path) return false;
-  return TRACK.test(path) || VERIFY.test(path);
+  return TRACK.test(path) || VERIFY.test(path) || mailedPage(path) !== null;
 }
 
 /** `path` with the token replaced by `[token]` and the query dropped; any other path unchanged. */
@@ -29,5 +31,23 @@ export function redactSecretPath(path: string): string {
   if (track) return `${track[1]}/[token]`;
   const verify = VERIFY.exec(path);
   if (verify) return verify[1]!;
-  return path;
+  return mailedPage(path) ?? path;
+}
+
+/**
+ * The other pages an e-mail links to: a password reset, an invitation to a company, the
+ * newsletter's unsubscribe page, the older address of the e-mail verification, and the
+ * registration form when an invitation to register opened it.
+ */
+const MAILED_PATH = new RegExp(
+  `^(${LANGUAGE}/(?:password-reset/confirm|newsletter/unsubscribe|auth/email-verification))(?=$|[/?#])`,
+);
+const INVITATION = new RegExp(`^(${LANGUAGE}/invitations)/[^?#]*`);
+const INVITED_REGISTRATION = new RegExp(`^(${LANGUAGE}/register)/?\\?(?:[^#]*&)?payerInvitation=`);
+
+/** What such a page is reported as; `null` for any other path. */
+function mailedPage(path: string): string | null {
+  const invitation = INVITATION.exec(path);
+  if (invitation) return `${invitation[1]}/[token]`;
+  return (MAILED_PATH.exec(path) ?? INVITED_REGISTRATION.exec(path))?.[1] ?? null;
 }
