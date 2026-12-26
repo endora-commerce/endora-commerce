@@ -30,6 +30,7 @@ import {
   productVisibilityLineRefusalOf,
   readReturnTo,
   refusedLineKeys,
+  useAuth,
   useDetailResource,
   useModulePresence,
 } from '@endora-commerce/admin-kit/lib';
@@ -377,14 +378,22 @@ export function RfqDetail(): ReactNode {
    */
   const requestedTab = searchParams.get('tab');
   /**
+   * Issue #3238 — a role reading the quote through `rfqs:read` alone is offered no
+   * write: no status step, no menu of actions, no Modify tab, no party change, no
+   * base-quote choice and no custom-field edit. Every one is refused by the server
+   * without `rfqs:handle`.
+   */
+  const { hasPermission } = useAuth();
+  const canHandle = hasPermission('rfqs:handle');
+  /**
    * Issue #1469 — the Modify card mounts the first time its tab is asked for (not
    * with the page: it asks for the customer's prices on open) and then stays
    * mounted, hidden, so its draft survives a switch to another tab — one of the
    * screen's own or a contributed one. Set while rendering, so `?tab=modify`
    * mounts it on first paint.
    */
-  const [modifyOpened, setModifyOpened] = useState(requestedTab === 'modify');
-  if (requestedTab === 'modify' && !modifyOpened) setModifyOpened(true);
+  const [modifyOpened, setModifyOpened] = useState(requestedTab === 'modify' && canHandle);
+  if (requestedTab === 'modify' && canHandle && !modifyOpened) setModifyOpened(true);
   // Selecting a tab replaces the history entry and keeps every other query
   // parameter (`returnTo`) and the navigation state (RT12).
   const setTab = useCallback(
@@ -723,6 +732,8 @@ export function RfqDetail(): ReactNode {
 
   const displayId = rfq.businessId ?? rfq.id.slice(0, 8);
   const isTerminal = TERMINAL.includes(rfq.status);
+  /** Modify is drawn while the request can still change and the reader may change it. */
+  const modifyDrawn = !isTerminal && canHandle;
   // `specs/199-quote-request-parties/` (FR-020) — the quote's own currency; a reply that
   // predates it falls back to the first line's, as before.
   const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
@@ -746,7 +757,8 @@ export function RfqDetail(): ReactNode {
   const validityReDatable = rfq.status === 'Pending' || rfq.status === 'Created from admin';
   // An own tab the screen draws, or a contributed one drawn now; anything else opens Overview
   // and the address is left alone (RT12, FR-014).
-  const tab = activeRfqTab(requestedTab, { terminal: isTerminal, contributed: contributed.tabs.map((item) => item.id) });
+  // Modify not drawn for a read-only role opens Overview, as on a closed request.
+  const tab = activeRfqTab(requestedTab, { terminal: !modifyDrawn, contributed: contributed.tabs.map((item) => item.id) });
   const ownTabBody = tab === 'overview' || tab === 'history';
   // `specs/192-quote-request-draft-share/` — strictly `false`: a reply without the
   // key (one that predates the feature) is a quote the customer already sees.
@@ -791,7 +803,7 @@ export function RfqDetail(): ReactNode {
     : {};
   const busyMarker = busy ? { 'aria-busy': true } : {};
   let primaryAction: ReactNode = null;
-  if (rfq.status === 'Pending') {
+  if (canHandle && rfq.status === 'Pending') {
     primaryAction = (
       <Button
         onClick={(): void => void approve()}
@@ -807,7 +819,7 @@ export function RfqDetail(): ReactNode {
   // `specs/192-quote-request-draft-share/` (US2) — the next step of a quote not
   // shared yet is sharing it. Like Approve, it waits for an unsaved Modify draft:
   // it would share the stored lines, not the ones on screen.
-  if (unshared && rfq.status === 'Created from admin') {
+  if (canHandle && unshared && rfq.status === 'Created from admin') {
     primaryAction = (
       <Button onClick={(): void => void share()} disabled={busy || draftOpen} {...busyMarker} {...draftBlocked}>
         {busy ? <Loader2 aria-hidden="true" className="motion-safe:animate-spin" /> : <Share2 aria-hidden="true" />}
@@ -822,7 +834,7 @@ export function RfqDetail(): ReactNode {
   // the parties card is where the contact is handed over to a branch account.
   // An older reply without parties keeps the step.
   const contactTakesBasket = rfq.parties === undefined || rfq.parties.contact.role === 'branch';
-  if (rfq.status === 'Approved' && contactTakesBasket) {
+  if (canHandle && rfq.status === 'Approved' && contactTakesBasket) {
     primaryAction = (
       <Button
         onClick={(): void => void convert()}
@@ -838,7 +850,8 @@ export function RfqDetail(): ReactNode {
   // Feature 153 — every state of the quote (owner answer Q3); only while the
   // document templates facility is present (FR-060), and the send only while
   // the transactional e-mails are too (FR-099).
-  const pdfPresent = isPresent('document_templates');
+  // The PDF stays behind `rfqs:handle` on the server: it may remember the template it was asked for.
+  const pdfPresent = canHandle && isPresent('document_templates');
   // Not while the quote is unshared (FR-007): the customer may not receive what
   // their account does not show yet. Preview and download stay.
   const pdfSendPresent = pdfPresent && isPresent('transactional_emails') && !unshared;
@@ -847,15 +860,18 @@ export function RfqDetail(): ReactNode {
     <DetailHeaderActions primary={primaryAction} moreDisabled={busy} status={actionStatus.props}>
       {/* `specs/219-quote-base-document/` (FR-001; ui.md §1) — first in More, in every status, so More
           is never empty and never starts with a separator. An open Modify draft does not hold it back:
-          leaving asks Save / Discard / Stay. */}
-      <RowActionMenuItem
-        onSelect={(): void => {
-          void navigate(`/quote-requests/new?baseQuoteId=${rfq.id}`);
-        }}
-      >
-        <CopyPlus aria-hidden="true" />
-        {tPdf('base.action')}
-      </RowActionMenuItem>
+          leaving asks Save / Discard / Stay. Without `rfqs:handle` nothing in More is offered, so the
+          menu is not drawn at all (issue #3238). */}
+      {canHandle ? (
+        <RowActionMenuItem
+          onSelect={(): void => {
+            void navigate(`/quote-requests/new?baseQuoteId=${rfq.id}`);
+          }}
+        >
+          <CopyPlus aria-hidden="true" />
+          {tPdf('base.action')}
+        </RowActionMenuItem>
+      ) : null}
       {pdfPresent ? <RowActionMenuSeparator /> : null}
       {pdfPresent ? (
         <RowActionMenuItem onSelect={(): void => setPdfMode('download')} disabled={draftOpen} title={draftBlockedTitle}>
@@ -869,8 +885,8 @@ export function RfqDetail(): ReactNode {
           {tPdf('pdf.send')}
         </RowActionMenuItem>
       ) : null}
-      {!isTerminal ? <RowActionMenuSeparator /> : null}
-      {!isTerminal ? (
+      {canHandle && !isTerminal ? <RowActionMenuSeparator /> : null}
+      {canHandle && !isTerminal ? (
         <RowActionMenuItem
           destructive
           onSelect={(): void => {
@@ -991,7 +1007,7 @@ export function RfqDetail(): ReactNode {
               <ShareRefusalText
                 refusal={shareRefusal}
                 // The prices are set under Modify, which a closed quote does not have.
-                {...(!isTerminal ? { onGoToPrices: (): void => setTab('modify') } : {})}
+                {...(modifyDrawn ? { onGoToPrices: (): void => setTab('modify') } : {})}
               />
             ) : (
               (error ?? loadError)
@@ -1023,12 +1039,15 @@ export function RfqDetail(): ReactNode {
                 date: formatDateTime(validity.expiresAt, language),
               })}
             </p>
-            <p className="mt-1">
-              {validityReDatable
-                ? t('rfq.detail.validity.lapsed.remedyEditable')
-                : t('rfq.detail.validity.lapsed.remedyLocked')}
-            </p>
-            {validityReDatable ? (
+            {/* The editable remedy is a step under Modify, which a read-only role does not have. */}
+            {validityReDatable && !canHandle ? null : (
+              <p className="mt-1">
+                {validityReDatable
+                  ? t('rfq.detail.validity.lapsed.remedyEditable')
+                  : t('rfq.detail.validity.lapsed.remedyLocked')}
+              </p>
+            )}
+            {validityReDatable && canHandle ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -1090,7 +1109,7 @@ export function RfqDetail(): ReactNode {
           className={cn('mb-4', tab !== 'modify' && 'overflow-hidden', sidebarShown && 'min-w-0 lg:col-start-1')}
           items={[
             { value: 'overview', label: t('rfq.detail.tabs.overview'), icon: <ClipboardList /> },
-            ...(!isTerminal
+            ...(modifyDrawn
               ? [
                   {
                     value: 'modify' as const,
@@ -1145,6 +1164,7 @@ export function RfqDetail(): ReactNode {
                       await refresh();
                     }}
                     onSavedMessage={(message): void => actionStatus.show(message)}
+                    readOnly={!canHandle}
                   />
                 ) : (
                   <div className="grid gap-6 md:grid-cols-2">
@@ -1207,7 +1227,7 @@ export function RfqDetail(): ReactNode {
                   )}
                   onSaved={refresh}
                   onRefused={choiceRefused}
-                  disabled={busy}
+                  disabled={busy || !canHandle}
                 />
 
                 {/* Issue #2628 — a quote a sales rep created carries a note written to the
@@ -1372,6 +1392,7 @@ export function RfqDetail(): ReactNode {
                   <CustomFieldValuesPanel
                     entityType="quote_request"
                     values={rfq.customFieldValues ?? {}}
+                    readOnly={!canHandle}
                     save={async (values): Promise<void> => {
                       await apiClient.patch(
                         `/api/v1/admin/quote-requests/${rfq.id}`,
@@ -1400,7 +1421,7 @@ export function RfqDetail(): ReactNode {
           {/* Issue #1469 — mounted while the request can be modified and only
               hidden on the other tabs, so a tab switch keeps the draft. It sits
               inside the one panel; hidden, it is not exposed on another tab. */}
-          {!isTerminal && modifyOpened ? (
+          {modifyDrawn && modifyOpened ? (
             <div hidden={tab !== 'modify'} data-testid="rfq-modify-panel">
               <ModifyCard
                 key={modifyEpoch}

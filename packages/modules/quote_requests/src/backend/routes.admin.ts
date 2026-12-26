@@ -34,7 +34,11 @@ import { RfqAdminService, type AdminContext } from './services/rfq-admin-service
 import type { LineCatalog } from './services/line-catalog.js';
 import type { AccessorySuggestions } from './services/accessory-suggestions.js';
 import type { QuoteRequestListViewService } from './services/quote-request-list-view-service.js';
-import { getResolvedChannel, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import {
+  getResolvedChannel,
+  type RequireAdminAnyFactory,
+  type RequireAdminFactory,
+} from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
 
 export interface AdminContextResolver {
@@ -44,6 +48,8 @@ export interface AdminContextResolver {
 export interface QuoteRequestsAdminDeps {
   adminService: RfqAdminService;
   requireAdmin: RequireAdminFactory;
+  /** Issue #3238 — the reads' gate: `rfqs:read` or `rfqs:handle`. */
+  requireAdminAny: RequireAdminAnyFactory;
   resolveAdminContext: AdminContextResolver;
   /** `specs/147-saved-views/` (US3) — the Quote Request list's saved views. */
   listViewService: QuoteRequestListViewService;
@@ -74,15 +80,22 @@ export async function registerQuoteRequestsAdminRoutes(
   app: FastifyInstance,
   deps: QuoteRequestsAdminDeps,
 ): Promise<void> {
-  const { adminService, requireAdmin, resolveAdminContext, listViewService, statusName, lineCatalog, accessorySuggestions } = deps;
+  const { adminService, requireAdmin, requireAdminAny, resolveAdminContext, listViewService, statusName, lineCatalog, accessorySuggestions } = deps;
+  /** Every write. */
   const guard = requireAdmin('rfqs:handle');
+  /**
+   * Issue #3238 — every `GET` here writes nothing and hands out nothing usable without a
+   * session, so a read-only role holding `rfqs:read` is answered as a handler is. The writes
+   * below stay on {@link guard}.
+   */
+  const read = requireAdminAny(['rfqs:read', 'rfqs:handle']);
 
   // `specs/157-custom-fields-list-filters/` — the custom fields the list offers as filters.
-  app.get('/api/v1/admin/quote-requests/custom-field-filters', { preHandler: guard }, async () => ({
+  app.get('/api/v1/admin/quote-requests/custom-field-filters', { preHandler: read }, async () => ({
     data: await adminService.customFieldFilterFields(),
   }));
 
-  app.get('/api/v1/admin/quote-requests', { preHandler: guard }, async (request) => {
+  app.get('/api/v1/admin/quote-requests', { preHandler: read }, async (request) => {
     const ctx = await resolveAdminContext(request);
     const rawQuery = (request.query ?? {}) as Record<string, unknown>;
     // The list has no route-level query schema, so the custom-field filters are
@@ -148,21 +161,21 @@ export async function registerQuoteRequestsAdminRoutes(
 
   // `specs/192-quote-request-draft-share/` (contracts/admin-api.md §2) — what
   // the create screen pre-fills. Declared before `/:id`, so the segment is
-  // never read as an id; `rfqs:handle`, not `settings:read` (research R-12).
-  app.get('/api/v1/admin/quote-requests/create-defaults', { preHandler: guard }, async () => ({
+  // never read as an id; the module's own codes, not `settings:read` (research R-12).
+  app.get('/api/v1/admin/quote-requests/create-defaults', { preHandler: read }, async () => ({
     data: adminQuoteRequestCreateDefaultsSchema.parse(await adminService.createDefaults()),
   }));
 
   // `specs/199-quote-request-parties/` T021 (contracts/admin-api.md §2, §2a) — the payer
   // candidates and contacts of a branch, and the branch search of the create screen. Declared
   // before `/:id`, so neither segment is read as an id.
-  app.get('/api/v1/admin/quote-requests/party-candidates', { preHandler: guard }, async (request) => {
+  app.get('/api/v1/admin/quote-requests/party-candidates', { preHandler: read }, async (request) => {
     const ctx = await resolveAdminContext(request);
     const query = adminQuoteRequestPartyCandidatesQuerySchema.parse(request.query ?? {});
     return { data: adminQuoteRequestPartyCandidatesResponseSchema.parse(await adminService.partyCandidates(ctx, query)) };
   });
 
-  app.get('/api/v1/admin/quote-requests/branch-search', { preHandler: guard }, async (request) => {
+  app.get('/api/v1/admin/quote-requests/branch-search', { preHandler: read }, async (request) => {
     const ctx = await resolveAdminContext(request);
     const query = adminQuoteRequestBranchSearchQuerySchema.parse(request.query ?? {});
     return { data: adminQuoteRequestBranchSearchResponseSchema.parse(await adminService.branchSearch(ctx, query)) };
@@ -207,7 +220,7 @@ export async function registerQuoteRequestsAdminRoutes(
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id',
-    { preHandler: guard },
+    { preHandler: read },
     async (request, reply) => {
       const ctx = await resolveAdminContext(request);
       const rfq = await adminService.getById(ctx, request.params.id);
@@ -220,7 +233,7 @@ export async function registerQuoteRequestsAdminRoutes(
   // based on `:id`. Reads only; an unknown or out-of-reach id is the detail's `404`.
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id/derivation-draft',
-    { preHandler: guard },
+    { preHandler: read },
     async (request) => {
       const ctx = await resolveAdminContext(request);
       return { data: adminQuoteRequestDerivationDraftSchema.parse(await adminService.derivationDraft(ctx, request.params.id)) };
@@ -228,13 +241,13 @@ export async function registerQuoteRequestsAdminRoutes(
   );
 
   // `specs/208-quote-line-editing/` T042 (R-7; contracts/quote-line-api.md §3; S2, S10) — the
-  // identification data of a saved quote's lines. Only quote reach is needed (`rfqs:handle`): the
-  // quote is loaded through the same scoped read as `GET :id` before any catalogue read, so a quote
-  // outside the administrator's reach answers 404 as an unknown id. Lines the administrator may not
+  // identification data of a saved quote's lines. Only quote reach is needed (`rfqs:read` or
+  // `rfqs:handle`): the quote is loaded through the same scoped read as `GET :id` before any
+  // catalogue read, so a quote outside the administrator's reach answers 404 as an unknown id. Lines the administrator may not
   // see answer the neutral entry. The channel is the quote's, else the platform default.
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id/line-catalog',
-    { preHandler: guard },
+    { preHandler: read },
     async (request) => {
       const ctx = await resolveAdminContext(request);
       const operator = RfqAdminService.operatorOf(ctx);
@@ -253,7 +266,7 @@ export async function registerQuoteRequestsAdminRoutes(
   // caller's organizations answers as an unknown id (threat model C1).
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id/history',
-    { preHandler: guard },
+    { preHandler: read },
     async (request) => {
       const ctx = await resolveAdminContext(request);
       return { data: await adminService.history(ctx, request.params.id) };
@@ -394,8 +407,8 @@ export async function registerQuoteRequestsAdminRoutes(
 
   // -------------------------------------------------------------------------
   // `specs/147-saved-views/` (US3) — saved views on the Quote Request list.
-  // Registered here, behind the same `guard`, so they share the list's gate
-  // and the module's presence gate (FR-015, FR-018). The static `list-views`
+  // Registered here, the read behind the list's gate and the writes behind
+  // `guard`, so they share the module's presence gate (FR-015, FR-018). The static `list-views`
   // segment outranks `quote-requests/:id` in Fastify's router (contract §2,
   // route precedence). The actor comes from the tenant context and not from
   // `resolveAdminContext`, whose `isPlatformAdmin` is a different predicate
@@ -404,7 +417,7 @@ export async function registerQuoteRequestsAdminRoutes(
 
   const VIEWS = '/api/v1/admin/quote-requests/list-views';
 
-  app.get(VIEWS, { preHandler: guard }, async () => {
+  app.get(VIEWS, { preHandler: read }, async () => {
     return { data: await listViewService.listFor(savedViewActor()) };
   });
 

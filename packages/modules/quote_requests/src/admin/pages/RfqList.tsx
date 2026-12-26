@@ -193,7 +193,12 @@ export function RfqList(): ReactNode {
   const { language } = useTranslationContext();
   const numbers = useRfqNumberFormat();
   const own = useTranslation('quote_requests');
-  const { me } = useAuth();
+  const { me, hasPermission } = useAuth();
+  /**
+   * Issue #3238 — a role reading the list through `rfqs:read` alone is offered no
+   * write: no create link and no saved views, whose saves the server refuses it.
+   */
+  const canHandle = hasPermission('rfqs:handle');
   // Issue #1500 — the kit pager, fitted to what the endpoint serves.
   const pager = useListPagination({ scope: 'quote-requests', maxPageSize: PAGE_SIZE_MAX });
   const { resetPage, syncTotal } = pager;
@@ -704,14 +709,14 @@ export function RfqList(): ReactNode {
       ? { kind: 'error', message: error }
       : { kind: 'ready' };
 
-  const create = (
+  const create = canHandle ? (
     <Button asChild>
       <Link to="/quote-requests/new">
         <Plus aria-hidden="true" />
         {t('rfq.list.create')}
       </Link>
     </Button>
-  );
+  ) : null;
 
   // The kit list page (issue #1500, SALES-24): the toolbar is a plain row, not
   // a card, and the results, the empty states and the pager share one card.
@@ -786,12 +791,14 @@ export function RfqList(): ReactNode {
                   setVisibleColumnIds(next.filter((c): c is ColumnId => COLUMN_IDS.includes(c as ColumnId)))
                 }
               />
-              <SavedViewsControl
-                endpoint="/api/v1/admin/quote-requests/list-views"
-                current={toSavedViewState()}
-                onApply={applySavedView}
-                onError={setNotice}
-              />
+              {canHandle ? (
+                <SavedViewsControl
+                  endpoint="/api/v1/admin/quote-requests/list-views"
+                  current={toSavedViewState()}
+                  onApply={applySavedView}
+                  onError={setNotice}
+                />
+              ) : null}
             </>
           }
           moreFiltersActiveCount={advancedActiveCount}
