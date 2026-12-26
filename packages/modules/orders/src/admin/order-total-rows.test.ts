@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import coreEn from '../../../_i18n/i18n/en.json' with { type: 'json' };
 import { orderTotalRows, type OrderAmounts } from './order-total-rows.js';
 
 /** Issue #904 — the admin panel's totals are net rows and the VAT per rate, which make the gross total. */
+const texts: Record<string, string> = {
+  'orderDetail.totals.subtotal': 'Subtotal net',
+  'orderDetail.totals.delivery': 'Delivery net',
+  'orderDetail.totals.paymentSurcharge': 'Payment surcharge net',
+  'orderDetail.totals.tax': 'VAT',
+  'orderDetail.totals.vatAtRate': 'VAT {rate}',
+  'orderDetail.totals.discount': 'Discount',
+  'orderDetail.totals.total': 'Total gross',
+};
 const t = (key: string, params: Record<string, string> = {}): string =>
-  (coreEn as Record<string, string>)[key]!.replace(/\{(\w+)\}/g, (_match, name: string) => params[name]!);
+  texts[key]!.replace(/\{(\w+)\}/g, (_match, name: string) => params[name]!);
 
 const order: OrderAmounts = {
   subtotal: 29.5,

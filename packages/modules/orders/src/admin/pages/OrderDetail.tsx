@@ -773,14 +773,16 @@ export function OrderDetail(): ReactNode {
                         <tr key={row.key}>
                           <th
                             colSpan={4}
-                            className={`text-right ${row.key === 'total' ? 'font-semibold' : 'font-medium text-muted-foreground'}`}
+                            className={cn('text-right', row.key === 'total' ? 'font-semibold' : 'font-medium text-muted-foreground')}
                           >
                             {row.label}
                           </th>
                           <td
-                            className={`tabular-nums text-right${
-                              row.key === 'total' ? ' font-semibold' : row.key === 'discount' ? ' text-ok' : ''
-                            }`}
+                            className={cn(
+                              'tabular-nums text-right',
+                              row.key === 'total' && 'font-semibold',
+                              row.key === 'discount' && 'text-ok',
+                            )}
                           >
                             {row.amount < 0 ? '−' : ''}
                             {formatMoney(Math.abs(row.amount), order.currency)}
