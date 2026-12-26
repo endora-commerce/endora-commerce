@@ -130,6 +130,16 @@ describe('executeTestRun (213 T103)', () => {
     expect(results.get(RUN)!.map((r) => r.outcome)).toEqual(['pass', 'fail']);
   });
 
+  it('passes no row whose final page is missing, and says when the page is removed (issue #3219)', async () => {
+    const { store, results } = memoryStore();
+    const status: Record<string, number> = { '/lost': 404, '/broken': 500, '/retired': 410, '/removed': 410 };
+    await executeTestRun(
+      deps(store, (input) => completed(`${OWN}/new`, { firstStatus: 301, hops: 1, finalStatus: status[input.url.pathname] ?? 200 })),
+      { runId: RUN, rows: [{ url: '/lost', expected: '/new' }, { url: '/broken', expected: '/new' }, { url: '/retired', expected: '/new' }, { url: '/fine', expected: '/new' }, { url: '/removed' }] },
+    );
+    expect(results.get(RUN)!.map((r) => [r.outcome, r.finalStatus])).toEqual([['fail', 404], ['fail', 500], ['fail', 410], ['pass', 200], ['gone', 410]]);
+  });
+
   it('records loops, long chains, hops off the allowed hosts and errors as their outcomes', async () => {
     const { store, results } = memoryStore();
     const ends: FollowResult['end'][] = ['loop', 'too_many_hops', 'left_allowed_hosts', 'error'];
@@ -168,7 +178,7 @@ describe('executeTestRun (213 T103)', () => {
     expect(results.get(RUN)![1]).toMatchObject({ firstStatus: null, finalUrl: null, finalStatus: null, hops: 0, chain: [] });
   });
 
-  it('requests nothing for a line that is no address, and calls it an error (issue #3131)', async () => {
+  it('requests nothing for a line that is no address, and says so (issues #3131, #3219)', async () => {
     const { store, results } = memoryStore();
     const requested: string[] = [];
     await executeTestRun(
@@ -180,7 +190,7 @@ describe('executeTestRun (213 T103)', () => {
     );
     expect(requested).toEqual(['/public']);
     expect(results.get(RUN)!.map((r) => [r.outcome, r.errorCode])).toEqual([
-      ['error', 'not_an_address'],
+      ['not_an_address', 'not_an_address'],
       ['not_redirected', null],
     ]);
   });

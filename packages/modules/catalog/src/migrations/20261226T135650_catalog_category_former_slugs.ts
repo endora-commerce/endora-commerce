@@ -4,7 +4,7 @@ import { Migration } from '@mikro-orm/migrations';
  * Issue #3088 — the Global keys a category had before, so that what stored it by its slug (a Page
  * Builder block, an e-mail template) still finds it. One row per key: the last category that had it.
  *
- * Starts empty: no earlier rename left a record to fill it from. `down()` loses the record.
+ * Starts empty; `20261226T152659_catalog_product_former_slugs` fills it from the audit log. `down()` loses the record.
  */
 export class Migration20261226T135650CatalogCategoryFormerSlugs extends Migration {
   override async up(): Promise<void> {

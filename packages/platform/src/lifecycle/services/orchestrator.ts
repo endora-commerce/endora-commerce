@@ -387,6 +387,7 @@ export class ModuleLifecycleOrchestrator {
             err instanceof Error ? `${err.name}: ${err.message}` : String(err),
           lastStateChangeAt: new Date(),
         });
+        // command-coverage-ignore: run by the deployment's `module:install` command, which has no signed-in operator and composes no Command Bus (`operator-entry.ts`); migrations and the install hook cannot share one transaction, which a Command needs, so the entry records the operation and `actorAdminUserId` is null.
         await this.deps.auditLog.record({
           actorAdminUserId: null,
           action: 'module.install_failed',
@@ -600,6 +601,7 @@ export class ModuleLifecycleOrchestrator {
         await em.flush();
       }
 
+      // command-coverage-ignore: run by the deployment's `module:uninstall` command, which has no signed-in operator and composes no Command Bus (`operator-entry.ts`); reverted migrations and the uninstall hook cannot share one transaction, which a Command needs, so the entry records the operation and `actorAdminUserId` is null.
       await this.deps.auditLog.record({
         actorAdminUserId: null,
         action: 'module.uninstalled',
@@ -675,6 +677,7 @@ export class ModuleLifecycleOrchestrator {
       row.state = 'installed';
       row.lastStateChangeAt = new Date();
       await em.flush();
+      // command-coverage-ignore: run by the deployment's `module:enable` command, which has no signed-in operator and composes no Command Bus (`operator-entry.ts`); the entry records the operation and `actorAdminUserId` is null.
       await this.deps.auditLog.record({
         actorAdminUserId: null,
         action: 'module.enabled',
@@ -791,6 +794,7 @@ export class ModuleLifecycleOrchestrator {
           await em.flush();
           cascaded.push(dep);
           await pauseWorkersFor(dep);
+          // command-coverage-ignore: run by the deployment's `module:disable` command, which has no signed-in operator and composes no Command Bus (`operator-entry.ts`); the entry of each module it switches off records the operation and `actorAdminUserId` is null.
           await this.deps.auditLog.record({
             actorAdminUserId: null,
             action: 'module.disabled',
