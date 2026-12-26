@@ -961,6 +961,9 @@ export interface CompiledEntityAddresses {
  * `labels` are optional, and a source that declares `tracksMoves` must implement both tracking
  * methods ({@link parseUrlAddressSource}).
  */
+/** What {@link UrlAddressSource.changedIds} answers: entities, one channel's entities, or all of them. */
+export type ChangedAddresses = readonly string[] | { readonly channelId: string } | '*';
+
 export interface UrlAddressSource {
   readonly entityType: string;
   /** Events after which the map must recompile and the named entities be reconciled. */
@@ -969,10 +972,11 @@ export interface UrlAddressSource {
    * Optional (T089a): which entities of this type one of {@link UrlAddressSource.changeEvents}
    * may have moved, read from the event's payload by the owner, who alone knows its shape. `[]`:
    * the event cannot move an address, and nothing is reconciled for it. Ids: those entities, and
-   * with them their dependents (`addressesOf` with `includeDependents`). `'*'`: every entity of the
-   * type. Without it, every change event reconciles the whole type.
+   * with them their dependents (`addressesOf` with `includeDependents`). A channel: every entity of
+   * the type on that channel, and on no other (issue #2966). `'*'`: every entity of the type on every
+   * channel. Without it, every change event reconciles the whole type.
    */
-  changedIds?(event: string, payload: unknown): readonly string[] | '*';
+  changedIds?(event: string, payload: unknown): ChangedAddresses;
   /** `true` ⇒ `url_redirects` records automatic redirects for this type (research R-8). */
   readonly tracksMoves: boolean;
   /** Per id, its addresses and visibility on the channel; an id not on the channel is absent. */
