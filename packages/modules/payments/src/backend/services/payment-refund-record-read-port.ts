@@ -11,7 +11,7 @@ export class PaymentRefundRecordReadService implements PaymentRefundRecordReadPo
     const em = this.emFactory();
     const row = await em.findOne(PaymentRefundRecord, { idempotencyKey });
     if (!row) return null;
-    const { state, reported } = await readRefundStanding(em, row);
-    return { amount: row.amount, currency: row.currency, state, reported };
+    const { state, reported, otherStatedMade } = await readRefundStanding(em, row);
+    return { amount: row.amount, currency: row.currency, state, reported, otherStatedMade };
   }
 }

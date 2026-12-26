@@ -790,12 +790,16 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   - **Zwrotu nie wykonano** (`refundNotMade: true`): sprawę rozlicza się inaczej. Dziennik audytu to
     odnotowuje (`refundStatedNotMade`). `refundUnconfirmed.notMade` podaje, kiedy to oświadczenie nie jest
     przyjmowane: operator płatności zgłosił przy płatności zwrot, który może być właśnie tym
-    (`partly_reported`; strona pokazuje obie kwoty), wystawiono fakturę korygującą (`corrected`) albo moduł
+    (`partly_reported`; strona pokazuje obie kwoty. Jeśli tego zwrotu u operatora nie ma, wykonaj go tam
+    ręcznie i oświadcz, że go wykonano), wystawiono fakturę korygującą (`corrected`) albo moduł
     `invoices` jest wyłączony, a może o niej wiedzieć (`invoices_off`). Wtedy go włącz; rozliczenie bez
     faktury korygującej go nie potrzebuje.
 
-  Zwrot, który operator płatności zgłosił od tego czasu w całości, liczy się jako wykonany: *Dokończ
-  rozliczenie* zamyka wtedy sprawę bez pytania bramki.
+  Zwrot, który operator płatności zgłosił od tego czasu w całości, liczy się jako wykonany, jeśli jest
+  jedynym zwrotem tej płatności i niczego nie zgłoszono przed nim: *Dokończ rozliczenie* zamyka wtedy
+  sprawę bez pytania bramki. Zwrot na tę samą kwotę wykonany w tym czasie w panelu operatora wygląda tak
+  samo, więc zwroty wykonane tam odnotowuj w ich sprawach. Strona ostrzega też, gdy inny zwrot tej
+  płatności odnotowano jako wykonany ręcznie (`otherStatedMade`): zgłoszone kwoty nic wtedy nie mówią o tym.
 - **Kiedy decyzja jest usuwana.** Jeśli pieniądze na pewno nie zostały wysłane — bramka na pewno odrzuciła zwrot
   albo moduł `payments` odrzucił go przed zapytaniem bramki — decyzja jest usuwana i sprawę rozlicza
   się od nowa. Dotyczy to także ponowionej próby, gdy moduł `payments` albo `credit_limits`

@@ -57,6 +57,7 @@ const BUNDLE = {
     'detail.refundUnconfirmed.confirm',
     'detail.refundUnconfirmed.back',
     'detail.refundUnconfirmed.notMade.partly_reported',
+    'detail.refundUnconfirmed.otherStatedMade',
     'detail.refundUnconfirmed.notMade.corrected',
     'detail.refundUnconfirmed.notMade.invoices_off',
     'detail.refundMade.check',
@@ -219,6 +220,14 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     expect(await screen.findByText(`detail.refundUnconfirmed.notMade.${notMade}`)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: OPEN_MADE })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'detail.refundUnconfirmed.settleAnew' })).toBeNull();
+  });
+
+  it('warns beside "not made" when another refund of the payment is known only by the operator\'s word', async () => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION, refundUnconfirmed: { ...UNCONFIRMED, otherStatedMade: true } });
+    render();
+    expect(await screen.findByText('detail.refundUnconfirmed.otherStatedMade')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'detail.refundUnconfirmed.settleAnew' }));
+    expect(screen.getByText('detail.refundUnconfirmed.otherStatedMade')).toBeInTheDocument();
   });
 
   it('takes the same word on the form of a case that stored no decision', async () => {

@@ -170,9 +170,11 @@ order's paid payment is locked and the key is looked up in the refund records
 - **A key still pending** — the gateway call ended without an answer, or with a
   failure nothing confirms — is sent to the gateway again with the same key, so
   a gateway module recognises it. Unless the provider has reported the refund
-  since: its webhook raises the payment's refunded amount, and when that holds
-  this refund beyond what was reported before it, the order's other refunds and
-  the other pending ones, the key counts as refunded and the gateway is not asked.
+  since: its webhook raises the payment's refunded amount. When that holds the
+  whole refund, nothing was reported before it and the payment has no other
+  recorded refund, the key counts as refunded and the gateway is not asked. In
+  every other case the amount may be another refund's, whose report came late or
+  twice, and an operator who checked with the provider states what became of it.
 - **A key whose refund is confirmed as not made** is capped again like a new one.
 
 A gateway module answers `failed` only when the gateway definitely refused the
