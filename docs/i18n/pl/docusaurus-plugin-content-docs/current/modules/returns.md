@@ -170,6 +170,10 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   statusu początkowego działa tylko przy późniejszym przejściu w niego. Oznaczenie statusu niczego nie
   wysyła do spraw, które już go mają. *Authorized* i *Rejected* nie można oznaczyć: wysyłają własną
   wiadomość, więc klient dostaje jedną wiadomość na przejście.
+- **Zwrot czy reklamacja** — *Akceptacja zwrotu lub reklamacji* i *Odrzucenie zwrotu lub
+  reklamacji* nazywają to, co zgłosił klient. Ich teksty wybierają słowa przez
+  `{{if isReturn}}…{{/if}}` i `{{if isComplaint}}…{{/if}}`; tekst zapisany przez Ciebie
+  zostaje bez zmian.
 - **Język wartości** — wiadomości są wysyłane w domyślnym języku kanału sprzedaży sprawy. Rodzaj
   (*Zwrot* / *Reklamacja*) jest odczytywany z tłumaczeń tego modułu w głównym języku tego języka,
   o ile jest on włączony na ekranie Języki, więc stosowane jest Twoje tłumaczenie z ekranu
