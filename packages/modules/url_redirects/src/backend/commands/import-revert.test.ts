@@ -218,11 +218,15 @@ describe('url_redirect.import.revert (213 T076)', () => {
     expect(result.reverted).toBe(2);
     expect(result.conflicts).toEqual(
       expect.arrayContaining([
-        { ruleId: NEW_1, reason: 'changed_since_operation' },
-        { ruleId: UPDATED, reason: 'changed_since_operation' },
+        { ruleId: NEW_1, sourceDisplay: '/new-1', reason: 'changed_since_operation' },
+        { ruleId: UPDATED, sourceDisplay: '/kept', reason: 'changed_since_operation' },
       ]),
     );
     expect(result.conflicts).toHaveLength(2);
+    // The entry names the rules by id alone.
+    expect(h.audits[0]?.['stateAfter']).toMatchObject({
+      conflicts: expect.arrayContaining([{ ruleId: NEW_1, reason: 'changed_since_operation' }]) as unknown,
+    });
     expect(h.byId(NEW_1)).toMatchObject({ targetPath: '/edited' });
     expect(h.byId(UPDATED)).toMatchObject({ targetPath: '/edited-too' });
     expect(h.byId(NEW_2)).toBeUndefined();
@@ -242,6 +246,66 @@ describe('url_redirect.import.revert (213 T076)', () => {
     expect(result).toEqual({ reverted: 4, conflicts: [] });
     expect(h.byId(NEW_1)).toBeUndefined();
     expect(h.byId(UPDATED)).toMatchObject({ targetPath: '/kept-old' });
+  });
+
+  describe('after a later import was undone', () => {
+    const LATER = '21300000-0000-4000-8000-0000000076a2';
+    const undoLater = (h: ReturnType<typeof harness>) => asSystem(() => h.bus.run(makeRevertImportCommand({ importId: LATER })));
+
+    /** A second import that changes a rule the first created and one it changed, and deletes another. */
+    async function importedAgain(h: ReturnType<typeof harness>) {
+      await imported(h);
+      await asSystem(() =>
+        h.bus.run(
+          makeImportRulesCommand({
+            importId: LATER,
+            fileName: 'later.csv',
+            creates: [],
+            updates: [
+              { id: NEW_1, expectedVersion: 1, rule: normalized('/new-1', '/later') },
+              { id: UPDATED, expectedVersion: 2, rule: normalized('/kept', '/later') },
+            ],
+            deletes: [{ id: NEW_2, expectedVersion: 1 }],
+            rewrites: [],
+            unchanged: 0,
+          }),
+        ),
+      );
+    }
+
+    it('undoes the first import completely', async () => {
+      const h = harness();
+      await importedAgain(h);
+      expect(await undoLater(h)).toEqual({ reverted: 3, conflicts: [] });
+      expect(await revert(h)).toEqual({ reverted: 4, conflicts: [] });
+      expect(h.byId(NEW_1)).toBeUndefined();
+      expect(h.byId(NEW_2)).toBeUndefined();
+      expect(h.byId(UPDATED)).toMatchObject({ targetPath: '/kept-old', importId: null });
+    });
+
+    it('leaves the rules of an import that is not undone, and one edited after the undo', async () => {
+      const still = harness();
+      await importedAgain(still);
+      expect((await revert(still)).conflicts.map((c) => c.ruleId).sort()).toEqual([NEW_1, UPDATED]);
+
+      const edited = harness();
+      await importedAgain(edited);
+      await undoLater(edited);
+      const rule = edited.byId(UPDATED) as UrlRedirectRule;
+      rule.note = 'checked by hand';
+      rule.version += 1;
+      expect((await revert(edited)).conflicts.map((c) => c.ruleId)).toEqual([UPDATED]);
+      expect(rule).toMatchObject({ targetPath: '/kept-new', note: 'checked by hand' });
+    });
+
+    it('keeps to the version for an import stored without the content', async () => {
+      const h = harness();
+      await importedAgain(h);
+      await undoLater(h);
+      const kept = h.imports.find((row) => row.id === IMPORT_ID)?.preState as { records: Array<{ after: Record<string, unknown> }> };
+      for (const rec of kept.records) delete rec.after['content'];
+      expect((await revert(h)).conflicts.map((c) => c.ruleId).sort()).toEqual([NEW_1, NEW_2, UPDATED]);
+    });
   });
 
   it('refuses a second revert with URL_REDIRECT_IMPORT_NOT_REVERTIBLE, recording nothing', async () => {

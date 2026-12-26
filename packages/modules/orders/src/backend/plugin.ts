@@ -390,12 +390,12 @@ export interface OrdersModuleOptions {
   log?: PlatformLogger;
   /**
    * This module's bundle, from which the in-code order confirmation takes its
-   * sentences in the channel's language (issue #95). Absent, English.
+   * sentences in the order's language (issue #95). Absent, English.
    */
   translate?: OrdersTranslate;
   /**
    * The `core` bundle, from which the order e-mail takes its totals and
-   * address labels in the channel's language (issue #2457). Absent, the
+   * address labels in the order's language (issue #2457). Absent, the
    * built-in English or Polish.
    */
   translateCore?: OrdersTranslate;
