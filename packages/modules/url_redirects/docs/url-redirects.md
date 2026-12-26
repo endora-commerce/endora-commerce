@@ -183,7 +183,8 @@ and a file such as `/robots.txt` are not checked.
 ### Limits
 
 A sales channel holds at most 100 000 rules, of which at most 1 000 are prefix or pattern rules.
-A rule for all channels counts against every channel.
+A rule for all channels counts against every channel. For sizing the server: each storefront process
+needs about 25 MB of memory per sales channel for 50 000 redirects, and about 50 MB for 100 000.
 
 ## Automatic redirects
 
