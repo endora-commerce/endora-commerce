@@ -15,6 +15,13 @@ export const REVALIDATION_DEBOUNCE_MS = 150;
 const REVALIDATION_MAX_WAIT_MS = 1_000;
 
 /**
+ * How often product address changes may drop the listing and search reads (issue #3212): at once,
+ * then at most once in this time, the last one always. An import that renames thousands of products
+ * announces them for minutes, and each drop has every listing read again.
+ */
+export const LISTINGS_DROP_INTERVAL_MS = 30_000;
+
+/**
  * The most products one batch names. Past it the batch drops the shared tag once —
  * every product-page read — rather than reading and posting thousands of keys.
  */
@@ -75,13 +82,18 @@ export const PRODUCT_PAGE_CHANGE_EVENTS = [
   'product.content.updated.v1',
 ] as const;
 
-/** The subscriber for {@link PRODUCT_PAGE_CHANGE_EVENTS}: the payload's `productId`, if it names one. */
+/**
+ * The subscriber for {@link PRODUCT_PAGE_CHANGE_EVENTS}: the payload's `productId`, if it names one,
+ * and whether the product's URL keys are among its `changedFields`.
+ */
 export function productPageChangeHandler(
-  revalidation: () => Pick<ProductPageRevalidation, 'productChanged'>,
+  revalidation: () => Pick<ProductPageRevalidation, 'productChanged' | 'addressChanged'>,
 ): (payload: unknown) => void {
   return (payload) => {
-    const productId = (payload as { productId?: unknown } | null)?.productId;
-    if (typeof productId === 'string') revalidation().productChanged(productId);
+    const { productId, changedFields } = (payload ?? {}) as { productId?: unknown; changedFields?: unknown };
+    if (typeof productId !== 'string') return;
+    if (Array.isArray(changedFields) && changedFields.includes('urlKeys')) revalidation().addressChanged(productId);
+    else revalidation().productChanged(productId);
   };
 }
 
@@ -151,6 +163,10 @@ export class ProductPageRevalidation {
   /** Deleted products: their batch falls back to the shared tag when the keys cannot be read. */
   #removed = false;
   #overflow = false;
+  /** A product's address changed since the listing reads were last dropped for one. */
+  #addressChanged = false;
+  #listingsDroppedAt: number | null = null;
+  #listingsTimer: ReturnType<typeof setTimeout> | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #firstPendingAt: number | null = null;
   #inFlight: Promise<void> | null = null;
@@ -167,6 +183,19 @@ export class ProductPageRevalidation {
     if (!this.deps.revalidator.enabled) return;
     this.#add(productId);
     this.#schedule();
+  }
+
+  /**
+   * A product's URL keys changed: its pages are dropped as for {@link productChanged}, and the
+   * listing and search reads too, which link the old address (issue #3212). Their 60 s window is not
+   * enough: Next answers the first visitor after it from the old copy, however old. At most once per
+   * {@link LISTINGS_DROP_INTERVAL_MS}. Listings read the keys from the database, not from the search
+   * index, so there is no catch-up to wait for.
+   */
+  addressChanged(productId: string): void {
+    if (!this.deps.revalidator.enabled) return;
+    this.#addressChanged = true;
+    this.productChanged(productId);
   }
 
   /**
@@ -244,10 +273,31 @@ export class ProductPageRevalidation {
     this.#timer.unref?.();
   }
 
+  /** How long the listing reads still wait for the next drop an address change asks for. */
+  #listingsWait(): number {
+    return this.#listingsDroppedAt === null ? 0 : Math.max(0, this.#listingsDroppedAt + LISTINGS_DROP_INTERVAL_MS - Date.now());
+  }
+
+  /** An address change that came too soon after a drop: one batch once the interval is over. */
+  #scheduleListings(): void {
+    if (!this.#addressChanged || this.#listingsTimer) return;
+    this.#listingsTimer = setTimeout(() => {
+      this.#listingsTimer = null;
+      this.#schedule();
+    }, this.#listingsWait());
+    this.#listingsTimer.unref?.();
+  }
+
   #flush(): void {
     this.#timer = null;
     // One batch at a time: what arrives meanwhile is sent once this one settles.
     if (this.#inFlight) return;
+    const dropListings = this.#addressChanged && this.#listingsWait() === 0;
+    if (dropListings) {
+      this.#addressChanged = false;
+      this.#listingsDroppedAt = Date.now();
+    }
+    this.#scheduleListings();
     const ids = [...this.#pending];
     const extraKeys = [...this.#extraKeys];
     const removed = this.#removed;
@@ -260,10 +310,12 @@ export class ProductPageRevalidation {
     this.#removed = false;
     this.#overflow = false;
     this.#firstPendingAt = null;
-    if (ids.length === 0 && !overflow && channels !== 'every' && channels.length === 0) return;
-    this.#inFlight = this.#send(ids, extraKeys, removed, overflow, channels).finally(() => {
+    if (ids.length === 0 && !overflow && !dropListings && channels !== 'every' && channels.length === 0) return;
+    this.#inFlight = this.#send(ids, extraKeys, removed, overflow, channels, dropListings).finally(() => {
       this.#inFlight = null;
       if (this.#pending.size > 0 || this.#overflow || this.#channels.size > 0 || this.#everyChannel) this.#schedule();
+      // A waiting listing drop whose time came while this batch was in flight.
+      this.#scheduleListings();
     });
   }
 
@@ -273,13 +325,14 @@ export class ProductPageRevalidation {
     removed: boolean,
     overflow: boolean,
     channels: string[] | 'every',
+    dropListings: boolean,
   ): Promise<void> {
-    const listings = (await this.#touchesGoverned(channels)) ? [TAGS.listings] : [];
+    const listings = dropListings || (await this.#touchesGoverned(channels)) ? [TAGS.listings] : [];
     if (overflow) {
       await this.#post([TAGS.product, ...listings]);
       return;
     }
-    // Only an index catch-up: no product page to drop.
+    // Only an index catch-up or a listing drop that waited: no product page to drop.
     if (ids.length === 0) {
       if (listings.length > 0) await this.#post(listings);
       return;

@@ -22,7 +22,16 @@ import { sectionTitle } from './editor/SectionBadge.js';
  * answer without `redirects` hides the section; a failed read shows an error with Retry.
  * Deleting applies at once, so the heading carries "Applies immediately" (FR-070).
  */
-export function ProductUrlRedirects({ productId, canWrite }: { productId: string; canWrite: boolean }): ReactNode {
+export function ProductUrlRedirects({
+  productId,
+  version,
+  canWrite,
+}: {
+  productId: string;
+  /** The product's version: a Save moves it, and may have turned the key it replaced into a redirect. */
+  version: string | null;
+  canWrite: boolean;
+}): ReactNode {
   const { language } = useTranslationContext();
   const t = useTranslation('catalog');
   // The section's id; `EditorSection` names its heading `${sectionId}-title`.
@@ -44,9 +53,10 @@ export function ProductUrlRedirects({ productId, canWrite }: { productId: string
     }
   }, [productId]);
 
+  // Read again after a Save (issue #3220); the list on screen stays until the answer is there.
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, version]);
 
   const remove = async (redirectId: string): Promise<void> => {
     setBusy(true);

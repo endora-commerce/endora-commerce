@@ -5,6 +5,8 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { getGaConfig, sendPageView } from '../../lib/analytics/gtag';
 import { trackSiteSearch } from '../../lib/analytics/enhancedMeasurement';
 import { sendGtmPageView, sendGtmSearchResults } from '../../lib/analytics/gtm/dataLayer';
+import { leavesLanguage } from '../../lib/i18n/locale-path';
+import { useUrlLanguageState } from '../../lib/i18n/localized-link';
 import { isSecretBearingPath, redactSecretPath } from '../../lib/analytics/secret-paths';
 
 /**
@@ -23,6 +25,7 @@ export function PageViewTracker(): null {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const lastUrl = useRef<string | null>(null);
+  const languages = useUrlLanguageState();
 
   useEffect(() => {
     // 181 design review F-2 — a guest token in the path or the query is never reported:
@@ -31,6 +34,9 @@ export function PageViewTracker(): null {
     const query = secret ? '' : searchParams?.toString();
     const url = secret ? redactSecretPath(pathname ?? '') : query ? `${pathname}?${query}` : pathname;
     if (url === lastUrl.current) return;
+    // Issue #3211 — a navigation into another language is loaded anew (`ReloadOnLanguageChange`),
+    // and the load reports the view.
+    if (lastUrl.current !== null && pathname !== null && leavesLanguage(pathname, languages)) return;
     lastUrl.current = url;
     sendPageView(url);
     // Enhanced Measurement site search is only replicated in server-side mode
@@ -41,7 +47,7 @@ export function PageViewTracker(): null {
     // this custom event instead so a navigation is not counted twice.
     sendGtmPageView(url);
     if (query) sendGtmSearchResults(query);
-  }, [pathname, searchParams]);
+  }, [pathname, searchParams, languages]);
 
   return null;
 }

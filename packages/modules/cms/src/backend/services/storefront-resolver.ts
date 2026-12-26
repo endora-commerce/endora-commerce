@@ -245,7 +245,12 @@ export class StorefrontResolver {
     const page = rows[0];
     if (!page) return null;
 
-    const language = this.resolveLanguage(page, input.language, channel.default_language);
+    const language = this.resolveLanguage(
+      page,
+      input.language,
+      channel.default_language,
+      channelUrlFactsOf(input.resolvedChannel).languages,
+    );
     if (!language) return null;
 
     // R24: the tree of the served language — its slugs, and so its paths. The
@@ -734,6 +739,8 @@ export class StorefrontResolver {
     page: Pick<PageRow, 'content' | 'languages'>,
     requested: string | undefined,
     channelDefault: string,
+    /** The channel's languages in its own order; a version in one of them has an address here. */
+    channelLanguageOrder: readonly string[] = [],
   ): string | null {
     const available = page.content.languages ?? {};
     const hasContent = (lang: string): boolean =>
@@ -743,6 +750,10 @@ export class StorefrontResolver {
     }
     if (hasContent(channelDefault)) {
       return channelDefault;
+    }
+    const inChannelOrder = channelLanguageOrder.find(hasContent);
+    if (inChannelOrder) {
+      return inChannelOrder;
     }
     // Final fallback: render in whatever language actually carries content so a
     // published, channel-assigned page still resolves instead of 404-ing. This

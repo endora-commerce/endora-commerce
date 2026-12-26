@@ -126,6 +126,12 @@ key renamed in that minute takes two redirects until it is over. After three fai
 not ask for five seconds. While `seo` is off, a former key is sent to the language, where it is not
 found.
 
+Categories, search results and the home page link a product's new address as soon as its key is
+changed. During an import that changes many keys the storefront reads these lists again at most once
+in 30 seconds, and once more after the import ends. This needs `STOREFRONT_BASE_URL` and
+`REVALIDATE_SECRET` in every backend process that writes products. Without them a list keeps the old
+address for a minute, and its first visitor after that can still get it.
+
 `GET /api/v1/catalog/products/:idOrSlug` accepts an id, a current key at the request's channel and
 language, or a product's Global key — never a redirect. The product detail carries
 `paths: { canonical, alternates, xDefault }`: the page's URL at the request's channel and language,

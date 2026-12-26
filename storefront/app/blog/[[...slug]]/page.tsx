@@ -14,6 +14,8 @@ import {
   getBlogRelatedProducts,
   getBlogTagByCode,
 } from '../../../lib/api/blog';
+import { PageLanguagePathsMarker } from '../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
@@ -213,21 +215,29 @@ export default async function BlogCatchAllPage({
     if (payload.kind === 'redirect') permanentRedirect(payload.path);
     if (payload.kind === 'category') {
       if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
-      return <BlogCategoryPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
+      return (
+        <>
+          <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
+          <BlogCategoryPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />
+        </>
+      );
     }
     // Issue #590 — the related products are read as the viewer, here, and not
     // in the post payload, which is cached for every visitor.
     const relatedProducts = await getBlogRelatedProducts(payload.post.relatedProductIds, ctx, modules);
     return (
-      <BlogPostPage
-        payload={payload}
-        language={language}
-        locale={locale}
-        relatedProducts={relatedProducts}
-        salesChannelCode={ctx.salesChannelCode}
-        presence={moduleActionPresence(modules)}
-        origin={(await pageOrigin()).toString()}
-      />
+      <>
+        <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
+        <BlogPostPage
+          payload={payload}
+          language={language}
+          locale={locale}
+          relatedProducts={relatedProducts}
+          salesChannelCode={ctx.salesChannelCode}
+          presence={moduleActionPresence(modules)}
+          origin={(await pageOrigin()).toString()}
+        />
+      </>
     );
   }
 

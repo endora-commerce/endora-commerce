@@ -37,7 +37,7 @@ export type CheckoutPreview =
 
 export type CheckoutPreviewAction = (selection: PreviewSelection) => Promise<CheckoutPreview>;
 export interface InitialCheckoutPreview { selection: PreviewSelection; result: CheckoutPreview }
-type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'unavailable' | 'belowMinimum'>;
+type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'unavailable' | 'belowMinimum' | 'lineGross'>;
 type ReviewCart = Pick<CartSummary, 'subtotal' | 'discount' | 'grandTotal'> & { items: readonly ReviewItem[] };
 
 const PREVIEW_FIELDS = new Set([
@@ -80,7 +80,7 @@ function cartMinimums(cart: ReviewCart): CheckoutBelowMinimumLine[] {
 /** One preview for the review, payer totals and placement gate, read from the existing checkout form. */
 export function CheckoutReview({
   action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
-  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], labelLinesNet = false,
+  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], linesGross = false,
 }: {
   action: CheckoutPreviewAction;
   initial: InitialCheckoutPreview;
@@ -93,8 +93,8 @@ export function CheckoutReview({
   creditLimit: Pick<CreditLimitView, 'availableAmount' | 'currency'> | null;
   creditSummary?: ReactNode;
   buyerCreditMethodIds?: readonly string[];
-  /** Prices are shown gross only in this shop, so the review's net line amounts say that they are net. */
-  labelLinesNet?: boolean;
+  /** Prices are shown gross only to this buyer, so the lines are too, and each says which it is. */
+  linesGross?: boolean;
 }): ReactNode {
   const t = useTranslator(locale);
   const anchor = useRef<HTMLDivElement>(null);
@@ -219,8 +219,13 @@ export function CheckoutReview({
   const creditTotal = totals?.total ?? snapshot?.subtotal.amount;
   const money = (amount: number, code: string) => formatMoney(amount, code, locale);
   const lineMoney = (item: ReviewItem) => {
+    // Issue #3291 — gross where the basket shows gross, as the basket computed it. A payer's VAT may
+    // differ from the buyer's, so an order somebody else pays for keeps the net.
+    if (linesGross && !isPayer && item.lineGross) {
+      return format(t('commerce.checkout.lineAmountGross'), { amount: money(item.lineGross.amount, item.lineGross.currency) });
+    }
     const amount = money(Number(lineAmountHalfUp(item.unitPrice.amount, item.quantity)), item.unitPrice.currency);
-    return labelLinesNet ? format(t('commerce.checkout.lineAmountNet'), { amount }) : amount;
+    return linesGross ? format(t('commerce.checkout.lineAmountNet'), { amount }) : amount;
   };
 
   return (
@@ -263,7 +268,7 @@ export function CheckoutReview({
           <TableScroll label={t(isPayer ? 'checkout.payer.totalsTitle' : 'commerce.checkout.review')}>
             <table className="b2b-account__table">
               <tbody>
-                <tr><th scope="row">{t('commerce.common.subtotal')}</th><td className="text-right">{money(subtotal, currency)}</td></tr>
+                <tr><th scope="row">{t(linesGross && !isPayer ? 'commerce.checkout.subtotalNet' : 'commerce.common.subtotal')}</th><td className="text-right">{money(subtotal, currency)}</td></tr>
                 {discount > 0 ? <tr><th scope="row">{cart.discount?.code ? format(t('commerce.common.discountWithCode'), { code: cart.discount.code }) : t('commerce.common.discount')}</th><td className="text-right">−{money(discount, currency)}</td></tr> : null}
                 {net !== undefined ? <tr><th scope="row"><strong>{t('commerce.checkout.netTotal')}</strong></th><td className="text-right">{money(net, currency)}</td></tr> : null}
                 {totals ? <>

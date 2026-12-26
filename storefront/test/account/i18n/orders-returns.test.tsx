@@ -103,6 +103,7 @@ vi.mock('../../../lib/api/returns', () => ({
   addReturnComment: async () => undefined,
 }));
 vi.mock('../../../lib/api/invoices', () => ({
+  getOrderTransferDetails: async () => ({ kind: 'account', bankName: '', bankAccount: '00 1111 2222', swift: '', title: 'ORD-2001-2026' }),
   listMyOrderInvoices: async () => [{ id: 'inv1', number: 'FV/1/2026' }],
   invoiceDownloadUrl: () => '#',
 }));
@@ -173,7 +174,7 @@ describe('account orders — the shop language (issue #85)', () => {
     // Issue #3286 — an order opened later is headed by its number; the thank-you has tests of its own.
     expect(text).toContain('Order ORD-2001-2026');
     expect(text).not.toContain('Thank you');
-    expect(text).toContain('Pay by bank transfer using the reference printed on the proforma invoice');
+    expect(text).toContain('Please pay by bank transfer to this account:');
     expect(text).toContain('Order again → cart');
     expect(text).toContain('Download invoice FV/1/2026');
     expect(text).toContain('Order status');
