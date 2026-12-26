@@ -326,6 +326,57 @@ describe('214 T011 — CategoryUrlKeyService against the database', () => {
     expect((await writer.read(em, id)).channelKeys).toHaveLength(1);
   });
 
+  describe('the Global keys a category had before (issue #3088)', () => {
+    const formerKeys = async (): Promise<Record<string, string>> => {
+      const rows = await em.execute<Array<{ slug: string; category_id: string }>>(
+        `select "slug", "category_id"::text from "category_former_slugs" where "slug" like ? order by "slug"`,
+        [`${p}-%`],
+      );
+      return Object.fromEntries(rows.map((row) => [row.slug, row.category_id]));
+    };
+    const rename = (id: string, key: string, mode: 'interactive' | 'integration') =>
+      write(id, [{ channelId: null, languageCode: null, key }], mode);
+
+    it.each(['interactive', 'integration'] as const)('two categories swap keys (%s): each key means its present holder', async (mode) => {
+      const a = await category(k('x'));
+      const b = await category(k('y'));
+      await rename(a, k('tmp'), mode);
+      await rename(b, k('x'), mode);
+      await rename(a, k('y'), mode);
+      expect(await formerKeys()).toEqual({ [k('tmp')]: a });
+    });
+
+    it('a key taken back is not a former key; one that is refused changes nothing', async () => {
+      const a = await category(k('x'));
+      const b = await category(k('y'));
+      await rename(a, k('z'), 'interactive');
+      await rename(a, k('x'), 'interactive');
+      expect(await formerKeys()).toEqual({ [k('z')]: a });
+      const { outcomes } = await rename(b, k('x'), 'integration');
+      expect(outcomes[0]).toMatchObject({ written: false });
+      expect(await formerKeys()).toEqual({ [k('z')]: a });
+    });
+
+    it('a Channel key is no former key, and takes none', async () => {
+      const a = await category(k('x'));
+      await rename(a, k('z'), 'interactive');
+      await write(a, [{ channelId: web, languageCode: null, key: k('web') }]);
+      await write(a, [{ channelId: web, languageCode: null, key: k('x') }]);
+      expect(await formerKeys()).toEqual({ [k('x')]: a });
+    });
+
+    it('new categories take their keys from the record, and a deleted one leaves nothing in it', async () => {
+      const a = await category(k('1'));
+      for (const next of ['2', '3', '4']) await rename(a, k(next), 'interactive');
+      const init = { name: { 'en-US': 'New' }, sortOrder: 0 };
+      await writer.createCategory(em, { id: randomUUID(), ...init } as never, k('1'), [], { mode: 'interactive' });
+      await writer.createCategories(em, [{ init: { id: randomUUID(), ...init } as never, slug: k('2') }]);
+      expect(await formerKeys()).toEqual({ [k('3')]: a });
+      await writer.releaseAll(em, a);
+      expect(await formerKeys()).toEqual({});
+    });
+  });
+
   it('effectiveKeysFor answers every live category for every language of the channel', async () => {
     const a = await category(k('a'));
     const b = await category(k('b'));

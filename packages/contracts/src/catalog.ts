@@ -723,9 +723,10 @@ export interface CategoryNode {
    */
   urlKey: string;
   /**
-   * Issue #3087 — the slugs the 0.117.0 upgrade replaced, for a category the storefront served at
-   * them; left out when there are none. Page Builder documents still name the category by one, so
-   * a stored slug is matched with `categoryHasSlug`. Never a link: use `urlKey`.
+   * Issues #3087, #3088 — the Global keys this category had before, and the slugs the 0.117.0
+   * upgrade replaced where the storefront served them; left out when there are none, and without a
+   * key another live category has now. Page Builder documents may name the category by one, so a
+   * stored slug is matched with `categoryHasSlug`. Never a link: use `urlKey`.
    */
   formerSlugs?: string[] | undefined;
   sortOrder: number;
