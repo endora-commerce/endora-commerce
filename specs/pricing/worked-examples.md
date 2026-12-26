@@ -594,6 +594,35 @@ tie-break, `ΣW = 0`, and a sweep in which every part sums to its charge and eve
 lands on goods row gross + charges), `backend/test/integration/invoices/issue-invoice.test.ts`
 (the line kinds) and `backend/test/integration/orders/per-rate-charges-schema.test.ts`.
 
+**The surcharge of the §10.17 and §10.18 vectors.** The tables of both sections show the 2.50
+surcharge without VAT, as an order placed before #904 carries it and keeps it; what a return
+refunds and a correction credits for the goods is the same under both rules. An order placed now
+carries it as follows. R2, DC1, U3, K1, K2 and P1 are the orders where no net gives a rate's gross,
+so their total is a grosz off (rule 4).
+
+| Vector | Surcharge net | Rows (net / VAT / gross) | VAT | Total |
+| --- | --- | --- | --- | --- |
+| A1 | 2.04 | 23 %: 31.54 / 7.25 / 38.79 | 7.25 | 38.79 |
+| A2 | 2.31 | 8 %: 29.45 / 2.36 / 31.81 | 2.36 | 31.81 |
+| A3 | 2.39 | 5 %: 3.09 / 0.15 / 3.24 | 0.15 | 3.24 |
+| V2 | 2.05 | 5 %: 0.76 / 0.04 / 0.80; 23 %: 31.49 / 7.24 / 38.73 | 7.28 | 39.53 |
+| V3p | 2.31 | 8 %: 29.45 / 2.36 / 31.81 | 2.36 | 31.81 |
+| L1 | 2.04 | 23 %: 35.02 / 8.05 / 43.07 | 8.05 | 43.07 |
+| R2 | 2.03 | 23 %: 61.02 / 14.03 / 75.05 | 14.03 | 75.05 |
+| DC1 | 2.03 | 23 %: 61.02 / 14.03 / 75.05 | 14.03 | 65.05 |
+| C1 | 2.04 | 23 %: 35.02 / 8.05 / 43.07 | 8.05 | 43.07 |
+| U1 | 2.03 | 23 %: 127.03 / 29.22 / 156.25 | 29.22 | 156.25 |
+| U2 | 2.03 | 23 %: 2.08 / 0.48 / 2.56 | 0.48 | 2.56 |
+| U3 | 2.04 | 8 %: 5.08 / 0.41 / 5.49; 23 %: 137.50 / 31.63 / 169.13 | 32.04 | 174.62 |
+| U5 | 2.03 | 23 %: 7.03 / 1.62 / 8.65 | 1.62 | 8.65 |
+| K1 | 2.04 | 23 %: 32.07 / 7.38 / 39.45 | 7.38 | 39.45 |
+| K2 | 2.10 | 8 %: 10.56 / 0.84 / 11.40; 23 %: 31.56 / 7.26 / 38.82 | 8.10 | 45.22 |
+| P1 | 2.04 | 23 %: 32.07 / 7.38 / 39.45 | 7.38 | 39.45 |
+
+Tests: `backend/test/integration/price_lists/worked-examples/money-agreement.test.ts` (these
+vectors, on every document) and `backend/test/integration/orders/charges-follow-goods-vat.test.ts`
+(M1, a free delivery, goods sold without VAT).
+
 ### 10.18 Four-place unit prices — the line value is the rounding point (owner ruling of 2026-10-25)
 
 A price book stores `numeric(14,4)` and takes four places, so a screw can cost 0.0125. Until this

@@ -264,10 +264,11 @@ describe('ordinary basket currency consistency (#2151)', () => {
       expect.soft(spies.payment).not.toHaveBeenCalled();
       expect.soft(await state(cart.id)).toEqual(before);
       expect(res.statusCode, res.body).toBe(200);
-      // 2 confirmed units + 1 freshly priced unit at 19.99 PLN each; 23% VAT and 5.00 delivery.
+      // 2 confirmed units + 1 freshly priced unit at 19.99 PLN each, and a delivery of 5.00
+      // gross, 4.06 net; 23% VAT on both.
       // Dropping the stale line would give 39.98; relabelling 7.89 EUR would give 47.87.
       expect(res.json().data).toMatchObject({
-        currency: 'PLN', subtotal: 59.97, taxTotal: 13.79, deliveryTotal: 5,
+        currency: 'PLN', subtotal: 59.97, taxTotal: 14.73, deliveryTotal: 5,
         paymentSurcharge: 0, discountTotal: 0, total: 78.76,
       });
     } finally {

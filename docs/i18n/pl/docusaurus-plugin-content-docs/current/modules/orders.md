@@ -916,7 +916,9 @@ wtedy tylko to, co odjęto od towarów.
 
 VAT zaokrągla się raz na stawkę, od całości. Czasem żadna kwota netto nie daje dokładnie kwoty
 brutto stawki i suma różni się wtedy o grosz od sumy pokazanych cen. Ten grosz jest w wierszu
-produktów, nigdy w dostawie ani w dopłacie.
+produktów, nigdy w dostawie ani w dopłacie. Koszyk i checkout przed wyborem dostawy pokazują same
+produkty, więc ich kwota może się tam różnić o grosz od wiersza produktów w podsumowaniu; wiersze
+podsumowania zawsze dają jego sumę.
 
 Zamówienie złożone przed tą zmianą ma dostawę i dopłatę bez VAT. Nigdy nie jest przeliczane:
 jego strony, faktury, korekty i zwroty pokazują je tak dalej.

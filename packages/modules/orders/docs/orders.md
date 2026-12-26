@@ -978,7 +978,9 @@ not charged; the order's discount is then only what was taken off the goods.
 
 VAT is rounded once per rate, on the whole of it. Now and then no net amount gives the exact gross
 of a rate, and the total is then a grosz more or less than the sum of the displayed prices. That
-grosz is in the products row, never in the delivery or the payment surcharge.
+grosz is in the products row, never in the delivery or the payment surcharge. The basket and the
+checkout before a delivery is chosen show the products alone, so their amount there can be a grosz
+away from the products row of the summary; the rows of a summary always add up to its total.
 
 An order placed before this rule charged both without VAT. It is never recomputed: its pages,
 invoices, corrections and returns keep them so.
