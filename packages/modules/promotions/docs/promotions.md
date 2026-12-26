@@ -91,7 +91,13 @@ unit free, takes its discount off the lines of those units. A promotion on the
 whole cart spreads it over all the lines, in proportion to what the buyer still
 pays for each, so 10 % off the cart is 10 % off every line. The amounts add up to
 the discount exactly: the cents left over go to the largest remainders, a tie to
-the earlier line. No line loses more than it costs. `PromotionApplication`
+the earlier line. No line loses more than it costs.
+
+A discount never goes beyond the lines it applies to. When an earlier promotion
+has already taken part of what the buyer pays for them, a later one takes only
+what is left there, and its amount in `appliedPromotions` is what it really took.
+With nothing left, it is not applied and does not count as used.
+`PromotionApplication`
 answers this as `lineDiscounts`, one gross amount per line of the snapshot, in
 its order. An engine of an overlay that leaves it out still works: the order
 then spreads the whole discount in proportion to the lines' gross.

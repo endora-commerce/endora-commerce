@@ -175,6 +175,42 @@ describe('orderTotalsMoney — the discount', () => {
     expect(totals(GOODS, { discountTotal: '900.00' })).toMatchObject({ discountTotal: '175.50', total: '0.00' });
   });
 
+  it('stays within a grosz per rate of the prices shown, with a discount and both charges', () => {
+    // 990.62 × 3 and 650.09 at 23 %, 479.77 off the second, delivery 28.69, surcharge 1.91.
+    const t = totals([{ unitPrice: '990.62', quantity: 3, taxRate: 0.23 }, { unitPrice: '650.09', quantity: 1, taxRate: 0.23 }], {
+      discountTotal: '479.77',
+      lineDiscounts: [0, 479.77],
+      deliveryTotal: '28.69',
+      paymentSurcharge: '1.91',
+    });
+    expect(Math.abs(Number(moneySum([t.total, '-4005.83'])))).toBeLessThanOrEqual(0.01);
+
+    let seed = 337;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const amount = (n: number) => (next(n * 100) / 100).toFixed(2);
+    for (let i = 0; i < 6000; i++) {
+      const lines = Array.from({ length: 1 + next(4) }, () => ({
+        unitPrice: next(3) ? `${1 + next(900)}.${String(next(100)).padStart(2, '0')}` : `${next(9)}.${String(1 + next(9998)).padStart(4, '0')}`,
+        quantity: 1 + next(7),
+        taxRate: [0.23, 0.08, 0.05, 0][next(4)]!,
+      }));
+      const own = totals(lines).lines.map((l) => l.gross);
+      // One line free, another in part, the rest without a discount.
+      const lineDiscounts = own.map((g, n) => (n === 0 ? Number(g) : n === 1 ? Math.floor(Number(g) * next(100)) / 100 : 0));
+      const discountTotal = moneySum(['0', ...lineDiscounts]);
+      const asked = { deliveryTotal: next(4) ? amount(30) : '0', paymentSurcharge: next(2) ? amount(6) : '0' };
+      const shown = totals(lines);
+      const m = totals(lines, { ...asked, discountTotal, lineDiscounts });
+      const context = JSON.stringify({ lines, lineDiscounts, asked, m });
+      const rates = new Set(lines.map((l) => l.taxRate)).size;
+      const prices = moneySum([shown.total, m.deliveryTotal, m.paymentSurcharge, `-${m.discountTotal}`]);
+      expect(Math.round(Math.abs(Number(moneySum([m.total, `-${prices}`]))) * 100), context).toBeLessThanOrEqual(rates);
+      if (m.discountTotal === discountTotal && lines.length > 1) expect(m.lines[0]!.discountNet, context).toBe(m.lines[0]!.net);
+      expect(moneySum([m.subtotalGross, m.deliveryTotal, m.paymentSurcharge, `-${m.discountTotal}`]), context).toBe(m.total);
+      expect(moneySum([m.subtotal, `-${m.discountNet}`, m.deliveryNet, m.paymentSurchargeNet, m.taxTotal]), context).toBe(m.total);
+    }
+  });
+
   it('takes the engine’s answer per line', () => {
     const t = totals(GOODS, { discountTotal: '52.50', lineDiscounts: [0, 52.5] });
     expect([t.taxTotal, t.total, t.lines[1]!.discountNet]).toEqual(['23.00', '123.00', '50.00']);

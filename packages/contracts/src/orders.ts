@@ -1484,7 +1484,9 @@ export interface OrderRecord {
   /**
    * Issue #904 — the VAT rule the order was placed under. `per_rate_charges`:
    * `taxTotal` holds the VAT of the delivery and the surcharge too, and a
-   * delivery discount is in `deliveryTotal`. `per_rate`, `null` or absent: both
+   * delivery discount is in `deliveryTotal`. `per_rate_discount` (issue #926):
+   * the same, and the discount on the goods lowers their VAT, so `taxTotal` is
+   * after it; under the other rules it carries no VAT. `per_rate`, `null` or absent: both
    * were charged without VAT.
    */
   vatMethod?: string | null;

@@ -54,25 +54,30 @@ export function linesGross(lines: readonly CartLine[]): number {
   );
 }
 
+/** One line's gross before rounding, `net × (1 + rate)`: how much of a discount it takes beside others (issue #926). */
+export function lineGrossExact(line: CartLine): number {
+  return Number(decimalProduct(lineAmountHalfUp(line.unitPrice.amount, line.quantity), decimalSum(1, line.taxRate ?? 0)));
+}
+
 /**
- * What the buyer pays for the units (issue #1350): per rate, the units' net
- * prices summed exactly and rounded once, then `vatByRate` over those nets —
- * so two free units at 29.50 and 23 % are 72.57, the rate's gross, not two
+ * What the buyer pays for the units (issue #1350): the units' net prices summed
+ * exactly and rounded once per line, as the order stores a line, then
+ * `vatByRate` over those nets — so two free units at 29.50 and 23 % are 72.57, the rate's gross, not two
  * unit grosses of 36.29.
  */
 export function unitsGross(units: readonly CartUnit[]): number {
-  const netByRate = new Map<number, number[]>();
+  return Number(vatByRate([...unitNets(units).values()], 'fraction').gross);
+}
+
+/** The units' net per line of the cart, rounded once, with the line's rate. */
+function unitNets(units: readonly CartUnit[]): Map<number, { net: string; rate: number }> {
+  const byLine = new Map<number, CartUnit[]>();
   for (const u of units) {
-    const prices = netByRate.get(u.taxRate);
-    if (prices) prices.push(u.price);
-    else netByRate.set(u.taxRate, [u.price]);
+    const own = byLine.get(u.line);
+    if (own) own.push(u);
+    else byLine.set(u.line, [u]);
   }
-  return Number(
-    vatByRate(
-      [...netByRate].map(([rate, prices]) => ({ net: moneySum(prices), rate })),
-      'fraction',
-    ).gross,
-  );
+  return new Map([...byLine].map(([line, own]) => [line, { net: moneySum(own.map((u) => u.price)), rate: own[0]!.taxRate }]));
 }
 
 /** A single purchasable unit expanded from a cart line (one per quantity). */
@@ -116,7 +121,15 @@ export function compareUnitGross(a: CartUnit, b: CartUnit): number {
   );
 }
 
-/** The units' gross per line of the cart: the lines a discount aimed at units belongs to (issue #926). */
+/**
+ * The units' exact gross per line of the cart: the lines a discount aimed at
+ * units belongs to (issue #926). Not rounded, so a free line's share is its own
+ * gross to the grosz.
+ */
 export function unitWeights(units: readonly CartUnit[], lineCount: number): number[] {
-  return Array.from({ length: lineCount }, (_, line) => unitsGross(units.filter((u) => u.line === line)));
+  const nets = unitNets(units);
+  return Array.from({ length: lineCount }, (_, line) => {
+    const own = nets.get(line);
+    return own ? Number(decimalProduct(own.net, decimalSum(1, own.rate))) : 0;
+  });
 }

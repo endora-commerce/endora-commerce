@@ -5,6 +5,7 @@ import {
   decimalSum,
   discountNetsByLine,
   discountPerLine,
+  goodsGrossAfterDiscount,
   lineAmountHalfUp,
   moneyDifference,
   moneySum,
@@ -88,17 +89,16 @@ export function orderTotalsMoney(input: {
   const nets = input.lines.map((l) => lineAmountHalfUp(l.unitPrice, l.quantity));
   const priced = input.lines.map((l, i) => ({ net: nets[i]!, rate: l.taxRate }));
   const discounts = discountPerLine({ lines: priced, discount: input.discountTotal, answered: input.lineDiscounts, unit: 'fraction' });
-  const discountNets = discountNetsByLine(
-    priced.map((l, i) => ({ ...l, discount: discounts[i]! })),
-    'fraction',
-  );
+  const discounted = priced.map((l, i) => ({ ...l, discount: discounts[i]! }));
+  const discountNets = discountNetsByLine(discounted, 'fraction');
+  const goodsShown = goodsGrossAfterDiscount(discounted, 'fraction');
   const goods = priced.map((l, i) => ({ net: moneyDifference(l.net, discountNets[i]!), rate: l.rate }));
   const discountTotal = moneySum(['0', ...discounts]);
-  const { deliveryTotal, paymentSurcharge } = payableCharges(goods, {
+  const { deliveryTotal, paymentSurcharge } = payableCharges(goods, goodsShown, {
     deliveryTotal: roundHalfUp(input.deliveryTotal),
     paymentSurcharge: roundHalfUp(input.paymentSurcharge),
   });
-  const chargeLines: OrderChargeLine[] = chargeLinesFor(goods, { deliveryTotal, paymentSurcharge });
+  const chargeLines: OrderChargeLine[] = chargeLinesFor(goods, goodsShown, { deliveryTotal, paymentSurcharge });
   const vat = vatByRate([...goods, ...chargeLines], 'fraction');
   const untaxed = goods.length === 0 ? moneySum([deliveryTotal, paymentSurcharge]) : '0.00';
   const total = moneySum([vat.gross, untaxed]);
@@ -131,10 +131,15 @@ interface OrderCharges {
   paymentSurcharge: string;
 }
 
-function chargeLinesFor(goods: ReadonlyArray<{ net: string; rate: string | number }>, charges: OrderCharges): OrderChargeLine[] {
+type GoodsNets = ReadonlyArray<{ net: string; rate: string | number }>;
+/** What the goods of each rate come to for the buyer, after the discount. */
+type GoodsShown = ReadonlyArray<{ rate: string; gross: string }>;
+
+function chargeLinesFor(goods: GoodsNets, goodsShown: GoodsShown, charges: OrderCharges): OrderChargeLine[] {
   if (goods.length === 0) return [];
   return chargesByRate({
     goods,
+    goodsGross: goodsShown,
     charges: [
       { kind: 'delivery', gross: charges.deliveryTotal },
       { kind: 'payment_surcharge', gross: charges.paymentSurcharge },
@@ -151,11 +156,11 @@ function chargeLinesFor(goods: ReadonlyArray<{ net: string; rate: string | numbe
  * with a surcharge of 5.27 at 23 % are charged 5.26 (4.28 net and 0.98 VAT; no
  * net gives 5.27).
  */
-function payableCharges(goods: ReadonlyArray<{ net: string; rate: string | number }>, asked: OrderCharges): OrderCharges {
+function payableCharges(goods: GoodsNets, goodsShown: GoodsShown, asked: OrderCharges): OrderCharges {
   const charges = { ...asked };
   const free = goods.every((g) => compareDecimals(g.net, 0) === 0);
   while (goods.length > 0) {
-    const { gross } = vatByRate([...goods, ...chargeLinesFor(goods, charges)], 'fraction');
+    const { gross } = vatByRate([...goods, ...chargeLinesFor(goods, goodsShown, charges)], 'fraction');
     const goodsPart = moneyDifference(gross, moneySum([charges.deliveryTotal, charges.paymentSurcharge]));
     const sign = compareDecimals(goodsPart, 0);
     if (sign === 0 || (sign > 0 && !free)) break;

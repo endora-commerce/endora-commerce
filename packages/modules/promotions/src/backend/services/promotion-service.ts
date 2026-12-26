@@ -14,7 +14,7 @@ import {
   type PromotionRule,
   isUuidShape,
 } from '@endora-commerce/contracts';
-import { linesGross, linesSubtotal, percentOf, round2 } from '../actions/util.js';
+import { lineGrossExact, linesGross, linesSubtotal, percentOf, round2 } from '../actions/util.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -528,11 +528,14 @@ export class PromotionService {
           currency: snapshot.currency,
         };
         const result = this.actionRegistry.apply(action, applyCtx);
-        const subDelta = round2(Math.max(0, Math.min(result.discountSubtotalDelta, workingGross)));
+        // What was really taken: less than asked where earlier promotions emptied the lines it applies to.
+        const subDelta = lineDiscounts.take(
+          round2(Math.max(0, Math.min(result.discountSubtotalDelta, workingGross))),
+          lineDiscounts.weightsOf(result),
+        );
         const delDelta = round2(Math.max(0, Math.min(result.discountDeliveryDelta, workingDelivery)));
         const amount = round2(subDelta + delDelta);
         if (amount <= 0) continue;
-        lineDiscounts.take(subDelta, lineDiscounts.weightsOf(result));
         workingSubtotal = Math.max(0, round2(workingSubtotal - subDelta));
         workingGross = round2(workingGross - subDelta);
         workingDelivery = round2(workingDelivery - delDelta);
@@ -570,13 +573,12 @@ export class PromotionService {
       if (amount <= 0) continue;
 
       if (promotion.kind !== 'free_delivery') {
-        // An earlier promotion may have left less than this one takes.
-        amount = Math.min(amount, workingGross);
-        if (amount <= 0) continue;
-        lineDiscounts.take(
-          amount,
-          hydratedSnapshot.lines.map((line) => (matching.includes(line) ? linesGross([line]) : 0)),
+        // An earlier promotion may have left less of the matching lines than this one takes.
+        amount = lineDiscounts.take(
+          Math.min(amount, workingGross),
+          hydratedSnapshot.lines.map((line) => (matching.includes(line) ? lineGrossExact(line) : 0)),
         );
+        if (amount <= 0) continue;
         workingSubtotal = Math.max(0, round2(workingSubtotal - amount));
         workingGross = Math.max(0, round2(workingGross - amount));
       }

@@ -600,7 +600,8 @@ export const promotionApplicationSchema = z.object({
    * snapshot, gross, in the snapshot's line order: a discount aimed at products
    * is on their lines, a cart-wide one is spread by what the buyer still pays
    * for each line. They add up to `discountTotal` less what came off the
-   * delivery, and none exceeds its line's gross. Absent when an engine does not
+   * delivery, and none exceeds its line's exact gross, counted up to the next
+   * grosz. Absent when an engine does not
    * attribute its discounts; the order then spreads the whole of it.
    */
   lineDiscounts: z.array(z.number().finite().nonnegative()).optional(),

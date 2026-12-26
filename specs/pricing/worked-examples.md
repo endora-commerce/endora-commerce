@@ -610,9 +610,15 @@ the two amounts the order stored on its lines. The rules:
    is a gross amount: 10 % must make every line 10 % cheaper, and 100 % must end at 0.00.
 2. Per rate, the goods' net after the discount is `netForGrossAtRate(goods row gross − the
    discount at the rate)`, and what that takes off is spread over the discounted lines of the rate.
-   A line discounted whole ends at 0.00 net, and no line below it.
+   A line without a discount keeps its net. A free line, one with less than a grosz left of its exact
+   gross, ends at 0.00 net and VAT. Where that leaves no line to take the difference, the goods row is
+   a grosz off.
 3. The VAT is `vatByRate` over the nets after the discount, and those nets are the weights the
-   delivery and the surcharge are split by.
+   delivery and the surcharge are split by. The charges of a rate start from the gross the buyer was
+   shown for its goods, "goods − discount" (`goodsGrossAfterDiscount`), not from the row that may be a
+   grosz off it, so a rate is one grosz off in all, never one for the goods and one for the charges.
+4. A discount stays on the lines it applies to: one that finds them emptied by an earlier promotion
+   takes only what is left there.
 
 Where no net gives a rate's gross after the discount, the goods are a grosz off "goods − discount".
 The discount stays the amount the buyer was promised, and the grosz is in the goods' gross row, as
@@ -624,6 +630,7 @@ with the charges. The invoice's lines give its total per rate without a correcti
 | DL2 | the same | 100 %: 175.50 | 123.00 → 100.00; 52.50 → 50.00 | **0.00** |
 | DL3 | 100.00 @ 23 % | coupon 10.00 | 10.00 → 8.13 | 91.87 / 21.13 / **113.00** |
 | DL4 | 100.00 @ 23 %, 50.00 @ 5 % | the 5 % line free: 52.50 | 0.00; 52.50 → 50.00 | 23 %: 100.00 / 23.00 / **123.00** |
+| DL5 | 52.08 and 1274.55 @ 23 % | the first line free: 64.06 | 64.06 → 52.08; 0.00 | 1274.55 / 293.15 / **1567.70** (1567.69 has no net) |
 
 Tests: `packages/contracts/test/discount-on-lines.unit.test.ts` (the vectors, and a sweep of baskets)
 and `backend/test/integration/orders/discount-lowers-vat.test.ts` (order, proforma, invoice).

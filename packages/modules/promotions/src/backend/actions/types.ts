@@ -33,7 +33,8 @@ export interface DiscountResult {
   /**
    * Issue #926 — which lines the discount belongs to: one weight per line of
    * `ctx.lines`, in their order, 0 for a line it does not touch. An action
-   * aimed at units answers their gross per line. Absent: the discount is on the
+   * aimed at units answers their exact gross per line. The discount never goes
+   * beyond these lines: what they no longer hold is not taken. Absent: the discount is on the
    * whole cart, and is spread by what the buyer still pays for each line.
    */
   lineWeights?: number[];

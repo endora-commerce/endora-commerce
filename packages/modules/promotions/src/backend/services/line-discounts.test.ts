@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CartLine, PromotionAction } from '@endora-commerce/contracts';
-import { linesGross, linesSubtotal } from '../actions/util.js';
+import { discountNetsByLine, discountPerLine, lineAmountHalfUp, type CartLine, type PromotionAction } from '@endora-commerce/contracts';
+import { compareUnitGross, expandUnits, linesGross, linesSubtotal } from '../actions/util.js';
 import { LineDiscounts } from './line-discounts.js';
 import { createPromotionActionRegistry } from './promotion-action-registry.js';
 
@@ -16,8 +16,8 @@ function apply(lines: CartLine[], ...actions: PromotionAction[]): number[] {
   let gross = linesGross(lines);
   for (const action of actions) {
     const result = registry.apply(action, { lines, subtotal: linesSubtotal(lines), grossSubtotal: gross, deliveryTotal: 0, currency: 'PLN' });
-    discounts.take(result.discountSubtotalDelta, discounts.weightsOf(result));
-    gross = Number((gross - result.discountSubtotalDelta).toFixed(2));
+    const taken = discounts.take(result.discountSubtotalDelta, discounts.weightsOf(result));
+    gross = Number((gross - taken).toFixed(2));
   }
   return discounts.taken;
 }
@@ -51,11 +51,10 @@ describe('LineDiscounts — which line a discount comes off (#926)', () => {
     ).toEqual([115, 15]);
   });
 
-  it('moves what an aimed-at line no longer holds to the rest of the cart', () => {
+  it('never goes beyond the lines it applies to, and answers what it took', () => {
     const discounts = new LineDiscounts([line('a', 10, 1, 0), line('b', 100, 1, 0)]);
-    discounts.take(8, [10, 0]);
-    discounts.take(10, [10, 0]);
-    expect(discounts.taken).toEqual([10, 8]);
+    expect([discounts.take(8, [10, 0]), discounts.take(10, [10, 0]), discounts.take(5, [10, 0])]).toEqual([8, 2, 0]);
+    expect(discounts.taken).toEqual([10, 0]);
   });
 
   it('spreads an answer per product over the lines of that product by gross', () => {
@@ -74,7 +73,38 @@ describe('LineDiscounts — which line a discount comes off (#926)', () => {
     expect(taken.reduce((a, b) => a + Math.round(b * 100), 0)).toBe(Math.round(linesGross(lines) * 100));
   });
 
-  it('refuses a discount larger than the goods', () => {
-    expect(() => new LineDiscounts([line('a', 1, 1, 0)]).take(2)).toThrow(/exceeds/);
+  it('takes no more than the goods cost', () => {
+    expect(new LineDiscounts([line('a', 1, 1, 0)]).take(2)).toBe(1);
+  });
+
+  it('makes a free line free to the grosz, beside others at its rate, on many carts', () => {
+    let seed = 926;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let run = 0; run < 3000; run += 1) {
+      const lines = Array.from({ length: 2 + next(5) }, (_, i) =>
+        line(`p${i}`, next(2) ? (1 + next(50000)) / 100 : (1 + next(90000)) / 10000, 1 + next(7), [0.23, 0.08, 0.05][next(3)]!),
+      );
+      const units = lines.reduce((n, l) => n + l.quantity, 0);
+      const freeQuantity = 1 + next(units - 1);
+      const context = JSON.stringify({ lines, freeQuantity });
+      const free: PromotionAction = { type: 'buy_x_get_y_free', buyQuantity: units - freeQuantity, freeQuantity, target: 'cheapest' };
+      const discounts = new LineDiscounts(lines);
+      const result = registry.apply(free, { lines, subtotal: linesSubtotal(lines), grossSubtotal: linesGross(lines), deliveryTotal: 0, currency: 'PLN' });
+      expect(discounts.take(result.discountSubtotalDelta, discounts.weightsOf(result)), context).toBe(result.discountSubtotalDelta);
+      const priced = lines.map((l, i) => ({
+        net: lineAmountHalfUp(l.unitPrice.amount, l.quantity),
+        rate: l.taxRate!,
+        discount: discounts.taken[i]!,
+      }));
+      const answered = discountPerLine({ lines: priced, discount: result.discountSubtotalDelta, answered: discounts.taken, unit: 'fraction' });
+      expect(answered.map(Number), context).toEqual(discounts.taken);
+      const nets = discountNetsByLine(priced, 'fraction');
+      const freeUnits = expandUnits(lines).sort(compareUnitGross).slice(0, freeQuantity);
+      lines.forEach((l, i) => {
+        const own = freeUnits.filter((u) => u.line === i).length;
+        if (own === l.quantity) expect(nets[i], context).toBe(priced[i]!.net);
+        if (own === 0) expect(nets[i], context).toBe('0.00');
+      });
+    }
   });
 });

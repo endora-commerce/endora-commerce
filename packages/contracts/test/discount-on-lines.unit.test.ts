@@ -69,6 +69,30 @@ describe('a discount on the lines (issue #926)', () => {
     expect(discounted(lines, free, ['0.00', free, '0.00']).nets[1]).toBe('19.99');
   });
 
+  it('leaves the grosz to the products when a free line stands beside one without a discount', () => {
+    // 52.08 free beside 1274.55 at 23 %: 1631.75 less 64.06 is 1567.69, which no net gives.
+    const lines = [{ net: '52.08', rate: '0.23' }, { net: '1274.55', rate: '0.23' }];
+    const { nets, after } = discounted(lines, '64.06', ['64.06', '0.00']);
+    expect(nets).toEqual(['52.08', '0.00']);
+    expect(after.gross).toBe('1567.70');
+  });
+
+  it('never throws, never discounts a line without one, and keeps nothing of a free line, on 20,000 pairs', () => {
+    let seed = 64;
+    const next = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    const cents = (n: number) => (n / 100).toFixed(2);
+    for (let run = 0; run < 20000; run += 1) {
+      const rate = ['0.23', '0.08', '0.05'][next(3)]!;
+      const lines = [{ net: cents(1 + next(20000)), rate }, { net: cents(1 + next(200000)), rate }];
+      const own = vatByRate(lines, 'fraction').lines[0]!.gross;
+      const { gross, nets, after } = discounted(lines, own, [own, '0.00']);
+      expect(gross).toEqual([own, '0.00']);
+      expect(nets).toEqual([lines[0]!.net, '0.00']);
+      const asked = moneyDifference(vatByRate(lines, 'fraction').gross, own);
+      expect(Math.abs(Number(moneyDifference(after.gross, asked)))).toBeLessThanOrEqual(0.01);
+    }
+  });
+
   it('holds on many baskets: the discount adds up, no line below 0.00, the gross exact wherever a net gives it', () => {
     // A fixed sequence (LCG), so a failure repeats.
     let seed = 926;

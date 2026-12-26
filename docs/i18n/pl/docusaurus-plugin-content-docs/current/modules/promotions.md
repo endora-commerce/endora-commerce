@@ -88,7 +88,12 @@ dzieli go na wszystkie pozycje, proporcjonalnie do tego, ile kupujący jeszcze z
 każdą płaci, więc 10 % na koszyk to 10 % na każdej pozycji. Kwoty sumują się do
 rabatu co do grosza: grosze, które zostają z podziału, trafiają do pozycji z
 największą resztą, a przy równych resztach do wcześniejszej. Żadna pozycja nie
-traci więcej, niż kosztuje. `PromotionApplication` podaje to jako
+traci więcej, niż kosztuje.
+
+Rabat nigdy nie wychodzi poza pozycje, których dotyczy. Jeśli wcześniejsza promocja
+odjęła już część ich ceny, kolejna odejmuje tylko to, co tam zostało, a jej kwota w
+`appliedPromotions` to kwota faktycznie odjęta. Gdy nie zostało nic, promocja nie jest
+naliczana i nie liczy się jako wykorzystana. `PromotionApplication` podaje to jako
 `lineDiscounts`: jedną kwotę brutto na pozycję, w kolejności pozycji. Własny
 silnik promocji, który tego pola nie podaje, działa dalej: zamówienie dzieli
 wtedy cały rabat proporcjonalnie do kwot brutto pozycji.
