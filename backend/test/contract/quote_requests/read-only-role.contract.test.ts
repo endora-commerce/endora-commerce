@@ -21,6 +21,8 @@ describe('quote requests — the read-only role (issue #3238)', () => {
   const READ = { b2b_session: `stub-3238-read-${stamp}` };
   const HANDLE = { b2b_session: `stub-3238-handle-${stamp}` };
   const NONE = { b2b_session: `stub-3238-none-${stamp}` };
+  /** The platform administrator: unrestricted in product visibility. */
+  const ADMIN = { b2b_session: 'stub-admin-session' };
   const QR = '/api/v1/admin/quote-requests';
   let quoteId = '';
 
@@ -78,6 +80,38 @@ describe('quote requests — the read-only role (issue #3238)', () => {
       expect(read.statusCode, url).toBe(handle.statusCode);
       expect((await get(url, NONE)).statusCode, url).toBe(403);
     }
+  });
+
+  it('answers an unmapped read-only role the same neutral line data as an unmapped handler (product visibility)', async () => {
+    // Both roles are unmapped in product visibility: each sees no products (fail-closed), so the
+    // line catalogue answers the neutral entry for every line and the derivation draft keeps none.
+    const lineCatalog = `${QR}/${quoteId}/line-catalog`;
+    const derivationDraft = `${QR}/${quoteId}/derivation-draft`;
+    const [readCatalog, handleCatalog, adminCatalog] = await Promise.all([
+      get(lineCatalog, READ),
+      get(lineCatalog, HANDLE),
+      get(lineCatalog, ADMIN),
+    ]);
+    for (const res of [readCatalog, handleCatalog, adminCatalog]) expect(res.statusCode, res.body).toBe(200);
+    expect(readCatalog.json()).toEqual(handleCatalog.json());
+    const entries = (res: { json: () => unknown }) =>
+      Object.values((res.json() as { data: { entries: Record<string, { exists: boolean }> } }).data.entries);
+    expect(entries(readCatalog).length).toBeGreaterThan(0);
+    for (const entry of entries(readCatalog)) expect(entry.exists).toBe(false);
+    expect(entries(adminCatalog).some((entry) => entry.exists)).toBe(true);
+
+    const [readDraft, handleDraft, adminDraft] = await Promise.all([
+      get(derivationDraft, READ),
+      get(derivationDraft, HANDLE),
+      get(derivationDraft, ADMIN),
+    ]);
+    for (const res of [readDraft, handleDraft, adminDraft]) expect(res.statusCode, res.body).toBe(200);
+    expect(readDraft.json()).toEqual(handleDraft.json());
+    const draftOf = (res: { json: () => unknown }) =>
+      (res.json() as { data: { lines: unknown[]; leftOutLines: unknown[] } }).data;
+    expect(draftOf(readDraft).lines).toEqual([]);
+    expect(draftOf(readDraft).leftOutLines.length).toBeGreaterThan(0);
+    expect(draftOf(adminDraft).lines.length).toBeGreaterThan(0);
   });
 
   it('refuses the create screen\'s GETs to the read-only role and answers them to the handler', async () => {
