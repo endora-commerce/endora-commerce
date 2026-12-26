@@ -182,8 +182,10 @@ export function OrganizationCreate(): ReactNode {
       const text = input.value.trim();
       if (text === '') found[input.id] = t('create.error.required');
       else if (input.id === 'org-new-tax-id' && text.replace(/[\s.-]+/g, '').length < input.minLength) found[input.id] = t('create.error.taxIdLength');
-      // Issue #3292 — the backend's own rule, read by the country typed in the same form.
-      else if (input.id === 'org-new-tax-id' && taxIdProblem({ taxId: text, country: address.country }) !== null) found[input.id] = t('taxId.error.checksum');
+      // Issue #3292 — the backend's own rule, read by the country typed in the same form. Not for a
+      // branch: it may share its parent's stored id, which this form does not hold, so the server
+      // decides and its refusal lands on this field (review of #3335).
+      else if (input.id === 'org-new-tax-id' && !parentId && taxIdProblem({ taxId: text, country: address.country }) !== null) found[input.id] = t('taxId.error.checksum');
       else if (input.id === 'org-new-country' && input.validity.patternMismatch) found[input.id] = t('create.error.country');
       else continue;
       first ??= input;
