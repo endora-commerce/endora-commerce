@@ -260,6 +260,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   /** Around the entity picker: which control it renders depends on the entity type. */
   const entityRef = useRef<HTMLDivElement>(null);
   const languageRef = useRef<HTMLSelectElement & HTMLInputElement>(null);
+  const advancedRef = useRef<HTMLDetailsElement>(null);
+  const queryHandlingRef = useRef<HTMLSelectElement>(null);
 
   // A read of the stored rule — the first one, or a reload after a conflict — becomes the draft.
   const [syncedFrom, setSyncedFrom] = useState<UrlRedirectRule | null>(null);
@@ -366,7 +368,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
 
   // M1: a refusal about a field on screen is that field's error, once; the rest stay with the form.
   const placeOf = (issue: UrlRedirectIssue): IssueField | null => {
-    const field = fieldOfIssue(issue.code);
+    const field = fieldOfIssue(issue);
     if (field === 'target' && (isGone || draft.targetKind === 'entity')) return null;
     if (field === 'entity' && (isGone || draft.targetKind !== 'entity')) return null;
     return field;
@@ -414,6 +416,12 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   useUnsavedChangesPrompt(canWrite && dirty && !saving);
 
+  // A refusal at *Query string* opens the folded section it is in, at the check and again at a save.
+  const queryRefused = fieldErrors.has('queryHandling');
+  useEffect(() => {
+    if ((queryRefused || focusField === 'queryHandling') && advancedRef.current !== null) advancedRef.current.open = true;
+  }, [queryRefused, focusField]);
+
   // A save refused for one field sends focus there, once the field is enabled again.
   useEffect(() => {
     if (focusField === null || saving) return;
@@ -426,7 +434,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
             ? (targetPathRef.current ?? targetUrlRef.current)
             : focusField === 'entity'
               ? entityRef.current?.querySelector<HTMLElement>('input, button')
-              : null;
+              : queryHandlingRef.current;
     target?.focus();
     setFocusField(null);
   }, [focusField, saving]);
@@ -644,13 +652,18 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               )}
             </FormField>
           </div>
-          <details className="border-t border-border pt-3" open={advancedOpen}>
+          <details ref={advancedRef} className="border-t border-border pt-3" open={advancedOpen}>
             <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {t('form.section.advanced')}
             </summary>
             <div className="mt-3 grid gap-4 md:grid-cols-2">
-              <FormField label={t('form.field.queryHandling')} hint={queryHandlingHints.label(t, draft.queryHandling)}>
+              <FormField
+                label={t('form.field.queryHandling')}
+                error={errorOf('queryHandling')}
+                hint={queryHandlingHints.label(t, draft.queryHandling)}
+              >
                 <Select
+                  ref={queryHandlingRef}
                   value={draft.queryHandling}
                   disabled={disabled}
                   onChange={(e) => set('queryHandling', e.target.value as Draft['queryHandling'])}

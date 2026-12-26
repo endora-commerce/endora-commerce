@@ -34,7 +34,7 @@ import {
 import { ReturnFormLines } from '../../../../components/returns/ReturnFormLines';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
-import { LocalizedLink } from '../../../../lib/i18n/localized-link';
+import { LocalizedForm, LocalizedLink } from '../../../../lib/i18n/localized-link';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -227,7 +227,7 @@ export default async function NewReturnPage({
           the API bounds it by what is left (U4). 180 research R-13: the form posts to a route
           handler, so it can carry files without JavaScript, and a post with no line is a
           refusal with an error (D-15). */}
-      <form method="post" action="/returns/submit" encType="multipart/form-data" noValidate className="b2b-auth__form">
+      <LocalizedForm method="post" action="/returns/submit" encType="multipart/form-data" noValidate className="b2b-auth__form">
         <input type="hidden" name="orderId" value={orderId} />
         <input type="hidden" name="kind" value={kind} />
         <input type="hidden" name="submissionKey" value={randomUUID()} />
@@ -258,7 +258,7 @@ export default async function NewReturnPage({
             {t(kind === 'return' ? 'returns.new.submit.return' : 'returns.new.submit.complaint')}
           </button>
         </div>
-      </form>
+      </LocalizedForm>
       <p>
         <LocalizedLink href="/returns/new" className="b2b-account__link b2b-account__link--standalone">{t('returns.new.chooseAnotherOrder')}</LocalizedLink>
       </p>

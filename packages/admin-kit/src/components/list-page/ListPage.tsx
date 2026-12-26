@@ -110,7 +110,7 @@ export function ListPage(props: ListPageProps): ReactNode {
       {tabs}
       <div className="mb-4 flex flex-wrap items-end gap-3">
         {toolbar}
-        <p role="status" aria-live="polite" className="ml-auto self-center text-sm text-muted-foreground">
+        <p role="status" aria-live="polite" className="ml-auto self-center text-sm text-muted-foreground max-sm:w-full">
           {loading || refreshing ? t('common.state.loading') : load.kind === 'ready' ? count : null}
         </p>
       </div>
