@@ -143,6 +143,7 @@ import { Migration20261216T101042CatalogProductVariantsAttributeValuesGin } from
 import { Migration20261217T205641CatalogCategoryUrlKeys } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261222T201644CatalogCategoryDefaultChannelBackfill } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261224T034322CatalogAdminNameKeyRestorable } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261226T135650CatalogCategoryFormerSlugs } from '@endora-commerce/mod-catalog/migrations';
 
 // ── cms ─────────────────────────────────────────────────────────────────────
 import { Migration20260425T162418CmsPagesInit } from '@endora-commerce/mod-cms/migrations';
@@ -235,6 +236,7 @@ import { Migration20261104T094540CustomerAccountsDropLegacyRoleColumn } from '@e
 import { Migration20261115T145934CustomerAccountsPreferredLanguage } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261223T131723CustomerAccountsCommunicationConsents } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261223T211958CustomerAccountsConsentsPerChannel } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261225T024500CustomerAccountsResetTokenRecipient } from '@endora-commerce/mod-customer-accounts/migrations';
 
 // ── customer_notifications ──────────────────────────────────────────────────
 import { Migration20261113T082045CustomerNotificationsInit } from '@endora-commerce/mod-customer-notifications/migrations';
@@ -365,6 +367,8 @@ import { Migration20261118T162646OrdersPayerOnOrder } from '@endora-commerce/mod
 import { Migration20261217T180424OrdersChildForeignKeys } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261222T202120OrdersOrderItemsProductOrderIdx } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261223T082202OrdersSourceQuoteRequestIndex } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261226T081306OrdersOrderLanguage } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261226T101502OrdersOrderItemProductNames } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -518,6 +522,7 @@ import { Migration20261218T200247ReturnsLineForeignKeys } from '@endora-commerce
 import { Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261221T093810ReturnsCaseDeliveryRefused } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261221T133825ReturnsDeductionKindAndDebitNote } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261226T091959ReturnsCaseLanguage } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -682,6 +687,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('catalog', Migration20261217T205641CatalogCategoryUrlKeys),
   migration('catalog', Migration20261222T201644CatalogCategoryDefaultChannelBackfill),
   migration('catalog', Migration20261224T034322CatalogAdminNameKeyRestorable),
+  migration('catalog', Migration20261226T135650CatalogCategoryFormerSlugs),
 
   // ── cms ─────────────────────────────────────────────────────────────────────
   migration('cms', Migration20260425T162418CmsPagesInit),
@@ -774,6 +780,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('customer_accounts', Migration20261115T145934CustomerAccountsPreferredLanguage),
   migration('customer_accounts', Migration20261223T131723CustomerAccountsCommunicationConsents),
   migration('customer_accounts', Migration20261223T211958CustomerAccountsConsentsPerChannel),
+  migration('customer_accounts', Migration20261225T024500CustomerAccountsResetTokenRecipient),
 
   // ── customer_notifications ──────────────────────────────────────────────────
   migration('customer_notifications', Migration20261113T082045CustomerNotificationsInit),
@@ -904,6 +911,8 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261217T180424OrdersChildForeignKeys),
   migration('orders', Migration20261222T202120OrdersOrderItemsProductOrderIdx),
   migration('orders', Migration20261223T082202OrdersSourceQuoteRequestIndex),
+  migration('orders', Migration20261226T081306OrdersOrderLanguage),
+  migration('orders', Migration20261226T101502OrdersOrderItemProductNames),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),
@@ -1057,6 +1066,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting),
   migration('returns', Migration20261221T093810ReturnsCaseDeliveryRefused),
   migration('returns', Migration20261221T133825ReturnsDeductionKindAndDebitNote),
+  migration('returns', Migration20261226T091959ReturnsCaseLanguage),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

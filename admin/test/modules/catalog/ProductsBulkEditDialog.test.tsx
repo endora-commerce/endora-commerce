@@ -425,7 +425,7 @@ describe('ProductsBulkEditDialog — interaction', () => {
       .querySelector('input[type="checkbox"]') as HTMLInputElement;
     await user.click(touchCheckbox);
 
-    await user.click(screen.getByRole('checkbox', { name: 'Bulk Cat' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Bulk Cat' }));
 
     await user.click(
       screen.getByRole('button', { name: 'productsList.bulkEdit.action.apply' }),

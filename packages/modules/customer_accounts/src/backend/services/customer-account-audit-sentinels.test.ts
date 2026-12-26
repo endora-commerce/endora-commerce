@@ -140,6 +140,11 @@ class FakeEm {
     return this.table(entity.name).find((row) => Object.entries(where).every(([k, v]) => (row[k] ?? null) === v)) ?? null;
   }
 
+  /** The account's open reset links: none here. */
+  async find(): Promise<never[]> {
+    return [];
+  }
+
   async flush(): Promise<void> {}
 
   /** Issue #2211 — the account lock: no administrator is locked beside these accounts. */

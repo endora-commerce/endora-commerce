@@ -61,3 +61,26 @@ describe('rowsFromTable', () => {
     });
   });
 });
+
+// Issue #3384 (2) — a spreadsheet saved as CSV in a Polish locale separates its cells with
+// semicolons; the file is read with the separator its header row uses.
+describe('parseCsvRows — the separator the header row uses', () => {
+  it('reads a semicolon-separated file', () => {
+    const out = parseCsvRows('sku;quantity\nDEMO-BOLTS-0193;2\n"A;B";3\n');
+    expect(out.headerOk).toBe(true);
+    expect(out.rows.map((r) => [r.sku, r.quantityRaw])).toEqual([
+      ['DEMO-BOLTS-0193', '2'],
+      ['A;B', '3'],
+    ]);
+  });
+
+  it('reads a tab-separated file', () => {
+    const out = parseCsvRows('sku\tquantity\tcolor\nX-1\t4\tred\n');
+    expect(out.rows).toEqual([expect.objectContaining({ sku: 'X-1', quantityRaw: '4', attributes: { color: 'red' } })]);
+  });
+
+  it('keeps a comma-separated file comma-separated, even with a semicolon inside a cell', () => {
+    const out = parseCsvRows('sku,quantity,note\nX-1,4,a;b\n');
+    expect(out.rows).toEqual([expect.objectContaining({ sku: 'X-1', quantityRaw: '4', attributes: { note: 'a;b' } })]);
+  });
+});

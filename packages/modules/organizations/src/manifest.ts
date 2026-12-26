@@ -1106,6 +1106,8 @@ export const manifest = defineModuleManifest({
     { code: 'ORGANIZATION_HAS_CHILDREN', tokens: ['has_children'] },
     { code: 'ORGANIZATION_SUSPENDED' },
     { code: 'ORGANIZATION_TAX_ID_EXISTS' },
+    // Issue #3292 — a new Polish tax id whose last digit does not match.
+    { code: 'ORGANIZATION_TAX_ID_INVALID' },
     // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
     { code: 'ORGANIZATION_JOIN_REQUEST_LIMIT' },
     { code: 'ORGANIZATION_JOIN_REQUEST_OPEN' },

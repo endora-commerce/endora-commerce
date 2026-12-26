@@ -59,12 +59,16 @@ import {
 } from './price-book-scope.js';
 import type { PriceListTargetReads } from './price-list-service.js';
 import {
+  inOneOnly,
   isLiveStatus,
+  marksOf,
   storedSelections,
+  type BookTiming,
   type RowSelection,
   type SurfaceBookFacts,
   type SurfaceChange,
 } from './surface-change.js';
+import { databaseClock } from './database-clock.js';
 import { pgArray } from './sql-array.js';
 
 /**
@@ -97,7 +101,9 @@ export interface PriceBookServiceDeps {
    * `PricingGeneration` in a composition: bumped after every committed write,
    * with what the write moved on the price surface (`contracts/price-surface.md` §4).
    */
-  pricingGeneration: { invalidateAll(change?: SurfaceChange): void | Promise<void> };
+  pricingGeneration: { invalidateAll(change?: SurfaceChange, options?: { marked?: boolean }): void | Promise<void> };
+  /** Issue #3366 — writes a change's marks on the price surface in the transaction of the write. */
+  markWithin?: (em: EntityManager, change: SurfaceChange) => Promise<void>;
   /** The kernel's membership accessor; every channel-set read and write refuses without it. */
   channelMembership?: Pick<
     SalesChannelMembershipPort,
@@ -176,6 +182,14 @@ const stale = (currentVersion: number): never => {
   });
 };
 
+/** A book's status and dates as they stand under its lock, and the database's clock at that moment. */
+type LockedTiming = BookTiming & { now: number };
+
+/** A loaded book's status and dates, as {@link marksOf} reads them. */
+function timingOf(book: Pick<PriceList, 'status' | 'startsAt' | 'endsAt'>): BookTiming {
+  return { status: book.status, startsAt: book.startsAt ?? null, endsAt: book.endsAt ?? null };
+}
+
 /**
  * The status a live book's dates give it at `now`: `expired` once it has
  * ended, `scheduled` before its start, `active` otherwise — what activation
@@ -208,8 +222,9 @@ export class PriceBookService {
 
   /**
    * Run one audited command, then bump the pricing generation after it
-   * committed, telling the price surface what moved (`surface`, evaluated after
-   * the commit so it can read the book as it now is).
+   * committed. What moved (`surface`, evaluated once the write is done and
+   * before it commits) is marked on the price surface in the same transaction,
+   * so that a committed write has its marks whatever happens to the process.
    */
   async #command<T>(
     action: string,
@@ -218,7 +233,7 @@ export class PriceBookService {
       em: EntityManager,
       actor: CommandActor,
     ) => Promise<{ result: T; before: Record<string, unknown> | null; after: Record<string, unknown> | null }>,
-    surface: SurfaceChange | (() => Promise<SurfaceChange>),
+    surface: SurfaceChange | (() => SurfaceChange),
     options: { rowsWritten?: boolean } = {},
   ): Promise<T> {
     if (!this.deps.commandBus) {
@@ -227,20 +242,20 @@ export class PriceBookService {
           'composition constructed the service without one.',
       );
     }
+    const { markWithin } = this.deps;
+    let change: SurfaceChange = { kind: 'all' };
     const result = await this.deps.commandBus.run({
       action,
       objectType: 'price_list',
       objectId,
-      run: async ({ em, actor }) => write(em, actor),
+      run: async ({ em, actor }) => {
+        const outcome = await write(em, actor);
+        change = typeof surface === 'function' ? surface() : surface;
+        await markWithin?.(em, change);
+        return outcome;
+      },
     });
-    let change: SurfaceChange;
-    try {
-      change = typeof surface === 'function' ? await surface() : surface;
-    } catch {
-      // The write committed; a description that cannot be read costs a whole rebuild, not a wrong surface.
-      change = { kind: 'all' };
-    }
-    await this.deps.pricingGeneration.invalidateAll(change);
+    await this.deps.pricingGeneration.invalidateAll(change, { marked: markWithin !== undefined });
     // Issue #409 — a write that grew the book's rows asks for the background
     // `VACUUM (ANALYZE)` of the row tables. After the commit, and best effort:
     // the producer never throws, and the write has already landed.
@@ -260,6 +275,27 @@ export class PriceBookService {
       isSystem: book.isSystem,
       live: book.isSystem || isLiveStatus(book.status),
       ...overrides,
+    };
+  }
+
+  /**
+   * What decides whether a book is in force, read under the row's lock. The status sweep and the
+   * other writes of the book take the same lock, so nothing moves it before this write commits
+   * (issue #3366: whether to mark is decided from it, and an older read could say *not in force* of
+   * a book that another write has just started). `now` is the database's clock once the lock is held.
+   */
+  async #lockTiming(em: EntityManager, bookId: string): Promise<LockedTiming> {
+    const [row] = await em.execute<Array<{ status: string; starts_at: Date | string | null; ends_at: Date | string | null }>>(
+      `select "status", "starts_at", "ends_at" from "price_lists" where "id" = ? for update`,
+      [bookId],
+    );
+    const now = (await databaseClock(em)).getTime();
+    if (!row) return { now, status: 'draft', startsAt: null, endsAt: null };
+    return {
+      now,
+      status: row.status,
+      startsAt: row.starts_at === null ? null : new Date(row.starts_at),
+      endsAt: row.ends_at === null ? null : new Date(row.ends_at),
     };
   }
 
@@ -655,13 +691,8 @@ export class PriceBookService {
     // at its instant) and an end moved into the past expires it now. A draft
     // stays a draft and an expired book stays expired until it is activated.
     const datesMoved = patch.startsAt !== undefined || patch.endsAt !== undefined;
-    const nextStatus: PriceList['status'] =
-      datesMoved && isLiveStatus(book.status)
-        ? statusForDates(startsAt ? new Date(startsAt) : null, endsAt ? new Date(endsAt) : null, Date.now())
-        : book.status;
-    const channelsBefore = patch.channelIds
-      ? (await this.#membership().listChannelsForEntity('price-list', bookId)).map((c) => c.id).sort()
-      : null;
+    let channelsBefore: string[] = [];
+    let channelsAfter: string[] = [];
     // What moves a price: the priority, the dates, the audience, the channels — not the name.
     const pricing =
       (patch.priority !== undefined && patch.priority !== book.priority) ||
@@ -669,29 +700,49 @@ export class PriceBookService {
       patch.endsAt !== undefined ||
       patch.audience !== undefined ||
       patch.channelIds !== undefined;
-    const surface = async (): Promise<SurfaceChange> => {
+    let timing: { before: LockedTiming; after: BookTiming } | null = null;
+    const surface = (): SurfaceChange => {
       if (!pricing) return { kind: 'none' };
-      const now = await this.#channelIds(bookId);
+      const marks = timing
+        ? marksOf({
+            ...timing,
+            pricesMoved:
+              (patch.priority !== undefined && patch.priority !== book.priority) ||
+              (patch.audience !== undefined && patch.audience.kind !== book.audienceKind),
+            channelIds: inOneOnly(channelsBefore, channelsAfter),
+            now: timing.before.now,
+          })
+        : undefined;
       return {
         kind: 'books',
         books: [
           {
             facts: [
-              this.#facts(book, { channelIds: channelsBefore ?? now }),
+              this.#facts(book, { channelIds: channelsBefore }),
               this.#facts(book, {
-                channelIds: now,
-                live: isLiveStatus(nextStatus),
+                channelIds: channelsAfter,
+                live: isLiveStatus(timing?.after.status ?? book.status),
                 ...(patch.audience ? { audienceKind: patch.audience.kind } : {}),
               }),
             ],
             selections: 'stored',
+            ...(marks ? { marks } : {}),
           },
         ],
       };
     };
 
     await this.#command('price_list.update', bookId, async (txEm, actor) => {
+      const timingBefore = await this.#lockTiming(txEm, bookId);
+      if (pricing) {
+        channelsBefore = await this.#channelIds(bookId);
+        channelsAfter = patch.channelIds ? [...new Set(patch.channelIds)].sort() : channelsBefore;
+      }
       const row = await txEm.findOneOrFail(PriceList, { id: bookId });
+      const nextStatus: PriceList['status'] =
+        datesMoved && isLiveStatus(row.status)
+          ? statusForDates(startsAt ? new Date(startsAt) : null, endsAt ? new Date(endsAt) : null, timingBefore.now)
+          : row.status;
       const header = headerValueChange(
         { name: row.name, priority: row.priority, audienceKind: row.audienceKind, memberIds: members.map(memberIdOf) },
         {
@@ -753,11 +804,11 @@ export class PriceBookService {
         }
       }
       await txEm.flush();
+      timing = { before: timingBefore, after: timingOf(row) };
       if (patch.channelIds) {
-        const channelsAfter = [...new Set(patch.channelIds)].sort();
         before['channelIds'] = channelsBefore;
         after['channelIds'] = channelsAfter;
-        if (channelsBefore?.join(',') !== channelsAfter.join(',')) changed.add('channelIds');
+        if (channelsBefore.join(',') !== channelsAfter.join(',')) changed.add('channelIds');
         await this.#membership().replaceChannelsForEntity('price-list', bookId, patch.channelIds as [string, ...string[]], { em: txEm });
       }
       after['changedFields'] = [...changed].sort();
@@ -798,18 +849,33 @@ export class PriceBookService {
       validation([{ path: ['channelIds'], message: 'A price book needs at least one sales channel.' }], 'The channel set was refused.');
     }
     await this.#assertChannelsOffer(em, book.currency, channelIds);
-    const before = (await this.#membership().listChannelsForEntity('price-list', bookId)).map((c) => c.id);
+    let before: string[] = [];
+    let timing: LockedTiming | null = null;
     await this.#command('price_list.channels_replace', bookId, async (txEm) => {
+      timing = await this.#lockTiming(txEm, bookId);
+      before = await this.#channelIds(bookId);
       await this.#membership().replaceChannelsForEntity('price-list', bookId, channelIds as [string, ...string[]], { em: txEm });
       await this.#bumpVersion(txEm, bookId, null);
       return {
         result: undefined,
-        before: { channelIds: before.sort() },
+        before: { channelIds: before },
         after: { channelIds: [...channelIds].sort(), changedFields: ['channelIds'] },
       };
-    }, {
-      kind: 'books',
-      books: [{ facts: [this.#facts(book, { channelIds: before }), this.#facts(book, { channelIds: [...channelIds] })], selections: 'stored' }],
+    }, () => {
+      const live = isLiveStatus(timing?.status ?? book.status);
+      const marks = timing
+        ? marksOf({ before: timing, after: timing, pricesMoved: false, channelIds: inOneOnly(before, channelIds), now: timing.now })
+        : undefined;
+      return {
+        kind: 'books',
+        books: [
+          {
+            facts: [this.#facts(book, { channelIds: before, live }), this.#facts(book, { channelIds: [...channelIds], live })],
+            selections: 'stored',
+            ...(marks ? { marks } : {}),
+          },
+        ],
+      };
     });
     return this.channelSet(bookId);
   }
@@ -988,7 +1054,9 @@ export class PriceBookService {
       categoryId: r.categoryId ?? null,
       attributeKey: r.attributeKey ?? null,
     }));
+    let timing: LockedTiming | null = null;
     const result = await this.#command(options.action, bookId, async (txEm, actor) => {
+      if (!book.isSystem) timing = await this.#lockTiming(txEm, bookId);
       if (toDelete.length > 0) await txEm.nativeDelete(PriceListMatrixEntry, { priceListId: bookId, id: { $in: toDelete } });
       for (const row of toInsert) txEm.persist(txEm.create(PriceListMatrixEntry, { priceListId: bookId, ...row }));
       await txEm.flush();
@@ -1020,7 +1088,11 @@ export class PriceBookService {
           ...(valueChangeId ? { valueChangeId } : {}),
         },
       };
-    }, { kind: 'books', books: [{ facts: [this.#facts(book)], selections: touched }] }, { rowsWritten: true });
+    }, () => {
+      const live = isLiveStatus(timing?.status ?? book.status);
+      const marks = timing ? marksOf({ before: timing, after: timing, pricesMoved: true, channelIds: [], now: timing.now }) : undefined;
+      return { kind: 'books', books: [{ facts: [this.#facts(book, { live: book.isSystem || live })], selections: touched, ...(marks ? { marks } : {}) }] };
+    }, { rowsWritten: true });
     return {
       version: result.version,
       rows: written.map((r) => diffRowOf(r, keyOf(r))),
@@ -1165,22 +1237,41 @@ export class PriceBookService {
     }
     const next = statusForDates(book.startsAt ?? null, book.endsAt ?? null, Date.now());
     const action = next === 'expired' ? 'price_list.expire' : 'price_list.activate';
+    let timing: { before: LockedTiming; after: BookTiming } | null = null;
     return this.#command(action, bookId, async (txEm) => {
+      const timingBefore = await this.#lockTiming(txEm, bookId);
       const row = await txEm.findOneOrFail(PriceList, { id: bookId });
       const before = { status: row.status, everActivated: row.everActivated };
-      row.status = next;
+      // By the dates as they are under the lock, and by the clock the prices go by: the sweep never
+      // marks the start of a list that is `active` before it.
+      const status = statusForDates(row.startsAt ?? null, row.endsAt ?? null, timingBefore.now);
+      row.status = status;
       row.everActivated = true;
       await txEm.flush();
+      timing = { before: timingBefore, after: timingOf(row) };
       await this.#bumpVersion(txEm, bookId, null);
       return {
         result: viewOf(row, members.map(memberIdOf)),
         before,
-        after: { status: next, everActivated: true, changedFields: ['everActivated', 'status'] },
+        after: { status, everActivated: true, changedFields: ['everActivated', 'status'] },
       };
-    }, {
+    }, () => this.#statusChange(book, timing));
+  }
+
+  /** A status change of one book, as the price surface reads it: marked unless it is in the order, or out of it, before and after. */
+  #statusChange(book: PriceList, timing: { before: LockedTiming; after: BookTiming } | null): SurfaceChange {
+    if (!timing) return { kind: 'all' };
+    const marks = marksOf({ ...timing, pricesMoved: false, channelIds: [], now: timing.before.now });
+    return {
       kind: 'books',
-      books: [{ facts: [this.#facts(book), this.#facts(book, { live: isLiveStatus(next) })], selections: 'stored' }],
-    });
+      books: [
+        {
+          facts: [timing.before, timing.after].map(({ status }) => this.#facts(book, { live: isLiveStatus(status) })),
+          selections: 'stored',
+          ...(marks ? { marks } : {}),
+        },
+      ],
+    };
   }
 
   /** Move a book back to draft: it stops pricing at once; its audience kind stays fixed if it was ever active. */
@@ -1191,14 +1282,17 @@ export class PriceBookService {
     if (book.isSystem) {
       throw new HttpError(409, ERROR_CODES.PRICE_BOOK_IMMUTABLE_FIELD, 'A base book is always active.');
     }
+    let timing: { before: LockedTiming; after: BookTiming } | null = null;
     await this.#command('price_list.draftify', bookId, async (txEm) => {
+      const timingBefore = await this.#lockTiming(txEm, bookId);
       const row = await txEm.findOneOrFail(PriceList, { id: bookId });
       const before = { status: row.status };
       row.status = 'draft';
       await txEm.flush();
+      timing = { before: timingBefore, after: timingOf(row) };
       await this.#bumpVersion(txEm, bookId, null);
       return { result: undefined, before, after: { status: 'draft', changedFields: ['status'] } };
-    }, { kind: 'books', books: [{ facts: [this.#facts(book), this.#facts(book, { live: false })], selections: 'stored' }] });
+    }, () => this.#statusChange(book, timing));
   }
 
   /** Delete a book with its rows, members and channel set; a base book is refused 403. */
@@ -1211,9 +1305,12 @@ export class PriceBookService {
     if (!bookWritable(scope, scopedOf(book, members))) readOnly();
     const rowCount = await em.count(PriceListMatrixEntry, { priceListId: bookId });
     const channelIds = (await this.#membership().listChannelsForEntity('price-list', bookId)).map((c) => c.id).sort();
-    // Read before the rows go: what the deleted book priced is what moves.
-    const selections = await storedSelections(em, [bookId]);
+    let selections: RowSelection[] = [];
+    let timing: LockedTiming | null = null;
     await this.#command('price_list.delete', bookId, async (txEm) => {
+      timing = await this.#lockTiming(txEm, bookId);
+      // Read before the rows go: what the deleted book priced is what moves.
+      selections = await storedSelections(txEm, [bookId]);
       // The channel set goes with the header: `sales_channel_price_lists`
       // cascades on the book's deletion (the bridge refuses an empty set).
       await txEm.nativeDelete(PriceListMatrixEntry, { priceListId: bookId });
@@ -1226,7 +1323,15 @@ export class PriceBookService {
         before: { ...bookAuditSnapshot(viewOf(book, members.map(memberIdOf))), rowCount, channelIds },
         after: null,
       };
-    }, { kind: 'books', books: [{ facts: [this.#facts(book, { channelIds })], selections, retire: true }] });
+    }, () => {
+      // Another write may have drafted the book while this one waited for the lock. Its marks reach
+      // the rows it left; that the book was in force a moment ago is reason enough to mark them here.
+      const wasLive = isLiveStatus(book.status);
+      const live = wasLive || isLiveStatus(timing?.status ?? book.status);
+      const gone = { status: 'draft', startsAt: null, endsAt: null };
+      const marks = timing && wasLive === isLiveStatus(timing.status) ? marksOf({ before: timing, after: gone, pricesMoved: true, channelIds: [], now: timing.now }) : undefined;
+      return { kind: 'books', books: [{ facts: [this.#facts(book, { channelIds, live })], selections, retire: true, ...(marks ? { marks } : {}) }] };
+    });
   }
 
   /**

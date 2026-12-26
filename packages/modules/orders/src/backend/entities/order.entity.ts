@@ -42,6 +42,7 @@ export class Order {
     | 'createdAt'
     | 'updatedAt'
     | 'completedAt'
+    | 'language'
     | 'status'
     | 'paymentStatus'
     | 'placedOnBehalfByAdminUserId'
@@ -94,6 +95,14 @@ export class Order {
 
   @Property({ type: 'uuid' })
   salesChannelId!: string;
+
+  /**
+   * Issue #3346 — the channel language the order was placed in; its products' and
+   * methods' names are stored in it, and every message about the order is written in
+   * it. `null` on an order placed before the column (`orderEmailLanguage` answers then).
+   */
+  @Property({ type: 'string', length: 35, nullable: true })
+  language?: string | null;
 
   /**
    * Configurable lifecycle status code (feature 038). Was a fixed enum union;
@@ -178,6 +187,8 @@ export class Order {
   paymentMethodSnapshot!: {
     code: string;
     name: string;
+    /** Issue #2556 — its name in every language of the order's channel; absent on older orders. */
+    names?: Record<string, string>;
     kind: 'bank_transfer' | 'pickup' | 'credit_limit' | 'gateway';
     /** Feature 034 — adapter registry key the order was placed with. */
     adapter?: string;

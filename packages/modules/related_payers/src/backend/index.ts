@@ -18,6 +18,7 @@ import {
   type CreditAvailabilityReadPort,
   type CustomerAccountReadPort,
   type EmailDefaultsRegistryPort,
+  type OrderEmailLanguagePort,
   type OrderReadPort,
   type TransactionalEmailSender,
   type InvoicePdfPort,
@@ -205,10 +206,9 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             permissions,
             sender: () => ctx.cradle<RelatedPayersCradle>().transactionalEmailSenderAccessor(),
-            language: async (salesChannelId) => {
+            channelOf: (salesChannelId) => {
               const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
-              const channel = salesChannelId ? await channels.getById(salesChannelId) : await channels.getSystemDefault();
-              return channel?.defaultLanguage ?? 'en-US';
+              return salesChannelId ? channels.getById(salesChannelId) : channels.getSystemDefault();
             },
             // Both owners are switchable and only degrade this module: presence is asked in front
             // of each port, never caught behind it (D-60).
@@ -460,9 +460,7 @@ export function registerModule(ctx: ModuleContext): void {
           customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           organizations,
           permissions,
-          channelLanguage: async (salesChannelId) =>
-            (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId))
-              ?.defaultLanguage ?? null,
+          emailLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
           log: (message, context) => ctx.log.warn(context, message),
         },
         orderId,

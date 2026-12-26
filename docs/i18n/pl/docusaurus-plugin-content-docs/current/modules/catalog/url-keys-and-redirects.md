@@ -219,7 +219,7 @@ kluczem kanału ani kluczem kanału × języka innej kategorii. Klucz kanału lu
 do najwyżej jednej kategorii w kanale sprzedaży, we wszystkich językach kanału, i nigdy nie pokrywa
 się z kluczem globalnym innej kategorii. Klucz składa się z małych liter i cyfr połączonych
 łącznikami, ma najwyżej 160 znaków i przed sprawdzeniem jest normalizowany (Unicode NFC, potem małe
-litery). Usunięta kategoria zwalnia wszystkie swoje klucze.
+litery). Usunięta kategoria zwalnia wszystkie swoje klucze, także wcześniejsze klucze globalne.
 
 **Aktualizacja.** Aktualizacja, która wprowadziła te reguły, zmieniła nazwę każdej nieusuniętej
 kategorii, której slug je łamał: duplikat, do którego sklep nie mógł dotrzeć, otrzymał
@@ -393,8 +393,8 @@ każdym języku, bo wcześniej slug działał wszędzie.
   kategorię jej starym zapisem i nie są przepisywane. Drzewo kategorii podaje dawne zapisy kategorii w
   polu `formerSlugs`, a bloki kategorii, `filter[category]` i pola wyboru kategorii w edytorach
   przyjmują je, pisane dokładnie tak samo. Przycisk **Wyłącz** opisany niżej tego nie zmienia:
-  wyłącza stary adres, a nie wybór redaktora. Inaczej jest z kategorią, której klucz globalny
-  zmienisz samodzielnie: blok, który wskazuje ją wcześniejszym kluczem, traci ją.
+  wyłącza stary adres, a nie wybór redaktora. Klucz globalny, który zmienisz samodzielnie, jest
+  zachowywany tak samo; zob. [Gdy zmienia się klucz kategorii](#when-a-category-key-changes).
 
 Edytor wymienia je w sekcji **Dawne zapisy adresu (aktualizacja)**, każdy z adresem, na który
 prowadzi w każdym kanale. Z uprawnieniem `catalog:write` przycisk **Wyłącz** wyłącza go od razu, bez
@@ -428,6 +428,26 @@ klucza i nie dodaje reguły.
 Taka reguła jest regułą pod starym adresem jak każda inna: nadanie tego adresu innej kategorii
 wymaga najpierw potwierdzenia, jak opisuje następna sekcja, a nowa kategoria jest potem tam
 wyświetlana.
+
+**Bloki zachowują kategorię.** Strony i e-maile z Page Buildera przechowują kategorię jako jej klucz
+globalny. Gdy ten klucz się zmienia — w edytorze, przez API, przez import albo integrację — katalog
+zapisuje poprzedni w tej samej transakcji, niezależnie od tego, czy Przekierowania URL są włączone.
+Drzewo kategorii podaje go w polu `formerSlugs`, a bloki kategorii, `filter[category]` i pola wyboru
+kategorii w edytorach nadal znajdują po nim kategorię.
+
+- Wcześniejszy klucz **nie jest adresem**: to, co odpowiada `/c/<wcześniejszy klucz>`, opisano wyżej i
+  nic się w tym nie zmienia.
+- Klucz, który kategoria ma obecnie, zawsze ma pierwszeństwo. Gdy wcześniejszy klucz przejmie inna
+  kategoria albo kategoria wróci do własnego, zapis znika, a klucz oznacza kategorię, która go ma.
+- Usunięcie kategorii usuwa jej wcześniejsze klucze; blok, który wskazuje jeden z nich, pokazuje wtedy
+  to samo, co przy brakującej kategorii.
+- Zapisywany jest tylko klucz globalny. Bloki nigdy nie przechowują klucza kanału ani klucza
+  kanału × języka.
+- Zmiany sprzed **aktualizacji do wersji 0.118.0** nie są objęte: tych kluczy nic nie zapisało. W Page
+  Builderze pole kategorii takiego bloku pokazuje sam stary klucz zamiast nazwy kategorii. Wybierz tam
+  kategorię ponownie; a jeśli ten sam stary klucz wskazuje wiele bloków i nie ma go żadna inna
+  kategoria, ustaw go z powrotem jako klucz globalny kategorii, zapisz, a potem ustaw znowu nowy
+  klucz. Druga zmiana zapisze stary klucz i wszystkie te bloki znajdą kategorię.
 
 ### Nowy klucz pod adresem reguły przekierowania {#a-new-key-at-a-redirect-rules-address}
 

@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { LockMode } from '@mikro-orm/core';
 import {
+  CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT,
   ERROR_CODES,
   isUuidShape,
   normalizeEmailAddress,
+  type CustomerAccountEmailVerifiedEventV1,
   type CustomerAccountOutbox,
   type CustomerAccountProfilePatch,
   type CustomerAccountRecord,
@@ -10,6 +13,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { retireResetTokens } from '../services/credential-withdrawal.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { changedKeys } from '../services/customer-account-audit-state.js';
 
@@ -89,6 +93,8 @@ export function makeUpdateCustomerAccountProfileCommand(input: {
           }
           account.email = nextEmail;
           account.emailVerifiedAt = null;
+          // Open reset links were sent to the address the account no longer has.
+          await retireResetTokens(em, account.id);
         }
       }
       if (patch.firstName !== undefined) account.firstName = patch.firstName;
@@ -105,6 +111,9 @@ export function makeUpdateCustomerAccountProfileCommand(input: {
  * the first timestamp and records nothing, since an entry per retry would say a
  * change happened that did not. Any account, removed ones included, as before.
  *
+ * The stamp that was set announces `customer_account.email_verified.v1`, ids
+ * only, once the root write has committed; a retry announces nothing.
+ *
  * `toResult` maps the stamped account to what the caller receives: the account
  * itself for `customerAccountCommandPort.markEmailVerified`, the published
  * result for the child Command of `customerAccountMemberCommandPort` (#2128).
@@ -116,12 +125,15 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
     /** The address that was proven; the account must still have it. Absent: whatever it has. */
     readonly expectedEmail?: string;
   },
-  toResult: (account: CustomerAccount) => TResult,
+  toResult: (account: CustomerAccount, alreadyVerified: boolean) => TResult,
 ): Command<TResult> {
+  // Set by `run` when it set the stamp; the bus calls `event` after it.
+  let verified: CustomerAccountEmailVerifiedEventV1 | null = null;
   return {
     action: 'customer_account.email_verified',
     objectType: 'customer_account',
     objectId: input.customerAccountId,
+    event: () => (verified ? { eventName: CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, payload: verified } : undefined),
     run: async ({ em }) => {
       const account = isUuidShape(input.customerAccountId)
         ? await em.findOne(CustomerAccount, { id: input.customerAccountId }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true })
@@ -130,11 +142,17 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
       if (input.expectedEmail !== undefined && account.email !== input.expectedEmail) {
         throw new HttpError(400, ERROR_CODES.TOKEN_INVALID_OR_EXPIRED, 'The account has another e-mail address now.');
       }
-      if (account.emailVerifiedAt) return { result: toResult(account), skipAudit: true };
+      if (account.emailVerifiedAt) return { result: toResult(account, true), skipAudit: true };
       account.emailVerifiedAt = input.verifiedAt;
       await em.flush();
+      verified = {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        customerAccountId: account.id,
+        organizationId: account.organizationId,
+      };
       return {
-        result: toResult(account),
+        result: toResult(account, false),
         before: { emailVerifiedAt: null },
         after: { emailVerifiedAt: input.verifiedAt.toISOString() },
       };

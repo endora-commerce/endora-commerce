@@ -1,5 +1,11 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
+import {
+  accountMessageLanguage,
+  storefrontPagePathFor,
+  type CustomerAccountReadPort,
+  type OrderEmailLanguagePort,
+  type OrderReadPort,
+} from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type { CustomerEmailResolver } from './return-email-notifier.js';
 
@@ -34,7 +40,7 @@ export function createCustomerEmailResolver(
 }
 
 /**
- * The language a channel's e-mail is rendered in.
+ * The language the shop's own copy of a channel's e-mail is rendered in.
  *
  * A read of the platform's own `SalesChannel` entity through this module's
  * `EntityManager`, which is what both composition roots did and what `orders`
@@ -56,4 +62,52 @@ export function createChannelLanguageResolver(
 ): (salesChannelId: string) => Promise<string> {
   return async (salesChannelId) =>
     (await emFactory().findOne(SalesChannel, { id: salesChannelId }))?.defaultLanguage ?? 'en-US';
+}
+
+/** What the language of the messages about a case is read from. */
+export interface CaseLanguageFacts {
+  readonly orderId: string | null;
+  readonly customerAccountId: string | null;
+  readonly salesChannelId: string;
+  readonly language?: string | null | undefined;
+}
+
+export type CaseLanguageResolver = (rc: CaseLanguageFacts) => Promise<string>;
+
+/**
+ * The language of the messages to the person who filed a case (issue #3346): the order's, for a
+ * case with an order; without one, the account's preferred language, or a guest's own (the case's
+ * `language`), when the case's channel offers it, else the channel's default.
+ */
+export function createCaseLanguageResolver(deps: {
+  readonly emFactory: () => EntityManager;
+  readonly orders: Pick<OrderReadPort, 'findById'>;
+  readonly orderLanguage: OrderEmailLanguagePort;
+  readonly accounts: Pick<CustomerAccountReadPort, 'findById'>;
+}): CaseLanguageResolver {
+  return async (rc) => {
+    const order = rc.orderId ? await deps.orders.findById(rc.orderId) : null;
+    if (order) return deps.orderLanguage.languageOf(order);
+    const [channel, account] = await Promise.all([
+      deps.emFactory().findOne(SalesChannel, { id: rc.salesChannelId }),
+      rc.customerAccountId ? deps.accounts.findById(rc.customerAccountId) : Promise.resolve(null),
+    ]);
+    return accountMessageLanguage(channel, rc.customerAccountId ? account?.preferredLanguage : rc.language);
+  };
+}
+
+/** A shop's address with the URL prefix of the message's language, so a link opens the page in it. */
+export function createLanguageStorefrontAddress(
+  emFactory: () => EntityManager,
+  address: (salesChannelId: string) => Promise<string>,
+): (salesChannelId: string, language: string) => Promise<string> {
+  return async (salesChannelId, language) => {
+    const [base, channel] = await Promise.all([
+      address(salesChannelId),
+      emFactory().findOne(SalesChannel, { id: salesChannelId }),
+    ]);
+    if (base === '') return '';
+    const root = storefrontPagePathFor({ path: '/', channel, requestedLanguage: language });
+    return `${base.replace(/\/+$/, '')}${root}`.replace(/\/+$/, '');
+  };
 }

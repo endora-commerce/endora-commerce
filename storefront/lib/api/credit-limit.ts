@@ -15,6 +15,11 @@ export interface CreditLimitReservationView {
    * `null` or absent when the API could not or did not answer it.
    */
   orderBusinessId?: string | null;
+  /**
+   * Issue #3383 — the buyer Organization's name when a related buyer placed the order on this
+   * limit; `null` or absent for an order this Organization placed.
+   */
+  placedByOrganizationName?: string | null;
   amount: number;
   createdAt: string;
 }
