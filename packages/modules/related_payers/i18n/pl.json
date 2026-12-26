@@ -102,6 +102,7 @@
   "organizationPermissions.related_payers.view_paid_orders.description": "Podgląd, tylko do odczytu, zamówień złożonych przez inne organizacje z tą organizacją jako płatnikiem oraz pobieranie ich faktur.",
   "errors.RELATED_PAYER_REQUEST_LIMIT": "Twoja organizacja wysłała dziś już tyle próśb o płatnika i zaproszeń, ile może. Spróbuj jutro.",
   "errors.RELATED_PAYER_REQUEST_DECIDED": "Ta prośba została już rozpatrzona.",
+  "errors.RELATED_PAYER_TAX_ID_INVALID": "Sprawdź numer NIP: ostatnia cyfra się nie zgadza.",
   "organizationPermissions.related_payers.manage.label": "Zarządzanie płatnikami",
   "organizationPermissions.related_payers.manage.description": "Wysyłanie próśb o płatnika dla tej organizacji, wycofywanie próśb, odwoływanie powiązań z płatnikami i przyjmowanie zaproszeń od płatników.",
   "organizationPermissions.related_payers.approve.label": "Zatwierdzanie próśb o płatnika",
