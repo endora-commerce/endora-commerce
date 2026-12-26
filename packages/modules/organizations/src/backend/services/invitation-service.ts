@@ -319,20 +319,6 @@ export class InvitationService {
   }
 
   /**
-   * The account insert and the invitation's `consumedAt` were one flush until
-   * feature 075's Phase C, and they are two units of work now: the account is
-   * `customer_accounts`' row, the invitation is this module's, and no port
-   * parameter may be a unit of work (D-78). The two modules share no foreign
-   * key between *these* two rows, so D-78's second answer does not apply and
-   * the seam is split rather than declared.
-   *
-   * The account is created **first**, deliberately. If the consume then fails,
-   * the buyer has the account they just set a password for and can sign in;
-   * what is left behind is a pending invitation an org admin can revoke. The
-   * other order loses the account instead, which is the half that cannot be
-   * recovered from the screen the buyer is looking at.
-   */
-  /**
    * Issue #3411 — whether `acceptByToken` would take this token: an invitation with that token
    * exists, and is neither redeemed, revoked nor expired. Reads only. The account and Organization
    * checks of `acceptByToken` are left to it, so a usable link can still be refused on submit, with
@@ -349,6 +335,20 @@ export class InvitationService {
     );
   }
 
+  /**
+   * The account insert and the invitation's `consumedAt` were one flush until
+   * feature 075's Phase C, and they are two units of work now: the account is
+   * `customer_accounts`' row, the invitation is this module's, and no port
+   * parameter may be a unit of work (D-78). The two modules share no foreign
+   * key between *these* two rows, so D-78's second answer does not apply and
+   * the seam is split rather than declared.
+   *
+   * The account is created **first**, deliberately. If the consume then fails,
+   * the buyer has the account they just set a password for and can sign in;
+   * what is left behind is a pending invitation an org admin can revoke. The
+   * other order loses the account instead, which is the half that cannot be
+   * recovered from the screen the buyer is looking at.
+   */
   async acceptByToken(
     rawToken: string,
     input: {

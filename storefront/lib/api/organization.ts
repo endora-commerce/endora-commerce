@@ -80,11 +80,6 @@ export async function inviteMember(
   return result.data!;
 }
 
-/**
- * Anonymous — redeem invitation from email link (`POST .../invitations/accept`).
- * The token travels in the body, never in the path, so no request log between
- * the storefront and the backend records it.
- */
 /** How long the invitation page waits for {@link inspectInvitation} before it shows the form anyway. */
 export const INSPECT_INVITATION_TIMEOUT_MS = 3_000;
 
@@ -127,6 +122,11 @@ export async function inspectInvitation(
   }
 }
 
+/**
+ * Anonymous — redeem invitation from email link (`POST .../invitations/accept`).
+ * The token travels in the body, never in the path, so no request log between
+ * the storefront and the backend records it.
+ */
 export async function acceptInvitation(
   token: string,
   payload: { password: string; firstName: string; lastName: string },
