@@ -129,6 +129,8 @@ export interface OrderSummary {
   paymentSurcharge?: number;
   /** Issue #904 — the other side of each amount, and the VAT per rate; absent on an older backend. */
   subtotalGross?: number;
+  /** Issue #926 — what the discount takes off the goods' net. */
+  discountNet?: number;
   deliveryNet?: number;
   paymentSurchargeNet?: number;
   vatRows?: OrderVatRow[] | null;
@@ -190,6 +192,8 @@ export interface OrderTotalPreview {
   discountTotal: number;
   /** Issue #904 — as on {@link OrderSummary}: the other side of each amount, and the VAT per rate. */
   subtotalGross?: number;
+  /** Issue #926 — what the discount takes off the goods' net. */
+  discountNet?: number;
   deliveryNet?: number;
   paymentSurchargeNet?: number;
   vatRows?: OrderVatRow[] | null;

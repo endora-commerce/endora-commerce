@@ -33,6 +33,7 @@ export const INVOICES_PROSE_EN = {
   'pdf.column.quantity': 'Qty',
   'pdf.column.unitNet': 'Net price',
   'pdf.column.taxRate': 'Rate',
+  'pdf.column.discountNet': 'Net discount',
   'pdf.column.net': 'Net value',
   'pdf.column.gross': 'Gross value',
   'pdf.vat.rate': 'VAT rate',

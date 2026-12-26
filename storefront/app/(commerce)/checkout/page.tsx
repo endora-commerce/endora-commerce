@@ -335,6 +335,7 @@ export default async function CheckoutPage(_props: {
               subtotal: cart.subtotal,
               ...(cart.discount !== undefined ? { discount: cart.discount } : {}),
               ...(cart.grandTotal !== undefined ? { grandTotal: cart.grandTotal } : {}),
+              ...(cart.vat?.discountNet !== undefined ? { discountNet: cart.vat.discountNet } : {}),
             }}
             locale={locale}
             deliveryMethodCount={deliveryMethods.length}

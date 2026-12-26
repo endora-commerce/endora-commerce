@@ -5,7 +5,7 @@ import type { MessageKey } from '../i18n/messages';
 
 /** The amounts a checkout preview and a placed order both answer. */
 export type OrderAmounts = Pick<OrderTotalPreview, 'subtotal' | 'taxTotal' | 'discountTotal' | 'deliveryTotal' | 'total'> & {
-  [K in 'paymentSurcharge' | 'subtotalGross' | 'deliveryNet' | 'paymentSurchargeNet' | 'vatRows']?: OrderTotalPreview[K] | undefined;
+  [K in 'paymentSurcharge' | 'subtotalGross' | 'discountNet' | 'deliveryNet' | 'paymentSurchargeNet' | 'vatRows']?: OrderTotalPreview[K] | undefined;
 };
 
 export interface OrderTotalRow {
@@ -22,8 +22,8 @@ export function amountSide(displayMode: string | null | undefined): 'net' | 'gro
 
 /**
  * Issue #904 — the summary of an order or of a checkout, on the side the buyer
- * sees prices on. In net: goods, delivery and surcharge net, the VAT per rate,
- * the discount, the total gross. In gross: the same rows gross, and under the
+ * sees prices on. In net: goods, discount, delivery and surcharge net, the VAT per
+ * rate, the total gross. In gross: the same rows gross, and under the
  * total the VAT it includes. Either way the rows make the total, and every
  * figure is the backend's; nothing here computes one.
  *
@@ -36,8 +36,8 @@ export function orderTotalRows(
     side: 'net' | 'gross';
     t: (key: MessageKey) => string;
     percent: (rate: number) => string;
-    /** The discount's own label, a coupon's code in it. */
-    discountLabel?: string;
+    /** The coupon the discount came with, and its gross amount as text: what the buyer was promised off. */
+    coupon?: { code: string; amount: string } | undefined;
     totalLabel?: string;
   },
 ): OrderTotalRow[] {
@@ -56,6 +56,13 @@ export function orderTotalRows(
       : [{ key: 'vat', label: format(t(key), { rate: '' }), amount: order.taxTotal, kind }];
   const surcharge = order.paymentSurcharge ?? 0;
   const sidesKnown = order.deliveryNet !== undefined;
+  // A coupon is worth its gross amount; a buyer who reads net rows is told both.
+  const discountLabel = (): string => {
+    const { coupon } = options;
+    if (!coupon) return sided('commerce.common.discount', gross || order.discountNet !== undefined);
+    if (!gross && order.discountNet !== undefined) return format(t('order.totals.discountNetWithCode'), coupon);
+    return format(t('commerce.common.discountWithCode'), { code: coupon.code });
+  };
   return [
     {
       key: 'subtotal',
@@ -63,6 +70,16 @@ export function orderTotalRows(
       amount: gross ? order.subtotalGross! : order.subtotal,
       kind: 'amount',
     },
+    ...(order.discountTotal > 0
+      ? [
+          {
+            key: 'discount',
+            label: discountLabel(),
+            amount: gross ? order.discountTotal : order.discountNet ?? order.discountTotal,
+            kind: 'discount' as const,
+          },
+        ]
+      : []),
     {
       key: 'delivery',
       label: sided('order.totals.delivery', sidesKnown),
@@ -80,16 +97,6 @@ export function orderTotalRows(
         ]
       : []),
     ...(gross ? [] : vat('order.totals.vat', 'amount')),
-    ...(order.discountTotal > 0
-      ? [
-          {
-            key: 'discount',
-            label: options.discountLabel ?? t('commerce.common.discount'),
-            amount: order.discountTotal,
-            kind: 'discount' as const,
-          },
-        ]
-      : []),
     {
       key: 'total',
       label: options.totalLabel ?? `${t('commerce.common.total')} ${t('commerce.common.gross')}`,

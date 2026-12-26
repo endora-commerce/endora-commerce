@@ -187,6 +187,8 @@ export interface CreditedLine {
   /** As stored. On an earlier correction, 0 is a price reduction ({@link isPriceReductionLine}). */
   quantity: number;
   unitNetPrice: string;
+  /** Issue #926 — the discount the invoiced line carries, net; `net` is after it. */
+  discountNet?: string | undefined;
 }
 
 /** One row of the corrected invoice's per-rate summary, as `invoices.vat_summary` stores it. */
@@ -389,14 +391,14 @@ export function correctionAmounts(input: CorrectionInput): {
   });
 
   // What the invoice invoiced and earlier corrections credited, per order item.
-  const invoiced = new Map<string, { quantity: number; net: string[]; unitNetPrice: string }>();
+  const invoiced = new Map<string, { quantity: number; net: string[]; unitNetPrice: string; discountNet: string }>();
   for (const o of input.originalLines) {
     const cur = invoiced.get(o.orderItemId);
     if (cur) {
       cur.quantity += o.quantity;
       cur.net.push(o.net);
     } else {
-      invoiced.set(o.orderItemId, { quantity: o.quantity, net: [o.net], unitNetPrice: o.unitNetPrice });
+      invoiced.set(o.orderItemId, { quantity: o.quantity, net: [o.net], unitNetPrice: o.unitNetPrice, discountNet: o.discountNet ?? '0' });
     }
   }
   const creditedBeforeOf = (orderItemId: string) => {
@@ -450,7 +452,8 @@ export function correctionAmounts(input: CorrectionInput): {
       }
 
       // The kept state after this correction: each invoiced line's kept
-      // quantity at its invoiced unit price, untouched when none came back.
+      // quantity at its invoiced unit price, untouched when none came back. A
+      // line invoiced with a discount (issue #926) keeps the units' share of its net.
       const keptAfter = new Map<string, string>();
       for (const id of new Set(goods.map((o) => o.orderItemId))) {
         const inv = invoiced.get(id)!;
@@ -458,7 +461,12 @@ export function correctionAmounts(input: CorrectionInput): {
           .filter((i) => input.lines[i]!.orderItemId === id && !isReduction(i))
           .reduce((a, i) => a + input.lines[i]!.quantity, 0);
         const q = Math.max(0, inv.quantity - creditedBeforeOf(id).quantity - returnedNow);
-        keptAfter.set(id, q === inv.quantity ? moneySum(inv.net) : lineAmountHalfUp(inv.unitNetPrice, q));
+        const net = moneySum(inv.net);
+        const kept =
+          compareDecimals(inv.discountNet, 0) > 0
+            ? quotientHalfUp(decimalProduct(net, q), inv.quantity)
+            : lineAmountHalfUp(inv.unitNetPrice, q);
+        keptAfter.set(id, q === inv.quantity ? net : kept);
       }
       const k = moneySum([...keptAfter.values(), keptCharges]);
       const after = moneyDifference(gb, credit);
@@ -819,6 +827,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       // correction, 0 is a price reduction and credits no unit (#885).
       quantity: Number(l.quantity),
       unitNetPrice: l.unitNetPrice,
+      discountNet: l.discountNet,
     });
     const asCharge = (l: InvoiceLine) => ({ rate: l.taxRate, net: l.netValue, gross: l.grossValue });
     // The invoice's own discount line: the discount credit mirrors its name and

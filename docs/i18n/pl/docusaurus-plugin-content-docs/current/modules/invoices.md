@@ -122,6 +122,14 @@ stawkę, dokładnie tak, jak je zapisano: wartość netto, stawka i część kwo
 złożone przed tą zmianą naliczyło je bez VAT i każdy dokument do niego, także wystawiony później,
 ma je w pozycji ze stawką 0 %.
 
+**Rabat jest w pozycjach towarów** (zgłoszenie #926). Pozycja pokazuje cenę jednostkową netto przed
+rabatem, rabat netto (`discountNet`, kolumna *Rabat netto* w PDF-ie i na fakturze w panelu, widoczna
+tylko wtedy, gdy któraś pozycja ma rabat) i wartość netto po rabacie, od której liczy się VAT.
+Wartości netto i VAT według stawek dają sumę faktury bez pozycji wyrównującej. Korekta uznaje
+przypadającą na zwróconą sztukę część wartości netto po rabacie. Zamówienie złożone przed tą zmianą
+miało rabat odjęty od kwoty brutto: każdy dokument do niego ma dalej jedną pozycję rabatu ze stawką
+0 % i tylko takie zamówienia ją mają.
+
 **Kwota zatrzymana przy zwrocie** — operator zatwierdził mniej niż domyślny zwrot — jest opłatą
 albo odszkodowaniem, zależnie od tego, jak operator określi ją na pozycji zwrotu (zob. *Zwroty*).
 **Opłata** jest częścią ceny towarów według ich stawki VAT (decyzja właściciela
@@ -257,7 +265,7 @@ stawki korekta wynika z tego, co faktura zatrzymuje:
   dokładnie tej kwoty brutto (na przykład 6,00 z 12,32 przy 23 %). Wtedy sama korekta stosuje
   regułę, a to, co zatrzymuje faktura, może różnić się od niej o 0,01 w tej stawce aż do następnej
   korekty. Pieniądze zawsze zgadzają się co do grosza.
-- Cała część rabatu zamówienia, która przypadała na zwrócone towary, jest uznawana z powrotem w
+- Na zamówieniu, którego rabat nie ma VAT, cała część rabatu, która przypadała na zwrócone towary, jest uznawana z powrotem w
   pozycji 0 %, niezależnie od zatwierdzonej kwoty, a towary są uznawane w wysokości zatwierdzonej
   kwoty powiększonej o tę część. To, co zatrzymano, zostaje na fakturze według stawki VAT towarów,
   tak jak pokazuje to faktura wystawiona po zwrocie. Na przykład przy 3 × 10,01 przy 23 % z rabatem

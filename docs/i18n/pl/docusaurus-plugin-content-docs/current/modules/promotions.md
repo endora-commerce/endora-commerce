@@ -50,7 +50,9 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
 
 ## Od czego liczony jest rabat
 
-Rabat to kwota, której kupujący nie płaci, odejmowana od sumy brutto.
+Rabat to kwota, której kupujący nie płaci: kwota **brutto**, razem z VAT.
+Zamówienie odejmuje ją od towarów pozycja po pozycji, więc obniża ona ich VAT
+(zob. *Rabat na zamówieniu* w dokumentacji zamówień).
 
 - **Akcje procentowe** — `percentage_off_cart`, `buy_x_units_percent_off`,
   `spend_x_percent_off`, `every_nth_product_percent_off` i dawny rodzaj
@@ -79,6 +81,21 @@ każdej pozycji, żeby otrzymać rabat, jaki naliczy zamówienie. Do zmiany z
 issue #1350 akcje procentowe i z gratisem liczyły rabat od cen netto; do zmiany
 z issue #1396 progi porównywały sumę netto, a kwoty stałe były do niej
 ograniczone.
+
+**Do których pozycji należy rabat.** Promocja na wybrane produkty albo dająca
+sztukę gratis odejmuje rabat od pozycji z tymi sztukami. Promocja na cały koszyk
+dzieli go na wszystkie pozycje, proporcjonalnie do tego, ile kupujący jeszcze za
+każdą płaci, więc 10 % na koszyk to 10 % na każdej pozycji. Kwoty sumują się do
+rabatu co do grosza: grosze, które zostają z podziału, trafiają do pozycji z
+największą resztą, a przy równych resztach do wcześniejszej. Żadna pozycja nie
+traci więcej, niż kosztuje. `PromotionApplication` podaje to jako
+`lineDiscounts`: jedną kwotę brutto na pozycję, w kolejności pozycji. Własny
+silnik promocji, który tego pola nie podaje, działa dalej: zamówienie dzieli
+wtedy cały rabat proporcjonalnie do kwot brutto pozycji.
+
+Akcja wskazuje pozycje przez `lineWeights` (jaka część rabatu przypada na każdą
+z nich). Odpowiedź akcji w `perLine`, według produktu, jest dzielona na pozycje
+tego produktu według ich kwot brutto, a bez obu pól — na cały koszyk.
 
 ## Zapisywanie wykorzystania (odporne na wyścigi)
 

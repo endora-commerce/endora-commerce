@@ -17,8 +17,10 @@ export interface RawOrderLine {
   unitNetPrice: string | number;
   /** Fractional VAT rate, e.g. `0.23`. */
   taxRate: string | number;
-  /** Net line value (quantity × unitNetPrice) at two places. */
+  /** Net line value at two places: quantity × unitNetPrice, less `discountNet`. */
   netValue: string | number;
+  /** Issue #926 — the discount the line carries, net; none when absent. */
+  discountNet?: string | undefined;
   orderItemId?: string | null;
   /** Issue #904 — what the line is; carried to `invoice_lines.line_kind`. */
   lineKind?: InvoiceLineKind | null;
@@ -28,6 +30,7 @@ export interface RawOrderLine {
 export interface StoredInvoiceLineAmounts {
   unitNetPrice: string;
   taxRate: string;
+  discountNet: string;
   netValue: string;
   grossValue: string;
 }
@@ -148,6 +151,7 @@ export function buildInvoiceLines(raw: RawOrderLine[]): BuiltInvoiceTotals {
     const stored: StoredInvoiceLineAmounts = {
       unitNetPrice: roundHalfUp(r.unitNetPrice, 4),
       taxRate: roundHalfUp(r.taxRate, 4),
+      discountNet: roundHalfUp(r.discountNet ?? '0'),
       netValue: nets[i]!,
       grossValue: vat.lines[i]!.gross,
     };
@@ -158,6 +162,7 @@ export function buildInvoiceLines(raw: RawOrderLine[]): BuiltInvoiceTotals {
       quantity: r.quantity,
       unitNetPrice: Number(stored.unitNetPrice),
       taxRate: Number(stored.taxRate),
+      discountNet: Number(stored.discountNet),
       netValue: Number(stored.netValue),
       grossValue: Number(stored.grossValue),
       orderItemId: r.orderItemId ?? null,

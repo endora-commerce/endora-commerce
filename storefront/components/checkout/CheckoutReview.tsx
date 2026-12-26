@@ -39,7 +39,11 @@ export type CheckoutPreview =
 export type CheckoutPreviewAction = (selection: PreviewSelection) => Promise<CheckoutPreview>;
 export interface InitialCheckoutPreview { selection: PreviewSelection; result: CheckoutPreview }
 type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'unavailable' | 'belowMinimum' | 'lineGross'>;
-type ReviewCart = Pick<CartSummary, 'subtotal' | 'discount' | 'grandTotal'> & { items: readonly ReviewItem[] };
+type ReviewCart = Pick<CartSummary, 'subtotal' | 'discount' | 'grandTotal'> & {
+  items: readonly ReviewItem[];
+  /** What the discount takes off the net subtotal; absent on an older backend. */
+  discountNet?: number;
+};
 
 const PREVIEW_FIELDS = new Set([
   'deliveryMethodId', 'paymentMethodId', 'payerOrganizationId', 'payerBillingAddressId',
@@ -216,10 +220,12 @@ export function CheckoutReview({
     compareDecimals(decimalSum(...cart.items.map((item) => lineAmountHalfUp(item.unitPrice.amount, item.quantity))), totals.subtotal) === 0;
   const currency = totals?.currency ?? snapshot?.subtotal.currency;
   const subtotal = !checking ? totals?.subtotal ?? snapshot?.subtotal.amount : undefined;
-  const discountLabel = cart.discount?.code ? format(t('commerce.common.discountWithCode'), { code: cart.discount.code }) : t('commerce.common.discount');
-  const snapshotDiscount = snapshot?.discount?.amount ?? 0;
+  const snapshotDiscount = snapshot?.discountNet ?? snapshot?.discount?.amount ?? 0;
   const creditTotal = totals?.total ?? snapshot?.subtotal.amount;
   const money = (amount: number, code: string) => formatMoney(amount, code, locale);
+  const snapshotDiscountLabel = !cart.discount?.code ? t('commerce.common.discount')
+    : cart.discountNet === undefined ? format(t('commerce.common.discountWithCode'), { code: cart.discount.code })
+      : format(t('commerce.common.discountWithCodeGross'), { code: cart.discount.code, amount: money(cart.discount.amount, cart.discount.currency) });
   // The cart's own line grosses, for a buyer who sees gross prices, while they are
   // the grosses the preview prices: a delivery abroad can change the VAT rate.
   // Each is rounded alone and the VAT once per rate, so a grosz per line may differ.
@@ -276,7 +282,8 @@ export function CheckoutReview({
             <table className="b2b-account__table">
               <tbody>
                 {totals ? orderTotalRows(totals, {
-                  side, t, percent: percentIn(locale), discountLabel,
+                  side, t, percent: percentIn(locale),
+                  coupon: cart.discount?.code ? { code: cart.discount.code, amount: money(totals.discountTotal, currency) } : undefined,
                   totalLabel: t(estimate ? 'commerce.checkout.estimatedTotal' : 'checkout.payer.gross'),
                 }).map((row) => (
                   <tr key={row.key}>
@@ -286,7 +293,7 @@ export function CheckoutReview({
                   </tr>
                 )) : <>
                   <tr><th scope="row">{t('commerce.common.subtotal')}</th><td className="text-right">{money(subtotal, currency)}</td></tr>
-                  {snapshotDiscount > 0 ? <tr><th scope="row">{discountLabel}</th><td className="text-right">−{money(snapshotDiscount, currency)}</td></tr> : null}
+                  {snapshotDiscount > 0 ? <tr><th scope="row">{snapshotDiscountLabel}</th><td className="text-right">−{money(snapshotDiscount, currency)}</td></tr> : null}
                   {snapshot?.grandTotal ? <tr><th scope="row"><strong>{t('commerce.checkout.netTotal')}</strong></th><td className="text-right">{money(snapshot.grandTotal.amount, currency)}</td></tr> : null}
                 </>}
               </tbody>

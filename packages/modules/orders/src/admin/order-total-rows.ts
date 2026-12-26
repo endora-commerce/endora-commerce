@@ -5,6 +5,8 @@ export interface OrderAmounts {
   subtotal: number;
   taxTotal: number;
   discountTotal: number;
+  /** Issue #926 — what the discount takes off the goods' net. */
+  discountNet?: number;
   deliveryTotal: number;
   paymentSurcharge?: number;
   /** Issue #904 — the charges' nets and the VAT per rate; `vatRows` is `null` where the order's lines do not reproduce its VAT. */
@@ -22,8 +24,9 @@ export interface OrderTotalRow {
 }
 
 /**
- * The totals of an order in the admin panel (issue #904): the net rows, the VAT
- * per rate, the discount and the gross total, which they make.
+ * The totals of an order in the admin panel (issue #904): the net rows — the
+ * goods, the discount, the delivery and the surcharge —, the VAT per rate and
+ * the gross total, which they make.
  */
 export function orderTotalRows(
   order: OrderAmounts,
@@ -33,6 +36,15 @@ export function orderTotalRows(
   const surcharge = order.paymentSurcharge ?? 0;
   return [
     { key: 'subtotal', label: t('orderDetail.totals.subtotal'), amount: order.subtotal },
+    ...(order.discountTotal > 0
+      ? [
+          {
+            key: 'discount',
+            label: `${t(order.discountNet === undefined ? 'orderDetail.totals.discount' : 'orderDetail.totals.discountNet')}${options.discountSuffix ?? ''}`,
+            amount: -(order.discountNet ?? order.discountTotal),
+          },
+        ]
+      : []),
     { key: 'delivery', label: t('orderDetail.totals.delivery'), amount: order.deliveryNet ?? order.deliveryTotal },
     ...(surcharge > 0
       ? [{ key: 'surcharge', label: t('orderDetail.totals.paymentSurcharge'), amount: order.paymentSurchargeNet ?? surcharge }]
@@ -44,15 +56,6 @@ export function orderTotalRows(
           amount: row.vatAmount,
         }))
       : [{ key: 'vat', label: t('orderDetail.totals.tax'), amount: order.taxTotal }]),
-    ...(order.discountTotal > 0
-      ? [
-          {
-            key: 'discount',
-            label: `${t('orderDetail.totals.discount')}${options.discountSuffix ?? ''}`,
-            amount: -order.discountTotal,
-          },
-        ]
-      : []),
     { key: 'total', label: t('orderDetail.totals.total'), amount: order.total },
   ];
 }

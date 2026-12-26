@@ -41,15 +41,16 @@ const input = () => ({
     },
     paymentRendererKey: null,
     subtotal: '100.00',
-    taxTotal: '26.17',
+    taxTotal: '24.31',
     discountTotal: '10.00',
+    discountNet: 8.13,
     deliveryTotal: '12.00',
     total: '130.00',
     side: 'net' as 'net' | 'gross',
     subtotalGross: 123,
     deliveryNet: 9.76,
-    paymentSurchargeNet: 4.07,
-    vatRows: [{ taxRate: 0.23, netTotal: 113.83, vatAmount: 26.17, grossTotal: 140 }],
+    paymentSurchargeNet: 4.06,
+    vatRows: [{ taxRate: 0.23, netTotal: 113.83, vatAmount: 24.31, grossTotal: 140 }],
     currency: 'PLN',
     promotionCode: 'SAVE10',
     deliveryAddress: {
@@ -121,7 +122,7 @@ describe('buildOrderConfirmationEmail', () => {
     expect(mail.subject).toContain('Potwierdzenie zamówienia');
     expect(mail.text).toContain('Suma częściowa netto: 100.00 PLN');
     expect(mail.text).toContain('Dostawa netto: 9.76 PLN');
-    expect(mail.text).toContain('VAT 23%: 26.17 PLN');
+    expect(mail.text).toContain('VAT 23%: 24.31 PLN');
     expect(mail.text).toContain('Razem brutto: 130.00 PLN');
     expect(mail.text).toContain('Podsumowanie:');
   });
@@ -141,10 +142,10 @@ describe('the summary adds up to its total', () => {
     for (const rows of summaries()) {
       expect(rows).toEqual([
         '  Subtotal net: 100.00 PLN',
+        '  Discount net: -8.13 PLN',
         '  Delivery net: 9.76 PLN',
-        '  Payment surcharge net: 4.07 PLN',
-        '  Tax 23%: 26.17 PLN',
-        '  Discount: -10.00 PLN',
+        '  Payment surcharge net: 4.06 PLN',
+        '  Tax 23%: 24.31 PLN',
         '  Total gross: 130.00 PLN',
       ]);
       const amounts = rows.map((row) => Number(/-?[\d.]+(?= PLN)/.exec(row)![0]));
@@ -167,18 +168,26 @@ describe('the summary adds up to its total', () => {
     for (const summary of rows) {
       expect(summary).toEqual([
         '  Subtotal gross: 123.00 PLN',
+        '  Discount gross: -10.00 PLN',
         '  Delivery gross: 12.00 PLN',
         '  Payment surcharge gross: 5.00 PLN',
-        '  Discount: -10.00 PLN',
         '  Total gross: 130.00 PLN',
-        '  including tax 23%: 26.17 PLN',
+        '  including tax 23%: 24.31 PLN',
       ]);
     }
   });
 
   it('writes the VAT as one amount on an order without its VAT per rate', () => {
     const rows = summaries((order) => Object.assign(order, { vatRows: null }));
-    for (const summary of rows) expect(summary).toContain('  Tax: 26.17 PLN');
+    for (const summary of rows) expect(summary).toContain('  Tax: 24.31 PLN');
+  });
+
+  // Issue #926 — a coupon is worth a gross amount; a buyer who reads net rows is told so.
+  it('says that a coupon is gross to a buyer whose summary states the discount net', () => {
+    const i = input();
+    expect(buildOrderConfirmationEmail(i, renderers).text).toContain(`: -10.00 PLN gross`);
+    i.order.side = 'gross';
+    expect(buildOrderConfirmationEmail(i, renderers).text).not.toContain(`: -10.00 PLN gross`);
   });
 
   it('names a promotion that made the delivery free without an amount of 0.00', () => {

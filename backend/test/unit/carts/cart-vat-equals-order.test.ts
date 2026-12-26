@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moneySum } from '@endora-commerce/contracts';
+import { moneyDifference } from '@endora-commerce/contracts';
 import { cartVatMoney } from '../../../../packages/modules/carts/src/backend/services/cart-money.js';
 import { orderTotalsMoney } from '../../../../packages/modules/orders/src/backend/services/order-money.js';
 
@@ -11,7 +11,9 @@ import { orderTotalsMoney } from '../../../../packages/modules/orders/src/backen
  * both call the contracts' `vatByRate`, and this file holds them to one answer
  * — mixed rates, sub-cent unit prices, lines whose own grosses add up to a
  * cent more than the rate's, and a discount. Delivery and the payment surcharge
- * are chosen at checkout and are zero here; the order adds them untaxed.
+ * are chosen at checkout and are zero here. The cart's VAT rows are the goods'
+ * before the discount, the order's after it (issue #926), so what is compared is
+ * the net, the discount's net and the gross.
  * `backend/test/integration/carts/cart-vat-equals-placement.test.ts` pins the
  * same property through the routes, with the rates resolved from tax rules.
  */
@@ -57,8 +59,9 @@ describe('#436 — cart VAT equals the order total for the same lines', () => {
         paymentSurcharge: '0',
         discountTotal: basket.discount,
       });
-      expect(cart.vatTotal).toBe(Number(order.taxTotal));
-      expect(cart.subtotalGross).toBe(Number(moneySum([order.subtotal, order.taxTotal])));
+      expect(cart.grandTotalNet).toBe(Number(moneyDifference(order.subtotal, order.discountNet)));
+      expect(cart.discountNet).toBe(Number(order.discountNet));
+      expect(cart.subtotalGross).toBe(Number(order.subtotalGross));
       expect(cart.grandTotalGross).toBe(Number(order.total));
       expect(cart.lines.map((l) => l.gross)).toEqual(order.lines.map((l) => Number(l.gross)));
     });

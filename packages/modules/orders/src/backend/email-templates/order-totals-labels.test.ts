@@ -78,6 +78,7 @@ const input = (discount: boolean) => ({
     subtotal: '100.00',
     taxTotal: '25.24',
     discountTotal: discount ? '10.00' : '0.00',
+    discountNet: discount ? 8.13 : 0,
     deliveryTotal: '12.00',
     total: '125.00',
     side: 'net' as const,
@@ -174,7 +175,7 @@ describe('order confirmation — German labels (issue #2457)', () => {
   it('writes the in-code e-mail with the German labels', async () => {
     const labels = await resolveOrderTotalsLabels(germanCore(), 'de-DE', 'ch-de');
     const mail = buildOrderConfirmationEmail(input(true), renderers, ORDER_CONFIRMATION_PROSE_EN, labels);
-    expect(mail.text).toContain('  Rabatt: -10.00 EUR');
+    expect(mail.text).toContain('  Rabatt netto: -8.13 EUR');
     expect(mail.text).toContain('  Zwischensumme: 100.00 EUR');
     expect(mail.text).toContain('  USt-IdNr.: DE123456789');
   });

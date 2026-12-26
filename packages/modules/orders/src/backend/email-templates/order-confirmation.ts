@@ -86,6 +86,7 @@ export interface BuildOrderConfirmationEmailInput {
      */
     side: 'net' | 'gross';
     subtotalGross: number;
+    discountNet: number;
     deliveryNet: number;
     paymentSurchargeNet: number;
     /** `null`: the order's lines do not reproduce its VAT, so `taxTotal` stands alone. */
@@ -137,6 +138,9 @@ function buildSummaryLines(
     gross
       ? `  ${labels.subtotalGross}: ${money(order.subtotalGross, currency)}`
       : `  ${labels.subtotal}: ${money(order.subtotal, currency)}`,
+    ...(discountTotal > 0
+      ? [`  ${labels.discount} ${side}: -${money(gross ? discountTotal : order.discountNet, currency)}`]
+      : []),
     `  ${labels.delivery} ${side}: ${money(gross ? order.deliveryTotal : order.deliveryNet, currency)}`,
   ];
   const paymentSurcharge = paymentSurchargeOf(order);
@@ -146,9 +150,6 @@ function buildSummaryLines(
     );
   }
   if (!gross) summaryLines.push(...vatLines(labels.tax));
-  if (discountTotal > 0) {
-    summaryLines.push(`  ${labels.discount}: -${money(discountTotal, currency)}`);
-  }
   summaryLines.push(`  ${labels.total}: ${money(order.total, currency)}`);
   if (gross) summaryLines.push(...vatLines(labels.taxIncluded));
   return summaryLines;
@@ -162,10 +163,14 @@ function percent(rate: number): string {
 /**
  * The applied discounts, `null` when there is none. A promotion that made the
  * delivery free took nothing off the goods — the delivery line shows it — so its
- * code stands without an amount (issue #904).
+ * code stands without an amount (issue #904). The amount is what the promotion
+ * takes off the price paid, gross, and says so to a buyer whose summary states
+ * the discount net (issue #926).
  */
-function discountLine(order: BuildOrderConfirmationEmailInput['order']): string | null {
-  const amount = compareDecimals(order.discountTotal, 0) > 0 ? `-${money(order.discountTotal, order.currency)}` : null;
+function discountLine(order: BuildOrderConfirmationEmailInput['order'], labels: OrderTotalsLabels): string | null {
+  const word = order.side === 'net' ? ` ${labels.gross}` : '';
+  const amount =
+    compareDecimals(order.discountTotal, 0) > 0 ? `-${money(order.discountTotal, order.currency)}${word}` : null;
   const parts = [order.promotionCode, amount].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? `  ${parts.join(': ')}` : null;
 }
@@ -197,7 +202,7 @@ export function buildOrderConfirmationVariables(
     currency,
   });
 
-  const discountsText = discountLine(order) ?? `  ${labels.none}`;
+  const discountsText = discountLine(order, labels) ?? `  ${labels.none}`;
 
   return {
     order: {
@@ -327,7 +332,7 @@ export function buildOrderConfirmationEmail(
 
   const summary = buildSummaryLines(order, labels);
 
-  const discountSection = [``, prose['email.orderConfirmation.discounts'], discountLine(order) ?? `  ${labels.none}`];
+  const discountSection = [``, prose['email.orderConfirmation.discounts'], discountLine(order, labels) ?? `  ${labels.none}`];
 
   const text = [
     prose['email.orderConfirmation.thanks'],

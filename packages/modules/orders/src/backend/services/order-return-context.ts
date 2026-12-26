@@ -3,6 +3,7 @@ import { ORDER_STATUS_COMPLETED } from '../domain/order-status-graph.js';
 import { Order } from '../entities/order.entity.js';
 import type { OrderChargeLine, OrderReturnContext, OrderReturnContextPort, OrderVatMethod } from '@endora-commerce/contracts';
 import { loadArrangedOrderLines } from './order-line-order.js';
+import { orderDiscountNet, type DiscountedLine } from './order-money.js';
 import { decimalDifference, decimalSum, quotientHalfUp, roundHalfUp, isUuidShape } from '@endora-commerce/contracts';
 
 /**
@@ -70,7 +71,7 @@ export function returnContextFrom(
     deliveryTotal?: string | undefined;
     paymentMethodSnapshot?: { additionalPrice?: number | string | undefined } | null | undefined;
   },
-  items: ReadonlyArray<{
+  items: ReadonlyArray<DiscountedLine & {
     id: string;
     productId: string;
     productSnapshot: { name: string };
@@ -104,13 +105,14 @@ export function returnContextFrom(
     paymentMethodId: order.paymentMethodId ?? null,
     vatMethod: order.vatMethod ?? null,
     chargeLines: order.chargeLines ?? null,
-    // The order's discount is taken off its gross, without tax of its own (the
-    // invoice carries it as a 0 % line): the products were charged their net
-    // plus VAT less the discount. Delivery and the surcharge are not products.
+    // The products were charged their net less the discount's, plus the VAT.
+    // Since issue #926 the tax total is after the discount; on an order placed
+    // before, the discount carried none and its net is its gross. Delivery and
+    // the surcharge are not products.
     productsPaidTotal: roundHalfUp(
       decimalDifference(
         decimalSum(order.subtotal, order.taxTotal, chargesNet),
-        decimalSum(chargesGross, order.discountTotal ?? '0'),
+        decimalSum(chargesGross, orderDiscountNet(order.discountTotal ?? '0', items)),
       ),
     ),
     discountTotal: roundHalfUp(order.discountTotal ?? '0'),

@@ -125,6 +125,8 @@ async function serializeShared(
       unitPrice: Number(it.unitPrice),
       taxRate: Number(it.taxRate),
       lineTotal: Number(it.lineTotal),
+      discountAmount: Number(it.discountAmount ?? 0),
+      discountNet: Number(it.discountNet ?? 0),
       groupId: it.groupId ?? null,
       position: it.position,
     })),

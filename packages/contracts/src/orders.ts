@@ -72,7 +72,15 @@ export const orderItemSchema = z.object({
   quantity: z.number().int().positive(),
   unitPrice: z.number().finite().nonnegative(),
   taxRate: z.number().finite().nonnegative(),
+  /** The line's gross, before `discountAmount`. */
   lineTotal: z.number().finite().nonnegative(),
+  /**
+   * What the order's discount takes off this line, gross and net (issue #926).
+   * 0 on a line that carries none, and on an order placed before the discount
+   * lowered the VAT; optional so that an older reply still parses.
+   */
+  discountAmount: z.number().finite().nonnegative().optional(),
+  discountNet: z.number().finite().nonnegative().optional(),
   /** Feature 159 — the line's group (`itemGroups[].id`), `null` = ungrouped. */
   groupId: uuidSchema.nullable().default(null),
   /** Feature 159 — 0-based order within the line's section. */
@@ -217,10 +225,13 @@ export type AdminOrderExternalReference = z.infer<typeof adminOrderExternalRefer
  * stores it (`null`: placed before 0.108.0). `per_rate`: VAT per rate on the
  * sum of the goods nets, with delivery and the payment surcharge at 0 %.
  * `per_rate_charges`: the same method, with delivery and the surcharge taxed
- * at the goods' rates as {@link orderChargeLineSchema} parts. Every order is
- * placed under it since issue #904; an order placed before keeps its own.
+ * at the goods' rates as {@link orderChargeLineSchema} parts.
+ * `per_rate_discount` (issue #926): that method, with the discount taken off the
+ * goods' nets line by line, so it lowers their VAT. Every order is placed under
+ * it; an order placed before keeps its own, with its discount taken off the
+ * gross and no VAT in it.
  */
-export const orderVatMethodSchema = z.enum(['per_rate', 'per_rate_charges']);
+export const orderVatMethodSchema = z.enum(['per_rate', 'per_rate_charges', 'per_rate_discount']);
 export type OrderVatMethod = z.infer<typeof orderVatMethodSchema>;
 
 /**
@@ -240,8 +251,8 @@ export type OrderChargeLine = z.infer<typeof orderChargeLineSchema>;
 
 /**
  * Issue #904 — both sides of every row of an order summary, so that a consumer
- * computes neither. Net rows: `subtotal`, `deliveryNet`, `paymentSurchargeNet`,
- * `taxTotal`, less `discountTotal`, make `total` exactly. Gross rows:
+ * computes neither. Net rows: `subtotal`, less `discountNet`, `deliveryNet`,
+ * `paymentSurchargeNet` and `taxTotal` make `total` exactly. Gross rows:
  * `subtotalGross`, `deliveryTotal`, `paymentSurcharge`, less `discountTotal`,
  * make it too. Every reply of this version carries them; optional so that an
  * older reply still parses.
@@ -253,6 +264,12 @@ const orderAmountRowFields = {
    * grosz, and the delivery and the surcharge stay the prices the buyer chose.
    */
   subtotalGross: z.number().finite().optional(),
+  /**
+   * The discount's net, what it takes off `subtotal` (issue #926); the VAT it
+   * lowers is already out of `taxTotal`. Equal to `discountTotal` on an order
+   * whose discount carries no VAT.
+   */
+  discountNet: z.number().finite().nonnegative().optional(),
   /** The delivery's net: the sum of its parts' nets. Equal to its gross on an order whose charges carry no VAT. */
   deliveryNet: z.number().finite().optional(),
   /** The payment surcharge's net, as {@link orderAmountRowFields.deliveryNet}. */
@@ -1495,6 +1512,13 @@ export interface OrderItemRecord {
   unitPrice: string;
   taxRate: string;
   lineTotal: string;
+  /**
+   * Issue #926 — what the order's discount took off this line, gross and net,
+   * as placement stored it. `'0.00'` or absent: nothing, or an order placed
+   * before the discount carried VAT, whose documents take it off the gross.
+   */
+  discountAmount?: string;
+  discountNet?: string;
   createdAt: Date;
 }
 

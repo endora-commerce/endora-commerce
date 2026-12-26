@@ -134,7 +134,7 @@ describe('checkout review preview lines and submit gate', () => {
       expect.stringContaining('20.00'), expect.stringContaining('5.00'),
     ]);
     expect([...summary!.rows].map((row) => row.cells[0]?.textContent)).toEqual([
-      'Products net', 'Delivery', 'Payment surcharge', 'VAT', 'Discount', 'Estimated total to pay',
+      'Products net', 'Discount', 'Delivery', 'Payment surcharge', 'VAT', 'Estimated total to pay',
     ]);
   });
 

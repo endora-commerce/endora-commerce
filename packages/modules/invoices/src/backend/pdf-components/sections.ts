@@ -269,6 +269,10 @@ export function lineItemsSection(
   if (showQty) cols.push({ key: 'qty', label: labels['pdf.column.quantity'], width: 32, right: true });
   if (showUnitNet) cols.push({ key: 'unitNet', label: labels['pdf.column.unitNet'], width: 50, right: true });
   if (showTaxRate) cols.push({ key: 'tax', label: labels['pdf.column.taxRate'], width: 32, right: true });
+  // Issue #926 — only on a document with a discounted line: the lines without one say nothing about it.
+  if (inv.lines.some((l) => (l.discountNet ?? 0) > 0)) {
+    cols.push({ key: 'discount', label: labels['pdf.column.discountNet'], width: 44, right: true });
+  }
   if (showNet) cols.push({ key: 'net', label: labels['pdf.column.net'], width: 56, right: true });
   if (showGross) cols.push({ key: 'gross', label: labels['pdf.column.gross'], width: 56, right: true });
 
@@ -310,6 +314,9 @@ export function lineItemsSection(
           break;
         case 'tax':
           row.push(cell(pct(l.taxRate), true));
+          break;
+        case 'discount':
+          row.push(cell(money(l.discountNet ?? 0), true));
           break;
         case 'net':
           row.push(cell(money(l.netValue), true));

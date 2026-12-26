@@ -41,15 +41,16 @@ const input = (language: string, discount = true) => ({
     },
     paymentRendererKey: null,
     subtotal: '100.00',
-    taxTotal: '26.17',
+    taxTotal: '24.31',
     discountTotal: discount ? '10.00' : '0.00',
+    discountNet: discount ? 8.13 : 0,
     deliveryTotal: '12.00',
     total: '130.00',
     side: 'net' as const,
     subtotalGross: 123,
     deliveryNet: 9.76,
-    paymentSurchargeNet: 4.07,
-    vatRows: [{ taxRate: 0.23, netTotal: 113.83, vatAmount: 26.17, grossTotal: 140 }],
+    paymentSurchargeNet: 4.06,
+    vatRows: [{ taxRate: 0.23, netTotal: 113.83, vatAmount: 24.31, grossTotal: 140 }],
     currency: 'PLN',
     promotionCode: discount ? 'SAVE10' : null,
     deliveryAddress: {
@@ -86,8 +87,8 @@ describe('order confirmation — the language is a parameter (issue #95)', () =>
     expect(mail.text).toBe(
       'Dziękujemy za zamówienie.\n\nZamówienie: ORD-1042\n\nProdukty:\n  2 × Widget (SKU-1) — 98.40 PLN' +
         '\n\nMetoda dostawy: Kurier — 12.00 PLN\nMetoda płatności: Za pobraniem (+5.00 PLN)' +
-        '\n\nZastosowane rabaty:\n  SAVE10: -10.00 PLN' +
-        '\n\nPodsumowanie:\n  Suma częściowa netto: 100.00 PLN\n  Dostawa netto: 9.76 PLN\n  Dopłata za płatność netto: 4.07 PLN\n  VAT 23%: 26.17 PLN\n  Rabat: -10.00 PLN\n  Razem brutto: 130.00 PLN' +
+        '\n\nZastosowane rabaty:\n  SAVE10: -10.00 PLN brutto' +
+        '\n\nPodsumowanie:\n  Suma częściowa netto: 100.00 PLN\n  Rabat netto: -8.13 PLN\n  Dostawa netto: 9.76 PLN\n  Dopłata za płatność netto: 4.06 PLN\n  VAT 23%: 24.31 PLN\n  Razem brutto: 130.00 PLN' +
         ADDRESSES_PL,
     );
     expect(buildOrderConfirmationEmail(input('pl-PL', false), renderers, prose).text).toContain(
@@ -105,7 +106,7 @@ describe('order confirmation — the language is a parameter (issue #95)', () =>
       'Order: ORD-1042',
       'Products:\n  2 × Widget (SKU-1) — 98.40 PLN',
       'Delivery method: Kurier — 12.00 PLN\nPayment method: Za pobraniem (+5.00 PLN)',
-      'Applied discounts:\n  SAVE10: -10.00 PLN',
+      'Applied discounts:\n  SAVE10: -10.00 PLN gross',
     ]);
     expect(mail.text).toContain('\n\nSummary:\n');
     expect(mail.text).toContain('\n\nShipping address:\n');

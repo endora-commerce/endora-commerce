@@ -311,6 +311,39 @@ function rateKey(rate: Exact): Exact {
 }
 
 /**
+ * `total` shared over `weights`, in cents: each share is `floor(total × w / Σw)`
+ * and the cents left over go one at a time to the largest remainders, a tie to
+ * the earlier one. The shares add up to `total` exactly, and where
+ * `total ≤ Σweights` no share exceeds its weight — so a discount spread by what
+ * the buyer still pays for each line never takes more than the line costs
+ * (issue #926). Weights are two-place, non-negative amounts; with no weight at
+ * all only a `total` of 0 can be shared.
+ */
+export function shareByWeight(total: string | number, weights: ReadonlyArray<string | number>): string[] {
+  const centsOf = (value: string | number) => {
+    const { digits } = round(exact(value), 2);
+    if (digits < 0n) throw new Error(`Not a non-negative amount: "${String(value)}"`);
+    return digits;
+  };
+  const cents = centsOf(total);
+  const parts = weights.map(centsOf);
+  const sum = parts.reduce((a, b) => a + b, 0n);
+  if (sum === 0n) {
+    if (cents !== 0n) throw new Error(`Nothing to share ${String(total)} over`);
+    return parts.map(() => '0.00');
+  }
+  const shares = parts.map((w, index) => ({ index, cents: (cents * w) / sum, remainder: (cents * w) % sum }));
+  const left = Number(cents - shares.reduce((acc, s) => acc + s.cents, 0n));
+  [...shares]
+    .sort((a, b) => (a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1))
+    .slice(0, left)
+    .forEach((s) => {
+      s.cents += 1n;
+    });
+  return shares.map((s) => render({ digits: s.cents, scale: 2 }));
+}
+
+/**
  * `total` shared over `parts` at `places`: each part rounded half-up, and the
  * cents the rounding gained or lost handed back one at a time — to the parts
  * rounded furthest below their exact value when cents are missing, to those
@@ -513,7 +546,8 @@ export interface ChargeByRate {
  *
  * The rules, in order:
  * 1. **Weights.** `W_r` is the sum of the goods nets at rate `r` (each net read
- *    at two places). The order-level discount is not taken off.
+ *    at two places) — what the goods are sold for, so the caller passes them
+ *    after the discount (issue #926).
  * 2. **Split each charge's gross `G`, in cents.** Each part is
  *    `floor(G × W_r / ΣW)`; the cents left over go one at a time to the largest
  *    remainders, a tie to the higher rate. The parts add up to `G` exactly; a
@@ -599,4 +633,132 @@ export function chargesByRate(input: {
     }
   }
   return answer;
+}
+
+/** A line as {@link lineGrossesPerRate} and {@link discountNetsByLine} read it. */
+export interface NetAtRate {
+  net: string | number;
+  rate: string | number;
+}
+
+/**
+ * What the buyer pays for each line, adding up per rate to the gross the one
+ * VAT method gives the rate (`vatByRate`): each line's exact gross rounded, and
+ * the cents that gains or loses handed back within the rate
+ * ({@link allocateHalfUp}). It is what a discount is spread by and capped at
+ * (issue #926), so 100 % off takes exactly what the goods cost. Not a line's
+ * stored gross, which is its own rounding.
+ */
+export function lineGrossesPerRate(lines: readonly NetAtRate[], unit: 'fraction' | 'percent'): string[] {
+  const grosses = lines.map(() => '0.00');
+  for (const own of linesByRate(lines, unit)) {
+    const factor = decimalSum(1, own.rate);
+    const shares = allocateHalfUp(
+      vatByRate(own.lines, 'fraction').gross,
+      own.lines.map((l) => decimalProduct(l.net, factor)),
+    );
+    own.lines.forEach((l, i) => {
+      grosses[l.index] = shares[i]!;
+    });
+  }
+  return grosses;
+}
+
+/**
+ * A discount's gross on each line (issue #926): the promotion engine's own
+ * answer (`PromotionApplication.lineDiscounts`) where it adds up to the discount
+ * and no line loses more than it costs; else — an engine that does not say —
+ * the discount spread by what the buyer pays for each line. Never more than the
+ * goods cost. The basket and the order both read it, so they agree.
+ */
+export function discountPerLine(input: {
+  lines: readonly NetAtRate[];
+  discount: string | number;
+  answered?: ReadonlyArray<string | number> | undefined;
+  unit: 'fraction' | 'percent';
+}): string[] {
+  const grosses = lineGrossesPerRate(input.lines, input.unit);
+  const all = moneySum(['0', ...grosses]);
+  const asked = roundHalfUp(input.discount);
+  const discount = compareDecimals(asked, all) > 0 ? all : asked;
+  const answered = input.answered?.map((d) => roundHalfUp(d));
+  const usable =
+    answered !== undefined &&
+    answered.length === grosses.length &&
+    answered.every((d, i) => compareDecimals(d, 0) >= 0 && compareDecimals(d, grosses[i]!) <= 0) &&
+    compareDecimals(moneySum(['0', ...answered]), discount) === 0;
+  return usable ? answered : shareByWeight(discount, grosses);
+}
+
+/**
+ * The net each line's gross discount takes off it (issue #926, ruling D1: a
+ * discount is a gross amount, the VAT is taken out of it). Per rate, the goods'
+ * net after the discount is the one whose gross is the row's gross less the
+ * discounts there (`netForGrossAtRate`), so no second VAT computation exists;
+ * where no net gives that gross the row is a grosz off. The difference is
+ * shared over the discounted lines by their discounts, a line taken off whole
+ * losing its whole net, and no line more than its net.
+ */
+export function discountNetsByLine(
+  lines: ReadonlyArray<NetAtRate & { discount: string | number }>,
+  unit: 'fraction' | 'percent',
+): string[] {
+  const nets = lines.map(() => '0.00');
+  const grosses = lineGrossesPerRate(lines, unit);
+  for (const own of linesByRate(lines, unit)) {
+    const rows = own.lines.map((l) => ({
+      ...l,
+      discount: roundHalfUp(lines[l.index]!.discount),
+      whole: compareDecimals(lines[l.index]!.discount, grosses[l.index]!) >= 0,
+    }));
+    const discount = moneySum(rows.map((r) => r.discount));
+    if (compareDecimals(discount, 0) <= 0) continue;
+    const row = vatByRate(own.lines, 'fraction');
+    const target = moneyDifference(row.gross, discount);
+    const kept = compareDecimals(target, 0) > 0 ? netForGrossAtRate(target, own.rate, 'fraction').net : '0.00';
+    const off = moneyDifference(row.net, kept);
+
+    const whole = rows.filter((r) => r.whole);
+    const partial = rows.filter((r) => !r.whole);
+    const rest = moneyDifference(off, moneySum(['0', ...whole.map((r) => r.net)]));
+    const fits =
+      compareDecimals(rest, 0) >= 0 && compareDecimals(rest, moneySum(['0', ...partial.map((r) => r.net)])) <= 0;
+    if (fits) for (const r of whole) nets[r.index] = r.net;
+    shareWithin(fits ? rest : off, fits ? partial : rows).forEach(({ index, share }) => {
+      nets[index] = share;
+    });
+  }
+  return nets;
+}
+
+/** `total` over the rows by their discounts, each at most its net; what a row cannot hold goes where there is room. */
+function shareWithin(
+  total: string,
+  rows: ReadonlyArray<{ index: number; net: string; discount: string }>,
+): Array<{ index: number; share: string }> {
+  if (compareDecimals(total, 0) <= 0) return rows.map(({ index }) => ({ index, share: '0.00' }));
+  const shares = shareByWeight(total, rows.map((r) => r.discount)).map((share, i) =>
+    compareDecimals(share, rows[i]!.net) > 0 ? rows[i]!.net : share,
+  );
+  const rest = moneyDifference(total, moneySum(shares));
+  const extra =
+    compareDecimals(rest, 0) > 0
+      ? shareByWeight(rest, rows.map((r, i) => moneyDifference(r.net, shares[i]!)))
+      : shares.map(() => '0.00');
+  return rows.map(({ index }, i) => ({ index, share: moneySum([shares[i]!, extra[i]!]) }));
+}
+
+/** The lines grouped by rate, each net at two places, with the index it came from. */
+function linesByRate(
+  lines: readonly NetAtRate[],
+  unit: 'fraction' | 'percent',
+): Array<{ rate: string; lines: Array<{ net: string; rate: string; index: number }> }> {
+  const groups = new Map<string, Array<{ net: string; rate: string; index: number }>>();
+  lines.forEach((line, index) => {
+    const rate = render(rateKey(rateFraction(line.rate, unit)));
+    const own = groups.get(rate) ?? [];
+    own.push({ net: roundHalfUp(line.net), rate, index });
+    groups.set(rate, own);
+  });
+  return [...groups].map(([rate, own]) => ({ rate, lines: own }));
 }

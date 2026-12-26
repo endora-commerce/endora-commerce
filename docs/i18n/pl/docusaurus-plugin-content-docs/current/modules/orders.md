@@ -894,8 +894,8 @@ wyświetlania; integracja, która je pomija, działa dalej.
 i każda z tych kwot jest tak podpisana. Podsumowanie pod pozycjami zależy od tego, w jakich cenach
 sklep pokazuje kupującemu ofertę:
 
-- kupujący, który widzi ceny netto, dostaje produkty, dostawę i dopłatę za płatność netto, VAT
-  według stawek, rabat i sumę brutto;
+- kupujący, który widzi ceny netto, dostaje produkty, rabat, dostawę i dopłatę za płatność netto,
+  VAT według stawek i sumę brutto;
 - kupujący, który widzi tylko ceny brutto, dostaje te same wiersze brutto, a pod sumą brutto
   zawarty w niej VAT według stawek.
 
@@ -923,13 +923,27 @@ podsumowania zawsze dają jego sumę.
 Zamówienie złożone przed tą zmianą ma dostawę i dopłatę bez VAT. Nigdy nie jest przeliczane:
 jego strony, faktury, korekty i zwroty pokazują je tak dalej.
 
+**Rabat na zamówieniu.** Kupon albo promocja to kwota brutto, razem z VAT, i obniża VAT towarów,
+których dotyczy. Każda pozycja dostaje swoją część rabatu (jaką, mówi dokumentacja promocji), a VAT
+liczy się od tego, co zostaje. Przykład: 10 % rabatu na towary za 100,00 netto z 23 % i 50,00 netto
+z 5 % (175,50 brutto) to 17,55. Towary kosztują wtedy 90,00 i 45,00 netto, VAT wynosi 20,70 i 2,25,
+a suma 157,95, czyli o 10 % mniej. Kupon na całą wartość towarów daje 0,00. Kupujący, który widzi
+ceny netto, widzi rabat netto, a przy kodzie kuponu jego kwotę brutto: kupon na 10,00 przy towarach
+z 23 % to wiersz 8,13 netto. Dostawa i dopłata nigdy nie są tak rabatowane, a na stawki dzieli się je
+według wartości netto towarów po rabacie.
+
+Zamówienie zapisuje rabat przy pozycjach (`discountAmount` brutto, `discountNet` netto) i tam
+pokazuje go faktura. Zamówienie złożone przed tą zmianą miało rabat odjęty od sumy brutto, bez VAT.
+Nigdy nie jest przeliczane, a jego dokumenty pokazują rabat tak dalej.
+
 **W API** każda odpowiedź z zamówieniem i oba podglądy sumy podają obie strony każdego wiersza,
-więc klient niczego nie liczy: `subtotal` i `subtotalGross`, `deliveryNet` i `deliveryTotal`,
+więc klient niczego nie liczy: `subtotal` i `subtotalGross`, `discountNet` i `discountTotal`, `deliveryNet` i `deliveryTotal`,
 `paymentSurchargeNet` i `paymentSurcharge` oraz `vatRows`, czyli VAT według stawek. `taxTotal` to
-cały VAT zamówienia, razem z VAT od dostawy i dopłaty. Wiersze netto plus `taxTotal` minus
-`discountTotal` dają `total`, tak samo wiersze brutto minus `discountTotal`. `chargeLines` to podział
+cały VAT zamówienia po rabacie, razem z VAT od dostawy i dopłaty. Wiersze netto minus `discountNet`
+plus `taxTotal` dają `total`, tak samo wiersze brutto minus `discountTotal`. `chargeLines` to podział
 obu opłat na stawki, a `null` na zamówieniu, które naliczyło je bez VAT. `vatMethod` w bazie danych
-mówi, według której reguły złożono zamówienie: `per_rate_charges` to ta reguła. `vatRows` ma wartość
+mówi, według której reguły złożono zamówienie: `per_rate_discount` to ta reguła, a `per_rate_charges` oznacza
+zamówienie, w którym VAT mają tylko dostawa i dopłata, a rabat nie. `vatRows` ma wartość
 `null` na zamówieniu sprzed 0.108.0, bo z jego pozycji nie da się odtworzyć VAT.
 
 **Dopłata za płatność.** Gdy metoda płatności miała *Dodatkową opłatę*, zamówienie kupującego,

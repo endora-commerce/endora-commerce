@@ -286,10 +286,11 @@ export class Order {
    * `null` for one placed before, whose stored totals are the rule of their day.
    * Read wherever what the order charged matters (returns), never recomputed.
    * `per_rate_charges` (issue #904) is `per_rate` with delivery and the payment
-   * surcharge taxed at the goods' rates as {@link chargeLines}: every order
-   * placed since.
+   * surcharge taxed at the goods' rates as {@link chargeLines};
+   * `per_rate_discount` (issue #926) is that one with the discount taken off the
+   * goods' nets, line by line: every order placed since.
    */
-  @Property({ type: 'string', length: 16, nullable: true })
+  @Property({ type: 'string', length: 24, nullable: true })
   vatMethod?: OrderVatMethod | null = null;
 
   /**

@@ -134,6 +134,15 @@ exactly as stored: the line's net, its rate and its share of the gross. An order
 placed before this rule charged them without VAT, and every document issued for
 it, now or later, keeps them on a 0 % line.
 
+**The discount is on the goods lines** (issue #926). A line shows its unit net
+price before the discount, the discount net (`discountNet`, the *Net discount*
+column of the PDF and of the admin's invoice, shown only when a line has one)
+and its net value after it, which is what its VAT is charged on. The nets and
+the VAT per rate add up to the invoice's total with no correcting line. A
+correction credits a returned unit's part of the discounted net. An order placed
+before this rule took its discount off the gross: every document issued for it
+keeps one discount line at 0 %, and only such orders have one.
+
 An **amount withheld on a return** — the operator approved less than the
 default refund — is a fee or damages, as the operator declares it on the
 return line (see *Returns*). A **fee** is part of the goods'
@@ -292,8 +301,8 @@ per-rate VAT method, the correction is worked out from what the invoice keeps:
   correction itself then follows the rule, and what the invoice keeps may differ
   from it by 0.01 at that rate until the next correction. The money is always
   exact.
-- The returned goods' whole share of the order discount is credited back on a
-  0 % line, whatever amount was approved, and the goods are credited at the
+- On an order whose discount carries no VAT, the returned goods' whole share of
+  the order discount is credited back on a 0 % line, whatever amount was approved, and the goods are credited at the
   approved amount plus that share. What was withheld stays on the invoice at the
   goods' VAT rate, as an invoice issued after the return shows it. For example,
   on 3 × 10.01 at 23 % less a 6.94 discount, approving 5.00 for one unit credits

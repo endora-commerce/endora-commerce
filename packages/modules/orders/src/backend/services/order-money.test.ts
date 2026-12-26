@@ -7,7 +7,7 @@ import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMo
  * VAT method (owner ruling of 2026-10-24, `vatByRate`): per rate, VAT on the
  * sum of the nets at that rate, rounded half-up once; delivery and the
  * surcharge are grosses taxed at the goods' rates (issue #904); the total is
- * the nets + VAT − discount. A line's stored gross
+ * the nets after the discount + VAT (issue #926). A line's stored gross
  * (`lineTotal`) is its own rounding, `round(net × (1 + rate))`, informational
  * (owner ruling of 2026-10-24). `specs/pricing/worked-examples.md` §10.17.
  */
@@ -17,26 +17,18 @@ const totals = (lines: Array<{ unitPrice: string; quantity: number; taxRate: str
 describe('orderTotalsMoney', () => {
   it('rounds a lone line’s gross half-up on the exact product (G1, T1)', () => {
     expect(totals([{ unitPrice: '29.50', quantity: 1, taxRate: 0.23 }]).lines).toEqual([
-      { net: '29.50', gross: '36.29', taxRate: '0.2300' },
+      { net: '29.50', gross: '36.29', taxRate: '0.2300', discountAmount: '0.00', discountNet: '0.00' },
     ]);
     const t1 = totals([{ unitPrice: '0.70', quantity: 1, taxRate: 0.05 }]);
     expect([t1.taxTotal, t1.total, t1.lines[0]!.gross]).toEqual(['0.04', '0.74', '0.74']);
   });
 
   it('takes VAT per rate on the sum of the nets (V2: 7.01, total 40.81 — what the invoice says)', () => {
-    const t = totals(
-      [
-        { unitPrice: '29.50', quantity: 1, taxRate: 0.23 },
-        { unitPrice: '4.30', quantity: 1, taxRate: 0.05 },
-      ],
-      { discountTotal: '1.10' },
-    );
-    expect(t).toMatchObject({
-      subtotal: '33.80',
-      taxTotal: '7.01',
-      discountTotal: '1.10',
-      total: '39.71',
-    });
+    const t = totals([
+      { unitPrice: '29.50', quantity: 1, taxRate: 0.23 },
+      { unitPrice: '4.30', quantity: 1, taxRate: 0.05 },
+    ]);
+    expect(t).toMatchObject({ subtotal: '33.80', taxTotal: '7.01', total: '40.81' });
     expect(t.lines.map((l) => l.gross)).toEqual(['36.29', '4.52']);
   });
 
@@ -110,7 +102,7 @@ describe('orderTotalsMoney — charges at the goods’ rates', () => {
       const discountTotal = next(2) ? (Number(goods.total) / 3).toFixed(2) : '0';
       const t = totals(lines, { deliveryTotal, paymentSurcharge, discountTotal });
       const context = JSON.stringify({ lines, t });
-      expect(moneySum([t.subtotal, t.deliveryNet, t.paymentSurchargeNet, t.taxTotal, `-${t.discountTotal}`]), context).toBe(t.total);
+      expect(moneySum([t.subtotal, t.deliveryNet, t.paymentSurchargeNet, t.taxTotal, `-${t.discountNet}`]), context).toBe(t.total);
       expect(moneySum([t.subtotalGross, t.deliveryTotal, t.paymentSurcharge, `-${t.discountTotal}`]), context).toBe(t.total);
       expect(moneySum(t.vatRows.map((r) => r.vatAmount)), context).toBe(t.taxTotal);
       // One grosz per rate at most, as the VAT method allows.
@@ -121,6 +113,39 @@ describe('orderTotalsMoney — charges at the goods’ rates', () => {
   it('shows a charge as entered while there is no line to follow', () => {
     const t = totals([], { deliveryTotal: '15.99' });
     expect(orderSummaryNumbers(t)).toMatchObject({ subtotal: 0, taxTotal: 0, deliveryTotal: 15.99, deliveryNet: 15.99, total: 15.99, vatRows: [] });
+  });
+});
+
+/** Issue #926 — a discount is a gross amount that lowers the VAT of the lines it is on. */
+describe('orderTotalsMoney — the discount', () => {
+  const GOODS = [
+    { unitPrice: '100.00', quantity: 1, taxRate: 0.23 },
+    { unitPrice: '50.00', quantity: 1, taxRate: 0.05 },
+  ];
+
+  it('makes every line 10 % cheaper, and the VAT with it', () => {
+    const t = totals(GOODS, { discountTotal: '17.55' });
+    expect(t).toMatchObject({ subtotal: '150.00', discountTotal: '17.55', discountNet: '15.00', taxTotal: '22.95', total: '157.95' });
+    expect(t.lines.map((l) => [l.net, l.gross, l.discountAmount, l.discountNet])).toEqual([
+      ['100.00', '123.00', '12.30', '10.00'],
+      ['50.00', '52.50', '5.25', '5.00'],
+    ]);
+  });
+
+  it('ends at 0.00 with the whole value off, and never below', () => {
+    expect(totals(GOODS, { discountTotal: '175.50' })).toMatchObject({ taxTotal: '0.00', total: '0.00' });
+    expect(totals(GOODS, { discountTotal: '900.00' })).toMatchObject({ discountTotal: '175.50', total: '0.00' });
+  });
+
+  it('takes the engine’s answer per line', () => {
+    const t = totals(GOODS, { discountTotal: '52.50', lineDiscounts: [0, 52.5] });
+    expect([t.taxTotal, t.total, t.lines[1]!.discountNet]).toEqual(['23.00', '123.00', '50.00']);
+  });
+
+  it('splits the delivery by the goods’ net after the discount', () => {
+    const t = totals(GOODS, { discountTotal: '52.50', lineDiscounts: [0, 52.5], deliveryTotal: '15.99' });
+    expect(t.chargeLines.map((c) => [Number(c.rate), c.gross])).toEqual([[0.23, '15.99']]);
+    expect(t.total).toBe('138.99');
   });
 });
 
@@ -152,6 +177,7 @@ describe('orderAmountRows — a stored order', () => {
       orderAmountRows({ ...t, vatMethod: 'per_rate_charges', paymentMethodSnapshot: { additionalPrice: '2.50' } }, items),
     ).toEqual({
       subtotalGross: Number(t.subtotalGross),
+      discountNet: 0,
       deliveryNet: 13,
       paymentSurchargeNet: Number(t.paymentSurchargeNet),
       vatRows: t.vatRows,
@@ -163,8 +189,27 @@ describe('orderAmountRows — a stored order', () => {
       orderAmountRows({ vatMethod: 'per_rate', taxTotal: '23.00', deliveryTotal: '15.99', total: '138.99', chargeLines: null }, items),
     ).toEqual({
       subtotalGross: 123,
+      discountNet: 0,
       deliveryNet: 15.99,
       paymentSurchargeNet: 0,
+      vatRows: [{ taxRate: 0.23, netTotal: 100, vatAmount: 23, grossTotal: 123 }],
+    });
+  });
+
+  it('reads the discount’s net from the lines, and an older order’s discount as untaxed', () => {
+    const t = totals([{ unitPrice: '100.00', quantity: 1, taxRate: 0.23 }], { discountTotal: '10.00' });
+    const discounted = [{ ...items[0]!, discountAmount: '10.00', discountNet: '8.13' }];
+    expect(orderAmountRows({ ...t, vatMethod: 'per_rate_discount' }, discounted)).toEqual({
+      subtotalGross: 123,
+      discountNet: 8.13,
+      deliveryNet: 0,
+      paymentSurchargeNet: 0,
+      vatRows: [{ taxRate: 0.23, netTotal: 91.87, vatAmount: 21.13, grossTotal: 113 }],
+    });
+    const before = { vatMethod: 'per_rate_charges' as const, taxTotal: '23.00', discountTotal: '10.00', deliveryTotal: '0.00', total: '113.00', chargeLines: [] };
+    expect(orderAmountRows(before, items)).toMatchObject({
+      subtotalGross: 123,
+      discountNet: 10,
       vatRows: [{ taxRate: 0.23, netTotal: 100, vatAmount: 23, grossTotal: 123 }],
     });
   });

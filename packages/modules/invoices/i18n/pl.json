@@ -73,6 +73,7 @@
   "pdf.column.quantity": "Ilość",
   "pdf.column.unitNet": "Cena netto",
   "pdf.column.taxRate": "Stawka",
+  "pdf.column.discountNet": "Rabat netto",
   "pdf.column.net": "Wartość netto",
   "pdf.column.gross": "Wartość brutto",
   "pdf.vat.rate": "Stawka VAT",

@@ -1429,6 +1429,7 @@ export class OrderService {
     let charged = { deliveryTotal: roundHalfUp(input.deliveryCost), discountTotal: '0.00' };
     let appliedPromotionCode: string | null = null;
     let appliedPromotions: PromotionApplication['appliedPromotions'] = [];
+    let lineDiscounts: number[] | undefined;
     if (this.promotion) {
       const snapshot: CartSnapshot = {
         organizationId: input.organizationId,
@@ -1457,6 +1458,7 @@ export class OrderService {
         });
         appliedPromotionCode = input.appliedPromotionCode ?? null;
         appliedPromotions = application.appliedPromotions;
+        lineDiscounts = application.lineDiscounts;
       }
     }
 
@@ -1473,6 +1475,7 @@ export class OrderService {
       deliveryTotal: charged.deliveryTotal,
       paymentSurcharge: input.paymentSurcharge,
       discountTotal: charged.discountTotal,
+      lineDiscounts,
     });
 
     return {
@@ -2922,7 +2925,7 @@ export class OrderService {
           // Issue #417 — placed under the per-rate VAT method.
           // Issue #904 — with delivery and the surcharge at the goods' rates, as
           // `chargeLines` splits them.
-          vatMethod: 'per_rate_charges',
+          vatMethod: 'per_rate_discount',
           chargeLines: money.chargeLines,
           ...(carry && carry.carried.length > 0 ? { customFieldValues: { ...carry.values } } : {}),
           ...(options?.customFieldValues
@@ -3054,6 +3057,9 @@ export class OrderService {
             position: laidOut?.position ?? index,
             taxRate: lineMoney.taxRate,
             lineTotal: lineMoney.gross,
+            // Issue #926 — what of the discount came off this line.
+            discountAmount: lineMoney.discountAmount,
+            discountNet: lineMoney.discountNet,
           });
         });
         await tx.persist(orderItems).flush();

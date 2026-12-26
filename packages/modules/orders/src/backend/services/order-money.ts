@@ -3,6 +3,8 @@ import {
   compareDecimals,
   decimalDifference,
   decimalSum,
+  discountNetsByLine,
+  discountPerLine,
   lineAmountHalfUp,
   moneyDifference,
   moneySum,
@@ -28,6 +30,9 @@ export interface OrderLineMoney {
   gross: string;
   /** The rate at four places. */
   taxRate: string;
+  /** Issue #926 — what the discount takes off the line, gross and net. `net` and `gross` above are before it. */
+  discountAmount: string;
+  discountNet: string;
 }
 
 /**
@@ -43,11 +48,13 @@ export interface OrderLineMoney {
  * `chargesByRate` splits it over the goods' rates (`chargeLines`), and the VAT
  * total is the goods' and the charges' together:
  *
- *     subtotal + deliveryNet + paymentSurchargeNet + taxTotal − discountTotal = total
+ *     subtotal − discountNet + deliveryNet + paymentSurchargeNet + taxTotal = total
  *
- * exactly. The discount is subtracted from the gross, without tax of its own
- * (issue #926). Where the VAT method cannot produce a rate's gross the total is
- * a grosz off "goods gross + charges" (owner ruling E-904-6 of 2026-11-08);
+ * exactly. **The discount lowers the VAT** (issue #926): a gross amount, on the
+ * lines the promotion engine answered it for, whose net comes off the goods'
+ * nets (`discountNetsByLine`) before the VAT and before the charges' split.
+ * Where the VAT method cannot produce a rate's gross the total is
+ * a grosz off "goods gross + charges" or "goods gross − discount" (owner ruling E-904-6 of 2026-11-08);
  * `subtotalGross`, what the goods come to beside the charges and the discount
  * the buyer was shown, takes that grosz, so the gross figures add up as well:
  *
@@ -68,12 +75,23 @@ export function orderTotalsMoney(input: {
   paymentSurcharge: string | number;
   /** The discount on the goods. One on the delivery is already out of `deliveryTotal`. */
   discountTotal: string | number;
+  /**
+   * What of it comes off each line, in the lines' order. Absent, or not adding
+   * up to `discountTotal`: it is spread by what the buyer pays for each line.
+   */
+  lineDiscounts?: ReadonlyArray<string | number> | undefined;
 }): OrderTotalsMoney {
   const nets = input.lines.map((l) => lineAmountHalfUp(l.unitPrice, l.quantity));
-  const goods = input.lines.map((l, i) => ({ net: nets[i]!, rate: l.taxRate }));
+  const priced = input.lines.map((l, i) => ({ net: nets[i]!, rate: l.taxRate }));
+  const discounts = discountPerLine({ lines: priced, discount: input.discountTotal, answered: input.lineDiscounts, unit: 'fraction' });
+  const discountNets = discountNetsByLine(
+    priced.map((l, i) => ({ ...l, discount: discounts[i]! })),
+    'fraction',
+  );
+  const goods = priced.map((l, i) => ({ net: moneyDifference(l.net, discountNets[i]!), rate: l.rate }));
   const deliveryTotal = roundHalfUp(input.deliveryTotal);
   const paymentSurcharge = roundHalfUp(input.paymentSurcharge);
-  const discountTotal = roundHalfUp(input.discountTotal);
+  const discountTotal = moneySum(['0', ...discounts]);
   const chargeLines: OrderChargeLine[] =
     goods.length === 0
       ? []
@@ -87,7 +105,8 @@ export function orderTotalsMoney(input: {
         });
   const vat = vatByRate([...goods, ...chargeLines], 'fraction');
   const untaxed = goods.length === 0 ? moneySum([deliveryTotal, paymentSurcharge]) : '0.00';
-  const total = roundHalfUp(decimalDifference(decimalSum(vat.gross, untaxed), discountTotal));
+  const total = moneySum([vat.gross, untaxed]);
+  const rounded = vatByRate(priced, 'fraction').lines;
   return {
     subtotal: moneySum(nets),
     subtotalGross: goodsGross({ total, discountTotal, deliveryTotal, paymentSurcharge }),
@@ -97,13 +116,16 @@ export function orderTotalsMoney(input: {
     paymentSurcharge,
     paymentSurchargeNet: goods.length === 0 ? paymentSurcharge : chargeNet(chargeLines, 'payment_surcharge'),
     discountTotal,
+    discountNet: moneySum(['0', ...discountNets]),
     total,
     chargeLines,
     vatRows: vatRowsOf(vat.rows),
     lines: input.lines.map((l, i) => ({
       net: nets[i]!,
-      gross: vat.lines[i]!.gross,
+      gross: rounded[i]!.gross,
       taxRate: roundHalfUp(l.taxRate, 4),
+      discountAmount: discounts[i]!,
+      discountNet: discountNets[i]!,
     })),
   };
 }
@@ -121,6 +143,8 @@ export interface OrderTotalsMoney {
   paymentSurcharge: string;
   paymentSurchargeNet: string;
   discountTotal: string;
+  /** What the discount takes off `subtotal`. */
+  discountNet: string;
   total: string;
   /** The charges' parts per rate, as `orders.charge_lines` stores them. */
   chargeLines: OrderChargeLine[];
@@ -141,6 +165,7 @@ export function orderSummaryNumbers(money: OrderTotalsMoney) {
     paymentSurchargeNet: Number(money.paymentSurchargeNet),
     vatRows: money.vatRows,
     discountTotal: Number(money.discountTotal),
+    discountNet: Number(money.discountNet),
     total: Number(money.total),
   };
 }
@@ -180,9 +205,10 @@ export interface StoredOrderAmounts {
 
 /**
  * The figures an order reply shows beside the stored totals, so that no
- * consumer computes them (issue #904): the goods' gross, each charge's net, and
- * the VAT per rate. Read from what the order stored. On an order placed before
- * its charges carried VAT, a charge's net is its gross.
+ * consumer computes them (issue #904): the goods' gross, the discount's net,
+ * each charge's net, and the VAT per rate. Read from what the order stored. On
+ * an order placed before its charges or its discount carried VAT, the net of
+ * each is its gross.
  *
  * `vatRows` is `null` where the stored lines do not reproduce the stored VAT —
  * an order placed before 0.108.0, or an imported one: rows that do not add up to
@@ -190,23 +216,46 @@ export interface StoredOrderAmounts {
  */
 export function orderAmountRows(
   order: StoredOrderAmounts,
-  items: ReadonlyArray<{ unitPrice: string; quantity: number; taxRate: string }>,
-): { subtotalGross: number; deliveryNet: number; paymentSurchargeNet: number; vatRows: VatSummaryRow[] | null } {
+  items: ReadonlyArray<DiscountedLine & { unitPrice: string; quantity: number; taxRate: string }>,
+): { subtotalGross: number; discountNet: number; deliveryNet: number; paymentSurchargeNet: number; vatRows: VatSummaryRow[] | null } {
   const paymentSurcharge = roundHalfUp(paymentSurchargeOf(order));
   const deliveryTotal = roundHalfUp(order.deliveryTotal);
   const parts = order.chargeLines ?? null;
   const vat = vatByRate(
-    [...items.map((it) => ({ net: lineAmountHalfUp(it.unitPrice, it.quantity), rate: it.taxRate })), ...(parts ?? [])],
+    [
+      ...items.map((it) => ({
+        net: moneyDifference(lineAmountHalfUp(it.unitPrice, it.quantity), it.discountNet ?? '0'),
+        rate: it.taxRate,
+      })),
+      ...(parts ?? []),
+    ],
     'fraction',
   );
   return {
     subtotalGross: Number(
       goodsGross({ total: order.total, discountTotal: order.discountTotal ?? '0', deliveryTotal, paymentSurcharge }),
     ),
+    discountNet: Number(orderDiscountNet(order.discountTotal ?? '0', items)),
     deliveryNet: Number(parts ? chargeNet(parts, 'delivery') : deliveryTotal),
     paymentSurchargeNet: Number(parts ? chargeNet(parts, 'payment_surcharge') : paymentSurcharge),
     vatRows: order.vatMethod && compareDecimals(vat.vat, order.taxTotal) === 0 ? vatRowsOf(vat.rows) : null,
   };
+}
+
+/** What a stored line carries of the order's discount; absent or `0` on an order placed before issue #926. */
+export interface DiscountedLine {
+  discountAmount?: string | null | undefined;
+  discountNet?: string | null | undefined;
+}
+
+/**
+ * What an order's discount takes off its goods' net, from what was stored: the
+ * lines' nets, or — on an order placed before its discount carried VAT, whose
+ * lines name none of it — the whole amount.
+ */
+export function orderDiscountNet(discountTotal: string | number, items: readonly DiscountedLine[]): string {
+  const onLines = items.some((it) => compareDecimals(it.discountAmount ?? '0', 0) > 0);
+  return onLines ? moneySum(items.map((it) => it.discountNet ?? '0')) : roundHalfUp(discountTotal);
 }
 
 function goodsGross(o: { total: string; discountTotal: string; deliveryTotal: string; paymentSurcharge: string }): string {

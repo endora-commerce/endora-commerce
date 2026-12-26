@@ -325,6 +325,8 @@ export function toOrderItemRecord(item: OrderItem): OrderItemRecord {
     unitPrice: item.unitPrice,
     taxRate: item.taxRate,
     lineTotal: item.lineTotal,
+    discountAmount: item.discountAmount,
+    discountNet: item.discountNet,
     createdAt: item.createdAt,
   };
 }

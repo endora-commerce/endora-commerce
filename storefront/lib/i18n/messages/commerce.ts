@@ -30,6 +30,7 @@ export const commerce = defineMessages({
     'commerce.common.subtotal': 'Subtotal',
     'commerce.common.discount': 'Discount',
     'commerce.common.discountWithCode': 'Discount ({code})',
+    'commerce.common.discountWithCodeGross': 'Discount ({code}, {amount} gross)',
     'commerce.common.total': 'Total',
     'commerce.common.submitForApproval': 'Submit for approval',
     'commerce.common.loading': 'Loading…',
@@ -133,6 +134,8 @@ export const commerce = defineMessages({
     'commerce.checkout.review': 'Review',
     // Issue #904 — an order's summary; `{rate}` arrives with its own space, or empty.
     'order.totals.products': 'Products',
+    // Issue #926 — the discount's net in the row, the coupon's gross amount beside its code.
+    'order.totals.discountNetWithCode': 'Discount net ({code}, {amount} gross)',
     'order.totals.delivery': 'Delivery',
     'order.totals.surcharge': 'Payment surcharge',
     'order.totals.vat': 'VAT{rate}',
@@ -402,6 +405,7 @@ export const commerce = defineMessages({
     'commerce.common.subtotal': 'Suma częściowa',
     'commerce.common.discount': 'Rabat',
     'commerce.common.discountWithCode': 'Rabat ({code})',
+    'commerce.common.discountWithCodeGross': 'Rabat ({code}, {amount} brutto)',
     'commerce.common.total': 'Razem',
     'commerce.common.submitForApproval': 'Zgłoś do akceptacji',
     'commerce.common.loading': 'Wczytywanie…',
@@ -500,6 +504,7 @@ export const commerce = defineMessages({
     'commerce.checkout.creditExceeded': 'Wartość koszyka ({total}) przekracza dostępny limit kredytowy. Wybierz inną metodę płatności, zmniejsz wartość koszyka lub skontaktuj się z obsługą w sprawie podwyższenia limitu.',
     'commerce.checkout.review': 'Przegląd zamówienia',
     'order.totals.products': 'Produkty',
+    'order.totals.discountNetWithCode': 'Rabat netto ({code}, {amount} brutto)',
     'order.totals.delivery': 'Dostawa',
     'order.totals.surcharge': 'Dopłata za płatność',
     'order.totals.vat': 'VAT{rate}',

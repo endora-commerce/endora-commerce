@@ -64,9 +64,9 @@ describe('the order table names net and gross (issue #3222)', () => {
     expect(all[0]).toEqual(['Product', 'Qty', 'Unit price net', 'Line total gross']);
     expect(all.slice(3)).toEqual([
       ['Products net', 'PLN 47.50'],
+      ['Discount', '−PLN 5.00'],
       ['Delivery', 'PLN 15.00'],
       ['VAT', 'PLN 10.93'],
-      ['Discount', '−PLN 5.00'],
       ['Total gross', 'PLN 68.43'],
     ]);
   });
@@ -117,9 +117,10 @@ describe('the order table names net and gross (issue #3222)', () => {
     deliveryNet: 13,
     paymentSurcharge: 2.5,
     paymentSurchargeNet: 2.04,
-    taxTotal: 10.24,
-    vatRows: [{ taxRate: 0.23, netTotal: 44.54, vatAmount: 10.24, grossTotal: 54.78 }],
+    taxTotal: 9.31,
+    vatRows: [{ taxRate: 0.23, netTotal: 40.47, vatAmount: 9.31, grossTotal: 49.78 }],
     discountTotal: 5,
+    discountNet: 4.07,
     total: 49.78,
   };
 
@@ -127,10 +128,10 @@ describe('the order table names net and gross (issue #3222)', () => {
     const totals = table(TAXED, 'en-US').slice(2);
     expect(totals).toEqual([
       ['Products net', 'PLN 29.50'],
+      ['Discount net', '−PLN 4.07'],
       ['Delivery net', 'PLN 13.00'],
       ['Payment surcharge net', 'PLN 2.04'],
-      ['VAT 23%', 'PLN 10.24'],
-      ['Discount', '−PLN 5.00'],
+      ['VAT 23%', 'PLN 9.31'],
       ['Total gross', 'PLN 49.78'],
     ]);
     expect(totals.slice(0, -1).reduce((sum, row) => sum + figure(row[1]!), 0)).toBeCloseTo(49.78, 2);
@@ -140,11 +141,11 @@ describe('the order table names net and gross (issue #3222)', () => {
     const totals = rows(<OrderItemsTable order={TAXED} locale="pl-PL" side="gross" />).slice(2);
     expect(totals).toEqual([
       ['Produkty brutto', '36,29 zł'],
+      ['Rabat brutto', '−5,00 zł'],
       ['Dostawa brutto', '15,99 zł'],
       ['Dopłata za płatność brutto', '2,50 zł'],
-      ['Rabat', '−5,00 zł'],
       ['Razem brutto', '49,78 zł'],
-      ['w tym VAT 23%', '10,24 zł'],
+      ['w tym VAT 23%', '9,31 zł'],
     ]);
   });
 

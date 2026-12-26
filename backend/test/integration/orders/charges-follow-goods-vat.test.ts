@@ -203,7 +203,7 @@ describe('orders — delivery and surcharge at the goods’ VAT rates (#904) [in
       ]);
     }
     const [stored] = await sql<{ vat_method: string }>(`select "vat_method" from "orders" where "id" = ?`, [order.id]);
-    expect(stored!.vat_method).toBe('per_rate_charges');
+    expect(stored!.vat_method).toBe('per_rate_discount');
   });
 
   it('adds up on every document with a payment surcharge as well', async () => {

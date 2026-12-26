@@ -24,7 +24,7 @@ export type InvoiceLineKind = (typeof INVOICE_LINE_KINDS)[number];
 @Entity({ tableName: 'invoice_lines' })
 @Index({ properties: ['invoiceId', 'ordinal'] })
 export class InvoiceLine {
-  [OptionalProps]?: 'id' | 'orderItemId' | 'lineKind';
+  [OptionalProps]?: 'id' | 'orderItemId' | 'lineKind' | 'discountNet';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -50,6 +50,15 @@ export class InvoiceLine {
 
   @Property({ type: 'decimal', precision: 5, scale: 4 })
   taxRate!: string;
+
+  /**
+   * Issue #926 — the discount this goods line carries, net: `netValue` is
+   * `quantity × unitNetPrice` less it. `0` on every other line, and on a line
+   * issued before the discount lowered the VAT, whose document states it on a
+   * `discount` line of its own.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, default: '0' })
+  discountNet: string = '0';
 
   @Property({ type: 'decimal', precision: 14, scale: 2 })
   netValue!: string;

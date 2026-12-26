@@ -145,6 +145,13 @@ export const invoiceLineSchema = z.object({
   quantity: z.number().finite(),
   unitNetPrice: z.number().finite(),
   taxRate: z.number().finite().describe('Fractional VAT rate, e.g. 0.23 for 23%'),
+  /**
+   * Issue #926 — the discount the line carries, net (KSeF's `P_10`): `netValue`
+   * is `quantity × unitNetPrice` less it. 0 on a line without one; absent from a
+   * producer that states its discounts otherwise.
+   */
+  discountNet: z.number().finite().nonnegative().optional(),
+  /** The line's net after its discount: what the VAT is charged on. */
   netValue: z.number().finite(),
   grossValue: z.number().finite(),
   /**
