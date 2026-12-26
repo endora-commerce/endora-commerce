@@ -203,6 +203,7 @@ describe('shipments — the shipment-created notifier reports what happened (#78
       orderRead: refusing,
       customerAccountRead: customerAccountReadPort(null),
       getTransactionalEmailSender: () => new CapturingSender(),
+      settings: { get: (async () => []) as never },
       log: (message, context) => logged.push({ message, context }),
     });
 
