@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { formatMoney } from '@endora-commerce/admin-kit/lib';
-import { DateInput, Input, Label } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, DateInput, Input, Label } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import type { SettlementPrefill, SettlementRequest } from '@endora-commerce/contracts';
 
@@ -37,6 +37,17 @@ export function RefundMadeFields({ value, onChange }: { value: RefundMade; onCha
         <DateInput id={`${id}-date`} value={value.date} required onChange={(date) => onChange({ ...value, date })} />
       </div>
     </div>
+  );
+}
+
+/** Another refund of the payment is known only by an operator's word, so the amounts do not speak for this one. */
+export function OtherStatedMadeWarning({ prefill }: { prefill: SettlementPrefill }): ReactNode {
+  const tr = useTranslation('returns');
+  if (!prefill.refundUnconfirmed?.otherStatedMade) return null;
+  return (
+    <Alert variant="warning">
+      <AlertDescription>{tr('detail.refundUnconfirmed.otherStatedMade')}</AlertDescription>
+    </Alert>
   );
 }
 

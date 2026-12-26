@@ -15,7 +15,7 @@ function attempts(over: { refund?: unknown; credit?: unknown; correction?: unkno
 }
 const credit = (amount: string, resolution = 'credit', reservationLowered = '0.00') => ({ amount, resolution, reservationLowered });
 const by = (resolutionType: 'refund' | 'credit', lowersDebt = false) => ({ resolutionType, lowersDebt });
-const refund = (state: string) => ({ state, amount: '50.00', reported: '0.00' });
+const refund = (state: string) => ({ state, amount: '50.00', reported: '0.00', otherStatedMade: false });
 
 describe('what an unfinished settlement left behind (#2903)', () => {
   it('finds the refund, the credit or the correction of an attempt that stored no decision', async () => {
@@ -47,6 +47,9 @@ describe('what an unfinished settlement left behind (#2903)', () => {
     expect(await ask({ refund: refund('failed') }, { createCorrection: true })).toBe('allowed');
     // The provider reported a refund that may be this one.
     expect(await ask({ refund: { ...refund('pending'), reported: '20.00' } })).toBe('partly_reported');
+    // Another refund is known only by an operator's word, so the amounts do not say whether this one was made.
+    const beside = { ...refund('pending'), otherStatedMade: true };
+    expect(await attempts({ refund: beside }).service.refundUnconfirmed('c', null)).toMatchObject({ notMade: 'allowed', otherStatedMade: true });
     // The correction is issued after the money, and a switched-off invoices may know of one.
     expect(await ask({ refund: refund('pending'), correction })).toBe('corrected');
     const off = { refund: refund('pending'), off: ['invoices'], absent: ['invoices'] };

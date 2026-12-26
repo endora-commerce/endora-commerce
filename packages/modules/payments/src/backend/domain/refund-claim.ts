@@ -76,14 +76,16 @@ export function reportedElsewhere(refundedAmount: string, others: RefundEvidence
 
 /**
  * What became of a refund, the provider's own reports included (issue #2903).
- * Its webhook moves the payment's refunded total and names no record, so an
- * unconfirmed refund **was made** when the total holds it beyond what was
- * reported before, the other issued refunds and the other unconfirmed ones.
- * `reported` is what the total holds beyond the first two: above zero on a
- * refund that stays `pending`, it may have been made.
+ * Its webhook moves the payment's refunded total and names no record, and it can
+ * come late or count one refund twice. So the total says that an unconfirmed
+ * refund **was made** only when it can be no other's: the payment has no other
+ * refund record, nothing was reported before this one was asked for, and the
+ * total holds all of it. A record that did not keep the second is never taken
+ * for made.
  *
- * A record from before `reportedElsewhere` was kept is never taken for made: the
- * total may be an earlier refund's.
+ * `reported` is what the total holds beyond the earlier reports and the other
+ * issued refunds: above zero on a refund that stays `pending`, the operator says
+ * what it is.
  */
 export function refundStanding(input: RefundEvidence): { state: RefundRecordState; reported: string } {
   const { record, others } = input;
@@ -91,8 +93,8 @@ export function refundStanding(input: RefundEvidence): { state: RefundRecordStat
   if (input.refundedAmount === null) return { state: 'pending', reported: '0.00' };
   const explained = moneySum([record.reportedElsewhere ?? '0.00', issuedTotal(others)]);
   const reported = notBelowZero(moneyDifference(input.refundedAmount, explained));
-  const surelyThis = moneyDifference(reported, moneySum(others.filter(isUnconfirmed).map((r) => r.amount)));
-  const made = record.reportedElsewhere !== null && compareDecimals(surelyThis, record.amount) >= 0;
+  const alone = others.length === 0 && record.reportedElsewhere !== null && compareDecimals(record.reportedElsewhere, 0) === 0;
+  const made = alone && compareDecimals(reported, record.amount) >= 0;
   return { state: made ? 'issued' : 'pending', reported };
 }
 

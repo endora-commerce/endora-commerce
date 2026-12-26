@@ -183,11 +183,11 @@ describe('refundStanding', () => {
     ['reported in full', '100.00', [], 'issued', '100.00'],
     ['reported in part', '40.00', [], 'pending', '40.00'],
     ['reported, and explained by an issued refund', '50.00', [other('issued')], 'pending', '0.00'],
-    ['reported beside an issued refund', '150.00', [other('issued')], 'issued', '100.00'],
+    ['reported beside an issued refund, whose own report may be late', '150.00', [other('issued')], 'pending', '100.00'],
     ['reported, and it may be another unconfirmed one', '100.00', [other('pending')], 'pending', '100.00'],
     ['reported, and it may be an old failure nothing confirms', '100.00', [other('failed')], 'pending', '100.00'],
-    ['reported with all the unconfirmed ones', '150.00', [other('pending')], 'issued', '150.00'],
-    ['reported beside a refund confirmed as not made', '100.00', [other('failed', true)], 'issued', '100.00'],
+    ['reported with all the unconfirmed ones', '150.00', [other('pending')], 'pending', '150.00'],
+    ['reported beside a refund confirmed as not made', '100.00', [other('failed', true)], 'pending', '100.00'],
     ['no paid payment to report on', null, [], 'pending', '0.00'],
   ] as const)('%s', (_name, refunded, others, state, reported) => {
     expect(standing(refunded, [...others])).toEqual({ state, reported });
@@ -197,7 +197,7 @@ describe('refundStanding', () => {
     expect(reportedElsewhere('120.00', [other('issued')])).toBe('70.00');
     expect(reportedElsewhere('20.00', [other('issued')])).toBe('0.00');
     expect(standing('100.00', [], { reportedElsewhere: '100.00' })).toEqual({ state: 'pending', reported: '0.00' });
-    expect(standing('200.00', [], { reportedElsewhere: '100.00' })).toEqual({ state: 'issued', reported: '100.00' });
+    expect(standing('200.00', [], { reportedElsewhere: '100.00' })).toEqual({ state: 'pending', reported: '100.00' });
   });
 
   it('never takes a record that did not keep that for made', () => {

@@ -1034,7 +1034,8 @@ export type SettlementDecisionView = z.infer<typeof settlementDecisionViewSchema
  * confirms, and whether the operator may state that it was not made:
  * - `allowed`;
  * - `partly_reported` — the provider has reported refunds on the payment
- *   (`reported`) that no other return explains, and they do not settle this one;
+ *   (`reported`) that no other return explains, and nothing says that they are
+ *   this one;
  * - `corrected` — the case's corrective invoice was issued, which happens only
  *   after its money moved;
  * - `invoices_off` — `invoices` is switched off, and may know of such an invoice.
@@ -1045,6 +1046,11 @@ export const refundUnconfirmedSchema = z.object({
   amount: z.number().finite().nonnegative(),
   reported: z.number().finite().nonnegative(),
   notMade: z.enum(['allowed', 'partly_reported', 'corrected', 'invoices_off']),
+  /**
+   * Another refund of the payment was stated as made by an operator, so what the
+   * provider reported says nothing about this one: the page warns of it.
+   */
+  otherStatedMade: z.literal(true).optional(),
 });
 export type RefundUnconfirmed = z.infer<typeof refundUnconfirmedSchema>;
 
@@ -1535,7 +1541,10 @@ export interface PaymentRefundRecordView {
   /** A two-place decimal string, as stored. */
   amount: string;
   currency: string;
-  /** `issued` also when the provider has reported it since, through the payment's refunded amount. */
+  /**
+   * `issued` also when the provider has reported it since, through the payment's
+   * refunded amount, and that report can be no other refund's.
+   */
   state: 'pending' | 'issued' | 'pending_manual' | 'failed';
   /**
    * What the provider has reported as refunded that no other refund of the
@@ -1543,6 +1552,12 @@ export interface PaymentRefundRecordView {
    * it may have been made, in whole or in part.
    */
   reported: string;
+  /**
+   * Another refund of the payment is recorded as made on an operator's word
+   * alone. The provider's report of either reads as the other's, so `reported`
+   * says nothing about this one.
+   */
+  otherStatedMade: boolean;
 }
 
 /**

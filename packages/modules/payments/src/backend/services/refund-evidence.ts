@@ -30,6 +30,8 @@ export interface RefundStanding {
   reported: string;
   /** The provider's reference of the refund it reported last, when it can only be this one. */
   reference: string | null;
+  /** Another refund of the payment is recorded as made on an operator's word alone. */
+  otherStatedMade: boolean;
 }
 
 /** What became of a recorded refund, with what the provider has reported on its payment since (issue #2903). */
@@ -48,5 +50,9 @@ export async function readRefundStanding(em: EntityManager, record: PaymentRefun
     others: others.map((r) => ({ amount: r.amount, state: r.state, result: r.result ?? null })),
   });
   const reference = others.length === 0 ? paid?.providerDetails?.['refundReference'] : null;
-  return { ...standing, reference: typeof reference === 'string' ? reference : null };
+  return {
+    ...standing,
+    reference: typeof reference === 'string' ? reference : null,
+    otherStatedMade: others.some((r) => r.state === 'issued' && r.result?.providerDetails?.['statedByOperator'] === true),
+  };
 }
