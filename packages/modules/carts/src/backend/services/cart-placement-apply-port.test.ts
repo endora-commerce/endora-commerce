@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { CartPlacementApplyService } from './cart-placement-apply-port.js';
 import { CartApprovalService } from './cart-approval-service.js';
-import type { CartAuditService } from './cart-audit-service.js';
 import type { CartLinePricing } from './cart-line-pricing.js';
 import type { CartApprovalStatus } from '../entities/cart.entity.js';
 
@@ -10,7 +10,7 @@ import type { CartApprovalStatus } from '../entities/cart.entity.js';
  * A placement refused for a price that moved stores the new price on the
  * buyer's basket (`refreshLinePrices`). The price is part of what an
  * approval covers, so an approved basket whose price is brought up to date
- * returns to pending approval, in the flush that writes the price; a basket
+ * returns to pending approval, in the Command that writes the price; a basket
  * whose prices did not move keeps its approval.
  */
 function harness(opts: { approvalStatus: CartApprovalStatus; currentUnitPrice: string }) {
@@ -45,10 +45,15 @@ function harness(opts: { approvalStatus: CartApprovalStatus; currentUnitPrice: s
     },
   };
   const recorded: Array<Record<string, unknown>> = [];
+  const tx = {
+    findOne: async () => cart,
+    find: async () => items,
+    create: (_entity: unknown, data: Record<string, unknown>) => data,
+    persist: (row: Record<string, unknown>) => void recorded.push(row),
+  };
+  const run = async (command: Command<unknown>) => (await command.run({ em: tx } as unknown as CommandContext)).result;
   const approval = new CartApprovalService(
-    (() => em) as unknown as () => EntityManager,
-    { recordWithin: (_em: unknown, rows: Array<Record<string, unknown>>) => recorded.push(...rows) } as unknown as CartAuditService,
-    ...([{}, {}, {}, {}, {}, {}] as unknown as [never, never, never, never, never, never]),
+    ...([() => em, {}, {}, {}, {}, {}, {}, { run }] as unknown as ConstructorParameters<typeof CartApprovalService>),
   );
   const linePricing = {
     contextFor: async () => ({}),
@@ -80,6 +85,15 @@ describe('CartPlacementApplyService.refreshLinePrices and approval', () => {
         toState: 'pending',
       }),
     ]);
+    expect(flushed()).toBe(0);
+  });
+
+  it('a basket outside approval stores the moved price in one flush and records nothing', async () => {
+    const { service, cart, items, recorded, flushed } = harness({ approvalStatus: 'not_required', currentUnitPrice: '12.0000' });
+    await service.refreshLinePrices({ cartId: 'cart-1', organizationId: 'org-1' });
+    expect(items[0]!.unitPrice).toBe('12.0000');
+    expect(cart.approvalStatus).toBe('not_required');
+    expect(recorded).toEqual([]);
     expect(flushed()).toBe(1);
   });
 

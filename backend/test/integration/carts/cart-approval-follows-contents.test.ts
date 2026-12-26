@@ -140,13 +140,14 @@ describe('carts — an approved cart returns to pending approval when its conten
   const basketCtx = () => ({ customerAccountId: MEMBER.id, organizationId: ORG, salesChannelId: channelId });
 
   /** A fresh member basket holding one line, submitted and approved by the administrator. */
-  async function approvedBasket(): Promise<string> {
+  async function approvedBasket(beforeSubmit?: (cartId: string) => Promise<void>): Promise<string> {
     await emptyCustomerBasket(h, { customerAccountId: MEMBER.id, salesChannelId: channelId });
     const add = await call(MEMBER, 'POST', '/api/v1/cart/items', { productId: SEED_PRODUCT_101_ID, quantity: 1 });
     expect(add.statusCode, add.body).toBe(200);
     const read = await call(MEMBER, 'GET', '/api/v1/cart');
     expect(read.statusCode, read.body).toBe(200);
     const cartId = (read.json() as { data: { id: string } }).data.id;
+    await beforeSubmit?.(cartId);
     const submit = await call(MEMBER, 'POST', '/api/v1/cart/submit-for-approval');
     expect(submit.statusCode, submit.body).toBe(200);
     const approve = await call(ADMIN, 'POST', `/api/v1/organization/carts/${cartId}/approve`, {});
@@ -179,6 +180,26 @@ describe('carts — an approved cart returns to pending approval when its conten
           order by "occurred_at", "id"`,
         [cartId],
       )) as Array<{ from_state: string; to_state: string }>;
+  }
+
+  /** The platform audit log's entries of the re-arm. */
+  async function rearmEntries(cartId: string): Promise<Array<Record<string, unknown>>> {
+    return h
+      .em()
+      .getConnection()
+      .execute(
+        `select "state_before", "state_after", "actor_customer_account_id" from "audit_log_entries"
+          where "object_id" = ? and "action" = 'cart.approval_resubmission_required'`,
+        [cartId],
+      );
+  }
+
+  async function linePrices(cartId: string): Promise<number[]> {
+    const rows = (await h
+      .em()
+      .getConnection()
+      .execute(`select "unit_price" from "cart_items" where "cart_id" = ?`, [cartId])) as Array<{ unit_price: string }>;
+    return rows.map((row) => Number(row.unit_price));
   }
 
   async function orderCount(): Promise<number> {
@@ -266,6 +287,46 @@ describe('carts — an approved cart returns to pending approval when its conten
         [OTHER_ORG, cartId],
       );
     await expectRefusedAsNotApproved(cartId);
+  });
+
+  it('a price refreshed after a refused placement stays, with the re-arm and one entry, while the order leaves nothing', async () => {
+    let current = 0;
+    // The basket is submitted and approved at a price that is not the current one.
+    const cartId = await approvedBasket(async (id) => {
+      [current] = (await linePrices(id)) as [number];
+      await h
+        .em()
+        .getConnection()
+        .execute(`update "cart_items" set "unit_price" = "unit_price" + 1 where "cart_id" = ?`, [id]);
+    });
+    expect(await linePrices(cartId)).toEqual([current + 1]);
+    const before = await orderCount();
+
+    const refused = await place();
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect((refused.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.CART_PRICE_CHANGED);
+
+    expect(await orderCount()).toBe(before);
+    expect(await linePrices(cartId)).toEqual([current]);
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 1 });
+    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'pending' }]);
+    expect(await rearmEntries(cartId)).toEqual([
+      {
+        state_before: { state: 'approved' },
+        state_after: { state: 'pending' },
+        actor_customer_account_id: MEMBER.id,
+      },
+    ]);
+  });
+
+  it('a basket outside approval is replaced by a reorder with no re-arm recorded', async () => {
+    const cartId = await approvedBasket();
+    const seed = [{ productId: SEED_PRODUCT_102_ID, quantity: 2, unitPrice: '10.00', currency: 'PLN' }];
+    // approved → pending → not_required, and then nothing left to re-arm.
+    for (let i = 0; i < 3; i += 1) await cartWritePortOf(h).replaceItemsForCustomer(basketCtx(), seed);
+    expect(await stored(cartId)).toMatchObject({ approval_status: 'not_required', lines: 1 });
+    expect(await resubmissions(cartId)).toHaveLength(2);
+    expect(await rearmEntries(cartId)).toHaveLength(2);
   });
 
   it('placement orders an approved basket whose lines and payer are those approved', async () => {
