@@ -150,7 +150,7 @@ describe.skipIf(!shouldRun)(
         payload: {
           organization: {
             name: 'Perf Member Sp. z o.o.',
-            taxId: 'PL1700000170',
+            taxId: 'PL1700000161',
             registeredAddress: {
               street: 'ul. Wydajna 1',
               city: 'Warszawa',

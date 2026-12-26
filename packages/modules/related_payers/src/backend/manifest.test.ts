@@ -100,6 +100,8 @@ describe('related_payers manifest', () => {
       'RELATED_PAYER_NOT_USABLE',
       'RELATED_PAYER_REQUEST_LIMIT',
       'RELATED_PAYER_REQUEST_DECIDED',
+      // Issue #3292 — a payer request naming a Polish tax ID whose last digit does not match.
+      'RELATED_PAYER_TAX_ID_INVALID',
     ]);
   });
 });

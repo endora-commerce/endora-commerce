@@ -65,7 +65,7 @@ let server: FixtureServer;
 let h: BackendServerHandle;
 let port: OrganizationCommandPort;
 let channel: string;
-const taxId = taxIdFactory('PL193G');
+const taxId = taxIdFactory();
 const admin: TenantContext = { mode: 'all', actor: { kind: 'admin', id: TEST_ADMIN_ID } };
 const asAdmin = <T>(fn: () => Promise<T>): Promise<T> => runWithTenantContext(admin, fn);
 const asImport = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('test: ERP customer-master import row', fn);

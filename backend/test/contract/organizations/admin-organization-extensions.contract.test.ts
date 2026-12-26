@@ -27,6 +27,7 @@ import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { withModuleOff } from '../../helpers/off-state.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/193-admin-form-extensions/` WP-E1, T043 (FR-013, SC-001; OD-178-6) —
@@ -54,8 +55,7 @@ describe('extensions on the organizations admin writes (193 T043)', () => {
   let h: BackendServerHandle;
   let channel: string;
   const stamp = Date.now().toString().slice(-8);
-  let seq = 0;
-  const taxId = (): string => `PL193E${stamp}${(seq++).toString().padStart(2, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
 
   const createBody = (name: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
     name,

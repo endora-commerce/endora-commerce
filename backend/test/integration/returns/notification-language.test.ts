@@ -90,6 +90,6 @@ describe('returns — the notification language comes from the case’s channel'
     // Polish subject rather than "not the English one" is what makes the failure
     // legible: a dropped resolver answers `en-US`, and the English subject is the
     // sentence that would arrive.
-    expect(mail!.subject).toContain('Twój zwrot został zaakceptowany');
+    expect(mail!.subject).toMatch(/^Twój zwrot \S+ został zaakceptowany$/);
   });
 });

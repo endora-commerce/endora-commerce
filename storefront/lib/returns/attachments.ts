@@ -42,6 +42,11 @@ export function fileRefusal(
   return null;
 }
 
+/** `PNG`, `PDF` — the kind of file its name says, or `null` when the name has no extension. */
+export function fileExtension(filename: string): string | null {
+  return /\.([a-z0-9]{2,5})$/i.exec(filename)?.[1]?.toUpperCase() ?? null;
+}
+
 /** `480 KB`, `12.4 MB` — in the reader's number format. */
 export function formatBytes(bytes: number, locale: string): string {
   if (bytes < MB) {

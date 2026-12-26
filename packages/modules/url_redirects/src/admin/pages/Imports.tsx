@@ -178,7 +178,7 @@ export function Imports(): ReactNode {
                     {result.conflicts.map((conflict) => (
                       <li key={conflict.ruleId}>
                         <Link to={`/url-redirects/${conflict.ruleId}`} className="font-mono text-xs text-primary hover:underline">
-                          {conflict.ruleId}
+                          {conflict.sourceDisplay}
                         </Link>
                       </li>
                     ))}

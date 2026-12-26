@@ -33,7 +33,7 @@ describe('return form — quantity', () => {
   it('asks the browser not to validate and normalises on the server instead', () => {
     const page = readFileSync(resolve(import.meta.dirname, '../../app/(account)/returns/new/page.tsx'), 'utf8');
     // 180 research R-13: the form posts to the route handler, which normalises the quantity.
-    expect(page).toMatch(/<form method="post" action="\/returns\/submit" encType="multipart\/form-data" noValidate/);
+    expect(page).toMatch(/<LocalizedForm method="post" action="\/returns\/submit" encType="multipart\/form-data" noValidate/);
     const form = new FormData();
     form.set('orderId', '00000000-0000-4000-8000-000000000001');
     form.set('kind', 'return');
