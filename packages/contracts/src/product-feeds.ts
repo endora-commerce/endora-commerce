@@ -310,9 +310,9 @@ type CronFieldToken = 'minute' | 'hour' | 'day_of_month' | 'month' | 'weekday';
 
 /**
  * Why a schedule can never run (issue #3271). `invalid_cron_expression` is not
- * five numeric fields; `<field>_out_of_range`, `<field>_step_below_one` and
- * `<field>_range_reversed` name the field that is wrong; `date_never_occurs`
- * is a day of the month that no chosen month has.
+ * five numeric fields; `<field>_out_of_range`, `<field>_step_below_one`,
+ * `<field>_range_reversed` and `<field>_value_repeated` name the field that is
+ * wrong; `date_never_occurs` is a day of the month that no chosen month has.
  *
  * The API answers it as `details.code` of `400 PRODUCT_FEED_SCHEDULE_INVALID`,
  * and the `product_feeds` bundle holds a sentence for each one at
@@ -323,6 +323,7 @@ export type CronExpressionProblemCode =
   | `${CronFieldToken}_out_of_range`
   | `${CronFieldToken}_step_below_one`
   | `${CronFieldToken}_range_reversed`
+  | `${CronFieldToken}_value_repeated`
   | 'date_never_occurs';
 
 export interface CronExpressionProblem {
@@ -365,6 +366,13 @@ export const CRON_EXPRESSION_PROBLEM_MESSAGES: Readonly<Record<CronExpressionPro
     'A range in the day of the month must start at or below its end, such as 1-15 rather than 15-1.',
   month_range_reversed: 'A range in the month must start at or below its end, such as 3-9 rather than 9-3.',
   weekday_range_reversed: 'A range in the day of the week must start at or below its end, such as 1-5 rather than 5-1.',
+  minute_value_repeated: 'The minute names the same value more than once, such as 0 in "0,0" or "*/15,0". Name each minute once.',
+  hour_value_repeated: 'The hour names the same value more than once, such as 8 in "8,8" or "6-10,8". Name each hour once.',
+  day_of_month_value_repeated:
+    'The day of the month names the same day more than once, such as 3 in "1-5,3". Name each day once.',
+  month_value_repeated: 'The month names the same month more than once, such as 2 in "2,2" or "1-3,2". Name each month once.',
+  weekday_value_repeated:
+    'The day of the week names the same day more than once. Both 0 and 7 mean Sunday, so "0,7" and "1-7,0" name it twice; a range such as "0-7" names each day once.',
   date_never_occurs:
     'None of the chosen months has this day of the month, so the schedule can never run. Choose an earlier day or another month.',
 };
@@ -506,9 +514,10 @@ export function isValidTimezone(timezone: string): boolean {
 const MONTH_LENGTHS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 
 /**
- * Grammar (the contract's regex), field ranges **and** a date that exists. All
- * three, because a grammatically valid expression that can never fire is the
- * worse failure: the operator sees a saved schedule and no runs.
+ * Grammar (the contract's regex), field ranges, each value named once **and** a
+ * date that exists. All of them, because a grammatically valid expression the
+ * scheduler refuses, or one that can never fire, is the worse failure: the
+ * operator sees a saved schedule and no runs.
  */
 export function isValidCronExpression(expression: string): boolean {
   return cronExpressionProblem(expression) === null;
@@ -519,10 +528,11 @@ export function isValidCronExpression(expression: string): boolean {
  * one implementation behind {@link isValidCronExpression}, the write schema
  * and the admin's message under the field (issue #3271).
  *
- * The fields are checked in order and the date last, so the answer names the
- * first field an operator reads from the left. It agrees with what BullMQ's
- * `cron-parser` 4.9 accepts and then finds a next run for: a differential test
- * in `product_feeds` holds the two to each other over every shape the regex
+ * Every field's range is checked first, in field order, then every field for
+ * a value named twice, then the date, so the answer names the first field an
+ * operator reads from the left. It agrees with what BullMQ 6's `cron-parser` 5
+ * accepts and then finds a next run for: a differential test in
+ * `product_feeds` holds the two to each other over every shape the regex
  * allows.
  */
 export function cronExpressionProblem(expression: string): CronExpressionProblem | null {
@@ -535,7 +545,15 @@ export function cronExpressionProblem(expression: string): CronExpressionProblem
     const problem = fieldProblem(fields[index]!, range);
     if (problem !== null) return { code: `${range.token}_${problem}`, field: range.name };
   }
-  if (!dateExists(fields[2]!, fields[3]!, fields[4]!)) {
+  const values = fields.map((field, index) => fieldValues(field, index));
+  values[2] = daysTheMonthsHave(values[2]!, values[3]!);
+  for (const [index, range] of FIELD_RANGES.entries()) {
+    const selected = values[index]!;
+    if (new Set(selected).size !== selected.length) {
+      return { code: `${range.token}_value_repeated`, field: range.name };
+    }
+  }
+  if (!dateExists(values[2], values[3]!, fields[4]!)) {
     return { code: 'date_never_occurs', field: 'dayOfMonth' };
   }
   return null;
@@ -543,69 +561,55 @@ export function cronExpressionProblem(expression: string): CronExpressionProblem
 
 /**
  * Whether the date fields can ever match. A day that no chosen month has, such
- * as 30 February, never comes. With a day of week it is only an alternative:
- * `31 4,6 1` runs on the Mondays of April and June. The scheduler refuses even
- * that when a single month is chosen (`30 2 1`), so it is refused here too,
- * and a day of week the scheduler reads as every day is no alternative at all
- * (see {@link weekdayMeansEveryDay}).
+ * as 30 February, never comes. The scheduler (`cron-parser` 5, through
+ * BullMQ 6) holds the day of the month to that only when the day of week is
+ * written `*`: any other day of week is an alternative ORed with it, so
+ * `30 2 1` runs on the Mondays of February and `31 4 0-7` every day of April.
  */
-function dateExists(dayField: string, monthField: string, weekdayField: string): boolean {
-  const earliestDay = Math.min(...fieldValues(dayField, FIELD_RANGES[2]!));
-  // Not deduplicated: the scheduler counts `2,2` as two months as well.
-  const months = fieldValues(monthField, FIELD_RANGES[3]!);
-  if (months.some((month) => earliestDay <= MONTH_LENGTHS[month - 1]!)) return true;
-  return months.length > 1 && !weekdayMeansEveryDay(weekdayField);
+function dateExists(days: readonly number[], months: readonly number[], weekdayField: string): boolean {
+  if (weekdayField !== '*') return true;
+  const longest = Math.max(...months.map((month) => MONTH_LENGTHS[month - 1]!));
+  return Math.min(...days) <= longest;
 }
 
 /**
- * Whether the scheduler reads the day of week as "every day", which then
- * leaves the day of the month to decide alone (issue #3271).
- *
- * It decides that by counting, not by meaning: the field is "every day" when
- * the values it expands to number exactly eight, duplicates included — `*`,
- * `0-7`, `1-7` (a range ending on 7 adds 0 as well), `*\/1`,
- * `0,1,2,3,4,5,6,7`, `1-3,4-7`. `0-6` is seven values and `0-3,4-7` nine, so
- * each is a restriction ORed with the day of the month like `1` is, and
- * `31 4,6 0-6` runs every day of April and June while `31 4,6 0-7` never runs.
- * The expansion below is the scheduler's own: a range ending on 7 puts 0 in
- * first, and a value already taken still advances the step.
+ * With a single month chosen, the scheduler drops the days that month lacks
+ * before anything else looks at them, unless that would leave none — which is
+ * why `30,30,1 2 *` names 1 February once and runs.
  */
-function weekdayMeansEveryDay(field: string): boolean {
-  let count = 0;
-  for (const term of field.replace('*', '0-7').split(',')) {
-    const [values, step] = term.split('/');
-    const bounds = values!.split('-').map(Number);
-    if (step === undefined && bounds.length === 1) {
-      count += 1;
-      continue;
-    }
-    const first = bounds[0]!;
-    const last = bounds.length === 2 ? bounds[1]! : FIELD_RANGES[4]!.max;
-    const every = Number(step ?? 1);
-    const taken = last % 7 === 0 ? [0] : [];
-    let phase = every;
-    for (let value = first; value <= last; value += 1) {
-      if (!taken.includes(value) && phase % every === 0) {
-        taken.push(value);
-        phase = 1;
-      } else {
-        phase += 1;
-      }
-    }
-    count += taken.length;
-  }
-  return count === 8;
+function daysTheMonthsHave(days: number[], months: readonly number[]): number[] {
+  if (months.length !== 1) return days;
+  const kept = days.filter((day) => day <= MONTH_LENGTHS[months[0]! - 1]!);
+  return kept.length > 0 ? kept : days;
 }
 
-/** The values a field already checked by `fieldProblem` selects. */
-function fieldValues(field: string, range: { min: number; max: number }): number[] {
+/**
+ * The values a field already checked by `fieldProblem` selects, term by term
+ * and **without** merging the terms: the scheduler refuses a field in which
+ * two terms select the same value, so a repeat must stay visible. The
+ * expansion is the scheduler's own — `*` is the whole range and `a/n` runs
+ * from `a` to its end; one term never repeats itself; in the day of week a
+ * value named alone counts 7 as 0 (both are Sunday), and a range or step that
+ * lands on 7 selects 0 as well. That makes `0,7` and `1-7,0` a repeat and
+ * `0-7` not.
+ */
+function fieldValues(field: string, index: number): number[] {
+  const range = FIELD_RANGES[index]!;
+  const weekday = range.name === 'dayOfWeek';
   return field.split(',').flatMap((term) => {
     const [values, step] = term.split('/');
+    if (values !== '*' && step === undefined && !values!.includes('-')) {
+      const value = Number(values);
+      return [weekday ? value % 7 : value];
+    }
     const [first, last] = values === '*' ? [range.min, range.max] : values!.split('-').map(Number);
-    // `a/n` runs from `a` to the end of the range; a bare `a` is one value.
-    const end = last ?? (step === undefined ? first! : range.max);
+    const end = last ?? range.max;
+    const every = Number(step ?? 1);
     const out: number[] = [];
-    for (let value = first!; value <= end; value += Number(step ?? 1)) out.push(value);
+    if (weekday && end % 7 === 0 && (end - first!) % every === 0) out.push(0);
+    for (let value = first!; value <= end; value += every) {
+      if (!out.includes(value)) out.push(value);
+    }
     return out;
   });
 }

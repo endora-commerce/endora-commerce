@@ -308,11 +308,15 @@ wskazuje błędne pole, na przykład „Godzina musi mieć wartość od 0 do 23.
 - wartość spoza zakresu pola;
 - krok równy 0;
 - zakres, którego początek jest większy niż koniec, np. `5-1`;
-- dzień miesiąca, którego nie ma żaden z wybranych miesięcy, np. `30 2` (30 lutego). Gdy podano
-  dzień tygodnia, dzień miesiąca jest tylko alternatywą, więc `0 0 31 4,6 1` uruchamia feed
-  w poniedziałki kwietnia i czerwca. Harmonogram traktuje dzień tygodnia rozwijany do ośmiu wartości
-  (`*`, `0-7`, `1-7`, `*/1`) jak każdy dzień i wtedy decyduje sam dzień miesiąca; `0-6` jest
-  zwykłym ograniczeniem.
+- wartość wymieniona dwa razy w jednym polu, np. `0,0`, `*/15,0`, `1-5,3` albo `2,2`, której
+  harmonogram nie przyjmuje. W polu dnia tygodnia zarówno 0, jak i 7 oznaczają niedzielę, więc
+  `0,7` i `1-7,0` wymieniają ją dwa razy; sam zakres do 7, np. `0-7`, wymienia każdy dzień raz.
+  Przy jednym miesiącu dni, których ten miesiąc nie ma, są najpierw pomijane, więc `30,30,1 2` to
+  jeden raz 1 lutego;
+- dzień miesiąca, którego nie ma żaden z wybranych miesięcy, np. `30 2` (30 lutego), gdy dzień
+  tygodnia to `*`. Każdy inny dzień tygodnia jest alternatywą dla dnia miesiąca, więc
+  `0 0 31 4,6 1` uruchamia feed w poniedziałki kwietnia i czerwca, `0 0 30 2 1` w poniedziałki
+  lutego, a `0 0 31 4 0-7` codziennie w kwietniu.
 
 Feed zapisany, zanim takie harmonogramy zaczęły być odrzucane, może nadal mieć taki harmonogram.
 Wczytuje się i pojawia na liście jak wcześniej, ale nigdy nie uruchamia się według harmonogramu.
@@ -644,8 +648,8 @@ Harmonogram, który nigdy się nie uruchomi (zob. [Harmonogram](#scheduling)), d
 wskazuje błędne pole w języku operatora. `details` zawiera `field: "schedule.cron"`, `code` oraz,
 o ile wyrażenie składa się z pięciu pól liczbowych, `cronField` (`minute`, `hour`, `dayOfMonth`,
 `month` albo `dayOfWeek`). `code` to jedno z: `invalid_cron_expression`, `<field>_out_of_range`,
-`<field>_step_below_one`, `<field>_range_reversed` (gdzie `<field>` to `minute`, `hour`,
-`day_of_month`, `month` albo `weekday`) oraz `date_never_occurs`. `PATCH`, który odsyła bez zmian
+`<field>_step_below_one`, `<field>_range_reversed`, `<field>_value_repeated` (gdzie `<field>` to
+`minute`, `hour`, `day_of_month`, `month` albo `weekday`) oraz `date_never_occurs`. `PATCH`, który odsyła bez zmian
 harmonogram zapisany już w feedzie, jest przyjmowany, nawet jeśli ten harmonogram nigdy się nie
 uruchomi. Do zgłoszenia #3271 te odmowy były odpowiedzią `400 VALIDATION_FAILED` z angielskim
 tekstem `schedule: …`, który nie wskazywał pola.

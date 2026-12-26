@@ -77,7 +77,25 @@ describe('cron expression [unit]', () => {
         '0 0 30/1 2 *',
         '0 0 31 4,6 *',
         '0 0 31 4-6/2 *',
-        '0 0 30 2 1',
+      ]) {
+        expect(isValidCronExpression(expression), expression).toBe(false);
+      }
+    });
+
+    it('rejects a field that names one value twice, which the scheduler refuses', () => {
+      // BullMQ 6's parser refuses a repeated value outright, so an expression
+      // accepted here would be saved and then never scheduled. Sunday is 0 and 7.
+      for (const expression of [
+        '0,0 3 * * *',
+        '*/15,0 * * * *',
+        '0-10/5,5 * * * *',
+        '0 0 1,1 * *',
+        '0 0 1-5,3 * *',
+        '0 0 * 2,2 *',
+        '0 0 * 1,1-3 *',
+        '0 0 * * 0,7',
+        '0 0 * * 1-7,0',
+        '0 0 * * *,1',
       ]) {
         expect(isValidCronExpression(expression), expression).toBe(false);
       }
@@ -94,6 +112,13 @@ describe('cron expression [unit]', () => {
         '0 0 */30 2 *',
         '0 0 * 2 1',
         '0 0 31 4,6 1',
+        // A day of week rescues even a single month: the Mondays of February.
+        '0 0 30 2 1',
+        '0 0 31 4 0-7',
+        // Each value once: a range through 7 is not Sunday twice.
+        '0 0 * * 0-7',
+        '0 0 * * 0/7',
+        '5,10-20/5 * * * *',
       ]) {
         expect(isValidCronExpression(expression), expression).toBe(true);
       }
@@ -101,36 +126,43 @@ describe('cron expression [unit]', () => {
 
     it('agrees with the installed scheduler parser on which dates ever run', () => {
       // The parser BullMQ itself loads; a test may reach it, the module may not.
+      // BullMQ 6 bundles cron-parser 5, whose entry point is `CronExpressionParser.parse`.
       const fromModule = createRequire(import.meta.url);
       const parser = createRequire(fromModule.resolve('bullmq'))('cron-parser') as {
-        parseExpression(
-          expression: string,
-          options: { tz: string; currentDate: Date },
-        ): { next(): unknown };
+        CronExpressionParser: {
+          parse(
+            expression: string,
+            options: { tz: string; currentDate: Date },
+          ): { next(): unknown };
+        };
       };
       const runs = (expression: string): boolean => {
         try {
-          parser
-            .parseExpression(expression, { tz: 'UTC', currentDate: new Date('2026-12-23T00:00:00Z') })
-            .next();
+          parser.CronExpressionParser.parse(expression, {
+            tz: 'UTC',
+            currentDate: new Date('2026-12-23T00:00:00Z'),
+          }).next();
           return true;
         } catch {
           return false;
         }
       };
-      const days = ['*', '1', '29', '30', '31', '29,30', '30-31', '30/1', '*/30'];
-      const months = ['*', '2', '4', '2-2', '2,2', '2,4', '4,6', '4,5', '4-6/2', '*/2'];
-      const weekdays = ['*', '1', '0', '7', '1-5', '1,3', '*/2'];
       const verdicts = { accepted: 0, refused: 0 };
+      const compare = (expression: string): void => {
+        const accepted = isValidCronExpression(expression);
+        expect(accepted, expression).toBe(runs(expression));
+        verdicts[accepted ? 'accepted' : 'refused'] += 1;
+      };
+      const days = ['*', '1', '29', '30', '31', '29,30', '30-31', '30/1', '*/30', '1,1', '30,30,1'];
+      const months = ['*', '2', '4', '2-2', '2,2', '2,4', '4,6', '4,5', '4-6/2', '*/2'];
+      const weekdays = ['*', '1', '0', '7', '1-5', '1,3', '*/2', '0-7', '0,7', '1-7,0', '*/7,7'];
       for (const day of days) {
         for (const month of months) {
-          for (const weekday of weekdays) {
-            const expression = `0 0 ${day} ${month} ${weekday}`;
-            const accepted = isValidCronExpression(expression);
-            expect(accepted, expression).toBe(runs(expression));
-            verdicts[accepted ? 'accepted' : 'refused'] += 1;
-          }
+          for (const weekday of weekdays) compare(`0 0 ${day} ${month} ${weekday}`);
         }
+      }
+      for (const minute of ['0,0', '*/15,0', '0-10/5,5', '5,10-20/5', '*,1', '0/30,15', '59,0-58']) {
+        compare(`${minute} * * * *`);
       }
       // Both answers occur, so the comparison cannot pass by being vacuous.
       expect(verdicts.accepted).toBeGreaterThan(0);

@@ -1440,8 +1440,8 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     to: 'product_feeds',
     reason:
       'Minted by issue #3271 for a feed schedule that can never run: a field out of range, a ' +
-      'step below 1, a reversed range, a day no chosen month has, or not five numeric fields ' +
-      '(`details.code`). It was `VALIDATION_FAILED` with an English literal the envelope never ' +
+      'step below 1, a reversed range, a value named twice in one field (issue #2950), a day no ' +
+      'chosen month has, or not five numeric fields (`details.code`). It was `VALIDATION_FAILED` with an English literal the envelope never ' +
       'replaces; the sentence has to name the field that is wrong, in the reader\'s language. ' +
       'The raise sites are the module\'s admin routes and `product-feed.service.ts`.',
   },

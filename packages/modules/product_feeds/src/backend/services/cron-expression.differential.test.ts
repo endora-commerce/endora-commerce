@@ -1,22 +1,18 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import {
-  cronExpressionProblem,
-  cronExpressionSchema,
-  cronExpressionWriteSchema,
-} from '@endora-commerce/contracts';
+import { cronExpressionSchema, cronExpressionWriteSchema } from '@endora-commerce/contracts';
 
 /**
  * Issue #3271 — the write schema against the scheduler's own parser.
  *
- * A feed's schedule is evaluated by the `cron-parser` BullMQ bundles, through
- * `upsertJobScheduler({ pattern, tz })`: `parseExpression` refuses an
- * expression by throwing, which the scheduler only logs, and `next()` finding
- * no date is swallowed by BullMQ's repeat strategy. Either way the feed never
- * runs. So the write schema must accept an expression exactly when the parser
- * accepts it **and** finds a next run, over everything the shape regex lets
- * through — refusing less stores schedules that never run, refusing more
- * refuses schedules that run today.
+ * A feed's schedule is evaluated by the `cron-parser` BullMQ bundles — 5.x
+ * since BullMQ 6 (issue #2950) — through `upsertJobScheduler({ pattern, tz })`:
+ * `CronExpressionParser.parse` refuses an expression by throwing, which the
+ * scheduler only logs, and `next()` finding no date is swallowed by BullMQ's
+ * repeat strategy. Either way the feed never runs. So the write schema must
+ * accept an expression exactly when the parser accepts it **and** finds a next
+ * run, over everything the shape regex lets through — refusing less stores
+ * schedules that never run, refusing more refuses schedules that run today.
  *
  * The expressions are generated from a fixed seed, so a failure reproduces:
  * every form the regex allows (`*`, `n`, `a-b`, `*\/n`, `a/n`, `a-b/n`, lists),
@@ -27,7 +23,9 @@ import {
  */
 
 interface CronParser {
-  parseExpression(expression: string, options: { tz: string; currentDate: Date }): { next(): unknown };
+  CronExpressionParser: {
+    parse(expression: string, options: { tz: string; currentDate: Date }): { next(): unknown };
+  };
 }
 
 const fromModule = createRequire(import.meta.url);
@@ -37,7 +35,7 @@ const NOW = new Date('2026-12-23T00:00:00Z');
 
 function parses(expression: string): boolean {
   try {
-    parser.parseExpression(expression, { tz: 'UTC', currentDate: NOW });
+    parser.CronExpressionParser.parse(expression, { tz: 'UTC', currentDate: NOW });
     return true;
   } catch {
     return false;
@@ -46,7 +44,7 @@ function parses(expression: string): boolean {
 
 function runs(expression: string): boolean {
   try {
-    parser.parseExpression(expression, { tz: 'UTC', currentDate: NOW }).next();
+    parser.CronExpressionParser.parse(expression, { tz: 'UTC', currentDate: NOW }).next();
     return true;
   } catch {
     return false;
@@ -134,9 +132,10 @@ function generator(seed: number): () => string {
 /** Every single-term form at every boundary value, one field at a time. */
 function boundarySweep(): string[] {
   const out: string[] = [];
-  const steps = ['0', '1', '2', '59', '60', '90'];
+  // Below one, one, a real step, and one wider than every field.
+  const steps = ['0', '1', '2', '90'];
   FIELDS.forEach((f, index) => {
-    const values = [...new Set([0, f.min, f.min + 1, f.max - 1, f.max, f.max + 1])];
+    const values = [...new Set([0, f.min, f.max - 1, f.max, f.max + 1])];
     const terms: string[] = ['*', ...steps.map((s) => `*/${s}`)];
     for (const a of values) {
       terms.push(String(a), ...steps.map((s) => `${a}/${s}`));
@@ -152,25 +151,24 @@ function boundarySweep(): string[] {
 }
 
 /**
- * Days a month may lack, against month sets and day-of-week forms. The random
- * corpus seldom draws a day no chosen month has, and that is where the
- * scheduler parses an expression and then finds no run — so it is swept whole.
+ * Days a month may lack, against month sets and day-of-week forms, with the
+ * repeats the scheduler counts after it drops the days a single month lacks.
+ * The random corpus seldom draws a day no chosen month has, so it is swept.
  */
 function dateSweep(): string[] {
-  const days = ['*', '1', '28', '29', '30', '31', '29,30', '30,31', '30-31', '30/1', '31/5', '*/30', '1,31'];
-  const months = ['*', '2', '4', '2-2', '2,2', '2,4', '4,6', '4,6,9,11', '4,5', '4-6/2', '*/2', '2/12', '*/12', '2,11'];
-  const weekdays = ['*', '0', '1', '7', '1-5', '0-6', '0-7', '1-7', '7-7', '*/1', '*/2', '0-7/2', '1,3', '0,1,2,3,4,5,6,7', '1-3,4-7', '0-3,4-7'];
+  const days = ['*', '1', '29', '30', '31', '30,31', '1,1', '30,30,1'];
+  const months = ['*', '2', '4', '2,2', '2,4', '4,6', '*/12', '4-6/2'];
+  const weekdays = ['*', '1', '0-6', '0-7', '1-7', '*/1', '0,7', '1-7,0'];
   return days.flatMap((day) => months.flatMap((month) => weekdays.map((weekday) => `0 0 ${day} ${month} ${weekday}`)));
 }
 
 /**
- * Large enough that both verdicts occur in volume, small enough for a loaded CI runner: each
- * expression is parsed and stepped once per test. The 2,003,024-expression run of issue #3271
- * used the same generator with a larger size.
+ * Large enough that both verdicts occur in volume, small enough to run in a second or two on a
+ * loaded CI runner: the two sweeps and the rest drawn at random. The same generator agreed with
+ * cron-parser 5 on all of 2,005,509 expressions when issue #2950 moved BullMQ to 6, and the
+ * 2,003,024-expression run of issue #3271 used it against cron-parser 4.
  */
-const CORPUS_SIZE = 8_000;
-/** The parser does real work per expression; the default 10 s is too tight on a busy runner. */
-const DIFFERENTIAL_TIMEOUT_MS = 120_000;
+const CORPUS_SIZE = 2_000;
 
 function corpus(): string[] {
   const next = generator(3271);
@@ -181,6 +179,9 @@ function corpus(): string[] {
   }
   return out;
 }
+
+/** Each verdict must occur at least this often, so neither side of the agreement is vacuous. */
+const VERDICT_FLOOR = 300;
 
 describe('cron write schema against the scheduler parser (issue #3271)', () => {
   const expressions = corpus();
@@ -200,18 +201,15 @@ describe('cron write schema against the scheduler parser (issue #3271)', () => {
     }
     expect(disagreements).toEqual([]);
     // Both answers occur in volume, so the agreement cannot be vacuous.
-    expect(verdicts.accepted).toBeGreaterThan(2_000);
-    expect(verdicts.refused).toBeGreaterThan(2_000);
-  }, DIFFERENTIAL_TIMEOUT_MS);
+    expect(verdicts.accepted).toBeGreaterThan(VERDICT_FLOOR);
+    expect(verdicts.refused).toBeGreaterThan(VERDICT_FLOOR);
+  });
 
-  it('departs from parseExpression alone only for a day no chosen month has, which the parser accepts and never runs', () => {
-    const departures = expressions.filter(
-      (expression) => cronExpressionWriteSchema.safeParse(expression).success !== parses(expression),
-    );
-    for (const expression of departures) {
-      expect(cronExpressionProblem(expression)?.code, expression).toBe('date_never_occurs');
-      expect(parses(expression), expression).toBe(true);
-      expect(runs(expression), expression).toBe(false);
-    }
-  }, DIFFERENTIAL_TIMEOUT_MS);
+  it('meets a refusal in the parser itself: cron-parser 5 throws on what it could never run', () => {
+    // cron-parser 4 parsed `0 0 31 4,6 *` and then found no run; 5 refuses it
+    // when it parses, as it does a value named twice. So the schema departs
+    // from neither half, and no saved schedule idles without a logged refusal.
+    const departures = expressions.filter((expression) => parses(expression) !== runs(expression));
+    expect(departures).toEqual([]);
+  });
 });

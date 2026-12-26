@@ -1,0 +1,11 @@
+---
+'@endora-commerce/contracts': minor
+'@endora-commerce/mod-product-feeds': minor
+---
+
+A product feed's cron schedule is checked against the scheduler BullMQ 6 runs (its `cron-parser` 5), which reads cron differently from the one in BullMQ 5 in two ways. Where this note and the one on `PRODUCT_FEED_SCHEDULE_INVALID` (issue #3271) disagree, this one describes the release.
+
+- **A field that names one value twice is refused.** BullMQ 6 refuses such a schedule outright, so it would be saved and then never run. Examples: `0,0 3 * * *`, `*/15,0 * * * *`, `*,5 * * * *`, `0 0 1-5,3 * *`, `0 0 * 2,2 *`, and `0 0 * * 0,7` or `1-7,0`, where 0 and 7 are both Sunday. A range through 7 on its own, such as `0-7`, is still accepted, and with a single month the days it does not have are left out first, so `0 0 30,30,1 2 *` is accepted too. `cronExpressionProblem` in `@endora-commerce/contracts` answers these with five new `CronExpressionProblemCode`s, `minute_value_repeated`, `hour_value_repeated`, `day_of_month_value_repeated`, `month_value_repeated` and `weekday_value_repeated`, each with its English sentence in `CRON_EXPRESSION_PROBLEM_MESSAGES`; the admin API refuses them with `400 PRODUCT_FEED_SCHEDULE_INVALID` and that code as `details.code`, with a sentence naming the field in English or Polish. `isValidCronExpression` returns `false` for them and `describeCronExpression` returns `null`. The `product_feeds.taxonomy_fetch_cron` setting is checked with the same function, so such a value is refused when it is saved, and one already stored is replaced by the default schedule, with a log line saying so.
+- **A day of week other than `*` always makes a day of the month that never occurs reachable.** `0 0 30 2 1` runs on the Mondays of February, `0 0 31 4 0-7` every day of April, and `0 0 31 4,6 0-7`, `1-7` or `*/1` every day of April and June, so all of them are accepted. The note on issue #3271 says the last three never ran and are refused from this release; that holds for BullMQ 5 only. With the day of week `*`, a day that none of the chosen months has (`0 0 30 2 *`, `0 0 31 4,6 *`) is still refused as `date_never_occurs`.
+
+A feed already saved with a repeated value no longer runs on BullMQ 6. Its schedule has to be saved again without the repeat, before or after the upgrade.
