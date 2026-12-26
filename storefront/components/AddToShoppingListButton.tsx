@@ -17,6 +17,7 @@ import { useLocalizedPath, useUrlLanguageState } from '../lib/i18n/localized-lin
 import { shoppingListDisplayName } from '../lib/shopping-list-name';
 import { format } from '../lib/i18n/format';
 import { useTranslator } from '../lib/i18n/translation-overrides';
+import { useBuyRowQuantity } from './BuyRowQuantity';
 
 /**
  * Heart toggle for the customer's default shopping list. A first click adds the
@@ -33,6 +34,7 @@ export function AddToShoppingListButton(props: {
   apiBase: string;
   productId: string;
   variantId?: string | null;
+  /** Pieces to add; in the product page's buy row, the pieces chosen there by default; else 1. */
   quantity?: number;
   /** Label shown when the product is NOT yet in the list (e.g. "Add to list"). */
   label: string;
@@ -54,6 +56,10 @@ export function AddToShoppingListButton(props: {
   locale?: string;
 }): ReactNode {
   const urlLanguage = useUrlLanguageState();
+  // Issue #3379 — in the product page's buy row, the pieces chosen there; elsewhere one.
+  const buyRowQuantity = useBuyRowQuantity();
+  const requested = props.quantity ?? buyRowQuantity ?? 1;
+  const quantity = requested > 0 ? Math.floor(requested) : 1;
   const t = useTranslator(props.locale ?? urlLanguage.current);
   const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle');
   /** Whether this product is currently in the customer's default list. */
@@ -143,7 +149,7 @@ export function AddToShoppingListButton(props: {
         const res = await addToDefaultListAction({
           productId: props.productId,
           ...(props.variantId ? { variantId: props.variantId } : {}),
-          quantity: props.quantity && props.quantity > 0 ? Math.floor(props.quantity) : 1,
+          quantity,
         });
         if (!res.ok && res.reason === 'auth') {
           window.location.href = localize(`/login?next=${encodeURIComponent(localize('/shopping-lists'))}`);
@@ -155,7 +161,7 @@ export function AddToShoppingListButton(props: {
         invalidateShoppingListMembership();
         const fresh = await loadShoppingListMembership(true);
         setInList(fresh.byProduct.has(props.productId));
-        emitActionEvents('add_to_shopping_list', { sku: props.productId, quantity: props.quantity ?? 1 });
+        emitActionEvents('add_to_shopping_list', { sku: props.productId, quantity });
       }
       window.dispatchEvent(new CustomEvent('b2b:shopping-list:changed'));
       setState('idle');
@@ -174,7 +180,7 @@ export function AddToShoppingListButton(props: {
         listId: option.id,
         productId: props.productId,
         ...(props.variantId ? { variantId: props.variantId } : {}),
-        quantity: props.quantity && props.quantity > 0 ? Math.floor(props.quantity) : 1,
+        quantity,
       });
       if (!res.ok && res.reason === 'auth') {
         window.location.href = localize(`/login?next=${encodeURIComponent(localize('/shopping-lists'))}`);
@@ -184,7 +190,7 @@ export function AddToShoppingListButton(props: {
       invalidateShoppingListMembership();
       const fresh = await loadShoppingListMembership(true);
       setInList(fresh.byProduct.has(props.productId));
-      emitActionEvents('add_to_shopping_list', { sku: props.productId, quantity: props.quantity ?? 1 });
+      emitActionEvents('add_to_shopping_list', { sku: props.productId, quantity });
       window.dispatchEvent(new CustomEvent('b2b:shopping-list:changed'));
       setAddedTo(shoppingListDisplayName(option, t));
       window.setTimeout(() => setAddedTo(null), 2200);
