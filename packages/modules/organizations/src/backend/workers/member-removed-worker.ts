@@ -1,6 +1,7 @@
-import { Queue, UnrecoverableError, Worker } from 'bullmq';
+import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { ModuleDisabledError, enterSystemScope } from '@endora-commerce/platform/kernel';
+import { enterSystemScope } from '@endora-commerce/platform/kernel';
+import { emailJobError } from './email-job-error.js';
 import type { MemberRemovedDelivery, MemberRemovedJob } from '../services/member-removed-delivery.js';
 
 /**
@@ -59,8 +60,7 @@ export function memberRemovedProcessor(
       try {
         await delivery.deliver(job.data);
       } catch (err) {
-        if (err instanceof ModuleDisabledError) throw new UnrecoverableError(err.message);
-        throw err;
+        throw emailJobError(err);
       }
     });
 }
