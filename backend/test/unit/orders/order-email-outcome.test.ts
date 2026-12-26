@@ -53,6 +53,7 @@ const message = {
   to: 'buyer@example.com',
   messageId: 'order_comment:1',
   variables: { order: { businessId: 'ORD-1' } },
+  buyerLanguage: null,
 };
 
 describe('orders — the order e-mail helper reports what happened (#78)', () => {
@@ -65,6 +66,12 @@ describe('orders — the order e-mail helper reports what happened (#78)', () =>
     ).resolves.toEqual({ sent: true });
     expect(sender.sent[0]!.language).toBe('pl-PL');
     expect(logged).toHaveLength(0);
+  });
+
+  it('writes in the language the order was placed in, whatever the account records (#3346)', async () => {
+    const sender = new CapturingSender();
+    await sendOrderTransactionalEmail(em, sender, { ...order, language: 'en-US' }, { ...message, buyerLanguage: 'pl-PL' });
+    expect(sender.sent[0]!.language).toBe('en-US');
   });
 
   it('reports the e-mail the operator switched off', async () => {

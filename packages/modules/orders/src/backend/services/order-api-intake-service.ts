@@ -16,6 +16,7 @@ import {
   type OrganizationRecord,
   type ProductAudience,
   isUuidShape,
+  requestLanguageNamed,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
@@ -106,6 +107,12 @@ export class OrderApiIntakeService {
     options: {
       language?: string | undefined;
       /**
+       * Issue #3346 — the request's `Accept-Language` header. A language it names that the
+       * key's channel offers is the one the order is placed in; it judges no line. Absent, or
+       * naming none: the account's own, else the channel's default.
+       */
+      acceptLanguage?: string | undefined;
+      /**
        * Feature 163 (W5) — the caller's audience, from the request's resolved
        * actor (`productAudienceOf`). Absent: the anonymous audience, the
        * fail-closed end.
@@ -169,7 +176,7 @@ export class OrderApiIntakeService {
       }
 
       try {
-        const order = await this.#placeGuarded(binding, body, options.language, options.audience);
+        const order = await this.#placeGuarded(binding, body, options);
         await this.#settleIntent(intent.id, { status: 'succeeded', orderId: order.id });
         return { order, replayed: false };
       } catch (err) {
@@ -189,8 +196,15 @@ export class OrderApiIntakeService {
   async #placeGuarded(
     binding: ApiKeyOrderBinding,
     body: ApiPlaceOrderRequest,
-    language: string | undefined,
-    audience: ProductAudience | undefined,
+    {
+      language,
+      acceptLanguage,
+      audience,
+    }: {
+      language?: string | undefined;
+      acceptLanguage?: string | undefined;
+      audience?: ProductAudience | undefined;
+    },
   ): Promise<Order> {
     // Issue #699 — the key's channel must be one of the bound Organization's
     // active assigned channels: the rule the admin order create (#515) and the
@@ -205,6 +219,7 @@ export class OrderApiIntakeService {
 
     const em = this.deps.emFactory();
     const channel = await em.findOne(SalesChannel, { id: binding.salesChannelId });
+    const askedLanguage = channel ? requestLanguageNamed(channel, acceptLanguage) : undefined;
     const organization = await this.deps.organizationDetails.findById(binding.organizationId);
 
     // FR-021 — the bound Organization's method allow-lists (feature 026 US4).
@@ -398,7 +413,12 @@ export class OrderApiIntakeService {
         // Issue #1887 — the key the order is placed with: the placement's
         // Command records `order.place_via_api_key` in the placement's own
         // transaction, as the ambient API-key principal.
-        { ...(language ? { language } : {}), workingBasketId: working.cart.id, apiKeyId: binding.apiKeyId },
+        {
+          ...(language ? { language } : {}),
+          ...(askedLanguage ? { askedLanguage } : {}),
+          workingBasketId: working.cart.id,
+          apiKeyId: binding.apiKeyId,
+        },
       );
     } catch (err) {
       await cleanupTransient();

@@ -119,7 +119,7 @@ export const auth = defineMessages({
     'auth.invitation.failed': 'Could not accept invitation. Try again.',
     // Password reset — request.
     'auth.passwordReset.sent.heading': 'Check your inbox',
-    'auth.passwordReset.sent.expiry': 'The link expires in 24 hours.',
+    'auth.passwordReset.sent.expiry': 'The link expires in 1 hour.',
     'auth.passwordReset.sent.backToSignIn': 'Back to sign-in',
     'auth.passwordReset.request.heading': 'Reset your password',
     'auth.passwordReset.request.intro':
@@ -136,6 +136,7 @@ export const auth = defineMessages({
     'auth.passwordReset.confirm.newPassword': 'New password (at least 12 characters)',
     'auth.passwordReset.confirm.submit': 'Update password',
     'auth.passwordReset.confirm.failed': 'Could not reset your password.',
+    'auth.passwordReset.confirm.askNew': 'Ask for a new link',
     // E-mail verification landing.
     'auth.verify.missing.heading': 'Verification link missing',
     'auth.verify.missing.after': 'query parameter from your verification email.',
@@ -338,7 +339,7 @@ export const auth = defineMessages({
     'auth.invitation.signInToContinue': 'Konto zostało utworzone. Zaloguj się, aby kontynuować.',
     'auth.invitation.failed': 'Nie udało się przyjąć zaproszenia. Spróbuj ponownie.',
     'auth.passwordReset.sent.heading': 'Sprawdź skrzynkę odbiorczą',
-    'auth.passwordReset.sent.expiry': 'Link wygasa po 24 godzinach.',
+    'auth.passwordReset.sent.expiry': 'Link wygasa po godzinie.',
     'auth.passwordReset.sent.backToSignIn': 'Wróć do logowania',
     'auth.passwordReset.request.heading': 'Zresetuj hasło',
     'auth.passwordReset.request.intro':
@@ -354,6 +355,7 @@ export const auth = defineMessages({
     'auth.passwordReset.confirm.newPassword': 'Nowe hasło (co najmniej 12 znaków)',
     'auth.passwordReset.confirm.submit': 'Zmień hasło',
     'auth.passwordReset.confirm.failed': 'Nie udało się zresetować hasła.',
+    'auth.passwordReset.confirm.askNew': 'Poproś o nowy link',
     'auth.verify.missing.heading': 'Brak linku weryfikacyjnego',
     'auth.verify.missing.after': 'z linku w wiadomości weryfikacyjnej.',
     'auth.verify.heading': 'Weryfikacja adresu e-mail',

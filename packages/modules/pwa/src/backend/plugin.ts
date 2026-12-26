@@ -7,6 +7,7 @@ import type {
   AdminI18nTranslatePort,
   CustomerAccountReadPort,
   CustomerGroupReadPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrganizationDetailsPort,
   CustomerPushPort,
@@ -115,6 +116,7 @@ export interface PwaModuleOptions {
    */
   statusPush: {
     orders: Pick<OrderReadPort, 'findById' | 'findStatusDefinition'>;
+    orderLanguage: OrderEmailLanguagePort;
     channels: Pick<SalesChannelResolutionPort, 'getById' | 'getSystemDefault'>;
     translate: Pick<AdminI18nTranslatePort, 'translate'>;
   };
@@ -201,6 +203,7 @@ export function pwaModule(options: PwaModuleOptions): PwaModuleResult {
   };
   const statusPushComposer = createStatusPushComposer({
     orders: options.statusPush.orders,
+    orderLanguage: options.statusPush.orderLanguage,
     customerAccounts: options.customerAccounts,
     channels: options.statusPush.channels,
     isSettingOn,
