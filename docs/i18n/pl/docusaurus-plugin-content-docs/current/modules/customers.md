@@ -85,8 +85,8 @@ zamiast być wyłączane jako przypadek szczególny.
 - Reset hasła z poziomu panelu (e-mail z linkiem do ustawienia hasła). Wiadomość to e-mail
   transakcyjny `customer_password_reset_by_admin`, który sklep edytuje w ekranie **Maile
   transakcyjne** jak każdy inny; powstaje dla kanału sprzedaży, w którym zarejestrowała się
-  organizacja klienta, jeśli nadal jest z nim połączona, w przeciwnym razie dla jej jedynego
-  kanału, a gdy ma ich kilka, dla domyślnego. Jest wysyłana w domyślnym języku tego kanału, a link
+  organizacja klienta, jeśli nadal jest z nim połączona, w przeciwnym razie dla jedynego
+  aktywnego kanału, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, dla domyślnego. Jest wysyłana w domyślnym języku tego kanału, a link
   otwiera stronę resetu w sklepie tego kanału (ustawienie **Adres sklepu**, a bez niego
   `STOREFRONT_BASE_URL`). Nie można jej wyłączyć, bo to dzięki niej klient
   odzyskuje dostęp do konta.

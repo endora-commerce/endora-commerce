@@ -2106,7 +2106,7 @@ export interface OrganizationTaxProfilePort {
  *
  * The sales channel an e-mail to a customer is written on when no request names one
  * (issue #3206): the channel their Organization registered on, while it is still connected to it
- * and the channel is active; else its only channel; else the default one. It is the rule the
+ * and the channel is active; else the only active channel it is connected to; else the default one. It is the rule the
  * module's own e-mails follow (issue #3174).
  *
  * **Owner off:** the seam fails closed — the call answers 503 `MODULE_DISABLED`.

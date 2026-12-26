@@ -91,6 +91,7 @@ describe('links to the shop open the shop of their own channel (issue #3206)', (
   it.each([
     ['the channel it registered on', () => [pl, [pl, en]] as const, 'https://pl.example.test/shop/pl/password-reset/confirm'],
     ['its only channel', () => [null, [en]] as const, 'https://en.example.test/en/password-reset/confirm'],
+    ['the only channel left when it was disconnected from the one it registered on', () => [pl, [en]] as const, 'https://en.example.test/en/password-reset/confirm'],
     ['a channel without an address', () => [bare, [bare]] as const, `${DEPLOYMENT}/pl/password-reset/confirm`],
   ])('the password reset an operator starts opens %s', async (_case, channels, page) => {
     const [registered, connected] = channels();
@@ -100,11 +101,29 @@ describe('links to the shop open the shop of their own channel (issue #3206)', (
     expect(linkTo(email)).toBe(page);
   });
 
-  it('a registered channel the company has left gives way to the default one', async () => {
+  it('a registered channel the company has left gives way to the default one when two others are connected', async () => {
     const { organizationId } = await customer(pl, [en, bare]);
     const port = h.container.resolve<OrganizationMailChannelPort>('organizationMailChannelPort');
     expect(await port.mailChannelIdFor(organizationId)).toBe(defaultChannelId);
     expect(await port.mailChannelIdFor('00000000-0000-4000-8000-00000000dead')).toBe(defaultChannelId);
+  });
+
+  it('a registered channel that was switched off gives way to the only active one', async () => {
+    const em = h.em().fork();
+    const off = em.create(SalesChannel, {
+      code: `links_off_${stamp}`,
+      name: { 'en-US': 'off', 'pl-PL': 'off' },
+      defaultLanguage: 'pl-PL',
+      languages: ['pl-PL'],
+      defaultCurrency: 'PLN',
+      currencies: ['PLN'],
+      active: false,
+    });
+    await em.persist(off).flush();
+    await h.salesChannels.cache.invalidateAll();
+    const { organizationId } = await customer(off, [off, en]);
+    const port = h.container.resolve<OrganizationMailChannelPort>('organizationMailChannelPort');
+    expect(await port.mailChannelIdFor(organizationId)).toBe(en.id);
   });
 
   it.each([
@@ -146,5 +165,35 @@ describe('links to the shop open the shop of their own channel (issue #3206)', (
     const token = encodeURIComponent(optIn.mintUnsubscribeToken(subscriber.id, channel().defaultLanguage as never));
     expect((await open(`unsubscribe?token=${token}`)).startsWith(`${start}unsubscribe?`)).toBe(true);
     expect(await open('confirm?token=garbage')).toBe(`${DEPLOYMENT}/newsletter/confirm?status=invalid`);
+  });
+
+  it('the newsletter pages of a subscriber whose channel was deleted are on the default shop', async () => {
+    const em = h.em().fork();
+    const channel = await em.findOneOrFail(SalesChannel, { id: defaultChannelId });
+    const setAddress = (address: string) =>
+      h.settings.adminService.setValueForSubset('sales_channels.storefront_url', [channel.code], address, null, { actorAdminUserId: null });
+    const subscriber = em.create(NewsletterSubscriber, {
+      email: `links-newsletter-${stamp}-${seq++}@example.test`,
+      salesChannelId: '00000000-0000-4000-8000-00000000dead',
+      status: 'pending',
+    } as never) as NewsletterSubscriber;
+    await em.persist(subscriber).flush();
+    const optIn = new NewsletterOptInService(
+      { get: async () => 24 } as never,
+      new NewsletterTokenHelper('test-newsletter-secret'),
+    );
+    const confirm = encodeURIComponent(await optIn.mintConfirmToken(subscriber.id, null));
+    const unsubscribe = encodeURIComponent(optIn.mintUnsubscribeToken(subscriber.id, 'pl-PL'));
+    await setAddress('https://default.example.test');
+    try {
+      for (const [path, page] of [[`confirm?token=${confirm}`, 'confirm?status=ok'], [`unsubscribe?token=${unsubscribe}`, 'unsubscribe?token=']] as const) {
+        const res = await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/${path}` });
+        expect(res.statusCode, res.body).toBe(302);
+        expect(String(res.headers.location)).toMatch(/^https:\/\/default\.example\.test\//);
+        expect(String(res.headers.location)).toContain(`/newsletter/${page}`);
+      }
+    } finally {
+      await setAddress('');
+    }
   });
 });

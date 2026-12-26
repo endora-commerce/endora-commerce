@@ -133,7 +133,7 @@ A private customer gets the `customer_email_verification` e-mail:
 
 It goes out on the sales channel and in the language of the request. After an
 administrator's change these are the channel the customer's organization
-registered on, or else its only channel or the default one, and the e-mail
+registered on, or else its only active channel or the default one, and the e-mail
 language of the account. The wording is a template under
 **Transactional emails**, in English and Polish; the e-mail cannot be switched
 off, and without a template definition it falls back to a plain English message.
@@ -171,7 +171,7 @@ is verified already.
 - **The channel of an e-mail** — `organizationMailChannelPort.mailChannelIdFor(organizationId)`
   answers the sales channel an e-mail to a customer is written on when no request names one: the
   channel the Organization registered on, while it is connected to it and the channel is active,
-  else its only channel, else the default one.
+  else the only active channel it is connected to, else the default one.
 - **Invitation link** — an invitation opens the shop of the sales channel it was sent on: that
   channel's `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`.
 - **Password-reset dispatch** — the self-service reset request sends the
@@ -473,9 +473,9 @@ that cannot be sent does not undo the transition.
 The e-mail is written in the language recorded on the buyer's account, with the
 template of the sales channel the company registered on
 (`organizations.registered_sales_channel_id`). When the company is no longer
-connected to that channel, or the channel is not active or was deleted, the
-default channel's template is used. A company registered before 0.117.0 has no such record: its
-only channel is used, and with several the default one. An account with no
+connected to that channel, or the channel is not active or was deleted, the only
+active channel it is connected to is used, and with none or several the default one. The
+same goes for a company registered before 0.117.0, which has no such record. An account with no
 recorded language gets the default language of the channel used.
 
 The legacy `suspended` status was renamed to `blocked` by migration

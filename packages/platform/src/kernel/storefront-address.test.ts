@@ -85,4 +85,16 @@ describe('createStorefrontAddressResolver', () => {
     expect(await resolve('i')).toBe('http://localhost:3000');
     expect(await resolve(null)).toBe('http://localhost:3000');
   });
+
+  it.each(['shop.example', 'https://user:secret@shop.example'])(
+    'puts no unusable STOREFRONT_BASE_URL (%s) into a link, and logs it once without the value',
+    async (env) => {
+      const resolve = createStorefrontAddressResolver(async () => '', env);
+      expect(await resolve(null)).toBe('http://localhost:3000');
+      expect(await resolve('j')).toBe('http://localhost:3000');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]![0]).toMatchObject({ variable: 'STOREFRONT_BASE_URL' });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('shop.example');
+    },
+  );
 });

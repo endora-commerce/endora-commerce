@@ -129,7 +129,7 @@ Klient prywatny dostaje e-mail `customer_email_verification`:
 - po zmianie adresu przez administratora, bo nowy adres wymaga własnego potwierdzenia.
 
 E-mail wychodzi na kanale sprzedaży i w języku żądania. Po zmianie przez administratora są to kanał, na
-którym organizacja klienta się zarejestrowała, a bez niego jej jedyny kanał albo domyślny, oraz język
+którym organizacja klienta się zarejestrowała, a bez niego jej jedyny aktywny kanał albo domyślny, oraz język
 e-maili zapisany na koncie. Treść jest szablonem w **E-mailach
 transakcyjnych**, po angielsku i po polsku; tego e-maila nie można wyłączyć, a bez definicji szablonu
 wysyłana jest zwykła wiadomość po angielsku. Link otwiera stronę `/verify`, na której adres
@@ -162,8 +162,8 @@ który zweryfikował adres, tworzy konto od razu zweryfikowane.
   człowiek, sama liczy prośby.
 - **Kanał e-maila** — `organizationMailChannelPort.mailChannelIdFor(organizationId)` podaje kanał
   sprzedaży, dla którego powstaje e-mail do klienta, gdy nie wskazuje go żądanie: kanał rejestracji
-  organizacji, jeśli nadal jest z nim połączona i kanał jest aktywny, w przeciwnym razie jej jedyny
-  kanał, a gdy ma ich kilka, domyślny.
+  organizacji, jeśli nadal jest z nim połączona i kanał jest aktywny, w przeciwnym razie jedyny
+  aktywny kanał, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, domyślny.
 - **Link w zaproszeniu** — zaproszenie otwiera sklep kanału sprzedaży, z którego je wysłano: adres
   z `sales_channels.storefront_url` tego kanału, a bez niego `STOREFRONT_BASE_URL`.
 - **Wysyłka resetu hasła** — samodzielne żądanie resetu wysyła szablon `customer_password_reset`
@@ -466,9 +466,9 @@ cofa przejścia.
 
 Wiadomość jest napisana w języku zapisanym na koncie kupującego, według szablonu kanału sprzedaży, na
 którym firma się zarejestrowała (`organizations.registered_sales_channel_id`). Gdy firma nie jest już
-połączona z tym kanałem albo kanał jest nieaktywny lub usunięty, używany jest szablon kanału domyślnego. Firma
-zarejestrowana przed wersją 0.117.0 nie ma takiego zapisu: używany jest jej jedyny kanał, a gdy ma ich
-kilka, kanał domyślny. Konto bez zapisanego języka dostaje wiadomość w domyślnym języku użytego kanału.
+połączona z tym kanałem albo kanał jest nieaktywny lub usunięty, używany jest jedyny
+aktywny kanał, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, kanał domyślny. Tak samo jest
+z firmą zarejestrowaną przed wersją 0.117.0, która nie ma takiego zapisu. Konto bez zapisanego języka dostaje wiadomość w domyślnym języku użytego kanału.
 
 Dawny status `suspended` zmieniono na `blocked` w migracji
 `20260611T140349_organizations_consolidation.ts`, która w każdym przepisanym wierszu zapisuje

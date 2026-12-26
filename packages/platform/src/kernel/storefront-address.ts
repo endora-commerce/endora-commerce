@@ -1,4 +1,4 @@
-import { configuredStorefrontAddress, storefrontLinkBaseOf } from '@endora-commerce/contracts';
+import { configuredStorefrontAddress, LOCAL_DEVELOPMENT_STOREFRONT, storefrontLinkBaseOf } from '@endora-commerce/contracts';
 import { moduleLogger, platformLogger } from './logging.js';
 import { SettingNotRegistered, SettingOutOfScopeForChannel } from './settings/settings.service.js';
 
@@ -35,36 +35,40 @@ export async function storefrontAddressFor(
       if (!(error instanceof SettingNotRegistered || error instanceof SettingOutOfScopeForChannel)) throw error;
     }
   }
-  if (salesChannelId) reportUnusable(salesChannelId, setting?.trim() ?? '');
+  if (salesChannelId) {
+    reportUnusable(salesChannelId, setting, { salesChannelId, setting: 'sales_channels.storefront_url' }, 'the Storefront URL of this sales channel');
+  }
+  if (env) reportUnusable('env', env, { variable: 'STOREFRONT_BASE_URL' }, 'STOREFRONT_BASE_URL');
   return configuredStorefrontAddress({ setting, env });
 }
 
-/** The unusable value last reported for each channel, so a mailing logs it once and not per e-mail. */
+/** The unusable value last reported for each channel and for the environment, so a mailing logs it once and not per e-mail. */
 const reported = new Map<string, string>();
 
-function reportUnusable(salesChannelId: string, setting: string): void {
-  if (setting === '' || storefrontLinkBaseOf(setting) !== null) {
-    reported.delete(salesChannelId);
+function reportUnusable(key: string, configured: string | null, where: Record<string, string>, name: string): void {
+  const value = configured?.trim() ?? '';
+  if (value === '' || storefrontLinkBaseOf(value) !== null) {
+    reported.delete(key);
     return;
   }
-  if (reported.get(salesChannelId) === setting) return;
-  reported.set(salesChannelId, setting);
+  if (reported.get(key) === value) return;
+  reported.set(key, value);
   // Never the value: it can hold credentials.
   moduleLogger('sales_channels', platformLogger()).warn(
-    { salesChannelId, setting: 'sales_channels.storefront_url' },
-    'the Storefront URL of this sales channel is not a usable http(s) address; links to its shop use STOREFRONT_BASE_URL',
+    where,
+    `${name} is not a usable http(s) address and counts as not set for links to the shop`,
   );
 }
 
 /**
  * {@link storefrontAddressFor} for a link that has to be there — a password reset, an invitation, a
  * redirect: `storefrontBaseUrl`, the platform's registration of that name, answers when the channel's
- * setting does not, down to the local development storefront it stands for when nothing is set.
+ * setting does not, and the local development storefront when that cannot be used either.
  */
 export function createStorefrontAddressResolver(
   readSetting: ReadStorefrontSetting,
   storefrontBaseUrl: string,
 ): (salesChannelId: string | null) => Promise<string> {
   return async (salesChannelId) =>
-    (await storefrontAddressFor(readSetting, salesChannelId, storefrontBaseUrl)) ?? storefrontBaseUrl.trim().replace(/\/+$/, '');
+    (await storefrontAddressFor(readSetting, salesChannelId, storefrontBaseUrl)) ?? LOCAL_DEVELOPMENT_STOREFRONT;
 }
