@@ -141,6 +141,19 @@ function matchLanguage(tag: string, among: readonly ChannelUrlLanguage[]): Chann
   return among.find((l) => l.languageCode.split('-')[0]!.toLowerCase() === primary);
 }
 
+/**
+ * A language rule's path target without the language prefix it starts with, or `null` when it
+ * starts with none or {@link underLanguage} adds none on this channel, so that nothing is doubled.
+ */
+export function withoutRepeatedPrefix(target: string, languageCode: string, channel: HopChannelLanguages): string | null {
+  if (underLanguage(target, languageCode, channel) === target) return null;
+  const end = target.slice(1).search(/[/?#]/);
+  const first = (end === -1 ? target.slice(1) : target.slice(1, end + 1)).toLowerCase();
+  if (!channel.urlLanguages.some((l) => l.prefix === first) && !channel.aliases.some((a) => a.alias === first)) return null;
+  const rest = end === -1 ? '' : target.slice(end + 1);
+  return rest.startsWith('/') ? rest : `/${rest}`;
+}
+
 /** Where a language rule sends on a channel: its path target under its language's prefix (FR-003). */
 export function underLanguage(target: string, languageCode: string, channel: HopChannelLanguages): string | null {
   const language = channel.urlLanguages.find((l) => l.languageCode.toLowerCase() === languageCode.toLowerCase());

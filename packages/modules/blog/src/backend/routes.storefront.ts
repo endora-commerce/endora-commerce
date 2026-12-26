@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { ERROR_CODES, blogPostsListQuerySchema, requestScopeLanguage } from '@endora-commerce/contracts';
+import { ERROR_CODES, blogPostsListQuerySchema, hasControlCharacter, requestScopeLanguage } from '@endora-commerce/contracts';
 import { z } from 'zod';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
@@ -77,7 +77,7 @@ export async function registerBlogStorefrontRoutes(
   app.get('/api/v1/blog/by-slug', async (request) => {
     const query = bySlugQuerySchema.parse(request.query ?? {});
     const { language } = readContext(request);
-    const resolved = await deps.storefrontResolver.getBySlug(query.slug, {
+    const resolved = hasControlCharacter(query.slug) ? null : await deps.storefrontResolver.getBySlug(query.slug, {
       resolvedChannel: resolvedChannel(request),
       ...(language !== undefined ? { language } : {}),
       ...(query.page !== undefined ? { page: query.page } : {}),
@@ -95,7 +95,7 @@ export async function registerBlogStorefrontRoutes(
   app.get('/api/v1/blog/tag-by-code', async (request) => {
     const query = tagByCodeQuerySchema.parse(request.query ?? {});
     const { language } = readContext(request);
-    const resolved = await deps.storefrontResolver.getTagByCode(query.code, {
+    const resolved = hasControlCharacter(query.code) ? null : await deps.storefrontResolver.getTagByCode(query.code, {
       resolvedChannel: resolvedChannel(request),
       ...(language !== undefined ? { language } : {}),
       ...(query.page !== undefined ? { page: query.page } : {}),

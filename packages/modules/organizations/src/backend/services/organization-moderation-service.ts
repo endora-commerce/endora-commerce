@@ -4,6 +4,7 @@ import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-
 import type { CustomerAccountReadPort, EmailMailerPort, OrganizationModerationTrigger } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
+import { ownMailChannelId } from './mail-channel.js';
 import { predefinedRoleIdOn } from './organization-role-store.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 import { makeApproveOrganizationCommand } from '../commands/approve-organization.command.js';
@@ -263,16 +264,9 @@ export class OrganizationModerationService {
     }
   }
 
-  /**
-   * The channel whose template the company's e-mail uses: the one it registered
-   * on, while it is still connected to it and the channel is active; otherwise
-   * `null`, the default channel. A company registered before that was recorded
-   * uses its only channel, and with several the default one.
-   */
+  /** The channel whose template the company's e-mail uses ({@link ownMailChannelId}). */
   private async noticeChannelOf(org: Organization): Promise<string | null> {
-    const connected = (await this.connectedChannels?.(org.id)) ?? [];
-    const registeredOn = org.registeredSalesChannelId ?? (connected.length === 1 ? connected[0]!.id : null);
-    return connected.find((channel) => channel.id === registeredOn && channel.active)?.id ?? null;
+    return ownMailChannelId(org, (await this.connectedChannels?.(org.id)) ?? []);
   }
 
   private async notifyCustomer(

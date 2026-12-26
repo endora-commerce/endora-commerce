@@ -24,7 +24,8 @@ zamiast być wyłączane jako przypadek szczególny.
   konto jest automatycznie logowane. Gdy
   ustawienie jest wyłączone, strona `/register-customer` w sklepie zamiast formularza pokazuje
   komunikat z linkiem do rejestracji organizacji, więc odwiedzający nie wypełnia formularza, który
-  zostałby odrzucony.
+  zostałby odrzucony. Nowe konto jest proszone o zweryfikowanie adresu e-mail; do tego czasu może
+  zamawiać i korzystać z konta (zob. *Weryfikacja adresu e-mail klienta* w module `organizations`).
 - Pierwsze logowanie przez zewnętrznego dostawcę tożsamości (np. Google) zakłada konto według tego
   samego ustawienia, odczytanego dla kanału sprzedaży, w którym logowanie rozpoczęto. Gdy w tym
   kanale ustawienie jest wyłączone, konto nie powstaje, a odwiedzający wraca na stronę logowania z

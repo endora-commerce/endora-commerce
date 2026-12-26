@@ -45,6 +45,7 @@ import type {
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
   PersonalOrganizationPort,
+  CustomerEmailVerificationPort,
   CustomerSignInCompletionPort,
   RfqCustomerPort,
   VatValidator,
@@ -150,6 +151,7 @@ export interface CustomersModuleOptions {
   organizationDetailsPort: OrganizationDetailsPort;
   personalOrganizationPort: PersonalOrganizationPort;
   customerSignInCompletionPort: CustomerSignInCompletionPort;
+  customerEmailVerificationPort: CustomerEmailVerificationPort;
   /**
    * `organizations`' role read (`specs/170-organization-roles/` WP-02b): the
    * target's predefined role an account moved to a company lands on (owner
@@ -376,6 +378,7 @@ export function customersModule(options: CustomersModuleOptions): {
     await registerCustomersRegisterRoutes(app, {
       registrationService,
       signInCompletion: options.customerSignInCompletionPort,
+      emailVerification: options.customerEmailVerificationPort,
     });
     await registerCustomersSelfRoutes(app, {
       accounts: options.customerAccountReadPort,
