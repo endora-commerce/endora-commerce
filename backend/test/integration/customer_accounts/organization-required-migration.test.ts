@@ -9,6 +9,7 @@ import {
 import {
   Migration20261110T135922OrganizationsPersonalTaxIdRemoval,
   Migration20261110T183238OrganizationsTaxIdNormalise,
+  Migration20261125T082019OrganizationsMergePointer,
 } from '@endora-commerce/mod-organizations/migrations';
 
 /**
@@ -59,6 +60,11 @@ describe('D-178 — customer_accounts.organization_id becomes NOT NULL', () => {
     const later = new Migration20261103T190132CustomerAccountsOrganizationRoleAssignment(em.getDriver(), em.config);
     await later.down();
     for (const query of later.getQueries()) await em.execute(query as unknown as string);
+    // The newest first, as a rollback past it does: a merged organization another file of the run
+    // left holds no tax ID, and its `down()` gives it one the `not null` below accepts.
+    const mergePointer = new Migration20261125T082019OrganizationsMergePointer(em.getDriver(), em.config);
+    await mergePointer.down();
+    for (const query of mergePointer.getQueries()) await em.execute(query as unknown as string);
     // `specs/177-tax-id-scope/` M4 holds tax IDs to the normalised form, which
     // the lower-case placeholder is not; its `down()` drops that check, as a
     // rollback past it does.
