@@ -460,6 +460,38 @@ export interface ListingPriceOrderPort {
   pageDisplayMode(input: { context: ListingPriceViewerContext }): Promise<DisplayMode>;
 }
 
+/**
+ * Container name: `pricingService`. Owner: `price_lists`.
+ *
+ * The slice a listing narrowed by a **price range** asks for (issue #3437): the
+ * products whose stored price for one viewer lies in the range, as a subquery
+ * the caller places in its own statement, so the page, the count and the facets
+ * are cut from the matching products. `ListingPriceOrderPort` cannot give it: it
+ * answers ids in price order, and the listing's order is the caller's.
+ *
+ * What {@link ListingPriceOrderPort} says of visibility holds here: the set may
+ * name products the viewer must never see, and the caller's statement narrows it
+ * by its own predicates. A product whose price the viewer is not shown is not in it.
+ *
+ * The stored prices follow a price change within a minute or so. A caller that
+ * renders a price checks the live one against the range.
+ *
+ * **Owner off:** fails closed, like {@link ListingPriceOrderPort}.
+ */
+export interface ListingPriceRangePort {
+  /**
+   * `select <product id> …` for a caller to place as `<its id column> in (…)`;
+   * `?` in `sql` binds `params` in order. Executes no read of the set itself.
+   * `null` while this viewer's prices are not stored yet: they are asked for, and
+   * the caller decides on live prices meanwhile.
+   */
+  productIdsPricedWithinSubquery(input: {
+    context: ListingPriceViewerContext;
+    /** Inclusive decimal bounds of the unit price at quantity 1, in the viewer's currency. */
+    amountRange: { min?: string; max?: string };
+  }): Promise<{ sql: string; params: string[] } | null>;
+}
+
 /** Who the ordering is resolved for — the rule dimensions, and nothing else. */
 export interface ListingPriceViewerContext {
   salesChannel: { id: string; defaultCurrency: string };

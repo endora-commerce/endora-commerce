@@ -630,6 +630,55 @@ export class PriceSurface {
   }
 
   /**
+   * {@link ListingPriceRangePort.productIdsPricedWithinSubquery} for one viewer.
+   * A buyer's own rows win over the everyone rows of the same product. Both
+   * generations are read by the statement the caller runs, so a swap between
+   * this call and that statement leaves it one whole build or the other.
+   */
+  async pricedWithinSubquery(
+    range: { min?: string; max?: string },
+    viewer: BookPricingViewer,
+  ): Promise<{ sql: string; params: string[] } | null> {
+    const profiles = await this.deps.books.profilesFor(viewer);
+    if (!profiles) return { sql: `select null::uuid where false`, params: [] };
+    const { buyer, everyone } = profiles;
+    const everyoneReady = await this.#stored(everyone);
+    const buyerReady = buyer === everyone ? null : await this.#stored(buyer);
+    // Nothing stands in for a buyer's missing prices: the everyone price would
+    // leave out products their own price puts in the range.
+    if (everyoneReady === null || (buyer !== everyone && buyerReady === null)) return null;
+    const params: string[] = [];
+    const rowsOf = (alias: string, id: string): string => {
+      params.push(id, id);
+      let sql =
+        `select ${alias}."product_id" from "price_profile_prices" ${alias} where ${alias}."profile_id" = ?` +
+        ` and ${alias}."generation" = (select "serving_generation" from "price_profiles" where "id" = ?)`;
+      if (range.min !== undefined) {
+        sql += ` and ${alias}."amount" >= ?::numeric`;
+        params.push(range.min);
+      }
+      if (range.max !== undefined) {
+        sql += ` and ${alias}."amount" <= ?::numeric`;
+        params.push(range.max);
+      }
+      return sql;
+    };
+    let sql = '';
+    if (buyerReady !== null) sql = `${rowsOf('b', buyerReady.id)} union all `;
+    sql += rowsOf('e', everyoneReady.id);
+    if (buyerReady !== null) {
+      // The form `#twoStreams` uses, for the reason given there: `not exists` can
+      // be planned as a nested loop over the whole buyer surface.
+      sql +=
+        ` and (select 1 from "price_profile_prices" x where x."profile_id" = ?` +
+        ` and x."generation" = (select "serving_generation" from "price_profiles" where "id" = ?)` +
+        ` and x."product_id" = e."product_id" limit 1) is null`;
+      params.push(buyerReady.id, buyerReady.id);
+    }
+    return { sql, params };
+  }
+
+  /**
    * {@link ListingPriceOrderPort.pricedProductIds}: membership, from a live
    * resolution of the set. A product the viewer's display mode withholds
    * (`none`, issue #491) is not priced for them: it belongs to the unpriced
@@ -653,12 +702,19 @@ export class PriceSurface {
    * is registered and its build asked for; the request never builds.
    */
   async #served(profile: PricingProfile, query: ListingPriceOrderQuery): Promise<SurfaceAnswer> {
+    const held = await this.#stored(profile);
+    if (held !== null) return held;
+    if (query.restrictToProductIds !== undefined && query.restrictToProductIds.length <= LIVE_ORDER_LIMIT) return 'live';
+    return 'missing';
+  }
+
+  /** The profile's served surface; `null` for one never built, which is registered and its build asked for. */
+  async #stored(profile: PricingProfile): Promise<ReadySurface | null> {
     const held = await this.#profileRow(profile);
     if (held && held.state === 'ready') return { id: held.id, generation: held.generation, revision: held.revision };
     await this.#ensureRow(profile);
     await this.deps.requestRebuild?.().catch(() => undefined);
-    if (query.restrictToProductIds !== undefined && query.restrictToProductIds.length <= LIVE_ORDER_LIMIT) return 'live';
-    return 'missing';
+    return null;
   }
 
   async #profileRow(profile: PricingProfile): Promise<{ id: string; state: string; generation: number; revision: number } | null> {

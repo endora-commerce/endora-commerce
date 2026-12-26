@@ -407,6 +407,14 @@ export class PricingService implements PricingServiceContract {
     );
   }
 
+  /** The products priced in a range for this viewer, as a subquery over the stored prices (issue #3437). */
+  async productIdsPricedWithinSubquery(input: {
+    context: ListingPriceViewerContext;
+    amountRange: { min?: string; max?: string };
+  }): Promise<{ sql: string; params: string[] } | null> {
+    return this.priceSurface.pricedWithinSubquery(input.amountRange, this.#engineViewer(await this.#viewer(input.context)));
+  }
+
   /**
    * Which of `productIds` the viewer's books price at quantity 1 — a set
    * membership answer, not a price: `catalog` composes the unpriced tail out of

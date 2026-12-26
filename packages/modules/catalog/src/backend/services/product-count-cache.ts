@@ -47,8 +47,11 @@ export interface ProductCountListing {
   readonly attributeFilters: Readonly<Record<string, readonly string[]>>;
 }
 
-/** A count's outcome: the number, or `'timeout'` when the statement reached its time limit. */
-export type ProductCountOutcome = number | 'timeout';
+/**
+ * A count's outcome: the number, `'timeout'` when the statement reached its time limit, or
+ * `'unknown'` under a price range while the caller's prices are not stored yet (issue #3437).
+ */
+export type ProductCountOutcome = number | 'timeout' | 'unknown';
 
 /** The part of an ioredis client this cache uses. */
 export interface ProductCountRedis {
@@ -110,11 +113,11 @@ export class ProductCountCache {
       if (cached.status === 'miss') {
         await this.#write(
           key,
-          outcome === 'timeout' ? UNKNOWN : String(outcome),
-          outcome === 'timeout' ? PRODUCT_COUNT_UNKNOWN_TTL_SECONDS : PRODUCT_COUNT_TTL_SECONDS,
+          typeof outcome !== 'number' ? UNKNOWN : String(outcome),
+          typeof outcome !== 'number' ? PRODUCT_COUNT_UNKNOWN_TTL_SECONDS : PRODUCT_COUNT_TTL_SECONDS,
         );
       }
-      return outcome === 'timeout' ? null : outcome;
+      return typeof outcome === 'number' ? outcome : null;
     });
   }
 

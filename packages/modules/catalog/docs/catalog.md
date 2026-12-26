@@ -100,7 +100,10 @@ shows when that option is the attribute's only selected value.
 - An attribute is left out when none of its options counts a product and none of them is selected.
   A number, price or date attribute (a `range`) is left out when no counted product holds a value
   for it. A value emptied for a channel or language counts as no value, in options and ranges alike.
-- The price range (`minPrice`, `maxPrice`) does not narrow the counts.
+- The price range (`minPrice`, `maxPrice`) narrows the counts as it narrows the listing, over the
+  caller's own prices. While those are not stored yet (right after the first visit to a new channel,
+  currency or buyer price book) the counts leave the range out. A page that hides prices refuses it
+  with `400 PRICE_ORDERING_UNAVAILABLE`, as the listing does.
 - A `filter[attr.<key>]` naming an attribute that is not filterable is refused with
   `400 FILTER_NOT_ALLOWED`, as the listing refuses it.
 - With none of these parameters, the counts cover every product the caller may see in the channel,
@@ -220,8 +223,10 @@ storefront can link the last page. It is a read of its own, so a listing page ne
 | --- | --- |
 | `filter[category]=<slug>` | The category and its active subcategories, as far as the Sales Channel shows them. A slug that names no active category the channel shows counts `0` |
 | `filter[attr.<key>]=<value>`, repeatable | The selected values, with the listing's meaning: values of one attribute are alternatives, different attributes must all match |
+| `minPrice`, `maxPrice` | The products whose price for the caller lies in the range, as the listing filters by them |
 
-Every other parameter is ignored. A `filter[attr.<key>]` naming an attribute that is not filterable
+Every other parameter is ignored. A page that hides prices refuses a price range with
+`400 PRICE_ORDERING_UNAVAILABLE`. A `filter[attr.<key>]` naming an attribute that is not filterable
 is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer is
 `{ "totalItems": 240 }`:
 
@@ -238,6 +243,9 @@ is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer 
   limit. When it reaches the limit the answer is `{ "totalItems": null }`, and that outcome is kept
   for one minute, so the listing is not counted again for every request. A storefront then shows
   previous and next links without page numbers.
+- **With a price range it is counted for each request**, over the caller's own prices, and not kept.
+  A price change reaches it within a minute or so. It is `null` while the caller's prices are not
+  stored yet.
 - **It is always read from PostgreSQL**, whatever `CATALOG_SEARCH_BACKEND` says.
 
 Like every public read, it is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`).
@@ -374,8 +382,12 @@ buyer pays is chosen.
   ones. A price ordering is always answered from PostgreSQL, never from the search index. Paging
   through a price ordering with the cursor meets every product once, provided its price does not
   change meanwhile; a product repriced during the walk may be met twice or not at all, as with any
-  cursor over a live price. A page may be short, or even empty, and still have more after it
-  (`hasMore: true`) when most of the rows it read are hidden from the viewer; follow its cursor.
+  cursor over a live price. A page of a price ordering may be short, or even empty, and still have
+  more after it (`hasMore: true`) when most of the rows it read are hidden from the viewer; follow
+  its cursor. A price range in another order reads only the matching products, so its pages are full
+  until the list ends, and a range that nothing matches says so on the first request. A product
+  whose price has just left the range is dropped from its page. Until the viewer's prices are stored,
+  a page under a price range can be short or empty too.
   The cursor of a price ordering or a price range is sealed: it cannot be read or altered, because
   the position it continues from can be a product the viewer may not see. A cursor that does not
   open — altered, issued by a release before the seal, or before the instance's session key was

@@ -120,6 +120,10 @@ class CorePricingService implements PricingServiceContract {
     return new Set();
   }
 
+  async productIdsPricedWithinSubquery(): Promise<null> {
+    return null;
+  }
+
   async pageDisplayMode(): Promise<DisplayMode> {
     return 'net_only';
   }
@@ -198,6 +202,12 @@ class TaggingPricingService implements PricingServiceContract {
     productIds: readonly string[];
   }): Promise<ReadonlySet<string>> {
     return this.inner.pricedProductIds(input);
+  }
+
+  async productIdsPricedWithinSubquery(
+    input: Parameters<PricingServiceContract['productIdsPricedWithinSubquery']>[0],
+  ): ReturnType<PricingServiceContract['productIdsPricedWithinSubquery']> {
+    return this.inner.productIdsPricedWithinSubquery(input);
   }
 
   async pageDisplayMode(input: { context: ListingPriceViewerContext }): Promise<DisplayMode> {
