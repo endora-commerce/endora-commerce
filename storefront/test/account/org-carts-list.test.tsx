@@ -278,3 +278,16 @@ describe('organization carts list — a failed read (issue #658)', () => {
     expect(html).not.toContain(RAW);
   });
 });
+
+describe('organization carts list — amounts in the page language (issue #3385)', () => {
+  it.each([
+    ['en-US', 'PLN 149.49', '149,49'],
+    ['pl-PL', '149,49 zł', 'PLN 149.49'],
+  ])('formats the cart total in %s', async (l, shown, absent) => {
+    locale = l;
+    carts = [{ ...summary('c1', 'pending'), total: { amount: 149.49, currency: 'PLN' } }];
+    const html = (await render()).replaceAll('\u00a0', ' ');
+    expect(html).toContain(shown);
+    expect(html).not.toContain(absent);
+  });
+});

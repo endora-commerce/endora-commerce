@@ -347,3 +347,18 @@ describe('organization cart detail — its links look like links (issue #1214)',
     );
   });
 });
+
+describe('organization cart detail — amounts in the page language (issue #3385)', () => {
+  it.each([
+    ['en-US', 'PLN 149.49', '149,49'],
+    ['pl-PL', '149,49 zł', 'PLN 149.49'],
+  ])('formats the unit price, the line total and the cart total in %s', async (l, shown, absent) => {
+    locale = l;
+    const cart = pendingCart();
+    const money = { amount: 149.49, currency: 'PLN' };
+    detail = { ...cart, total: money, items: cart.items.map((item) => ({ ...item, unitPrice: money, lineTotal: money })) };
+    const html = (await render()).replaceAll('\u00a0', ' ');
+    expect(html.split(shown).length - 1).toBe(3);
+    expect(html).not.toContain(absent);
+  });
+});
