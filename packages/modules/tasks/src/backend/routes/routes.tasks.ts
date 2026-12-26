@@ -226,6 +226,6 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRoutesD
   app.get<{ Params: { id: string } }>(
     `${API}/:id/history`,
     { preHandler: requireAdmin('tasks:read') },
-    async (request) => history.list(request.params.id, RecordHistoryQuerySchema.parse(request.query ?? {})),
+    async (request) => history.list(request.params.id, RecordHistoryQuerySchema.parse(request.query ?? {}), await request.responseLanguage()),
   );
 }
