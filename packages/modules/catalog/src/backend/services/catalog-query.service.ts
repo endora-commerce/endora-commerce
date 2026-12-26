@@ -107,6 +107,7 @@ import { escapeLikePattern } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { categoriesShownInChannel } from './category-channel-scope.js';
 import { currentCategorySlug, formerCategorySlugs } from './category-former-slugs.js';
+import { productIdByFormerSlug } from './product-former-slugs.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { encodeCursor, decodeCursor } from '@endora-commerce/platform/http';
 import { attributeFilterMatches } from './attribute-filter-match.js';
@@ -2292,13 +2293,25 @@ export class CatalogQueryService {
     return { canonical: pathAt(scope.languageCode), alternates, xDefault };
   }
 
+  async #productByFormerSlug(em: EntityManager, slug: string): Promise<Product | null> {
+    const id = await productIdByFormerSlug(em, slug);
+    return id === null ? null : em.findOne(Product, { id });
+  }
+
   /**
    * The product page's read (R28): an id; else the product whose effective key at the
    * request's (C, L) it is (`findCurrentKeyHolder`, feature 174); else a
    * product's global key, the stable handle CMS product blocks store. Never a
    * redirect: the storefront resolves a URL through `resolve` and reads by id.
+   *
+   * Issue #3088 — with `formerSlug`, a key no product has now also finds the product that had it
+   * as its Global key last, by the same reachability decision: a stored slug keeps its product.
    */
-  async getProductByIdOrSlug(idOrSlug: string, ctx: CatalogQueryContext): Promise<ProductDetail> {
+  async getProductByIdOrSlug(
+    idOrSlug: string,
+    ctx: CatalogQueryContext,
+    options: { formerSlug?: boolean } = {},
+  ): Promise<ProductDetail> {
     if (cannotBeAKey(idOrSlug)) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
     const em = this.emFactory();
     const channel = ctx.resolvedChannel;
@@ -2307,7 +2320,8 @@ export class CatalogQueryService {
     const product = isUuid
       ? await em.findOne(Product, { id: idOrSlug })
       : ((await findCurrentKeyHolder(em, idOrSlug, channel.id, this.#availabilityScope(ctx).languageCode)) ??
-        (await em.findOne(Product, { slug: idOrSlug })));
+        (await em.findOne(Product, { slug: idOrSlug })) ??
+        (options.formerSlug ? await this.#productByFormerSlug(em, idOrSlug) : null));
     if (!product || product.deletedAt) {
       throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
     }

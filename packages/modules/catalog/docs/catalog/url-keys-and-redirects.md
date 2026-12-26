@@ -147,6 +147,45 @@ not found; write no `x-default` link then. The sitemap leaves it out in the same
 the product detail, grouped and bundle children and product-link tiles is the effective key at the
 request's channel and language.
 
+### Blocks keep the product {#blocks-keep-the-product}
+
+Page Builder pages and e-mail templates store a product by its Global key. When that key changes —
+in the editor, through the API, by an import or by an integration — the catalog records the earlier
+one, in the same transaction, whether `seo` is on or off. The product blocks and the editors'
+product pickers keep finding the product by it.
+
+- An earlier key is **not an address** by itself: what `/p/<earlier key>` answers is described above
+  and does not change.
+- A key that a product has now always wins. When another product takes an earlier key, or the product
+  takes its own back, the record goes, and the key means the product that has it.
+- Deleting a product removes its earlier keys; a block that names one then shows what it shows for a
+  missing product.
+- Only the Global key is recorded. Blocks never store a Channel or Channel × language key.
+- Changes made before the upgrade to 0.118.0 are covered where the audit log holds them; see
+  [Keys changed before the upgrade](#keys-changed-before-the-upgrade).
+
+For a slug a document stored, `GET /api/v1/catalog/products/:idOrSlug?formerSlug=accept` also finds
+the product by an earlier key when no product has that key now. The answer is the product as it is
+now, or the same `404` as for any product the caller may not see. `accept` is the only value; without
+the parameter the read answers as before. `GET /api/v1/admin/catalog/products?slugs=a,b` lists exactly
+the products of at most 50 stored slugs, by the key they have or an earlier one; each row that has
+earlier keys then carries them in `formerSlugs`.
+
+### Keys changed before the upgrade {#keys-changed-before-the-upgrade}
+
+The upgrade to 0.118.0 fills the records of products and categories once, from the audit log, which
+holds the Global key before and after a change made in the editor, through the API or by an
+integration, and for products also by an import. Where several products, or several categories, had
+one key, the last of them counts. The upgrade prints how many keys it took for each. It cannot know:
+
+- category keys changed by a **categories file**: the audit log holds only a count of its rows;
+- changes whose entries were removed from the audit log.
+
+In the Page Builder, the field of such a block shows the bare old key where the name should be.
+Choose the product or the category again there; or, if many blocks name the same old key and nothing
+else has it, set the Global key back to it, save, and then set the new key again. The second change
+records the old key, and all of those blocks find it.
+
 ## Errors
 
 | Code | Status | When |
@@ -428,11 +467,8 @@ editors' category pickers keep finding the category by it.
 - Deleting a category removes its earlier keys; a block that names one then shows what it shows for
   a missing category.
 - Only the Global key is recorded. Blocks never store a Channel or Channel × language key.
-- Changes made **before the upgrade to 0.118.0** are not covered: nothing recorded those keys. In
-  the Page Builder, the category field of such a block shows the bare old key where the category's
-  name should be. Choose the category again there; or, if many blocks name the same old key and no
-  other category has it, set the category's Global key back to it, save, and then set the new key
-  again. The second change records the old key, and all of those blocks find the category.
+- Changes made before the upgrade to 0.118.0 are covered where the audit log holds them, which leaves
+  out a categories file; see [Keys changed before the upgrade](#keys-changed-before-the-upgrade).
 
 ### A new key at a redirect rule's address {#a-new-key-at-a-redirect-rules-address}
 

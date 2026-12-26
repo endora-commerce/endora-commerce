@@ -54,8 +54,8 @@ const PRODUCTS = [
 beforeEach(async () => {
   get.mockImplementation(async (path: string) => {
     if (path.startsWith('/api/v1/admin/catalog/products?')) {
-      const q = new URLSearchParams(path.split('?')[1]).get('q');
-      return { data: PRODUCTS.filter((product) => product.slug === q) };
+      const slugs = new URLSearchParams(path.split('?')[1]).get('slugs')?.split(',') ?? [];
+      return { data: PRODUCTS.filter((product) => slugs.includes(product.slug)) };
     }
     if (path.startsWith('/api/v1/admin/i18n/bundles')) return { data: { language: 'en', bundles: { core: {} } } };
     return { data: [] };

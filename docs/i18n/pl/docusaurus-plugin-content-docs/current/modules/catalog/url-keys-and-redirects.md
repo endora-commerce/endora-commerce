@@ -154,6 +154,48 @@ samym przypadku. `slug` na
 liście produktów, w szczegółach produktu, w produktach składowych zestawu grupowego i pakietu oraz w
 kafelkach powiązanych produktów to klucz obowiązujący w kanale i języku żądania.
 
+### Bloki zachowują produkt {#blocks-keep-the-product}
+
+Strony Page Buildera i szablony e-maili zapisują produkt jego kluczem globalnym. Gdy ten klucz się
+zmienia — w edytorze, przez API, w imporcie albo przez integrację — katalog zapisuje poprzedni w tej
+samej transakcji, niezależnie od tego, czy `seo` jest włączone. Bloki produktów i pola wyboru
+produktu w edytorach nadal znajdują po nim produkt.
+
+- Wcześniejszy klucz sam w sobie **nie jest adresem**: to, co odpowiada `/p/<wcześniejszy klucz>`,
+  opisano wyżej i się nie zmienia.
+- Klucz, który produkt ma obecnie, zawsze ma pierwszeństwo. Gdy wcześniejszy klucz przejmie inny
+  produkt albo produkt wróci do własnego, zapis znika, a klucz oznacza produkt, który go ma.
+- Usunięcie produktu usuwa jego wcześniejsze klucze; blok, który wskazuje jeden z nich, pokazuje wtedy
+  to samo, co przy brakującym produkcie.
+- Zapisywany jest tylko klucz globalny. Bloki nigdy nie przechowują klucza kanału ani klucza kanału
+  i języka.
+- Zmiany sprzed aktualizacji do wersji 0.118.0 są objęte tam, gdzie zapisał je dziennik audytu; zob.
+  [Klucze zmienione przed aktualizacją](#keys-changed-before-the-upgrade).
+
+Dla klucza zapisanego w dokumencie `GET /api/v1/catalog/products/:idOrSlug?formerSlug=accept` znajduje
+produkt także po wcześniejszym kluczu, jeśli żaden produkt nie ma go teraz. Odpowiedzią jest produkt w
+obecnym stanie albo to samo `404`, co dla każdego produktu, którego wywołujący nie może zobaczyć.
+Jedyną wartością jest `accept`; bez parametru odczyt odpowiada jak dotąd.
+`GET /api/v1/admin/catalog/products?slugs=a,b` zwraca dokładnie produkty wskazane przez najwyżej 50
+zapisanych kluczy, po kluczu obecnym lub wcześniejszym; wiersz produktu, który ma wcześniejsze klucze,
+podaje je wtedy w `formerSlugs`.
+
+### Klucze zmienione przed aktualizacją {#keys-changed-before-the-upgrade}
+
+Aktualizacja do wersji 0.118.0 jednorazowo uzupełnia zapisy produktów i kategorii z dziennika audytu,
+który przechowuje klucz globalny sprzed i po zmianie wykonanej w edytorze, przez API lub przez
+integrację, a dla produktów także w imporcie. Jeśli jeden klucz miało kolejno kilka produktów albo
+kilka kategorii, liczy się ostatni z nich. Aktualizacja wypisuje, ile kluczy przejęła dla każdego z
+tych dwóch rodzajów. Nie może poznać:
+
+- kluczy kategorii zmienionych **plikiem kategorii**: dziennik audytu ma tylko liczbę jego wierszy;
+- zmian, których wpisy usunięto z dziennika audytu.
+
+W Page Builderze pole takiego bloku pokazuje sam stary klucz zamiast nazwy. Wybierz tam produkt lub
+kategorię ponownie. Jeśli ten sam stary klucz wskazuje wiele bloków i nic innego go nie ma, ustaw go z
+powrotem jako klucz globalny, zapisz, a potem ustaw znowu nowy klucz. Druga zmiana zapisuje stary klucz
+i wszystkie te bloki znajdują produkt lub kategorię.
+
 ## Błędy
 
 | Kod | Status | Kiedy |
@@ -443,11 +485,8 @@ kategorii w edytorach nadal znajdują po nim kategorię.
   to samo, co przy brakującej kategorii.
 - Zapisywany jest tylko klucz globalny. Bloki nigdy nie przechowują klucza kanału ani klucza
   kanału × języka.
-- Zmiany sprzed **aktualizacji do wersji 0.118.0** nie są objęte: tych kluczy nic nie zapisało. W Page
-  Builderze pole kategorii takiego bloku pokazuje sam stary klucz zamiast nazwy kategorii. Wybierz tam
-  kategorię ponownie; a jeśli ten sam stary klucz wskazuje wiele bloków i nie ma go żadna inna
-  kategoria, ustaw go z powrotem jako klucz globalny kategorii, zapisz, a potem ustaw znowu nowy
-  klucz. Druga zmiana zapisze stary klucz i wszystkie te bloki znajdą kategorię.
+- Zmiany sprzed aktualizacji do wersji 0.118.0 są objęte tam, gdzie zapisał je dziennik audytu, a więc
+  bez pliku kategorii; zob. [Klucze zmienione przed aktualizacją](#keys-changed-before-the-upgrade).
 
 ### Nowy klucz pod adresem reguły przekierowania {#a-new-key-at-a-redirect-rules-address}
 
