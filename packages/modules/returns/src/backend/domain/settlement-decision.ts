@@ -39,6 +39,12 @@ export const settlementDecisionSchema = z.strictObject({
   resolutionType: z.enum(['refund', 'credit']),
   refundPaymentMethodId: z.string().nullable(),
   createCorrection: z.boolean(),
+  /**
+   * Issue #3377 — a refund to the credit limit the order was still owed on: it
+   * lowers that debt before it pays anything out. Stored, because the order may
+   * be marked as paid before the settlement is finished.
+   */
+  lowersDebt: z.boolean().default(false),
   /** The settlement's moment, which its documents name and the case is resolved at. */
   decidedAt: z.iso.datetime(),
   /** The shop's zone then: the calendar day on the documents is the first attempt's whatever the setting says now. */

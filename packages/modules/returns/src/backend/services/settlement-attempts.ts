@@ -2,10 +2,11 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
+  ReturnCreditTopup,
   SettlementMoneyState,
   SettlementWitness,
 } from '@endora-commerce/contracts';
-import { settlementWitnessSchema } from '@endora-commerce/contracts';
+import { compareDecimals, settlementWitnessSchema } from '@endora-commerce/contracts';
 import type { EarlierAttempt } from '../domain/earlier-attempt.js';
 
 export interface SettlementAttemptsDeps {
@@ -35,7 +36,7 @@ export class SettlementAttempts {
       refund && refund.state !== 'failed'
         ? { resolutionType: 'refund' as const, amount: refund.amount }
         : credit
-          ? { resolutionType: 'credit' as const, amount: credit.amount }
+          ? { resolutionType: credit.resolution, amount: credit.amount }
           : null;
     return moved || correction ? { moved, correction } : null;
   }
@@ -55,9 +56,14 @@ export class SettlementAttempts {
     if (resolutionType === 'credit') {
       return this.deps.isPresent('credit_limits') && (await this.deps.creditTopups.findForReturnCase(returnCaseId)) === null;
     }
-    if (!this.deps.isPresent('payments')) return false;
+    if (!this.deps.isPresent('payments') || (await this.#debtLowered(returnCaseId))) return false;
     const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
     return !record || record.state === 'failed';
+  }
+
+  /** Issue #3377 — what a refund took off the debt of an order bought on a credit limit. */
+  async #debtLowered(returnCaseId: string): Promise<ReturnCreditTopup | null> {
+    return this.deps.isPresent('credit_limits') ? this.deps.creditTopups.findForReturnCase(returnCaseId) : null;
   }
 
   /** What is known of the money of a decided settlement. */
@@ -66,6 +72,9 @@ export class SettlementAttempts {
       if (!this.deps.isPresent('credit_limits')) return 'unknown';
       return (await this.deps.creditTopups.findForReturnCase(returnCaseId)) ? 'moved' : 'not_recorded';
     }
+    const lowered = await this.#debtLowered(returnCaseId);
+    // Nothing was left to pay out.
+    if (lowered && compareDecimals(lowered.reservationLowered, lowered.amount) === 0) return 'moved';
     if (!this.deps.isPresent('payments')) return 'unknown';
     const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
     if (!record || record.state === 'failed') return 'not_recorded';

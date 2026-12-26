@@ -794,6 +794,12 @@ export class ReturnSettlementService {
       resolutionType: input.resolutionType,
       refundPaymentMethodId: input.refundPaymentMethodId ?? null,
       createCorrection,
+      // Issue #3377 — refunded to the credit limit the order was bought on, and
+      // not paid for yet: the debt goes down before anything is paid out.
+      lowersDebt:
+        input.resolutionType === 'refund' &&
+        context.owedOnCreditLimit &&
+        (input.refundPaymentMethodId ?? null) === context.paymentMethodId,
       decidedAt: resolvedAt.toISOString(),
       timeZone,
       lines: items.map((it) => ({
@@ -1109,15 +1115,18 @@ export class ReturnSettlementService {
 
     if (movesMoney) {
       if (plan.resolutionType === 'refund') {
-        gatewayOutcome = await this.#asked(rc, 'refund', attempt.decidedNow, () =>
-          this.deps.paymentRefund.refund({
+        // The debt may be lowered by the time the rest is refused, so then only its owner knows.
+        gatewayOutcome = await this.#asked(rc, 'refund', attempt.decidedNow && !plan.lowersDebt, async () => {
+          const toPayOut = plan.lowersDebt ? await this.#lowerDebt(rc, context, total) : total;
+          if (toPayOut === 0 && total > 0) return { state: 'issued' };
+          return this.deps.paymentRefund.refund({
             orderId: orderIdOf(rc),
-            amount: total,
+            amount: toPayOut,
             currency: rc.currency,
             ...(plan.refundPaymentMethodId ? { paymentMethodId: plan.refundPaymentMethodId } : {}),
             idempotencyKey: rc.id,
-          }),
-        );
+          });
+        });
         if (gatewayOutcome.state === 'failed') {
           await this.#dropDecision(rc, 'gateway_failed');
           // The gateway's own words travel as `failureReason`, never as the
@@ -1141,6 +1150,7 @@ export class ReturnSettlementService {
                 amount: total,
                 currency: rc.currency,
                 returnCaseId: rc.id,
+                owedOrderId: context.owedOnCreditLimit ? orderIdOf(rc) : null,
               }),
             )
           : { applied: false };
@@ -1325,6 +1335,23 @@ export class ReturnSettlementService {
     // Step 5 — after commit.
     this.emitSettled(rc, refund, total);
     return result;
+  }
+
+  /**
+   * Issue #3377 — takes the refund off what is still owed for the order, and
+   * answers what is left to pay out. `credit_limits` does it once per case.
+   */
+  async #lowerDebt(rc: ReturnCase, context: OrderReturnContext, total: number): Promise<number> {
+    const organizationId = creditTopupOrganizationId(rc.organizationId ?? null, context);
+    if (!organizationId) return total;
+    const { remainder } = await this.deps.creditTopup.lowerDebtFromReturn({
+      organizationId,
+      amount: total,
+      currency: rc.currency,
+      returnCaseId: rc.id,
+      owedOrderId: context.owedOnCreditLimit ? orderIdOf(rc) : null,
+    });
+    return Number(remainder);
   }
 
   /**
