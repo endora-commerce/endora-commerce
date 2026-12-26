@@ -183,8 +183,10 @@ is verified already.
   answers the sales channel an e-mail to a customer is written on when no request names one: the
   channel the Organization registered on, while it is connected to it and the channel is active,
   else the only active channel it is connected to, else the default one.
-- **Invitation link** — an invitation opens the shop of the sales channel it was sent on: that
-  channel's `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`.
+- **The channel of an invitation** — a company administrator's invitation is for the sales channel
+  they sent it on; one sent from the admin panel is for the company's own channel, by the rule above.
+  The e-mail uses that channel's template and default language, and its link opens that channel's
+  shop: its `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`.
 - **Password-reset dispatch** — the self-service reset request sends the
   `customer_password_reset` template, in the language of the request's sales
   channel, with a link to `/password-reset/confirm` on that channel's
@@ -1894,7 +1896,7 @@ field (`organization_admin` / `regular_user`) any more.
 - **Invitations.** An invitation names a role of the organization — its Member
   role when the request names none; a role of another organization is `404`.
   The invitation e-mail shows the role's label in the e-mail's language — the
-  system-default sales channel's default language while its primary language is
+  default language of its sales channel while its primary language is
   enabled on the Languages screen, else English (a custom role's own name). The pending list leaves out accepted, revoked and
   expired invitations.
 - **Invitations to an address already in use.** An address that belongs to a

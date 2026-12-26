@@ -1,5 +1,6 @@
 import type {
   CustomerAccountReadPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -28,15 +29,15 @@ export interface PayerOrderEmailDeps {
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'listByOrganization'>;
   readonly organizations: Pick<OrganizationDetailsPort, 'findById'>;
   readonly permissions: Pick<OrganizationPermissionPort, 'rolesHolding'>;
-  /** The default language of a store, `null` when it does not resolve. */
-  readonly channelLanguage: (salesChannelId: string) => Promise<string | null>;
+  /** The language of the messages about an order, the buyer's as the payer's (issue #3346). */
+  readonly emailLanguage: OrderEmailLanguagePort;
   readonly log: (message: string, context: Record<string, unknown>) => void;
 }
 
 /**
  * `specs/182-related-payers/` FR-074, RP-17 (b, d) — on an order billed to a payer whose link
  * has `notify_payer_on_orders` on, placed or cancelled, one `code` e-mail per active member of
- * the payer whose role holds *View orders we pay for*, in the store's default language.
+ * the payer whose role holds *View orders we pay for*, in the order's language.
  *
  * Fire-and-forget and audible, as the cart-approval e-mails: the order stands whatever
  * happens here, so a message that does not go out is logged and never raised.
@@ -51,19 +52,18 @@ export async function sendPayerOrderEmails(
   if (!order || !payerId) return;
   if (!(await deps.notifiesPayer(order.organizationId, payerId))) return;
 
-  const [members, roles, buyer, payer, channelLanguage] = await Promise.all([
+  const [members, roles, buyer, payer, language] = await Promise.all([
     deps.customerAccounts.listByOrganization(payerId, { activeOnly: true }),
     deps.permissions.rolesHolding(payerId, VIEW_PAID_ORDERS),
     deps.organizations.findById(order.organizationId),
     deps.organizations.findById(payerId),
-    deps.channelLanguage(order.salesChannelId),
+    deps.emailLanguage.languageOf(order),
   ]);
   const recipients = members.filter(
     (m) => roles.includes(m.organizationRoleId) && m.blockedAt === null && m.anonymizedAt === null && m.email !== '',
   );
   const context = { orderId, code };
   if (recipients.length === 0) return deps.log('[related_payers] the payer order e-mail was not sent', { ...context, reason: 'no_recipient' });
-  const language = channelLanguage ?? 'en-US';
   const variables = {
     buyer: { name: buyer?.name ?? '' },
     payer: { name: payer?.name ?? '' },

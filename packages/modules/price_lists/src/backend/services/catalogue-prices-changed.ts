@@ -15,6 +15,8 @@ import type { SurfaceChange } from './surface-change.js';
 export function cataloguePricesChangeOf(change: SurfaceChange): CataloguePricesChangedEvent['change'] | null {
   switch (change.kind) {
     case 'none':
+    // A category's place in the tree moves only its display mode, which the catalogue price leaves out.
+    case 'category_tree':
       return null;
     case 'all':
       return { kind: 'all' };

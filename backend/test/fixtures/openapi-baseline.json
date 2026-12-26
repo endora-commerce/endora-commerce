@@ -11448,6 +11448,15 @@
         }
       }
     },
+    "/api/v1/orders/{id}/transfer-details": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/orders/{orderId}/payments/retry": {
       "post": {
         "responses": {

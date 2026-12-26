@@ -1,8 +1,7 @@
 /**
  * Issue #2457 — the invitation sent from its template names the role in the
- * language the template is sent in: the system-default channel's default
- * language reduced to an enabled translation language, not only English or
- * Polish.
+ * language the template is sent in: its sales channel's default language
+ * reduced to an enabled translation language, not only English or Polish.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
@@ -10,7 +9,6 @@ import type { CustomerAccountRecord, TemplateEmailSendInput } from '@endora-comm
 import type { Command } from '@endora-commerce/platform/commands';
 import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { sealedBuyerSelfServiceCallGrants } from '@endora-commerce/test-kit/command-hooks';
-import { invitationEmailLanguage } from './invitation-email-language.js';
 import { InvitationService } from './invitation-service.js';
 
 const ORG_ID = '00000000-0000-4000-8000-0000000c0e01';
@@ -27,23 +25,12 @@ afterEach(() => {
   unregister = undefined;
 });
 
-const channels = (defaultLanguage: string) => ({ getSystemDefault: async () => ({ defaultLanguage }) });
-
-describe('invitationEmailLanguage — the language the template invitation is sent in', () => {
-  it("is the system-default channel's language while it is enabled", async () => {
-    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
-    expect(await invitationEmailLanguage(channels('de-AT'))).toBe('de');
-    expect(await invitationEmailLanguage(channels('pl-PL'))).toBe('pl');
-  });
-
-  it('is English while that language is not enabled', async () => {
-    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
-    expect(await invitationEmailLanguage(channels('de-DE'))).toBe('en');
-  });
-});
-
-describe('InvitationService.invite — the template names the role in German', () => {
-  it('passes the German role label to the template', async () => {
+describe('InvitationService.invite — the template names the role in the language of its channel', () => {
+  it.each([
+    ['German while it is enabled', ['en', 'pl', 'de'], 'Mitglied'],
+    ['English while German is not enabled', ['en', 'pl'], 'Member'],
+  ])('%s', async (_case, enabled, label) => {
+    unregister = registerTranslationLanguageProvider(() => new Set(enabled));
     const BUNDLE: Record<string, string> = { 'organizationRoles.member.name': 'Mitglied' };
     const sends: TemplateEmailSendInput[] = [];
     const service = new InvitationService({
@@ -72,8 +59,7 @@ describe('InvitationService.invite — the template names the role in German', (
         },
       },
       translate: async (key, language) => (language === 'de' ? (BUNDLE[key] ?? key) : key),
-      resolveEmailLanguage: async () => 'de',
-      invitationChannel: () => null,
+      companyChannel: async () => ({ id: '00000000-0000-4000-8000-0000000c0e04', languages: ['de-AT'], defaultLanguage: 'de-AT', prefixDefaultLanguage: false }),
     });
 
     await service.invite({ organizationId: ORG_ID, customerAccountId: null }, { email: 'buyer@example.test' }, {
@@ -81,6 +67,6 @@ describe('InvitationService.invite — the template names the role in German', (
     });
 
     expect(sends).toHaveLength(1);
-    expect(sends[0]!.variables['roleLabel']).toBe('Mitglied');
+    expect(sends[0]!.variables['roleLabel']).toBe(label);
   });
 });

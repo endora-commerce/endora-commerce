@@ -349,8 +349,9 @@ moves. The sweep's work list, `listDueForAnonymization` and
 Every account can record the language its owner reads, as
 `CustomerAccountRecord.preferredLanguage`: one language tag, spelled as the
 sales channel that captured it spells it (`pl-PL`, `en-US`), or `null` while it
-is not known. It is what e-mails composed for the account outside a request are
-meant to be written in. Inside a request nothing changes: the response language
+is not known. A message about an order is written in the language the order was
+placed in; this one is used for an order that no storefront page placed (see the
+`orders` module). Inside a request nothing changes: the response language
 still follows the request's `Accept-Language` header.
 
 **Where it comes from.**
@@ -376,8 +377,9 @@ still follows the request's `Accept-Language` header.
   that replaces a stored language. See the `customers` module.
 
 **Reading it.** `customerAccountReadPort` returns the field on every record. A
-sender resolves it against the channel it renders for:
-`scopeLanguageOf(renderChannel, preferredLanguage)` — the exact language, else
+sender resolves it against the channel it renders for, with
+`accountMessageLanguage(channel, preferredLanguage)` of
+`@endora-commerce/contracts` — the exact language, else
 one of the same base language, else that channel's default. A language the
 channel no longer offers therefore falls back rather than failing, and nothing
 is migrated when a channel drops a language.
