@@ -28,7 +28,7 @@
   "nav.productVisibility.label": "Product visibility",
   "nav.websiteRules.label": "Website rules",
   "config.page.title": "Product visibility",
-  "config.page.help": "A role mapped to a category sees only the products whose catalogue price meets one of the category's conditions. An unmapped role that views or handles quote requests sees no products. Each currency's catalogue price comes from its base price book unless another book is designated.",
+  "config.page.help": "A role mapped to a category sees only products whose catalogue price meets one of the category's conditions. An unmapped role that views or handles quote requests sees no products. Each currency's catalogue price comes from its base price book unless another book is designated.",
   "config.toWebsiteRules": "Website rules",
   "config.loading": "Loading product visibility…",
   "config.loadingOptions": "Loading…",
