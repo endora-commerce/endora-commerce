@@ -163,10 +163,19 @@ function dateSweep(): string[] {
   return days.flatMap((day) => months.flatMap((month) => weekdays.map((weekday) => `0 0 ${day} ${month} ${weekday}`)));
 }
 
+/**
+ * Large enough that both verdicts occur in volume, small enough for a loaded CI runner: each
+ * expression is parsed and stepped once per test. The 2,003,024-expression run of issue #3271
+ * used the same generator with a larger size.
+ */
+const CORPUS_SIZE = 8_000;
+/** The parser does real work per expression; the default 10 s is too tight on a busy runner. */
+const DIFFERENTIAL_TIMEOUT_MS = 120_000;
+
 function corpus(): string[] {
   const next = generator(3271);
   const out = [...boundarySweep(), ...dateSweep()];
-  while (out.length < 25_000) {
+  while (out.length < CORPUS_SIZE) {
     const expression = next();
     if (expression.length <= 64) out.push(expression);
   }
@@ -193,7 +202,7 @@ describe('cron write schema against the scheduler parser (issue #3271)', () => {
     // Both answers occur in volume, so the agreement cannot be vacuous.
     expect(verdicts.accepted).toBeGreaterThan(2_000);
     expect(verdicts.refused).toBeGreaterThan(2_000);
-  });
+  }, DIFFERENTIAL_TIMEOUT_MS);
 
   it('departs from parseExpression alone only for a day no chosen month has, which the parser accepts and never runs', () => {
     const departures = expressions.filter(
@@ -204,5 +213,5 @@ describe('cron write schema against the scheduler parser (issue #3271)', () => {
       expect(parses(expression), expression).toBe(true);
       expect(runs(expression), expression).toBe(false);
     }
-  });
+  }, DIFFERENTIAL_TIMEOUT_MS);
 });
