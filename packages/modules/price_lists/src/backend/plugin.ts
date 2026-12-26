@@ -309,7 +309,12 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     reads: priceBookReads,
     adminUsers: options.adminUserRead,
   });
-  const statusWorker = new PriceListStatusWorker(options.emFactory, pricingGeneration);
+  const statusWorker = new PriceListStatusWorker(
+    options.emFactory,
+    pricingGeneration,
+    // The engine has a price surface only over the channel sets of the books.
+    options.salesChannelMembership ? (em, change) => pricingEngine!.priceSurface.markWithin(em, change) : undefined,
+  );
   // One engine instance behind the probe and the port alike: a quote's "price
   // at request" and its "current price" must be the same question.
   const buyerLinePriceService = new BuyerLinePriceService({

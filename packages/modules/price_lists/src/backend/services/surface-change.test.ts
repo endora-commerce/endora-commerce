@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bookStanding,
+  inOneOnly,
+  marksOf,
   mergePlan,
   planMarks,
   productsOfSelections,
@@ -146,5 +149,69 @@ describe('surface change — marks', () => {
       { full: new Set(['beta']), products: new Map([['e1', new Set(['p2'])]]) },
     );
     expect(merged).toEqual({ full: new Set(['beta']), products: new Map([['e1', new Set(['p1', 'p2'])]]) });
+  });
+});
+
+describe('surface change — what a change of one book has to mark (issue #3366)', () => {
+  const NOW = Date.parse('2026-12-26T12:00:00Z');
+  const at = (seconds: number) => new Date(NOW + seconds * 1000);
+  const DAY = 86_400;
+  const book = (status: string, start: number | null, end: number | null) => ({
+    status,
+    startsAt: start === null ? null : at(start),
+    endsAt: end === null ? null : at(end),
+  });
+
+  it.each([
+    ['a draft, whatever its dates', book('draft', -DAY, DAY), 'off'],
+    ['expired', book('expired', -DAY, -1), 'off'],
+    ['scheduled, before its start', book('scheduled', DAY, null), 'off'],
+    ['scheduled, its start just ahead', book('scheduled', 30, null), 'unsure'],
+    ['scheduled, its start passed and not swept', book('scheduled', -DAY, null), 'unsure'],
+    ['active without dates', book('active', null, null), 'on'],
+    ['active within its dates', book('active', -DAY, DAY), 'on'],
+    ['active since a moment ago', book('active', -30, DAY), 'unsure'],
+    ['active, about to end', book('active', -DAY, 30), 'unsure'],
+    ['active, its end passed and not swept', book('active', -DAY, -DAY / 2), 'unsure'],
+    ['active, its start ahead', book('active', DAY, null), 'unsure'],
+  ] as const)('%s', (_what, timing, standing) => {
+    expect(bookStanding(timing, NOW)).toBe(standing);
+  });
+
+  const later = book('scheduled', DAY, null);
+  const on = book('active', -DAY, DAY);
+  const late = book('active', -DAY, -60);
+  const marks = (before: typeof on, after: typeof on, over: { pricesMoved?: boolean; channelIds?: string[] } = {}) =>
+    marksOf({ before, after, pricesMoved: false, channelIds: [], now: NOW, ...over });
+
+  it('marks nothing when the book is out of the order before and after, whatever changed', () => {
+    for (const before of [later, book('draft', null, null), book('expired', -DAY, -1)]) {
+      expect(marks(before, later, { pricesMoved: true, channelIds: ['ch1'] })).toBe('none');
+    }
+  });
+
+  it('marks only the channels joined or left while the book stays in force', () => {
+    expect(marks(on, book('active', -2 * DAY, 9 * DAY))).toBe('none');
+    expect(marks(on, on, { channelIds: ['ch2'] })).toEqual({ channelIds: ['ch2'] });
+    expect(marks(on, on, { pricesMoved: true, channelIds: ['ch2'] })).toBeUndefined();
+  });
+
+  it('marks everything when the book enters or leaves the order, or it is not certain', () => {
+    for (const [before, after] of [
+      [later, on],
+      [on, later],
+      [on, book('draft', -DAY, DAY)],
+      [late, on],
+      [late, book('draft', null, null)],
+      [book('scheduled', -60, null), later],
+      [later, book('scheduled', 5, null)],
+    ] as const) {
+      expect(marks(before, after)).toBeUndefined();
+    }
+  });
+
+  it('names the channels in one set and not in the other', () => {
+    expect(inOneOnly(['a', 'b'], ['b', 'c'])).toEqual(['a', 'c']);
+    expect(inOneOnly(['a'], ['a'])).toEqual([]);
   });
 });

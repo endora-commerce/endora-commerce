@@ -362,6 +362,16 @@ wstępnie wyliczoną **powierzchnię cen**.
   kategorii w każdym profilu, bo produkt, którego własny krok wynosi `none`, jest pomijany na
   powierzchni (niżej). Usunięcie cennika usuwa też profile kupujących, których wektor go zawiera.
   Gdy samo oznaczanie się nie powiedzie, każdy profil zostaje oznaczony w całości.
+- **Cennik oznacza tylko wtedy, gdy jego zmiana może teraz przesunąć cenę** (`marksOf` w
+  `surface-change.ts`). Cennik, który nie obowiązuje przed zapisem ani po nim, niczego nie oznacza:
+  jego wiersze, daty, priorytet, odbiorcy i kanały czekają na aktualizację statusów, która go
+  uruchomi. Gdy cennik obowiązuje przez cały czas, nowe daty i nowi odbiorcy też niczego nie
+  oznaczają, a nowy zestaw kanałów oznacza tylko profile kanałów dodanych albo usuniętych. O tym, czy
+  cennik obowiązuje, decyduje jego stan odczytany pod blokadą wiersza, a nie same daty, a decyzja
+  zapada po zatwierdzeniu. Cennik, którego początek albo koniec już minął, ale aktualizacja statusów
+  jeszcze go nie objęła, albo wypada w ciągu minuty, jest niepewny i zostaje oznaczony w całości.
+  `SurfaceChange` jest zawsze pełny, więc `price_lists.catalogue_prices_changed` jest ogłaszane jak
+  dotąd.
 - **Worker** obsługuje kolejkę BullMQ `price_lists.surface` (jedno scalone zadanie, trzy próby z
   wykładniczo rosnącym odstępem), jest podłączony przez `ctx.worker`, więc zatrzymuje się razem z
   modułem, i działa tylko w procesie, który obsługuje kolejki (`BACKEND_ROLE` nieustawione, `all`
@@ -414,7 +424,10 @@ produktów, 1 000 organizacji): wyniki są w `specs/pricing/read-paths-and-perfo
 gdy modułu nie ma) i zmienia **stan** cennika — `scheduled → active` w chwili początku,
 `active → expired` w chwili końca — na potrzeby widoku w panelu. Nie decyduje o żadnej cenie:
 obowiązywanie jest sprawdzane w chwili żądania. Aktualizacja, która zmienia stan cennika, podbija
-generację cen. Punktem wywołania dla testów jest `POST /api/v1/admin/price-books/internal/sweep`.
+generację cen. To ona oznacza powierzchnię cen w chwili początku i końca cennika, więc zapisuje
+znaczniki w tej samej transakcji, w której zmienia stan: przerwana zostawia jedno i drugie następnej,
+a początek albo koniec, który minął, gdy serwer nie działał, oznacza pierwsza aktualizacja po jego
+starcie. Moduł, który sam zapisuje stan cennika, musi też sam oznaczyć powierzchnię. Punktem wywołania dla testów jest `POST /api/v1/admin/price-books/internal/sweep`.
 `PATCH`, który przesuwa daty cennika w stanie `active` albo `scheduled`, ustala jego stan od nowa tak
 jak aktywacja (`expired` po końcu, `scheduled` przed początkiem, `active` w pozostałych przypadkach),
 więc cennik przesunięty na przyszły początek jest `scheduled`, a aktualizacja statusów uruchamia go — i
@@ -743,6 +756,7 @@ jego zamiennikiem.
 | Wektory przykładów (E1–E3, kolejność, promocje, priorytet, progi ilościowe, odbiorcy, kanały, narzuty, warianty) | `backend/test/integration/price_lists/worked-examples/` |
 | Pełne sprawdzenie kolejności, klucz porządku algorytmu i jego własności | `src/backend/services/precedence.test.ts`, `book-resolver.test.ts` |
 | Zgodność wszystkich powierzchni; partia = pojedyncze wywołanie; porządek sortowania = karty | `backend/test/integration/price_lists/pricing-surfaces-agree.test.ts`, `listing-prices-batch.test.ts`, `line-prices-batch.test.ts`, `price-surface-identity.test.ts` |
+| Co oznacza zmieniony cennik, w porównaniu z pełną przebudową | `backend/test/integration/price_lists/price-surface-list-changes.test.ts`, `src/backend/services/surface-change.test.ts` |
 | Odczyt koszyka = składanie zamówienia | `backend/test/integration/carts/cart-read-equals-placement.test.ts` |
 | API administracyjne, zakres, wersje, podgląd bez zapisu, usunięte trasy | `backend/test/contract/price_lists/` |
 | Porty zapisu dla modułów | `backend/test/integration/price_lists/price-book-write-port.test.ts`, `price-book-row-write-port.test.ts`, `src/backend/services/price-book-row-write.test.ts` |

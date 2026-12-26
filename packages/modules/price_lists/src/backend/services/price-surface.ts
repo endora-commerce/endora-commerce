@@ -259,6 +259,21 @@ export class PriceSurface {
   }
 
   /**
+   * The marks of a change inside the caller's transaction, so that both are kept or neither is
+   * (issue #3366: the status sweep, which is the only thing that marks a book at its start and its
+   * end). The caller asks for the refresh once it has committed.
+   */
+  async markWithin(em: EntityManager, change: SurfaceChange): Promise<void> {
+    if (change.kind === 'none') return;
+    const within = (inner: EntityManager) => new PriceSurface({ ...this.deps, emFactory: () => inner });
+    try {
+      await em.transactional((inner) => within(inner).#mark(change));
+    } catch {
+      await within(em).#markEvery();
+    }
+  }
+
+  /**
    * Issue #3323 — the products a change of these categories can put on the surface or take off it. A
    * product is off it while the display mode that wins for it is `none`, and between two of its
    * **own** categories the deeper one wins, then the lower order (`pickCategoryOverride`). So only a
@@ -344,13 +359,15 @@ export class PriceSurface {
             await this.#retire(book.facts.map((f) => f.bookId));
             profiles = null;
           }
+          const { marks } = book;
+          if (marks === 'none') continue;
           profiles ??= await this.#profileRefs();
           if (profiles.length === 0) break;
           const facts: ResolvedBookFacts[] = [];
           for (const f of book.facts) {
             facts.push({ ...f, channelIds: f.channelIds ?? (f.live && !f.isSystem ? await currentChannels(f.bookId) : []) });
           }
-          const targets = targetsForBooks(facts, profiles);
+          const targets = targetsForBooks(facts, marks ? profiles.filter((p) => marks.channelIds.includes(p.channelId)) : profiles);
           if (targets.own.length === 0 && targets.shared.length === 0) continue;
           const selections =
             book.selections === 'stored'
