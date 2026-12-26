@@ -100,8 +100,10 @@ switched off by a special case.
   `customer_password_reset_by_admin` transactional e-mail, which a store edits under
   **Transactional emails** like any other; it is written for the sales channel the
   customer's organization registered on, while it is still connected to it, else for the only
-  active channel it is connected to, else for the default one: in that channel's default language, with a link to the reset
-  page of that channel's shop (its **Storefront URL**, else `STOREFRONT_BASE_URL`). It cannot be
+  active channel it is connected to, else for the default one: in the
+  customer's e-mail language when that channel offers it, else in the channel's default one, with a
+  link to the reset page, in the same language, of that channel's shop (its **Storefront URL**, else
+  `STOREFRONT_BASE_URL`). It cannot be
   switched off, because it is how the customer gets back into the account.
 - NIP/VAT validation (VIES / Biała lista port).
 - Organization assign, and detach-from-organization, which moves the customer to

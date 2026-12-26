@@ -76,12 +76,11 @@ describe('a composition over an instance with none of its modules', () => {
   });
 });
 
-/** One group of attachment files the count before the return-case deletes reports. */
+/** One stored file, as the read before the return-case deletes answers it. */
 interface StoredFiles {
   readonly backend: string;
-  readonly prefix: string;
-  readonly files: number;
-  readonly unclaimed: number;
+  readonly locator: string;
+  readonly unclaimed: boolean;
 }
 
 describe('what using the demo left behind (issue #143)', () => {
@@ -257,12 +256,15 @@ describe('what using the demo left behind (issue #143)', () => {
     const RETURNS = 'return cases of the demo organisation';
     const returns = () => DEMO_USAGE_SECTIONS.find((section) => section.name === RETURNS)!;
     const ORG = '0b9a5c1e-0000-4000-8000-000000000001';
+    const FILES: readonly StoredFiles[] = [
+      { backend: 'local', locator: `returns/${ORG}/a`, unclaimed: false },
+      { backend: 'local', locator: `returns/${ORG}/b`, unclaimed: false },
+      { backend: 'local', locator: `returns/${ORG}/c`, unclaimed: true },
+      { backend: 's3', locator: 'returns/guest/d', unclaimed: false },
+    ];
 
-    it('counts the stored files before their rows are deleted, grouped by backend and key prefix', async () => {
-      const database = fakeDatabase(everyTable, 0, 0, 0, [
-        { backend: 'local', prefix: `returns/${ORG}/`, files: 3, unclaimed: 1 },
-        { backend: 's3', prefix: 'returns/guest/', files: 1, unclaimed: 0 },
-      ]);
+    it('reads the stored files before their rows are deleted', async () => {
+      const database = fakeDatabase(everyTable, 0, 0, 0, FILES);
       await withdrawDemoUsage({ em: database.em, ...identity });
       const counted = database.executed.findIndex((statement) =>
         /^\s*select\b[\s\S]*\bstorage_locator\b/.test(statement),
@@ -273,27 +275,30 @@ describe('what using the demo left behind (issue #143)', () => {
       expect(counted).toBeGreaterThanOrEqual(0);
       expect(deleted).toBeGreaterThan(counted);
       const count = database.executed[counted]!;
-      expect(count).toContain('group by');
       expect(count).toContain('storage_backend');
       // A row with no stored file, and a legacy row linked to a media-library
-      // asset, have no file of this module's to leave behind.
+      // asset, have no file of this module's to remove.
       expect(count).toContain('storage_locator is not null');
       expect(count).toContain('asset_id is null');
       // Found through the demo organisation, like every statement here.
       expect(count).toContain('from organizations where tax_id = ?');
     });
 
-    it('reports the files left in storage in the section it withdrew, naming backend, prefix and count', async () => {
-      const database = fakeDatabase(everyTable, 0, 0, 0, [
-        { backend: 'local', prefix: `returns/${ORG}/`, files: 3, unclaimed: 1 },
-        { backend: 's3', prefix: 'returns/guest/', files: 1, unclaimed: 0 },
-      ]);
+    it('returns the files to remove, and reports them in their section by backend, prefix and count', async () => {
+      const database = fakeDatabase(everyTable, 0, 0, 0, FILES);
       const result = await withdrawDemoUsage({ em: database.em, ...identity });
       const reported = result.applied.find((step) => step.startsWith(RETURNS));
       expect(reported).toBe(
-        `${RETURNS}; 4 attachment files left in storage, not deleted: ` +
+        `${RETURNS}; 4 attachment files to remove from storage: ` +
           `local returns/${ORG}/ 3 (1 unclaimed upload), s3 returns/guest/ 1`,
       );
+      expect(result.storedFiles).toEqual([
+        {
+          moduleId: 'returns',
+          port: 'returnStoredFilePort',
+          files: FILES.map(({ backend, locator }) => ({ backend, locator })),
+        },
+      ]);
       // Every other section is reported by its name, in its place.
       expect(result.applied.map((step) => (step.startsWith(RETURNS) ? RETURNS : step))).toEqual([
         ...DEMO_USAGE_SECTION_NAMES,

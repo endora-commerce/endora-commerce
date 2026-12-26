@@ -63,7 +63,7 @@ const IMPORTS: UrlRedirectImportSummary[] = [
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; url: string }>,
   imports: [] as unknown[],
-  revert: { reverted: 0, conflicts: [] as Array<{ ruleId: string; reason: string }> },
+  revert: { reverted: 0, conflicts: [] as Array<{ ruleId: string; sourceDisplay: string; reason: string }> },
   refuse: null as null | { status: number; code: string },
   failList: false,
 }));
@@ -168,7 +168,7 @@ describe('Imports (T081)', () => {
   });
 
   it('undoes an import after the dialog, and lists the rules changed since as conflicts', async () => {
-    state.revert = { reverted: 979, conflicts: [{ ruleId: CONFLICT_RULE, reason: 'changed_since_operation' }] };
+    state.revert = { reverted: 979, conflicts: [{ ruleId: CONFLICT_RULE, sourceDisplay: '/old-page', reason: 'changed_since_operation' }] };
     render();
     const row = await rowOf('migration.csv');
     fireEvent.click(within(row).getByRole('button', { name: k('imports.revert') }));
@@ -183,7 +183,7 @@ describe('Imports (T081)', () => {
     );
     expect(await screen.findByText(k('imports.revertDone'))).toBeInTheDocument();
     const conflicts = screen.getByRole('list', { name: k('imports.conflicts') });
-    expect(within(conflicts).getByRole('link')).toHaveAttribute('href', `/url-redirects/${CONFLICT_RULE}`);
+    expect(within(conflicts).getByRole('link', { name: '/old-page' })).toHaveAttribute('href', `/url-redirects/${CONFLICT_RULE}`);
     // The list is read again, so the import shows as undone.
     await waitFor(() => expect(state.calls.filter((c) => c.method === 'GET' && c.url.endsWith('/imports'))).toHaveLength(2));
   });

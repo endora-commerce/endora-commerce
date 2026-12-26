@@ -3,11 +3,9 @@
  * attachments (issue #2700).
  *
  * The reset deletes the attachment rows itself, in raw SQL, before the cases
- * their restricting foreign key protects (#2715), and at that point nothing
- * that can reach object storage is available. So the files stay where they
- * are, and the reset says so: before the rows go it counts the stored files
- * they point at, per storage backend and key prefix, and its report names
- * them. It also deletes the demo organisation's unclaimed uploads — rows with
+ * their restricting foreign key protects (#2715). It reads the files first and
+ * returns them, for the dispatcher to remove after the commit
+ * (`demo-reset-after-use.test.ts` runs that whole path). It also deletes the demo organisation's unclaimed uploads — rows with
  * no case and an expiry — which the cases' predicate never reached.
  *
  * Over a real database, inside a transaction this file rolls back: the
@@ -19,6 +17,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDemoComposition } from '@endora-commerce/demo-composition';
+import type { DemoCompositionResult } from '@endora-commerce/platform/demo';
 
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
@@ -153,15 +152,15 @@ describe('a demo reset and the return-case attachment files (issue #2700)', () =
     return rows.map((row) => row.id).sort();
   }
 
-  async function reset(): Promise<readonly string[]> {
+  async function reset(): Promise<DemoCompositionResult> {
     const composition = createDemoComposition({
       em,
       isPresent: (moduleId) => moduleId === 'organizations',
     });
-    return (await composition.withdraw()).applied;
+    return composition.withdraw();
   }
 
-  it('counts the files it leaves in storage, per backend and key prefix, and reports them', async () => {
+  it('returns every stored file its rows named, and reports them per backend and key prefix', async () => {
     const demo = await customer(DEMO_ORG_TAX_ID);
     const own = `returns/${demo.organizationId}/`;
     const stored = (backend: string, prefix: string) => ({
@@ -169,14 +168,16 @@ describe('a demo reset and the return-case attachment files (issue #2700)', () =
       storage_locator: `${prefix}${randomUUID()}`,
     });
     const ofTheCase = { return_case_id: demo.caseId, organization_id: demo.organizationId };
+    const mine = [stored('local', own), stored('local', own), stored('local', own)];
+    const guests = stored('s3', 'returns/guest/');
     // Two files of the demo buyer's case, and a guest's file on it.
-    await attachment({ ...ofTheCase, ...stored('local', own) });
-    await attachment({ ...ofTheCase, ...stored('local', own) });
+    await attachment({ ...ofTheCase, ...mine[0] });
+    await attachment({ ...ofTheCase, ...mine[1] });
     await attachment({
       ...ofTheCase,
       organization_id: null,
       uploaded_by_guest: true,
-      ...stored('s3', 'returns/guest/'),
+      ...guests,
     });
     // An unclaimed upload of the demo organisation.
     await attachment({
@@ -184,7 +185,7 @@ describe('a demo reset and the return-case attachment files (issue #2700)', () =
       expires_at: IN_A_DAY,
       organization_id: demo.organizationId,
       customer_account_id: demo.customerAccountId,
-      ...stored('local', own),
+      ...mine[2],
     });
     // A legacy row linked to a media-library asset: no file of this module's.
     await attachment({
@@ -194,10 +195,15 @@ describe('a demo reset and the return-case attachment files (issue #2700)', () =
       storage_locator: null,
     });
 
-    const applied = await reset();
+    const { applied, storedFiles } = await reset();
 
+    expect(storedFiles).toHaveLength(1);
+    expect(storedFiles![0]).toMatchObject({ moduleId: 'returns', port: 'returnStoredFilePort' });
+    expect(storedFiles![0]!.files.map((file) => `${file.backend} ${file.locator}`).sort()).toEqual(
+      [...mine, guests].map((file) => `${file.storage_backend} ${file.storage_locator}`).sort(),
+    );
     expect(applied.find((step) => step.startsWith(RETURNS))).toBe(
-      `${RETURNS}; 4 attachment files left in storage, not deleted: ` +
+      `${RETURNS}; 4 attachment files to remove from storage: ` +
         `local returns/${demo.organizationId}/ 3 (1 unclaimed upload), s3 returns/guest/ 1`,
     );
   });
@@ -254,6 +260,8 @@ describe('a demo reset and the return-case attachment files (issue #2700)', () =
       storage_backend: null,
     });
 
-    expect(await reset()).toContain(RETURNS);
+    const { applied, storedFiles } = await reset();
+    expect(applied).toContain(RETURNS);
+    expect(storedFiles).toBeUndefined();
   });
 });

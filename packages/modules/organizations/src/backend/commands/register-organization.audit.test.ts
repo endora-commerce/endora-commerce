@@ -95,7 +95,7 @@ const CHANNEL = '00000000-0000-4000-8000-000000176b03';
 
 const S = {
   name: 'S176-NAME',
-  taxId: 'S176TAXID47',
+  taxId: 'PL1761761776',
   street: 'S176-STREET',
   city: 'S176-CITY',
   postalCode: '17-647',

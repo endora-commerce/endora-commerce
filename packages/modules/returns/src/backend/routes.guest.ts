@@ -274,7 +274,7 @@ export async function registerReturnsGuestRoutes(app: FastifyInstance, deps: Ret
         const channel = getResolvedChannel(request);
         const { filed, created } = await caseService.createGuestCase(
           body,
-          { id: session.id, email: session.email, verifiedAt: session.verifiedAt },
+          { id: session.id, email: session.email, language: session.language, verifiedAt: session.verifiedAt },
           {
             channel: { id: channel.id, defaultCurrency: channel.defaultCurrency },
             language: await request.responseLanguage(),
