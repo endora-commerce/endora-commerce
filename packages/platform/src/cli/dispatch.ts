@@ -60,7 +60,8 @@ import {
 import { installedDemoCompositionLoader } from '../demo/installed-composition.js';
 import { formatDemoReport } from '../demo/report.js';
 import { mustBeNonProduction } from '../demo/guard.js';
-import { runDemo, unwrapDemoFailure } from '../demo/runner.js';
+import { runDemo, unwrapDemoFailure, type DemoStoredFiles } from '../demo/runner.js';
+import { removeDemoStoredFiles } from '../demo/stored-files.js';
 import {
   DEMO_FORCE_DELETE_FINANCIAL_RECORDS_FLAG,
   DemoResetRefusedError,
@@ -247,7 +248,7 @@ async function runDemoCommand(
           em: EntityManager,
           contextFor: CliComposition['contextFor'],
           atomic: boolean,
-        ): Promise<{ report: string; notice?: string }> => {
+        ): Promise<{ report: string; notice?: string; storedFiles: readonly DemoStoredFiles[] }> => {
           const found =
             loadComposition === undefined
               ? ({ found: false, notice: NO_DEMO_COMPOSITION_NOTICE } as const)
@@ -283,6 +284,7 @@ async function runDemoCommand(
           });
           return {
             report: formatDemoReport(result),
+            storedFiles: result.composition?.storedFiles ?? [],
             ...(found.found ? {} : { notice: found.notice }),
           };
         };
@@ -296,7 +298,7 @@ async function runDemoCommand(
         // `runDemoResetTransaction` is that transaction, with the three things
         // that make "nothing" true in practice: one snapshot, bounded waits,
         // and a refusal for any body that reaches for a connection of its own.
-        const { report, notice } =
+        const { report, notice, storedFiles } =
           verb === 'reset'
             ? await runDemoResetTransaction(
                 em,
@@ -312,6 +314,14 @@ async function runDemoCommand(
         // Printed once the transaction has committed: a report of rows removed
         // must not precede a commit that can still be refused.
         out(report);
+        // Issue #2700 — after the commit and after the report, so a rollback
+        // has removed no file and an interrupted removal has lost no report.
+        const removal = await removeDemoStoredFiles({
+          storedFiles,
+          isPresent: (id) => effectiveState.isPresent(id),
+          contextFor: composition.contextFor,
+        });
+        if (removal !== '') out(removal);
         // §5.6, once and enumerating nothing.
         if (notice !== undefined) out(`\n${notice}\n`);
         return 0;
