@@ -886,12 +886,23 @@ issued, and the day. Closing the case clears it.
   was lost, or it reported a failure that does not say that no money moved (see
   *Gateway refunds* in *Payments*). The decision then stays, and the page asks
   the operator to check with the payment provider. *Finish the settlement* asks
-  the gateway again under the same key. If the provider says that no refund was
-  made, the operator states it and settles the case another way
-  (`refundNotMade: true` in the request, offered where the settlement read says
-  `refundUnconfirmed`); the audit log records the statement (`refundStatedNotMade`).
-  It is not offered once the corrective invoice was issued, nor while `invoices`
-  is switched off and cannot say.
+  the gateway again under the same key. Otherwise the operator states what the
+  provider says, where the settlement read carries `refundUnconfirmed`; both
+  statements need the permission a settlement needs, and work without the
+  gateway's module:
+  - **The refund was made** (`refundMade`, with the provider's `reference` and the
+    `date`): it is recorded as issued, no money is sent, and the settlement is
+    finished. The audit log records it (`refundStatedMade`).
+  - **No refund was made** (`refundNotMade: true`): the case is settled another way.
+    The audit log records it (`refundStatedNotMade`). `refundUnconfirmed.notMade`
+    says when it is not taken: the provider has reported a refund on the payment
+    that may be this one (`partly_reported`; the page shows both amounts), the
+    corrective invoice was issued (`corrected`), or `invoices` is switched off and
+    may know of one (`invoices_off`). Switch it on then; a settlement that issues
+    no corrective invoice does not need it.
+
+  A refund the provider has reported in full since counts as made: *Finish the
+  settlement* then ends the case without asking the gateway.
 - **When it is dropped.** If no money can have moved — the gateway definitely refused the
   refund, or `payments` refused it before asking the gateway — the decision is
   dropped and the case is settled afresh. This holds for a repeated attempt too,
@@ -949,6 +960,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_SETTLEMENT_UNFINISHED` | `409` | settling another case of the order, or changing the case or the workflow it needs, while a settlement is open | `reference`, `returnCaseId` |
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | the settlement route — the stored decision cannot be read | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route — what the request states about the case's refund (`refundMade`, `refundNotMade`) does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` or `future_date`), `returnCaseId`, and with `partly_reported` `amount`, `reported`, `currency` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled. With `code` `unconfirmed`, nothing confirms that no money moved, and the settlement stays open | `code`, `settlementState`, `failureReason` (the gateway's words), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — another status has the code | `statusCode` |

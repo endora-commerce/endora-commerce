@@ -64,6 +64,7 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // that the gateway's unconfirmed refund was not made.
   'nothingEarlierStatedFor',
   'refundStatedNotMade',
+  'refundStatedMade',
   // Issue #2903, `return.settlement_decision_dropped`: why, by code.
   'cause',
   // `return_case.attachment.add`: the file by id and its type code, never its name.

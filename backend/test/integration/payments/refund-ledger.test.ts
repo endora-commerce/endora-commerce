@@ -217,17 +217,64 @@ describe('payments — the per-key refund ledger (#1630)', () => {
     await expect(refund(orderId, 100, key)).rejects.toThrow('gateway timeout');
     expect(await recordOf(key), 'an unknown outcome stays pending').toMatchObject({ state: 'pending' });
 
-    // The refund went through after all, and the webhook reported it.
-    await withSystemScope('test: the webhook reports the refund', async () => {
-      const em = h.em().fork();
-      const payment = await em.findOneOrFail(Payment, { id: paymentId! });
-      payment.refundedAmount = '100.00';
-      await em.flush();
-    });
+    // More has been refunded than leaves room for this one, and it may be part of that.
+    await reports(paymentId!, '60.00');
 
     answer = issued;
     expect((await refund(orderId, 100, key)).state).toBe('issued');
     expect(calls.map((c) => c.idempotencyKey)).toEqual([key, key]);
+  });
+
+  /** The provider's webhook: the payment's refunded total, naming no refund of ours. */
+  const reports = (paymentId: string, refundedAmount: string) =>
+    withSystemScope('test: the webhook reports a refund', async () => {
+      const em = h.em().fork();
+      const payment = await em.findOneOrFail(Payment, { id: paymentId });
+      payment.refundedAmount = refundedAmount;
+      payment.providerDetails = { ...(payment.providerDetails ?? {}), refundReference: 're_reported' };
+      await em.flush();
+    });
+  const viewOf = (key: string) =>
+    h.container.resolve<PaymentRefundRecordReadPort>('paymentRefundRecordReadPort').findByIdempotencyKey(key);
+  const timesOut = async (): Promise<PaymentRefundResult> => {
+    throw new Error('gateway timeout');
+  };
+
+  it('counts a refund whose answer was lost as issued once the provider reports it, and asks nobody again', async () => {
+    const { orderId, paymentId } = await paidGatewayOrder('300.00');
+    const key = randomUUID();
+    answer = timesOut;
+    await expect(refund(orderId, 100, key)).rejects.toThrow('gateway timeout');
+    await reports(paymentId!, '100.00');
+    expect(await viewOf(key)).toMatchObject({ state: 'issued' });
+    expect(await withSystemScope('test: state it was not made', () => port.stateNotMade(key))).toBe(false);
+    expect(await refund(orderId, 100, key)).toEqual({ state: 'issued', externalReference: 're_reported' });
+    expect(calls).toHaveLength(1);
+    expect(await recordOf(key)).toMatchObject({ state: 'issued' });
+  });
+
+  it('does not take a refund the provider had reported before for this one', async () => {
+    const { orderId, paymentId } = await paidGatewayOrder('300.00');
+    await reports(paymentId!, '100.00');
+    const key = randomUUID();
+    answer = timesOut;
+    await expect(refund(orderId, 100, key)).rejects.toThrow('gateway timeout');
+    expect(await viewOf(key)).toMatchObject({ state: 'pending', reported: '0.00' });
+    await reports(paymentId!, '200.00');
+    expect(await viewOf(key)).toMatchObject({ state: 'issued' });
+  });
+
+  it('records what the operator states was made, once', async () => {
+    const { orderId } = await paidGatewayOrder('300.00');
+    const key = randomUUID();
+    const state = () => withSystemScope('test: state it was made', () => port.stateMade(key, { externalReference: 're_x', refundedOn: '2026-01-15' }));
+    expect(await state()).toBe(false);
+    answer = timesOut;
+    await expect(refund(orderId, 100, key)).rejects.toThrow('gateway timeout');
+    expect(await state()).toBe(true);
+    expect(await state()).toBe(false);
+    expect(await refund(orderId, 100, key)).toMatchObject({ state: 'issued', externalReference: 're_x' });
+    expect(calls).toHaveLength(1);
   });
 
   // Issue #2903 — a failure that may hide a refund made.

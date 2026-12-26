@@ -8,7 +8,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { gatewayRefundRegistry } from './registry-singleton.js';
-import type { RefundLedger } from './payment-refund-ledger.js';
+import type { RefundLedger, RefundMade } from './payment-refund-ledger.js';
 
 /**
  * Payments-side implementation of the returns module's `PaymentRefundPort`
@@ -55,7 +55,9 @@ import type { RefundLedger } from './payment-refund-ledger.js';
  *  - a key already used for **another amount** is refused,
  *    `422 PAYMENT_REFUND_AMOUNT_CHANGED`;
  *  - a key still **pending** — the handler threw, or reported a failure it did
- *    not mark `nothingMoved`, so nobody knows whether the money moved — is asked of the gateway again with the same key, uncapped;
+ *    not mark `nothingMoved`, so nobody knows whether the money moved — is asked
+ *    of the gateway again with the same key, uncapped, unless the provider has
+ *    reported it on the payment since: it then counts as issued;
  *  - a **new or failed** key is capped at `amount − max(refundedAmount, the
  *    payment's other issued and pending refunds)` and refused above it,
  *    `422 PAYMENT_REFUND_EXCEEDS_REMAINING`, or recorded `pending`.
@@ -101,6 +103,10 @@ export class PaymentRefundProvider implements PaymentRefundPort {
         await this.ledger.record(claim.recordId, input, result);
         return result;
       }
+      // Nobody can be asked, so what the ledger holds decides first: a refund
+      // already made needs no gateway (issue #3342).
+      const known = await this.ledger.known(input);
+      if (known !== null && known !== 'unconfirmed') return known;
       // Two different situations behind one empty `resolve`, and only one of
       // them is an outcome. A gateway whose module is switched off is a
       // capability that is supposed to be here: refuse, so nothing downstream
@@ -109,6 +115,11 @@ export class PaymentRefundProvider implements PaymentRefundPort {
       // for exactly this — it still names the contributor.
       const absentOwner = gatewayRefundRegistry.absentOwnerFor(adapterKey);
       if (absentOwner !== null) throw new ModuleDisabledError(absentOwner);
+      // Asked before its module was uninstalled, and nothing confirms the answer:
+      // on the platform's books it would be paid by hand, maybe a second time.
+      if (known === 'unconfirmed') {
+        return { state: 'failed', failureReason: 'The payment gateway that was asked for this refund is no longer installed.' };
+      }
       // Nobody ever registered a handler for this adapter: there is no module
       // to switch on, so the refund goes on the platform's books, named, for a
       // person to settle.
@@ -122,6 +133,10 @@ export class PaymentRefundProvider implements PaymentRefundPort {
 
   stateNotMade(idempotencyKey: string): Promise<boolean> {
     return this.ledger.stateNotMade(idempotencyKey);
+  }
+
+  stateMade(idempotencyKey: string, made: RefundMade): Promise<boolean> {
+    return this.ledger.stateMade(idempotencyKey, made);
   }
 
   /**

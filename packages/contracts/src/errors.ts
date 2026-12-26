@@ -718,6 +718,15 @@ export const ERROR_CODES = {
    */
   RETURN_EARLIER_ATTEMPT_UNKNOWN: 'RETURN_EARLIER_ATTEMPT_UNKNOWN',
   /**
+   * 409 — issue #2903: what the operator states about the case's refund is not
+   * taken. That it was not made: the provider reported refunds that may be it
+   * (`partly_reported`, with `amount`, `reported`, `currency`), its corrective
+   * invoice was issued (`corrected`), or `invoices` is switched off
+   * (`invoices_off`). That it was made: no refund of the case is waiting for an
+   * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
+   */
+  RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
+  /**
    * 409 — issue #2787: the case's correction cannot be issued by the platform,
    * because the order's VAT invoice was issued before 0.117.0 without the line
    * it would correct; it needs a manual correction (`details.returnCaseId`,

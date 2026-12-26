@@ -1546,6 +1546,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'that would know of an earlier attempt is switched off (tokens name it). New with the code: ' +
       'such a case was settled as if nothing had been paid or issued.',
   },
+  RETURN_REFUND_STATEMENT_REFUSED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for an operator statement about an unconfirmed gateway refund that what ' +
+      'the platform knows contradicts, or that is about no such refund (tokens say which). New with ' +
+      'the code: the statements are new.',
+  },
   RETURN_CORRECTION_MANUAL_REQUIRED: {
     to: 'returns',
     reason:

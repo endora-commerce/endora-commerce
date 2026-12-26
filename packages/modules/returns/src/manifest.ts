@@ -668,6 +668,10 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_SETTLEMENT_UNFINISHED' },
     { code: 'RETURN_SETTLEMENT_DECISION_UNREADABLE' },
     { code: 'RETURN_EARLIER_ATTEMPT_UNKNOWN', tokens: ['payments', 'credit_limits', 'invoices'] },
+    {
+      code: 'RETURN_REFUND_STATEMENT_REFUSED',
+      tokens: ['partly_reported', 'corrected', 'invoices_off', 'none_unconfirmed', 'future_date'],
+    },
     { code: 'RETURN_CORRECTION_MANUAL_REQUIRED' },
     { code: 'RETURN_CORRECTION_NO_LINES' },
     { code: 'RETURN_REFUND_EXCEEDS_PAID', tokens: ['delivery', 'surcharge'] },

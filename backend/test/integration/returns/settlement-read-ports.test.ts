@@ -76,10 +76,10 @@ describe('returns — what an unfinished settlement can read back (#2903)', () =
       throw new Error('test: the gateway did not answer');
     };
     await expect(refund()).rejects.toThrow('did not answer');
-    expect(await records.findByIdempotencyKey(key)).toEqual({ amount: '40.00', currency: 'PLN', state: 'pending' });
+    expect(await records.findByIdempotencyKey(key)).toEqual({ amount: '40.00', currency: 'PLN', state: 'pending', reported: '0.00' });
     gateway = async () => ({ state: 'issued' });
     await refund();
-    expect(await records.findByIdempotencyKey(key)).toEqual({ amount: '40.00', currency: 'PLN', state: 'issued' });
+    expect(await records.findByIdempotencyKey(key)).toEqual({ amount: '40.00', currency: 'PLN', state: 'issued', reported: '0.00' });
   });
 
   it('answers the credit given for a case, also to a reader who does not reach the credited Organization', async () => {

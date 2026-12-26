@@ -1013,6 +1013,25 @@ export const settlementDecisionViewSchema = z.object({
 });
 export type SettlementDecisionView = z.infer<typeof settlementDecisionViewSchema>;
 
+/**
+ * Issue #2903 — a refund asked of a payment gateway whose outcome nothing
+ * confirms, and whether the operator may state that it was not made:
+ * - `allowed`;
+ * - `partly_reported` — the provider has reported refunds on the payment
+ *   (`reported`) that no other return explains, and they do not settle this one;
+ * - `corrected` — the case's corrective invoice was issued, which happens only
+ *   after its money moved;
+ * - `invoices_off` — `invoices` is switched off, and may know of such an invoice.
+ *
+ * That it **was** made may be stated in each of them.
+ */
+export const refundUnconfirmedSchema = z.object({
+  amount: z.number().finite().nonnegative(),
+  reported: z.number().finite().nonnegative(),
+  notMade: z.enum(['allowed', 'partly_reported', 'corrected', 'invoices_off']),
+});
+export type RefundUnconfirmed = z.infer<typeof refundUnconfirmedSchema>;
+
 export const settlementPrefillSchema = z.object({
   /**
    * Issue #2903 — present when this case's settlement was decided and not
@@ -1034,10 +1053,10 @@ export const settlementPrefillSchema = z.object({
   earlierCorrectionIssued: z.literal(true).optional(),
   /**
    * Issue #2903 — a gateway was asked to refund this case and nothing confirms
-   * its answer. The case is settled another way only once the operator states
-   * `refundNotMade`.
+   * its answer. The operator may state `refundMade`, or `refundNotMade` where
+   * `notMade` is `allowed`.
    */
-  refundUnconfirmed: z.literal(true).optional(),
+  refundUnconfirmed: refundUnconfirmedSchema.optional(),
   currency: z.string().length(3),
   /**
    * Every resolution, always: a client that predates the consent gate keeps
@@ -1171,9 +1190,22 @@ export const settlementRequestSchema = z.object({
    * Issue #2903 — the operator checked with the payment provider that this
    * case's unconfirmed refund was not made; the case is then settled as this
    * request says. Kept in the audit log, and ignored where the prefill does not
-   * say `refundUnconfirmed`.
+   * say `refundUnconfirmed`. Refused `409 RETURN_REFUND_STATEMENT_REFUSED` where
+   * its `notMade` is not `allowed`.
    */
   refundNotMade: z.literal(true).optional(),
+  /**
+   * Issues #2903, #3342 — the operator checked with the payment provider that
+   * this case's unconfirmed refund **was** made: its reference there, and the day
+   * it was made. It is recorded as issued, no gateway is asked, and the
+   * settlement goes on. Kept in the audit log. Refused `409
+   * RETURN_REFUND_STATEMENT_REFUSED` when no refund of the case is unconfirmed,
+   * because the settlement would then send the money.
+   */
+  refundMade: z
+    .object({ reference: z.string().trim().min(1).max(128), date: calendarDateSchema })
+    .strict()
+    .optional(),
   /**
    * Whether a refund or a credit issues its corrective invoice; `true` when
    * omitted. Issue #2819 — `false` is refused `422 VALIDATION_FAILED`,
@@ -1452,6 +1484,13 @@ export interface PaymentRefundPort {
    * nothing changed, when no refund is recorded or the gateway has answered.
    */
   stateNotMade(idempotencyKey: string): Promise<boolean>;
+  /**
+   * Issues #2903, #3342 — the operator checked with the provider that the
+   * unconfirmed refund under this key was made. It then counts as issued, with
+   * this reference, and `refund` answers it without asking the gateway. `false`,
+   * with nothing changed, when none is recorded or it is already answered.
+   */
+  stateMade(idempotencyKey: string, made: { externalReference: string; refundedOn: string }): Promise<boolean>;
 }
 
 /**
@@ -1463,7 +1502,14 @@ export interface PaymentRefundRecordView {
   /** A two-place decimal string, as stored. */
   amount: string;
   currency: string;
+  /** `issued` also when the provider has reported it since, through the payment's refunded amount. */
   state: 'pending' | 'issued' | 'pending_manual' | 'failed';
+  /**
+   * What the provider has reported as refunded that no other refund of the
+   * platform explains; `0.00` when nothing. More than that on a `pending` refund:
+   * it may have been made, in whole or in part.
+   */
+  reported: string;
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   moneyDifference,
   roundHalfUp,
   settlementWitnessSchema,
+  type RefundUnconfirmed,
   type SettlementRequest,
   type SettlementWitness,
 } from '@endora-commerce/contracts';
@@ -137,6 +138,21 @@ export function earlierAttemptUnknown(rc: DecidedCase, modules: readonly Settlem
     `An earlier attempt may have settled a return of this order, and ${modules.join(', ')} cannot say: it is switched off. Switch it on, or confirm that nothing was paid or issued.`,
     { code: modules[0]!, modules: [...modules], returnCaseId: rc.id },
   );
+}
+
+/** The refusal of what the operator states about the case's refund (issue #2903). */
+export function refundStatementRefused(
+  rc: DecidedCase & { readonly currency: string },
+  code: Exclude<RefundUnconfirmed['notMade'], 'allowed'> | 'none_unconfirmed' | 'future_date',
+  refund: RefundUnconfirmed | null = null,
+): HttpError {
+  return new HttpError(409, ERROR_CODES.RETURN_REFUND_STATEMENT_REFUSED, 'What is known about the refund of this return does not allow that statement.', {
+    code,
+    returnCaseId: rc.id,
+    ...(code === 'partly_reported' && refund
+      ? { amount: roundHalfUp(refund.amount), reported: roundHalfUp(refund.reported), currency: rc.currency }
+      : {}),
+  });
 }
 
 const same = (a: string | number, b: string | number): boolean => compareDecimals(a, b) === 0;

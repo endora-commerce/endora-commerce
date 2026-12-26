@@ -52,6 +52,54 @@ export function confirmedNotMade(record: Pick<RefundRecordView, 'state' | 'resul
   return record.state === 'failed' && record.result?.nothingMoved === true;
 }
 
+export interface RefundEvidence {
+  /** This refund's record. */
+  record: Pick<RefundRecordView, 'amount' | 'state' | 'result'> & { reportedElsewhere: string | null };
+  /** The provider's cumulative refunded total of the payment; `null` when the order has no paid payment. */
+  refundedAmount: string | null;
+  /** The payment's records under every other key. */
+  others: ReadonlyArray<Pick<RefundRecordView, 'amount' | 'state' | 'result'>>;
+}
+
+/** Whether nothing confirms what became of a refund asked for: the gateway did not answer, or not definitely. */
+export function isUnconfirmed(record: Pick<RefundRecordView, 'state' | 'result'>): boolean {
+  return record.state === 'pending' || (record.state === 'failed' && !confirmedNotMade(record));
+}
+
+/**
+ * What the provider reported refunded before a refund is asked for, beyond the
+ * platform's own issued refunds: made in the provider's panel, say.
+ */
+export function reportedElsewhere(refundedAmount: string, others: RefundEvidence['others']): string {
+  return notBelowZero(moneyDifference(refundedAmount, issuedTotal(others)));
+}
+
+/**
+ * What became of a refund, the provider's own reports included (issue #2903).
+ * Its webhook moves the payment's refunded total and names no record, so an
+ * unconfirmed refund **was made** when the total holds it beyond what was
+ * reported before, the other issued refunds and the other unconfirmed ones.
+ * `reported` is what the total holds beyond the first two: above zero on a
+ * refund that stays `pending`, it may have been made.
+ *
+ * A record from before `reportedElsewhere` was kept is never taken for made: the
+ * total may be an earlier refund's.
+ */
+export function refundStanding(input: RefundEvidence): { state: RefundRecordState; reported: string } {
+  const { record, others } = input;
+  if (!isUnconfirmed(record)) return { state: record.state, reported: '0.00' };
+  if (input.refundedAmount === null) return { state: 'pending', reported: '0.00' };
+  const explained = moneySum([record.reportedElsewhere ?? '0.00', issuedTotal(others)]);
+  const reported = notBelowZero(moneyDifference(input.refundedAmount, explained));
+  const surelyThis = moneyDifference(reported, moneySum(others.filter(isUnconfirmed).map((r) => r.amount)));
+  const made = record.reportedElsewhere !== null && compareDecimals(surelyThis, record.amount) >= 0;
+  return { state: made ? 'issued' : 'pending', reported };
+}
+
+const issuedTotal = (records: RefundEvidence['others']): string =>
+  moneySum(records.filter((r) => r.state === 'issued').map((r) => r.amount));
+const notBelowZero = (amount: string): string => (compareDecimals(amount, 0) < 0 ? '0.00' : amount);
+
 /** The states that hold money against the payment: refunded, or possibly being refunded. */
 const COMMITTED: ReadonlySet<RefundRecordState> = new Set(['issued', 'pending']);
 
@@ -73,7 +121,7 @@ export function refundableRemainder(
   const claimed = moneySum(others.filter((r) => COMMITTED.has(r.state)).map((r) => r.amount));
   const spent = compareDecimals(claimed, payment.refundedAmount) > 0 ? claimed : payment.refundedAmount;
   const remainder = moneyDifference(payment.amount, spent);
-  return compareDecimals(remainder, 0) < 0 ? '0.00' : remainder;
+  return notBelowZero(remainder);
 }
 
 export function decideRefundClaim(input: RefundClaimInput): RefundClaimDecision {

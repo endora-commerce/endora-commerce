@@ -8,6 +8,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
+import { NO_REFUND_MADE, NotMadeRefused, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
@@ -180,6 +181,8 @@ export function ReturnDetail(): ReactNode {
   // shows the form in place of the started settlement, for them to give it.
   const [refundNotMade, setRefundNotMade] = useState(false);
   const [settlingAnew, setSettlingAnew] = useState(false);
+  // Issue #3342 — or that it was made, for a case that stored no decision; `null` while not stated.
+  const [refundMade, setRefundMade] = useState<RefundMade | null>(null);
   // Issue #2787 (PR 3) — what each reduced return line withheld, as declared
   // here, and which part the last attempt to settle found missing.
   const [declared, setDeclared] = useState<Record<string, DeclaredDeduction>>({});
@@ -225,6 +228,7 @@ export function ReturnDetail(): ReactNode {
         setNothingDoneEarlier(false);
         setRefundNotMade(false);
         setSettlingAnew(false);
+        setRefundMade(null);
         // Issue #905 (design D1) — a refund to the order's own payment method.
         setResolution(pf.defaultResolution ?? 'refund');
         setPaymentMethodId(pf.defaultRefundPaymentMethodId ?? '');
@@ -690,6 +694,7 @@ export function ReturnDetail(): ReactNode {
           onFailed={async (message) => {
             // Taken back: the case is settled anew, and the refusal says why.
             const reread = await returnsClient.settlementPrefill(id).catch(() => null);
+            if (reread?.decision) setPrefill(reread);
             if (!reread || reread.decision) return;
             await refresh();
             setError(message);
@@ -961,10 +966,37 @@ export function ReturnDetail(): ReactNode {
                 <Alert variant="warning">
                   <AlertDescription>{tr('detail.refundUnconfirmed.warning')}</AlertDescription>
                 </Alert>
-                <label className="flex items-center gap-2 text-sm" htmlFor="refundNotMade">
-                  <Checkbox id="refundNotMade" checked={refundNotMade} onChange={(e) => setRefundNotMade(e.target.checked)} />
-                  {tr('detail.refundUnconfirmed.confirm')}
-                </label>
+                {!settlingAnew && resolution === 'refund' && (
+                  <>
+                    <label className="flex items-center gap-2 text-sm" htmlFor="refundMade">
+                      <Checkbox
+                        id="refundMade"
+                        checked={refundMade !== null}
+                        onChange={(e) => {
+                          setRefundMade(e.target.checked ? NO_REFUND_MADE : null);
+                          setRefundNotMade(false);
+                        }}
+                      />
+                      {tr('detail.refundMade.checkbox')}
+                    </label>
+                    {refundMade && <RefundMadeFields value={refundMade} onChange={setRefundMade} />}
+                  </>
+                )}
+                {prefill.refundUnconfirmed.notMade === 'allowed' ? (
+                  <label className="flex items-center gap-2 text-sm" htmlFor="refundNotMade">
+                    <Checkbox
+                      id="refundNotMade"
+                      checked={refundNotMade}
+                      onChange={(e) => {
+                        setRefundNotMade(e.target.checked);
+                        setRefundMade(null);
+                      }}
+                    />
+                    {tr('detail.refundUnconfirmed.confirm')}
+                  </label>
+                ) : (
+                  <NotMadeRefused prefill={prefill} />
+                )}
                 {settlingAnew && (
                   <Button size="sm" variant="outline" onClick={() => setSettlingAnew(false)}>
                     {tr('detail.refundUnconfirmed.back')}
@@ -1013,6 +1045,12 @@ export function ReturnDetail(): ReactNode {
                     }
                   }
                   setDeductionMissing(null);
+                  const statedMade = resolution === 'refund' && prefill.refundUnconfirmed ? refundMade : null;
+                  const made = statedMade && completeRefundMade(statedMade);
+                  if (statedMade && !made) {
+                    setError(tr('detail.refundMade.missing'));
+                    return;
+                  }
                   try {
                     const settled = await returnsClient.settle(id, {
                       resolutionType: resolution,
@@ -1033,6 +1071,7 @@ export function ReturnDetail(): ReactNode {
                       createCorrectiveInvoice: correctionRequired || createCorrectiveInvoice,
                       ...(prefill.earlierAttemptUnknownTo && nothingDoneEarlier ? { nothingDoneEarlier: true as const } : {}),
                       ...(prefill.refundUnconfirmed && refundNotMade ? { refundNotMade: true as const } : {}),
+                      ...(made ? { refundMade: made } : {}),
                     });
                     // Issue #150 — kept whatever the gateway said, because the
                     // corrective invoice is a separate answer: a settlement can
@@ -1066,6 +1105,7 @@ export function ReturnDetail(): ReactNode {
                       if (reread) setPrefill(reread);
                       setSettlingAnew(false);
                       setRefundNotMade(false);
+                      setRefundMade(null);
                     }
                     // A refusal that names a line marks that line's field.
                     const target = deductionRefusalTarget(err);

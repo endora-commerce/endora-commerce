@@ -56,6 +56,16 @@ const BUNDLE = {
     'detail.refundUnconfirmed.settleAnew',
     'detail.refundUnconfirmed.confirm',
     'detail.refundUnconfirmed.back',
+    'detail.refundUnconfirmed.notMade.partly_reported',
+    'detail.refundUnconfirmed.notMade.corrected',
+    'detail.refundUnconfirmed.notMade.invoices_off',
+    'detail.refundMade.check',
+    'detail.refundMade.open',
+    'detail.refundMade.reference',
+    'detail.refundMade.date',
+    'detail.refundMade.finish',
+    'detail.refundMade.checkbox',
+    'detail.refundMade.missing',
   ]),
 };
 
@@ -184,8 +194,48 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     expect(screen.getByRole('button', { name: FINISH })).toBeEnabled();
   });
 
+  const UNCONFIRMED = { amount: 100, reported: 0, notMade: 'allowed' };
+  const OPEN_MADE = 'detail.refundMade.open';
+
+  it('finishes with the provider\'s reference and date once the operator says that the refund was made', async () => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION, refundUnconfirmed: UNCONFIRMED });
+    api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: OPEN_MADE }));
+    const send = screen.getByRole('button', { name: 'detail.refundMade.finish' });
+    await userEvent.click(send);
+    expect(await screen.findByText('detail.refundMade.missing')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByLabelText('detail.refundMade.reference'), ' re_1 ');
+    await userEvent.type(screen.getByLabelText('detail.refundMade.date'), '2026-01-15');
+    await userEvent.click(send);
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0]![1]).toMatchObject({ resolutionType: 'refund', refundMade: { reference: 're_1', date: '2026-01-15' } });
+  });
+
+  it.each(['partly_reported', 'corrected', 'invoices_off'])('says why "not made" cannot be stated (%s), and still offers "made"', async (notMade) => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION, refundUnconfirmed: { ...UNCONFIRMED, notMade } });
+    render();
+    expect(await screen.findByText(`detail.refundUnconfirmed.notMade.${notMade}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: OPEN_MADE })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'detail.refundUnconfirmed.settleAnew' })).toBeNull();
+  });
+
+  it('takes the same word on the form of a case that stored no decision', async () => {
+    stub(RECEIVED, { ...PREFILL, refundUnconfirmed: UNCONFIRMED });
+    api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
+    render();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'detail.refundMade.checkbox' }));
+    await userEvent.type(screen.getByLabelText('detail.refundMade.reference'), 're_2');
+    await userEvent.type(screen.getByLabelText('detail.refundMade.date'), '2026-01-15');
+    await userEvent.click(screen.getByRole('button', { name: SETTLE }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0]![1]).toMatchObject({ refundMade: { reference: 're_2', date: '2026-01-15' } });
+    expect(api.post.mock.calls[0]![1]).not.toHaveProperty('refundNotMade');
+  });
+
   it('settles an unconfirmed refund another way only once the operator says that it was not made', async () => {
-    stub(RECEIVED, { ...PREFILL, decision: DECISION, refundUnconfirmed: true });
+    stub(RECEIVED, { ...PREFILL, decision: DECISION, refundUnconfirmed: UNCONFIRMED });
     api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
     render();
     const anew = 'detail.refundUnconfirmed.settleAnew';

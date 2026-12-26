@@ -3,9 +3,9 @@ import { SettlementAttempts, type SettlementAttemptsDeps } from './settlement-at
 
 const correction = { invoiceId: 'inv', number: 'KOR/1', total: '50.00', lines: [] };
 
-function attempts(over: { refund?: unknown; credit?: unknown; correction?: unknown; present?: boolean; off?: string[] } = {}) {
+function attempts(over: { refund?: unknown; credit?: unknown; correction?: unknown; present?: boolean; off?: string[]; absent?: string[] } = {}) {
   const deps = {
-    isPresent: () => over.present ?? true,
+    isPresent: (moduleId: string) => (over.present ?? true) && !over.absent?.includes(moduleId),
     isOff: (moduleId: string) => over.off?.includes(moduleId) ?? false,
     refundRecords: { findByIdempotencyKey: vi.fn(async () => over.refund ?? null) },
     creditTopups: { findForReturnCase: vi.fn(async () => over.credit ?? null) },
@@ -15,7 +15,7 @@ function attempts(over: { refund?: unknown; credit?: unknown; correction?: unkno
 }
 const credit = (amount: string, resolution = 'credit', reservationLowered = '0.00') => ({ amount, resolution, reservationLowered });
 const by = (resolutionType: 'refund' | 'credit', lowersDebt = false) => ({ resolutionType, lowersDebt });
-const refund = (state: string) => ({ state, amount: '50.00' });
+const refund = (state: string) => ({ state, amount: '50.00', reported: '0.00' });
 
 describe('what an unfinished settlement left behind (#2903)', () => {
   it('finds the refund, the credit or the correction of an attempt that stored no decision', async () => {
@@ -35,18 +35,27 @@ describe('what an unfinished settlement left behind (#2903)', () => {
     expect(await attempts({ refund: refund('failed') }).service.withoutDecision('c')).toBeNull();
   });
 
-  it('lets the operator state that a refund was not made only while nothing says that it was', async () => {
-    const ask = (over: Parameters<typeof attempts>[0], decided = false) => attempts(over).service.refundUnconfirmed('c', decided);
-    expect(await ask({ refund: refund('pending') })).toBe(true);
-    expect(await ask({ refund: refund('issued') })).toBe(false);
-    expect(await ask({ refund: refund('pending_manual') })).toBe(false);
-    expect(await ask({})).toBe(false);
+  it('says of an unconfirmed refund why the operator cannot state that it was not made', async () => {
+    const ask = async (over: Parameters<typeof attempts>[0], decision: { createCorrection: boolean } | null = null) =>
+      (await attempts(over).service.refundUnconfirmed('c', decision))?.notMade ?? null;
+    expect(await ask({ refund: refund('pending') })).toBe('allowed');
+    expect(await ask({ refund: refund('issued') })).toBeNull();
+    expect(await ask({ refund: refund('pending_manual') })).toBeNull();
+    expect(await ask({})).toBeNull();
     // Confirmed as not made: nothing to state, unless its decision still stands.
-    expect(await ask({ refund: refund('failed') })).toBe(false);
-    expect(await ask({ refund: refund('failed') }, true)).toBe(true);
+    expect(await ask({ refund: refund('failed') })).toBeNull();
+    expect(await ask({ refund: refund('failed') }, { createCorrection: true })).toBe('allowed');
+    // The provider reported a refund that may be this one.
+    expect(await ask({ refund: { ...refund('pending'), reported: '20.00' } })).toBe('partly_reported');
     // The correction is issued after the money, and a switched-off invoices may know of one.
-    expect(await ask({ refund: refund('pending'), correction })).toBe(false);
-    expect(await ask({ refund: refund('pending'), off: ['invoices'] })).toBe(false);
+    expect(await ask({ refund: refund('pending'), correction })).toBe('corrected');
+    const off = { refund: refund('pending'), off: ['invoices'], absent: ['invoices'] };
+    expect(await ask(off)).toBe('invoices_off');
+    expect(await ask(off, { createCorrection: true })).toBe('invoices_off');
+    // This settlement issues none.
+    expect(await ask(off, { createCorrection: false })).toBe('allowed');
+    // Never installed: it knows of none.
+    expect(await ask({ refund: refund('pending'), absent: ['invoices'] })).toBe('allowed');
   });
 
   // Issue #3377 — a refund to the credit limit an unpaid order was bought on.

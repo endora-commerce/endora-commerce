@@ -2,6 +2,7 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
+  RefundUnconfirmed,
   SettlementMoneyState,
   SettlementWitness,
 } from '@endora-commerce/contracts';
@@ -66,18 +67,37 @@ export class SettlementAttempts {
   }
 
   /**
-   * Whether the operator may state that this case's refund was not made: the
-   * gateway was asked, and nothing says that the money moved. A corrective
-   * invoice does, because it is issued only after the money step; so may one a
-   * switched-off `invoices` cannot tell of. `decided`: a refund confirmed as not
-   * made, whose decision could not be taken back, is the operator's to release too.
+   * The case's refund while nothing confirms what became of it, and whether the
+   * operator may state that it was not made; `null` when it is known, or none
+   * was asked of a gateway.
+   *
+   * A corrective invoice says that it was made, because it is issued only after
+   * the money step. A switched-off `invoices` may know of one, unless the stored
+   * decision issues none. `decision`: a refund confirmed as not made, whose
+   * decision could not be taken back, is the operator's to release too.
    */
-  async refundUnconfirmed(returnCaseId: string, decided: boolean): Promise<boolean> {
+  async refundUnconfirmed(
+    returnCaseId: string,
+    decision: { readonly createCorrection: boolean } | null,
+  ): Promise<RefundUnconfirmed | null> {
     const { isPresent, isOff, refundRecords, issuedCorrections } = this.deps;
-    if (!isPresent('payments') || isOff('invoices')) return false;
+    if (!isPresent('payments')) return null;
     const record = await refundRecords.findByIdempotencyKey(returnCaseId);
-    if (record?.state !== 'pending' && !(decided && record?.state === 'failed')) return false;
-    return !isPresent('invoices') || (await issuedCorrections.findByIdempotencyKey(returnCaseId)) === null;
+    if (!record || (record.state !== 'pending' && !(decision && record.state === 'failed'))) return null;
+    const notMade = async (): Promise<RefundUnconfirmed['notMade']> => {
+      if (compareDecimals(record.reported, 0) > 0) return 'partly_reported';
+      if (isPresent('invoices')) return (await issuedCorrections.findByIdempotencyKey(returnCaseId)) ? 'corrected' : 'allowed';
+      return isOff('invoices') && decision?.createCorrection !== false ? 'invoices_off' : 'allowed';
+    };
+    return { amount: Number(record.amount), reported: Number(record.reported), notMade: await notMade() };
+  }
+
+  /**
+   * Whether the module a decision asks first for its money can be asked now: a
+   * refund that lowers a debt asks `credit_limits` before `payments`.
+   */
+  canAsk({ resolutionType, lowersDebt }: DecidedMoney): boolean {
+    return this.deps.isPresent(resolutionType === 'refund' && !lowersDebt ? 'payments' : 'credit_limits');
   }
 
   /** What is known of the money of a decided settlement. */
