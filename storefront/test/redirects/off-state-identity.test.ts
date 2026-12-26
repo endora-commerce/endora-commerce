@@ -44,13 +44,13 @@ const FIXTURE = fileURLToPath(new URL('./fixtures/off-state-identity.json', impo
 const MAP_PATH = '/api/v1/storefront/url-redirects/map';
 const TELEMETRY_PATH = '/api/v1/storefront/url-redirects/telemetry';
 /**
- * The product resolve the middleware asks before it sends a `/p/<key>` address to a language
- * (`lib/redirects/product-key-hop.ts`). It is the products' own redirect, which follows `seo` and not
- * this module (the two switches are independent), so it is asked in every state; this backend knows
- * no product, so every answer stays the recorded one.
+ * The product and blog resolves the middleware asks before it sends a product or blog address to a
+ * language (`lib/redirects/key-hop.ts`). They are those modules' own redirects, which follow `seo` and
+ * not this module (the two switches are independent), so they are asked in every state; this backend
+ * knows no product and no blog entry, so every answer stays the recorded one.
  */
-const PRODUCT_RESOLVE = '/api/v1/catalog/products/resolve/';
-const notThisModules = (path: string) => path !== MAP_PATH && !path.startsWith(PRODUCT_RESOLVE);
+const KEY_RESOLVES = ['/api/v1/catalog/products/resolve/', '/api/v1/blog/resolve/'];
+const notThisModules = (path: string) => path !== MAP_PATH && !KEY_RESOLVES.some((route) => path.startsWith(route));
 const NOT_FOUND_LOG = 'x-endora-not-found-log';
 
 const state: { identity: ChannelIdentityRead; policy: RobotsPolicyRead } = {

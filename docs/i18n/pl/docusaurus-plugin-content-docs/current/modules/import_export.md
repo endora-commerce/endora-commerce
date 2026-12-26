@@ -156,8 +156,10 @@ czeka na niego do 5 sekund. Plik, który nadal czeka, jest odrzucany w całości
 ponownie za chwilę.
 
 Import jest jedną zmianą zapisaną w dzienniku audytu (`catalog.categories.import`); jej wpis liczy
-zapisane i odrzucone klucze. Każda kategoria, której klucze się zmieniły, jest ogłaszana raz, więc
-sklep, menu i mapy witryny przejmują jej nowe adresy.
+zapisane i odrzucone klucze. Każda istniejąca kategoria, której zmieniły się klucze, nazwa, kategoria
+nadrzędna, kolejność lub widoczność, jest ogłaszana raz, tak jak po zapisie w edytorze kategorii, więc
+sklep, menu, indeks wyszukiwarki i mapy witryny przejmują zmianę. Wiersz, który powtarza to, co
+kategoria już ma, niczego nie ogłasza.
 
 ## Import przekierowań URL
 

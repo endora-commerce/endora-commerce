@@ -223,7 +223,9 @@ when the panel is served somewhere else.
 backend refuses to boot while it is empty: `Refusing to start with NODE_ENV=production: no mail
 transport is configured`. The only way past that without a relay is `MAIL_DRIVER=console`, which
 writes account verification e-mails, invitations, order confirmations and invoice deliveries to the
-container log and nowhere else. That is right for a demo, and wrong for a client's shop.
+container log and nowhere else. The console driver fits a local or demo shop that holds no real
+customer data, because it writes whole messages, links included, to the log; every other shop needs a
+real mail server.
 
 **Do (engineer).** Set `SMTP_URL` and `SMTP_FROM` to the client's relay and sender identity, on
 a domain with SPF/DKIM aligned to that sender. Leave `MAIL_DRIVER` empty.

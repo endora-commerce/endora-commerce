@@ -78,6 +78,7 @@ export function adminSession(options: {
   readonly lastName?: string;
   readonly preferredLanguage?: 'en' | 'pl' | null;
   readonly roleName?: string;
+  readonly roleCode?: string;
 }): AdminMe {
   const permissions = [...options.permissions];
   return {
@@ -93,7 +94,7 @@ export function adminSession(options: {
     },
     role: {
       id: '00000000-0000-4000-8000-00000000ad02',
-      code: 'test_role',
+      code: options.roleCode ?? 'test_role',
       name: options.roleName ?? 'Admin',
       permissions,
     },

@@ -58,6 +58,8 @@ import {
   getOneClickEligibility,
   placeOneClickOrder,
 } from '../../../../lib/api/quick-order';
+import { PageLanguagePathsMarker } from '../../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { alternateLanguages, productById, productIdForKey } from './resolution';
 import { productTabPlan } from '../../../../lib/catalog/product-tabs';
@@ -73,6 +75,7 @@ import { productShareImage, productShareImages } from '../../../../lib/seo/share
 import { productStructuredData } from '../../../../lib/seo/product-json-ld';
 import { categoryTrail } from '../../../../lib/catalog/category-tree';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
+import { justPlacedOrderHref } from '../../../../lib/orders/just-placed';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { pageOrigin } from '../../../../lib/seo/page-origin';
 
@@ -331,6 +334,7 @@ export default async function ProductPage({
   // T155 (B3)'s own `lang` mark on this element is gone.
   return (
     <div className="mx-auto max-w-[1360px] px-[24px] pt-[18px] pb-[64px] max-md:pb-[96px]">
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
       {/* Feature 049 — GA4 view_item (no-op unless Enhanced Ecommerce is on). */}
       <ViewItemTracker
         item={{
@@ -737,7 +741,8 @@ async function oneClickAction(
     await localeRedirect(result!.nextAction.url);
     return _prevState;
   }
-  await localeRedirect(`/orders/${result!.order.id}`);
+  // Issue #3286 — the order page thanks only for an order placed a moment ago.
+  await localeRedirect(justPlacedOrderHref(result!.order.id));
   return _prevState;
 }
 

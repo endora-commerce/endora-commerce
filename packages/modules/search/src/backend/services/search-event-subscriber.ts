@@ -311,6 +311,9 @@ export class SearchEventSubscriber {
     this.lastCategoryPass = this.lastCategoryPass.catch(() => undefined).then(async () => {
       const collected = this.collectedCategoryChanges;
       this.collectedCategoryChanges = new Map();
+      const updated = [...this.collectedCategoryUpdates];
+      this.collectedCategoryUpdates.clear();
+      if (updated.length > 0) await this.onCategoriesUpdated(updated);
       for (const [channelId, { categoryIds, eventName }] of collected) {
         await this.reprojectCategoriesOnChannel([...categoryIds], channelId, eventName);
       }
@@ -318,7 +321,17 @@ export class SearchEventSubscriber {
     return this.lastCategoryPass;
   }
 
+  /**
+   * Take in a `category.updated.v1` without handling it (issue #3312): a categories import
+   * announces one per category it changed, and {@link handleCollectedCategoryChanges} marks the
+   * products of all of them in one read.
+   */
+  collectCategoryUpdate(categoryId: string): void {
+    this.collectedCategoryUpdates.add(categoryId);
+  }
+
   private collectedCategoryChanges = new Map<string, { categoryIds: Set<string>; eventName: string }>();
+  private readonly collectedCategoryUpdates = new Set<string>();
   private lastCategoryPass: Promise<void> = Promise.resolve();
 
   /**
@@ -370,12 +383,15 @@ export class SearchEventSubscriber {
   /**
    * `category.updated.v1` — feature 068: a category's slug and activation state
    * are projected onto every product document beneath it, so the subtree's
-   * products are marked.
+   * products are marked; for several categories, in one read and one mark.
    */
-  async onCategoryUpdated(categoryId: string): Promise<void> {
+  async onCategoriesUpdated(categoryIds: readonly string[]): Promise<void> {
     let productIds: string[];
     try {
-      productIds = await this.deps.indexer.categorySubtreeProductIds(categoryId);
+      productIds =
+        categoryIds.length === 1
+          ? await this.deps.indexer.categorySubtreeProductIds(categoryIds[0]!)
+          : await this.deps.indexer.categoriesSubtreeProductIds(categoryIds);
     } catch (err) {
       this.log(err, 'category.updated.v1');
       return;

@@ -1,3 +1,5 @@
+import { hasControlCharacter } from '@endora-commerce/contracts';
+
 /** The longest URL key of a product or a category, in code points (`varchar(160)`). */
 const URL_KEY_MAX = 160;
 
@@ -9,5 +11,5 @@ const URL_KEY_MAX = 160;
  * redirected, such as a product key in upper case or a category's former spelling.
  */
 export function cannotBeAKey(key: string): boolean {
-  return key.length === 0 || [...key].length > URL_KEY_MAX || /[/\u0000-\u001f\u007f]/.test(key);
+  return key.length === 0 || [...key].length > URL_KEY_MAX || key.includes('/') || hasControlCharacter(key);
 }

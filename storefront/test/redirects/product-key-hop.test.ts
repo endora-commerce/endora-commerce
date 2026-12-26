@@ -3,15 +3,13 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRODUCT_URL_KEY_MAX, normaliseUrlKey, productSlugSchema } from '@endora-commerce/contracts/product-url-keys';
 import {
-  PRODUCT_KEY_HOP_BACKOFF_MS,
-  PRODUCT_KEY_HOP_CACHE_MAX,
-  PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE,
-  PRODUCT_KEY_HOP_NEGATIVE_TTL_MS,
-  PRODUCT_KEY_HOP_TIMEOUT_MS,
-  canBeProductKey,
-  createProductKeyHop,
-  type ProductKeyHopRequest,
-} from '../../lib/redirects/product-key-hop';
+  KEY_HOP_BACKOFF_MS,
+  KEY_HOP_CACHE_MAX,
+  KEY_HOP_FAILURES_BEFORE_PAUSE,
+  KEY_HOP_NEGATIVE_TTL_MS,
+  KEY_HOP_TIMEOUT_MS,
+} from '../../lib/redirects/key-hop';
+import { canBeProductKey, createProductKeyHop, type ProductKeyHopRequest } from '../../lib/redirects/product-key-hop';
 
 /**
  * Issue #3205 — what the question about a product's former key costs a visitor: an anonymous "no" is
@@ -43,7 +41,7 @@ describe('an anonymous visitor\'s "no"', () => {
   ])('%s is asked about once a minute', async (_label, answer) => {
     fetch.mockImplementation(async () => answer());
     expect(await ask()).toBeNull();
-    now += PRODUCT_KEY_HOP_NEGATIVE_TTL_MS - 1;
+    now += KEY_HOP_NEGATIVE_TTL_MS - 1;
     expect(await ask()).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
     now += 1;
@@ -71,9 +69,9 @@ describe('an anonymous visitor\'s "no"', () => {
   });
 
   it('holds at most its bound, the oldest leaving first', async () => {
-    for (let i = 0; i <= PRODUCT_KEY_HOP_CACHE_MAX; i += 1) await ask({ logicalPath: `/p/k${i}` });
+    for (let i = 0; i <= KEY_HOP_CACHE_MAX; i += 1) await ask({ logicalPath: `/p/k${i}` });
     fetch.mockClear();
-    await ask({ logicalPath: `/p/k${PRODUCT_KEY_HOP_CACHE_MAX}` });
+    await ask({ logicalPath: `/p/k${KEY_HOP_CACHE_MAX}` });
     expect(fetch).not.toHaveBeenCalled();
     await ask({ logicalPath: '/p/k0' });
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -95,12 +93,12 @@ describe('a slow or failing backend', () => {
     ['a 5xx', async () => new Response('down', { status: 502 })],
   ])('after %s several times in a row nobody waits for it again until the pause is over', async (_label, fail) => {
     fetch.mockImplementation(fail);
-    for (let i = 0; i < PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE; i += 1) expect(await ask()).toBeNull();
+    for (let i = 0; i < KEY_HOP_FAILURES_BEFORE_PAUSE; i += 1) expect(await ask()).toBeNull();
     fetch.mockImplementation(async () => MOVED());
-    now += PRODUCT_KEY_HOP_BACKOFF_MS - 1;
+    now += KEY_HOP_BACKOFF_MS - 1;
     expect(await ask({ logicalPath: '/p/saw' })).toBeNull();
     expect(await ask({ sessionCookie: 'abc' })).toBeNull();
-    expect(fetch).toHaveBeenCalledTimes(PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE);
+    expect(fetch).toHaveBeenCalledTimes(KEY_HOP_FAILURES_BEFORE_PAUSE);
     now += 1;
     // The failure itself was not remembered as a "no".
     expect(await ask()).toBe('/pl/p/new');
@@ -109,7 +107,7 @@ describe('a slow or failing backend', () => {
   it('one bad answer pauses nobody, and an answer in between starts the count again', async () => {
     for (let i = 0; i < 3; i += 1) {
       fetch.mockImplementation(async () => new Response('down', { status: 500 }));
-      for (let n = 1; n < PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE; n += 1) expect(await ask()).toBeNull();
+      for (let n = 1; n < KEY_HOP_FAILURES_BEFORE_PAUSE; n += 1) expect(await ask()).toBeNull();
       fetch.mockImplementation(async () => MOVED());
       expect(await ask({ logicalPath: '/p/saw' })).toBe('/pl/p/new');
     }
@@ -117,8 +115,8 @@ describe('a slow or failing backend', () => {
 
   it('while it still fails after a pause, one visitor waits per pause and not several', async () => {
     fetch.mockImplementation(async () => Promise.reject(new TypeError('fetch failed')));
-    for (let i = 0; i < PRODUCT_KEY_HOP_FAILURES_BEFORE_PAUSE; i += 1) await ask();
-    now += PRODUCT_KEY_HOP_BACKOFF_MS;
+    for (let i = 0; i < KEY_HOP_FAILURES_BEFORE_PAUSE; i += 1) await ask();
+    now += KEY_HOP_BACKOFF_MS;
     fetch.mockClear();
     await ask();
     await ask();
@@ -157,9 +155,9 @@ describe('a slow or failing backend', () => {
       const started = performance.now();
       expect(await ask()).toBeNull();
       const waited = performance.now() - started;
-      expect(PRODUCT_KEY_HOP_TIMEOUT_MS).toBe(500);
-      expect(waited).toBeGreaterThan(PRODUCT_KEY_HOP_TIMEOUT_MS - 50);
-      expect(waited).toBeLessThan(PRODUCT_KEY_HOP_TIMEOUT_MS + 1_000);
+      expect(KEY_HOP_TIMEOUT_MS).toBe(500);
+      expect(waited).toBeGreaterThan(KEY_HOP_TIMEOUT_MS - 50);
+      expect(waited).toBeLessThan(KEY_HOP_TIMEOUT_MS + 1_000);
     });
   });
 });

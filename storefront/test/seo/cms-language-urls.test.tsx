@@ -1,6 +1,8 @@
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CmsResolvedPage } from '@endora-commerce/contracts';
+import { vectorMap, vectorRule } from '@endora-commerce/contracts/url-redirect-matcher.vectors';
+import type { RedirectMapRead } from '../../lib/redirects/redirect-map';
 
 /**
  * A CMS page's address per language on the storefront
@@ -18,11 +20,29 @@ import type { CmsResolvedPage } from '@endora-commerce/contracts';
 const state: { page: CmsResolvedPage | null; calls: unknown[] } = { page: null, calls: [] };
 /** The language of the request's path (feature 167). */
 let contextLanguage = 'pl-PL';
+let homePageSlug: string | null = null;
 const redirects: string[] = [];
+const temporaryRedirects: string[] = [];
+let requestSearch = '';
+/** Whether the channel puts a prefix on its default language, Polish. */
+let polishPrefixed = true;
+
+/** The channel's public redirect rules, as this process reads them. */
+const NO_REDIRECTS: Promise<RedirectMapRead> = Promise.resolve({ kind: 'none' });
+let redirectRules = NO_REDIRECTS;
+vi.mock('../../lib/redirects/redirect-map', () => ({
+  createRedirectMapReader: () => ({ read: async () => null, readKnown: () => redirectRules }),
+}));
+
+vi.mock('next/headers', () => ({ headers: async () => new Headers(requestSearch ? { 'x-search': requestSearch } : {}) }));
 
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND');
+  },
+  redirect: (url: string) => {
+    temporaryRedirects.push(url);
+    throw new Error(`NEXT_REDIRECT ${url}`);
   },
   permanentRedirect: (url: string) => {
     redirects.push(url);
@@ -37,7 +57,7 @@ vi.mock('../../lib/server-context', () => ({
       locale: contextLanguage,
       urlState: {
         languages: [
-          { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: true },
+          { languageCode: 'pl-PL', prefix: 'pl', prefixed: polishPrefixed, isDefault: true },
           { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false },
         ],
         aliases: [],
@@ -62,7 +82,7 @@ vi.mock('../../lib/redirects/lazy-resolve', () => ({
   },
 }));
 vi.mock('../../lib/api/homepage', () => ({
-  getHomepageConfig: async () => ({ cmsPageSlug: null }),
+  getHomepageConfig: async () => ({ cmsPageSlug: homePageSlug }),
 }));
 vi.mock('../../components/CmsPageRenderer', () => ({
   CmsPageRenderer: () => <div data-testid="page-body" />,
@@ -71,6 +91,7 @@ vi.mock('../../components/seo/OrganizationJsonLd', () => ({
   OrganizationJsonLd: () => null,
 }));
 
+const { parseLocalePath } = await import('../../lib/i18n/locale-path');
 const route = await import('../../app/(content)/[...slug]/page');
 const CmsContentPage = route.default;
 
@@ -115,6 +136,11 @@ afterEach(() => {
   state.page = null;
   state.calls.length = 0;
   redirects.length = 0;
+  temporaryRedirects.length = 0;
+  requestSearch = '';
+  polishPrefixed = true;
+  homePageSlug = null;
+  redirectRules = NO_REDIRECTS;
 });
 
 describe('a CMS page in several languages', () => {
@@ -161,13 +187,12 @@ describe('a CMS page in several languages', () => {
 });
 
 /**
- * Issue #3211 stays open: a page asked for under the prefix of a language it does not have is still
- * served, because the header's language switcher and links inside content lead there. It names the
- * existing version as its canonical and no language alternates, and its sitemap lists no such address.
+ * Issue #3211 — a page asked for under the prefix of a language it does not have leads to the
+ * version it has. The redirect is temporary: the missing version may be written later.
  */
 describe('a CMS page asked for in a language it does not have', () => {
-  const polishOnly = (): CmsResolvedPage =>
-    page({ alternates: [{ language: 'pl-PL', url: '/pl/o-nas' }], languages: ['pl-PL'] });
+  const polishOnly = (overrides: Partial<CmsResolvedPage> = {}): CmsResolvedPage =>
+    page({ alternates: [{ language: 'pl-PL', url: '/pl/o-nas' }], languages: ['pl-PL'], ...overrides });
 
   beforeEach(() => {
     contextLanguage = 'en-US';
@@ -176,13 +201,103 @@ describe('a CMS page asked for in a language it does not have', () => {
     contextLanguage = 'pl-PL';
   });
 
-  it('answers with the content, the Polish address as canonical and no hreflang', async () => {
+  it('leads temporarily to the existing version, the query kept', async () => {
     state.page = polishOnly();
-    const html = await render(['o-nas']);
-    expect(html).toContain('O nas');
+    requestSearch = '?utm_source=mail&a=%C5%82';
+    await expect(render(['o-nas'])).rejects.toThrow('NEXT_REDIRECT');
+    expect(temporaryRedirects).toEqual(['/pl/o-nas?utm_source=mail&a=%C5%82']);
     expect(redirects).toEqual([]);
+  });
+
+  it('is temporary for the slug of another language and for a nested page\'s flat slug too', async () => {
+    state.page = polishOnly();
+    await expect(render(['about-us'])).rejects.toThrow('NEXT_REDIRECT');
+    expect(temporaryRedirects).toEqual(['/pl/o-nas']);
+    expect(redirects).toEqual([]);
+  });
+
+  it('never sends the visitor back: a `lang` in the query is not kept, and the target renders', async () => {
+    polishPrefixed = false;
+    state.page = polishOnly({ url: '/o-nas', alternates: [{ language: 'pl-PL', url: '/o-nas' }] });
+    requestSearch = '?lang=en&a=1';
+    await expect(render(['o-nas'])).rejects.toThrow('NEXT_REDIRECT');
+    expect(temporaryRedirects).toEqual(['/o-nas?a=1']);
+
+    const languages = [
+      { languageCode: 'pl-PL', prefix: 'pl', prefixed: false, isDefault: true },
+      { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false },
+    ];
+    const target = parseLocalePath({ pathname: '/o-nas', search: '?a=1', acceptLanguage: 'en', langCookie: 'en-US', languages, aliases: [] });
+    expect(target).toMatchObject({ kind: 'render', languageCode: 'pl-PL', logicalPath: '/o-nas' });
+    contextLanguage = 'pl-PL';
+    expect(await render(['o-nas'])).toContain('O nas');
+    expect(temporaryRedirects).toHaveLength(1);
+  });
+
+  it('names the existing version as canonical and no hreflang', async () => {
+    state.page = polishOnly();
     const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: ['o-nas'] }) });
     expect(metadata.alternates).toEqual({ canonical: '/pl/o-nas' });
-    expect(metadata.robots).toBeUndefined();
+  });
+
+  it.each([
+    ['an exact rule', '/pl/o-nas', true, { sourcePath: '/pl/o-nas', target: { kind: 'path', path: '/en/o-nas' } }],
+    ['a prefix rule', '/pl/o-nas', true, { sourcePath: '/pl', matchType: 'prefix', target: { kind: 'path', path: '/en' } }],
+    ['an exact rule, no prefix on the default language', '/o-nas', false, { sourcePath: '/o-nas', target: { kind: 'path', path: '/en/o-nas' } }],
+    ['a prefix rule, no prefix on the default language', '/firma/o-nas', false, { sourcePath: '/firma', matchType: 'prefix', target: { kind: 'path', path: '/en/firma' } }],
+  ] as const)('serves the page where it is when %s covers the existing version, so the two never loop', async (_name, url, prefixed, rule) => {
+    polishPrefixed = prefixed;
+    redirectRules = Promise.resolve({ kind: 'map', map: vectorMap([vectorRule(rule as never)], { languages: ['pl-PL', 'en-US'] }) });
+    const path = url.replace(/^\/pl/, '').slice(1);
+    state.page = polishOnly({ path, url, alternates: [{ language: 'pl-PL', url }] });
+    expect(await render(path.split('/'))).toContain('O nas');
+    expect([...redirects, ...temporaryRedirects]).toEqual([]);
+    const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: path.split('/') }) });
+    expect(metadata.alternates).toEqual({ canonical: url });
+  });
+
+  it.each([
+    ['cannot be read', () => Promise.resolve({ kind: 'unknown' } as const)],
+    ['do not come in time', () => new Promise<never>(() => undefined)],
+  ])('serves the page where it is when the rules %s', async (_name, read) => {
+    redirectRules = read();
+    state.page = polishOnly();
+    expect(await render(['o-nas'])).toContain('O nas');
+    expect(temporaryRedirects).toEqual([]);
+  });
+
+  it('asks the rules about the address with the query it keeps', async () => {
+    const rule = { sourcePath: '/pl/o-nas', queryHandling: 'match', sourceQuery: [['ref', 'x']], target: { kind: 'path', path: '/en/o-nas' } };
+    redirectRules = Promise.resolve({ kind: 'map', map: vectorMap([vectorRule(rule as never)], { languages: ['pl-PL', 'en-US'] }) });
+    state.page = polishOnly();
+    requestSearch = '?ref=x&lang=en';
+    expect(await render(['o-nas'])).toContain('O nas');
+    expect(temporaryRedirects).toEqual([]);
+    requestSearch = '?ref=y';
+    await expect(render(['o-nas'])).rejects.toThrow('NEXT_REDIRECT');
+    expect(temporaryRedirects).toEqual(['/pl/o-nas?ref=y']);
+  });
+
+  it('redirects past rules for other addresses', async () => {
+    redirectRules = Promise.resolve({ kind: 'map', map: vectorMap([vectorRule({ sourcePath: '/pl/inna' })], { languages: ['pl-PL', 'en-US'] }) });
+    state.page = polishOnly();
+    await expect(render(['o-nas'])).rejects.toThrow('NEXT_REDIRECT');
+    expect(temporaryRedirects).toEqual(['/pl/o-nas']);
+  });
+
+  it('leaves the home page at `/`', async () => {
+    homePageSlug = 'o-nas';
+    state.page = polishOnly();
+    await expect(render(['o-nas'])).rejects.toThrow('NEXT_REDIRECT');
+    expect(redirects).toEqual(['/en']);
+    expect(temporaryRedirects).toEqual([]);
+  });
+
+  it('serves a page in none of the channel\'s languages where it is, with no hreflang', async () => {
+    state.page = page({ language: 'de-DE', alternates: [], languages: ['de-DE'] });
+    expect(await render(['o-nas'])).toContain('O nas');
+    expect([...redirects, ...temporaryRedirects]).toEqual([]);
+    const metadata = await route.generateMetadata({ params: Promise.resolve({ slug: ['o-nas'] }) });
+    expect(metadata.alternates).toEqual({ canonical: '/pl/o-nas' });
   });
 });

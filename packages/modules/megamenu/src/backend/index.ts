@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import {
@@ -24,7 +25,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { EventBase } from '@endora-commerce/platform/events';
+import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import { MegamenuCache, type MegamenuCacheOptions } from './services/megamenu-cache.js';
 import { MegamenuInvalidator } from './services/megamenu-invalidator.js';
@@ -41,6 +42,9 @@ import { registerMegamenuLanguageReferences } from './services/megamenu-language
 import { MegamenuBinding } from './entities/megamenu-binding.entity.js';
 import { MegamenuItem } from './entities/megamenu-item.entity.js';
 import { Megamenu } from './entities/megamenu.entity.js';
+
+/** This module's own signal: the catalogue changes of a commit are collected (issue #3196). Nothing else may subscribe to it. */
+const MEGAMENU_CATALOGUE_CHANGED_EVENT = 'megamenu.catalogue_changes_collected.v1';
 
 /**
  * `megamenu` — the module reads its own cross-module targets
@@ -99,6 +103,7 @@ interface MegamenuServices {
 }
 
 export interface MegamenuCradle {
+  readonly eventBus: EventBus;
   readonly emFactory: () => EntityManager;
   /** Every menu write runs on it (Constitution XIII, feature 168 R-7). */
   readonly commandBus: CommandBus;
@@ -290,10 +295,23 @@ export function registerModule(ctx: ModuleContext): void {
    * follows the catalogue's channel rule. The event names the channel by id while the cache is
    * keyed by its code, and every channel's menus are one small entry per language, so all are
    * dropped rather than looked up.
+   *
+   * Issue #3196 — a bulk import announces one event per category, so the events are collected and
+   * the menus dropped once per commit: the bus dispatches the signal after the commit's own events.
+   * One signal per event, so that one lost to a switch-off leaves no change waiting.
    */
-  ctx.subscribe('sales_channels.membership_changed', async (payload) => {
-    if ((payload as { entityType?: unknown }).entityType !== 'category') return;
+  let catalogueChanged = false;
+  const collectCatalogueChange = (): void => {
+    catalogueChanged = true;
+    ctx.cradle<MegamenuCradle>().eventBus.emit(MEGAMENU_CATALOGUE_CHANGED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+  };
+  ctx.subscribe(MEGAMENU_CATALOGUE_CHANGED_EVENT, async () => {
+    if (!catalogueChanged) return;
+    catalogueChanged = false;
     await ctx.cradle<MegamenuCradle>().megamenuServices.invalidator.invalidateAll();
+  });
+  ctx.subscribe('sales_channels.membership_changed', (payload) => {
+    if ((payload as { entityType?: unknown }).entityType === 'category') collectCatalogueChange();
   });
   for (const event of [
     'category.created.v1',
@@ -301,9 +319,7 @@ export function registerModule(ctx: ModuleContext): void {
     'category.deleted.v1',
     'category.url_keys.updated.v1',
   ] as const) {
-    ctx.subscribe(event, async () => {
-      await ctx.cradle<MegamenuCradle>().megamenuServices.invalidator.invalidateAll();
-    });
+    ctx.subscribe(event, collectCatalogueChange);
   }
 
   ctx.routes(async (app) => {
