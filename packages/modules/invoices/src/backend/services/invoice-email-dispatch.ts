@@ -153,11 +153,11 @@ export class InvoiceEmailDispatcher {
   }
 
   /**
-   * Issue #3284 — what just became an issued correction is e-mailed when
-   * `invoices.email.send_on_issue` is on for its channel. One that waits for a
-   * vendor's number is not issued yet: it comes here again once it has it.
+   * An invoice (issue #3452) or a correction (issue #3284) just issued is
+   * e-mailed when `invoices.email.send_on_issue` is on for its channel. One that
+   * waits for a vendor's number is not issued yet: it comes here once it has it.
    */
-  async correctionIssued(invoiceId: string): Promise<void> {
+  async issued(invoiceId: string): Promise<void> {
     const detail = await this.deps.invoiceService.buildDetail(invoiceId);
     if (detail.status === 'ready' && (await this.sendOnIssueEnabled(detail.salesChannelId))) await this.dispatch(invoiceId);
   }

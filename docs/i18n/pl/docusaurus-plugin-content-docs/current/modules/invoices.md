@@ -47,7 +47,8 @@ jest e-mail z fakturą, z plikiem PDF w załączniku albo z linkiem do panelu kl
 korekta, gdy ma już numer, wychodzi jako *Wystawienie faktury korygującej*
 (`invoice_correction_issued`), a nota księgowa jako *Wystawienie noty księgowej*
 (`debit_note_issued`). Każdy jest wysyłany raz, przy wystawieniu dokumentu; dla dokumentów
-wystawionych wcześniej nic nie jest wysyłane. E-mail jest pisany w języku zamówienia
+wystawionych wcześniej nic nie jest wysyłane. Faktura i korekta, której numer nadaje system
+księgowy, też podlega temu ustawieniu i wychodzi, gdy numer nadejdzie. E-mail jest pisany w języku zamówienia
 (`orderEmailLanguagePort` modułu `orders`). Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).
 

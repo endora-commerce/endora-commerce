@@ -532,7 +532,7 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.subscribe('invoice.corrected.v1', async (payload) => {
     const { invoiceId } = payload as unknown as { invoiceId: string };
-    await ctx.cradle<InvoicesCradle>().invoices.handle.emailDispatcher.correctionIssued(invoiceId);
+    await ctx.cradle<InvoicesCradle>().invoices.handle.emailDispatcher.issued(invoiceId);
   });
 
   // The clock of the waiting invoices (issue #2903): a Job Scheduler and its

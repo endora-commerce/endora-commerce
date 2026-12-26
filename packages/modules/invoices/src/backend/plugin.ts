@@ -23,7 +23,6 @@ import type { LoadAssetImage } from './pdf-components/embed-logo-images.js';
 import { InvoiceNumberGenerator, createSettingsPatternResolver } from './services/invoice-number-generator.js';
 import { DebitNoteService } from './services/debit-note-service.js';
 import { renderDebitNotePdf } from './pdf-components/debit-note-pdf.js';
-import { Invoice } from './entities/invoice.entity.js';
 import { INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
 import { supportedLanguageOf } from '@endora-commerce/contracts';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
@@ -214,11 +213,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     resolveLanguage: options.resolveLanguage,
     ...(options.channelUrlFactsFor ? { channelUrlFactsFor: options.channelUrlFactsFor } : {}),
   });
-  emailOnReadyHolder.dispatch = async (invoiceId) => {
-    const ready = await options.emFactory().findOne(Invoice, { id: invoiceId });
-    if (ready?.kind === 'correction') await emailDispatcher.correctionIssued(invoiceId);
-    else await emailDispatcher.dispatch(invoiceId);
-  };
+  emailOnReadyHolder.dispatch = (invoiceId) => emailDispatcher.issued(invoiceId);
 
   // FR-002 — the auto-issue reactor. `backend.ts` registers it through
   // `ctx.subscribe`, so a switched-off module issues nothing.

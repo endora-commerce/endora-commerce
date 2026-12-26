@@ -49,7 +49,8 @@ link to the customer panel (`invoices.email.delivery_mode`, default
 `attachment`). The same setting covers the documents of a return (issue #3284): a correction, once
 it has its number, goes out as *Corrective invoice issued* (`invoice_correction_issued`), and a
 debit note as *Debit note issued* (`debit_note_issued`). Each is sent once, when the document is
-issued; nothing is sent for one issued earlier. The e-mail is written in the language of the order
+issued; nothing is sent for one issued earlier. An invoice or a correction whose number the
+accounting system assigns follows the setting too, and goes out when the number arrives. The e-mail is written in the language of the order
 (`orderEmailLanguagePort` of `orders`). The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 

@@ -95,10 +95,10 @@ describe('the e-mails about a correction and a debit note', () => {
     currency: 'PLN',
   } as unknown as DebitNote;
 
-  function dispatcher(opts: { sendOnIssue: boolean; status?: string }) {
+  function dispatcher(opts: { sendOnIssue: boolean; status?: string; kind?: string }) {
     const sent: TransactionalEmailSendInput[] = [];
     const base = deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, async () => ({ bytes: Buffer.from('correction pdf') }));
-    const detail = { ...DETAIL, kind: 'correction', number: 'KOR 1/2026', status: opts.status ?? 'ready' } as unknown as InvoiceDetail;
+    const detail = { ...DETAIL, kind: opts.kind ?? 'correction', number: 'KOR 1/2026', status: opts.status ?? 'ready' } as unknown as InvoiceDetail;
     const values: Record<string, unknown> = {
       [INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE]: 'attachment',
       [INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE]: opts.sendOnIssue,
@@ -116,7 +116,7 @@ describe('the e-mails about a correction and a debit note', () => {
 
   it('names a correction as a correction', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: true });
-    await service.correctionIssued(DETAIL.id);
+    await service.issued(DETAIL.id);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
       code: 'invoice_correction_issued',
@@ -127,9 +127,19 @@ describe('the e-mails about a correction and a debit note', () => {
     expect(sent[0]!.attachments![0]!.filename).toBe('correction-KOR_1_2026.pdf');
   });
 
+  // Issue #3452 — also the one a vendor has just numbered.
+  it.each([
+    [true, ['invoice_issued']],
+    [false, []],
+  ])('an invoice follows the setting too (%s)', async (sendOnIssue, codes) => {
+    const { service, sent } = dispatcher({ sendOnIssue, kind: 'invoice' });
+    await service.issued(DETAIL.id);
+    expect(sent.map((m) => m.code)).toEqual(codes);
+  });
+
   it('waits for the number a vendor assigns', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: true, status: 'pending' });
-    await service.correctionIssued(DETAIL.id);
+    await service.issued(DETAIL.id);
     expect(sent).toEqual([]);
   });
 
@@ -148,7 +158,7 @@ describe('the e-mails about a correction and a debit note', () => {
 
   it('sends neither while the setting is off', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: false });
-    await service.correctionIssued(DETAIL.id);
+    await service.issued(DETAIL.id);
     await service.debitNoteIssued(NOTE);
     expect(sent).toEqual([]);
   });
