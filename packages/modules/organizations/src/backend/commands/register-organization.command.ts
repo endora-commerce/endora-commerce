@@ -19,7 +19,6 @@ import { toOrganizationRecord } from '../services/organization-details-port.js';
 import { predefinedRoleIdOn } from '../services/organization-role-store.js';
 import { assertTaxIdAcceptable, organizationWriteError, taxIdExistsRefusal } from '../services/organization-write.js';
 import { TaxIdLookupService } from '../services/tax-id-lookup-service.js';
-import type { OrganizationEventBus } from '../services/registration-service.js';
 import { newVerificationToken } from '../services/verification-token.js';
 
 /**
@@ -52,8 +51,8 @@ import { newVerificationToken } from '../services/verification-token.js';
  * (`specs/177-tax-id-scope/` research R-6, R-15).
  *
  * `organization.registered.v1` is this Command's event; `customer_account.created.v1`
- * is emitted from its run into the bus's event scope. Both dispatch once, after
- * the commit, and never after a rollback.
+ * is its child's, `customer_account.create`. Both dispatch once, after the
+ * commit, and never after a rollback.
  *
  * Audit state (`specs/conventions/audit-state.md`, D-288, O-2): names, never
  * values — the status code, the names of the fields the Organization was
@@ -63,7 +62,6 @@ import { newVerificationToken } from '../services/verification-token.js';
  * the raw verification token, which only the result carries.
  */
 export interface RegisterOrganizationCommandDeps {
-  events: OrganizationEventBus;
   /**
    * The buyer-self-service grant of `organization.register`
    * (`specs/189-command-middleware/` D-296.14), from this module's
@@ -201,16 +199,6 @@ export function makeRegisterOrganizationCommand(
         expiresAt: new Date(Date.now() + TOKEN_TTL_HOURS * 60 * 60 * 1_000),
       });
       await em.persist(token).flush();
-
-      // Into the bus's event scope: dispatched on commit, dropped on rollback.
-      // The same event `emitCustomerAccountCreated` sends from the other
-      // creation paths.
-      deps.events.emit('customer_account.created.v1', {
-        eventId: randomUUID(),
-        occurredAt: new Date().toISOString(),
-        customerAccountId: customerAccount.id,
-        organizationId: organization.id,
-      });
 
       return {
         result: { organization, customerAccount, verificationToken: verification.rawToken },

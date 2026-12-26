@@ -271,9 +271,12 @@ the account page or through an operator. It is linked
   subscriber whose link is refused, because the account's organization is being
   merged or a deployment rule forbids it, is logged and tried again the next day.
 
-A subscriber of one account is never moved to another. When a customer changes
-their address, the subscriber stays with the account and the newsletter goes on to
-the earlier address.
+When a customer changes their address, the subscriber stays with the account and the
+newsletter goes on to the earlier address, until another account verifies that
+address. The subscriber then goes to the other account, in the same three cases as
+above, with its status, tags and consent records unchanged and an entry in the audit
+log. From the verification on, the former account neither shows nor ends the
+subscription, and deleting or anonymising that account leaves it alone.
 
 A customer who has verified the address sees the true state on the account's
 **Newsletter** page: one who unsubscribed and subscribes again there is told to
@@ -367,7 +370,8 @@ For an integration, `GET /api/v1/admin/newsletter/subscribers` takes
 `customerAccountId` and answers the subscriptions that account owns.
 `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` answers
 what the dialog asks about: the active and pending ones the account owns
-(`owned`), and the one with its address that belongs to nobody (`sameAddress`).
+(`owned`), without one whose address another account has verified since, and the
+one with its address that belongs to nobody (`sameAddress`).
 
 The newsletter hears an anonymisation as it happens. One that happens while the
 newsletter is switched off is caught by a daily check, which also deletes the

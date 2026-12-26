@@ -148,6 +148,26 @@ i żadne inne.
 Oba odrzucają adres, który jest już zarejestrowany, kodem **409
 `EMAIL_ALREADY_REGISTERED`** — ze wstępnego sprawdzenia i z unikalnego indeksu.
 
+### Gdy konto zostaje utworzone {#account-created}
+
+Po utworzeniu i zatwierdzeniu konta polecenie ogłasza
+`customer_account.created.v1` (`CUSTOMER_ACCOUNT_CREATED_EVENT`), raz dla każdego
+konta, niezależnie od sposobu utworzenia: rejestracja firmy, rejestracja
+z prośbą o dołączenie do firmy, przyjęte zaproszenie, operator, samodzielna
+rejestracja klienta, pierwsze logowanie przez zewnętrznego dostawcę albo inny
+moduł. Zdarzenie zawiera `eventId`, `occurredAt`, `customerAccountId`
+i `organizationId`, bez danych osobowych. Moduł, który tworzy konto, sam go nie
+ogłasza.
+
+Dla klienta prywatnego `organizationId` to organizacja osobista. Samo zdarzenie
+nie mówi, która to z nich. Subskrybent przeznaczony tylko dla firm sprawdza to
+jednym odczytem i dla klienta prywatnego kończy pracę:
+
+```ts
+const organization = await organizationDetailsPort.findById(event.organizationId);
+if (!organization || organization.isPersonal) return;
+```
+
 ### Oznaczanie zweryfikowanego adresu z innego modułu
 
 `customer_account.email_verified` jest udostępnione na te same dwa sposoby:

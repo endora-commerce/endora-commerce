@@ -109,7 +109,7 @@ export interface NewsletterModuleOptions {
    * (Principle I).
    */
   customerAccounts: CustomerAccountReadPort;
-  /** Gives a subscriber nobody owns to the account that has verified its address. */
+  /** Gives a subscriber to the account that has verified its address. */
   accountLinks: NewsletterAccountLinkService;
   /**
    * `emailMailer`, owned by `email` — the container's registration, contributed
@@ -200,7 +200,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       `${options.publicBaseUrl}/api/v1/newsletter/unsubscribe?token=${encodeURIComponent(t)}`,
   };
 
-  const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus);
+  const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus, options.accountLinks);
   const tags = new NewsletterTagService(options.emFactory, options.commandBus);
   const customFields = new NewsletterCustomFieldService(options.emFactory, options.commandBus);
   const tracking = new NewsletterTrackingService(options.emFactory);

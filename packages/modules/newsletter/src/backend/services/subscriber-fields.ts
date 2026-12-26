@@ -27,7 +27,7 @@ export type ResolvedSubscriberOwner =
  * The two attribution columns, written together from one resolved owner.
  *
  * Every write site goes through it — the `em.create` on a first subscribe, the
- * adoption of an already-ownerless row, and the link Command. It needs no de-association arm, unlike
+ * adoption of a row whose address an account has verified, and the link Command. It needs no de-association arm, unlike
  * `pwa`'s: nothing in `newsletter` ever clears `customer_account_id`, so the
  * ownerless arm below is only ever the *initial* state of a row and never a
  * transition into one.

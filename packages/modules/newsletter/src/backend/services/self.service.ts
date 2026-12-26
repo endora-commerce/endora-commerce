@@ -33,7 +33,7 @@ export class NewsletterSelfService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly subscribers: NewsletterSubscriberService,
-    private readonly links: Pick<NewsletterAccountLinkService, 'linkAddress'>,
+    private readonly links: Pick<NewsletterAccountLinkService, 'linkAddress' | 'heldByAnother'>,
     private readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById'>,
   ) {}
 
@@ -122,16 +122,18 @@ export class NewsletterSelfService {
     return { id: account.id, email: account.email.toLowerCase(), verified: account.emailVerifiedAt !== null };
   }
 
-  /** What the account owns under an address it used before. */
+  /** What the account owns under an address it used before, unless another account has verified that address since. */
   async #earlier(self: Self): Promise<NewsletterSubscriber[]> {
-    return this.emFactory().find(NewsletterSubscriber, {
+    const rows = await this.emFactory().find(NewsletterSubscriber, {
       customerAccountId: self.id,
       status: { $in: ['active', 'pending'] },
       email: { $ne: self.email },
     });
+    const held = await this.links.heldByAnother(self.id, rows);
+    return rows.filter((row) => !held.has(row.id));
   }
 
-  /** Before the account acts on it, a subscriber nobody owns becomes its own. */
+  /** Before the account acts on it, the subscriber of its verified address becomes its own. */
   async #link(self: Self): Promise<void> {
     if (await this.#own(self)) return;
     await inSystemScope(NEWSLETTER_SELF_REASON, () => this.links.linkAddress(self.email));
@@ -144,8 +146,8 @@ export class NewsletterSelfService {
   /**
    * Runs `fn` on the subscriber of the account's verified address, in the
    * customer's own scope, so that an audit entry names the customer. Only a
-   * subscriber the account does not own needs the system scope: one of another
-   * account, which had the address before, or one not linked yet.
+   * subscriber the account does not own needs the system scope: one not linked
+   * yet, or whose link was refused.
    */
   async #onSubscriber<T>(self: Self, fn: (subscriber: NewsletterSubscriber | null) => Promise<T>): Promise<T> {
     const own = await this.#own(self);
