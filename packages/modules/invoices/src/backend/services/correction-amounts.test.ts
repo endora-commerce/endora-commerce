@@ -20,6 +20,7 @@ import {
   type CorrectionInput,
   type CreditedLine,
 } from './corrective-invoice.js';
+import { buildInvoiceLines } from './invoice-line-builder.js';
 
 /**
  * Issue #417 — a correction's amounts in exact decimal arithmetic, under the
@@ -957,5 +958,57 @@ describe('correctionAmounts — a reduced return carries its whole discount (iss
     expect([r.credited, r.discountCredit, r.paths['0.2300']]).toEqual(['0.00', '-2.31', 'gross_credit']);
     // 34.63 has no exact net at 23 % (E1): the invoice keeps the nearest.
     expect(ledger.remaining('0.23')).toEqual(['28.15', '6.48', '34.63']);
+  });
+});
+
+/**
+ * Issue #3406 — an invoice whose row at a rate holds only charges that no net
+ * gives: its VAT was counted from the gross. A correction reads the stored row.
+ */
+describe('correctionAmounts — a row whose VAT was counted from the gross', () => {
+  const built = buildInvoiceLines([
+    { name: 'delivery', unit: 'usl', quantity: 1, unitNetPrice: '4.28', taxRate: '0.23', netValue: '4.28', chargedGross: '5.27', lineKind: 'delivery' },
+    { name: 'goods', unit: 'szt', quantity: 1, unitNetPrice: '20.00', taxRate: '0.05', netValue: '20.00', orderItemId: 'a' },
+  ]);
+  const delivery = built.lines[0]!.stored;
+  const credit = (amount: string, earlier: Array<{ rate: string; net: string; gross: string }> = []) =>
+    correctionAmounts({
+      total: amount,
+      originalGross: built.grossTotal,
+      creditedBefore: moneySum(['0', ...earlier.map((e) => e.gross)]),
+      perRate: true,
+      originalLines: [{ orderItemId: 'a', rate: '0.0500', net: '20.00', gross: '21.00', quantity: 1, unitNetPrice: '20.0000' }],
+      originalSummary: built.storedVatSummary,
+      originalCharges: [{ rate: delivery.taxRate, net: delivery.netValue, gross: delivery.grossValue }],
+      earlierCharges: earlier,
+      earlierLines: [],
+      lines: [],
+      charges: [
+        {
+          kind: 'delivery',
+          amount,
+          rate: delivery.taxRate,
+          remaining: moneyDifference(delivery.grossValue, moneySum(['0', ...earlier.map((e) => e.gross)])),
+          remainingNet: moneyDifference(delivery.netValue, moneySum(['0', ...earlier.map((e) => e.net)])),
+        },
+      ],
+    });
+
+  it('is written with the gross that was charged', () => {
+    expect(built.grossTotal).toBe('26.27');
+    expect(built.taxTotal).toBe('1.99');
+    expect(delivery).toMatchObject({ netValue: '4.28', grossValue: '5.27' });
+  });
+
+  it('credits all of it at the VAT it stored', () => {
+    expect(credit('5.27')).toMatchObject({ credited: '5.27', netTotal: '4.28', taxTotal: '0.99' });
+  });
+
+  it('credits it in two parts that add up to it, whatever the first one is', () => {
+    for (let cents = 1; cents < 527; cents += 1) {
+      const first = credit((cents / 100).toFixed(2));
+      const second = credit(((527 - cents) / 100).toFixed(2), [{ rate: delivery.taxRate, net: first.netTotal, gross: first.credited }]);
+      expect([moneySum([first.credited, second.credited]), moneySum([first.netTotal, second.netTotal])], String(cents)).toEqual(['5.27', '4.28']);
+    }
   });
 });

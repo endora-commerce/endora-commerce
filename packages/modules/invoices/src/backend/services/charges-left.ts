@@ -2,6 +2,7 @@ import {
   allocateHalfUp,
   compareDecimals,
   decimalProduct,
+  decimalSum,
   grossPartsAtRowTarget,
   moneyDifference,
   moneySum,
@@ -29,6 +30,23 @@ export function chargeRefundByPart(amount: string | number, left: readonly strin
 }
 
 /**
+ * The net of each amount with the VAT taken out of the gross, per rate: the VAT of
+ * a rate's sum is `gross × rate ÷ (1 + rate)`, rounded once, and the parts share
+ * the net left in their order, so they add up to it.
+ */
+function netsFromGross(parts: ReadonlyArray<{ gross: string; rate: string | number }>): string[] {
+  const placed = new Map<string, { gross: string; net: string }>();
+  return parts.map(({ gross, rate }) => {
+    const key = roundHalfUp(rate, 4);
+    const before = placed.get(key) ?? { gross: '0.00', net: '0.00' };
+    const sum = moneySum([before.gross, gross]);
+    const net = moneyDifference(sum, quotientHalfUp(decimalProduct(sum, key), decimalSum(1, key)));
+    placed.set(key, { gross: sum, net });
+    return moneyDifference(net, before.net);
+  });
+}
+
+/**
  * What a document charges of the order's delivery and payment surcharge, one
  * part per kind and rate (issue #904): the parts the order stored, less what
  * was refunded of each charge.
@@ -38,7 +56,7 @@ export function chargeRefundByPart(amount: string | number, left: readonly strin
  * them (ruling E-904-2), and nothing recomputes the split. Its net is the stored
  * one while paid goods are left at the rate. That net was chosen to make goods
  * and charges come to the rate's gross together, so once the charges stand there
- * alone it is found again from their own gross (issue #3406). The net of a part refunded in part is what makes
+ * alone it is counted from their own gross (issue #3406). The net of a part refunded in part is what makes
  * its rate's gross on this document fall by the amount refunded
  * (`grossPartsAtRowTarget`). A part refunded whole is left out.
  *
@@ -75,19 +93,15 @@ export function chargesLeft(input: {
     });
   }
   const charged = parts.filter((p) => compareDecimals(p.left, 0) > 0);
-  // The charges alone at their rate, placed together: their row's gross is the sum of theirs.
+  // The charges alone at their rate, together: the VAT is taken out of the sum of their grosses.
   const alone = charged.filter((p) => !paidGoodsAt(input.goods, p.line.rate));
-  const aloneNets = grossPartsAtRowTarget({
-    goods: [],
-    parts: alone.map((p) => ({ gross: p.left, rate: p.line.rate })),
-    unit: 'fraction',
-  });
+  const aloneNets = netsFromGross(alone.map((p) => ({ gross: p.left, rate: p.line.rate })));
   const answer: OrderChargeLine[] = [];
   for (const part of charged) {
     const { line, left } = part;
     const index = alone.indexOf(part);
     if (index >= 0) {
-      answer.push({ kind: line.kind, rate: line.rate, gross: left, net: aloneNets[index]!.net });
+      answer.push({ kind: line.kind, rate: line.rate, gross: left, net: aloneNets[index]! });
       continue;
     }
     if (compareDecimals(left, line.gross) === 0) {

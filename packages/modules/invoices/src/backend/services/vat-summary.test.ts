@@ -176,7 +176,7 @@ describe('buildInvoiceLines — line kinds (#904)', () => {
   });
 });
 
-describe('a rate with no paid goods, only amounts charged as a gross (#3406)', () => {
+describe('a rate with only the delivery and the surcharge left (#3406)', () => {
   const charge = (net: string, chargedGross: string, lineKind: 'delivery' | 'payment_surcharge') => ({
     name: lineKind, unit: 'usl', quantity: 1, unitNetPrice: net, taxRate: '0.23', netValue: net, chargedGross, lineKind,
   });
@@ -192,5 +192,40 @@ describe('a rate with no paid goods, only amounts charged as a gross (#3406)', (
     const goods = { name: 'a', unit: 'szt', quantity: 1, unitNetPrice: '10.00', taxRate: '0.23', netValue: '10.00', orderItemId: 'a' };
     const built = buildInvoiceLines([goods, charge('2.04', '2.50', 'delivery')]);
     expect(built.lines[1]!.stored.grossValue).toBe('2.51');
+  });
+
+  it('counts the VAT from the gross, 5.27 as 4.28 net and 0.99, beside another rate that counts from the net', () => {
+    const goods = { name: 'a', unit: 'szt', quantity: 1, unitNetPrice: '20.00', taxRate: '0.05', netValue: '20.00', orderItemId: 'a' };
+    const free = { name: 'b', unit: 'szt', quantity: 1, unitNetPrice: '9.00', taxRate: '0.23', netValue: '0.00', orderItemId: 'b' };
+    const built = buildInvoiceLines([goods, free, charge('4.28', '5.27', 'delivery')]);
+    expect(built.storedVatSummary).toEqual([
+      { taxRate: '0.05', netTotal: '20.00', vatAmount: '1.00', grossTotal: '21.00' },
+      { taxRate: '0.23', netTotal: '4.28', vatAmount: '0.99', grossTotal: '5.27' },
+    ]);
+    expect([built.netTotal, built.taxTotal, built.grossTotal]).toEqual(['24.28', '1.99', '26.27']);
+    // What a reader is handed is what was stored; the net times the rate would be 0.98.
+    expect(readModelVatSummary([], built.storedVatSummary)).toEqual(built.vatSummary);
+  });
+
+  it('counts the whole rate from the net as soon as a paid product stands there', () => {
+    const goods = { name: 'a', unit: 'szt', quantity: 1, unitNetPrice: '0.01', taxRate: '0.23', netValue: '0.01', orderItemId: 'a' };
+    const [row] = buildInvoiceLines([goods, charge('4.28', '5.27', 'delivery')]).storedVatSummary;
+    expect(row).toEqual({ taxRate: '0.23', netTotal: '4.29', vatAmount: '0.99', grossTotal: '5.28' });
+    // 4.27 net: 0.98 by the net, whatever was charged for the delivery.
+    const [other] = buildInvoiceLines([{ ...goods }, charge('4.26', '5.25', 'delivery')]).storedVatSummary;
+    expect(other).toMatchObject({ netTotal: '4.27', vatAmount: '0.98' });
+  });
+
+  it('counts an amount withheld on a return from the net, alone or beside the delivery', () => {
+    const withheld = { name: 'r', unit: 'usl', quantity: 1, unitNetPrice: '4.28', taxRate: '0.23', netValue: '4.28', lineKind: 'retained' as const };
+    expect(buildInvoiceLines([withheld]).storedVatSummary[0]).toMatchObject({ netTotal: '4.28', vatAmount: '0.98', grossTotal: '5.26' });
+    const both = buildInvoiceLines([{ ...withheld, netValue: '0.82', unitNetPrice: '0.82' }, charge('4.28', '5.27', 'delivery')]);
+    expect(both.storedVatSummary[0]).toMatchObject({ netTotal: '5.10', vatAmount: '1.17', grossTotal: '6.27' });
+  });
+
+  it('shows a document already issued as it was stored', () => {
+    const stored = [{ taxRate: '0.23', netTotal: '4.28', vatAmount: '0.98', grossTotal: '5.26' }];
+    const line = { taxRate: '0.2300', netValue: '4.28', grossValue: '5.26' };
+    expect(readModelVatSummary([line], stored)).toEqual([{ taxRate: 0.23, netTotal: 4.28, vatAmount: 0.98, grossTotal: 5.26 }]);
   });
 });

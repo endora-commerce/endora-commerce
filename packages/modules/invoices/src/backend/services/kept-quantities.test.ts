@@ -206,4 +206,10 @@ describe('priceAdjustmentLines', () => {
     const [line] = priceAdjustmentLines([item('a', 1, '10.00')], [back('a', 1, '1.00')], [], charges);
     expect(vatByRate([...charges, { net: line!.net, rate: '0.23' }], 'fraction').gross).toBe('6.27');
   });
+
+  it('makes up at 20 % for a charge counted from its gross, 0.03 as 0.02 and 0.01', () => {
+    const charges = [{ kind: 'delivery' as const, gross: '0.03', net: '0.02', rate: '0.2' }];
+    const [line] = priceAdjustmentLines([{ ...item('a', 1, '10.00'), taxRate: '0.2' }], [back('a', 1, '1.00')], [], charges);
+    expect(vatByRate([...charges, { net: line!.net, rate: '0.2' }], 'fraction').gross).toBe('1.03');
+  });
 });

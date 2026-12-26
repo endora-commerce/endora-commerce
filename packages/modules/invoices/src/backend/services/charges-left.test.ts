@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { chargesByRate, moneySum, vatByRate } from '@endora-commerce/contracts';
+import { chargesByRate, compareDecimals, moneySum, vatByRate } from '@endora-commerce/contracts';
 import { chargeRefundByPart, chargesLeft } from './charges-left.js';
+import { buildInvoiceLines } from './invoice-line-builder.js';
 
 /** Issue #904 — what a document charges of the delivery and the payment surcharge. */
 const goods = [
@@ -34,6 +35,36 @@ describe('chargesLeft', () => {
     expect(vatByRate(at([{ net: '100.00', rate: 0.23 }]), 'fraction').gross).toBe('2.64');
     expect(at([{ net: '0.00', rate: 0.05 }]).map((p) => [p.gross, p.net])).toEqual([['1.82', '1.73'], ['0.82', '0.78']]);
     expect(at([{ net: '22.33', rate: 0.05 }])).toEqual(stored);
+  });
+
+  // Issue #3406 — the VAT is taken out of the sum of the two grosses: gross × rate ÷ (1 + rate), half-up.
+  it('counts the VAT of a delivery and a surcharge alone at a rate from their sum, and the lines add up to the row', () => {
+    for (const percent of [23, 20, 8, 5]) {
+      const rate = (percent / 100).toFixed(2);
+      for (let cents = 1; cents <= 1500; cents += 1) {
+        const surcharge = Math.min(cents, 250);
+        const amounts = { delivery: ((cents - surcharge) / 100).toFixed(2), payment_surcharge: (surcharge / 100).toFixed(2) };
+        const stored = (['delivery', 'payment_surcharge'] as const).map((kind) => ({ kind, rate, gross: amounts[kind], net: '0.00' }));
+        const parts = chargesLeft({
+          deliveryTotal: amounts.delivery,
+          paymentSurcharge: amounts.payment_surcharge,
+          chargeLines: stored.filter((c) => c.gross !== '0.00'),
+          refunded: none,
+          goods: [{ net: '0.00', rate }],
+        });
+        const built = buildInvoiceLines(
+          parts.map((p) => ({ name: p.kind, unit: '-', quantity: 1, unitNetPrice: p.net, netValue: p.net, taxRate: p.rate, chargedGross: p.gross, lineKind: p.kind })),
+        );
+        const vat = Math.floor((2 * cents * percent + 100 + percent) / (2 * (100 + percent)));
+        const note = `${cents} at ${percent} %`;
+        expect(built.storedVatSummary, note).toEqual([
+          { taxRate: rate.replace(/0$/, ''), netTotal: ((cents - vat) / 100).toFixed(2), vatAmount: (vat / 100).toFixed(2), grossTotal: (cents / 100).toFixed(2) },
+        ]);
+        expect(moneySum(built.lines.map((l) => l.stored.netValue)), note).toBe(built.netTotal);
+        expect(moneySum(built.lines.map((l) => l.stored.grossValue)), note).toBe(built.grossTotal);
+        for (const l of built.lines) expect(compareDecimals(l.stored.netValue, l.stored.grossValue), note).toBeLessThanOrEqual(0);
+      }
+    }
   });
 
   it('leaves out a charge refunded whole', () => {

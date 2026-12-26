@@ -149,6 +149,16 @@ exactly as stored: the line's net, its rate and its share of the gross. An order
 placed before this rule charged them without VAT, and every document issued for
 it, now or later, keeps them on a 0 % line.
 
+Where only the delivery or the surcharge is left at a VAT rate after a return,
+that rate's VAT is counted from the gross: 5.27 at 23 % is
+4.28 net and 0.99 VAT. Net × 23 % would give 0.98 and a total 0.01 off what was
+paid. The other rates on the document count from the net, and so does this one
+as soon as a paid product or an amount withheld on a return stands at it. **An
+integration takes the VAT from `vatSummary`** (`vatAmount` of the rate) and does
+not compute it from the lines' nets. The proforma opened when the order is placed
+keeps the net and VAT the order stored: at some rates, such as 20 %, they can
+differ by 0.01 from those of a later invoice with the same gross.
+
 **The discount is on the goods lines** (issue #926). A line shows its unit net
 price before the discount, the discount net (`discountNet`, the *Net discount*
 column of the PDF and of the admin's invoice, shown only when a line has one)

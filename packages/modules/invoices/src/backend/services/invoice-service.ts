@@ -335,7 +335,6 @@ export class InvoiceService {
           unitNetPrice: adjustment.net,
           taxRate: adjustment.item.taxRate,
           netValue: adjustment.net,
-          chargedGross: adjustment.gross,
           lineKind: 'retained',
         });
         continue;
@@ -352,7 +351,6 @@ export class InvoiceService {
         unitNetPrice: quotientHalfUp(adjustment.net, Math.max(1, adjustment.kept), 4),
         taxRate: adjustment.item.taxRate,
         netValue: adjustment.net,
-        chargedGross: adjustment.gross,
         orderItemId: adjustment.item.id,
         lineKind: 'price_reduction',
       });

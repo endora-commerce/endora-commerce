@@ -1,6 +1,7 @@
 import {
   compareDecimals,
   decimalDifference,
+  moneyDifference,
   moneySum,
   roundHalfUp,
   vatByRate,
@@ -21,7 +22,7 @@ export interface RawOrderLine {
   netValue: string | number;
   /** Issue #926 — the discount the line carries, net; none when absent. */
   discountNet?: string | undefined;
-  /** What the buyer was charged with the line, gross, where that is known: a charge, or an amount withheld. */
+  /** What the buyer was charged with the line, gross: the delivery and the payment surcharge only. */
   chargedGross?: string | undefined;
   orderItemId?: string | null;
   /** Issue #904 — what the line is; carried to `invoice_lines.line_kind`. */
@@ -143,8 +144,12 @@ export function storedVatRows(rows: ReadonlyArray<{ rate: string; net: string; v
  * gross by a cent. The net per line is what the law requires on the line; the
  * gross per line is optional.
  *
- * Where a rate has no paid goods, only amounts charged as a gross, a line's gross
- * is that amount (issue #3406): a correction reads there what is left to credit.
+ * **A rate with only the delivery and the surcharge left counts from the gross**
+ * (issue #3406): its row's gross is what was charged, and the VAT is taken out of
+ * it, so 5.27 at 23 % is 4.28 net and 0.99 VAT. The charges bring the nets for it
+ * (`chargesLeft`), and each line's gross is what was charged, so net + VAT is the
+ * gross on the line and in the row. One other line with a value at the rate, be
+ * it goods or an amount withheld, and the whole rate counts from the net.
  */
 export function buildInvoiceLines(raw: RawOrderLine[]): BuiltInvoiceTotals {
   const nets = raw.map((r) => roundHalfUp(r.netValue));
@@ -152,15 +157,20 @@ export function buildInvoiceLines(raw: RawOrderLine[]): BuiltInvoiceTotals {
     raw.map((r, i) => ({ net: nets[i]!, rate: r.taxRate })),
     'fraction',
   );
-  const chargedOnly = (rate: string | number) =>
+  const onlyCharges = (rate: string | number) =>
     raw.every((r, i) => compareDecimals(r.taxRate, rate) !== 0 || compareDecimals(nets[i]!, 0) === 0 || r.chargedGross !== undefined);
+  const rows = vat.rows.map((row) => {
+    if (!onlyCharges(row.rate)) return row;
+    const gross = moneySum(['0', ...raw.filter((r) => compareDecimals(r.taxRate, row.rate) === 0).map((r) => r.chargedGross ?? '0')]);
+    return { ...row, gross, vat: moneyDifference(gross, row.net) };
+  });
   const lines = raw.map((r, i): BuiltInvoiceLine => {
     const stored: StoredInvoiceLineAmounts = {
       unitNetPrice: roundHalfUp(r.unitNetPrice, 4),
       taxRate: roundHalfUp(r.taxRate, 4),
       discountNet: roundHalfUp(r.discountNet ?? '0'),
       netValue: nets[i]!,
-      grossValue: r.chargedGross !== undefined && chargedOnly(r.taxRate) ? r.chargedGross : vat.lines[i]!.gross,
+      grossValue: r.chargedGross !== undefined && onlyCharges(r.taxRate) ? r.chargedGross : vat.lines[i]!.gross,
     };
     return {
       ordinal: i + 1,
@@ -180,10 +190,10 @@ export function buildInvoiceLines(raw: RawOrderLine[]): BuiltInvoiceTotals {
 
   return {
     lines,
-    vatSummary: summaryRows(vat.rows),
-    storedVatSummary: storedVatRows(vat.rows),
+    vatSummary: summaryRows(rows),
+    storedVatSummary: storedVatRows(rows),
     netTotal: vat.net,
-    taxTotal: vat.vat,
-    grossTotal: vat.gross,
+    taxTotal: moneySum(['0', ...rows.map((r) => r.vat)]),
+    grossTotal: moneySum(['0', ...rows.map((r) => r.gross)]),
   };
 }

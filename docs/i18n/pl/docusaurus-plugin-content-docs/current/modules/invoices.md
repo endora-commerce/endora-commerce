@@ -137,6 +137,15 @@ stawkę, dokładnie tak, jak je zapisano: wartość netto, stawka i część kwo
 złożone przed tą zmianą naliczyło je bez VAT i każdy dokument do niego, także wystawiony później,
 ma je w pozycji ze stawką 0 %.
 
+Gdy po zwrocie przy danej stawce VAT zostaje tylko dostawa lub dopłata, VAT tej stawki jest liczony
+od kwoty brutto: 5,27 przy 23 % to 4,28 netto i 0,99 VAT. Netto × 23 % dałoby 0,98 i sumę różną
+o 0,01 od zapłaconej. Pozostałe stawki na dokumencie są liczone od netto, i ta też, gdy tylko stoi
+przy niej płatny produkt albo kwota potrącona przy zwrocie. **Integracja bierze VAT z `vatSummary`**
+(`vatAmount` danej stawki) i nie wylicza go z wartości netto pozycji. Proforma
+otwarta przy złożeniu zamówienia zachowuje netto i VAT zapisane w zamówieniu: przy niektórych
+stawkach, np. 20 %, mogą się one różnić o 0,01 od netto i VAT późniejszej faktury o tej samej
+kwocie brutto.
+
 **Rabat jest w pozycjach towarów** (zgłoszenie #926). Pozycja pokazuje cenę jednostkową netto przed
 rabatem, rabat netto (`discountNet`, kolumna *Rabat netto* w PDF-ie i na fakturze w panelu, widoczna
 tylko wtedy, gdy któraś pozycja ma rabat) i wartość netto po rabacie, od której liczy się VAT.

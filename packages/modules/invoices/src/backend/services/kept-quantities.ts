@@ -186,18 +186,24 @@ export function priceAdjustmentLines<T extends DiscountedOrderLine>(
   });
   if (from.length === 0) return [];
   const goods = keptLines.map(({ item, net }) => ({ net, rate: item.taxRate }));
-  // Charges alone at their rate were placed by their own gross (`chargesLeft`), so they are placed so here.
+  // Charges alone at their rate count from their own gross (`chargesLeft`), so they are placed by it here.
   const beside = charges.filter((c) => paidGoodsAt(goods, c.rate));
   const alone = charges.filter((c) => !paidGoodsAt(goods, c.rate));
   const parts = grossPartsAtRowTarget({
     goods: [...goods, ...beside],
     parts: [...alone, ...from.map((f) => ({ gross: f.gross, rate: f.item.taxRate }))],
     unit: 'fraction',
-  }).slice(alone.length);
+  });
+  const adjustments = parts.slice(alone.length);
+  // An amount beside such charges puts the whole rate on its net, so it takes up what theirs differ by.
+  alone.forEach((charge, i) => {
+    const first = adjustments.find((a) => compareDecimals(a.rate, charge.rate) === 0);
+    if (first) first.net = moneySum([first.net, moneyDifference(parts[i]!.net, charge.net)]);
+  });
   return from.map((f, i) => ({
     item: f.item,
     kind: compareDecimals(f.gross, 0) > 0 ? ('retained' as const) : ('price_reduction' as const),
     kept: keptOf.get(f.item.id) ?? 0,
-    ...parts[i]!,
+    ...adjustments[i]!,
   }));
 }

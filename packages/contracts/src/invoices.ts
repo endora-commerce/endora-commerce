@@ -154,6 +154,12 @@ export const invoiceLineSchema = z.object({
   discountNet: z.number().finite().nonnegative().optional(),
   /** The line's net after its discount: what the VAT is charged on. */
   netValue: z.number().finite(),
+  /**
+   * The line's gross. Take a rate's VAT from the document's `vatSummary`, never
+   * from `netValue` × `taxRate`: a rate with only the delivery and the payment
+   * surcharge left counts its VAT from the gross (issue #3406), and there the
+   * line's VAT is `grossValue` less `netValue`.
+   */
   grossValue: z.number().finite(),
   /**
    * Issue #2663 — the order line this line was issued from, or `null` when it

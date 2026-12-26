@@ -5,12 +5,12 @@ import {
   lineAmountHalfUp,
   moneyDifference,
   moneySum,
-  netForGrossAtRate,
   vatByRate,
   type OrderReturnedQuantity,
 } from '@endora-commerce/contracts';
 import { chargesLeft } from '../../../../packages/modules/invoices/src/backend/services/charges-left.js';
 import { correctionAmounts, type CreditedLine } from '../../../../packages/modules/invoices/src/backend/services/corrective-invoice.js';
+import { buildInvoiceLines } from '../../../../packages/modules/invoices/src/backend/services/invoice-line-builder.js';
 import { keptGoods } from '../../../../packages/modules/invoices/src/backend/services/kept-quantities.js';
 import { orderTotalsMoney } from '../../../../packages/modules/orders/src/backend/services/order-money.js';
 import { caseDefaultRefunds, type KeptStateLine } from '../../../../packages/modules/returns/src/backend/domain/refund-math.js';
@@ -153,21 +153,26 @@ function returnAll(lines: readonly Line[], cases: ReadonlyArray<Record<string, n
       refunded: { delivery: '0', surcharge: '0' },
       goods: kept,
     });
-    // A rate with no paid goods left, whose charges come to a gross no net gives.
-    const unreachable = [...new Set(chargeParts.map((c) => c.rate))].filter((rate) => {
-      const own = chargeParts.filter((c) => c.rate === rate).map((c) => c.gross);
-      return kept.every((k) => k.rate !== rate || compareDecimals(k.net, 0) === 0) && !netForGrossAtRate(moneySum(own), rate, 'fraction').exact;
-    }).length;
     return {
       // What is left paid, the charges included: they were supplied with all the goods.
       refunded: moneyDifference(invoiceTotal, moneySum(['0', ...earlier.map((e) => e.defaultRefundAmount)])),
       corrected: moneyDifference(invoiceTotal, creditedBefore),
-      invoicedAfter: grossOf([...kept, ...chargesKept]),
-      unreachable,
+      invoicedAfter: buildInvoiceLines([...kept.map((k) => rawLine(k.net, k.rate)), ...chargesKept.map((c) => rawLine(c.net, c.rate, c.gross))])
+        .grossTotal,
       charged,
     };
   });
 }
+
+const rawLine = (net: string, taxRate: string, chargedGross?: string) => ({
+  name: '-',
+  unit: '-',
+  quantity: 1,
+  unitNetPrice: net,
+  netValue: net,
+  taxRate,
+  ...(chargedGross === undefined ? {} : { chargedGross }),
+});
 
 const agree = (states: ReturnType<typeof returnAll>, note = '') => {
   for (const s of states) {
@@ -318,9 +323,6 @@ describe('the documents of a return of a discounted order agree (#3406)', () => 
     expect([second[0]!.refunded, second[0]!.invoicedAfter]).toEqual(['63.50', '63.50']);
   });
 
-  // No net gives some gross amounts when the VAT is the net times the rate: at 23 %,
-  // 5.27. Where a rate has only charges left and they come to such an amount, the later
-  // document is a grosz off there. Everywhere else its total is exactly the money kept.
   it.each([
     ['with a discount', 904, true],
     ['without one', 926, false],
@@ -331,12 +333,7 @@ describe('the documents of a return of a discounted order agree (#3406)', () => 
       const charges = { delivery: (next(3000) / 100).toFixed(2), surcharge: ['0.00', '2.50'][next(2)]! };
       const states = returnAll(lines, cases, charges);
       const note = JSON.stringify({ lines, cases, charges });
-      for (const state of states) {
-        expect(state.corrected, note).toBe(state.refunded);
-        const off = Math.round(Math.abs(Number(state.invoicedAfter) - Number(state.refunded)) * 100);
-        if (state.unreachable === 0) expect(state.invoicedAfter, note).toBe(state.refunded);
-        else expect(off, note).toBeLessThanOrEqual(state.unreachable);
-      }
+      agree(states, note);
       expect(states.at(-1)!.refunded, note).toBe(states[0]!.charged);
     }
   });
