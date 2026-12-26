@@ -21,14 +21,19 @@ export class ReturnsSeeder {
   constructor(private readonly emFactory: () => EntityManager) {}
 
   async ensureDefaults(): Promise<void> {
-    await this.ensureStatusGraph();
-    await this.ensureReasons();
+    // command-coverage-ignore: idempotent first-run seed, a system bootstrap, not an operator write.
+    await this.emFactory().transactional(async (em) => {
+      // The server and the worker both run this at boot, and `return_reasons` has no unique key
+      // (issue #3200): the later one waits here, then counts what the first one wrote.
+      await em.execute("select pg_advisory_xact_lock(hashtext('returns.defaults'))");
+      await this.ensureStatusGraph(em);
+      await this.ensureReasons(em);
+    });
   }
 
-  private async ensureStatusGraph(): Promise<void> {
+  private async ensureStatusGraph(em: EntityManager): Promise<void> {
     // command-coverage-ignore: idempotent first-run seed of the default status
     // graph (skips when rows exist), a system bootstrap, not an operator write.
-    const em = this.emFactory();
     if ((await em.count(ReturnStatus, {})) > 0) return;
     for (const s of DEFAULT_RETURN_STATUSES) {
       em.persist(
@@ -56,10 +61,9 @@ export class ReturnsSeeder {
     await em.flush();
   }
 
-  private async ensureReasons(): Promise<void> {
+  private async ensureReasons(em: EntityManager): Promise<void> {
     // command-coverage-ignore: idempotent first-run seed of the default reasons
     // (skips when rows exist), a system bootstrap, not an operator write.
-    const em = this.emFactory();
     if ((await em.count(ReturnReason, {})) > 0) return;
     for (const r of DEFAULT_RETURN_REASONS) {
       em.persist(em.create(ReturnReason, { label: r.label, appliesTo: r.appliesTo, weight: r.weight }));
