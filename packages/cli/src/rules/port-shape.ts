@@ -246,6 +246,7 @@ import {
   registeredNames,
   resolvedNames,
 } from '../lib/port-registrations.js';
+import { withSharedParses } from '../lib/parsed-source.js';
 
 /** The line every port's doc block carries, and the only marker that finds one. */
 /**
@@ -687,6 +688,11 @@ function memberName(member: ts.TypeElement): string {
  * does (issue #130): nothing above this function classifies anything.
  */
 export function checkPortShape(input: PortShapeInput): PortShapeResult {
+  // Several registration readers visit each file in turn, so they share its parse.
+  return withSharedParses(() => analysePortShape(input));
+}
+
+function analysePortShape(input: PortShapeInput): PortShapeResult {
   const hostResident = input.hostResidentModules ?? NO_HOST_RESIDENT_MODULES;
   const parsedContracts = new Map<string, ts.SourceFile>();
   const portTypes = new Set<string>();

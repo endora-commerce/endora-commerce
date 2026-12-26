@@ -15,6 +15,7 @@
 // writes the `customer_account.authentication_throttled` audit entry when an
 // account has the address ({@link PasswordResetDelivery.recordThrottled}).
 
+import { createHash } from 'node:crypto';
 import { storefrontPagePathFor, type ChannelUrlFacts, type CustomerPasswordResetPort } from '@endora-commerce/contracts';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import { sendPasswordResetEmail, type PasswordResetEmailDeps } from './password-reset-email.js';
@@ -90,7 +91,8 @@ export class PasswordResetDelivery {
     // own: the link never goes to the address as typed.
     const sent = await sendPasswordResetEmail(this.deps.email, {
       to: job.normalizedEmail,
-      messageId: `customer-pwd-reset.${rawToken.slice(0, 8)}`,
+      // One message per token, named by its digest: the delivery log keeps the id.
+      messageId: `customer-pwd-reset.${createHash('sha256').update(rawToken, 'utf8').digest('hex').slice(0, 16)}`,
       resetUrl,
       salesChannelId: job.salesChannelId,
       language: job.language,
