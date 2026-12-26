@@ -322,8 +322,6 @@ const SQL_WRITE = /\b(insert\s+into|update\s+["`']?[a-z_]|delete\s+from|truncate
 const NON_SQL_WRITE_METHODS = new Set([
   'removeJobScheduler',
   'upsertJobScheduler',
-  'removeRepeatable',
-  'removeRepeatableByKey',
   'obliterate',
   'drain',
   'clean',

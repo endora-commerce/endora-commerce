@@ -3,6 +3,7 @@ import { RateLimitError } from 'bullmq';
 import {
   defineModuleWorker,
   resetModuleWorkersForTesting,
+  resumeWorkersFor,
 } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { makeFakeModuleWorker, type FakeModuleWorker } from '../../helpers/fake-module-worker.js';
@@ -133,6 +134,25 @@ describe('a queue consumer follows its module`s effective state', () => {
       expect(fake.state.pauseCalls).toBe(1);
     });
 
+    it('a resume that rejects is logged, not left as an unhandled rejection', async () => {
+      // BullMQ 6 made `Worker#resume()` a Promise, so the reconcile's resume is
+      // fire-and-forget exactly as its pause is, and needs the same handler.
+      // How it goes red is the pause case's: an unhandled rejection fails the run.
+      const fake = makeFakeModuleWorker({
+        resumeSettles: () => Promise.reject(new Error('Connection is closed.')),
+      });
+      defineModuleWorker(MODULE_ID, fake.worker);
+      registryCache.__setEnabledForTesting([MODULE_ID], { deactivated: [MODULE_ID] });
+      await settle();
+
+      registryCache.__setEnabledForTesting([MODULE_ID]);
+      await settle();
+      await settle();
+
+      expect(fake.state.resumeCalls).toBe(1);
+      expect(fake.state.paused).toBe(false);
+    });
+
     it('a closed worker leaves the registry, so a later reconcile does not resurrect it', async () => {
       const fake = register();
       fake.emit('closed');
@@ -191,8 +211,34 @@ describe('a queue consumer follows its module`s effective state', () => {
     });
   });
 
+  it('resumeWorkersFor settles only once every worker`s resume has', async () => {
+    // BullMQ 6 made `Worker#resume()` a Promise (it restarts the stalled-job
+    // checker before it settles). The orchestrator awaits this helper, so a
+    // helper that drops the Promise reports a module back on while its
+    // consumers are still starting, and loses a rejection on the way.
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fake = makeFakeModuleWorker({ resumeSettles: () => pending });
+    defineModuleWorker(MODULE_ID, fake.worker);
+    await fake.worker.pause();
+
+    let settled = false;
+    const done = resumeWorkersFor(MODULE_ID).then(() => {
+      settled = true;
+    });
+    await settle();
+    expect(fake.state.resumeCalls).toBe(1);
+    expect(settled, 'resumeWorkersFor settled before the worker`s resume did').toBe(false);
+
+    release();
+    await done;
+    expect(settled).toBe(true);
+  });
+
   it('refuses a worker whose processor it cannot find, rather than registering an ungated one', () => {
-    const processorless = { name: 'q', pause: async () => {}, resume: () => {}, isPaused: () => false, on: () => undefined };
+    const processorless = { name: 'q', pause: async () => {}, resume: async () => {}, isPaused: () => false, on: () => undefined };
     expect(() => defineModuleWorker(MODULE_ID, processorless as never)).toThrow(/processor could not be found/);
   });
 });

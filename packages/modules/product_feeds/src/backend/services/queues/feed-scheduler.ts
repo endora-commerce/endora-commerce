@@ -196,7 +196,7 @@ export async function reconcileSchedulers(
 // ---------------------------------------------------------------------------
 
 /**
- * `Queue` methods verified present on the pinned `bullmq@5.76.1`:
+ * `Queue` methods verified present on the pinned `bullmq@6.9.2`:
  * `upsertJobScheduler`, `getJobSchedulers`, `removeJobScheduler`.
  * `RepeatOptions` carries both `pattern` and `tz`, which is what puts DST on
  * BullMQ's code rather than ours.

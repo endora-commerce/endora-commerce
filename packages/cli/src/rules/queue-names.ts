@@ -125,11 +125,11 @@ import { collectSeamFiles } from './subscribe-seam.js';
  *
  * Derived from the library rather than guessed: every class under
  * `bullmq/dist/<target>/classes/` that extends `QueueBase` takes `(name, …)`, because
- * `QueueBase` itself does and it is `QueueBase` that throws. In 5.76.1 that is
- * `Worker`, `QueueEvents`, `QueueEventsProducer`, `QueueGetters`,
- * `JobScheduler` and `Repeat`, plus `Queue` through `QueueGetters` and
- * `QueueBase` itself. Only the ones a consumer is meant to construct are listed
- * — `Repeat` and `QueueGetters` are internal, and naming them costs nothing.
+ * `QueueBase` itself does and it is `QueueBase` that throws. In 6.9.2 that is
+ * `Worker`, `QueueEvents`, `QueueEventsProducer`, `QueueGetters` and
+ * `JobScheduler`, plus `Queue` through `QueueGetters` and `QueueBase` itself
+ * (6.0 removed `Repeat`). `QueueGetters` is internal, and naming it costs
+ * nothing.
  *
  * `FlowProducer` is deliberately absent: it takes options, not a name, and
  * names its queues per flow node. Nothing in this tree constructs one.

@@ -46,7 +46,7 @@
     "vitest": "^4.1.12"
   },
   "pnpm": {
-    "//overrides": "semver: bullmq pins an older one. Remove the semver entry when bullmq 6 comes. unzipper: exceljs 4 asks for ^0.10.11. parse5 and css-what: the docs site only, through cheerio, hast-util-raw, css-select and svgo.",
+    "//overrides": "unzipper: exceljs 4 asks for ^0.10.11. parse5 and css-what: the docs site only, through cheerio, hast-util-raw, css-select and svgo.",
     "overrides": {
       "webpackbar": "^7.0.0",
       "next>postcss": "^8.5.28",
@@ -80,7 +80,6 @@
       "webpack-dev-middleware@>=7.0.0 <7.4.6": "^7.4.6",
       "cross-spawn@>=7.0.0 <7.1.1": "^7.1.2",
       "terser@>=5.0.0 <5.51.3": "^5.51.4",
-      "semver@>=7.0.0 <7.8.6": "^7.8.6",
       "unzipper@<0.12.5": "^0.12.5",
       "parse5@>=7.0.0 <8.1.1": "^8.1.1",
       "css-what@<8.1.0": "^8.1.0"

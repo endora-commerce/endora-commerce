@@ -605,7 +605,7 @@ describe('ModuleContext — worker delegates to defineModuleWorker', () => {
     const worker = {
       name: 'fixture-queue',
       pause,
-      resume: vi.fn(),
+      resume: vi.fn(async () => {}),
       isPaused: vi.fn(() => false),
       processFn: async () => undefined,
       on: vi.fn(),
@@ -625,7 +625,7 @@ describe('ModuleContext — worker delegates to defineModuleWorker', () => {
     const worker = {
       name: 'fixture-queue',
       pause,
-      resume: vi.fn(),
+      resume: vi.fn(async () => {}),
       isPaused: vi.fn(() => false),
       processFn: async () => undefined,
       on: vi.fn(),
