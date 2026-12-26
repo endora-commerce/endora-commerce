@@ -68,22 +68,28 @@ interface Held {
   release(): void;
 }
 
+/** The reads held back, until `releaseAll`. */
+type HeldReads = Held[] & { released: boolean };
+
 /** Holds every GET whose path `hold` names until it is released; the rest answer at once. */
-function holdReads(hold: (path: string) => unknown | undefined): Held[] {
-  const held: Held[] = [];
+function holdReads(hold: (path: string) => unknown | undefined): HeldReads {
+  const held: HeldReads = Object.assign([] as Held[], { released: false });
   setUpEditorApi({
     read,
     extra: (path) => {
       const answer = hold(path);
       if (answer === undefined) return undefined;
+      if (held.released) return answer;
       return new Promise((resolve) => held.push({ path, release: () => resolve(answer) }));
     },
   });
   return held;
 }
 
-async function releaseAll(held: Held[]): Promise<void> {
-  // Release what is held, then whatever the released answers asked for in turn.
+async function releaseAll(held: HeldReads): Promise<void> {
+  // Release what is held, then whatever the released answers asked for in turn; a read that starts
+  // later still is answered at once.
+  held.released = true;
   for (let round = 0; round < 5; round += 1) {
     const pending = held.splice(0);
     if (pending.length === 0) return;
