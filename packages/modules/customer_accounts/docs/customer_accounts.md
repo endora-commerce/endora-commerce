@@ -454,6 +454,9 @@ in the text of the consent: without it no consent is offered in that language. C
 **Only the customer agrees.** An administrator signed in as the customer cannot give a consent for them, and
 can withdraw one. A deleted account is not written to while it can still be restored.
 
+**An administrator** sees a customer's consents, withdrawn ones included, on the customer's record under
+**Activity → E-mail consents**. The list is read only.
+
 **While the module that asked for a consent is off**, it sends nothing. Its consents stay valid, can be
 seen and withdrawn, and apply again when the module is switched on.
 

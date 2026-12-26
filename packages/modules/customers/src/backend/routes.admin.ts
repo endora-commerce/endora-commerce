@@ -28,6 +28,7 @@ import {
   type AddressReadPort,
   type AdminCustomerListResponse,
   type CartQueryPort,
+  type CommunicationConsentPort,
   type CustomerAccountCommandPort,
   type CustomerAccountReadPort,
   type CustomFieldDefinitionReadPort,
@@ -198,6 +199,8 @@ export interface CustomersAdminDeps {
    */
   orderList: OrderListPort;
   rfqService: RfqCustomerPort;
+  /** `customer_accounts`' register of consents to e-mails (issue #2986). */
+  communicationConsents: Pick<CommunicationConsentPort, 'history'>;
   vatValidator: VatValidator;
   /**
    * `admin_users`' published impersonation seam. The "view as this customer"
@@ -266,7 +269,7 @@ export async function registerCustomersAdminRoutes(
   };
   /**
    * The sub-resources (`custom-fields`, `impersonate`, the `addresses` read,
-   * `orders`, `quote-requests`, `carts`) also check that the customer exists, after the
+   * `orders`, `quote-requests`, `carts`, `communication-consents`) also check that the customer exists, after the
    * permission and the shape, so an unknown customer answers
    * `404 CUSTOMER_NOT_FOUND` as the customer itself does — not a sub-resource's
    * own code, nor an empty list that reads as "this customer has nothing"
@@ -709,6 +712,18 @@ export async function registerCustomersAdminRoutes(
     async (request) => {
       await resolveModerationActor(request);
       return { data: await deps.cartQueryService.listForCustomer(request.params.id) };
+    },
+  );
+
+  // Read-only (issue #2986): only the customer agrees, and withdrawing for them takes a session opened on
+  // their behalf. Personal data, so no cache keeps it.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/customers/:id/communication-consents',
+    { preHandler: forCustomerSubResource('customers:read') },
+    async (request, reply) => {
+      await resolveModerationActor(request);
+      const data = await deps.communicationConsents.history(request.params.id, await request.responseLanguage());
+      return reply.header('Cache-Control', 'private, no-store').send({ data });
     },
   );
 

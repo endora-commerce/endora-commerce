@@ -52,6 +52,7 @@ async function serve(issue: (id: string) => Promise<{ rawToken: string | null }>
     cartQueryService: {} as never,
     orderList: {} as never,
     rfqService: {} as never,
+    communicationConsents: {} as never,
     vatValidator: {} as never,
     impersonationService: {} as never,
     deletionService: {} as never,

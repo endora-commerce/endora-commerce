@@ -3169,6 +3169,15 @@
         }
       }
     },
+    "/api/v1/admin/customers/{id}/communication-consents": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/customers/{id}/custom-fields": {
       "patch": {
         "responses": {

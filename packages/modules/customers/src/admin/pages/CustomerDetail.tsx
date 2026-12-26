@@ -36,6 +36,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { OrdersPanel, QuoteRequestsPanel, CartsPanel } from '../panels/HistoryPanels.js';
+import { ConsentsPanel } from '../panels/ConsentsPanel.js';
 import {
   OrganizationAssignmentField,
   CustomerGroupField,
@@ -60,6 +61,7 @@ import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { History, UserRound } from 'lucide-react';
 import { DeleteCustomerDialog } from '../components/DeleteCustomerDialog.js';
 import { DEFAULT_TAB_ID, customerTabOf } from '../lib/customer-detail-tabs.js';
+import { languageName } from '../lib/language-name.js';
 
 interface AdminCustomerDetail {
   id: string;
@@ -84,29 +86,6 @@ interface AdminCustomerDetail {
    * with `?extensions=`; absent when it named none.
    */
   extensions?: Record<string, Record<string, unknown> | null>;
-}
-
-/**
- * Issue #1328 — a language tag by name, in the admin's language: `en-US` reads
- * "English (US)" to an English-speaking operator and "Angielski (USA)" to a
- * Polish-speaking one. `null` when no name is known for the tag's language, so
- * the row shows the tag alone rather than the tag echoed back as a "name".
- */
-function languageName(tag: string, adminLanguage: string): string | null {
-  try {
-    const names = new Intl.DisplayNames([adminLanguage], {
-      type: 'language',
-      languageDisplay: 'standard',
-      style: 'short',
-    });
-    const base = tag.split('-')[0] ?? tag;
-    if ((names.of(base) ?? base).toLowerCase() === base.toLowerCase()) return null;
-    const name = names.of(tag);
-    if (!name) return null;
-    return name.charAt(0).toLocaleUpperCase(adminLanguage) + name.slice(1);
-  } catch {
-    return null;
-  }
 }
 
 /** The e-mail language row's value: the language's name, the tag as secondary text. */
@@ -938,6 +917,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
             <OrdersPanel customerId={id} />
             <QuoteRequestsPanel customerId={id} />
             <CartsPanel customerId={id} />
+            <ConsentsPanel customerId={id} />
           </div>
         ) : null}
 
