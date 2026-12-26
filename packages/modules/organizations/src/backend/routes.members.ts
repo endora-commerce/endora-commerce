@@ -245,8 +245,9 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
       const ctx = resolveCustomerContext(request);
       const params = memberRoleParamSchema.parse(request.params);
       await roleService.removeMember(ctx.organizationId, params.id);
-      // The person is told by e-mail; the removal stands whether or not it can be queued.
-      await deps.memberRemoved
+      // The person is told by e-mail. The removal stands whether or not it can be queued, and does
+      // not wait for the queue: while Redis is away its client waits too, and does not fail.
+      void deps.memberRemoved
         .enqueue({ customerAccountId: params.id, organizationId: ctx.organizationId })
         .catch((err: unknown) => {
           request.log.error({ err }, '[organizations] the e-mail to a removed member could not be queued');

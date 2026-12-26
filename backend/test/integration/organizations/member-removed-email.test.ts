@@ -35,7 +35,7 @@ describe('organizations — the e-mail to a removed member (issue #3115)', () =>
   let h: BackendServerHandle;
   let organization: Organization;
   const jobs: CapturedMemberRemovedJob[] = [];
-  const down = { value: false };
+  const down: { value: boolean | 'silent' } = { value: false };
   const sent: SentMessage[] = [];
   const stamp = Date.now().toString().slice(-7);
   let seq = 0;
@@ -142,8 +142,8 @@ describe('organizations — the e-mail to a removed member (issue #3115)', () =>
     expect(jobs.slice(1)).toEqual([{ customerAccountId: own.id, organizationId: TEST_ORGANIZATION_ID }]);
   });
 
-  it('never fails the removal: a queue that cannot be reached is logged', async () => {
-    down.value = true;
+  it.each([true, 'silent' as const])('neither fails nor holds up the removal when the queue cannot be reached (%s)', async (state) => {
+    down.value = state;
     const account = await member(organization.id, 'member');
     expect((await remove(organization.id, account)).statusCode).toBe(204);
     expect((await h.em().fork().findOneOrFail(CustomerAccount, { id: account.id })).deletedAt).not.toBeNull();

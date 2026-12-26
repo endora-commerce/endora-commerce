@@ -1346,8 +1346,9 @@ export async function registerOrganizationsAdminRoutes(
       // its one entry commits with the removal, and since issue #1382 the
       // route records no `.admin_remove` of its own beside it.
       await deps.customerAccountCommandPort.removeMember(member.id);
-      // The person is told by e-mail; the removal stands whether or not it can be queued.
-      await deps.memberRemoved
+      // The person is told by e-mail. The removal stands whether or not it can be queued, and does
+      // not wait for the queue: while Redis is away its client waits too, and does not fail.
+      void deps.memberRemoved
         .enqueue({ customerAccountId: member.id, organizationId: member.organizationId })
         .catch((err: unknown) => {
           request.log.error({ err }, '[organizations] the e-mail to a removed member could not be queued');

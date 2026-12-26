@@ -10,14 +10,16 @@ export interface CapturedMemberRemovedJob {
   readonly organizationId: string;
 }
 
-/** `setupBackendServer({ moduleOverrides })`'s entry; while `down.value` is true, enqueuing fails. */
+/** `setupBackendServer({ moduleOverrides })`'s entry; while `down.value` is true, enqueuing fails, and `'silent'` never answers. */
 export function captureMemberRemovedJobs(
   into: CapturedMemberRemovedJob[],
-  down: { value: boolean },
+  down: { value: boolean | 'silent' },
 ): Record<string, unknown> {
   return {
     organizationsMemberRemovedProducer: {
       enqueue: async (job: CapturedMemberRemovedJob) => {
+        // What the platform's client does while Redis is away.
+        if (down.value === 'silent') return new Promise<boolean>(() => {});
         if (down.value) throw new Error('queue unreachable');
         into.push(job);
         return true;
