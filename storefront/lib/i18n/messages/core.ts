@@ -189,6 +189,8 @@ export const core = defineMessages({
     'quickOrder.reason.sku_missing': 'SKU missing',
     'quickOrder.reason.quantity_invalid': 'Invalid quantity',
     'quickOrder.reason.product_not_found': 'Product not found',
+    'quickOrder.reason.ambiguousLetterCase':
+      'More than one product has this SKU in a different letter case. Enter the SKU exactly as it is written.',
     'quickOrder.reason.product_archived': 'Product archived',
     'quickOrder.reason.malformed_row': 'Malformed row',
     'quickOrder.reason.variant_not_resolved': 'Variant not recognised',
@@ -809,6 +811,8 @@ export const core = defineMessages({
     'quickOrder.reason.sku_missing': 'Brak SKU',
     'quickOrder.reason.quantity_invalid': 'Nieprawidłowa ilość',
     'quickOrder.reason.product_not_found': 'Nie znaleziono produktu',
+    'quickOrder.reason.ambiguousLetterCase':
+      'Ten SKU ma więcej niż jeden produkt, różniący się wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.',
     'quickOrder.reason.product_archived': 'Produkt zarchiwizowany',
     'quickOrder.reason.malformed_row': 'Nieprawidłowy wiersz',
     'quickOrder.reason.variant_not_resolved': 'Nie rozpoznano wariantu',
