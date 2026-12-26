@@ -82,7 +82,9 @@ describe('links to the shop open the shop of their own channel (issue #3206)', (
   }
 
   const linkTo = (address: string): string => {
-    const text = sent.find((message) => message.to === address)?.text ?? '';
+    const message = sent.find(({ to }) => to === address);
+    expect(message, `no e-mail to ${address}`).toBeDefined();
+    const text = String(message!.text);
     return /https?:\/\/[^\s?]+(?=\?token=)/.exec(text)?.[0] ?? text;
   };
 
