@@ -67,7 +67,8 @@ Prośba z NIP-em Waszej własnej firmy jest odrzucana od razu.
 
 Gdy płatnik zostanie powiązany z Waszą organizacją, każda inna oczekująca prośba albo zaproszenie
 dla tego samego kupującego i płatnika też przechodzi w stan *Przyjęta*; nie wysyłamy o tym kolejnego
-e-maila.
+e-maila. Prośba, która czekała obok powiązania, zanim sklep miał tę regułę, nadal czeka: **Przyjmij**
+odpowiada, że te dwie firmy są już powiązane, a **Odmów** ją zamyka.
 
 Przyjęcie prośby albo zaproszenia tworzy powiązanie po Waszych cenach; zamawianie po cenach płatnika
 ustawia operator sklepu.
