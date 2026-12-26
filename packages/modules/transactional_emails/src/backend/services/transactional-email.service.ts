@@ -27,6 +27,7 @@ import type { PuckDataTree } from '@endora-commerce/email-components/schema/enve
 import {
   resolveCatalogLinks,
   type EmailCatalogLinkResolver,
+  type EmailCatalogLinks,
 } from '@endora-commerce/email-components/tree/catalog-links';
 import { LAYOUT_TEXT_KEYS, type EmailLayoutTexts } from '@endora-commerce/email-components/defaults/layout-texts';
 import {
@@ -44,7 +45,7 @@ import type {
   EmailMailerPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { messageLanguageOf } from '@endora-commerce/platform/kernel';
+import { messageLanguageOf, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { TransactionalEmail } from '../entities/transactional-email.entity.js';
 import { TransactionalEmailContent } from '../entities/transactional-email-content.entity.js';
 import type { ContentResolver} from './content-resolver.js';
@@ -147,6 +148,8 @@ export interface TransactionalEmailServiceDeps {
   shopName?: (salesChannelId: string | null) => Promise<string>;
   /** The product and category links of a message, for its channel and language (issue #3269). */
   catalogLinks?: EmailCatalogLinkResolver;
+  /** Told about a link lookup that failed; the message still goes out, without those links. */
+  onCatalogLinksFailure?: (error: unknown) => void;
 }
 
 export class TransactionalEmailService implements TransactionalEmailSender {
@@ -166,6 +169,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
   private readonly salesChannels: (() => Promise<ReadonlyArray<ChannelContentLanguages>>) | undefined;
   private readonly shopName: ((salesChannelId: string | null) => Promise<string>) | undefined;
   private readonly catalogLinks: EmailCatalogLinkResolver | undefined;
+  private readonly onCatalogLinksFailure: ((error: unknown) => void) | undefined;
 
   constructor(deps: TransactionalEmailServiceDeps) {
     this.emFactory = deps.emFactory;
@@ -184,6 +188,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     this.salesChannels = deps.salesChannels;
     this.shopName = deps.shopName;
     this.catalogLinks = deps.catalogLinks;
+    this.onCatalogLinksFailure = deps.onCatalogLinksFailure;
   }
 
   // --- Sending (port) -----------------------------------------------------
@@ -309,7 +314,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     const { content, embeds } = await resolveCatalogLinks(
       { content: resolved.content, embeds: await this.embeds.resolve(em, resolved.content, scope) },
       { salesChannelId: scope.salesChannelId, language: scope.language },
-      this.catalogLinks,
+      this.catalogLinks && ((ids) => this.linksOrNone(ids)),
     );
     const summaryColumns = await this.orderSummaryColumns(scope);
     return renderTransactionalEmail({
@@ -324,6 +329,20 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       ...(this.blockRenderers ? { blockRenderers: this.blockRenderers } : {}),
       ...(this.onBlockFailure ? { onBlockFailure: this.onBlockFailure } : {}),
     });
+  }
+
+  /**
+   * Issue #3269 — the links to the products and categories a message shows. One that could not be
+   * looked up goes out without them: an order confirmation is worth more than the links in it.
+   */
+  private async linksOrNone(input: Parameters<EmailCatalogLinkResolver>[0]): Promise<EmailCatalogLinks> {
+    try {
+      return await this.catalogLinks!(input);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      this.onCatalogLinksFailure?.(error);
+      return { products: new Map(), categories: new Map() };
+    }
   }
 
   /**

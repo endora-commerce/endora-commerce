@@ -184,10 +184,12 @@ describe('newsletter automations (US4)', () => {
       steps: [{ type: 'send', subject: 'S', content }],
     });
     await svc.activate(id, version);
-    const sub = db.em().create(NewsletterSubscriber, { email: 'a@x.test', status: 'active' });
+    const subs = ['a', 'b'].map((name) => db.em().create(NewsletterSubscriber, { email: `${name}@x.test`, status: 'active' }));
     await db.em().flush();
-    await svc.processStep((await svc.enrol(id, sub.id))!, 0);
+    for (const sub of subs) await svc.processStep((await svc.enrol(id, sub.id))!, 0);
 
+    // One lookup for both of them.
+    expect(provider.sent).toHaveLength(2);
     expect(asked).toEqual([{ productIds: ['p1'], categoryIds: [], salesChannelId: db.systemDefaultChannelId, language: 'pl-PL' }]);
     expect(provider.sent[0]?.html).toContain('href="https://shop.test/pl/p/wiertarka"');
   });

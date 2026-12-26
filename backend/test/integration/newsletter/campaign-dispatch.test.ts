@@ -184,24 +184,65 @@ describe('newsletter campaign dispatch (US2)', () => {
       }),
     });
     const em = db.em();
-    em.create(NewsletterSubscriber, { email: 'a@x.test', status: 'active' });
+    const tag = em.create(NewsletterTag, { code: 'promo', name: 'Promo' });
+    const readers = ['a', 'b', 'c'].map((name) => em.create(NewsletterSubscriber, { email: `${name}@x.test`, status: 'active' }));
+    await em.flush();
+    for (const reader of readers) em.create(NewsletterSubscriberTag, { subscriberId: reader.id, tagId: tag.id });
     const campaign = em.create(NewsletterCampaign, {
       name: 'C',
       subject: 'S',
       content: { root: { props: {} }, content: [{ type: 'catalog.EmailProductCard', props: { id: 'p', productId: 'p1', productSlug: 'drill', href: '', ctaLabel: 'View' } }], zones: {} },
       language: 'pl-PL',
       salesChannelId: db.systemDefaultChannelId,
-      targetType: 'all',
+      targetType: 'tag',
+      targetTagIds: [tag.id],
     });
     await em.flush();
 
     await service.dispatchCampaign(campaign.id);
 
+    // One lookup for the whole mailing, not one per recipient.
+    expect(provider.sent).toHaveLength(3);
+    expect(asked).toHaveLength(1);
     expect(asked[0]).toEqual({ productIds: ['p1'], categoryIds: [], salesChannelId: db.systemDefaultChannelId, language: 'pl-PL' });
     const [message] = provider.sent;
     expect(message?.text).toContain(page);
     expect(message?.html).toContain('View');
     expect(message?.html).not.toContain(`href="${page}"`); // it goes through the click link
+  });
+
+  it('sends nothing while the product links cannot be looked up, and sends on the retry (issue #3269)', async () => {
+    let down = true;
+    service = new NewsletterCampaignDispatchService({
+      ...(service as unknown as { deps: ConstructorParameters<typeof NewsletterCampaignDispatchService>[0] }).deps,
+      content: new NewsletterContentService({
+        catalogLinks: async () => {
+          if (down) throw new Error('catalogue down');
+          return { products: new Map([['p1', 'https://shop.test/p/drill']]), categories: new Map() };
+        },
+      }),
+    });
+    const em = db.em();
+    const tag = em.create(NewsletterTag, { code: 'promo', name: 'Promo' });
+    const readers = ['a'].map((name) => em.create(NewsletterSubscriber, { email: `${name}@x.test`, status: 'active' }));
+    await em.flush();
+    for (const reader of readers) em.create(NewsletterSubscriberTag, { subscriberId: reader.id, tagId: tag.id });
+    const campaign = em.create(NewsletterCampaign, {
+      name: 'C',
+      subject: 'S',
+      content: { root: { props: {} }, content: [{ type: 'catalog.EmailProductCard', props: { id: 'p', productId: 'p1', productSlug: 'drill', href: '', ctaLabel: 'View' } }], zones: {} },
+      language: 'pl-PL',
+      targetType: 'tag',
+      targetTagIds: [tag.id],
+    });
+    await em.flush();
+    const [recordId] = await service.planCampaign(campaign.id);
+
+    await expect(service.sendRecord(recordId!)).rejects.toThrow('catalogue down');
+    expect(provider.sent).toHaveLength(0);
+    down = false;
+    expect(await service.sendRecord(recordId!)).toBe('sent');
+    expect(provider.sent[0]?.text).toContain('https://shop.test/p/drill');
   });
 
   it('is idempotent — a second dispatch claims and sends nothing new', async () => {

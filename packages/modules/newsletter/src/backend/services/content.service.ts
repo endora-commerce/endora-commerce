@@ -9,6 +9,7 @@ import { isPolishLocale } from '@endora-commerce/email-components/render/order-l
 import { resolveCatalogLinks, type EmailCatalogLinkResolver } from '@endora-commerce/email-components/tree/catalog-links';
 import { renderDirectives } from '@endora-commerce/email-components/directives/directive-engine';
 import { DEFAULT_FOOTER_TEXT } from '@endora-commerce/email-components/defaults/layout-texts';
+import { memoisedCatalogLinks } from './catalog-links-memo.js';
 
 /**
  * Newsletter content rendering (feature 048, research R2/R4). Reuses the shared
@@ -175,14 +176,28 @@ export function renderNewsletterEmail(
 }
 
 export class NewsletterContentService {
-  constructor(private readonly rendering: NewsletterBlockRendering = {}) {}
+  readonly #mailingLinks: EmailCatalogLinkResolver | undefined;
 
-  /** Render a campaign/automation email for one recipient. */
-  async render(input: RenderInput): Promise<RenderedNewsletterEmail> {
+  constructor(private readonly rendering: NewsletterBlockRendering = {}) {
+    this.#mailingLinks = rendering.catalogLinks && memoisedCatalogLinks(rendering.catalogLinks);
+  }
+
+  /** Render a campaign/automation email for one recipient of a mailing; its links are looked up once for all of them. */
+  render(input: RenderInput): Promise<RenderedNewsletterEmail> {
+    return this.#render(input, this.#mailingLinks);
+  }
+
+  /** Render one e-mail for the operator, with its links as they are now. */
+  renderPreview(input: RenderInput): Promise<RenderedNewsletterEmail> {
+    return this.#render(input, this.rendering.catalogLinks);
+  }
+
+  /** A failed link lookup rejects: the job is retried, and nobody gets a newsletter without its links. */
+  async #render(input: RenderInput, links: EmailCatalogLinkResolver | undefined): Promise<RenderedNewsletterEmail> {
     const parts = await resolveCatalogLinks(
       { content: input.content, embeds: input.embeds ?? EMPTY_EMBEDS },
       { salesChannelId: input.salesChannelId ?? null, language: input.language ?? null },
-      this.rendering.catalogLinks,
+      links,
     );
     return renderNewsletterEmail({ ...input, ...parts }, this.rendering);
   }

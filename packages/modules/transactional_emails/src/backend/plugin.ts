@@ -75,6 +75,8 @@ export interface TransactionalEmailsModuleOptions {
   salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>;
   /** The product and category links of a message, for its channel and language (issue #3269). */
   catalogLinks?: EmailCatalogLinkResolver;
+  /** Told about a link lookup that failed; the message still goes out, without those links. */
+  onCatalogLinksFailure?: (error: unknown) => void;
   /** Exposes the sender back to composition so owning modules can send. */
   exposeSender?: (sender: TransactionalEmailService) => void;
   /** Exposes branding so newsletter (and others) can inject logoUrl/accent. */
@@ -118,6 +120,7 @@ export function transactionalEmailsModule(
       ...(options.assets ? { assets: options.assets } : {}),
       ...(options.salesChannels ? { salesChannels: options.salesChannels } : {}),
       ...(options.catalogLinks ? { catalogLinks: options.catalogLinks } : {}),
+      ...(options.onCatalogLinksFailure ? { onCatalogLinksFailure: options.onCatalogLinksFailure } : {}),
       shopName: (salesChannelId) => branding.shopName(salesChannelId),
     });
 
