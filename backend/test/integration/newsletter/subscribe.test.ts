@@ -7,12 +7,13 @@ import type { z } from 'zod';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
-import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { GIVES_MARKETING_CONSENT, newsletterConfirmationEmail, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { SalesChannelMembershipService } from '../../../src/kernel/sales-channels/sales-channel-membership.service.js';
 import { EventBus } from '@endora-commerce/platform/events';
 import { makeDeleteConsentDefinitionCommand } from '../../../../packages/modules/newsletter/dist/backend/commands/consent-definition.commands.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
+import type { ConfirmationEmailJob, NewsletterConfirmationEmail } from '../../../../packages/modules/newsletter/dist/backend/services/confirmation-email.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
@@ -52,11 +53,7 @@ describe('newsletter subscribe/confirm (US1)', () => {
       // The real read port, over this transaction's own `customer_accounts`: no
       // account has any address of this file, so every subscriber here is nobody's.
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
-      links: {
-        confirm: (t) => `http://x/confirm?token=${t}`,
-        unsubscribe: (t) => `http://x/unsubscribe?token=${t}`,
-      },
-      mailer,
+      confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn, mailer),
       commandBus: newsletterTestCommandBus(() => db.em()),
       ...newsletterConsentDeps(() => db.em()),
     });
@@ -156,6 +153,95 @@ describe('newsletter subscribe/confirm (US1)', () => {
       expect(await signUp('no-mail@example.com')).toEqual({ status: 'pending' });
       await vi.waitFor(() => expect(warn).toHaveBeenCalled());
       warn.mockRestore();
+    });
+  });
+
+  describe('the confirmation e-mail on its queue (issue #3155)', () => {
+    let jobs: ConfirmationEmailJob[];
+    let email: NewsletterConfirmationEmail;
+    let queued: NewsletterSubscriberService;
+    let enqueue: (job: ConfirmationEmailJob) => Promise<unknown>;
+
+    beforeEach(() => {
+      jobs = [];
+      enqueue = async (job) => jobs.push(job);
+      const optIn = new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('test-secret'));
+      email = newsletterConfirmationEmail(() => db.em(), optIn, mailer);
+      queued = new NewsletterSubscriberService({
+        emFactory: () => db.em(),
+        optIn,
+        customerAccounts: customerAccountPortsFor(() => db.em()).read,
+        confirmationEmail: email,
+        enqueueConfirmation: (job) => enqueue(job),
+        commandBus: newsletterTestCommandBus(() => db.em()),
+        ...newsletterConsentDeps(() => db.em()),
+      });
+    });
+
+    const signUp = async (address: string, tags?: string[]) => {
+      const before = jobs.length;
+      expect(await queued.signUp({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT, ...(tags ? { customFields: { note: tags.join() } } : {}) })).toEqual({ status: 'pending' });
+      await vi.waitFor(() => expect(jobs).toHaveLength(before + 1));
+      db.em().clear();
+      return jobs.at(-1)!;
+    };
+
+    it('queues ids and no address, sends nothing by itself, and sends the same link at every attempt', async () => {
+      const job = await signUp('queue-retry@example.com');
+      expect(mailer.sent).toHaveLength(0);
+      expect(JSON.stringify(job)).not.toContain('queue-retry');
+      expect(Object.keys(job).sort()).toEqual(['expiresAt', 'language', 'salesChannelId', 'signupId', 'subscriberId']);
+
+      const send = vi.spyOn(mailer, 'send').mockRejectedValueOnce(new Error('mail server down'));
+      await expect(email.deliver(job)).rejects.toThrow('mail server down');
+      const recordSent = vi.fn(async () => undefined);
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+      try {
+        expect(await email.deliver(job, { alreadySent: false, recordSent })).toEqual({ status: 'sent' });
+      } finally {
+        vi.useRealTimers();
+      }
+      const [refused, sent] = send.mock.calls.map(([message]) => message);
+      expect(sent).toEqual(refused);
+      expect(recordSent).toHaveBeenCalledTimes(1);
+      // The one sign-up is one of the address's five, however often it was tried.
+      expect((await db.em().findOneOrFail(NewsletterSubscriber, { id: job.subscriberId })).confirmationSends).toHaveLength(1);
+      expect(await email.deliver(job, { alreadySent: true, recordSent })).toEqual({ status: 'already_sent' });
+      expect(mailer.sent).toHaveLength(1);
+    });
+
+    it.each([
+      ['confirmed', async (job: ConfirmationEmailJob) => void (await queued.confirm(job.subscriberId, job.signupId))],
+      ['ended by an unsubscribe', async (job: ConfirmationEmailJob) => void (await queued.unsubscribe(job.subscriberId))],
+      ['of an address that bounced', async (_job: ConfirmationEmailJob, address: string) => queued.suppress(address, 'bounce')],
+      ['of a deleted subscriber', async (job: ConfirmationEmailJob) => void (await db.em().nativeDelete(NewsletterSubscriber, { id: job.subscriberId }))],
+    ])('sends nothing for a sign-up %s meanwhile', async (_name, meanwhile) => {
+      const address = 'queue-over@example.com';
+      const job = await signUp(address);
+      await meanwhile(job, address);
+      db.em().clear();
+      expect(await email.deliver(job)).toEqual({ status: 'not_due' });
+      expect(mailer.sent).toHaveLength(0);
+    });
+
+    it('sends the e-mail of the newer sign-up only, and none whose link has expired', async () => {
+      const older = await signUp('queue-newer@example.com');
+      const newer = await signUp('queue-newer@example.com', ['another']);
+      expect(newer.signupId).not.toBe(older.signupId);
+      expect(await email.deliver(older)).toEqual({ status: 'not_due' });
+      expect(await email.deliver({ ...newer, expiresAt: Math.floor(Date.now() / 1000) - 1 })).toEqual({ status: 'not_due' });
+      expect(await email.deliver(newer)).toEqual({ status: 'sent' });
+      expect(mailer.sent).toHaveLength(1);
+    });
+
+    it('sends the e-mail in place when the queue refuses the job, and waits for no queue', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      enqueue = async () => { throw new Error('queue refused'); };
+      await queued.subscribe({ email: 'queue-refused@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+      await vi.waitFor(() => expect(mailer.sent).toHaveLength(1));
+      warn.mockRestore();
+      enqueue = () => new Promise(() => {});
+      expect(await queued.subscribe({ email: 'queue-silent@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT })).toEqual({ status: 'pending' });
     });
   });
 

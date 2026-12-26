@@ -5,7 +5,7 @@ import type { z } from 'zod';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
-import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { GIVES_MARKETING_CONSENT, newsletterConfirmationEmail, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
@@ -49,11 +49,12 @@ describe('newsletter consent withdrawal and erasure (T087)', () => {
   beforeEach(async () => {
     await db.beginTx();
     const commandBus = newsletterTestCommandBus(() => db.em());
+    const optIn = new NewsletterOptInService(new FakeSettings() as unknown as SettingsService, new NewsletterTokenHelper('s'));
     service = new NewsletterSubscriberService({
       emFactory: () => db.em(),
-      optIn: new NewsletterOptInService(new FakeSettings() as unknown as SettingsService, new NewsletterTokenHelper('s')),
+      optIn,
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
-      links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
+      confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn),
       commandBus,
       ...newsletterConsentDeps(() => db.em()),
     });

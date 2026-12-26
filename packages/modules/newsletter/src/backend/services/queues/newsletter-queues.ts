@@ -2,6 +2,8 @@ import { Queue, Worker, type Processor, type QueueOptions, type WorkerOptions } 
 import type { Redis } from 'ioredis';
 
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
+import type { ConfirmationEmailAttempt, ConfirmationEmailJob } from '../confirmation-email.js';
+
 /**
  * BullMQ queues for newsletter dispatch (feature 048, Principle X). Durable,
  * Redis-backed, atomic-claim + idempotent handlers (the unique send-record row),
@@ -14,7 +16,10 @@ import { enterSystemScope } from '@endora-commerce/platform/kernel';
  *  - `newsletter.automation.resume` — one job per *Activate*, which queues the
  *    steps of the subscribers waiting in that automation; and a repeatable one,
  *    which queues the steps whose job was lost (issue #3185).
+ *  - `newsletter.confirmation` — one job per confirmation e-mail of a sign-up
+ *    (issue #3155); it carries ids, no address and no link.
  */
+export const CONFIRMATION_QUEUE = 'newsletter.confirmation';
 export const CAMPAIGN_PLAN_QUEUE = 'newsletter.campaign.plan';
 export const SEND_QUEUE = 'newsletter.send';
 export const AUTOMATION_STEP_QUEUE = 'newsletter.automation.step';
@@ -49,6 +54,17 @@ function makeQueue<T>(name: string, redis: Redis, overrides?: Partial<QueueOptio
   return new Queue<T>(name, { connection: redis, defaultJobOptions: DEFAULT_JOB_OPTIONS, ...overrides });
 }
 
+/** Tried for about half an hour: 15 s after the first attempt, then twice as long each time. */
+const CONFIRMATION_JOB_OPTIONS = {
+  attempts: 8,
+  backoff: { type: 'exponential' as const, delay: 15_000 },
+  removeOnComplete: { age: 60 * 60, count: 1_000 },
+  removeOnFail: { age: 24 * 60 * 60, count: 5_000 },
+};
+
+export function createConfirmationQueue(redis: Redis, o?: Partial<QueueOptions>): Queue<ConfirmationEmailJob> {
+  return makeQueue<ConfirmationEmailJob>(CONFIRMATION_QUEUE, redis, { defaultJobOptions: CONFIRMATION_JOB_OPTIONS, ...o });
+}
 export function createCampaignPlanQueue(redis: Redis, o?: Partial<QueueOptions>): Queue<CampaignPlanJobData> {
   return makeQueue<CampaignPlanJobData>(CAMPAIGN_PLAN_QUEUE, redis, o);
 }
@@ -142,6 +158,27 @@ export function createAutomationResumeWorker(
   ), {
     connection: redis,
     concurrency: 1,
+    ...overrides,
+  });
+}
+
+/**
+ * The confirmation e-mails (issue #3155). A job's progress records that its
+ * e-mail went out, so one that is taken again after that sends nothing.
+ */
+export function createConfirmationWorker(
+  redis: Redis,
+  email: { deliver(job: ConfirmationEmailJob, attempt: ConfirmationEmailAttempt): Promise<unknown> },
+  overrides?: Partial<WorkerOptions>,
+): Worker<ConfirmationEmailJob> {
+  return new Worker<ConfirmationEmailJob>(CONFIRMATION_QUEUE, (job) => enterSystemScope('newsletter confirmation', async () => {
+    await email.deliver(job.data, {
+      alreadySent: (job.progress as { sent?: unknown } | null)?.sent === true,
+      recordSent: () => job.updateProgress({ sent: true }),
+    });
+  }), {
+    connection: redis,
+    concurrency: 4,
     ...overrides,
   });
 }
