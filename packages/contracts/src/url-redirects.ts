@@ -177,6 +177,8 @@ export const urlRedirectHealthSchema = z.enum([
   'not_compiled',
   /** A former key its owner keeps, listed read-only (`origin` `product` or `blog`); no compile of this module holds it. */
   'kept_by_owner',
+  /** A former key its owner keeps and does not redirect at present: `seo` is off. */
+  'kept_by_owner_inactive',
 ]);
 /** The values of {@link UrlRedirectHealth}. */
 export const URL_REDIRECT_HEALTH = urlRedirectHealthSchema.options;
@@ -997,6 +999,20 @@ export interface UrlAddressSource {
   missing(ids: readonly string[]): Promise<ReadonlySet<string>>;
   /** Former keys the owner keeps (products, blog); empty for others. */
   formerAddresses(channelId: string | null, cursor: string | null, limit: number): Promise<FormerAddressPage>;
+  /**
+   * Optional: whether the owner answers its former keys with a redirect **now**. Products and blog
+   * do only while `seo` is present; the keys are kept either way. Without it they always redirect.
+   */
+  redirectsFormerKeys?(): boolean;
+  /**
+   * Optional: the entity whose former key each of these pairs is on the channel, for the pairs
+   * {@link UrlAddressSource.classifyPaths} answers `former`. Same key. Without it the redirect
+   * tester names a former key and does not follow it.
+   */
+  formerKeyTargets?(
+    channelId: string,
+    items: readonly { readonly languageCode: string; readonly logicalPath: string }[],
+  ): Promise<ReadonlyMap<string, string>>;
   /** `tracksMoves` only: current addresses of these ids, plus — with `includeDependents` — their dependents'. */
   addressesOf?(ids: readonly string[], options: { readonly includeDependents: boolean }): Promise<readonly TrackedAddress[]>;
   /**
@@ -1028,6 +1044,8 @@ export function parseUrlAddressSource<T extends UrlAddressSource>(source: T): T 
   }
   if (source.labels !== undefined && !isFunction(source.labels)) problems.push('labels (a method when present)');
   if (source.changedIds !== undefined && !isFunction(source.changedIds)) problems.push('changedIds (a method when present)');
+  if (source.redirectsFormerKeys !== undefined && !isFunction(source.redirectsFormerKeys)) problems.push('redirectsFormerKeys (a method when present)');
+  if (source.formerKeyTargets !== undefined && !isFunction(source.formerKeyTargets)) problems.push('formerKeyTargets (a method when present)');
   if (source.tracksMoves) {
     if (!isFunction(source.addressesOf)) problems.push('addressesOf (required with tracksMoves)');
     if (!isFunction(source.listAddresses)) problems.push('listAddresses (required with tracksMoves)');

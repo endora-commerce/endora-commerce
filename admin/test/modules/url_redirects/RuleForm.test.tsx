@@ -458,6 +458,17 @@ describe('RuleForm (T065)', () => {
     expect(saves()[0]?.body).toMatchObject({ confirmShadowing: true });
   });
 
+  it('tells a chain once, and explains a former key of a product (issue #3210)', async () => {
+    const chain = (ids: (string | null)[]) => ({ code: 'URL_REDIRECT_CHAIN', details: { chain: ids } });
+    const former = { code: 'URL_REDIRECT_CHAIN', details: { code: 'former_key', formerKey: true, chain: [null] } };
+    state.validate = { refusals: [chain([null, RULE_ID]), chain([RULE_ID, null, RULE_ID]), former], warnings: [], normalizedSource: '/old', resolvedTarget: [] };
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    await fillPathRule();
+    expect(await screen.findAllByText(k('errors.URL_REDIRECT_CHAIN'))).toHaveLength(1);
+    expect(screen.getByText(k('errors.URL_REDIRECT_CHAIN.former_key'))).toBeInTheDocument();
+  });
+
   it('offers to flatten a chain, and offers nothing for a chain no flattening removes', async () => {
     state.validate = { refusals: [{ code: 'URL_REDIRECT_CHAIN', details: { chain: [null, RULE_ID] } }], warnings: [], normalizedSource: '/old', resolvedTarget: [] };
     render('/url-redirects/new');

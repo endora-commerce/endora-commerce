@@ -17,7 +17,7 @@ import {
   type TrackedAddress,
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
-import type { SalesChannelMembershipPort, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, type SalesChannelMembershipPort, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { SYSTEM_PRODUCT_SCOPE, type CatalogAdminProductVisibility } from './admin-product-visibility.js';
 import { categoriesShownInChannel } from './category-channel-scope.js';
 import {
@@ -59,6 +59,8 @@ export interface ProductAddressSourceDeps {
   /** `admin_roles`' `permissionService`, resolved per call. */
   readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
   readonly now?: () => Date;
+  /** Whether `seo` is present: only then does the product page redirect former keys. Default: the effective state. */
+  readonly seoPresent?: () => boolean;
 }
 
 /** The key a `/p/<encoded key>` logical path names, or `null` for any other path. */
@@ -229,6 +231,16 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
       const channel = await scopeChannel(channelId);
       if (channel === null) return out;
       for (const [key, held] of await productsAtPaths(deps.emFactory(), channel, items)) out.set(key, held.class);
+      return out;
+    },
+
+    redirectsFormerKeys: deps.seoPresent ?? (() => effectiveState.isPresent('seo')),
+
+    async formerKeyTargets(channelId, items) {
+      const out = new Map<string, string>();
+      const channel = await scopeChannel(channelId);
+      if (channel === null) return out;
+      for (const [key, held] of await productsAtPaths(deps.emFactory(), channel, items)) if (held.class === 'former') out.set(key, held.entityId);
       return out;
     },
 
