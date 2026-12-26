@@ -1,4 +1,4 @@
-import { ADMIN_PRODUCT_SLUGS_MAX } from '@endora-commerce/contracts';
+import { ADMIN_PRODUCT_SLUGS_MAX, productHasSlug } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 
 /** What a products row carries when it is read by stored slugs; match it with `productHasSlug`. */
@@ -16,7 +16,8 @@ export interface StoredProduct {
 
 /**
  * The products a document names by slug, by the key they have or one they had before (issue #3088).
- * A slug that names no product is left out.
+ * A slug that names no product is left out, and so is a product no slug names: a backend that does
+ * not know `slugs` yet answers its newest products instead.
  */
 export async function fetchStoredProducts(slugs: readonly string[]): Promise<StoredProduct[]> {
   const distinct = [...new Set(slugs.filter((slug) => slug !== ''))];
@@ -28,5 +29,5 @@ export async function fetchStoredProducts(slugs: readonly string[]): Promise<Sto
       return apiClient.get<{ data: StoredProduct[] }>(`/api/v1/admin/catalog/products?${params.toString()}`);
     }),
   );
-  return answers.flatMap((answer) => answer.data);
+  return answers.flatMap((answer) => answer.data).filter((product) => distinct.some((slug) => productHasSlug(product, slug)));
 }

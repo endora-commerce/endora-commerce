@@ -110,6 +110,12 @@ describe('the link of a product card (#3269)', () => {
     expect(grid['items']).toMatchObject([{ productId: 'p1', href: '' }, { productId: 'p2', href: '' }]);
   });
 
+  it('takes no other product from a backend that does not know the read by stored keys', async () => {
+    get.mockImplementation(async (path: string) => ({ data: path.startsWith('/api/v1/admin/catalog/products?') ? PRODUCTS : [] }));
+    expect(await resolve({ productSlug: 'old-key', href: '' }, null)).toMatchObject({ productId: '', productSlug: 'old-key', title: 'old-key' });
+    expect(await resolve({ productSlug: 'saw', href: '' }, null)).toMatchObject({ productId: 'p2', title: 'Saw' });
+  });
+
   it('the preview still draws the button', () => {
     const data = { root: { props: {} }, content: [{ type: 'catalog.EmailProductCard', props: { id: 'a', productId: 'p1', productSlug: 'drill', href: '', ctaLabel: 'See the drill' } }] };
     expect(buildPreviewHtml(data as never, [], '', {})).toContain('See the drill');

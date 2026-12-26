@@ -166,7 +166,8 @@ product pickers keep finding the product by it.
 
 For a slug a document stored, `GET /api/v1/catalog/products/:idOrSlug?formerSlug=accept` also finds
 the product by an earlier key when no product has that key now. The answer is the product as it is
-now, or the same `404` as for any product the caller may not see. `accept` is the only value; without
+now, or the refusal its present key gives: `404` for a product the caller may not see, `410` for an
+archived one. `accept` is the only value; without
 the parameter the read answers as before. `GET /api/v1/admin/catalog/products?slugs=a,b` lists exactly
 the products of at most 50 stored slugs, by the key they have or an earlier one; each row that has
 earlier keys then carries them in `formerSlugs`.

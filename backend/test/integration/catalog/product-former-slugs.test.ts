@@ -92,6 +92,28 @@ describe('a product by a Global key it had before (#3088)', () => {
       expect(error(hidden)).toEqual(error(unknown));
     });
 
+    it('answers no archived product, and none outside its publication period', async () => {
+      const archived = await renamed('archived-a', 'archived-b');
+      expect(await stored(key('archived-a'))).toBe(archived);
+      const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/catalog/products/${archived}/archive`, ...ADMIN });
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      // 410, as its present key answers.
+      expect((await read(key('archived-b'))).statusCode).toBe(410);
+      expect(await stored(key('archived-a'))).toBe(410);
+      expect((await adminList(`slugs=${key('archived-a')}`)).body.data).toEqual([]);
+      expect((await adminList(`slugs=${key('archived-a')}&archived=include`)).body.data.map((row) => row.id)).toEqual([archived]);
+
+      const period = await renamed('period-a', 'period-b');
+      for (const [from, until, answer] of [
+        ['2020-01-01', '2020-02-01', 404],
+        ['2999-01-01', null, 404],
+        ['2020-01-01', null, period],
+      ] as const) {
+        await fx.sql(`update products set publish_from = ?, publish_until = ? where id = ?`, [from, until, period]);
+        expect(await stored(key('period-a')), `${from} – ${until}`).toBe(answer);
+      }
+    });
+
     it('a key a product of the channel uses now wins over the product that had it', async () => {
       await renamed('taken-a', 'taken-b');
       const taker = await fx.product({ channels: [channel] });

@@ -174,7 +174,8 @@ produktu w edytorach nadal znajdują po nim produkt.
 
 Dla klucza zapisanego w dokumencie `GET /api/v1/catalog/products/:idOrSlug?formerSlug=accept` znajduje
 produkt także po wcześniejszym kluczu, jeśli żaden produkt nie ma go teraz. Odpowiedzią jest produkt w
-obecnym stanie albo to samo `404`, co dla każdego produktu, którego wywołujący nie może zobaczyć.
+obecnym stanie albo ta sama odmowa, co po obecnym kluczu: `404` dla produktu, którego wywołujący nie może
+zobaczyć, `410` dla zarchiwizowanego.
 Jedyną wartością jest `accept`; bez parametru odczyt odpowiada jak dotąd.
 `GET /api/v1/admin/catalog/products?slugs=a,b` zwraca dokładnie produkty wskazane przez najwyżej 50
 zapisanych kluczy, po kluczu obecnym lub wcześniejszym; wiersz produktu, który ma wcześniejsze klucze,

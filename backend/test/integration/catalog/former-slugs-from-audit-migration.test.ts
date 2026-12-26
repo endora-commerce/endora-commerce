@@ -109,6 +109,12 @@ describe('former Global keys from the audit log (#3088)', () => {
     await audited('product.update', id, 1, 'elsewhere', 'now');
     await entry('product.scoped_values.save', id, 1, '{"cells":{}}', '{"cells":{}}');
     await entry('product.url_keys.update', id, 1, null, null);
+    const after = `{"slug":"${p}-now"}`;
+    for (const state of [`"${p}-text"`, '7', 'null', `["${p}-list"]`, `[{"slug":"${p}-list"}]`]) {
+      await entry('product.url_keys.update', id, 1, state, after);
+      await entry('product.scoped_values.save', id, 1, state, after);
+      await entry('product.scoped_values.save', id, 1, `{"urlKey":${state}}`, `{"urlKey":${after}}`);
+    }
     await entry('product.url_keys.update', 'not-a-uuid', 1, `{"slug":"${p}-odd"}`, `{"slug":"${p}-odd-2"}`);
     await run('up');
     expect(await rows('product')).toEqual({});
