@@ -564,6 +564,19 @@ describe('ModulesPage — search, status chips and grouping (issue #1520, SHELL-
 
     expect(screen.queryByRole('columnheader', { name: /platform.modules.column.dashboard/ })).toBeNull();
   });
+
+  it('does not ask for the dashboard choices without platform.modules.activate (issue #3238)', async () => {
+    const api = await import('../../../../packages/admin-shell/src/modules/platform/api');
+    vi.mocked(api.listRecentActivityVisibility).mockClear();
+    fixture();
+    visibility = [{ moduleId: 'orders', visible: true }];
+    granted = new Set(['platform.modules.read']);
+    await renderPage();
+
+    expect(api.listRecentActivityVisibility).not.toHaveBeenCalled();
+    expect(within(row('orders')).queryByRole('switch', { name: /recentActivity/ })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: /platform.modules.column.dashboard/ })).toBeNull();
+  });
 });
 
 describe('ModulesPage — no modules at all', () => {
