@@ -560,6 +560,7 @@ import { Migration20260903T101748TransactionalEmailsNamespaceBlockNames } from '
 // ── url_redirects ───────────────────────────────────────────────────────────
 import { Migration20261217T160245UrlRedirectsInit } from '@endora-commerce/mod-url-redirects/migrations';
 import { Migration20261220T080011UrlRedirectsOperations } from '@endora-commerce/mod-url-redirects/migrations';
+import { Migration20261226T164650UrlRedirectsCompileFailure } from '@endora-commerce/mod-url-redirects/migrations';
 
 // ── webhooks ────────────────────────────────────────────────────────────────
 import { Migration20260425T091359WebhooksUs7Init } from '@endora-commerce/mod-webhooks/migrations';
@@ -1101,6 +1102,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── url_redirects ───────────────────────────────────────────────────────────
   migration('url_redirects', Migration20261217T160245UrlRedirectsInit),
   migration('url_redirects', Migration20261220T080011UrlRedirectsOperations),
+  migration('url_redirects', Migration20261226T164650UrlRedirectsCompileFailure),
 
   // ── webhooks ────────────────────────────────────────────────────────────────
   migration('webhooks', Migration20260425T091359WebhooksUs7Init),
