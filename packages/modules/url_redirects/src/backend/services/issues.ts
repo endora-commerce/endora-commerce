@@ -92,18 +92,26 @@ export type RuleMessageTranslate = (
 /** The refusals an import report has of its own, read from `import.refusal.<CODE>`. */
 const FILE_REFUSALS: ReadonlySet<string> = new Set(['DUPLICATE_IN_FILE', 'TARGET_TYPE_REQUIRED', 'UNKNOWN_SALES_CHANNEL']);
 
+/** Why an old address and the query handling do not fit: a file sets that in its `query` column (#3362). */
+const QUERY_REASONS: ReadonlySet<unknown> = new Set(['query_without_match', 'match_without_query']);
+
 /** A warning with no sentence in the bundle. */
 const WARNING_FALLBACK = 'The row was imported with a warning.';
 
 /**
  * The bundle keys a refusal's sentence is read from, the most specific first: the file's own
- * refusals from `import.refusal.<CODE>`; the others from `errors.<CODE>.<token>` when the details
+ * refusals from `import.refusal.<CODE>`; an address whose query does not fit from
+ * `import.refusal.<CODE>.<reason>`, which names the file's column; the others from `errors.<CODE>.<token>` when the details
  * name a token (`details.code`), then `errors.<CODE>` — the keys the admin's own refusal labels use.
  */
 function refusalKeys(issue: UrlRedirectIssue): string[] {
   if (FILE_REFUSALS.has(issue.code)) return [`import.refusal.${issue.code}`];
-  const token = issue.details?.['code'];
   const base = `errors.${issue.code}`;
+  const reason = issue.details?.['reason'];
+  if (issue.code === 'URL_REDIRECT_SOURCE_INVALID' && QUERY_REASONS.has(reason)) {
+    return [`import.refusal.${issue.code}.${String(reason)}`, base];
+  }
+  const token = issue.details?.['code'];
   return typeof token === 'string' && /^[a-z_]+$/.test(token) ? [`${base}.${token}`, base] : [base];
 }
 

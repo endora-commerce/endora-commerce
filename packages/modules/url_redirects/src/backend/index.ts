@@ -73,6 +73,7 @@ import { RedisTelemetryStore, TelemetryService } from './services/telemetry.serv
 import { startCompileWorker } from './workers/compile.worker.js';
 import { createTestRunStore } from './services/test-run-store.js';
 import { TesterHttp } from './services/tester-http.js';
+import { createFormerKeyLookup } from './services/former-key-lookup.js';
 import { TesterService } from './services/tester.service.js';
 import {
   createRedisHostSchedule,
@@ -438,17 +439,7 @@ export function registerModule(ctx: ModuleContext): void {
           new TesterService({
             channels,
             maps: urlRedirectCompileService,
-            formerKeys: async (channelId, items) => {
-              // Present owners only: an absent owner's former keys are not named.
-              const out = new Map<string, string>();
-              for (const { source } of urlAddressSourceRegistry.list()) {
-                for (let i = 0; i < items.length; i += CLASSIFY_CHUNK) {
-                  const classes = await source.classifyPaths(channelId, items.slice(i, i + CLASSIFY_CHUNK));
-                  for (const [key, cls] of classes) if (cls === 'former' && !out.has(key)) out.set(key, source.entityType);
-                }
-              }
-              return out;
-            },
+            formerKeys: (channel) => createFormerKeyLookup({ sources: () => urlAddressSourceRegistry.list(), channel, chunk: CLASSIFY_CHUNK }),
             commandBus,
             emFactory,
             dispatch: (job) => dispatchTestRun(job),

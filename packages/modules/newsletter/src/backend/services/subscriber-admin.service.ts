@@ -7,6 +7,7 @@ import {
   escapeLikePattern,
   type SubscriberConsentCsvEntry,
   type SubscriberConsentRecord,
+  type CustomerNewsletterSubscriptions,
   type SubscriberDetail,
   type SubscriberListQuery,
   type SubscriberListResponse,
@@ -132,6 +133,26 @@ export class NewsletterSubscriberAdminService {
       page: query.page,
       pageSize: query.pageSize,
       total,
+    };
+  }
+
+  /** The active and waiting subscriptions of one customer account, and the one that has only its address. */
+  async forAccount(account: { readonly id: string; readonly email: string }): Promise<CustomerNewsletterSubscriptions> {
+    const em = this.emFactory();
+    const rows = await em.find(
+      NewsletterSubscriber,
+      {
+        status: { $in: ['active', 'pending'] },
+        $or: [{ customerAccountId: account.id }, { customerAccountId: null, email: account.email.toLowerCase() }],
+      },
+      { orderBy: { createdAt: 'desc', id: 'desc' } },
+    );
+    const tagMap = await this.tagsFor(em, rows.map((row) => row.id));
+    const summary = (row: NewsletterSubscriber): SubscriberSummary => this.toSummary(row, tagMap.get(row.id) ?? []);
+    const unowned = rows.find((row) => !row.customerAccountId);
+    return {
+      owned: rows.filter((row) => row.customerAccountId).map(summary),
+      sameAddress: unowned ? summary(unowned) : null,
     };
   }
 

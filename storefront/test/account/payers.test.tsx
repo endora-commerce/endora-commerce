@@ -206,6 +206,8 @@ describe('Payers page (T076)', () => {
     expect(PAYERS_ERRORS.failureCode(new Error('network'), 'FAILED')).toBe('FAILED');
     expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_REQUEST_LIMIT')).toBe('account.payers.error.limit');
     expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_REQUEST_DECIDED')).toBe('account.payers.error.decided');
+    expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_LINK_EXISTS')).toBe('account.payers.error.linked');
+    expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_OWN_TAX_ID')).toBe('account.payers.error.ownTaxId');
     expect(PAYERS_ERRORS.errorKey('<script>')).toBe('account.payers.error.failed');
     expect(PAYERS_ERRORS.errorKey(undefined)).toBeNull();
   });
@@ -237,3 +239,18 @@ describe('Payers page (T076)', () => {
     expect(html).toContain('Odrzucona');
   });
 });
+
+describe('the payer reads the prices column from its own side (issue #3382)', () => {
+  it.each([
+    ['en-US', 'buyer', 'The buyer’s prices'],
+    ['en-US', 'payer', 'Our prices'],
+    ['pl-PL', 'buyer', 'Ceny kupującego'],
+    ['pl-PL', 'payer', 'Nasze ceny'],
+  ] as const)('%s, priced on the %s’s terms', (locale, commercialTerms, label) => {
+    const html = renderToString(
+      <PayeesTable links={[{ ...LINK, name: 'Buyer X', commercialTerms }]} locale={locale} revokeAction={noop} />,
+    );
+    expect(html).toContain(`<td>${label}</td>`);
+  });
+});
+

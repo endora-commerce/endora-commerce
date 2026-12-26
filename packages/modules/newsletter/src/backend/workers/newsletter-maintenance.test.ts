@@ -19,12 +19,13 @@ import {
  */
 
 const bull = vi.hoisted(() => ({
-  queues: [] as Array<{ name: string; upsertJobScheduler: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }>,
-  workers: [] as Array<{ name: string; processor: () => Promise<unknown>; options: Record<string, unknown> }>,
+  queues: [] as Array<{ name: string; upsertJobScheduler: ReturnType<typeof vi.fn>; add: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }>,
+  workers: [] as Array<{ name: string; processor: (job: { data: object }) => Promise<unknown>; options: Record<string, unknown> }>,
 }));
 vi.mock('bullmq', () => ({
   Queue: class {
     readonly upsertJobScheduler = vi.fn(async () => undefined);
+    readonly add = vi.fn(async () => undefined);
     readonly close = vi.fn(async () => undefined);
     constructor(readonly name: string) {
       bull.queues.push(this);
@@ -33,7 +34,7 @@ vi.mock('bullmq', () => ({
   Worker: class {
     constructor(
       readonly name: string,
-      readonly processor: () => Promise<unknown>,
+      readonly processor: (job: { data: object }) => Promise<unknown>,
       readonly options: Record<string, unknown>,
     ) {
       bull.workers.push(this);
@@ -56,8 +57,10 @@ function erasure(hasWork: () => Promise<boolean> = async () => true) {
   return { value: { hasWork: probe, reconcile }, reconcile, probe, runScopes, probeScopes };
 }
 
+const links = (next: string | null = null) => ({ linkOwnerless: vi.fn(async () => ({ next })) });
+
 function deps(overrides: Partial<NewsletterMaintenanceJobDeps> = {}): NewsletterMaintenanceJobDeps {
-  return { isPresent: () => true, erasure: erasure().value, log: { warn: vi.fn() }, ...overrides };
+  return { isPresent: () => true, erasure: erasure().value, links: links(), log: { warn: vi.fn() }, ...overrides };
 }
 
 describe('the newsletter.maintenance worker (R-10)', () => {
@@ -71,12 +74,14 @@ describe('the newsletter.maintenance worker (R-10)', () => {
 
   it('asks nothing and runs nothing while the newsletter is off', async () => {
     const pass = erasure();
-    await runNewsletterMaintenanceJob(deps({ isPresent: () => false, erasure: pass.value }));
+    const linking = links();
+    await runNewsletterMaintenanceJob(deps({ isPresent: () => false, erasure: pass.value, links: linking }));
+    expect(linking.linkOwnerless).not.toHaveBeenCalled();
     expect(pass.probe).not.toHaveBeenCalled();
     expect(pass.reconcile).not.toHaveBeenCalled();
   });
 
-  it('probes outside any scope and enters no scope when there is no work', async () => {
+  it('probes outside any scope and erases nothing when there is no work', async () => {
     const pass = erasure(async () => false);
     await runNewsletterMaintenanceJob(deps({ erasure: pass.value }));
     expect(pass.probeScopes).toEqual([undefined]);
@@ -103,6 +108,12 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn.mock.calls[0]![0]).toMatchObject({ pass: NEWSLETTER_ERASURE_SCOPE_REASON, error: 'boom' });
 
+    // One pass that failed does not keep the other from running.
+    const linking = links();
+    pass.reconcile.mockRejectedValueOnce(new Error('boom'));
+    await runNewsletterMaintenanceJob(deps({ erasure: pass.value, links: linking, log }));
+    expect(linking.linkOwnerless).toHaveBeenCalledTimes(1);
+
     pass.reconcile.mockRejectedValueOnce(new ModuleDisabledError('customer_accounts'));
     await expect(runNewsletterMaintenanceJob(deps({ erasure: pass.value }))).rejects.toBeInstanceOf(ModuleDisabledError);
   });
@@ -124,8 +135,9 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     const attach = vi.fn();
     const closers: Array<() => Promise<void>> = [];
     const pass = erasure();
+    const linking = links('sub-9');
     const started = await startNewsletterMaintenance({
-      deps: deps({ erasure: pass.value }),
+      deps: deps({ erasure: pass.value, links: linking }),
       processRunsWorkers: true,
       moduleQueueRedis: {} as never,
       attach,
@@ -144,8 +156,14 @@ describe('the newsletter.maintenance worker (R-10)', () => {
       { name: 'tick', data: {} },
     );
 
-    await bull.workers[0]!.processor();
+    await bull.workers[0]!.processor({ data: {} });
     expect(pass.reconcile).toHaveBeenCalledTimes(1);
+    expect(linking.linkOwnerless).toHaveBeenLastCalledWith(null, expect.any(Function));
+    // A bounded run leaves the rest to a job of its own, which erases nothing again.
+    expect(bull.queues[0]!.add).toHaveBeenCalledWith('links', { linkAfter: 'sub-9' });
+    await bull.workers[0]!.processor({ data: { linkAfter: 'sub-9' } });
+    expect(pass.reconcile).toHaveBeenCalledTimes(1);
+    expect(linking.linkOwnerless).toHaveBeenLastCalledWith('sub-9', expect.any(Function));
 
     await closers[0]!();
     expect(bull.queues[0]!.close).toHaveBeenCalledTimes(1);
