@@ -10432,6 +10432,15 @@
         }
       }
     },
+    "/api/v1/blog/resolve/{key}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/blog/routing": {
       "get": {
         "responses": {
