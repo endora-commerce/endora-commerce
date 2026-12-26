@@ -324,7 +324,10 @@ describe('order surcharge currency guard at the payment read boundary (#2467)', 
     const method = em.create(PaymentMethod, { code: 'surcharge-credit-probe', name: { 'en-US': 'Credit surcharge probe' },
       kind: 'credit_limit', adapter: 'credit_limit', additionalPrice: '10.00', currency: 'EUR',
       statusOnPending: 'new', statusOnSuccess: 'paid', statusOnFailure: 'on_hold' });
-    const limit = em.create(CreditLimit, { organizationId: TEST_ORGANIZATION_ID, grantedAmount: '10000.00', currency: 'PLN' });
+    const limit = await em.findOne(CreditLimit, { organizationId: TEST_ORGANIZATION_ID })
+      ?? em.create(CreditLimit, { organizationId: TEST_ORGANIZATION_ID, grantedAmount: '10000.00', currency: 'PLN' });
+    limit.grantedAmount = '10000.00';
+    limit.currency = 'PLN';
     await em.persist([method, limit]).flush();
     const stored = await h.em().fork().findOneOrFail(PaymentMethod, { id: method.id });
     expect(stored).toMatchObject({ kind: 'credit_limit', adapter: 'credit_limit', currency: 'EUR' });
