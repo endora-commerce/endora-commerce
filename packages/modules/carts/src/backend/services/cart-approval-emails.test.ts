@@ -12,7 +12,6 @@ import {
   CART_APPROVAL_REQUESTED_EMAIL_CODE,
   CART_APPROVED_EMAIL_CODE,
   CART_REJECTED_EMAIL_CODE,
-  approvalEmailLanguage,
   createCartApprovalEmailDispatch,
   approverRecipients,
   type CartApprovalEmailDeps,
@@ -89,7 +88,6 @@ function harness(options: {
   outcome?: TransactionalSendOutcome;
   sendError?: unknown;
   sender?: boolean;
-  channelLanguage?: string | null;
   members?: CustomerAccountRecord[];
 } = {}) {
   const sent: TransactionalEmailSendInput[] = [];
@@ -118,7 +116,7 @@ function harness(options: {
         organizationId === ORG && code === 'carts.approve' ? [ADMINISTRATOR_ROLE, APPROVER_ROLE] : [],
       ),
     },
-    channelLanguage: vi.fn(async () => (options.channelLanguage === undefined ? 'pl-PL' : options.channelLanguage)),
+    channelById: vi.fn(async () => ({ defaultLanguage: 'pl-PL', languages: ['pl-PL', 'en-US'] })),
     log,
   };
   return { dispatch: createCartApprovalEmailDispatch(deps), deps, sent, log, sender };
@@ -142,15 +140,6 @@ describe('approverRecipients (issue #651, FR-033)', () => {
   it('answers nobody for an Organization where no role holds carts.approve', async () => {
     const { deps } = harness({ members: [BUYER, OTHER_MEMBER] });
     expect(await approverRecipients(deps.customerAccounts, deps.permissions, ORG, BUYER.id)).toEqual([]);
-  });
-});
-
-describe('approvalEmailLanguage (issue #651)', () => {
-  it('renders in the language of the cart’s store, falling back to en-US', () => {
-    expect(approvalEmailLanguage('pl-PL')).toBe('pl-PL');
-    expect(approvalEmailLanguage('de-DE')).toBe('de-DE');
-    expect(approvalEmailLanguage(null)).toBe('en-US');
-    expect(approvalEmailLanguage('')).toBe('en-US');
   });
 });
 
@@ -179,11 +168,26 @@ describe('createCartApprovalEmailDispatch (issue #651)', () => {
     expect(sent[0]!.messageId).toBe(
       `${CART_APPROVAL_REQUESTED_EMAIL_CODE}:cart-1:${Date.parse('2026-11-03T10:00:00Z')}:${ADMIN_1.id}`,
     );
-    expect(deps.channelLanguage).toHaveBeenCalledWith(CHANNEL);
+    expect(deps.channelById).toHaveBeenCalledWith(CHANNEL);
+  });
+
+  it('writes to each recipient in their own language while the store offers it (issue #3346)', async () => {
+    const { dispatch, sent } = harness({
+      members: [
+        { ...ADMIN_1, preferredLanguage: 'en-US' },
+        { ...APPROVER, preferredLanguage: 'de-DE' },
+        BUYER,
+      ],
+    });
+    await dispatch.onSubmittedForApproval({ cart: cart(), submitter: { customerAccountId: BUYER.id, organizationId: ORG } });
+    expect(sent.map((s) => [s.to, s.language])).toEqual([
+      [ADMIN_1.email, 'en-US'],
+      [APPROVER.email, 'pl-PL'],
+    ]);
   });
 
   it('on approve, tells the buyer who approved it', async () => {
-    const { dispatch, sent } = harness({ channelLanguage: 'en-US' });
+    const { dispatch, sent } = harness({ members: [ADMIN_1, { ...BUYER, preferredLanguage: 'en-US' }] });
     await dispatch.onApproved({
       cart: cart(),
       approver: { customerAccountId: ADMIN_1.id, organizationId: ORG },
@@ -214,14 +218,14 @@ describe('createCartApprovalEmailDispatch (issue #651)', () => {
     });
   });
 
-  it('a store with no language and a cart with no store render in en-US on the platform-wide content', async () => {
+  it('a cart with no store renders for an account with no language in en-US on the platform-wide content', async () => {
     const { dispatch, sent, deps } = harness();
     await dispatch.onApproved({
       cart: cart({ salesChannelId: null }),
       approver: { customerAccountId: ADMIN_1.id, organizationId: ORG },
     });
     expect(sent[0]).toMatchObject({ salesChannelId: null, language: 'en-US' });
-    expect(deps.channelLanguage).not.toHaveBeenCalled();
+    expect(deps.channelById).not.toHaveBeenCalled();
   });
 
   it('a buyer that no longer resolves is named in the log and sent nothing', async () => {

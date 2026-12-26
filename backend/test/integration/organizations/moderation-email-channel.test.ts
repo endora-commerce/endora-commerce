@@ -7,7 +7,7 @@ import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Issue #3107 — the approval and the rejection e-mail of a company are written
- * in the language the buyer registered in, with the template of the channel the
+ * in the language the buyer registered in, when the channel offers it (issue #3346), with the template of the channel the
  * company registered on. They used the system-default channel for both. The
  * harness' system-default channel is en-US, so the Polish cases tell the
  * language, and the subject the second channel overrides tells the channel.
@@ -109,10 +109,11 @@ describe('organizations — the approval and rejection e-mails follow the regist
     expect(await decide(org, 'approve')).toBe('Drugi sklep: firma zatwierdzona');
   });
 
-  it('uses the default channel, still in the buyer’s language, once the company is not on that one', async () => {
+  // Issue #3346 — the harness' default channel offers en-US only, so the buyer's Polish gives way to it.
+  it('uses the default channel, in a language it offers, once the company is not on that one', async () => {
     const org = await register('pl-PL');
     await connectTo(org.id, [defaultChannelId]);
-    expect(await decide(org, 'approve')).toBe('Twoja Organizacja została zweryfikowana');
+    expect(await decide(org, 'approve')).toBe('Your organization has been verified');
   });
 
   it('uses the only channel left once the channel of the registration was deleted', async () => {
