@@ -1086,6 +1086,9 @@ importers:
       '@endora-commerce/mod-customer-accounts':
         specifier: workspace:*
         version: link:../modules/customer_accounts
+      '@endora-commerce/mod-filter-landing-pages':
+        specifier: workspace:*
+        version: link:../modules/filter_landing_pages
       '@endora-commerce/mod-inventory':
         specifier: workspace:*
         version: link:../modules/inventory
