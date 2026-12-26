@@ -53,7 +53,7 @@ const TITLE_KEYS: Record<InvoiceDetail['kind'], InvoicePdfLabelKey> = {
 export type SecondLabels = InvoicePdfLabels | null;
 
 /** Two texts beside each other, or the one when they are the same or there is no other. */
-function beside(primary: string, secondary: string | null | undefined, separator = ' / '): string {
+export function beside(primary: string, secondary: string | null | undefined, separator = ' / '): string {
   return secondary && secondary !== primary ? `${primary}${separator}${secondary}` : primary;
 }
 
@@ -63,23 +63,25 @@ function labelReader(labels: InvoicePdfLabels, second: SecondLabels): (key: Invo
 }
 
 /** A table cell's text: the second language on its own line under the first one, smaller. */
-function stacked(primary: string, secondary: string | null | undefined, fontSize: number): Pick<ContentText, 'text'> {
+export function stacked(primary: string, secondary: string | null | undefined, fontSize: number): Pick<ContentText, 'text'> {
   if (!secondary || secondary === primary) return { text: primary };
   return { text: [primary, { text: `\n${secondary}`, fontSize: Math.max(5, fontSize - 1.5) }] };
 }
 
-/** `Faktura nr / Invoice No. X`: the number once when both titles end with it. */
-function numberedTitle(inv: InvoiceDetail, labels: InvoicePdfLabels, second: SecondLabels): string {
-  const titled = (from: InvoicePdfLabels) =>
-    fillPlaceholders(from['pdf.title.numbered'], { title: from[TITLE_KEYS[inv.kind]] });
-  const primary = titled(labels);
-  const secondary = second ? titled(second) : null;
+/** `Faktura nr / Invoice No. X`: the number once when both titles end with their `{number}`. */
+export function besideNumbered(primary: string, secondary: string | null, number: string): string {
   const ending = /\s*\{number\}\s*$/u;
   const once = secondary !== null && ending.test(primary) && ending.test(secondary);
   return fillPlaceholders(
     once ? `${beside(primary.replace(ending, ''), secondary.replace(ending, ''))} {number}` : beside(primary, secondary),
-    { number: inv.number },
+    { number },
   );
+}
+
+function numberedTitle(inv: InvoiceDetail, labels: InvoicePdfLabels, second: SecondLabels): string {
+  const titled = (from: InvoicePdfLabels) =>
+    fillPlaceholders(from['pdf.title.numbered'], { title: from[TITLE_KEYS[inv.kind]] });
+  return besideNumbered(titled(labels), second ? titled(second) : null, inv.number);
 }
 
 type Align = 'left' | 'center' | 'right';

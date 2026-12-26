@@ -71,7 +71,7 @@ function texts(node: unknown, out: string[] = []): string[] {
 
 describe('the debit note PDF (#2787, PR 3)', () => {
   it('says it is not a VAT invoice, in the accountant’s words, in Polish', async () => {
-    const drawn = texts(await debitNoteDefinition(NOTE, { translate, language: 'pl' }));
+    const drawn = texts(await debitNoteDefinition(NOTE, { translate }));
     expect(drawn).toContain(
       'Dokument nie jest fakturą VAT. Kwota nie podlega opodatkowaniu VAT (odszkodowanie / kara umowna – poza zakresem ustawy o VAT).',
     );
@@ -81,7 +81,7 @@ describe('the debit note PDF (#2787, PR 3)', () => {
   });
 
   it('draws the same in English', async () => {
-    const drawn = texts(await debitNoteDefinition(NOTE, { translate, language: 'en' }));
+    const drawn = texts(await debitNoteDefinition({ ...NOTE, primaryLanguage: 'en-US' }, { translate }));
     expect(drawn).toContain(
       'This document is not a VAT invoice. The amount is not subject to VAT (damages / contractual penalty – outside the scope of the VAT Act).',
     );
@@ -93,19 +93,83 @@ describe('the debit note PDF (#2787, PR 3)', () => {
   it('names only the documents that existed, and draws no VAT', async () => {
     const drawn = texts(
       await debitNoteDefinition(
-        { ...NOTE, returnReference: null, invoiceId: null, invoiceNumber: null, correctionId: null, correctionNumber: null },
-        { translate, language: 'en' },
+        { ...NOTE, primaryLanguage: 'en-US', returnReference: null, invoiceId: null, invoiceNumber: null, correctionId: null, correctionNumber: null },
+        { translate },
       ),
     );
     expect(drawn).toContain('Refers to: order ORD-2787');
     expect(drawn).toContain('Settled by set-off against the refund (return of 2026-12-21)');
     for (const vat of ['VAT rate', 'VAT amount', 'Net value', 'Rate']) expect(drawn).not.toContain(vat);
     expect(drawn).toContain('Damages (Scratched housing), return RMA-7: Bolt');
-    expect(drawn).toContain('22,50 PLN');
+    expect(drawn).toContain('22.50 PLN');
+  });
+
+  // Captured from the renderer before issue #3389.
+  it('a note issued before the two languages is drawn text for text as it was', async () => {
+    const { content } = await debitNoteDefinition(NOTE, { translate });
+    const layout = new Set(['title', '*', 'auto', 'right', 'lightHorizontalLines', '', 'footer']);
+    expect(texts(content).filter((text) => !layout.has(text))).toEqual([
+      'Nota księgowa (obciążeniowa) nr NK 1/DEFAULT/2026',
+      'Data wystawienia: 2026-12-21',
+      'Sprzedawca',
+      'Seller sp. z o.o.',
+      'NIP: 9876543210',
+      'Seller 1',
+      '00-002 Warsaw',
+      'PL',
+      'Nabywca',
+      'Buyer S.A.',
+      'NIP: 1234567890',
+      'Buyer 2',
+      '00-001 Cracow',
+      'PL',
+      'Dotyczy: zamówienie ORD-2787; zwrot RMA-7; faktura FV 1/2026; korekta KOR 1/2026',
+      'Lp',
+      'Nazwa',
+      'Kwota',
+      '1',
+      'Damages (Scratched housing), return RMA-7: Bolt',
+      '20,00 PLN',
+      '2',
+      'Damages (Dented), return RMA-7: Washer',
+      '2,50 PLN',
+      'Razem: ',
+      '22,50 PLN',
+      'Rozliczono przez potrącenie z kwoty zwrotu (zwrot RMA-7 z dnia 2026-12-21)',
+      'Dokument nie jest fakturą VAT. Kwota nie podlega opodatkowaniu VAT (odszkodowanie / kara umowna – poza zakresem ustawy o VAT).',
+    ]);
+  });
+
+  it('draws two languages as an invoice does: labels beside each other, table texts and sentences under each other', async () => {
+    const note: DebitNote = {
+      ...NOTE,
+      primaryLanguage: 'pl-PL',
+      secondaryLanguage: 'en-US',
+      lines: [{ ...NOTE.lines[0]!, name: 'Primary name', secondaryName: 'Second name' }, NOTE.lines[1]!],
+    };
+    const drawn = texts(await debitNoteDefinition(note, { translate }));
+    for (const text of [
+      'Nota księgowa (obciążeniowa) nr / Debit note No. NK 1/DEFAULT/2026',
+      'Data wystawienia / Issue date: 2026-12-21',
+      'Sprzedawca / Seller',
+      'Nabywca / Buyer',
+      'NIP / Tax ID: 1234567890',
+      'Razem / Total: ',
+      '22,50 PLN',
+      '\nName',
+      '\nAmount',
+      '\nSecond name',
+      '\nRefers to: order ORD-2787; return RMA-7; invoice FV 1/2026; correction KOR 1/2026',
+      '\nSettled by set-off against the refund (return RMA-7 of 2026-12-21)',
+      '\nThis document is not a VAT invoice. The amount is not subject to VAT (damages / contractual penalty – outside the scope of the VAT Act).',
+    ]) {
+      expect(drawn).toContain(text);
+    }
+    expect(drawn.filter((text) => text === NOTE.lines[1]!.name)).toHaveLength(1);
   });
 
   it('renders PDF bytes', async () => {
-    const bytes = await renderDebitNotePdf(NOTE, { translate, language: 'pl' });
+    const bytes = await renderDebitNotePdf({ ...NOTE, secondaryLanguage: 'en-US' }, { translate });
     expect(Buffer.from(bytes.subarray(0, 5)).toString('latin1')).toBe('%PDF-');
   });
 });

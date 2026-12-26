@@ -59,7 +59,7 @@ export interface InvoicesAdminDeps {
   resolveAdminUserId: (req: FastifyRequest) => string | null;
   /** Issue #2787 (PR 3) — the debit notes damages withheld on returns are documented by. */
   debitNotes: Pick<DebitNoteService, 'list' | 'get'>;
-  /** The language a note's PDF is printed in, and this module's bundle. */
+  /** This module's bundle, which a note's PDF is printed from. */
   debitNoteProse: DebitNoteProse;
 }
 

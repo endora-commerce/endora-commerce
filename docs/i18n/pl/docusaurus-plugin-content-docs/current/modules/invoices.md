@@ -213,8 +213,16 @@ VAT nie wskazuje żadnej z nich. Podaje, że została rozliczona potrąceniem ze
   czytelnik faktur, taki jak `invoiceReadPort`, jej nie wymienia.
 - **Bez zdarzenia.** Wystawienie noty niczego nie emituje: nic poza modułem faktur — księga ani
   e-fakturowanie — nie może jej wziąć za fakturę.
-- **PDF.** Stały układ, drukowany tylko po polsku i rysowany na żądanie; żaden szablon dokumentu nie ma
-  zastosowania.
+- **Języki.** Nota jest w językach faktury VAT, której dotyczy, a jej pozycje nazywają produkty tak jak
+  ta faktura. Nota wystawiona przed pierwszą fakturą VAT ma języki, które miałaby ta faktura, i nazwy
+  zachowane w zamówieniu (zob. *Języki faktury*). Języki są zapisane na nocie (`primaryLanguage`,
+  `secondaryLanguage` oraz `secondaryName` na pozycji). Powód wpisany przez operatora jest drukowany w
+  obu językach tak, jak go wpisano. Nota wystawiona przed tą zmianą albo do faktury sprzed dwóch
+  języków jest tylko po polsku.
+- **PDF.** Stały układ, rysowany na żądanie; żaden szablon dokumentu nie ma zastosowania. W dwóch
+  językach etykiety stoją obok siebie, a w tabeli i pod każdym zdaniem drugi język stoi w osobnym
+  wierszu, mniejszym drukiem. Teksty noty w kolejnym języku to klucze zaczynające się od `debitNote.` i
+  `pdf.` na ekranie *Tłumaczenia*; do czasu ich uzupełnienia są po angielsku.
 
 **Reklamacja, za którą zwrócono pieniądze przed wystawieniem faktury**, jest obniżką ceny udzieloną
 po dostawie. Faktura VAT nalicza towary w pełnej wartości, a faktura korygująca reklamacji jest

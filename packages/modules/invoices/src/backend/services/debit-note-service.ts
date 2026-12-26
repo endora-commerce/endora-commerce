@@ -13,15 +13,28 @@ import {
   type DebitNotePort,
   type DebitNoteResult,
   type OrderReadPort,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { orgInScope, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { DebitNote } from '../entities/debit-note.entity.js';
 import { DebitNoteLine } from '../entities/debit-note-line.entity.js';
 import { Invoice } from '../entities/invoice.entity.js';
+import { InvoiceLine } from '../entities/invoice-line.entity.js';
+import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
 import { makeIssueDebitNoteCommand } from '../commands/debit-note-issue.command.js';
 import { invoicesProse, type InvoicesTranslate } from '../invoices-prose.js';
+import {
+  isGoodsLine,
+  languagePair,
+  orderItemName,
+  proseLanguages,
+  secondText,
+  storedLanguages,
+  type InvoiceLanguages,
+  type InvoiceLanguagesResolver,
+  type NamePair,
+} from './invoice-languages.js';
 import { invoiceOwnerOrganizationId } from './invoice-owner.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { InvoiceCommandRunner } from './invoice-service.js';
@@ -30,8 +43,8 @@ import { afterPosition, decodeInvoiceListCursor, encodeInvoiceListCursor, type I
 
 export interface DebitNoteServiceDeps {
   emFactory: () => EntityManager;
-  /** `orders`' read model: the buyer, the channel and the order's business id. */
-  orders: Pick<OrderReadPort, 'findById'> & Partial<Pick<OrderReadPort, 'findByIds'>>;
+  /** `orders`' read model: the buyer, the channel, the order's business id and its lines' names. */
+  orders: Pick<OrderReadPort, 'findById' | 'listItems'> & Partial<Pick<OrderReadPort, 'findByIds'>>;
   /**
    * The module's one number generator, reached per call: it is a gated port,
    * so resolving it while this service is built would ask the gate at boot.
@@ -41,11 +54,15 @@ export interface DebitNoteServiceDeps {
   /** Runs `debit_note.issued`; the bus records its one entry. */
   commandBus: InvoiceCommandRunner;
   /**
-   * The language the lines are named in — the document's,
-   * `INVOICE_RENDER_LANGUAGE` — and this module's bundle. Without a
-   * translator, English.
+   * This module's bundle, which the lines are named from in the note's
+   * languages. `language` replaces the primary one. Without a translator, English.
    */
-  lineProse?: { readonly translate?: InvoicesTranslate | undefined; readonly language?: SupportedLanguage };
+  lineProse?: { readonly translate?: InvoicesTranslate | undefined; readonly language?: TranslationLanguage };
+  /**
+   * Issue #3389 — the languages of a note whose order has no VAT invoice yet. The composition
+   * always supplies it; without it (a unit test) such a note is in Polish.
+   */
+  languages?: InvoiceLanguagesResolver;
 }
 
 /**
@@ -86,25 +103,16 @@ export class DebitNoteService implements DebitNotePort {
     const { order, seller, total, lines } = await this.#prepare(input);
     const invoice = await em.findOne(Invoice, { orderId: input.orderId, kind: 'invoice' });
     const correction = await em.findOne(Invoice, { correctionIdempotencyKey: input.returnCaseId, kind: 'correction' });
-    const language = this.deps.lineProse?.language ?? 'en';
-    const translate = this.deps.lineProse?.translate;
-    const rma = input.rmaNumber;
-    const names: string[] = [];
-    for (const line of lines) {
-      const key = input.deliveryRefused
-        ? rma
-          ? 'debitNote.lineDeliveryRefused'
-          : 'debitNote.lineDeliveryRefusedUnreferenced'
-        : rma
-          ? 'debitNote.line'
-          : 'debitNote.lineUnreferenced';
-      // A reason erased with the customer's data before a retry: the generic wording.
-      const reason = line.reason.trim() === '' ? await invoicesProse(translate, 'debitNote.reasonGeneric', language, {}) : line.reason;
-      // The column's width.
-      names.push(
-        (await invoicesProse(translate, key, language, { reason, product: line.productName, ...(rma ? { rma } : {}) })).slice(0, 512),
-      );
-    }
+    const languages = invoice
+      ? storedLanguages(invoice)
+      : ((await this.deps.languages?.forOrder(order)) ?? languagePair(INVOICE_RENDER_LANGUAGE, null));
+    const products = await this.#productNames(em, invoice, input.orderId, languages, lines);
+    const prose = proseLanguages(languages);
+    const names = await this.#lineNames(input, lines, this.deps.lineProse?.language ?? prose.primary, products.map((p) => p.primary));
+    const secondNames =
+      prose.secondary === null
+        ? null
+        : await this.#lineNames(input, lines, prose.secondary, products.map((p) => p.secondary ?? p.primary));
 
     const debitNoteId = randomUUID();
     const issuedAt = new Date();
@@ -125,7 +133,7 @@ export class DebitNoteService implements DebitNotePort {
         orderId: input.orderId,
         orderNumber: order.businessId ?? null,
         returnCaseId: input.returnCaseId,
-        returnReference: rma,
+        returnReference: input.rmaNumber,
         salesChannelId: order.salesChannelId ?? null,
         issuedAt,
         settledOn: input.settledOn,
@@ -137,6 +145,8 @@ export class DebitNoteService implements DebitNotePort {
         invoiceNumber: invoice?.number ?? null,
         correctionId: correction?.id ?? null,
         correctionNumber: correction?.number ?? null,
+        primaryLanguage: invoice ? (invoice.primaryLanguage ?? null) : this.deps.languages ? languages.primary : null,
+        secondaryLanguage: languages.secondary,
       });
       await tx.persist(note).flush();
       lines.forEach((line, i) => {
@@ -145,6 +155,7 @@ export class DebitNoteService implements DebitNotePort {
           ordinal: i + 1,
           orderItemId: line.orderItemId,
           name: names[i]!,
+          secondaryName: secondText(names[i]!, secondNames?.[i]),
           amount: line.amount,
         });
       });
@@ -164,6 +175,55 @@ export class DebitNoteService implements DebitNotePort {
       ),
     );
     return { id: note.id, number: note.number };
+  }
+
+  /**
+   * Issue #3389 — the products' names in the note's languages, as the VAT invoice names them; without
+   * one, or for a line it does not carry, as the order kept them. Never today's product name.
+   */
+  async #productNames(
+    em: EntityManager,
+    invoice: Invoice | null,
+    orderId: string,
+    languages: InvoiceLanguages,
+    lines: DebitNoteInput['lines'],
+  ): Promise<NamePair[]> {
+    const invoiced = invoice ? (await em.find(InvoiceLine, { invoiceId: invoice.id })).filter(isGoodsLine) : [];
+    const billedOf = (orderItemId: string) => invoiced.find((l) => l.orderItemId === orderItemId);
+    const items = lines.every((l) => billedOf(l.orderItemId)) ? [] : await this.deps.orders.listItems(orderId);
+    return lines.map((line) => {
+      const billed = billedOf(line.orderItemId);
+      if (billed) return { primary: billed.name, secondary: billed.secondaryName ?? null };
+      const item = items.find((i) => i.id === line.orderItemId);
+      return item ? orderItemName(item, line.productName, languages) : { primary: line.productName, secondary: null };
+    });
+  }
+
+  /** The lines' texts in one language, each naming its product. */
+  async #lineNames(
+    input: DebitNoteInput,
+    lines: DebitNoteInput['lines'],
+    language: TranslationLanguage,
+    products: readonly string[],
+  ): Promise<string[]> {
+    const translate = this.deps.lineProse?.translate;
+    const rma = input.rmaNumber;
+    const key = input.deliveryRefused
+      ? rma
+        ? 'debitNote.lineDeliveryRefused'
+        : 'debitNote.lineDeliveryRefusedUnreferenced'
+      : rma
+        ? 'debitNote.line'
+        : 'debitNote.lineUnreferenced';
+    const names: string[] = [];
+    for (const [i, line] of lines.entries()) {
+      // A reason erased with the customer's data before a retry: the generic wording.
+      const reason = line.reason.trim() === '' ? await invoicesProse(translate, 'debitNote.reasonGeneric', language, {}) : line.reason;
+      const text = await invoicesProse(translate, key, language, { reason, product: products[i]!, ...(rma ? { rma } : {}) });
+      // The column's width.
+      names.push(text.slice(0, 512));
+    }
+    return names;
   }
 
   /**
@@ -291,6 +351,8 @@ export class DebitNoteService implements DebitNotePort {
       salesChannelId: note.salesChannelId ?? null,
       issuedAt: note.issuedAt.toISOString(),
       settledOn: note.settledOn,
+      primaryLanguage: note.primaryLanguage ?? null,
+      secondaryLanguage: note.secondaryLanguage ?? null,
       currency: note.currency,
       total: Number(note.total),
       invoiceId: note.invoiceId ?? null,
@@ -299,7 +361,13 @@ export class DebitNoteService implements DebitNotePort {
       correctionNumber: note.correctionNumber ?? null,
       seller: note.sellerSnapshot,
       buyer: note.buyerSnapshot,
-      lines: lines.map((l) => ({ ordinal: l.ordinal, orderItemId: l.orderItemId ?? null, name: l.name, amount: Number(l.amount) })),
+      lines: lines.map((l) => ({
+        ordinal: l.ordinal,
+        orderItemId: l.orderItemId ?? null,
+        name: l.name,
+        secondaryName: l.secondaryName ?? null,
+        amount: Number(l.amount),
+      })),
     };
   }
 

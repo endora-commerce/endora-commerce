@@ -3,7 +3,8 @@ import { createRequire } from 'node:module';
 import type { Content, TableCell, TDocumentDefinitions, TFontDictionary } from 'pdfmake/interfaces.js';
 import type { DebitNote, TranslationLanguage } from '@endora-commerce/contracts';
 import { invoicesProse, type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
-import { money } from './sections.js';
+import { proseLanguages, storedLanguages } from '../services/invoice-languages.js';
+import { beside, besideNumbered, money, stacked } from './sections.js';
 
 /**
  * The debit note's PDF — issue #2787 (PR 3). A fixed layout, drawn on demand
@@ -18,24 +19,47 @@ import { money } from './sections.js';
  */
 export interface DebitNoteProse {
   readonly translate?: InvoicesTranslate | undefined;
-  readonly language: TranslationLanguage;
 }
 
-/** The document definition, for a renderer and for a test that reads what is drawn. */
+const FONT_SIZE = 9;
+const FOOTER_SIZE = 8;
+
+/**
+ * The document definition, for a renderer and for a test that reads what is drawn. Issue #3389 — a
+ * note in two languages is laid out as an invoice is: short labels beside each other, and in the
+ * table, as under each sentence, the second language on its own line, smaller.
+ */
 export async function debitNoteDefinition(note: DebitNote, prose: DebitNoteProse): Promise<TDocumentDefinitions> {
-  const say = (key: InvoicesProseKey, params?: ProseParams): Promise<string> =>
-    invoicesProse(prose.translate, key, prose.language, params);
-  const references = [
-    ...(note.orderBusinessId ? [await say('debitNote.reference.order', { order: note.orderBusinessId })] : []),
-    ...(note.returnReference ? [await say('debitNote.reference.return', { rma: note.returnReference })] : []),
-    ...(note.invoiceNumber ? [await say('debitNote.reference.invoice', { invoice: note.invoiceNumber })] : []),
-    ...(note.correctionNumber ? [await say('debitNote.reference.correction', { correction: note.correctionNumber })] : []),
+  const stored = storedLanguages(note);
+  const languages = proseLanguages(stored);
+  type Text = readonly [primary: string, secondary: string | null];
+  const inBoth = async (compose: (language: TranslationLanguage) => Promise<string>): Promise<Text> => [
+    await compose(languages.primary),
+    languages.secondary === null ? null : await compose(languages.secondary),
   ];
-  const party = async (label: InvoicesProseKey, p: { name: string; taxId: string; lines: string[] }): Promise<Content> => ({
+  const say = (key: InvoicesProseKey, params?: ProseParams): Promise<Text> =>
+    inBoth((language) => invoicesProse(prose.translate, key, language, params));
+  const label = async (key: InvoicesProseKey): Promise<string> => beside(...(await say(key)));
+  const references = await inBoth(async (language) => {
+    const named = [
+      ['debitNote.reference.order', 'order', note.orderBusinessId],
+      ['debitNote.reference.return', 'rma', note.returnReference],
+      ['debitNote.reference.invoice', 'invoice', note.invoiceNumber],
+      ['debitNote.reference.correction', 'correction', note.correctionNumber],
+    ] as const;
+    const list: string[] = [];
+    for (const [key, param, value] of named) {
+      if (value) list.push(await invoicesProse(prose.translate, key, language, { [param]: value }));
+    }
+    return list.length === 0
+      ? ''
+      : invoicesProse(prose.translate, 'debitNote.references', language, { references: list.join('; ') });
+  });
+  const party = async (title: InvoicesProseKey, p: { name: string; taxId: string; lines: string[] }): Promise<Content> => ({
     stack: [
-      { text: await say(label), bold: true, margin: [0, 0, 0, 2] },
+      { text: await label(title), bold: true, margin: [0, 0, 0, 2] },
       { text: p.name },
-      ...(p.taxId ? [{ text: `${await say('pdf.label.taxId')}: ${p.taxId}` }] : []),
+      ...(p.taxId ? [{ text: `${await label('pdf.label.taxId')}: ${p.taxId}` }] : []),
       ...p.lines.filter(Boolean).map((text) => ({ text })),
     ],
   });
@@ -45,11 +69,11 @@ export async function debitNoteDefinition(note: DebitNote, prose: DebitNoteProse
     [a.postalCode, a.city].filter(Boolean).join(' '),
     a.country ?? '',
   ];
-  const amount = (n: number): string => `${money(n)} ${note.currency}`;
+  const amount = (n: number): string => `${money(n, stored.primary)} ${note.currency}`;
 
   const content: Content[] = [
-    { text: await say('debitNote.heading', { number: note.number }), style: 'title' },
-    { text: `${await say('pdf.label.issuedAt')}: ${note.issuedAt.slice(0, 10)}`, margin: [0, 0, 0, 12] },
+    { text: besideNumbered(...(await say('debitNote.heading')), note.number), style: 'title' },
+    { text: `${await label('pdf.label.issuedAt')}: ${note.issuedAt.slice(0, 10)}`, margin: [0, 0, 0, 12] },
     {
       columns: [
         await party('pdf.label.seller', { name: note.seller.legalName, taxId: note.seller.taxId, lines: address(note.seller) }),
@@ -58,44 +82,48 @@ export async function debitNoteDefinition(note: DebitNote, prose: DebitNoteProse
       columnGap: 24,
       margin: [0, 0, 0, 12],
     },
-    ...(references.length > 0
-      ? [{ text: await say('debitNote.references', { references: references.join('; ') }), margin: [0, 0, 0, 12] } as Content]
+    ...(references[0]
+      ? [{ ...stacked(...references, FONT_SIZE), margin: [0, 0, 0, 12] } as Content]
       : []),
     {
       table: {
         headerRows: 1,
+        ...(languages.secondary === null ? {} : { keepWithHeaderRows: 1, dontBreakRows: true }),
         widths: [24, '*', 'auto'],
         body: [
           [
-            { text: await say('pdf.column.ordinal'), bold: true },
-            { text: await say('pdf.column.name'), bold: true },
-            { text: await say('debitNote.column.amount'), bold: true, alignment: 'right' },
+            { ...stacked(...(await say('pdf.column.ordinal')), FONT_SIZE), bold: true },
+            { ...stacked(...(await say('pdf.column.name')), FONT_SIZE), bold: true },
+            { ...stacked(...(await say('debitNote.column.amount')), FONT_SIZE), bold: true, alignment: 'right' },
           ],
-          ...note.lines.map((l): TableCell[] => [String(l.ordinal), l.name, { text: amount(l.amount), alignment: 'right' as const }]),
+          ...note.lines.map((l): TableCell[] => [String(l.ordinal), stacked(l.name, l.secondaryName, FONT_SIZE), { text: amount(l.amount), alignment: 'right' as const }]),
         ],
       },
       layout: 'lightHorizontalLines',
       margin: [0, 0, 0, 8],
     },
     {
-      columns: [{ text: '' }, { text: [`${await say('pdf.label.total')}: `, amount(note.total)], bold: true, alignment: 'right', width: 'auto' }],
+      columns: [{ text: '' }, { text: [`${await label('pdf.label.total')}: `, amount(note.total)], bold: true, alignment: 'right', width: 'auto' }],
       margin: [0, 0, 0, 12],
     },
     {
-      text: note.returnReference
-        ? await say('debitNote.setOff', { rma: note.returnReference, date: note.settledOn })
-        : await say('debitNote.setOffUnreferenced', { date: note.settledOn }),
+      ...stacked(
+        ...(note.returnReference
+          ? await say('debitNote.setOff', { rma: note.returnReference, date: note.settledOn })
+          : await say('debitNote.setOffUnreferenced', { date: note.settledOn })),
+        FONT_SIZE,
+      ),
       margin: [0, 0, 0, 24],
     },
-    { text: await say('debitNote.footer'), style: 'footer' },
+    { ...stacked(...(await say('debitNote.footer')), FOOTER_SIZE), style: 'footer' },
   ];
   return {
     info: { title: note.number },
     content,
-    defaultStyle: { font: 'Roboto', fontSize: 9 },
+    defaultStyle: { font: 'Roboto', fontSize: FONT_SIZE },
     styles: {
       title: { fontSize: 14, bold: true, margin: [0, 0, 0, 4] },
-      footer: { fontSize: 8, italics: true },
+      footer: { fontSize: FOOTER_SIZE, italics: true },
     },
     pageMargins: [40, 40, 40, 40],
   };

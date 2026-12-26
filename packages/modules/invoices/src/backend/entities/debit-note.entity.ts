@@ -26,7 +26,9 @@ export class DebitNote {
     | 'invoiceId'
     | 'invoiceNumber'
     | 'correctionId'
-    | 'correctionNumber';
+    | 'correctionNumber'
+    | 'primaryLanguage'
+    | 'secondaryLanguage';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -88,6 +90,13 @@ export class DebitNote {
 
   @Property({ type: 'string', length: 64, nullable: true })
   correctionNumber?: string | null = null;
+
+  /** Issue #3389 — the languages the note was issued in; none on a note issued before. */
+  @Property({ type: 'string', length: 16, nullable: true })
+  primaryLanguage?: string | null = null;
+
+  @Property({ type: 'string', length: 16, nullable: true })
+  secondaryLanguage?: string | null = null;
 
   @Property({ type: 'datetime', onCreate: () => new Date() })
   createdAt: Date = new Date();

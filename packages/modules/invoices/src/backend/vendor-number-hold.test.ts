@@ -327,7 +327,7 @@ describe('invoices — send-on-issue skips a pending vendor hold', () => {
       // request carries no admin session.
       resolveAdminUserId: () => null,
       debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); } },
-      debitNoteProse: { language: 'en' },
+      debitNoteProse: {},
     };
 
     const app: FastifyInstance = Fastify();

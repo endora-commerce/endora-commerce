@@ -22,9 +22,7 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { LoadAssetImage } from './pdf-components/embed-logo-images.js';
 import { InvoiceNumberGenerator, createSettingsPatternResolver } from './services/invoice-number-generator.js';
 import { DebitNoteService } from './services/debit-note-service.js';
-import { INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
 import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
-import { supportedLanguageOf } from '@endora-commerce/contracts';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
 import { InvoiceEmailDispatcher } from './services/invoice-email-dispatch.js';
@@ -170,6 +168,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
   );
   const sellerSettings = new SellerSettingsResolver(options.settingsService);
   const emailOnReadyHolder: { dispatch?: (invoiceId: string) => Promise<void> } = {};
+  const documentLanguages = createInvoiceLanguagesResolver(options.settingsService, options.resolveLanguage);
   const invoiceService = new InvoiceService(
     options.emFactory,
     options.orderReadPort,
@@ -190,7 +189,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     options.returnRefunds,
     { translate: options.translate },
     createOrderReturnsLock(options.emFactory),
-    createInvoiceLanguagesResolver(options.settingsService, options.resolveLanguage),
+    documentLanguages,
   );
   // T118c — built unconditionally. The three inputs used to be optional bridge
   // members, so a composition that supplied two of the three got no dispatcher
@@ -221,16 +220,16 @@ export function invoicesModule(options: InvoicesModuleOptions): {
   });
 
   // Issue #2787 (PR 3) — the debit notes damages withheld on returns are
-  // documented by: numbered by the same generator, its lines named in the
-  // document's language.
-  const lineLanguage = supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
+  // documented by: numbered by the same generator, in the languages of the
+  // order's invoice (issue #3389).
   const debitNoteService = new DebitNoteService({
     emFactory: options.emFactory,
     orders: options.orderReadPort,
     numbers: () => numberGenerator,
     sellerSettings,
     commandBus: options.commandBus,
-    lineProse: { translate: options.translate, language: lineLanguage },
+    lineProse: { translate: options.translate },
+    languages: documentLanguages,
   });
 
   const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings);
@@ -255,7 +254,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       emailDispatcher,
       resolveAdminUserId: options.resolveAdminUserId,
       debitNotes: debitNoteService,
-      debitNoteProse: { translate: options.translate, language: lineLanguage },
+      debitNoteProse: { translate: options.translate },
     });
     await registerInvoicesCustomerRoutes(app, {
       emFactory: options.emFactory,
