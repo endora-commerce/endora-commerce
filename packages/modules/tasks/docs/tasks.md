@@ -83,7 +83,8 @@ device you sign in from, and so are the filters you set while switching.
   available to you; one you may no longer see, or whose module is switched off,
   is named *Unavailable record*, without a link. *Sort by* orders it by when it
   was created or last changed, due date, priority, status (in workflow order),
-  number or title. It pages forward and back; *Rows per page* sets how many
+  number or title. The headers of the columns with these values sort as well:
+  press one to sort by it, and again to turn the order round. It pages forward and back; *Rows per page* sets how many
   tasks a page shows, up to 100, and is remembered for you.
 - **The board** has one column per status, in workflow order, each stating how
   many tasks it holds and showing the first of them, with *Show more*. A card
@@ -113,7 +114,8 @@ device you sign in from, and so are the filters you set while switching.
 
 **My tasks** (`/tasks/mine`) is your own open work: the published tasks
 assigned to you that are not closed, the soonest due first and those without a
-due date last, as a list or a board, with the same filters. Your drafts are not
+due date last until you sort it otherwise, as a list or a board, with the same
+filters. Your drafts are not
 in it — find them with the *Only my drafts* filter on **Tasks**. The **Daily
 digest** button in the page header says whether your digest is on and at what
 hour; press it to open the control that turns the digest on and off and sets
