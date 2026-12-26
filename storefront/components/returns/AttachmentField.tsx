@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { type MessageKey } from '../../lib/i18n/messages';
+import { useLocalizedPath } from '../../lib/i18n/localized-link';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
 import { format } from '../../lib/i18n/format';
 import {
@@ -65,6 +66,7 @@ export function AttachmentField({
 }): ReactNode {
   const prefix = line === undefined ? '' : `lines.${line}.`;
   const t = useTranslator(locale);
+  const localize = useLocalizedPath();
   const [enhanced, setEnhanced] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -101,7 +103,7 @@ export function AttachmentField({
     body.append('type', type);
     body.append('file', file, file.name);
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', uploadAction);
+    xhr.open('POST', localize(uploadAction));
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) update(key, { progress: event.loaded / event.total });
     };
