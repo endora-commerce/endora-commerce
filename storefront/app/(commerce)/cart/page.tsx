@@ -851,6 +851,7 @@ function STRINGS(locale: string): {
       reasonNotPurchasable: t('commerce.cart.dropped.reason.notPurchasable'),
       reasonOutOfStock: t('commerce.cart.dropped.reason.outOfStock'),
       reasonNoPriceInCustomerList: t('commerce.cart.dropped.reason.noPriceInCustomerList'),
+      reasonCompositeProduct: t('commerce.cart.dropped.reason.compositeProduct'),
       reasonRemovedByConversion: t('commerce.cart.dropped.reason.removedByConversion'),
       reasonBelowMinimum: (minimum: number | undefined) => droppedBelowMinimumReason(minimum, locale),
     },

@@ -104,6 +104,8 @@ product's status:
   - `below_minimum` (cart only) — the product's total in the cart after the
     conversion would stay below a minimum order quantity; the skip carries the
     `minimum` the line missed.
+  - `composite_product` (cart only) — a bundle or a grouped product, which is
+    added from its product page.
 
 A product the buyer may no longer see, or that the channel does not publish,
 is skipped as `product_not_found` — exactly like a deleted product, with no

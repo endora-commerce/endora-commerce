@@ -97,6 +97,7 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.notPurchasable': 'no longer available',
     'commerce.cart.dropped.reason.outOfStock': 'out of stock',
     'commerce.cart.dropped.reason.noPriceInCustomerList': 'no price available',
+    'commerce.cart.dropped.reason.compositeProduct': 'it is a set, so add it from its product page',
     'commerce.cart.dropped.reason.removedByConversion': 'skipped during conversion',
     // `specs/170-organization-roles/` — approval follows the member's role, and an approver is
     // anyone holding `carts.approve`, not only the administrator (FR-031, FR-032).
@@ -297,6 +298,8 @@ export const commerce = defineMessages({
     'commerce.error.CART_PRODUCT_QUOTE_ONLY':
       'This product is sold on request only, so it cannot be added to the cart. Ask for a quote instead.',
     'commerce.error.CART_PRODUCT_UNPRICED': 'This product has no price, so it cannot be added to the cart.',
+    'commerce.error.CART_PRODUCT_COMPOSITE':
+      'This product is a set, so it cannot be added to the cart on its own. Open its product page, choose what it contains and add it there.',
     'commerce.error.CART_QUANTITY_INVALID': 'This quantity cannot be ordered. Change it and try again.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
@@ -465,6 +468,7 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.notPurchasable': 'produkt jest niedostępny',
     'commerce.cart.dropped.reason.outOfStock': 'brak na stanie',
     'commerce.cart.dropped.reason.noPriceInCustomerList': 'brak ceny dla Twojego konta',
+    'commerce.cart.dropped.reason.compositeProduct': 'to zestaw, dodaj go ze strony produktu',
     'commerce.cart.dropped.reason.removedByConversion': 'pominięto podczas konwersji',
     'commerce.cart.approval.pending': 'Twój koszyk oczekuje na akceptację w Twojej organizacji.',
     'commerce.cart.approval.approved': 'Twój koszyk został zaakceptowany i jest gotowy do realizacji.',
@@ -659,6 +663,8 @@ export const commerce = defineMessages({
     'commerce.error.CART_PRODUCT_QUOTE_ONLY':
       'Ten produkt jest sprzedawany wyłącznie na zapytanie, dlatego nie można dodać go do koszyka. Wyślij zapytanie ofertowe.',
     'commerce.error.CART_PRODUCT_UNPRICED': 'Ten produkt nie ma ceny, dlatego nie można dodać go do koszyka.',
+    'commerce.error.CART_PRODUCT_COMPOSITE':
+      'Ten produkt jest zestawem, dlatego nie można dodać do koszyka jego samego. Otwórz stronę produktu, wybierz zawartość zestawu i dodaj go stamtąd.',
     'commerce.error.CART_QUANTITY_INVALID': 'Tej ilości nie można zamówić. Zmień ją i spróbuj ponownie.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',

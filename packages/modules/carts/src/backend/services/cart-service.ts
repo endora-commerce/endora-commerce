@@ -41,6 +41,7 @@ import type {
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
+import { droppedReasonOf, isCompositeProduct, refuseCompositeProduct } from './cart-composite-products.js';
 import { basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
 import type { CartRecomputeCache } from './cart-recompute-cache.js';
 import { discardWorkingBasketOn } from './working-basket.js';
@@ -428,7 +429,7 @@ export class CartService {
       return {
         productId,
         productName,
-        reason: outcome.status === 'failed' && outcome.error.status === 404 ? 'not_purchasable' : 'no_price_in_customer_list',
+        reason: outcome.status === 'failed' ? droppedReasonOf(outcome.error) : 'no_price_in_customer_list',
       };
     });
     const restored: RestoredFromRejection = {
@@ -1126,6 +1127,8 @@ export class CartService {
       ...(judge.admitRuleExcluded ? { admitRuleExcluded: true as const } : {}),
     });
     if (!available.has(product.id)) throw notFound();
+    // Issue #3376 — asked after the visibility: a set this shopper may not see is not found.
+    refuseCompositeProduct(product);
 
     // Feature 043 — ordering by a packaging unit (e.g. a pallet): the line is
     // measured in base pieces (`baseQuantity × units`) and snapshots the unit
@@ -1613,8 +1616,8 @@ export class CartService {
     em: EntityManager,
     customer: CustomerContext,
     items: CartItem[],
-  ): Promise<Map<string, 'unpriced' | 'quote_only'>> {
-    const refused = new Map<string, 'unpriced' | 'quote_only'>();
+  ): Promise<Map<string, 'unpriced' | 'quote_only' | 'composite'>> {
+    const refused = new Map<string, 'unpriced' | 'quote_only' | 'composite'>();
     if (items.length === 0) return refused;
     // `specs/182-related-payers/` FR-111 — the lines take the price of the basket they now sit
     // in: a basket bought for a payer on its terms prices them for the payer (the sign-in merge
@@ -1656,10 +1659,11 @@ export class CartService {
     for (const item of items) {
       const answer = answers.get(item.id);
       if (!answer) continue;
-      if (!answer.ok) {
-        refused.set(item.id, answer.reason);
-        continue;
-      }
+      if (!answer.ok) refused.set(item.id, answer.reason);
+      // Issue #3376 — a set without its products: a reorder leaves it out, whatever it costs.
+      const product = productById.get(item.productId);
+      if (product && isCompositeProduct(product)) refused.set(item.id, 'composite');
+      if (!answer.ok) continue;
       item.unitPrice = answer.unitPrice;
       item.currency = answer.currency;
       item.priceSource = answer.priceSource;

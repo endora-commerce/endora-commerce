@@ -139,6 +139,8 @@ export const cartDroppedLineReasonSchema = z.enum([
   'removed_by_conversion',
   /** Feature 155 — the line would leave its product below a minimum (R8). */
   'below_minimum',
+  /** Issue #3376 — a bundle or a grouped set, which is added from its product page. */
+  'composite_product',
 ]);
 export type CartDroppedLineReason = z.infer<typeof cartDroppedLineReasonSchema>;
 
@@ -1005,8 +1007,11 @@ export interface CartSeedOptions {
 export interface CartSeedUnorderableLine {
   productId: string;
   variantId: string | null;
-  /** `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only. */
-  reason: 'unpriced' | 'quote_only';
+  /**
+   * `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only;
+   * `composite`: a bundle or a grouped set without the products it consists of.
+   */
+  reason: 'unpriced' | 'quote_only' | 'composite';
 }
 
 /**

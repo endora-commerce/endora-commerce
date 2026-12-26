@@ -309,6 +309,13 @@ price for the line's **current** quantity:
   refused with `422 CART_PRODUCT_UNPRICED` — the buyer can ask for a quote
   instead. A product sold on request only is refused with
   `400 CART_PRODUCT_QUOTE_ONLY`.
+- A **bundle** or a **grouped product** is sold as the products it contains: its
+  product page adds one line for each. The set itself is refused on every way
+  into the cart with `422 CART_PRODUCT_COMPOSITE` (`details.productId`,
+  `details.productType`), because a line of the set alone would not say what to
+  ship. Quick order reports the line, a shopping list and a reorder leave it out
+  and name it (`composite_product`). A line from an accepted quote, and one that
+  was in a cart before this rule, stay.
 - A line seeded from an accepted quote keeps the agreed price only while it
   holds the agreed quantity. At any other quantity it is priced from the price
   books, and it gets the agreed price back at the agreed quantity.

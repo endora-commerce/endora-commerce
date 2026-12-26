@@ -120,7 +120,8 @@ export interface CartSummary {
       | 'no_price_in_customer_list'
       | 'removed_by_conversion'
       /** Feature 155 — the line would leave its product below a minimum. */
-      | 'below_minimum';
+      | 'below_minimum'
+      | 'composite_product';
     /** Feature 155 — the minimum a `below_minimum` line missed. */
     minimum?: number;
   }>;
