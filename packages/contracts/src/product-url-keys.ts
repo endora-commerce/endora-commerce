@@ -168,10 +168,24 @@ const keyAddressSchema = { channelId: uuidSchema.nullable(), languageCode: langu
 
 /** `409 URL_KEY_TAKEN` details. */
 export const urlKeyTakenDetailsSchema = z.object({
+  /**
+   * Set when a product cannot join a sales channel (issue #3268); it picks the sentence, and `key`,
+   * `language`, `channel` (its code) and `product` fill it. `_former`: the key is a former address of
+   * `product`. `_hidden`: the caller may not see the other product.
+   */
+  code: z.enum(['joins_channel', 'joins_channel_former', 'joins_channel_hidden']).optional(),
+  key: z.string().optional(),
+  language: z.string().optional(),
+  channel: z.string().optional(),
+  product: z.string().optional(),
   conflicts: z.array(
     z.object({
       ...keyAddressSchema,
       key: z.string(),
+      /** `redirect` — the holder's former address. Absent on a key write, which answers takeovers apart. */
+      kind: z.enum(['current', 'redirect']).optional(),
+      /** On a join — where the joining product has the key; `null`: its key for the whole channel. */
+      claimLanguageCode: languageCodeSchema.nullable().optional(),
       /** Spec 202 (FR-082, TM-2) — absent when the holder is hidden from the caller: key and channel only. */
       heldByProductId: uuidSchema.optional(),
       heldByProductName: z.string().optional(),

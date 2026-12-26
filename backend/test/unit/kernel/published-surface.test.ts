@@ -289,6 +289,13 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
     'ChannelMembershipGovernorRegistryPort',
     'GovernorWriteToken',
   ],
+  /** Issue #3268 — the admission-check contribution, types only. */
+  'sales-channels/membership-admission.js': [
+    'ChannelMembershipAdmissionCheck',
+    'ChannelMembershipAdmissionRegistryPort',
+    'MembershipAdmissionRefusal',
+    'MembershipAdmissionRequest',
+  ],
   /** Row 14. */
   'sales-channels/sales-channel-resolver.middleware.js': [
     'getResolvedChannel',

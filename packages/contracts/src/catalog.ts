@@ -1127,6 +1127,9 @@ export const bulkUpdateProductResultSchema = z.object({
       // Spec 202 (FR-059) — a bulk edit never switches on a product on a governed sales channel
       // (`PRODUCT_REACTIVATION_GOVERNED`); the product editor does.
       'governed_reactivation',
+      // Issue #3268 — the product was left off a sales channel where another product has its URL
+      // key; `details.urlKeyConflicts` names each. What else the edit changed is in `changedFields`.
+      'url_key_taken',
     ])
     .optional(),
   details: z
@@ -1134,6 +1137,20 @@ export const bulkUpdateProductResultSchema = z.object({
       code: z.string().optional(),
       message: z.string().optional(),
       attribute: z.string().optional(),
+      urlKeyConflicts: z
+        .array(
+          z.object({
+            channelCode: z.string(),
+            key: z.string(),
+            /** The languages of the key on that channel, as text. */
+            language: z.string(),
+            /** Absent when the caller may not see the other product. */
+            productName: z.string().optional(),
+            /** The key is a former address of the other product. */
+            former: z.boolean().optional(),
+          }),
+        )
+        .optional(),
     })
     .optional(),
   changedFields: z.array(z.string()).optional(),

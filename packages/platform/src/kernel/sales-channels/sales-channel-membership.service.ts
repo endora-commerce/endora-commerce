@@ -18,6 +18,7 @@ import type {
   ChannelMembershipGovernorRegistry,
   GovernorWriteToken,
 } from './membership-governors.js';
+import type { ChannelMembershipAdmissionRegistry, MembershipAdmissionRefusal } from './membership-admission.js';
 
 /**
  * SalesChannelMembershipService — feature 005 / T016.
@@ -71,6 +72,13 @@ import type {
  * product in exactly two cases: a token write, and a request that named a governed channel which
  * was skipped (`bindToDefaultIfEmpty` onto a governed default; `replaceChannelsForEntity` whose
  * desired set is only governed channels). A fallback onto a governed default is no fallback.
+ *
+ * **Admission checks** (issue #3268): the owner of an entity type may contribute a check
+ * (`./membership-admission.ts`) that names the entities which cannot join a channel. For such a type
+ * every write that adds a pair asks it, in the transaction that adds the pair. A refused entity is
+ * left off and listed in `admissionRefusals`, or the call is refused with the check's own code when
+ * the caller passes `onAdmissionRefused: 'refuse'`. An entity that stays on no channel because of a
+ * refusal is the third case in which the floor (FR-008) is waived, and only where it had none before.
  */
 
 export interface MembershipMutationOptions {
@@ -110,6 +118,12 @@ export interface MembershipMutationOptions {
    * `409 CHANNEL_MEMBERSHIP_GOVERNED`, nothing written).
    */
   onGoverned?: 'skip' | 'refuse';
+  /**
+   * What happens to an entity an admission check refuses: `'skip'` (the default: it is left off and
+   * listed in `admissionRefusals`) or `'refuse'` (a manual write of one entity: `409` with the check's
+   * code, nothing written).
+   */
+  onAdmissionRefused?: 'skip' | 'refuse';
   /** The governing module's own write token (never anybody else's to hold — TM-10). */
   governorToken?: GovernorWriteToken;
   /**
@@ -126,6 +140,8 @@ export interface MembershipMutationResult {
   fallbackAppliedToDefault?: boolean;
   /** Governed channels whose pair this mutation skipped (absent when none). */
   skippedGovernedChannelIds?: string[];
+  /** The pairs an admission check left off (absent when none). */
+  admissionRefusals?: MembershipAdmissionRefusal[];
   /**
    * The entity's channel ids before the mutation, sorted — the set
    * {@link SalesChannelMembershipService.replaceChannelsForEntity} replaced
@@ -150,6 +166,8 @@ export interface MembershipBatchResult {
   fallbackAppliedToDefaultIds?: string[];
   /** The governed channel this batch skipped (absent when none). */
   skippedGovernedChannelIds?: string[];
+  /** The entities an admission check left off, each with its reason (absent when none). */
+  admissionRefusals?: MembershipAdmissionRefusal[];
 }
 
 /** Rows per set-based statement of a batch mutation: two parameters a row, far below the 65 535 cap. */
@@ -208,7 +226,59 @@ export class SalesChannelMembershipService {
      * a unit test, a bare harness — keeps today's behaviour exactly.
      */
     private readonly governors?: ChannelMembershipGovernorRegistry,
+    /** The admission checks composed for this platform (issue #3268); optional as the governors are. */
+    private readonly admission?: ChannelMembershipAdmissionRegistry,
   ) {}
+
+  /**
+   * Why each of `entityIds` could not join `channelId`: the read a caller asks before a write it does
+   * not route through this mutator (the channel delete's orphan rebind). `em` must have a transaction
+   * open; the check's locks hold until it ends. Empty when the type has no check.
+   */
+  async admissionRefusals(
+    entityType: ChannelMemberEntityType,
+    channelId: string,
+    entityIds: readonly string[],
+    options: { em: EntityManager; actorAdminUserId?: string | null },
+  ): Promise<MembershipAdmissionRefusal[]> {
+    if (!this.admission?.checksType(entityType)) return [];
+    const bridge = this.bridges.require(entityType);
+    const joining = new Set(normalizedIds(entityIds));
+    for (const chunk of batchChunks([...joining])) {
+      const members = await options.em
+        .getConnection()
+        .execute<Array<Record<string, unknown>>>(
+          `select "${bridge.entityIdColumn}" from "${bridge.table}" ` +
+            `where "sales_channel_id" = ? and "${bridge.entityIdColumn}" in (${placeholders(chunk.length)})`,
+          [channelId, ...chunk],
+          'all',
+          options.em.getTransactionContext(),
+        );
+      for (const row of members) joining.delete(String(row[bridge.entityIdColumn]));
+    }
+    if (joining.size === 0) return [];
+    return this.admission.refusals(options.em, {
+      entityType,
+      channelId,
+      entityIds: [...joining],
+      actorAdminUserId: options.actorAdminUserId ?? null,
+    });
+  }
+
+  private static admissionError(refusal: MembershipAdmissionRefusal): HttpError {
+    return new HttpError(409, refusal.code, refusal.message, refusal.details);
+  }
+
+  /** {@link addManyToChannel} of one entity: how a single pair is added when its type has a check. */
+  private async addChecked(
+    channelId: string,
+    entityType: ChannelMemberEntityType,
+    entityId: string,
+    options: MembershipMutationOptions,
+  ): Promise<MembershipMutationResult> {
+    const { changedIds, ...rest } = await this.addManyToChannel(channelId, entityType, [entityId], options);
+    return { changed: changedIds.length > 0, ...rest };
+  }
 
   /**
    * Whether a pair on `channelId` is written, skipped, or refused (throws). A governor that throws
@@ -308,6 +378,7 @@ export class SalesChannelMembershipService {
     options: MembershipMutationOptions = {},
   ): Promise<MembershipMutationResult> {
     const bridge = this.bridges.require(entityType);
+    if (this.admission?.checksType(entityType)) return this.addChecked(channelId, entityType, entityId, options);
     const em = this.emFor(options);
     const decision = await this.decide(em, entityType, channelId, options);
     if (decision === 'skip') return { changed: false, skippedGovernedChannelIds: [channelId] };
@@ -363,6 +434,12 @@ export class SalesChannelMembershipService {
     options: MembershipMutationOptions = {},
   ): Promise<MembershipMutationResult> {
     const bridge = this.bridges.require(entityType);
+    // A fallback joins the default channel, so a type with an admission check takes the batch's one
+    // transaction: a refused join leaves the entity where it was.
+    if (options.fallbackToDefault && this.admission?.checksType(entityType)) {
+      const { changedIds, fallbackAppliedToDefaultIds, ...rest } = await this.removeManyFromChannel(channelId, entityType, [entityId], options);
+      return { changed: changedIds.length > 0, ...(fallbackAppliedToDefaultIds ? { fallbackAppliedToDefault: true } : {}), ...rest };
+    }
     const em = this.emFor(options);
     const decision = await this.decide(em, entityType, channelId, options);
     if (decision === 'skip') return { changed: false, skippedGovernedChannelIds: [channelId] };
@@ -475,9 +552,13 @@ export class SalesChannelMembershipService {
     return this.atomicBatch(entityType, channelId, 'add', options, async (em, within) => {
       const decision = await this.decide(em, entityType, channelId, within);
       if (decision === 'skip') return { changedIds: [], skippedGovernedChannelIds: [channelId] };
+      const refusals = await this.admissionRefusals(entityType, channelId, ids, within);
+      if (refusals.length > 0 && within.onAdmissionRefused === 'refuse') throw SalesChannelMembershipService.admissionError(refusals[0]!);
+      const refused = new Set(refusals.map((refusal) => refusal.entityId));
+      const admitted = ids.filter((id) => !refused.has(id));
 
       const inserted = new Set<string>();
-      for (const chunk of batchChunks(ids)) {
+      for (const chunk of batchChunks(admitted)) {
         const rows = await em
           .getConnection()
           .execute<Array<Record<string, unknown>>>(
@@ -497,7 +578,7 @@ export class SalesChannelMembershipService {
       for (const id of changedIds) {
         await this.auditMembership(channelId, entityType, id, 'add', within, undefined, source);
       }
-      return { changedIds };
+      return refusals.length > 0 ? { changedIds, admissionRefusals: refusals } : { changedIds };
     });
   }
 
@@ -572,6 +653,9 @@ export class SalesChannelMembershipService {
             [{ path: 'entityId', issue: first }],
           );
         }
+        // Nobody can be left off here: an entity refused by the default channel would be on none.
+        const [refusal] = await this.admissionRefusals(entityType, defaultId!, [...orphans], within);
+        if (refusal) throw SalesChannelMembershipService.admissionError(refusal);
       }
 
       // Step 3: the deletes, then the rebinds of the orphans.
@@ -640,6 +724,7 @@ export class SalesChannelMembershipService {
     if (remaining > 0) return { changed: false };
 
     const defaultId = await this.requireSystemDefaultId(em);
+    if (this.admission?.checksType(entityType)) return this.addChecked(defaultId, entityType, entityId, options);
     // A governed default binds nothing: the entity stays on no channel
     // until the governing rule admits it.
     const decision = await this.decide(em, entityType, defaultId, options);
@@ -687,7 +772,7 @@ export class SalesChannelMembershipService {
     sourceEntityId: string,
     targetEntityId: string,
     options: MembershipMutationOptions = {},
-  ): Promise<{ copied: number; skippedGovernedChannelIds?: string[] }> {
+  ): Promise<{ copied: number; skippedGovernedChannelIds?: string[]; admissionRefusals?: MembershipAdmissionRefusal[] }> {
     const bridge = this.bridges.require(entityType);
     const em = this.emFor(options);
     const rows = await em
@@ -706,14 +791,22 @@ export class SalesChannelMembershipService {
     }
     let copied = 0;
     const skipped: string[] = [];
+    const refusals: MembershipAdmissionRefusal[] = [];
+    const checked = this.admission?.checksType(entityType) ?? false;
     for (const [channelId, decision] of decisions) {
       if (decision === 'skip') {
         skipped.push(channelId);
         continue;
       }
+      if (checked) {
+        const added = await this.addChecked(channelId, entityType, targetEntityId, options);
+        if (added.changed) copied += 1;
+        refusals.push(...(added.admissionRefusals ?? []));
+        continue;
+      }
       if (await this.insertPair(em, bridge, channelId, entityType, targetEntityId, options, decision)) copied += 1;
     }
-    return withSkipped({ copied }, skipped);
+    return withSkipped(refusals.length > 0 ? { copied, admissionRefusals: refusals } : { copied }, skipped);
   }
 
   /**
@@ -724,6 +817,9 @@ export class SalesChannelMembershipService {
    * record names the exact channel that must remain. A delete-then-add sequence
    * through the public methods would either trip the zero-channel invariant or
    * retain the unrelated default.
+   *
+   * The set is replaced whole or not at all, so an admission check that refuses one of its channels
+   * refuses the call, whatever `onAdmissionRefused` says.
    */
   async replaceChannelsForEntity(
     entityType: ChannelMemberEntityType,
@@ -771,6 +867,14 @@ export class SalesChannelMembershipService {
     if (removed.length === 0 && added.length === 0) return withSkipped({ changed: false, previousChannelIds }, skipped);
 
     await em.transactional(async (tx) => {
+      // Sorted: a check may lock the channel, and two replacements must not wait for each other.
+      for (const channelId of [...added].sort()) {
+        const [refusal] = await this.admissionRefusals(entityType, channelId, [entityId], {
+          em: tx,
+          actorAdminUserId: options.actorAdminUserId ?? null,
+        });
+        if (refusal) throw SalesChannelMembershipService.admissionError(refusal);
+      }
       for (const channelId of removed) {
         await tx
           .getConnection()

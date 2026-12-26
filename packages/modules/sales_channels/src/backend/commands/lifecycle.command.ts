@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, SALES_CHANNEL_AUDIT_ACTIONS } from '@endora-commerce/contracts';
+import { ERROR_CODES, SALES_CHANNEL_AUDIT_ACTIONS, type ChannelMemberEntityType } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -121,13 +121,13 @@ export function makeDeleteSalesChannelCommand(
    * membership a governor decides (the website rule) is no fallback. Absent — a composition with no
    * governors — nothing is governed.
    */
-  membership?: Pick<SalesChannelMembershipPort, 'isGoverned'>,
+  membership?: Pick<SalesChannelMembershipPort, 'isGoverned' | 'admissionRefusals'>,
 ): Command<{ readonly channelCode: string; readonly rebindCount: number }> {
   return {
     action: SALES_CHANNEL_AUDIT_ACTIONS.LIFECYCLE_CHANGED,
     objectType: 'sales_channel',
     objectId: channelId,
-    run: async ({ em }) => {
+    run: async ({ em, actor }) => {
       const channel = await em.findOne(SalesChannel, { id: channelId });
       if (channel === null) throw notFound();
       if (channel.systemDefault) throw systemDefaultRefusal(channel.code, 'deleted');
@@ -147,6 +147,7 @@ export function makeDeleteSalesChannelCommand(
       if (orphans.length > 0) {
         const defaultId = await requireSystemDefaultId(em);
         await refuseRebindOntoGovernedDefault(em, defaultId, orphans, membership);
+        await refuseRebindOfRefusedOrphans(em, defaultId, orphans, actor.actorAdminUserId, membership);
         await rebindOrphansToDefault(em, defaultId, orphans);
       }
 
@@ -273,6 +274,40 @@ export async function refuseRebindOntoGovernedDefault(
     // `code` picks the translated sentence; the scalars fill it (`{rule}`).
     { code: 'default_channel_governed', entityType: 'product', rule: governed.ruleLabel },
   );
+}
+
+/** The most refused entities one answer names; the rest are found by trying again. */
+const REFUSED_ORPHANS_NAMED_MAX = 20;
+
+/**
+ * The orphans the default channel cannot take, because the owner of their type refuses them there
+ * (a product whose URL key another product has; issue #3268). Refused before any write. The details
+ * name each one with its reason, so the caller can put it right and delete again; `hasMore` tells of
+ * refused ones that are not named, whether for the limit or because the caller may not see them
+ * (FR-082) — never how many.
+ */
+export async function refuseRebindOfRefusedOrphans(
+  em: EntityManager,
+  defaultId: string,
+  orphans: ReadonlyArray<{ entityType: string; entityId: string }>,
+  actorAdminUserId: string | null,
+  membership: Pick<SalesChannelMembershipPort, 'admissionRefusals'> | undefined,
+): Promise<void> {
+  if (!membership) return;
+  const byType = new Map<string, string[]>();
+  for (const o of orphans) byType.set(o.entityType, [...(byType.get(o.entityType) ?? []), o.entityId]);
+  for (const [entityType, ids] of byType) {
+    const refusals = await membership.admissionRefusals(entityType as ChannelMemberEntityType, defaultId, ids, { em, actorAdminUserId });
+    if (refusals.length === 0) continue;
+    const named = refusals.filter((refusal) => refusal.entityName !== undefined).slice(0, REFUSED_ORPHANS_NAMED_MAX);
+    throw new HttpError(
+      422,
+      ERROR_CODES.ENTITY_WOULD_HAVE_ZERO_CHANNELS,
+      'Deleting this sales channel would leave records on no sales channel: the system default does not accept them. ' +
+        named.map((refusal) => `${refusal.entityName}: ${refusal.message}`).join(' '),
+      { code: 'default_channel_refuses', entityType, refusals: named, hasMore: named.length < refusals.length },
+    );
+  }
 }
 
 /** Orphans per entity type: a count, except for products, which are only named (FR-082). */

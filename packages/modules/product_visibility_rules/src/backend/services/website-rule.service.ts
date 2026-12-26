@@ -115,6 +115,8 @@ export interface WebsiteRuleServiceDeps {
   /** Holds the write token; kept in the module's closure, never the container (TM-10). */
   readonly governor: WebsiteRuleGovernorHandle;
   readonly jobs: WebsiteRuleJobs;
+  /** Told of the products a rule could not add to its channel. */
+  readonly log?: { warn(details: object, message: string): void };
   readonly now?: () => Date;
   readonly limits?: Partial<WebsiteRuleLimits>;
 }
@@ -784,7 +786,8 @@ export class WebsiteRuleService {
    * The governor-token membership writes of one channel and one direction, set-based through the
    * kernel's batch mutator (R-11: a rule attach moves tens of thousands), and their
    * admissions-ledger rows (N2): a join records each admitted product's effective channel status
-   * (read for the whole batch, on the admitting transaction), a leave deletes the rows. Answers
+   * (read for the whole batch, on the admitting transaction), a leave deletes the rows. A product
+   * that cannot join (its URL key is another's there) is left off and logged. Answers
    * how many memberships changed.
    */
   async #writeMany(tx: EntityManager, channelId: string, productIds: readonly string[], op: 'join' | 'leave', ruleId: string): Promise<number> {
@@ -792,7 +795,18 @@ export class WebsiteRuleService {
     const options = { em: tx, governorToken: this.deps.governor.token(), source: websiteRuleAuditSource(ruleId) };
     const conn = tx.getConnection();
     if (op === 'join') {
-      const { changedIds } = await this.deps.membership().addManyToChannel(channelId, 'product', productIds, options);
+      const { changedIds, admissionRefusals = [] } = await this.deps.membership().addManyToChannel(channelId, 'product', productIds, options);
+      if (admissionRefusals.length > 0) {
+        this.deps.log?.warn(
+          {
+            salesChannelId: channelId,
+            productRuleId: ruleId,
+            count: admissionRefusals.length,
+            first: admissionRefusals.slice(0, 5).map(({ entityId, message }) => ({ productId: entityId, reason: message })),
+          },
+          'product_visibility_rules: products the rule selects were left off the sales channel',
+        );
+      }
       if (changedIds.length === 0) return 0;
       const statuses = await this.#effectiveChannelStatuses(tx, channelId, changedIds);
       await conn.execute(

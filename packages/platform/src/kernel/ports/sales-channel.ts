@@ -6,6 +6,7 @@ import type {
   MembershipMutationOptions,
   MembershipMutationResult,
 } from '../sales-channels/sales-channel-membership.service.js';
+import type { MembershipAdmissionRefusal } from '../sales-channels/membership-admission.js';
 import type { SalesChannel } from '../sales-channels/sales-channel.entity.js';
 
 /**
@@ -63,6 +64,11 @@ export interface SalesChannelResolutionPort {
  * CHANNEL_MEMBERSHIP_GOVERNED` when `onGoverned: 'refuse'`, and written only
  * with the governing module's `governorToken`. A caller that never passes
  * either option behaves as before on every ungoverned channel.
+ *
+ * The owner of an entity type may also refuse single entities: `catalog` refuses a product whose URL
+ * key another product of the channel uses. Such an entity is left off and listed in
+ * `admissionRefusals`, or the call is refused with `409` when `onAdmissionRefused: 'refuse'`. A
+ * fallback onto the default channel and `replaceChannelsForEntity` are always refused, never skipped.
  */
 export interface SalesChannelMembershipPort {
   addToChannel(
@@ -168,7 +174,18 @@ export interface SalesChannelMembershipPort {
     sourceEntityId: string,
     targetEntityId: string,
     options?: MembershipMutationOptions,
-  ): Promise<{ copied: number; skippedGovernedChannelIds?: string[] }>;
+  ): Promise<{ copied: number; skippedGovernedChannelIds?: string[]; admissionRefusals?: MembershipAdmissionRefusal[] }>;
+
+  /**
+   * Why each of `entityIds` could not join `channelId`, for a caller that writes the pairs itself in
+   * the same transaction. `em` must have one open. Empty when nothing stands in the way.
+   */
+  admissionRefusals(
+    entityType: ChannelMemberEntityType,
+    channelId: string,
+    entityIds: readonly string[],
+    options: { em: EntityManager; actorAdminUserId?: string | null },
+  ): Promise<MembershipAdmissionRefusal[]>;
 
   /**
    * Narrow a known set of entity ids to those bound to `channelId`. The

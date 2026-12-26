@@ -138,6 +138,36 @@ Zasady tego punktu rozszerzeń:
 - **`ruleLabel` to tekst wpisany przez użytkownika.** Pojawia się w komunikacie odmowy i w jej
   szczególe `rule`; wyświetlaj go wyłącznie jako tekst.
 
+## Sprawdzanie przyjęcia do kanału {#admission-checks}
+
+Strażnik decyduje o **kanale**. Właściciel typu encji może też wiedzieć, dlaczego jedna **encja** nie
+może dołączyć do kanału obok tych, które już w nim są: `catalog` odmawia produktowi, którego klucz URL
+ma inny produkt tego kanału. Rejestruje sprawdzenie w haku startowym, w
+`salesChannelMembershipAdmissionChecks`:
+
+```ts
+registry.register({
+  moduleId: 'my_module',
+  entityTypes: ['product'],
+  async refusals(em, { channelId, entityIds, actorAdminUserId }) {
+    // Zwraca encje, które nie mogą dołączyć: `{ entityId, entityName?, code, message, details? }`.
+    return [];
+  },
+});
+```
+
+- Pyta o nie każda metoda dodająca parę, na `EntityManager` mutacji i zawsze w transakcji, tylko o
+  encje, które naprawdę by dołączyły. Dostaje od razu całą partię: odczytaj ją jednym zapytaniem. Nikt
+  go nie omija, także posiadacz tokenu reguły.
+- Encja z odmową zostaje pominięta i wymieniona w `admissionRefusals`. Z `onAdmissionRefused: 'refuse'`
+  całe wywołanie jest odrzucane z `409`, kodem sprawdzenia i jego szczegółami. Przejście do kanału
+  domyślnego i `replaceChannelsForEntity` są zawsze odrzucane, nigdy pomijane.
+- `admissionRefusals(entityType, channelId, ids, { em, actorAdminUserId })` pyta bez zapisu, dla
+  wywołującego, który sam zapisuje pary; tak robi usuwanie kanału.
+- Pomiń `entityName` i nie podawaj w `details` niczego, czego `actorAdminUserId` nie może widzieć.
+- Tak jak przy strażnikach: jedno sprawdzenie na moduł, tylko przy starcie; sprawdzenie wyłączonego
+  modułu niczego nie odrzuca; sprawdzenie, które rzuca błąd, odrzuca mutację.
+
 ## Token zapisu {#write-token}
 
 Każdy moduł może pobrać wszystko z kontenera DI, więc token nie może tam trafić. `register` zwraca go

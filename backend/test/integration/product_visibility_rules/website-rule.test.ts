@@ -188,6 +188,28 @@ describe('website rule (spec 202, T056)', () => {
   });
 
   describe('attach through a preview (FR-053, SC-004, FR-079)', () => {
+    it('leaves off a product whose URL key is another product\'s there, adds the others, and adds it once the key is free (issue #3268)', async () => {
+      const channel = await createChannel(h, 'wr-key-taken');
+      const [holder, joiner, other] = [await createProduct(h, { color: 'blue' }), await createProduct(h, { color: 'blue' }), await createProduct(h, { color: 'blue' })];
+      const connection = h.orm.em.fork().getConnection();
+      const [{ slug }] = await connection.execute<[{ slug: string }]>(`select "slug" from "products" where "id" = ?`, [joiner]);
+      await bridgeProduct(h, channel, holder);
+      await connection.execute(`insert into "product_url_keys" ("id", "product_id", "sales_channel_id", "language_code", "key", "created_at", "updated_at") values (gen_random_uuid(), ?, ?, null, ?, now(), now())`, [
+        holder,
+        channel,
+        slug,
+      ]);
+      const rule = await createRule();
+      await confirmAndApply(await readyPreview({ kind: 'attach', productRuleId: rule.id, salesChannelIds: [channel] }));
+      const members = await channelMembers(h, channel);
+      expect(members).toEqual(expect.arrayContaining([holder, other]));
+      expect(members).not.toContain(joiner);
+
+      await connection.execute(`delete from "product_url_keys" where "product_id" = ? and "sales_channel_id" = ?`, [holder, channel]);
+      await websiteRules(h).reconcileAll();
+      expect(await channelMembers(h, channel)).toContain(joiner);
+    });
+
     it('counts per channel, then applies exactly the snapshot', async () => {
       const channel = await createChannel(h, 'wr-attach');
       const stays = await createProduct(h, { color: 'blue' });
