@@ -79,11 +79,12 @@ R17.
 | row batch | the products the removed, replaced and written rows select, in the profiles containing the book |
 | base prices (`setBasePrices`, `priceBookWritePort`) | the product, in every profile of the written currencies |
 | `product.created/updated/archived/deleted.v1` | the product, in every profile |
-| `category.updated.v1` | the products of the category's subtree, in every profile |
+| `category.updated.v1` | the products assigned both to a category whose display mode is `none` and to one with another mode, when the changed category is one of the two or above one of them, in every profile; otherwise nothing (issue #3323: no amount reads a category's name, parent, order or state, but the parent and the order rank the display modes). With more than 200 display modes set on categories, the products of the category's subtree |
 | `attribute.updated.v1` | the books with rows on the attribute, as a row change of those rows |
 | `sales_channels.identity_changed`, `lifecycle_changed` | every profile of the channel, whole; with `invalidateAll`, every profile |
 | organization chain or group change, customer group override | nothing: the profile memo is keyed by the chain and the group, so a moved buyer computes its new vector, which a request registers and the worker builds (§3) |
-| display mode, `pricing.show_list_price` | nothing: the surface holds amounts |
+| an organization's display mode, a `pricing.*` display-mode setting, `pricing.show_list_price` | nothing: the surface holds amounts |
+| a product's or a category's display mode | the product, or the products of the category's subtree, in every profile: a product whose own mode is `none` is left out of the surface (issue #491) |
 | precedence version (P3) | every profile, whole |
 
 **"In every profile" is narrowed for buyer profiles, and widened against the table this section

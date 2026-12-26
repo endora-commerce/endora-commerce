@@ -16,6 +16,7 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { collectionEnvelope, dataEnvelope } from './envelopes.js';
+import { ERROR_CODES } from './errors.js';
 import { listQuerySchema, paginationSchema } from './pagination.js';
 import { pinnedPriceBookUnpublishableReasonSchema } from './price-lists.js';
 
@@ -201,17 +202,53 @@ export type FeedRunFailureCode = z.infer<typeof feedRunFailureCodeSchema>;
 // ---------------------------------------------------------------------------
 
 /**
- * 5-field cron with minute granularity (FR-031). Validated here rather than by
- * a round-trip through Redis, so a bad expression never reaches the scheduler.
- * The runtime evaluation (next occurrence, DST) is BullMQ's, via the
- * `cron-parser` it already bundles — see research §R5.
+ * 5-field cron with minute granularity (FR-031): the **shape** of each field —
+ * digits, `*`, `-`, `/` and `,`, numbers only, so month and day names
+ * (`JAN`, `MON`) are not accepted. The runtime evaluation (next occurrence, DST)
+ * is BullMQ's, via the `cron-parser` it already bundles — see research §R5.
+ *
+ * This is the schema a feed is **read** with, and it stays tolerant on purpose
+ * (issue #3271): a feed stored before the bounds below were enforced on write
+ * may hold a schedule that can never run, and it must still load, list and be
+ * editable. A write takes {@link cronExpressionWriteSchema}, which also holds
+ * every field to its range.
  */
 const CRON_FIELD = String.raw`(\*|[0-9]+|\*\/[0-9]+|[0-9]+(-[0-9]+)?(\/[0-9]+)?)(,([0-9]+|[0-9]+-[0-9]+)(\/[0-9]+)?)*`;
+const CRON_SHAPE = new RegExp(`^${CRON_FIELD}( ${CRON_FIELD}){4}$`);
+const CRON_EXPRESSION_MAX_LENGTH = 64;
 export const cronExpressionSchema = z
   .string()
   .trim()
-  .regex(new RegExp(`^${CRON_FIELD}( ${CRON_FIELD}){4}$`), 'invalid_cron_expression')
-  .max(64);
+  .regex(CRON_SHAPE, 'invalid_cron_expression')
+  .max(CRON_EXPRESSION_MAX_LENGTH);
+
+/**
+ * The schedule a feed is **written** with (issue #3271): the shape above, and
+ * a schedule the scheduler can run — every field in its range, every step 1 or
+ * more, every range ascending, and a day that some chosen month has. Anything
+ * else the scheduler refuses, or accepts and never runs.
+ *
+ * A refusal is one issue whose `message` is the English sentence naming the
+ * field ("The hour must be between 0 and 23.") and whose `params` carry the
+ * error code the API answers with, the {@link CronExpressionProblemCode} as
+ * `token`, and the cron field as `cronField`; the admin translates the token.
+ */
+export const cronExpressionWriteSchema = z
+  .string()
+  .trim()
+  .superRefine((value, ctx) => {
+    const problem = cronExpressionProblem(value);
+    if (problem === null) return;
+    ctx.addIssue({
+      code: 'custom',
+      message: CRON_EXPRESSION_PROBLEM_MESSAGES[problem.code],
+      params: {
+        code: ERROR_CODES.PRODUCT_FEED_SCHEDULE_INVALID,
+        token: problem.code,
+        cronField: problem.field,
+      },
+    });
+  });
 
 /**
  * IANA timezone. Validated against the runtime's own tz database rather than a
@@ -232,6 +269,7 @@ export const timezoneSchema = z
     { message: 'invalid_timezone' },
   );
 
+/** A feed's schedule as read: tolerant of one stored before issue #3271. */
 export const feedScheduleSchema = z
   .object({
     cron: cronExpressionSchema,
@@ -239,6 +277,14 @@ export const feedScheduleSchema = z
   })
   .nullable();
 export type FeedSchedule = z.infer<typeof feedScheduleSchema>;
+
+/** A feed's schedule as written: one the scheduler can run (issue #3271). */
+export const feedScheduleWriteSchema = z
+  .object({
+    cron: cronExpressionWriteSchema,
+    timezone: timezoneSchema,
+  })
+  .nullable();
 
 // ---------------------------------------------------------------------------
 // (2b) Cron helpers shared by the backend and the admin
@@ -256,15 +302,72 @@ export type FeedSchedule = z.infer<typeof feedScheduleSchema>;
 // from `getJobSchedulers()` (research §R5, §R5.5).
 // ---------------------------------------------------------------------------
 
+/** The five fields of a cron expression, in order. */
+export type CronFieldName = 'minute' | 'hour' | 'dayOfMonth' | 'month' | 'dayOfWeek';
+
+/** How a field is spelled inside a {@link CronExpressionProblemCode}. */
+type CronFieldToken = 'minute' | 'hour' | 'day_of_month' | 'month' | 'weekday';
+
+/**
+ * Why a schedule can never run (issue #3271). `invalid_cron_expression` is not
+ * five numeric fields; `<field>_out_of_range`, `<field>_step_below_one` and
+ * `<field>_range_reversed` name the field that is wrong; `date_never_occurs`
+ * is a day of the month that no chosen month has.
+ *
+ * The API answers it as `details.code` of `400 PRODUCT_FEED_SCHEDULE_INVALID`,
+ * and the `product_feeds` bundle holds a sentence for each one at
+ * `errors.PRODUCT_FEED_SCHEDULE_INVALID.<code>`.
+ */
+export type CronExpressionProblemCode =
+  | 'invalid_cron_expression'
+  | `${CronFieldToken}_out_of_range`
+  | `${CronFieldToken}_step_below_one`
+  | `${CronFieldToken}_range_reversed`
+  | 'date_never_occurs';
+
+export interface CronExpressionProblem {
+  code: CronExpressionProblemCode;
+  /** The field the problem is in; `null` when the expression is not five fields. */
+  field: CronFieldName | null;
+}
+
 /** Inclusive value range of each cron field, in field order. */
-const FIELD_RANGES: ReadonlyArray<{ name: string; min: number; max: number }> = [
-  { name: 'minute', min: 0, max: 59 },
-  { name: 'hour', min: 0, max: 23 },
-  { name: 'dayOfMonth', min: 1, max: 31 },
-  { name: 'month', min: 1, max: 12 },
+const FIELD_RANGES: ReadonlyArray<{ name: CronFieldName; token: CronFieldToken; min: number; max: number }> = [
+  { name: 'minute', token: 'minute', min: 0, max: 59 },
+  { name: 'hour', token: 'hour', min: 0, max: 23 },
+  { name: 'dayOfMonth', token: 'day_of_month', min: 1, max: 31 },
+  { name: 'month', token: 'month', min: 1, max: 12 },
   // 0 and 7 both mean Sunday, which is why the ceiling is 7 and not 6.
-  { name: 'dayOfWeek', min: 0, max: 7 },
+  { name: 'dayOfWeek', token: 'weekday', min: 0, max: 7 },
 ];
+
+/**
+ * The English sentence for each problem: the `message` of a write's refusal,
+ * and the text of `errors.PRODUCT_FEED_SCHEDULE_INVALID.<code>` in the
+ * `product_feeds` English bundle, which a test holds equal to it.
+ */
+export const CRON_EXPRESSION_PROBLEM_MESSAGES: Readonly<Record<CronExpressionProblemCode, string>> = {
+  invalid_cron_expression:
+    'The schedule must be five numeric fields separated by spaces: minute, hour, day of month, month and day of week, such as "0 3 * * *".',
+  minute_out_of_range: 'The minute must be between 0 and 59.',
+  hour_out_of_range: 'The hour must be between 0 and 23.',
+  day_of_month_out_of_range: 'The day of the month must be between 1 and 31.',
+  month_out_of_range: 'The month must be between 1 and 12.',
+  weekday_out_of_range: 'The day of the week must be between 0 and 7, where both 0 and 7 mean Sunday.',
+  minute_step_below_one: 'A step after "/" in the minute must be 1 or more.',
+  hour_step_below_one: 'A step after "/" in the hour must be 1 or more.',
+  day_of_month_step_below_one: 'A step after "/" in the day of the month must be 1 or more.',
+  month_step_below_one: 'A step after "/" in the month must be 1 or more.',
+  weekday_step_below_one: 'A step after "/" in the day of the week must be 1 or more.',
+  minute_range_reversed: 'A range in the minute must start at or below its end, such as 10-20 rather than 20-10.',
+  hour_range_reversed: 'A range in the hour must start at or below its end, such as 8-18 rather than 18-8.',
+  day_of_month_range_reversed:
+    'A range in the day of the month must start at or below its end, such as 1-15 rather than 15-1.',
+  month_range_reversed: 'A range in the month must start at or below its end, such as 3-9 rather than 9-3.',
+  weekday_range_reversed: 'A range in the day of the week must start at or below its end, such as 1-5 rather than 5-1.',
+  date_never_occurs:
+    'None of the chosen months has this day of the month, so the schedule can never run. Choose an earlier day or another month.',
+};
 
 const DAY_NAMES = [
   'Sunday',
@@ -408,28 +511,93 @@ const MONTH_LENGTHS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
  * worse failure: the operator sees a saved schedule and no runs.
  */
 export function isValidCronExpression(expression: string): boolean {
-  if (!cronExpressionSchema.safeParse(expression).success) return false;
-  const fields = expression.trim().split(/\s+/);
-  if (fields.length !== FIELD_RANGES.length) return false;
-  if (!fields.every((field, index) => fieldInRange(field, FIELD_RANGES[index]!))) return false;
-  return dateExists(fields[2]!, fields[3]!, fields[4]!);
+  return cronExpressionProblem(expression) === null;
+}
+
+/**
+ * The first reason `expression` can never run, or `null` when it can — the
+ * one implementation behind {@link isValidCronExpression}, the write schema
+ * and the admin's message under the field (issue #3271).
+ *
+ * The fields are checked in order and the date last, so the answer names the
+ * first field an operator reads from the left. It agrees with what BullMQ's
+ * `cron-parser` 4.9 accepts and then finds a next run for: a differential test
+ * in `product_feeds` holds the two to each other over every shape the regex
+ * allows.
+ */
+export function cronExpressionProblem(expression: string): CronExpressionProblem | null {
+  const trimmed = expression.trim();
+  if (trimmed.length > CRON_EXPRESSION_MAX_LENGTH || !CRON_SHAPE.test(trimmed)) {
+    return { code: 'invalid_cron_expression', field: null };
+  }
+  const fields = trimmed.split(' ');
+  for (const [index, range] of FIELD_RANGES.entries()) {
+    const problem = fieldProblem(fields[index]!, range);
+    if (problem !== null) return { code: `${range.token}_${problem}`, field: range.name };
+  }
+  if (!dateExists(fields[2]!, fields[3]!, fields[4]!)) {
+    return { code: 'date_never_occurs', field: 'dayOfMonth' };
+  }
+  return null;
 }
 
 /**
  * Whether the date fields can ever match. A day that no chosen month has, such
  * as 30 February, never comes. With a day of week it is only an alternative:
  * `31 4,6 1` runs on the Mondays of April and June. The scheduler refuses even
- * that when a single month is chosen (`30 2 1`), so it is refused here too.
+ * that when a single month is chosen (`30 2 1`), so it is refused here too,
+ * and a day of week the scheduler reads as every day is no alternative at all
+ * (see {@link weekdayMeansEveryDay}).
  */
 function dateExists(dayField: string, monthField: string, weekdayField: string): boolean {
   const earliestDay = Math.min(...fieldValues(dayField, FIELD_RANGES[2]!));
   // Not deduplicated: the scheduler counts `2,2` as two months as well.
   const months = fieldValues(monthField, FIELD_RANGES[3]!);
   if (months.some((month) => earliestDay <= MONTH_LENGTHS[month - 1]!)) return true;
-  return weekdayField !== '*' && months.length > 1;
+  return months.length > 1 && !weekdayMeansEveryDay(weekdayField);
 }
 
-/** The values a field already checked by `fieldInRange` selects. */
+/**
+ * Whether the scheduler reads the day of week as "every day", which then
+ * leaves the day of the month to decide alone (issue #3271).
+ *
+ * It decides that by counting, not by meaning: the field is "every day" when
+ * the values it expands to number exactly eight, duplicates included — `*`,
+ * `0-7`, `1-7` (a range ending on 7 adds 0 as well), `*\/1`,
+ * `0,1,2,3,4,5,6,7`, `1-3,4-7`. `0-6` is seven values and `0-3,4-7` nine, so
+ * each is a restriction ORed with the day of the month like `1` is, and
+ * `31 4,6 0-6` runs every day of April and June while `31 4,6 0-7` never runs.
+ * The expansion below is the scheduler's own: a range ending on 7 puts 0 in
+ * first, and a value already taken still advances the step.
+ */
+function weekdayMeansEveryDay(field: string): boolean {
+  let count = 0;
+  for (const term of field.replace('*', '0-7').split(',')) {
+    const [values, step] = term.split('/');
+    const bounds = values!.split('-').map(Number);
+    if (step === undefined && bounds.length === 1) {
+      count += 1;
+      continue;
+    }
+    const first = bounds[0]!;
+    const last = bounds.length === 2 ? bounds[1]! : FIELD_RANGES[4]!.max;
+    const every = Number(step ?? 1);
+    const taken = last % 7 === 0 ? [0] : [];
+    let phase = every;
+    for (let value = first; value <= last; value += 1) {
+      if (!taken.includes(value) && phase % every === 0) {
+        taken.push(value);
+        phase = 1;
+      } else {
+        phase += 1;
+      }
+    }
+    count += taken.length;
+  }
+  return count === 8;
+}
+
+/** The values a field already checked by `fieldProblem` selects. */
 function fieldValues(field: string, range: { min: number; max: number }): number[] {
   return field.split(',').flatMap((term) => {
     const [values, step] = term.split('/');
@@ -442,29 +610,34 @@ function fieldValues(field: string, range: { min: number; max: number }): number
   });
 }
 
-function fieldInRange(field: string, range: { min: number; max: number }): boolean {
+/**
+ * What is wrong with one field the regex already accepted, term by term:
+ * a value outside the range, a range whose start is above its end, or a step
+ * of 0. A step larger than the range is not wrong — `*\/90` selects the first
+ * value, and the scheduler runs it.
+ */
+function fieldProblem(
+  field: string,
+  range: { min: number; max: number },
+): 'out_of_range' | 'range_reversed' | 'step_below_one' | null {
   for (const term of field.split(',')) {
     // `*`, `a`, `a-b`, `*/n`, `a/n`, `a-b/n` — the grammar the contract accepts.
     const [values, step] = term.split('/');
-    if (step !== undefined && (!/^\d+$/.test(step) || Number(step) === 0)) return false;
-    if (values === '*' || values === undefined) continue;
-    const bounds = values.split('-');
-    if (bounds.length > 2) return false;
-    for (const bound of bounds) {
-      if (!/^\d+$/.test(bound)) return false;
-      const value = Number(bound);
-      if (value < range.min || value > range.max) return false;
+    if (values !== '*' && values !== undefined) {
+      const bounds = values.split('-').map(Number);
+      if (bounds.some((value) => value < range.min || value > range.max)) return 'out_of_range';
+      if (bounds.length === 2 && bounds[0]! > bounds[1]!) return 'range_reversed';
     }
-    if (bounds.length === 2 && Number(bounds[0]) > Number(bounds[1]!)) return false;
+    if (step !== undefined && Number(step) < 1) return 'step_below_one';
   }
-  return true;
+  return null;
 }
 
 /**
  * The sentence rendered live under the *Custom* input (ux-design §2.2).
  *
- * Returns `null` for an invalid expression so the caller shows
- * `feeds.schedule.invalid` instead — an echo and an error must never be on
+ * Returns `null` for an invalid expression so the caller shows the sentence
+ * for its {@link cronExpressionProblem} instead — an echo and an error must never be on
  * screen at once. For a valid expression it always returns *something*: the
  * shapes the presets produce get real prose, and anything else gets the
  * expression back verbatim. Echoing the input is honest; an empty line under a
@@ -1040,7 +1213,7 @@ const productFeedWriteObject = z.object({
   pricePresentation: feedPricePresentationSchema.default('gross'),
   taxCountry: z.string().length(2).nullable().optional(),
   selectionRule: productSelectionRuleSchema.default({ kind: 'all' }),
-  schedule: feedScheduleSchema.default(null),
+  schedule: feedScheduleWriteSchema.default(null),
   enabled: z.boolean().default(true),
 });
 
@@ -1072,7 +1245,7 @@ export const updateProductFeedRequestSchema = productFeedWriteObject
   .extend({
     pricePresentation: feedPricePresentationSchema.optional(),
     selectionRule: productSelectionRuleSchema.optional(),
-    schedule: feedScheduleSchema.optional(),
+    schedule: feedScheduleWriteSchema.optional(),
     enabled: z.boolean().optional(),
   });
 export type UpdateProductFeedRequest = z.infer<typeof updateProductFeedRequestSchema>;

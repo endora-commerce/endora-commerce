@@ -3,8 +3,9 @@ import type { OrderSummary } from '../../lib/api/orders';
 import { amountLabel } from '../../lib/i18n/amount-label';
 import { tForLocale } from '../../lib/i18n/messages';
 import { formatMoney } from '../../lib/i18n/money';
+import { FOLDED_WHEN_NARROW, FoldingTable } from '../account/FoldingTable';
 import { TableScroll } from '../TableScroll';
-import { FOLDED_ON_PHONE, OrderItemRows } from './OrderItemRows';
+import { OrderItemRows } from './OrderItemRows';
 
 /**
  * The *Items* table of an order with its totals: on the buyer's order and on an
@@ -35,28 +36,30 @@ export function OrderItemsTable(props: {
     </tr>
   );
   return (
-    <TableScroll label={t('account.common.items')}>
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>{t('account.common.product')}</th>
-            <th className={FOLDED_ON_PHONE}>{t('account.common.quantity')}</th>
-            <th className={FOLDED_ON_PHONE}>{amountLabel(t, 'account.order.items.unitPrice', 'net')}</th>
-            <th className="text-right">{amountLabel(t, 'account.order.items.lineTotal', 'gross')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <OrderItemRows order={order} locale={locale} />
-        </tbody>
-        <tfoot>
-          {row(amountLabel(t, 'account.order.totals.subtotal', 'net'), money(order.subtotal))}
-          {row(t('account.order.totals.tax'), money(order.taxTotal))}
-          {order.discountTotal > 0 ? row(t('account.order.totals.discount'), `−${money(order.discountTotal)}`) : null}
-          {row(t('account.order.totals.delivery'), money(order.deliveryTotal))}
-          {surcharge > 0 ? row(t('account.order.totals.paymentSurcharge'), money(surcharge)) : null}
-          {row(<strong>{amountLabel(t, 'account.common.total', 'gross')}</strong>, <strong>{money(order.total)}</strong>)}
-        </tfoot>
-      </table>
-    </TableScroll>
+    <FoldingTable>
+      <TableScroll label={t('account.common.items')}>
+        <table className="b2b-account__table">
+          <thead>
+            <tr>
+              <th>{t('account.common.product')}</th>
+              <th className={FOLDED_WHEN_NARROW}>{t('account.common.quantity')}</th>
+              <th className={FOLDED_WHEN_NARROW}>{amountLabel(t, 'account.order.items.unitPrice', 'net')}</th>
+              <th className="text-right">{amountLabel(t, 'account.order.items.lineTotal', 'gross')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <OrderItemRows order={order} locale={locale} />
+          </tbody>
+          <tfoot>
+            {row(amountLabel(t, 'account.order.totals.subtotal', 'net'), money(order.subtotal))}
+            {row(t('account.order.totals.tax'), money(order.taxTotal))}
+            {order.discountTotal > 0 ? row(t('account.order.totals.discount'), `−${money(order.discountTotal)}`) : null}
+            {row(t('account.order.totals.delivery'), money(order.deliveryTotal))}
+            {surcharge > 0 ? row(t('account.order.totals.paymentSurcharge'), money(surcharge)) : null}
+            {row(<strong>{amountLabel(t, 'account.common.total', 'gross')}</strong>, <strong>{money(order.total)}</strong>)}
+          </tfoot>
+        </table>
+      </TableScroll>
+    </FoldingTable>
   );
 }

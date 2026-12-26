@@ -384,6 +384,23 @@ difference as the **overpayment** (`overpayment` in the API, the
 *Overpayment* row on the admin screen, *Nadpłata* on the PDF — the label is a
 setting of the totals block, and the row can be hidden there).
 
+A correction that lowers the amount asks for no payment (issue #3282): its amount
+due is 0, and `reductionAmount` states by how much it lowers the amount, gross.
+Every correction the platform issues is one; an imported correction is one when its
+total is negative, and with a positive total it raises the amount and keeps its
+amount due. `correctedInvoice` names the corrected invoice: its number, issue date
+and, once recorded, its KSeF number. The admin screen links it and shows the
+reduction in place of *Paid* and *Amount due*. The stored amounts keep their
+values and signs.
+
+The PDF of such a correction prints, in the document's language, *Dotyczy faktury:
+… z dnia …* under the title, *Numer KSeF faktury korygowanej* once that number is
+recorded, and *Kwota zmniejszenia (na korzyść nabywcy)* in place of the paid,
+amount due, overpayment and total rows. The totals block's switches and labels for
+those rows do not apply to it. The wording says nothing of whether the money was
+already returned, so the document reads the same on every day. A correction issued
+before this wording keeps the print it was issued with (`correctionWording: null`).
+
 ## Orders paid by a related payer {#orders-paid-by-a-related-payer}
 
 An order placed with a related payer (the *Related payers* module) carries the payer's billing
@@ -537,7 +554,12 @@ nothing from a web address: a template that names its logo by URL is refused
 when it is saved, and one stored before that prints without a logo until the
 image is picked from the library.
 
-The KSeF number is printed exactly once: by a placed block that prints it, or
+A notes or footer block can print a correction's own values, with
+`{{var invoice.correctedNumber}}`, `{{var invoice.correctedIssuedAt}}`,
+`{{var invoice.correctedKsefNumber}}` and `{{var invoice.reduction}}`. They are empty
+on every other document and on a correction that keeps the earlier print.
+
+The document's own KSeF number is printed exactly once: by a placed block that prints it, or
 otherwise by the header.
 
 The former invoice-template administration API (`/api/v1/admin/invoice-templates*`)

@@ -115,3 +115,105 @@ describe('invoice PDF — correction reason', () => {
     expect(invoice.join('\n')).not.toContain('Przyczyna korekty');
   });
 });
+
+/**
+ * Issue #3282 — a correction issued with the reduction wording names the
+ * invoice it corrects and states its amount as a reduction, never as an amount
+ * to pay. One issued before it (no marker) keeps the print it was issued with.
+ */
+describe('invoice PDF — a correction that lowers the amount', () => {
+  const pl = JSON.parse(
+    readFileSync(new URL('../../../i18n/pl.json', import.meta.url), 'utf8'),
+  ) as Record<string, string>;
+  const PL: InvoicePdfLabels = Object.fromEntries(
+    INVOICE_PDF_LABEL_KEYS.map((key) => [key, pl[key]!]),
+  ) as InvoicePdfLabels;
+  const rows = (content: unknown): string[] =>
+    (content as { table: { body: Array<Array<{ text: string }>> } }).table.body.map((r) => r[0]!.text);
+  const texts = (content: unknown): string[] =>
+    (content as { stack: Array<{ text: string }> }).stack.map((c) => c.text);
+  const correction: InvoiceDetail = {
+    ...sampleInvoiceDetail(),
+    kind: 'correction',
+    number: 'KOR 1/2026',
+    currency: 'PLN',
+    paymentDueDate: null,
+    paymentMethod: null,
+    grossTotal: 71.98,
+    total: 71.98,
+    paidTotal: 0,
+    amountDue: 0,
+    overpayment: 0,
+    correctionReason: 'Zwrot towaru',
+    reductionAmount: 71.98,
+    correctionWording: 'reduction',
+    correctedInvoice: {
+      id: '00000000-0000-4000-8000-0000000000cc',
+      number: 'FV 1/2026',
+      issuedAt: '2026-12-01T10:00:00.000Z',
+      ksefReferenceNumber: null,
+    },
+  };
+  const legacy: InvoiceDetail = { ...correction, correctionWording: null };
+
+  it('names the corrected invoice right under the title, and asks for no payment', () => {
+    const printed = rows(headerSection(correction, {}, { labels: PL }));
+    expect(printed[1]).toBe('Dotyczy faktury: FV 1/2026 z dnia 2026-12-01');
+    expect(printed[2]).toBe('Przyczyna korekty: Zwrot towaru');
+    expect(printed.join('\n')).not.toMatch(/KSeF|Termin płatności|Metoda płatności/);
+    expect(rows(headerSection(correction))[1]).toBe('Corrects invoice: FV 1/2026 of 2026-12-01');
+  });
+
+  it('prints the corrected invoice’s KSeF number once it is stored, also beside a block that prints the document’s own', () => {
+    const filed = {
+      ...correction,
+      ksefReferenceNumber: 'KSEF-KOR',
+      correctedInvoice: { ...correction.correctedInvoice!, ksefReferenceNumber: 'KSEF-FV' },
+    };
+    expect(rows(headerSection(filed, {}, { labels: PL }))[2]).toBe('Numer KSeF faktury korygowanej: KSEF-FV');
+    const standsDown = rows(headerSection(filed, {}, { labels: PL, suppressKsefNumber: true })).join('\n');
+    expect(standsDown).toContain('KSEF-FV');
+    expect(standsDown).not.toContain('KSEF-KOR');
+  });
+
+  it('states the amount as a reduction, whatever a template shows or labels', () => {
+    const expected = `Kwota zmniejszenia (na korzyść nabywcy): ${money(71.98)} PLN`;
+    const lines = texts(totalsSection(correction, 'pl', {}, PL));
+    expect(lines[0]).toBe(expected);
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatch(/^Słownie: /);
+    const custom = texts(
+      totalsSection(
+        { ...correction, paidTotal: 71.98 },
+        'pl',
+        { labelAmountDue: 'Do zapłaty', labelPaid: 'Paid', showAmountDue: false, showGross: false, showAmountInWords: false },
+        PL,
+      ),
+    );
+    expect(custom).toEqual([expected]);
+  });
+
+  it('keeps the print of a correction issued before the wording', () => {
+    expect(rows(headerSection(legacy, {}, { labels: PL })).join('\n')).not.toContain('Dotyczy faktury');
+    expect(texts(totalsSection(legacy, 'pl', { showAmountInWords: false }, PL))).toEqual([
+      `Zapłacono: ${money(0)} PLN`,
+      `Do zapłaty: ${money(71.98)} PLN`,
+      `Razem: ${money(71.98)} PLN`,
+    ]);
+    expect(interpolate('{{var invoice.amountDue}}', legacy)).toBe(money(71.98));
+  });
+
+  it('keeps "to be paid" on a correction that raises the amount', () => {
+    const raise: InvoiceDetail = { ...legacy, reductionAmount: null, amountDue: 71.98 };
+    expect(texts(totalsSection(raise, 'pl', {}, PL))).toContain(`Do zapłaty: ${money(71.98)} PLN`);
+  });
+
+  it('offers the new values as merge fields, empty where the document does not print them', () => {
+    const text =
+      '{{var invoice.correctedNumber}}|{{var invoice.correctedIssuedAt}}|{{var invoice.correctedKsefNumber}}|{{var invoice.reduction}}';
+    expect(interpolate(text, correction)).toBe(`FV 1/2026|2026-12-01||${money(71.98)}`);
+    expect(interpolate(text, legacy)).toBe('|||');
+    expect(interpolate(text, sampleInvoiceDetail())).toBe('|||');
+    expect(interpolate('{{var invoice.amountDue}}', correction)).toBe(money(0));
+  });
+});

@@ -127,7 +127,7 @@ function renderDetail(): void {
           <Route path="/returns/:id" element={<ReturnDetail />} />
         </Routes>
       </MemoryRouter>,
-      { session: adminSession({ permissions: ['returns:read'] }), presence: modulePresence({ present: ['returns'] }) },
+      { session: adminSession({ permissions: ['returns:read', 'returns:write', 'invoices:read'] }), presence: modulePresence({ present: ['returns', 'invoices'] }) },
     ),
     BUNDLE,
   );

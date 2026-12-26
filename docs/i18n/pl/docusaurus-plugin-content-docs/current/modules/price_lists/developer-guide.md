@@ -343,8 +343,14 @@ wstępnie wyliczoną **powierzchnię cen**.
   dla kupujących), w profilach jego waluty w jego kanałach przed zmianą i po niej (cennik dla
   wszystkich) albo w każdym profilu jego waluty (cennik cen bazowych); cena bazowa i zdarzenie
   produktu dotyczą produktu w każdym profilu (dla ceny bazowej — w zapisanych walutach); zdarzenie
-  kategorii — produktów z poddrzewa kategorii; zdarzenie atrybutu — produktów wybieranych przez
-  wiersze z tym atrybutem. Powierzchnia kupującego przechowuje tylko to, czym różni się od
+  atrybutu — produktów wybieranych przez wiersze z tym atrybutem. Zdarzenie kategorii nie dotyczy
+  żadnej ceny, bo wiersz pasuje do własnych przypisań produktu, a nie do drzewa. Może jednak zmienić
+  to, który tryb prezentacji wygrywa, więc oznacza produkty przypisane zarówno do kategorii z trybem
+  `none`, jak i do kategorii z innym trybem, gdy zmieniona kategoria jest jedną z tych dwóch albo leży
+  nad jedną z nich; gdy tryb prezentacji ma ponad 200 kategorii, oznacza produkty z poddrzewa
+  zmienionej kategorii. Worker czyta tylko ceny rdzenia: nakładka, której własny krok ceny czyta
+  drzewo kategorii i która dekoruje też `orderByUnitPrice`, sama odświeża swoją kolejność na podstawie
+  `category.updated.v1`. Powierzchnia kupującego przechowuje tylko to, czym różni się od
   powierzchni dla wszystkich, więc zmiana na poziomie wszystkich oznacza produkt w profilu
   kupującego tylko wtedy, gdy jeden z cenników profilu może ten produkt wybrać albo powierzchnia
   profilu ma dla niego wiersz — każdy inny kupujący wycenia ten produkt cennikami profilu dla
