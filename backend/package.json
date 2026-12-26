@@ -218,7 +218,7 @@
     "argon2": "^0.45.2",
     "awilix": "^14.0.2",
     "basic-ftp": "^6.2.6",
-    "bullmq": "^5.76.1",
+    "bullmq": "^6.9.0",
     "exceljs": "^4.4.0",
     "fast-xml-parser": "^5.12.1",
     "fastify": "^5.12.8",
