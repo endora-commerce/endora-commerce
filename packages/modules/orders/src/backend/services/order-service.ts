@@ -30,6 +30,8 @@ import {
   type RelatedPayerPolicyPort,
   type UsablePayer,
   isUuidShape,
+  pickMethodName,
+  taxRatesByProductType,
   type CartRecord,
 } from '@endora-commerce/contracts';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
@@ -893,7 +895,7 @@ export class OrderService {
 
   /**
    * How to pay, for the confirmation e-mail of an order that awaits a bank transfer (issue #3302);
-   * `null` for any other. Every copy carries it (coordinator's ruling). Best effort like the send
+   * `null` for any other. Every copy of the e-mail carries it. Best effort like the send
    * itself: with `invoices` off, or unable to answer, the e-mail says that the shop sends the details.
    */
   private async confirmationTransferDetails(order: Order): Promise<OrderTransferDetails | null> {
@@ -1407,20 +1409,11 @@ export class OrderService {
     // refused; the refusal is loud, and an audit six months later is not.
     const resolveTaxRate = this.resolveTaxRate;
     if (!resolveTaxRate) throw new MissingTaxAuthorityError();
-    const rateByType = new Map<string, number>();
-    for (const productType of new Set(
+    const rateByType = await taxRatesByProductType(
+      { vatStatus: input.vatStatus, country: input.taxCountry },
       items.map((it) => productById.get(it.productId)?.type ?? 'simple'),
-    )) {
-      const rate =
-        input.vatStatus === 'vat_payer'
-          ? await resolveTaxRate({
-              country: input.taxCountry,
-              productType,
-              vatStatus: input.vatStatus,
-            })
-          : 0;
-      rateByType.set(productType, rate);
-    }
+      resolveTaxRate,
+    );
     // Every product type in `items` seeded the map above, so a miss here is a
     // programming error rather than an unpriced line — and 0 is the only value
     // that cannot be mistaken for a resolved rate.
@@ -2895,13 +2888,13 @@ export class OrderService {
           deliveryMethodId: deliveryMethod.id,
           deliveryMethodSnapshot: {
             code: deliveryMethod.code,
-            name: this.anyValue(deliveryMethod.name),
+            name: pickMethodName(deliveryMethod.name, orderLanguage),
             cost: Number(deliveryMethod.cost),
           },
           paymentMethodId: paymentMethod.id,
           paymentMethodSnapshot: {
             code: paymentMethod.code,
-            name: this.anyValue(paymentMethod.name),
+            name: pickMethodName(paymentMethod.name, orderLanguage),
             kind: paymentMethod.kind,
             adapter: paymentMethod.adapter,
             additionalPrice: paymentSurcharge,
@@ -3612,11 +3605,6 @@ export class OrderService {
       languageCode,
     });
     return new Map([...texts].map(([id, text]) => [id, text.name]));
-  }
-
-  private anyValue(blob: Record<string, string>): string {
-    const k = Object.keys(blob)[0];
-    return k ? (blob[k] ?? '') : '';
   }
 }
 

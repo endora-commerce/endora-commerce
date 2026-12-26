@@ -479,6 +479,9 @@ groups*), `OrderExternalReference` (see *External system references*), and the
 `organizations.order_confirmation_emails` column (owned by `organizations`,
 read via a port). `OrderItem` snapshots the product + variant + unit price +
 tax rate at placement so historical orders survive pricing / catalog changes.
+The order keeps the names of its delivery and payment method the same way, in
+the language it was placed in; a method with no name in that language gives its
+`default` name, then the English one, then any other, as at checkout.
 It also copies the cart line's `price_source` — `agreed`, `base`, `catalogue`,
 `buyer` or `sale`, the price-book step (or the quote agreement) that priced the
 line — into `order_items.price_source`; the column is stored for reporting and
@@ -957,7 +960,12 @@ working.
 **Net and gross on the buyer's order.** The unit price and the subtotal are net, the
 line total and the total are gross, and each says so, whichever of the two the shop
 shows its prices in. An order the buyer's Organization pays for reads the same, and so
-does an order without VAT.
+does an order without VAT. The order confirmation e-mail names them the same way.
+
+**The payment surcharge.** When the payment method had an *Additional price*, the buyer's
+order, the order paid for by another Organization, the admin's order and the confirmation
+e-mail show it in a row of its own, so the rows add up to the total. Without one there is no
+row. Every order reply carries it as `paymentSurcharge`, `0` when there is none.
 
 **What does not carry groups.** Invoices, returns, reorder (it fills a basket),
 *order again as a quote request*, the cart and checkout, e-mails, webhooks and

@@ -25,7 +25,7 @@ import type { SettingsReadResult } from '@endora-commerce/platform/kernel';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import type { UrlAddressSourceRegistry } from './address-source-registry.js';
 import { ruleTier, type EntityTargetStanding } from './compiler.js';
-import { hopLanguages } from './hop-language.js';
+import { hopLanguages, withoutRepeatedPrefix } from './hop-language.js';
 import { pagesAtSource, pagesAtTarget, pageToCheck } from './source-page.js';
 import { parseHostList, URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
 import { naturalKeyHash } from './natural-key.js';
@@ -313,6 +313,12 @@ export class RuleValidator {
     if (sourcePath !== null && input.languageCode === null && refusals.length === 0) {
       const behind = this.behindLanguageRedirect(input, sourcePath, scoped, target);
       if (behind !== null) warnings.push(behind);
+    }
+
+    // --- A language rule whose target repeats a language prefix (issue #3263) -----------------
+    if (refusals.length === 0) {
+      const repeated = repeatedTargetPrefix(input, scoped);
+      if (repeated !== null) warnings.push(repeated);
     }
 
     const normalized: NormalizedRule | null =
@@ -863,6 +869,21 @@ export class RuleValidator {
     }
     return null;
   }
+}
+
+/** The warning for the first channel that would put the rule's language before a target already carrying a prefix. */
+function repeatedTargetPrefix(input: UrlRedirectRuleInput, scoped: readonly RuleValidatorChannel[]): UrlRedirectIssue | null {
+  if (input.languageCode === null || input.target.kind !== 'path') return null;
+  for (const channel of scoped) {
+    const targetPath = withoutRepeatedPrefix(input.target.path.trim(), input.languageCode, {
+      urlLanguages: channelUrlLanguages(channel),
+      aliases: channelUrlLanguageAliases(channel),
+    });
+    if (targetPath !== null) {
+      return issue('TARGET_REPEATS_LANGUAGE_PREFIX', { salesChannelId: channel.id, targetPath, languageCode: input.languageCode });
+    }
+  }
+  return null;
 }
 
 /**

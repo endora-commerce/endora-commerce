@@ -1,6 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
-  CATEGORY_URL_KEY_MAX,
   ERROR_CODES,
   categoryLogicalPath,
   categoryPath,
@@ -16,6 +15,7 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import { categoriesShownInChannel } from './category-channel-scope.js';
 import { liveCategoryKeysAt } from './category-storefront-paths.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
+import { cannotBeAKey } from './url-key-text.js';
 import { effectiveKeyAt, type KeyRowLike } from './url-key.service.js';
 
 /**
@@ -47,7 +47,7 @@ import { effectiveKeyAt, type KeyRowLike } from './url-key.service.js';
  *
  * Cost (research R-14): one statement per key looked up — the holder, its reachability and its key
  * rows on C together; a key outside the grammar costs the legacy statement first. A key no category
- * can hold (empty, over {@link CATEGORY_URL_KEY_MAX} code points, a `/` or a control character) is
+ * can hold (empty, over 160 code points, a `/` or a control character) is
  * refused before any read.
  */
 
@@ -133,11 +133,6 @@ const BY_LEGACY_SPELLING = (shown?: string): string =>
   ` h."open",`,
   shown,
 );
-
-/** A key no category can hold: refused before any read. */
-function cannotBeAKey(key: string): boolean {
-  return key.length === 0 || [...key].length > CATEGORY_URL_KEY_MAX || /[/\u0000-\u001f\u007f]/.test(key);
-}
 
 export class CategoryUrlKeyResolutionService {
   constructor(

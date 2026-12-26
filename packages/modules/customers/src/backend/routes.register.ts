@@ -12,6 +12,7 @@ import {
   SESSION_COOKIE_NAME,
   customerRegisterRequestSchema,
   requestScopeLanguage,
+  type CustomerEmailVerificationPort,
   type CustomerRegistrationOptionsResponse,
   type CustomerSignInCompletionPort,
 } from '@endora-commerce/contracts';
@@ -28,6 +29,8 @@ export interface CustomersRegisterDeps {
   registrationService: CustomerRegistrationService;
   /** What a completed sign-in does with the guest basket and comparison: a registration signs in (issue #3096). */
   signInCompletion: CustomerSignInCompletionPort;
+  /** Asks the new account to prove its address (issue #3174). */
+  emailVerification: CustomerEmailVerificationPort;
 }
 
 /** The signed-out basket's cookie, as `carts` sets it and the storefront forwards it. */
@@ -74,19 +77,31 @@ export async function registerCustomersRegisterRoutes(
     { schema: { body: customerRegisterRequestSchema } },
     async (request, reply) => {
       const body = customerRegisterRequestSchema.parse(request.body);
+      // Issue #652 (D-292) — the language the new account records, and the one
+      // it is written to in: the request's first tag resolved against its channel.
+      const language = registeringLanguage(request.headers['accept-language']);
       const result = await deps.registrationService.registerStandalone({
         email: body.email,
         password: body.password,
         firstName: body.firstName,
         lastName: body.lastName,
-        // Issue #652 (D-292) — the language the new account records: the
-        // request's first tag resolved against its channel.
-        preferredLanguage: registeringLanguage(request.headers['accept-language']),
+        preferredLanguage: language,
         ip: request.ip,
         ...(typeof request.headers['user-agent'] === 'string'
           ? { userAgent: request.headers['user-agent'] }
           : {}),
       });
+      // Not awaited: the account exists whatever becomes of the message, which
+      // the account page can send again.
+      void deps.emailVerification
+        .request({
+          customerAccountId: result.customerAccount.id,
+          salesChannelId: currentSalesChannel()?.id ?? null,
+          language,
+        })
+        .catch((err: unknown) => {
+          request.log.error({ err }, '[customers] the e-mail verification of a new account could not be asked for');
+        });
       setSessionCookie(reply, result.sessionCookieValue, result.sessionExpiresAt);
       // Never throws for a step that failed, so the account and its session stand.
       const { basketMerge, clearAnonymousCartCookie } = await deps.signInCompletion.complete({

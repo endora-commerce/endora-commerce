@@ -520,7 +520,9 @@ export class RuleService {
       refusals.push(...graphRefusals(report, body.flattenChains === true, ownId));
       // A target that is another rule's source: the chain or the loop says what to do about it.
       const chained = report.chains.some((chain) => chain.ruleId === ownId) || report.loops.some((loop) => loop.includes(ownId));
-      if (!chained && (await this.deps.validator.targetIsNoPage(input))) warnings.push({ code: 'TARGET_NOT_A_PAGE' });
+      // A target that repeats its language's prefix is told so, which says why no page is there.
+      const explained = warnings.some((warning) => warning.code === 'TARGET_REPEATS_LANGUAGE_PREFIX');
+      if (!chained && !explained && (await this.deps.validator.targetIsNoPage(input))) warnings.push({ code: 'TARGET_NOT_A_PAGE' });
       warnings.push(...this.graphWarnings(report, ownId));
     }
     return {

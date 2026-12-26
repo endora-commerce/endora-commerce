@@ -18,6 +18,7 @@ import {
   type OrdersProseKey,
   type OrdersTranslate,
 } from '../orders-prose.js';
+import { paymentSurchargeOf } from '../payment-surcharge.js';
 
 /**
  * Order-confirmation e-mail (feature 034). Sent after a successful checkout.
@@ -124,7 +125,7 @@ function paymentText(
   const line = renderers.payment.render(order.paymentRendererKey, {
     name: order.paymentMethodSnapshot.name,
     kind: order.paymentMethodSnapshot.kind,
-    additionalPrice: Number(order.paymentMethodSnapshot.additionalPrice ?? 0),
+    additionalPrice: paymentSurchargeOf(order),
     currency: order.currency,
   });
   const { transfer } = order;
@@ -158,6 +159,10 @@ function buildSummaryLines(
     `  ${labels.tax}: ${money(order.taxTotal, currency)}`,
     `  ${labels.delivery}: ${money(order.deliveryTotal, currency)}`,
   ];
+  const paymentSurcharge = paymentSurchargeOf(order);
+  if (paymentSurcharge > 0) {
+    summaryLines.push(`  ${labels.paymentSurcharge}: ${money(paymentSurcharge, currency)}`);
+  }
   if (discountTotal > 0) {
     summaryLines.push(`  ${labels.discount}: -${money(discountTotal, currency)}`);
   }

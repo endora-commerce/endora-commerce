@@ -29,6 +29,7 @@ import type {
   MembershipPort,
   CustomerAccountRoleCommandPort,
   CustomerAuthPort,
+  CustomerEmailVerificationPort,
   CustomerPasswordResetPort,
   CustomerRolePort,
   CustomerSignInCompletionPort,
@@ -126,6 +127,21 @@ import { OrganizationEffectivePriceListsService } from './services/organization-
 import { PasswordResetDelivery } from './services/password-reset-delivery.js';
 import { PasswordResetThrottleNotices, type ThrottleNoticeStore } from './services/password-reset-throttle-notices.js';
 import { InvitationCreateLimit, type InvitationCreateLimitStore } from './services/invitation-create-limit.js';
+import { EmailVerificationDelivery } from './services/email-verification-delivery.js';
+import { ownMailChannelId } from './services/mail-channel.js';
+import { EmailVerificationResendLimit } from './services/email-verification-resend-limit.js';
+import { createStorefrontOriginResolver } from './services/storefront-origin.js';
+import {
+  createEmailVerificationRequestProducer,
+  emailVerificationProcessor,
+  startEmailVerificationRequests,
+  type EmailVerificationJobLike,
+  type EmailVerificationRequestProducer,
+} from './workers/email-verification-request-worker.js';
+import {
+  CUSTOMER_EMAIL_VERIFICATION_DEFAULT,
+  CUSTOMER_EMAIL_VERIFICATION_EMAIL_CODE,
+} from './email-templates/customer-verification.js';
 import {
   createPasswordResetRequestProducer,
   passwordResetRequestProcessor,
@@ -455,6 +471,10 @@ export interface OrganizationsCradle {
   /** The storefront invitation limit, on the composition's Redis: one budget per Organization across processes. */
   readonly organizationsInvitationCreateLimit: InvitationCreateLimit;
   readonly organizationsPasswordResetProcessor: (job: PasswordResetRequestJobLike) => Promise<unknown>;
+  /** Issue #3174 — the verification e-mails' queue, its consumer's body, and *Send again*'s budgets. */
+  readonly organizationsEmailVerificationProducer: EmailVerificationRequestProducer;
+  readonly organizationsEmailVerificationProcessor: (job: EmailVerificationJobLike) => Promise<void>;
+  readonly organizationsEmailVerificationResendLimit: EmailVerificationResendLimit;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -741,6 +761,26 @@ export function registerModule(ctx: ModuleContext): void {
   );
 
   /**
+   * Issue #3174 — an account is asked to prove its address: `customers`' private
+   * registration, *Send again* and an address an administrator changed. The
+   * message is composed and sent by the queue's consumer below.
+   */
+  ctx.di.providePort<CustomerEmailVerificationPort>(
+    'customerEmailVerificationPort',
+    ctx
+      .asFunction(
+        ({ organizationsEmailVerificationProducer }: OrganizationsCradle): CustomerEmailVerificationPort => ({
+          request: async (input) => {
+            if (!(await organizationsEmailVerificationProducer.enqueue(input))) {
+              ctx.log.warn({}, '[organizations] no queue is composed; the e-mail verification request was not queued');
+            }
+          },
+        }),
+      )
+      .singleton(),
+  );
+
+  /**
    * Every composed process drops its role-cache entry when another announces a
    * role change (R-16). On the composition's one subscriber connection, as
    * `custom_fields` does; this module is non-deactivatable, so the hook needs
@@ -1016,6 +1056,10 @@ export function registerModule(ctx: ModuleContext): void {
             },
             invitationCreateLimit: {
               take: (organizationId) => cradle().organizationsInvitationCreateLimit.take(organizationId),
+            },
+            emailVerification: lazyPort<CustomerEmailVerificationPort>(ctx, 'customerEmailVerificationPort'),
+            emailVerificationResendLimit: {
+              admits: (account) => cradle().organizationsEmailVerificationResendLimit.admits(account),
             },
             exposeTestProbe: cradle().organizationsExposeTestProbe,
             // `specs/191-membership-join-requests/` WP-3 — the conflict policy,
@@ -1565,6 +1609,50 @@ export function registerModule(ctx: ModuleContext): void {
     });
   });
 
+  /** Issue #3174 — the verification e-mails, served from a queue as the password reset's are. */
+  ctx.di.register({
+    organizationsEmailVerificationProducer: ctx
+      .asFunction(({ moduleQueueRedis }: OrganizationsCradle) => createEmailVerificationRequestProducer(moduleQueueRedis))
+      .singleton(),
+    organizationsEmailVerificationResendLimit: ctx
+      .asFunction(({ redis }: OrganizationsCradle) => new EmailVerificationResendLimit({ redis, log: ctx.log }))
+      .singleton(),
+    organizationsEmailVerificationProcessor: ctx
+      .asFunction(({ emFactory, storefrontBaseUrl }: OrganizationsCradle) =>
+        emailVerificationProcessor(
+          new EmailVerificationDelivery({
+            emFactory,
+            accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            accountChannelId: async (organizationId) => {
+              const organization = await emFactory().findOne(Organization, { id: organizationId });
+              const own = organization ? ownMailChannelId(organization, await connectedChannels(organizationId)) : null;
+              return own ?? (await cradle().salesChannelResolutionPort.getSystemDefault()).id;
+            },
+            channelById: (salesChannelId) => cradle().salesChannelResolutionPort.getById(salesChannelId),
+            originFor: createStorefrontOriginResolver(
+              (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+              storefrontBaseUrl,
+            ),
+            templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
+            mailer: lazyPort<EmailMailerPort>(ctx, 'emailMailer'),
+            log: ctx.log,
+          }),
+        ),
+      )
+      .singleton(),
+  });
+  ctx.routes(async (app) => {
+    const queues = cradle();
+    app.addHook('onClose', () => queues.organizationsEmailVerificationProducer.close());
+    startEmailVerificationRequests({
+      process: queues.organizationsEmailVerificationProcessor,
+      processRunsWorkers: queues.processRunsWorkers,
+      moduleQueueRedis: queues.moduleQueueRedis,
+      // The job names an account, so the drain never logs its data.
+      attach: (worker) => ctx.worker(worker, { logJobData: false, logger: app.log }),
+    });
+  });
+
   /**
    * Feature 173 — the registration company lookup's two anonymous endpoints,
    * always registered; the switch is read per request (research R-16).
@@ -1687,6 +1775,7 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('new_org_registration', NEW_ORG_REGISTRATION_DEFAULT, 'organizations');
     defaults.register('organization_approved', ORGANIZATION_APPROVED_DEFAULT, 'organizations');
     defaults.register('organization_rejected', ORGANIZATION_REJECTED_DEFAULT, 'organizations');
+    defaults.register(CUSTOMER_EMAIL_VERIFICATION_EMAIL_CODE, CUSTOMER_EMAIL_VERIFICATION_DEFAULT, 'organizations');
     defaults.register(PASSWORD_RESET_EMAIL_CODE, PASSWORD_RESET_DEFAULT, 'organizations');
     // `specs/191-membership-join-requests/` `contracts/join-requests.md` §4.
     defaults.register(JOIN_REQUEST_EMAIL_CONFIRMATION_CODE, JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT, 'organizations');

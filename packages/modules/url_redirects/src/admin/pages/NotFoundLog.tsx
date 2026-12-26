@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { EyeOff, Plus, SearchX } from 'lucide-react';
-import type { UrlRedirectNotFoundEntry } from '@endora-commerce/contracts';
-import { ApiError, formatDateTime, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
+import type { UrlRedirectChannelStatus, UrlRedirectNotFoundEntry } from '@endora-commerce/contracts';
+import { ApiError, formatDateTime, useAdminName, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Badge, Button, Checkbox, EmptyState, InlineStatus, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import {
@@ -43,6 +43,7 @@ const sortFrom = (params: URLSearchParams): Sort => (params.get('sort') === 'las
 export function NotFoundLog(): ReactNode {
   const t = useTranslation('url_redirects');
   const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const number = useMemo(() => new Intl.NumberFormat(adminLanguageToLocale(language)), [language]);
   const canWrite = useAuth().hasPermission('url_redirects:write');
   const pager = useCursorPagination({ scope: 'url_redirects.not_found', maxPageSize: MAX_PAGE_SIZE });
@@ -57,7 +58,7 @@ export function NotFoundLog(): ReactNode {
   const resultsRef = useRef<HTMLDivElement>(null);
   useBreadcrumbTrail([{ label: t('pages.notFound.title') }]);
 
-  const [channels, setChannels] = useState<Array<{ id: string; code: string }> | null>(null);
+  const [channels, setChannels] = useState<readonly UrlRedirectChannelStatus[] | null>(null);
   const [channelId, setChannelId] = useState(() => searchParams.get('channelId') ?? '');
   const [sort, setSort] = useState<Sort>(() => sortFrom(searchParams));
   const [includeDismissed, setIncludeDismissed] = useState(() => searchParams.get('includeDismissed') === 'true');
@@ -74,10 +75,9 @@ export function NotFoundLog(): ReactNode {
     listChannelStatus()
       .then((list) => {
         if (!live) return;
-        const read = list.map((row) => ({ id: row.salesChannelId, code: row.code }));
-        setChannels(read);
-        setChannelId((current) => (read.some((c) => c.id === current) ? current : (read[0]?.id ?? '')));
-        if (read.length === 0) setLoad({ kind: 'ready' });
+        setChannels(list);
+        setChannelId((current) => (list.some((c) => c.salesChannelId === current) ? current : (list[0]?.salesChannelId ?? '')));
+        if (list.length === 0) setLoad({ kind: 'ready' });
       })
       .catch((error: unknown) => {
         if (live) setLoad({ kind: 'error', ...(error instanceof ApiError ? { message: error.envelope.error.message } : {}) });
@@ -233,8 +233,8 @@ export function NotFoundLog(): ReactNode {
           <>
             <Select aria-label={t('notFound.filter.channel')} className="w-auto" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
               {channels.map((channel) => (
-                <option key={channel.id} value={channel.id}>
-                  {channel.code}
+                <option key={channel.salesChannelId} value={channel.salesChannelId}>
+                  {adminName(channel.name, channel.code)}
                 </option>
               ))}
             </Select>
