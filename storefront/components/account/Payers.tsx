@@ -358,7 +358,8 @@ export function PayeesTable({
               <td>{link.taxId ?? '—'}</td>
               <td>{codeLabel(t, 'account.payers.linkState', link.state)}</td>
               <td>{windowOf(link, locale)}</td>
-              <td>{codeLabel(t, 'account.payers.terms', link.commercialTerms)}</td>
+              {/* Issue #3382 — said from the payer's side: "our" prices are the payer's. */}
+              <td>{codeLabel(t, 'account.payers.payeeTerms', link.commercialTerms)}</td>
               <td>
                 {link.state !== 'revoked' ? (
                   <form action={revokeAction}>
