@@ -94,7 +94,7 @@ describe('issue #3410 — quick-order import and SKU letter case', () => {
   });
 
   it('the read port every other caller uses stays exact by default', async () => {
-    const port = (h.container.cradle as { catalogProductReadPort: CatalogProductReadPort }).catalogProductReadPort;
+    const port = (h.container.cradle as never as { catalogProductReadPort: CatalogProductReadPort }).catalogProductReadPort;
     expect(await port.findBySkus([single.sku.toLowerCase()])).toEqual([]);
     expect(await port.findBySkus([single.sku.toLowerCase()], { liveOnly: true })).toEqual([]);
     expect((await port.findBySkus([single.sku])).map((p) => p.id)).toEqual([single.id]);

@@ -1,4 +1,5 @@
 import {
+  type CatalogSkuMatchOptions,
   evaluateOrderMinimums,
   LINE_QUANTITY_MAX,
   type OrderMinimumLine,
@@ -109,6 +110,12 @@ export interface QuickOrderCatalogLookup {
      * scope and, finding none, falls back to the audience filter.
      */
     salesChannelId?: string,
+    /**
+     * Issue #3410 — exact when absent. `matchCase: 'insensitive'` answers every live product whose
+     * SKU equals one of `skus` ignoring letter case, each with its stored SKU, filtered exactly as
+     * an exact match is, so the pipeline can count the candidates of a requested SKU.
+     */
+    options?: CatalogSkuMatchOptions,
   ): Promise<ProductLike[]>;
   /**
    * Variants whose own SKU matches one of `skus` (row referenced a variant
@@ -120,6 +127,8 @@ export interface QuickOrderCatalogLookup {
     audience: QuickOrderImportAudience,
     /** As {@link findProductsBySku}. */
     salesChannelId?: string,
+    /** As {@link findProductsBySku}: every live variant, when `'insensitive'`. */
+    options?: CatalogSkuMatchOptions,
   ): Promise<VariantBySku[]>;
   /** All variants under the given parent products (for attribute-column resolution). */
   findVariantsByParent(productIds: string[]): Promise<Array<VariantLike & { parentProductId: string }>>;
@@ -149,6 +158,35 @@ export interface QuickOrderImportVisibility {
     productIds: readonly string[];
     variantIds: readonly string[];
   }): Promise<{ productIds: ReadonlySet<string>; variantIds: ReadonlySet<string> }>;
+}
+
+/** What one pass of {@link QuickOrderImportPipeline} found, after the visibility filter. */
+interface Found {
+  products: ProductLike[];
+  variantsBySku: VariantBySku[];
+  /** Every variant of each product found, hidden ones included: whether a product has variants. */
+  parentVariants: Array<VariantLike & { parentProductId: string }>;
+  visibleParentVariants: Array<VariantLike & { parentProductId: string }>;
+  /** The product and variant ids the visibility filter was asked about, in this pass or before. */
+  asked: ReadonlySet<string>;
+  /** Those of {@link asked} it let through (all of them without a filter). */
+  visible: ReadonlySet<string>;
+}
+
+/** Issue #3410 — a live product or variant whose SKU equals a requested one ignoring letter case. */
+type LetterCaseMatch = { product: ProductLike } | { variant: VariantBySku };
+
+/** The two passes together, each row once. */
+function merge(exact: Found, letterCase: Found): Found {
+  const unique = <T extends { id: string }>(rows: readonly T[]): T[] => [...new Map(rows.map((r) => [r.id, r])).values()];
+  return {
+    products: unique([...exact.products, ...letterCase.products]),
+    variantsBySku: unique([...exact.variantsBySku, ...letterCase.variantsBySku]),
+    parentVariants: unique([...exact.parentVariants, ...letterCase.parentVariants]),
+    visibleParentVariants: unique([...exact.visibleParentVariants, ...letterCase.visibleParentVariants]),
+    asked: letterCase.asked,
+    visible: letterCase.visible,
+  };
 }
 
 interface Candidate {
@@ -234,39 +272,30 @@ export class QuickOrderImportPipeline {
     if (candidates.length === 0) return this.finalize([], rejected, 0, truncated, noWarnings);
 
     const skus = Array.from(new Set(candidates.map((c) => c.sku)));
-    const [foundProducts, foundVariantsBySku] = await Promise.all([
-      this.lookup.findProductsBySku(skus, opts.audience, opts.salesChannelId),
-      this.lookup.findVariantsBySku(skus, opts.audience, opts.salesChannelId),
-    ]);
+    const exact = await this.find(skus, opts);
 
-    // Variants of every parent product referenced by SKU (for attribute resolution).
-    const parentIds = foundProducts.map((p) => p.id);
-    const parentVariants = parentIds.length > 0 ? await this.lookup.findVariantsByParent(parentIds) : [];
+    // Issue #3410 — a SKU nothing answered as written is asked again ignoring letter case. Only a
+    // candidate this requester may see counts, so a SKU whose only exact match is hidden answers
+    // as if that product did not exist.
+    const productBySku = new Map(exact.products.map((p) => [p.sku, p]));
+    const variantBySku = new Map(exact.variantsBySku.map((v) => [v.sku, v]));
+    const unmatched = skus.filter((sku) => !productBySku.has(sku) && !variantBySku.has(sku));
+    const letterCase = unmatched.length > 0 ? await this.find(unmatched, opts, exact) : null;
+    const found = letterCase ? merge(exact, letterCase) : exact;
+    const byLowerSku = new Map<string, LetterCaseMatch[]>();
+    if (letterCase) {
+      const add = (sku: string, match: LetterCaseMatch): void => {
+        const key = sku.toLowerCase();
+        byLowerSku.set(key, [...(byLowerSku.get(key) ?? []), match]);
+      };
+      for (const product of letterCase.products) add(product.sku, { product });
+      for (const variant of letterCase.variantsBySku) add(variant.sku, { variant });
+    }
 
-    // Spec `product-visibility-rules` FR-104 (D19, US5-16) — for a restricted administrator, a
-    // product or variant they may not see is dropped here, before any row is judged, so its row
-    // falls through to the unknown-SKU answer below at its own place in `rejected`, and nothing
-    // after it — archived, ambiguous or unresolved, the merge, the minimums, the counts — can tell
-    // it from a SKU nobody sells. Through attribute columns (D1, FR-005, FR-033) a hidden variant
-    // of a visible product is dropped before the columns are matched, so it answers exactly as a
-    // combination no variant has (`variant_not_resolved`) and never makes a row ambiguous. A
-    // product that has variants but none the administrator may see is never taken for a simple
-    // product: its rows answer `variant_not_resolved`.
-    const visible = opts.visibility
-      ? await opts.visibility.filterVisible({
-          productIds: [...new Set(foundProducts.map((p) => p.id))],
-          variantIds: [...new Set([...foundVariantsBySku.map((v) => v.id), ...parentVariants.map((v) => v.id)])],
-        })
-      : null;
-    const products = visible ? foundProducts.filter((p) => visible.productIds.has(p.id)) : foundProducts;
-    const variantsBySku = visible ? foundVariantsBySku.filter((v) => visible.variantIds.has(v.id)) : foundVariantsBySku;
-    const hasVariants = new Set(parentVariants.map((v) => v.parentProductId));
-    const visibleParentVariants = visible ? parentVariants.filter((v) => visible.variantIds.has(v.id)) : parentVariants;
-
-    const productBySku = new Map(products.map((p) => [p.sku, p]));
-    const variantBySku = new Map(variantsBySku.map((v) => [v.sku, v]));
+    const { products, variantsBySku } = found;
+    const hasVariants = new Set(found.parentVariants.map((v) => v.parentProductId));
     const variantsByParent = new Map<string, Array<VariantLike & { parentProductId: string }>>();
-    for (const v of visibleParentVariants) {
+    for (const v of found.visibleParentVariants) {
       const list = variantsByParent.get(v.parentProductId) ?? [];
       list.push(v);
       variantsByParent.set(v.parentProductId, list);
@@ -276,66 +305,85 @@ export class QuickOrderImportPipeline {
     const productById = new Map(products.map((p) => [p.id, p]));
 
     const resolvedLines: ResolvedLine[] = [];
-    for (const c of candidates) {
-      const product = productBySku.get(c.sku);
-      if (product) {
-        if (!isPurchasable(product)) {
-          rejected.push({ line: c.line, raw: c.raw, reason: 'product_archived' });
-          continue;
-        }
-        const variants = variantsByParent.get(product.id) ?? [];
-        const resolution = resolveVariant(variants, c.attributes);
-        if (resolution.kind === 'no_variants' && hasVariants.has(product.id)) {
-          // Every variant it has is hidden from this administrator.
-          rejected.push({ line: c.line, raw: c.raw, reason: 'variant_not_resolved' });
-        } else if (resolution.kind === 'no_variants') {
-          resolvedLines.push({
-            line: c.line,
-            raw: c.raw,
-            sku: product.sku,
-            productId: product.id,
-            variantId: null,
-            resolvedVariantSku: null,
-            quantity: c.quantity,
-          });
-        } else if (resolution.kind === 'resolved') {
-          resolvedLines.push({
-            line: c.line,
-            raw: c.raw,
-            sku: product.sku,
-            productId: product.id,
-            variantId: resolution.variantId,
-            resolvedVariantSku: resolution.variantSku,
-            quantity: c.quantity,
-          });
-        } else if (resolution.kind === 'ambiguous') {
-          rejected.push({ line: c.line, raw: c.raw, reason: 'variant_ambiguous' });
-        } else {
-          rejected.push({ line: c.line, raw: c.raw, reason: 'variant_not_resolved' });
-        }
-        continue;
+    const judgeProduct = (c: Candidate, product: ProductLike): void => {
+      if (!isPurchasable(product)) {
+        rejected.push({ line: c.line, raw: c.raw, reason: 'product_archived' });
+        return;
       }
-
-      const variant = variantBySku.get(c.sku);
-      if (variant) {
-        const parent = productById.get(variant.parentProductId);
-        if (parent && !isPurchasable(parent)) {
-          rejected.push({ line: c.line, raw: c.raw, reason: 'product_archived' });
-          continue;
-        }
+      const variants = variantsByParent.get(product.id) ?? [];
+      const resolution = resolveVariant(variants, c.attributes);
+      if (resolution.kind === 'no_variants' && hasVariants.has(product.id)) {
+        // Every variant it has is hidden from this administrator.
+        rejected.push({ line: c.line, raw: c.raw, reason: 'variant_not_resolved' });
+      } else if (resolution.kind === 'no_variants') {
         resolvedLines.push({
           line: c.line,
           raw: c.raw,
-          sku: variant.sku,
-          productId: variant.parentProductId,
-          variantId: variant.id,
-          resolvedVariantSku: variant.sku,
+          sku: product.sku,
+          productId: product.id,
+          variantId: null,
+          resolvedVariantSku: null,
           quantity: c.quantity,
         });
+      } else if (resolution.kind === 'resolved') {
+        resolvedLines.push({
+          line: c.line,
+          raw: c.raw,
+          sku: product.sku,
+          productId: product.id,
+          variantId: resolution.variantId,
+          resolvedVariantSku: resolution.variantSku,
+          quantity: c.quantity,
+        });
+      } else if (resolution.kind === 'ambiguous') {
+        rejected.push({ line: c.line, raw: c.raw, reason: 'variant_ambiguous' });
+      } else {
+        rejected.push({ line: c.line, raw: c.raw, reason: 'variant_not_resolved' });
+      }
+    };
+    const judgeVariant = (c: Candidate, variant: VariantBySku): void => {
+      const parent = productById.get(variant.parentProductId);
+      if (parent && !isPurchasable(parent)) {
+        rejected.push({ line: c.line, raw: c.raw, reason: 'product_archived' });
+        return;
+      }
+      resolvedLines.push({
+        line: c.line,
+        raw: c.raw,
+        sku: variant.sku,
+        productId: variant.parentProductId,
+        variantId: variant.id,
+        resolvedVariantSku: variant.sku,
+        quantity: c.quantity,
+      });
+    };
+
+    for (const c of candidates) {
+      const product = productBySku.get(c.sku);
+      if (product) {
+        judgeProduct(c, product);
         continue;
       }
-
-      rejected.push({ line: c.line, raw: c.raw, reason: 'product_not_found' });
+      const variant = variantBySku.get(c.sku);
+      if (variant) {
+        judgeVariant(c, variant);
+        continue;
+      }
+      // Issue #3410 — without an exact match, one candidate in another letter case is the match;
+      // two or more are not, and the row says why.
+      const matches = byLowerSku.get(c.sku.toLowerCase()) ?? [];
+      const [only] = matches;
+      if (matches.length === 1 && only) {
+        if ('product' in only) judgeProduct(c, only.product);
+        else judgeVariant(c, only.variant);
+        continue;
+      }
+      rejected.push({
+        line: c.line,
+        raw: c.raw,
+        reason: 'product_not_found',
+        ...(matches.length > 1 ? { ambiguousLetterCase: true } : {}),
+      });
     }
 
     const { recognized: merged, mergedCount } = this.mergeDuplicates(resolvedLines, rejected);
@@ -358,6 +406,68 @@ export class QuickOrderImportPipeline {
     const judged = this.judgeMinimums(merged, rules, opts.audience);
     rejected.push(...judged.rejected);
     return this.finalize(judged.recognized, rejected, mergedCount, truncated, judged.warningCount);
+  }
+
+  /**
+   * The products and variants `skus` name — exactly, or ignoring letter case when `earlier` (the
+   * exact pass) is given — with every variant of each product found, narrowed for a restricted
+   * administrator (spec `product-visibility-rules` FR-104, D19, US5-16).
+   *
+   * A product or variant the filter hides is dropped here, before any row is judged, so its row
+   * falls through to the unknown-SKU answer at its own place in `rejected`, and nothing after it —
+   * archived, ambiguous or unresolved, the merge, the minimums, the counts — can tell it from a SKU
+   * nobody sells. Through attribute columns (D1, FR-005, FR-033) a hidden variant of a visible
+   * product is dropped before the columns are matched, so it answers exactly as a combination no
+   * variant has (`variant_not_resolved`) and never makes a row ambiguous. A product that has
+   * variants but none the administrator may see is never taken for a simple product: its rows
+   * answer `variant_not_resolved`.
+   *
+   * Issue #3410 — the letter-case pass asks the filter only about what the exact pass did not
+   * already judge: a row it found again keeps that verdict.
+   */
+  private async find(
+    skus: string[],
+    opts: { audience: QuickOrderImportAudience; salesChannelId?: string; visibility?: QuickOrderImportVisibility },
+    earlier?: Found,
+  ): Promise<Found> {
+    const [foundProducts, foundVariantsBySku] = earlier
+      ? await Promise.all([
+          this.lookup.findProductsBySku(skus, opts.audience, opts.salesChannelId, { matchCase: 'insensitive' }),
+          this.lookup.findVariantsBySku(skus, opts.audience, opts.salesChannelId, { matchCase: 'insensitive' }),
+        ])
+      : await Promise.all([
+          this.lookup.findProductsBySku(skus, opts.audience, opts.salesChannelId),
+          this.lookup.findVariantsBySku(skus, opts.audience, opts.salesChannelId),
+        ]);
+    const judged = (id: string): boolean => earlier?.asked.has(id) ?? false;
+
+    // Variants of every parent product referenced by SKU (for attribute resolution).
+    const parentIds = [...new Set(foundProducts.map((p) => p.id).filter((id) => !judged(id)))];
+    const parentVariants = parentIds.length > 0 ? await this.lookup.findVariantsByParent(parentIds) : [];
+
+    const productIds = parentIds;
+    const variantIds = [
+      ...new Set([...foundVariantsBySku.map((v) => v.id).filter((id) => !judged(id)), ...parentVariants.map((v) => v.id)]),
+    ];
+    const visible =
+      opts.visibility && (!earlier || productIds.length > 0 || variantIds.length > 0)
+        ? await opts.visibility.filterVisible({ productIds, variantIds })
+        : null;
+    const sees = (id: string, ids: ReadonlySet<string> | undefined): boolean =>
+      judged(id) ? (earlier?.visible.has(id) ?? false) : !ids || ids.has(id);
+
+    return {
+      products: foundProducts.filter((p) => sees(p.id, visible?.productIds)),
+      variantsBySku: foundVariantsBySku.filter((v) => sees(v.id, visible?.variantIds)),
+      parentVariants,
+      visibleParentVariants: visible ? parentVariants.filter((v) => visible.variantIds.has(v.id)) : parentVariants,
+      asked: new Set([...(earlier?.asked ?? []), ...productIds, ...variantIds]),
+      visible: new Set([
+        ...(earlier?.visible ?? []),
+        ...productIds.filter((id) => !visible || visible.productIds.has(id)),
+        ...variantIds.filter((id) => !visible || visible.variantIds.has(id)),
+      ]),
+    };
   }
 
   /**
