@@ -25,6 +25,7 @@ interface FakeOrg {
   vatValidatedAt: Date | null;
   vatValidationProvider: string | null;
   vatValidationOutcome: string | null;
+  registeredAddress: { country: string } | null;
 }
 
 const ORG_ID = '00000000-0000-4000-8000-00000000a001';
@@ -39,6 +40,7 @@ function company(over: Partial<FakeOrg> = {}): FakeOrg {
     vatValidatedAt: new Date('2026-11-01T10:00:00Z'),
     vatValidationProvider: 'mf_pl',
     vatValidationOutcome: 'validated',
+    registeredAddress: { country: 'PL' },
     ...over,
   };
 }
@@ -69,18 +71,18 @@ function context(org: FakeOrg | null, options: { held?: boolean; flushError?: un
 
 describe('organization.tax_id.change', () => {
   it('is the audited action on the organization itself', () => {
-    const command = makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL1234567890' } });
+    const command = makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL5260000005' } });
     expect(command).toMatchObject({ action: 'organization.tax_id.change', objectType: 'organization', objectId: ORG_ID });
   });
 
   it('changes the tax ID in place, resets the VAT validation and audits names only', async () => {
     const org = company();
     const { ctx, statements, flushed } = context(org);
-    const command = makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'pl 123-456-78-90' } });
+    const command = makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'pl 526-000-00-05' } });
 
     const outcome = await command.run(ctx);
 
-    expect(org.taxId).toBe('PL1234567890');
+    expect(org.taxId).toBe('PL5260000005');
     expect(org).toMatchObject({ vatValidatedAt: null, vatValidationProvider: null, vatValidationOutcome: null });
     expect(flushed()).toBe(1);
     // The row is locked first, then the scope is read inside the same transaction (FR-026).
@@ -90,7 +92,7 @@ describe('organization.tax_id.change', () => {
     expect(outcome.result).toEqual({ organization: org, changed: true });
     expect(outcome.before).toBeNull();
     expect(outcome.after).toEqual({ changedFields: ['taxId'], vatStatusReset: true, taxIdScope: 'global' });
-    expect(JSON.stringify([outcome.before, outcome.after])).not.toMatch(/PL5260250995|PL1234567890|1234567890/);
+    expect(JSON.stringify([outcome.before, outcome.after])).not.toMatch(/PL5260250995|PL5260000005|5260000005/);
     // `audit-state.md` §6 — the recorded keys are the module's allowlist.
     for (const key of Object.keys(outcome.after ?? {})) expect(ORGANIZATION_AUDIT_KEYS.has(key), key).toBe(true);
   });
@@ -98,7 +100,7 @@ describe('organization.tax_id.change', () => {
   it('emits organization.tax_id_changed.v1 with the id and no tax ID', async () => {
     const org = company();
     const { ctx } = context(org);
-    const command = makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL1234567890' } });
+    const command = makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL5260000005' } });
     const outcome = await command.run(ctx);
     const event = command.event?.(outcome.result);
     expect(event?.eventName).toBe(ORGANIZATION_TAX_ID_CHANGED);
@@ -127,7 +129,7 @@ describe('organization.tax_id.change', () => {
     ] as const) {
       const { ctx, flushed } = context(org);
       await expect(
-        makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL1234567890' } }).run(ctx),
+        makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL5260000005' } }).run(ctx),
       ).rejects.toMatchObject({
         statusCode: 409,
         code: ERROR_CODES.ORGANIZATION_TAX_ID_CHANGE_REFUSED,
@@ -140,7 +142,7 @@ describe('organization.tax_id.change', () => {
   it('answers 404 for an organization that does not exist', async () => {
     const { ctx } = context(null);
     await expect(
-      makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL1234567890' } }).run(ctx),
+      makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL5260000005' } }).run(ctx),
     ).rejects.toMatchObject({ statusCode: 404, code: ERROR_CODES.NOT_FOUND });
   });
 
@@ -148,7 +150,7 @@ describe('organization.tax_id.change', () => {
     const org = company();
     const { ctx, flushed } = context(org, { held: true });
     await expect(
-      makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL1234567890' } }).run(ctx),
+      makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL5260000005' } }).run(ctx),
     ).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS });
     expect(flushed()).toBe(0);
   });
@@ -160,9 +162,63 @@ describe('organization.tax_id.change', () => {
     ]) {
       const { ctx } = context(company(), { flushError: Object.assign(new Error('refused'), error) });
       await expect(
-        makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL1234567890' } }).run(ctx),
+        makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL5260000005' } }).run(ctx),
       ).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS });
     }
+  });
+
+  // Issue #3292 — a new Polish tax id is checked; the stored one never is.
+  describe('a Polish tax id’s check digit (#3292)', () => {
+    it('refuses a new id with a wrong check digit: 422 ORGANIZATION_TAX_ID_INVALID on taxId, nothing written', async () => {
+      const org = company();
+      const { ctx, flushed } = context(org);
+      const err = await makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: '123-456-78-90' } })
+        .run(ctx)
+        .then(
+          () => null,
+          (e: unknown) => e as { statusCode: number; code: string; details: unknown; message: string },
+        );
+      expect(err).toMatchObject({
+        statusCode: 422,
+        code: ERROR_CODES.ORGANIZATION_TAX_ID_INVALID,
+        details: { field: 'taxId', problem: 'tax_id_checksum' },
+        message: 'Check the tax ID: the last digit does not match.',
+      });
+      expect(flushed()).toBe(0);
+      expect(org.taxId).toBe('PL5260250995');
+    });
+
+    it('re-sending a stored id that fails the check is the same-value no-op', async () => {
+      const org = company({ taxId: 'PL1234567890' });
+      const { ctx, flushed } = context(org);
+      const outcome = await makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'pl 123-456-78-90' } }).run(ctx);
+      expect(outcome).toMatchObject({ skipAudit: true, result: { changed: false } });
+      expect(flushed()).toBe(0);
+    });
+
+    it('is not refused when only the PL prefix differs from the stored id', async () => {
+      const org = company({ taxId: 'PL1234567890' });
+      const { ctx } = context(org);
+      await makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: '123-456-78-90' } }).run(ctx);
+      expect(org.taxId).toBe('1234567890');
+    });
+
+    it('leaves another country’s id alone, even for a Polish registered address', async () => {
+      const org = company();
+      const { ctx } = context(org);
+      await makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'DE123456789' } }).run(ctx);
+      expect(org.taxId).toBe('DE123456789');
+    });
+
+    it('checks digits without a prefix by the stored registered country', async () => {
+      const german = company({ registeredAddress: { country: 'DE' } });
+      await makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: '1234567890' } }).run(context(german).ctx);
+      expect(german.taxId).toBe('1234567890');
+      const polish = company();
+      await expect(
+        makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: '1234567890' } }).run(context(polish).ctx),
+      ).rejects.toMatchObject({ statusCode: 422 });
+    });
   });
 
   it('builds each refusal with its token and a sentence', () => {

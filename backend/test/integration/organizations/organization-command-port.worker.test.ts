@@ -9,6 +9,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/186-aggregate-ports/` T024 (issue #1821, US1a) — an ERP-style worker
@@ -34,8 +35,7 @@ describe('organizationCommandPort from a worker (186 T024)', () => {
   let port: OrganizationCommandPort;
   let channel: string;
   const stamp = Date.now().toString().slice(-8);
-  let seq = 0;
-  const taxId = (): string => `PL186W${stamp}${(seq++).toString().padStart(3, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
   const asWorker = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('test: ERP customer-master sync', fn);
 
   const input = (name: string, extra: { parentId?: string; status?: 'active' | 'pending_verification' } = {}) => ({

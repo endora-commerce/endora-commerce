@@ -54,6 +54,14 @@ const STILL_NOINDEX = (route: string): string =>
 
 export const entries: Readonly<Record<string, ClientFetchLedgerEntry>> = {
   // --- Checkout. Every one of these is on a route Phase 2 declared `noindex`.
+  'storefront/components/checkout/BillingTaxIdInput.tsx#invalid': {
+    firstPaint: false,
+    reason:
+      'Issue #3292 — the effect fetches nothing: it runs the contracts\' pure tax-ID rule on what the ' +
+      'buyer typed, and `invalid` only shows a field message under the billing tax ID on `/checkout`, ' +
+      'which Phase 2 declared `noindex`.',
+    retiredBy: STILL_NOINDEX('/checkout'),
+  },
   // --- Comparison. Both routes are `noindex`; the header toggle is not.
   'storefront/components/ComparisonTable.tsx#error': {
     firstPaint: false,

@@ -41,7 +41,7 @@ import { registrationValidationRow } from '../registry-lookup/registration-snaps
 import { assertWithinJoinRequestLimit, dailyWindowStart } from './join-request-daily-limit.js';
 import type { RegistrationConflictDecision } from './registration-conflict-policy.js';
 import { TaxIdLookupService, type TaxIdLookupResolution } from './tax-id-lookup-service.js';
-import { runOrganizationWrite, taxIdExistsRefusal } from './organization-write.js';
+import { assertTaxIdAcceptable, runOrganizationWrite, taxIdExistsRefusal } from './organization-write.js';
 
 export interface OrganizationEvents extends Record<string, EventBase> {
   'organization.registered.v1': EventBase & { organizationId: string };
@@ -309,6 +309,14 @@ export class RegistrationService {
       throw new HttpError(409, ERROR_CODES.EMAIL_ALREADY_REGISTERED, 'An account with this email already exists.');
     }
     const customFieldValues = await this.validateCustomFieldGroups(req, context.language);
+    // Issue #3292 — from the input alone, before the tax ID is looked up, so a wrong last digit is
+    // the same 422 whether a company holds that number, several do, none does, or joining is off
+    // (coordinator ruling on the review of #3335). A company whose stored number is wrong is joined
+    // by an operator's invitation, or after the operator corrects the number.
+    assertTaxIdAcceptable(
+      { taxId: req.organization.taxId, country: req.organization.registeredAddress.country },
+      'organization.taxId',
+    );
 
     // `specs/177-tax-id-scope/` FR-024 — through the one tax-ID lookup, which
     // normalises the input; D-290 / OD-11 — stored, checked and echoed in the

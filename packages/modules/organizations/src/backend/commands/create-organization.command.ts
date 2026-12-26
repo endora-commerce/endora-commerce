@@ -4,6 +4,7 @@ import {
   ERROR_CODES,
   isCustomFieldValidationFailure,
   normalizeTaxId,
+  sameTaxId,
   type AdminOrganizationCreateBody,
   type CustomFieldValuePort,
   type OrganizationCreateHookData,
@@ -16,7 +17,7 @@ import { Organization } from '../entities/organization.entity.js';
 import type { OrganizationTreeService } from '../services/organization-tree-service.js';
 import { taxIdConflictOf } from '../services/tax-id-conflict.js';
 import { TaxIdScopeService } from '../services/tax-id-scope-service.js';
-import { taxIdExistsRefusal } from '../services/organization-write.js';
+import { assertTaxIdAcceptable, taxIdExistsRefusal } from '../services/organization-write.js';
 import { ORGANIZATION_CREATED_FIELDS, presentFields } from '../services/organization-audit-state.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 
@@ -131,6 +132,11 @@ export function makeCreateOrganizationCommand(
         parent = await em.findOne(Organization, { id: input.parentId, deletedAt: null });
         if (!parent) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Parent organization not found.');
         if (!deps.tree) throw new Error('organization.create: a parent needs the tree service.');
+      }
+      // Issue #3292 — before anything is written. A branch that shares its parent's stored id is not
+      // entering a new one, and a stored id is never questioned (review of #3335).
+      if (!(parent && sameTaxId(parent.taxId, input.taxId))) {
+        assertTaxIdAcceptable({ taxId: input.taxId, country: input.registeredAddress.country }, 'taxId');
       }
       // A branch joins its parent's tree; anything else roots a tree of its own.
       const rootId = parent ? parent.path.split('/').filter(Boolean)[0]! : organizationId;

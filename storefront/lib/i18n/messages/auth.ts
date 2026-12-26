@@ -49,6 +49,8 @@ export const auth = defineMessages({
     'auth.register.organizationLegend': 'Organization',
     'auth.register.legalName': 'Legal name',
     'auth.register.taxId': 'Tax ID',
+    // Issue #3292 — a Polish tax id whose last digit does not match.
+    'auth.register.taxIdChecksum': 'Check the tax ID: the last digit does not match.',
     'auth.register.street': 'Street',
     'auth.register.country': 'Country',
     'auth.register.ownerLegend': 'Account owner',
@@ -278,6 +280,7 @@ export const auth = defineMessages({
     'auth.register.organizationLegend': 'Organizacja',
     'auth.register.legalName': 'Pełna nazwa firmy',
     'auth.register.taxId': 'NIP',
+    'auth.register.taxIdChecksum': 'Sprawdź numer NIP: ostatnia cyfra się nie zgadza.',
     'auth.register.street': 'Ulica',
     'auth.register.country': 'Kraj',
     'auth.register.ownerLegend': 'Właściciel konta',

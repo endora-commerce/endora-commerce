@@ -19,6 +19,7 @@ import { organizationTreePath, staleReachGovernorRows } from '../../helpers/orga
 import { OrganizationTreeService } from '../../../../packages/modules/organizations/src/backend/services/organization-tree-service.js';
 import { SalesRepAssignmentService } from '../../../../packages/modules/organizations/src/backend/services/sales-rep-assignment-service.js';
 import { reachExcludedQuery } from '../../../../packages/modules/organizations/src/backend/services/admin-tenant-scope.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Issue #305 — the reach rule exists once.
@@ -218,7 +219,6 @@ describe('#305 — canSeeOrganization and the excluded set are one rule', () => 
     const T2 = randomUUID();
     const tree: Record<string, string> = {};
     let channelId = '';
-    let created = 0;
 
     const admin = (method: 'POST' | 'DELETE', url: string, payload?: Record<string, unknown>) =>
       h.app.inject({ method, url, cookies: { b2b_session: 'stub-admin-session' }, ...(payload ? { payload } : {}) });
@@ -228,11 +228,10 @@ describe('#305 — canSeeOrganization and the excluded set are one rule', () => 
       return status === 204 ? {} : (res.json() as { data: Record<string, unknown> }).data;
     };
     const create = async (label: string): Promise<string> => {
-      created += 1;
       const data = await ok(
         admin('POST', '/api/v1/admin/organizations', {
           name: `R955 ${label} ${stamp}`,
-          taxId: `PL955${stamp}${String(created).padStart(3, '0')}`,
+          taxId: `PL${uniqueNip()}`,
           registeredAddress: { street: 'ul. Nowa 1', city: 'Kraków', postalCode: '30-001', country: 'PL' },
           salesChannelIds: [channelId],
         }),

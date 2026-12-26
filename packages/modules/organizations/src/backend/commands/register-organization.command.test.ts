@@ -61,7 +61,7 @@ function request(): RegisterOrganizationRequest {
   return {
     organization: {
       name: 'Acme',
-      taxId: 'PL1234567890',
+      taxId: 'PL1234563218',
       registeredAddress: { street: 'Main 1', city: 'Warsaw', postalCode: '00-001', country: 'PL' },
     },
     firstUser: {

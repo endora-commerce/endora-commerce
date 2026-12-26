@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   ERROR_CODES,
   normalizeTaxId,
+  sameTaxId,
   type OrganizationChangeTaxIdInput,
   type OrganizationTaxIdChangedEvent,
   type OrganizationTaxIdChangeHookData,
@@ -12,7 +13,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { Organization } from '../entities/organization.entity.js';
 import { taxIdConflictOf } from '../services/tax-id-conflict.js';
 import { TaxIdScopeService } from '../services/tax-id-scope-service.js';
-import { taxIdExistsRefusal } from '../services/organization-write.js';
+import { assertTaxIdAcceptable, taxIdExistsRefusal } from '../services/organization-write.js';
 import { taxIdAvailableFor } from './create-organization.command.js';
 
 /** The event name, as `OrganizationEvents` declares it. */
@@ -112,6 +113,10 @@ export function makeChangeTaxIdCommand(params: {
       const taxId = normalizeTaxId(input.taxId);
       if (taxId === org.taxId) {
         return { result: { organization: org, changed: false }, skipAudit: true };
+      }
+      // Issue #3292 — only a new value is checked: the stored one, however it is written, never is.
+      if (!sameTaxId(org.taxId, input.taxId)) {
+        assertTaxIdAcceptable({ taxId: input.taxId, country: org.registeredAddress?.country ?? null }, 'taxId');
       }
 
       const rootId = org.path.split('/').filter(Boolean)[0] ?? org.id;

@@ -1099,6 +1099,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           <ChangeTaxIdForm
             organizationId={org.id}
             currentTaxId={org.taxId ?? null}
+            registeredCountry={org.registeredAddress?.country ?? null}
             canValidate={canValidateTaxId}
             onCancel={(): void => setChangingTaxId(false)}
             onChanged={(result: ChangeTaxIdResult): void => {

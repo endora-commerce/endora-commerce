@@ -11,6 +11,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `organizationCommandPort.setCustomFieldValues` (published as
@@ -88,13 +89,14 @@ describe('organizationCommandPort.setCustomFieldValues — a registration subscr
     });
     try {
       const suffix = `${stamp.replace(/[a-f]/g, '9')}${(seq++).toString().padStart(2, '0')}`;
+      const taxId = `PL${uniqueNip()}`;
       const res = await h.app.inject({
         method: 'POST',
         url: '/api/v1/organizations/register',
         payload: {
           organization: {
             name: `Write port ${stamp}`,
-            taxId: `PL177W${suffix}`,
+            taxId,
             registeredAddress: { street: 'ul. Nowa 1', city: 'Kraków', postalCode: '30-001', country: 'PL' },
           },
           firstUser: {
@@ -108,7 +110,7 @@ describe('organizationCommandPort.setCustomFieldValues — a registration subscr
       });
       expect(res.statusCode, res.body).toBe(202);
       const outcome = await settled;
-      const organizationId = outcome.status === 'fulfilled' ? outcome.value.id : await idOf(`PL177W${suffix}`);
+      const organizationId = outcome.status === 'fulfilled' ? outcome.value.id : await idOf(taxId);
       return { organizationId, outcome };
     } finally {
       off();

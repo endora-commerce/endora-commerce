@@ -147,9 +147,9 @@ describe('Change tax ID — on the organization page', () => {
     expect(within(dialog).getByText(EN['changeTaxId.explanation']!)).toBeInTheDocument();
     const field = taxIdField(dialog);
     expect(field.value).toBe('PL5260250995');
-    fireEvent.change(field, { target: { value: ' pl 526-025-11-77 ' } });
+    fireEvent.change(field, { target: { value: ' pl 526-025-11-73 ' } });
     fireEvent.blur(field);
-    expect(field.value).toBe('PL5260251177');
+    expect(field.value).toBe('PL5260251173');
   });
 
   it('links a length error to its field and sends nothing', async () => {
@@ -169,7 +169,7 @@ describe('Change tax ID — on the organization page', () => {
     postSpy.mockRejectedValue(new ApiError(409, { error: { code: 'ORGANIZATION_TAX_ID_EXISTS', message: 'Taken.' } } as never));
     render();
     const dialog = await openDialog();
-    fireEvent.change(taxIdField(dialog), { target: { value: 'PL5260251177' } });
+    fireEvent.change(taxIdField(dialog), { target: { value: 'PL5260251173' } });
     submit(dialog);
     const field = taxIdField(dialog);
     await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
@@ -184,7 +184,7 @@ describe('Change tax ID — on the organization page', () => {
     );
     render();
     const dialog = await openDialog();
-    fireEvent.change(taxIdField(dialog), { target: { value: 'PL5260251177' } });
+    fireEvent.change(taxIdField(dialog), { target: { value: 'PL5260251173' } });
     submit(dialog);
     expect(await within(dialog).findByText('Refused here.')).toBeInTheDocument();
   });
@@ -194,15 +194,15 @@ describe('Change tax ID — on the organization page', () => {
     postSpy.mockImplementation(() => new Promise((r) => (finish = r)));
     render();
     const dialog = await openDialog();
-    fireEvent.change(taxIdField(dialog), { target: { value: 'PL5260251177' } });
+    fireEvent.change(taxIdField(dialog), { target: { value: 'PL5260251173' } });
     submit(dialog);
     const submitButton = within(dialog).getByRole('button', { name: EN['changeTaxId.submit']! });
     await waitFor(() => expect(submitButton).toHaveAttribute('aria-busy', 'true'));
     expect(postSpy).toHaveBeenCalledWith(`/api/v1/admin/organizations/${ORG_ID}/change-tax-id`, {
-      taxId: 'PL5260251177',
+      taxId: 'PL5260251173',
       validateTaxId: true,
     });
-    current = { ...COMPANY, taxId: 'PL5260251177' };
+    current = { ...COMPANY, taxId: 'PL5260251173' };
     finish({ data: current, changed: true, vatValidation: { outcome: 'validated', provider: 'mf_pl' } });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText(EN['changeTaxId.success.validated']!)).toBeInTheDocument();
@@ -221,11 +221,11 @@ describe('Change tax ID — on the organization page', () => {
     render(['customers:read', 'organizations:change-tax-id']);
     const dialog = await openDialog();
     expect(within(dialog).queryByLabelText(EN['changeTaxId.field.validate']!)).toBeNull();
-    fireEvent.change(taxIdField(dialog), { target: { value: 'PL5260251177' } });
+    fireEvent.change(taxIdField(dialog), { target: { value: 'PL5260251173' } });
     submit(dialog);
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(`/api/v1/admin/organizations/${ORG_ID}/change-tax-id`, {
-        taxId: 'PL5260251177',
+        taxId: 'PL5260251173',
         validateTaxId: false,
       }),
     );

@@ -4,6 +4,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { Organization } from '../../helpers/package-entities.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { commandMiddlewareFixtureObserved } from '../../../src/apps/example/modules/command_middleware_fixture/backend.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/189-command-middleware/` T030 (FR-012, FR-020, FR-033; spec US1, US3)
@@ -28,8 +29,7 @@ describe('command middleware on the composed platform, on and off (189 T030)', (
   let h: BackendServerHandle;
   let channel: string;
   const stamp = Date.now().toString().slice(-8);
-  let seq = 0;
-  const taxId = (): string => `PL189M${stamp}${(seq++).toString().padStart(2, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
 
   const createBody = (name: string): Record<string, unknown> => ({
     name,

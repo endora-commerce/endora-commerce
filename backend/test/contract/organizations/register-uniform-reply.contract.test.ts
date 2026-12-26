@@ -4,6 +4,7 @@ import { ERROR_CODES, registerOrganizationResponseSchema } from '@endora-commerc
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `POST /api/v1/organizations/register` answers every tax ID the same way: one
@@ -66,7 +67,7 @@ describe('POST /api/v1/organizations/register — one reply for every tax ID', (
     };
   }
 
-  const freeTaxId = () => `PL8${stamp}${seq++}`.slice(0, 12);
+  const freeTaxId = () => `PL${uniqueNip()}`;
   const register = (payload: object) => h.app.inject({ method: 'POST', url: REGISTER, payload });
   const company = () => seedAdHocOrganization(h.em().fork(), `Uniform Existing ${stamp} ${seq++}`);
   const mailTo = (to: string) => mailer.sent.filter((m) => m.to === to);

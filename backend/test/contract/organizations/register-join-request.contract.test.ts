@@ -4,6 +4,7 @@ import { SalesChannel, type OrganizationReadPort } from '@endora-commerce/platfo
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/191-membership-join-requests/` WP-3 over HTTP — T039 (FR-050, FR-106,
@@ -110,7 +111,7 @@ describe('POST /api/v1/organizations/register — the join path (191 WP-3)', () 
     expect(refused.json()).toEqual(RECEIVED);
     await expect(accountOf(refusedPayload.firstUser.email)).rejects.toThrow('no account');
 
-    const created = await register(body(`PL7${stamp}${seq++}`.slice(0, 12)));
+    const created = await register(body(`PL${uniqueNip()}`));
     expect(created.statusCode, created.body).toBe(202);
     expect(created.json()).toEqual(RECEIVED);
   });
