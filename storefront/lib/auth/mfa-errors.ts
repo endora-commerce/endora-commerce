@@ -60,6 +60,7 @@ export const SECURITY_ERRORS = defineUrlErrors({
     MFA_SOCIAL_PROVIDER_ALREADY_LINKED: 'account.socialLinks.error.providerAlreadyLinked',
     CURRENT_PASSWORD_INVALID: 'account.password.error.CURRENT_PASSWORD_INVALID',
   },
-  own: { FAILED: 'auth.security.failed', ...LINK_ERROR_KEYS },
+  // Issue #3248 — the storefront cannot seal the cookies the steps pass on (`cookie-secret.ts`).
+  own: { FAILED: 'auth.security.failed', MFA_UNAVAILABLE: 'auth.mfa.unavailable', ...LINK_ERROR_KEYS },
   generic: 'FAILED',
 });
