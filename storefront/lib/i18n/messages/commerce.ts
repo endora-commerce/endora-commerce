@@ -114,6 +114,12 @@ export const commerce = defineMessages({
     'commerce.cart.approval.previousRejectedRestored':
       'Its items have been restored to this cart so you can change it and submit it again.',
     'commerce.cart.readOnlyNote': 'Your role does not allow changing the cart. You can still view it and order it.',
+    'commerce.cart.previousOrganization.carried':
+      'Your organization has changed. We moved the products in your cart; the prices and availability are those of your new organization.',
+    'commerce.cart.previousOrganization.nothingCarried':
+      'Your organization has changed. The products in your previous cart cannot be bought there.',
+    'commerce.cart.previousOrganization.quote':
+      'Your organization has changed. Your previous cart was made from a quote for your previous organization, so it was not moved.',
     'commerce.cart.upsells.heading': 'You might also need',
     'commerce.cart.banner.qrCreated': "We've sent your cart to sales as a new quote request.",
     'commerce.cart.banner.listAdded': 'Saved line to your "{list}" list.',
@@ -300,6 +306,8 @@ export const commerce = defineMessages({
     'commerce.error.CART_QUANTITY_INVALID': 'This quantity cannot be ordered. Change it and try again.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
+    'commerce.error.VERSION_CONFLICT.cart_organization_changed':
+      'Your organization changed while you were ordering. Review your cart and place the order again.',
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'The basket prices and delivery method must use one currency. Review the basket; if its prices match, choose a delivery method in that currency.',
     'commerce.error.CART_APPROVAL_NOT_REQUIRED':
       'Your role lets you place orders without approval, so this cart does not need to be sent for approval. Place the order directly.',
@@ -479,6 +487,12 @@ export const commerce = defineMessages({
     'commerce.cart.approval.previousRejectedRestored':
       'Jego pozycje zostały przywrócone do tego koszyka, więc możesz go poprawić i wysłać ponownie.',
     'commerce.cart.readOnlyNote': 'Twoja rola nie pozwala zmieniać koszyka. Możesz go przeglądać i zamówić.',
+    'commerce.cart.previousOrganization.carried':
+      'Zmieniła się Twoja organizacja. Produkty z koszyka przenieśliśmy; obowiązują dla nich ceny i dostępność nowej organizacji.',
+    'commerce.cart.previousOrganization.nothingCarried':
+      'Zmieniła się Twoja organizacja. Produktów z poprzedniego koszyka nie można w niej kupić.',
+    'commerce.cart.previousOrganization.quote':
+      'Zmieniła się Twoja organizacja. Poprzedni koszyk powstał z oferty dla poprzedniej organizacji, dlatego nie został przeniesiony.',
     'commerce.cart.upsells.heading': 'Możesz też potrzebować',
     'commerce.cart.banner.qrCreated': 'Twój koszyk został wysłany do działu sprzedaży jako nowe zapytanie ofertowe.',
     'commerce.cart.banner.listAdded': 'Pozycja została zapisana na liście „{list}”.',
@@ -662,6 +676,8 @@ export const commerce = defineMessages({
     'commerce.error.CART_QUANTITY_INVALID': 'Tej ilości nie można zamówić. Zmień ją i spróbuj ponownie.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',
+    'commerce.error.VERSION_CONFLICT.cart_organization_changed':
+      'Twoja organizacja zmieniła się w trakcie składania zamówienia. Sprawdź koszyk i złóż zamówienie ponownie.',
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'Ceny w koszyku i metoda dostawy muszą być w jednej walucie. Sprawdź koszyk; jeśli ceny są w jednej walucie, wybierz metodę dostawy w tej walucie.',
     'commerce.error.CART_APPROVAL_NOT_REQUIRED':
       'Twoja rola pozwala składać zamówienia bez akceptacji, więc tego koszyka nie trzeba wysyłać do akceptacji. Złóż zamówienie bezpośrednio.',

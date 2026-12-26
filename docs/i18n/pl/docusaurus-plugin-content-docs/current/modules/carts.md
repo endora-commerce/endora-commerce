@@ -185,7 +185,33 @@ wpisów `line_added`). Nigdy nie zmienia koszyka, który już istnieje, nie powt
 opróżni przywrócony koszyk, i nie przenosi kodu rabatowego — członek stosuje go ponownie. Członek,
 którego rola nie ma już uprawnienia *Tworzenie i edycja koszyków* (`carts.create`), nie dostaje
 przywróconych pozycji, ale nadal widzi informację o odrzuceniu. Sam odrzucony koszyk pozostaje bez
-zmian.
+zmian. Nowy koszyk i jego pozycje są zapisywane razem, więc żaden odczyt nie pokaże go najpierw
+pustego.
+
+## Gdy kupujący zmienia organizację {#when-the-buyer-changes-organization}
+
+Używany koszyk zawsze należy do bieżącej organizacji kupującego. Po zatwierdzonej prośbie o
+dołączenie, przypisaniu przez operatora albo odłączeniu następny odczyt koszyka zamyka koszyk
+organizacji, z której kupujący odszedł, i otwiera nowy w bieżącej organizacji. Dotyczy to też
+koszyka, który przed aktualizacją pozostał w niewłaściwej organizacji; niczego nie trzeba uruchamiać.
+
+- **Co przechodzi.** Produkt, wariant, jednostka opakowania i ilość, a każda pozycja jest dodawana
+  tak, jak kupujący dodałby ją teraz: ze sprawdzeniem dostępności i z ceną nowej organizacji.
+  Pozycja, której nie można w niej kupić, jest pomijana i wymieniona na stronie koszyka.
+- **Co nie przechodzi.** Kod rabatowy, płatnik, akceptacja, uzgodniona cena. Z koszyka utworzonego z
+  oferty nie przechodzi nic, bo oferta należy do poprzedniej organizacji; strona koszyka o tym
+  informuje.
+- **Stary koszyk** zostaje w poprzedniej organizacji ze statusem `abandoned`. Nie jest o nim wysyłane
+  powiadomienie i żadna aktywność go nie przywraca. Jeśli czekał na akceptację, prośba jest wycofywana,
+  gdy tylko kupujący odejdzie.
+- **Uprawnienie.** Członek, którego rola nie ma uprawnienia *Tworzenie i edycja koszyków*
+  (`carts.create`), dostaje pusty koszyk.
+- **W trakcie składania zamówienia.** Zamówienie ze starego koszyka jest odrzucane z kodem
+  `409 VERSION_CONFLICT` (`details.code`: `cart_organization_changed`), a kupujący wraca do koszyka.
+
+`GET /api/v1/cart` zwraca `previousOrganization` — `{ carriedLineCount, skippedLines,
+quoteLeftBehind }` — dopóki kupujący nie zmieni nowego koszyka. Połączenie organizacji samo przenosi
+koszyki członków i pozostają one bez zmian.
 
 Składanie zamówienia egzekwuje akceptację: koszyk członka, który nie jest `approved` — nigdy
 nieprzekazany, czekający na akceptującego albo odrzucony — zostaje odrzucony przy składaniu
@@ -285,7 +311,7 @@ role.
   Każda zmiana stanu trafia też do istniejącej tabeli `audit_log_entries`, na wspólną oś czasu
   audytu platformy: zmiany wykonywane jako polecenia (przekazanie do akceptacji, akceptacja,
   odrzucenie, odrzucenie przez administratora, każde dodanie, zmiana i usunięcie pozycji,
-  scalenie koszyka gościa przy logowaniu, przywrócenie pozycji odrzuconego koszyka oraz ponowne
+  scalenie koszyka gościa przy logowaniu, otwarcie koszyka z pozycjami wcześniejszego oraz ponowne
   uzbrojenie akceptacji, które te zmiany pozycji wywołują) zapisuje tam Command Bus, a pozostałe
   zmiany `AuditPort`.
 
@@ -413,8 +439,8 @@ koszyk gościa pozostaje `active` ze swoim tokenem i pozycjami. Logowanie się u
    zmieniają status, ale zgodnie ze specyfikacją nie wywołują powiadomienia).
 6. Błędy wysyłki powiadomień nie cofają zmiany statusu.
 
-Przywrócenie: każda aktywność kupującego (otwarcie strony, dodanie, usunięcie, zmiana ilości, kupon)
-w koszyku `abandoned` przywraca go do `active` i czyści `abandonment_notified_at`, aby następny cykl
+Przywrócenie: otwarcie strony koszyka (`touch`), gdy kupujący nie ma aktywnego koszyka, przywraca jego
+ostatni koszyk oznaczony przez wyszukiwanie jako `abandoned` do `active` i czyści `abandonment_notified_at`, aby następny cykl
 porzucenia mógł ponownie wysłać powiadomienie.
 
 Wyszukiwanie uruchamia się samo: harmonogram zadań BullMQ `carts.abandonment.sweep` odpala je co 15
@@ -590,8 +616,9 @@ odrzucenie, oznaczenie jako porzucony, zamiana na zapytanie ofertowe i z niego, 
 zakupów). Każdy wiersz trafia też do wspólnej tabeli `audit_log_entries`, w tej samej transakcji:
 dla koszyka przekazanego do akceptacji, zaakceptowanego, odrzuconego przez akceptującego lub
 odrzuconego przez administratora platformy, dla każdej dodanej, zmienionej lub usuniętej pozycji,
-dla koszyka gościa scalonego przy logowaniu i dla przywrócenia pozycji odrzuconego koszyka — po
-jednym wpisie na każdą pozycję partii — zapisuje go Command Bus, a dla pozostałych działań
+dla koszyka gościa scalonego przy logowaniu — po jednym wpisie na każdą pozycję partii — oraz raz dla
+koszyka otwartego z pozycjami odrzuconego koszyka albo koszyka poprzedniej organizacji zapisuje go
+Command Bus, a dla pozostałych działań
 `CartAuditService`. Wpis w dzienniku audytu zawiera tylko kody stanów; powód i szczegóły zostają w
 wierszu koszyka w tej tabeli. Dlatego tabela koszyków to kanoniczny, zdenormalizowany widok, z którego
 korzystają panele „Historia koszyka” administratora organizacji i administratora platformy.
