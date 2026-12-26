@@ -1435,6 +1435,14 @@ export interface OrderReturnedQuantity {
    */
   discount: string;
   /**
+   * The default refund of the line in those cases, gross and before anything
+   * was withheld (issue #3406), summed, as a two-place decimal string. A document
+   * of the kept goods charges at a VAT rate what was paid there less it, so it
+   * equals the money kept to the grosz. Absent: the document computes from the
+   * kept quantities alone, which can be 0.01 more.
+   */
+  refund?: string;
+  /**
    * What those cases withheld for the line (issue #854, owner ruling of
    * 2026-11-07: the amount withheld on a return is part of the goods' price, at
    * the goods' VAT rate) — per case line, its stored default refund less what

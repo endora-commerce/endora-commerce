@@ -143,8 +143,9 @@ function returnAll(lines: readonly Line[], cases: ReadonlyArray<Record<string, n
       orderItemId: e.orderItemId,
       quantity: e.quantity,
       discount: e.defaultDiscountAmount,
+      refund: e.defaultRefundAmount,
     }));
-    const kept = keptGoods(items, returned).map((k) => ({ net: k.net, rate: k.item.taxRate }));
+    const kept = keptGoods(items, returned, chargeParts).map((k) => ({ net: k.net, rate: k.item.taxRate }));
     const chargesKept = chargesLeft({
       deliveryTotal: charges.delivery,
       paymentSurcharge: charges.surcharge,
@@ -240,8 +241,10 @@ describe('the documents of a return of a discounted order agree (#3406)', () => 
     if (free >= 0) {
       const l = lines[free]!;
       const gross = vatByRate([{ net: lineAmountHalfUp(l.price, l.quantity), rate: l.rate }], 'fraction').gross;
+      // The others keep their price, or have a discount of their own beside it.
+      const halved = next(2) === 0;
       lines.forEach((line, i) => {
-        line.discount = i === free ? gross : '0.00';
+        line.discount = i === free ? gross : halved ? lineAmountHalfUp(lineAmountHalfUp(line.price, line.quantity), '0.5') : '0.00';
       });
     }
     const left = new Map(lines.map((l) => [l.id, l.quantity]));
@@ -296,6 +299,23 @@ describe('the documents of a return of a discounted order agree (#3406)', () => 
         expect(states.at(-1)!.refunded).toBe('0.00');
       }
     }
+  });
+
+  // A line that cost nothing comes back: nothing is refunded, and what is kept must not round up past what was paid.
+  it('a free line comes back for 0.00: a proforma stays at the money kept', () => {
+    const dear: Line[] = [
+      { id: 'a', price: '1597.49', rate: '0.08', quantity: 1, discount: '1725.29' },
+      { id: 'b', price: '672.44', rate: '0.08', quantity: 3, discount: '726.23' },
+    ];
+    const first = returnAll(dear, [{ a: 1 }]);
+    expect([first[0]!.refunded, first[0]!.invoicedAfter]).toEqual(['1452.47', '1452.47']);
+
+    const beside: Line[] = [
+      { id: 'a', price: '32.0762', rate: '0.08', quantity: 5, discount: '173.21' },
+      { id: 'b', price: '78.5188', rate: '0.08', quantity: 1, discount: '50.00' },
+    ];
+    const second = returnAll(beside, [{ a: 4 }], { delivery: '28.70', surcharge: '0.00' });
+    expect([second[0]!.refunded, second[0]!.invoicedAfter]).toEqual(['63.50', '63.50']);
   });
 
   // No net gives some gross amounts when the VAT is the net times the rate: at 23 %,

@@ -11,6 +11,8 @@ The refund, the corrective invoice and a proforma issued after the return now ag
 
 An amount withheld on a return is now placed on the proforma beside the delivery and the surcharge of its VAT rate. The total could be 0.01 off.
 
+A free line that comes back refunds 0.00, and a proforma issued afterwards stays at what was paid. It could be 0.01 more.
+
 An order placed before the upgrade is refunded as before: its record does not say which products a discount came from.
 
-`OrderReturnContextLine` gains the optional `discountAmount`, what the discount took off the line, gross. An overlay that builds this context and does not set it keeps the old split by value.
+`OrderReturnContextLine` gains the optional `discountAmount`, what the discount took off the line, gross. An overlay that builds this context and does not set it keeps the old split by value. `OrderReturnedQuantity` gains the optional `refund`, the default refund of the line; without it a proforma after a return can be 0.01 more than the money kept.

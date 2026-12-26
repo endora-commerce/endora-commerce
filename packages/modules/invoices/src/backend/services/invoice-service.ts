@@ -274,7 +274,8 @@ export class InvoiceService {
     const fullValue = kind === 'invoice';
     const allReturned = (await this.returnRefunds?.returnedQuantitiesFor(orderId)) ?? [];
     const returned = fullValue ? allReturned.filter((r) => r.deliveryRefused === true) : allReturned;
-    const raw: RawOrderLine[] = keptGoods(items, returned).map(({ item: it, quantity, discountNet }) =>
+    const kept = keptGoods(items, returned, order.chargeLines ?? []);
+    const raw: RawOrderLine[] = kept.map(({ item: it, quantity, discountNet }) =>
       goodsDocumentLine(
         {
           orderItemId: it.id,
@@ -322,7 +323,7 @@ export class InvoiceService {
     // after it credit what was refunded, leaving what was withheld charged.
     // Nor does it for a refused parcel, whose goods it leaves off (above).
     const reductions = kind === 'proforma' ? ((await this.returnRefunds?.priceReductionsFor(orderId)) ?? []) : [];
-    for (const adjustment of fullValue ? [] : priceAdjustmentLines(items, returned, reductions, parts)) {
+    for (const adjustment of fullValue ? [] : priceAdjustmentLines(items, returned, reductions, parts, kept)) {
       const product = adjustment.item.productSnapshot?.name ?? names['lines.item'];
       const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
       if (adjustment.kind === 'retained') {
