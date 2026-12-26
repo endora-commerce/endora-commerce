@@ -84,7 +84,12 @@ export class SettlementAttempts {
       if (isPresent('invoices')) return (await issuedCorrections.findByIdempotencyKey(returnCaseId)) ? 'corrected' : 'allowed';
       return isOff('invoices') && decision?.createCorrection !== false ? 'invoices_off' : 'allowed';
     };
-    return { amount: Number(record.amount), reported: Number(record.reported), notMade: await notMade() };
+    return {
+      amount: Number(record.amount),
+      reported: Number(record.reported),
+      notMade: await notMade(),
+      ...(record.otherStatedMade ? { otherStatedMade: true as const } : {}),
+    };
   }
 
   /** Whether the owner of a resolution's money can be asked for it now. */

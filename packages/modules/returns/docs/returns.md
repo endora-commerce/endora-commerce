@@ -894,13 +894,20 @@ issued, and the day. Closing the case clears it.
   - **No refund was made** (`refundNotMade: true`): the case is settled another way.
     The audit log records it (`refundStatedNotMade`). `refundUnconfirmed.notMade`
     says when it is not taken: the provider has reported a refund on the payment
-    that may be this one (`partly_reported`; the page shows both amounts), the
+    that may be this one (`partly_reported`; the page shows both amounts. If the
+    refund is not at the provider, make it there by hand and state that it was
+    made), the
     corrective invoice was issued (`corrected`), or `invoices` is switched off and
     may know of one (`invoices_off`). Switch it on then; a settlement that issues
     no corrective invoice does not need it.
 
-  A refund the provider has reported in full since counts as made: *Finish the
-  settlement* then ends the case without asking the gateway.
+  A refund the provider has reported in full since counts as made when it is the
+  payment's only one and nothing was reported before it: *Finish the settlement*
+  then ends the case without asking the gateway. A refund of the same amount made
+  in the provider's panel meanwhile reads the same, so record a refund made there
+  on its case. The page also warns when another refund of the payment was stated
+  as made by hand (`otherStatedMade`): the reported amounts then say nothing about
+  this one.
 - **When it is dropped.** If no money can have moved — the gateway definitely refused the
   refund, or `payments` refused it before asking the gateway — the decision is
   dropped and the case is settled afresh. This holds for a repeated attempt too,

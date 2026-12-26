@@ -260,8 +260,37 @@ describe('payments — the per-key refund ledger (#1630)', () => {
     answer = timesOut;
     await expect(refund(orderId, 100, key)).rejects.toThrow('gateway timeout');
     expect(await viewOf(key)).toMatchObject({ state: 'pending', reported: '0.00' });
+    // Something more was reported: this refund, or another one made there. The operator says which.
     await reports(paymentId!, '200.00');
-    expect(await viewOf(key)).toMatchObject({ state: 'issued' });
+    expect(await viewOf(key)).toMatchObject({ state: 'pending', reported: '100.00' });
+  });
+
+  it('does not take the late report of an earlier refund for this one', async () => {
+    const { orderId, paymentId } = await paidGatewayOrder('300.00');
+    await reports(paymentId!, '50.00'); // made in the provider's panel
+    answer = issued;
+    const first = randomUUID();
+    await refund(orderId, 100, first); // its report is on the way
+    const key = randomUUID();
+    answer = timesOut;
+    await expect(refund(orderId, 50, key)).rejects.toThrow('gateway timeout');
+    await reports(paymentId!, '150.00'); // the first refund's, not this one's
+    expect(await viewOf(key)).toEqual({ amount: '50.00', currency: 'PLN', state: 'pending', reported: '50.00', otherStatedMade: false });
+    answer = issued;
+    await refund(orderId, 50, key);
+    expect(calls, 'the gateway is asked').toHaveLength(3);
+  });
+
+  it('says when another refund of the payment is known only by the word of an operator', async () => {
+    const { orderId, paymentId } = await paidGatewayOrder('300.00');
+    const [stated, key] = [randomUUID(), randomUUID()];
+    answer = timesOut;
+    for (const k of [stated, key]) await expect(refund(orderId, 100, k)).rejects.toThrow('gateway timeout');
+    expect(await viewOf(key)).toMatchObject({ otherStatedMade: false });
+    await withSystemScope('test: state it was made', () => port.stateMade(stated, { externalReference: 're_x', refundedOn: '2026-01-15' }));
+    // This one's report reads as the stated one's.
+    await reports(paymentId!, '100.00');
+    expect(await viewOf(key)).toMatchObject({ state: 'pending', reported: '0.00', otherStatedMade: true });
   });
 
   it('records what the operator states was made, once', async () => {

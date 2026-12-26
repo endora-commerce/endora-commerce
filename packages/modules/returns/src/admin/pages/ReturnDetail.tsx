@@ -8,7 +8,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
-import { NO_REFUND_MADE, NotMadeRefused, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
+import { NO_REFUND_MADE, NotMadeRefused, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
@@ -982,6 +982,7 @@ export function ReturnDetail(): ReactNode {
                     {refundMade && <RefundMadeFields value={refundMade} onChange={setRefundMade} />}
                   </>
                 )}
+                {prefill.refundUnconfirmed.notMade === 'allowed' && <OtherStatedMadeWarning prefill={prefill} />}
                 {prefill.refundUnconfirmed.notMade === 'allowed' ? (
                   <label className="flex items-center gap-2 text-sm" htmlFor="refundNotMade">
                     <Checkbox

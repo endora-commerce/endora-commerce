@@ -18,7 +18,7 @@ import {
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { SettlementDecisionView, SettlementPrefill, SettlementResult } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
-import { NO_REFUND_MADE, NotMadeRefused, RefundMadeFields, completeRefundMade, type RefundMade } from './RefundStatements.js';
+import { NO_REFUND_MADE, NotMadeRefused, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from './RefundStatements.js';
 
 /**
  * A settlement that was started and not finished (issue #2903). What it
@@ -196,6 +196,7 @@ export function UnfinishedSettlementCard({
             <div className="space-y-2">
               {prefill.refundUnconfirmed.notMade === 'allowed' ? (
                 <>
+                  <OtherStatedMadeWarning prefill={prefill} />
                   <p id="refundUnconfirmedHint" className="text-sm">{tr('detail.refundUnconfirmed.check')}</p>
                   <Button size="sm" variant="outline" disabled={busy} aria-describedby="refundUnconfirmedHint" onClick={onRefundNotMade}>
                     {tr('detail.refundUnconfirmed.settleAnew')}

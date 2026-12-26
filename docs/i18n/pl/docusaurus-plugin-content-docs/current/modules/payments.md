@@ -153,9 +153,11 @@ klucz jest wyszukiwany w zapisach zwrotów (`payment_refund_records`, jeden wier
   `recorded` to kwota, o którą poproszono za pierwszym razem.
 - **Klucz nadal oczekujący** — wywołanie bramki skończyło się bez odpowiedzi albo błędem, którego nic nie
   potwierdza — jest wysyłany do bramki ponownie z tym samym kluczem, aby moduł bramki go rozpoznał.
-  Chyba że operator płatności zgłosił już ten zwrot: jego webhook podnosi zwróconą kwotę płatności, a gdy
-  mieści ona ten zwrot ponad to, co zgłoszono przed nim, ponad pozostałe zwroty zamówienia i pozostałe
-  oczekujące, klucz liczy się jako zwrócony i bramka nie jest pytana.
+  Chyba że operator płatności zgłosił już ten zwrot: jego webhook podnosi zwróconą kwotę płatności. Gdy
+  mieści ona cały ten zwrot, niczego nie zgłoszono przed nim, a płatność nie ma innego zapisanego zwrotu,
+  klucz liczy się jako zwrócony i bramka nie jest pytana. W każdym innym przypadku kwota może należeć do
+  innego zwrotu, zgłoszonego późno albo dwa razy, i o tym, co się stało, oświadcza pracownik sklepu po
+  sprawdzeniu u operatora płatności.
 - **Klucz, którego zwrotu na pewno nie wykonano**, jest ograniczany ponownie jak nowy.
 
 Moduł bramki odpowiada `failed` tylko wtedy, gdy bramka na pewno odmówiła zwrotu, zanim ruszyły
