@@ -178,13 +178,13 @@ describe('organization carts list — issue #751', () => {
   });
 
   it.each([
-    ['en-US', 'net'],
-    ['pl-PL', 'netto'],
-  ])('labels the total as net, as the cart page does (%s)', async (l, net) => {
+    ['en-US', 'net', 'PLN\\s10\\.00'],
+    ['pl-PL', 'netto', '10,00\\s*zł'],
+  ])('labels the total as net, as the cart page does (%s)', async (l, net, amount) => {
     locale = l;
     carts = [summary('c1', 'pending')];
     const html = await render();
-    expect(html).toMatch(new RegExp(`10,00\\s*zł<span[^>]*>${net}</span>`));
+    expect(html).toMatch(new RegExp(`${amount}<span[^>]*>${net}</span>`));
   });
 });
 
@@ -276,5 +276,18 @@ describe('organization carts list — a failed read (issue #658)', () => {
     const html = await render({ approval: 'pending' });
     expect(html).toMatch(/<a[^>]*href="\/organization\/carts\?approval=pending"[^>]*>Try again<\/a>/);
     expect(html).not.toContain(RAW);
+  });
+});
+
+describe('organization carts list — amounts in the page language (issue #3385)', () => {
+  it.each([
+    ['en-US', 'PLN 149.49', '149,49'],
+    ['pl-PL', '149,49 zł', 'PLN 149.49'],
+  ])('formats the cart total in %s', async (l, shown, absent) => {
+    locale = l;
+    carts = [{ ...summary('c1', 'pending'), total: { amount: 149.49, currency: 'PLN' } }];
+    const html = (await render()).replaceAll('\u00a0', ' ');
+    expect(html).toContain(shown);
+    expect(html).not.toContain(absent);
   });
 });
