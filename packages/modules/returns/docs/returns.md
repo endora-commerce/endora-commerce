@@ -633,7 +633,7 @@ still names.
   return and every complaint are unchanged.
 
   On an invoiced order, the correction credits the delivery and the surcharge on
-  lines of their own, at the VAT rate the invoice charged them at (0 % today).
+  lines of their own, at the VAT rates the invoice charged them at.
   When everything came back and was refunded, the invoice nets to zero. On an
   order not invoiced yet, the invoice issued later charges the delivery and the
   surcharge in full, and the withdrawal's correction issued straight after it

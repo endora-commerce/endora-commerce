@@ -19,6 +19,7 @@ import { Invoice } from '../entities/invoice.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { InvoiceCommandRunner, InvoiceDomainEventEmitter } from './invoice-service.js';
+import { chargeRefundByPart } from './charges-left.js';
 import { makeCorrectInvoiceCommand } from '../commands/invoice-issue.commands.js';
 import {
   shouldHoldForVendorNumber,
@@ -30,6 +31,8 @@ import { refuseDuplicateInvoiceNumber } from './duplicate-number-refusal.js';
 // it. Naming it from `@endora-commerce/contracts` keeps that direction while removing the
 // import: the implementor no longer depends on the declarer's directory.
 import type {
+  OrderChargeLine,
+  OrderReadPort,
   CorrectionLineBasis,
   CorrectiveInvoiceInput,
   CorrectiveInvoicePort,
@@ -68,6 +71,11 @@ interface LineProse {
 /** The smaller of two decimals. */
 function minDecimal(a: string, b: string): string {
   return compareDecimals(a, b) <= 0 ? a : b;
+}
+
+/** The greater of two decimals, as the first one's text when they are equal. */
+function maxDecimal(a: string, b: string): string {
+  return compareDecimals(a, b) >= 0 ? a : b;
 }
 
 /** One corrected line's amounts, as the `invoice_lines` columns store them. */
@@ -120,15 +128,30 @@ export class CorrectionExceedsChargeRemainingError extends Error {
 /** The order charges a correction may credit (issue #876), named as `invoice_lines.line_kind` names their lines. */
 export type CorrectionChargeKind = 'delivery' | 'payment_surcharge';
 
-/** One order charge a correction credits (issue #876). */
+/**
+ * One order charge a correction credits, at one VAT rate (issue #876): a
+ * delivery charged at two rates (issue #904) is credited as two of these.
+ */
 export interface CorrectionCharge {
   kind: CorrectionChargeKind;
   /** The gross credited. */
   amount: string | number;
-  /** The rate of the invoice line that charged it, as stored (`0.0000` today). */
+  /** The rate of the invoice line that charged it, as stored; `0.0000` on an order placed before #904. */
   rate: string | number;
   /** What the invoice still charges for it: the line's gross less what earlier corrections credited of it. */
   remaining: string;
+  /**
+   * The net of `remaining`: the line's net less what earlier corrections
+   * credited of it. Absent: derived from the gross.
+   */
+  remainingNet?: string;
+}
+
+/** A charge line of the corrected invoice, or of an earlier correction of it (issue #904). */
+export interface ChargeLineAmounts {
+  rate: string;
+  net: string;
+  gross: string;
 }
 
 /**
@@ -219,6 +242,13 @@ export interface CorrectionInput {
    * beside the goods: `total` includes them. Absent: goods only.
    */
   charges?: readonly CorrectionCharge[];
+  /**
+   * Issue #904 — the invoice's delivery and surcharge lines, and those earlier
+   * corrections credited. At a rate the goods share they are part of the row the
+   * goods are corrected in, so what is kept of them counts as kept there.
+   */
+  originalCharges?: readonly ChargeLineAmounts[];
+  earlierCharges?: readonly ChargeLineAmounts[];
 }
 
 const ZERO = '0.00';
@@ -276,6 +306,13 @@ function shareOut(net: string, weights: readonly string[]): string[] {
  * the invoiced line net in proportion to the cumulative gross, less the nets
  * earlier corrections credited.
  *
+ * **Delivery and the surcharge at the goods' rates** (issue #904) are inside
+ * their rate's row. `K` includes the net of what the invoice still charges of
+ * them, so returned goods leave them charged as they were (ruling E-904-2), and
+ * a credit of one at the rate is part of the `G` that rate gives back. A charge
+ * credited whole is credited at the net it was charged at; the goods take the
+ * rest of the rate's credited net.
+ *
  * An order-level discount the goods carried is credited back as a negative
  * 0 % amount. A price-reduction line carries none.
  */
@@ -302,8 +339,7 @@ export function correctionAmounts(input: CorrectionInput): {
       const gross = roundHalfUp(c.amount);
       if (compareDecimals(gross, c.remaining) > 0) throw new CorrectionExceedsChargeRemainingError(c.kind, roundHalfUp(c.remaining));
       const rate = roundHalfUp(c.rate, 4);
-      const net = compareDecimals(rate, 0) === 0 ? gross : netFromGrossHalfUp(gross, rate, 'fraction');
-      return { kind: c.kind, gross, net, rate };
+      return { kind: c.kind, gross, net: chargeCreditNet(c, gross, rate), rate };
     });
   const chargesTotal = moneySum(chargeLines.map((c) => c.gross));
 
@@ -370,6 +406,12 @@ export function correctionAmounts(input: CorrectionInput): {
     return { quantity: lines.reduce((a, e) => a + creditedQuantity(e), 0), net: moneySum(lines.map((e) => e.net)) };
   };
 
+  // Issue #904 — a taxed charge credited at a rate no credited goods are at is
+  // corrected on its own; the rest go with their rate's goods below.
+  const taxedCharges = (rate: string) =>
+    input.perRate && compareDecimals(rate, 0) !== 0 ? chargeLines.filter((c) => c.rate === rate) : [];
+  for (const c of chargeLines) if (taxedCharges(c.rate).length > 0 && !byGroup.has(c.rate)) byGroup.set(c.rate, []);
+
   const nets: string[] = input.lines.map(() => ZERO);
   const paths: Record<string, CorrectionPath> = {};
   for (const [group, indexes] of byGroup) {
@@ -385,13 +427,27 @@ export function correctionAmounts(input: CorrectionInput): {
       // delivery, the surcharge and the discount, so the goods are summed.
       const n0 = row ? roundHalfUp(row.netTotal) : moneySum(goods.map((o) => o.net));
       const v0 = row ? roundHalfUp(row.vatAmount) : zeroRate ? ZERO : vatAt(n0, rate);
-      const before = input.earlierLines.filter((e) => rateOf(e.rate) === rate);
+      // At 0 % a charge's net is its gross and it stays outside the goods' maths.
+      const chargesNow = taxedCharges(rate);
+      const chargesNowGross = moneySum(chargesNow.map((c) => c.gross));
+      const chargesNowNet = moneySum(chargesNow.map((c) => c.net));
+      const earlierChargesHere = zeroRate ? [] : (input.earlierCharges ?? []).filter((c) => rateOf(c.rate) === rate);
+      const invoicedCharges = zeroRate ? [] : (input.originalCharges ?? []).filter((c) => rateOf(c.rate) === rate);
+      const keptCharges = maxDecimal(
+        moneyDifference(
+          moneySum(invoicedCharges.map((c) => c.net)),
+          moneySum([...earlierChargesHere.map((c) => c.net), chargesNowNet]),
+        ),
+        ZERO,
+      );
+      const credit = moneySum([gross, chargesNowGross]);
+      const before = [...input.earlierLines.filter((e) => rateOf(e.rate) === rate), ...earlierChargesHere];
       const nb = moneyDifference(n0, moneySum(before.map((e) => e.net)));
       const vb = moneyDifference(v0, moneySum(before.map((e) => moneyDifference(e.gross, e.net))));
       const gb = moneySum([nb, vb]);
       // Nothing credited at the rate is never refused, whatever an earlier
       // correction left there.
-      if (compareDecimals(gross, 0) > 0 && compareDecimals(gross, gb) > 0) {
+      if (compareDecimals(credit, 0) > 0 && compareDecimals(credit, gb) > 0) {
         throw new CorrectionExceedsRateRemainingError(rate, gb);
       }
 
@@ -406,8 +462,8 @@ export function correctionAmounts(input: CorrectionInput): {
         const q = Math.max(0, inv.quantity - creditedBeforeOf(id).quantity - returnedNow);
         keptAfter.set(id, q === inv.quantity ? moneySum(inv.net) : lineAmountHalfUp(inv.unitNetPrice, q));
       }
-      const k = moneySum([...keptAfter.values()]);
-      const after = moneyDifference(gb, gross);
+      const k = moneySum([...keptAfter.values(), keptCharges]);
+      const after = moneyDifference(gb, credit);
       if (compareDecimals(after, moneySum([k, vatAt(k, rate)])) === 0) {
         paths[rate] = 'quantity';
         net = moneyDifference(nb, k);
@@ -432,7 +488,7 @@ export function correctionAmounts(input: CorrectionInput): {
         }
       } else {
         const keeps = netForGrossAtRate(after, rate, 'fraction');
-        const credits = netForGrossAtRate(gross, rate, 'fraction');
+        const credits = netForGrossAtRate(credit, rate, 'fraction');
         if (keeps.exact) {
           paths[rate] = 'gross';
           net = moneyDifference(nb, keeps.net);
@@ -445,6 +501,18 @@ export function correctionAmounts(input: CorrectionInput): {
         }
       }
       if (compareDecimals(net, nb) > 0) net = nb;
+      // The rate's credited net is the goods' and the charges'. With no goods
+      // credited here it is the charges' alone; otherwise the charges keep the
+      // net they were charged at, and the goods take the rest.
+      if (chargesNow.length > 0 && compareDecimals(gross, 0) === 0) {
+        const shares = shareOut(net, chargesNow.map((c) => c.gross));
+        chargesNow.forEach((c, i) => {
+          c.net = shares[i]!;
+        });
+        net = ZERO;
+      } else {
+        net = moneyDifference(net, chargesNowNet);
+      }
     } else {
       const before = input.earlierLines.filter((e) => e.orderItemId === group);
       const cumulativeGross = moneySum([...before.map((e) => e.gross), gross]);
@@ -511,7 +579,8 @@ export function correctionAmounts(input: CorrectionInput): {
 
 /**
  * The invoice's delivery and payment-surcharge lines (issue #876), by
- * `line_kind`. A line issued before #904 has none. Issuance has written the
+ * `line_kind`: one per VAT rate the order charged them at (issue #904). A line
+ * issued before #904 has no kind. Issuance has written the
  * delivery before the surcharge, each a positive 0 % line naming no order item,
  * since it first itemised them (`ee860569e`, "itemize delivery, payment
  * surcharge, and discount as lines"), so with two such lines the first is the
@@ -524,22 +593,56 @@ export function correctionAmounts(input: CorrectionInput): {
  */
 export function chargeLinesOf<
   T extends { orderItemId?: string | null; lineKind?: string | null; grossValue: string; taxRate: string; ordinal: number },
->(
-  lines: readonly T[],
-): { delivery?: T; payment_surcharge?: T } {
-  const delivery = lines.find((l) => l.lineKind === 'delivery');
-  const surcharge = lines.find((l) => l.lineKind === 'payment_surcharge');
-  if (delivery || surcharge || lines.some((l) => l.lineKind != null)) {
-    return { ...(delivery ? { delivery } : {}), ...(surcharge ? { payment_surcharge: surcharge } : {}) };
+>(lines: readonly T[]): { delivery: T[]; payment_surcharge: T[] } {
+  if (lines.some((l) => l.lineKind != null)) {
+    return {
+      delivery: lines.filter((l) => l.lineKind === 'delivery'),
+      payment_surcharge: lines.filter((l) => l.lineKind === 'payment_surcharge'),
+    };
   }
   const legacy = lines
     .filter((l) => !l.orderItemId && compareDecimals(l.grossValue, 0) > 0 && compareDecimals(l.taxRate, 0) === 0)
     .sort((a, b) => a.ordinal - b.ordinal);
-  if (legacy.length === 1) return { delivery: legacy[0]!, payment_surcharge: legacy[0]! };
-  return {
-    ...(legacy[0] ? { delivery: legacy[0] } : {}),
-    ...(legacy[1] ? { payment_surcharge: legacy[1] } : {}),
-  };
+  if (legacy.length === 1) return { delivery: legacy, payment_surcharge: legacy };
+  return { delivery: legacy.slice(0, 1), payment_surcharge: legacy.slice(1, 2) };
+}
+
+/**
+ * What the buyer was charged on an invoice's delivery or surcharge line: the
+ * gross the order stored for the part the line prints (issue #904). The line's
+ * own gross is `round(net × (1 + rate))`, which can be a grosz off it (2.04 net
+ * at 23 % rounds to 2.51 where 2.50 was charged). A line of an order placed
+ * before #904, or one that prints less than the order charged, has its own.
+ */
+function chargedGross(
+  line: { taxRate: string; netValue: string; grossValue: string },
+  kind: CorrectionChargeKind,
+  orderCharges: readonly OrderChargeLine[],
+): string {
+  const part = orderCharges.find((c) => c.kind === kind && compareDecimals(c.rate, line.taxRate) === 0);
+  return part && compareDecimals(part.net, line.netValue) === 0 ? part.gross : line.grossValue;
+}
+
+/** The refusal of a credit above what the invoice still charges of a charge. */
+function chargeExceeded(kind: CorrectionChargeKind, remaining: string, currency: string): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING,
+    new CorrectionExceedsChargeRemainingError(kind, remaining).message,
+    // The token picks the sentence that names the charge.
+    { code: kind, chargeKind: kind, remaining, currency },
+  );
+}
+
+/**
+ * The net credited with `gross` of a charge: the net it was charged at when all
+ * of what is left is credited, else that part of it.
+ */
+function chargeCreditNet(charge: CorrectionCharge, gross: string, rate: string): string {
+  if (compareDecimals(rate, 0) === 0) return gross;
+  if (charge.remainingNet === undefined) return netFromGrossHalfUp(gross, rate, 'fraction');
+  if (compareDecimals(gross, charge.remaining) === 0) return charge.remainingNet;
+  return quotientHalfUp(decimalProduct(charge.remainingNet, gross), charge.remaining);
 }
 
 /** What a corrected line inherits from the original line it credits. */
@@ -620,6 +723,12 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       readonly translate?: InvoicesTranslate | undefined;
       readonly language?: SupportedLanguage;
     } = {},
+    /**
+     * `orders`' read model, for what the order charged of each delivery and
+     * surcharge part (issue #904): an invoice line stores its own rounding of
+     * the net, which can be a grosz off the price the buyer paid.
+     */
+    private readonly orders?: Pick<OrderReadPort, 'findById'>,
   ) {}
 
   /**
@@ -735,6 +844,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       quantity: Number(l.quantity),
       unitNetPrice: l.unitNetPrice,
     });
+    const asCharge = (l: InvoiceLine) => ({ rate: l.taxRate, net: l.netValue, gross: l.grossValue });
     // The invoice's own discount line: the discount credit mirrors its name and
     // unit, and an invoice that itemized no discount credits none separately.
     const discountLine = originalLines.find((l) => !l.orderItemId && compareDecimals(l.grossValue, 0) < 0);
@@ -742,6 +852,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     // withdrawal credits, each at its own rate and never above what it still
     // charges after earlier corrections.
     const chargeLineOf = chargeLinesOf(originalLines);
+    const chargesAsked = [input.charges?.delivery, input.charges?.surcharge].some((a) => a !== undefined && compareDecimals(a, 0) > 0);
+    const orderCharges = (chargesAsked ? (await this.orders?.findById(input.orderId))?.chargeLines : null) ?? [];
     const charges = (
       [
         ['delivery', input.charges?.delivery],
@@ -750,7 +862,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     ).flatMap(([kind, amount]) => {
       if (amount === undefined || compareDecimals(amount, 0) <= 0) return [];
       const charged = chargeLineOf[kind];
-      if (!charged) {
+      if (charged.length === 0) {
         throw new HttpError(
           422,
           ERROR_CODES.VALIDATION_FAILED,
@@ -758,16 +870,26 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
           { code: 'no_corrected_line', chargeKind: kind, originalInvoiceId: original.id },
         );
       }
-      const creditedOfIt = earlierLines.filter((l) => l.lineKind === kind).map((l) => l.grossValue);
-      return [
-        {
-          kind,
-          amount,
-          rate: charged.taxRate,
-          remaining: moneyDifference(charged.grossValue, moneySum(creditedOfIt)),
-          line: charged,
-        },
-      ];
+      // Issue #904 — a charge has one line per VAT rate; what is credited of it
+      // comes off each in proportion to what the line still charges.
+      const lines = charged.map((line) => {
+        const credited = earlierLines.filter(
+          (l) => l.lineKind === kind && compareDecimals(l.taxRate, line.taxRate) === 0,
+        );
+        return {
+          line,
+          remaining: moneyDifference(chargedGross(line, kind, orderCharges), moneySum(credited.map((l) => l.grossValue))),
+          remainingNet: moneyDifference(line.netValue, moneySum(credited.map((l) => l.netValue))),
+        };
+      });
+      const remaining = moneySum(lines.map((l) => l.remaining));
+      if (compareDecimals(roundHalfUp(amount), remaining) > 0) throw chargeExceeded(kind, remaining, original.currency);
+      const shares = chargeRefundByPart(amount, lines.map((l) => l.remaining));
+      return lines.flatMap((l, i) =>
+        compareDecimals(shares[i]!, 0) > 0
+          ? [{ kind, amount: shares[i]!, rate: l.line.taxRate, remaining: l.remaining, remainingNet: l.remainingNet, line: l.line }]
+          : [],
+      );
     });
     let amounts: ReturnType<typeof correctionAmounts>;
     try {
@@ -782,6 +904,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         // item, and an earlier correction's discount credit is not goods.
         originalLines: originalLines.filter((l) => l.orderItemId).map(asCredited),
         earlierLines: earlierLines.filter((l) => l.orderItemId).map(asCredited),
+        originalCharges: [...chargeLineOf.delivery, ...chargeLineOf.payment_surcharge].map(asCharge),
+        earlierCharges: earlierLines.filter((l) => l.lineKind === 'delivery' || l.lineKind === 'payment_surcharge').map(asCharge),
         lines: input.lines.map((l, index) => ({
           amount: l.amount,
           ...(l.discount !== undefined && discountLine ? { discount: l.discount } : {}),
@@ -790,20 +914,14 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
           orderItemId: l.orderItemId,
           basis: l.basis ?? 'returned_goods',
         })),
-        charges: charges.map(({ kind, amount, rate, remaining }) => ({ kind, amount, rate, remaining })),
+        charges: charges.map(({ kind, amount, rate, remaining, remainingNet }) => ({ kind, amount, rate, remaining, remainingNet })),
       });
     } catch (err) {
       // Issue #633 — each refusal has its own code; the amounts are the
       // two-decimal strings the sentences interpolate, with the currency they
       // are in (the invoice's, which the check above made the request's too).
       if (err instanceof CorrectionExceedsChargeRemainingError) {
-        throw new HttpError(422, ERROR_CODES.INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING, err.message, {
-          // The token picks the sentence that names the charge.
-          code: err.kind,
-          chargeKind: err.kind,
-          remaining: err.remaining,
-          currency: original.currency,
-        });
+        throw chargeExceeded(err.kind, err.remaining, original.currency);
       }
       if (err instanceof CorrectionExceedsRateRemainingError) {
         throw new HttpError(422, ERROR_CODES.INVOICE_CORRECTION_EXCEEDS_RATE_REMAINING, err.message, {
@@ -848,6 +966,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const snapshots = input.lines.map((l, index) => ({
       ordinal: index + 1,
       orderItemId: l.orderItemId,
+      lineKind: l.basis === 'price_reduction' ? ('price_reduction' as const) : ('goods' as const),
       name: names[index]!,
       // A price reduction is stored with quantity 0 (issue #885); returned
       // goods keep their quantity, and never 0.
@@ -858,7 +977,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     }));
     // Each credited charge mirrors the name and the unit of the line it credits.
     const chargeSnapshots = amounts.chargeLines.map((c) => {
-      const line = charges.find((x) => x.kind === c.kind)!.line;
+      const line = charges.find((x) => x.kind === c.kind && compareDecimals(x.rate, c.rate) === 0)!.line;
       return { ...c, name: line.name, unit: line.unit };
     });
     return { original, salesChannelId, amounts, snapshots, discountLine, chargeSnapshots, correctionReason, correctionCause };
@@ -1054,6 +1173,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
           netValue: s.net,
           grossValue: s.gross,
           orderItemId: s.orderItemId,
+          // Issue #904 — every line of a correction says what it is.
+          lineKind: s.lineKind,
         });
       }
       // Issue #876 — the delivery and the surcharge a consumer's withdrawal
@@ -1079,6 +1200,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         tx.create(InvoiceLine, {
           invoiceId: inv.id,
           ordinal: snapshots.length + chargeSnapshots.length + 1,
+          lineKind: 'discount',
           name: discountLine.name,
           unit: discountLine.unit,
           quantity: '1',

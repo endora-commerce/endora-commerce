@@ -1,7 +1,19 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { supportedLanguageOf, type SupportedLanguage } from '@endora-commerce/contracts';
+import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
+import { invoicesProseTable, type InvoicesTranslate } from '../invoices-prose.js';
+import { buildInvoiceLines, type BuiltInvoiceTotals } from './invoice-line-builder.js';
+import {
+  INVOICE_LINE_NAME_KEYS,
+  chargeDocumentLines,
+  createDocumentLines,
+  discountDocumentLines,
+  goodsDocumentLine,
+} from './order-document-lines.js';
 import { Invoice } from '../entities/invoice.entity.js';
 import type {
   InvoicePlacementApplyPort,
+  ProformaInvoiceContents,
   ProformaInvoiceOpened,
 } from '../../ports/index.js';
 
@@ -25,14 +37,23 @@ import type {
  * and `InvoiceNumberingService` is what assigns a real number then.
  */
 export class InvoicePlacementApplyService implements InvoicePlacementApplyPort {
+  /** The language the lines beside the products are named in, as `InvoiceService` names them. */
+  constructor(
+    private readonly lineProse: {
+      readonly translate?: InvoicesTranslate | undefined;
+      readonly language?: SupportedLanguage;
+    } = {},
+  ) {}
+
   async createProformaForOrder(
     em: EntityManager,
-    input: { orderId: string; currency: string; total: string },
+    input: { orderId: string; currency: string; total: string; contents?: ProformaInvoiceContents },
   ): Promise<ProformaInvoiceOpened> {
     // command-coverage-ignore: the proforma an audited order placement opens,
     // inside that placement's own transaction. `orders` records the placement
     // as one operation through its own Command; a second audit entry for the
     // document it opened would record the same decision twice.
+    const built = input.contents ? await this.#linesOf(input.contents) : null;
     const invoice = em.create(Invoice, {
       orderId: input.orderId,
       kind: 'proforma',
@@ -40,9 +61,27 @@ export class InvoicePlacementApplyService implements InvoicePlacementApplyPort {
       currency: input.currency,
       total: input.total,
       status: 'pending',
+      ...(built ? { netTotal: built.netTotal, taxTotal: built.taxTotal, vatSummary: built.storedVatSummary } : {}),
     });
     await em.persist(invoice).flush();
+    if (built) {
+      createDocumentLines(em, invoice.id, built);
+      await em.flush();
+    }
     // A published record, never the managed entity (D-77's first narrowing).
     return { id: invoice.id, orderId: invoice.orderId!, number: invoice.number };
+  }
+
+  async #linesOf(contents: ProformaInvoiceContents): Promise<BuiltInvoiceTotals> {
+    const names = await invoicesProseTable(
+      this.lineProse.translate,
+      INVOICE_LINE_NAME_KEYS,
+      this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE),
+    );
+    return buildInvoiceLines([
+      ...contents.goods.map((g) => goodsDocumentLine(g, names)),
+      ...chargeDocumentLines(contents.chargeLines, names),
+      ...discountDocumentLines(contents.discountTotal, names),
+    ]);
   }
 }

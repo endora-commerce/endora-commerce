@@ -19,12 +19,15 @@ export function ShippingMethods({
   methods,
   preferredId,
   locale,
+  pricesNet = false,
 }: {
   methods: DeliveryMethodSummary[];
   /** Feature 039 — pre-select this method (the resolved default) when present. */
   preferredId?: string | null;
   /** Feature 068 — locale for adapter-specific checkout copy. */
   locale?: string | undefined;
+  /** The buyer sees net prices, so a method's price, which is gross, says so (issue #904). */
+  pricesNet?: boolean;
 }): ReactNode {
   const preferredIdx = preferredId ? methods.findIndex((m) => m.id === preferredId) : -1;
   const selectedIdx = preferredIdx >= 0 ? preferredIdx : 0;
@@ -43,6 +46,7 @@ export function ShippingMethods({
               method={m}
               defaultChecked={i === selectedIdx}
               locale={locale ?? 'en-US'}
+              pricesNet={pricesNet}
             />
           );
         })

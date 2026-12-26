@@ -1,4 +1,4 @@
-import { unitPriceDisplayText } from '@endora-commerce/contracts';
+import { compareDecimals, decimalProduct, unitPriceDisplayText, type VatSummaryRow } from '@endora-commerce/contracts';
 import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import type {
   EmailMailerSendInput,
@@ -82,6 +82,17 @@ export interface BuildOrderConfirmationEmailInput {
     discountTotal: string;
     deliveryTotal: string;
     total: string;
+    /**
+     * Issue #904 — the side the buyer sees prices on, and the other side of each
+     * amount (`orderAmountRows`): net rows with the VAT per rate, or gross rows
+     * with the VAT they include under the total.
+     */
+    side: 'net' | 'gross';
+    subtotalGross: number;
+    deliveryNet: number;
+    paymentSurchargeNet: number;
+    /** `null`: the order's lines do not reproduce its VAT, so `taxTotal` stands alone. */
+    vatRows: readonly VatSummaryRow[] | null;
     currency: string;
     promotionCode?: string | null;
     deliveryAddress: OrderConfirmationAddress;
@@ -154,20 +165,47 @@ function buildSummaryLines(
 ): string[] {
   const currency = order.currency;
   const discountTotal = Number(order.discountTotal);
+  const gross = order.side === 'gross';
+  const side = gross ? labels.gross : labels.net;
+  const vatLines = (label: string): string[] =>
+    order.vatRows
+      ? order.vatRows.map((row) => `  ${label} ${percent(row.taxRate)}: ${money(row.vatAmount, currency)}`)
+      : [`  ${label}: ${money(order.taxTotal, currency)}`];
   const summaryLines = [
-    `  ${labels.subtotal}: ${money(order.subtotal, currency)}`,
-    `  ${labels.tax}: ${money(order.taxTotal, currency)}`,
-    `  ${labels.delivery}: ${money(order.deliveryTotal, currency)}`,
+    gross
+      ? `  ${labels.subtotalGross}: ${money(order.subtotalGross, currency)}`
+      : `  ${labels.subtotal}: ${money(order.subtotal, currency)}`,
+    `  ${labels.delivery} ${side}: ${money(gross ? order.deliveryTotal : order.deliveryNet, currency)}`,
   ];
   const paymentSurcharge = paymentSurchargeOf(order);
   if (paymentSurcharge > 0) {
-    summaryLines.push(`  ${labels.paymentSurcharge}: ${money(paymentSurcharge, currency)}`);
+    summaryLines.push(
+      `  ${labels.paymentSurcharge} ${side}: ${money(gross ? paymentSurcharge : order.paymentSurchargeNet, currency)}`,
+    );
   }
+  if (!gross) summaryLines.push(...vatLines(labels.tax));
   if (discountTotal > 0) {
     summaryLines.push(`  ${labels.discount}: -${money(discountTotal, currency)}`);
   }
   summaryLines.push(`  ${labels.total}: ${money(order.total, currency)}`);
+  if (gross) summaryLines.push(...vatLines(labels.taxIncluded));
   return summaryLines;
+}
+
+/** A VAT rate, a fraction, in per cent: `23%`, `5.5%`. */
+function percent(rate: number): string {
+  return `${Number(decimalProduct(rate, 100))}%`;
+}
+
+/**
+ * The applied discounts, `null` when there is none. A promotion that made the
+ * delivery free took nothing off the goods — the delivery line shows it — so its
+ * code stands without an amount (issue #904).
+ */
+function discountLine(order: BuildOrderConfirmationEmailInput['order']): string | null {
+  const amount = compareDecimals(order.discountTotal, 0) > 0 ? `-${money(order.discountTotal, order.currency)}` : null;
+  const parts = [order.promotionCode, amount].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? `  ${parts.join(': ')}` : null;
 }
 
 /**
@@ -186,7 +224,6 @@ export function buildOrderConfirmationVariables(
 ): Record<string, unknown> {
   const { order, items } = input;
   const currency = order.currency;
-  const discountTotal = Number(order.discountTotal);
 
   const paymentLine = paymentText(order, renderers, prose);
   const shippingLine = renderers.shipping.render(order.shippingRendererKey ?? null, {
@@ -195,10 +232,7 @@ export function buildOrderConfirmationVariables(
     currency,
   });
 
-  const discountsText =
-    discountTotal > 0 || order.promotionCode
-      ? `  ${order.promotionCode ? `${order.promotionCode}: ` : ''}-${money(discountTotal, currency)}`
-      : `  ${labels.none}`;
+  const discountsText = discountLine(order) ?? `  ${labels.none}`;
 
   return {
     order: {
@@ -305,7 +339,6 @@ export function buildOrderConfirmationEmail(
 ): EmailMailerSendInput {
   const { order, items } = input;
   const currency = order.currency;
-  const discountTotal = Number(order.discountTotal);
 
   const productLines = items.map(
     (it) =>
@@ -324,14 +357,7 @@ export function buildOrderConfirmationEmail(
 
   const summary = buildSummaryLines(order, labels);
 
-  const discountSection =
-    discountTotal > 0 || order.promotionCode
-      ? [
-          ``,
-          prose['email.orderConfirmation.discounts'],
-          `  ${order.promotionCode ? `${order.promotionCode}: ` : ''}-${money(discountTotal, currency)}`,
-        ]
-      : [``, prose['email.orderConfirmation.discounts'], `  ${labels.none}`];
+  const discountSection = [``, prose['email.orderConfirmation.discounts'], discountLine(order) ?? `  ${labels.none}`];
 
   const text = [
     prose['email.orderConfirmation.thanks'],

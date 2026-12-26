@@ -33,12 +33,15 @@ export function PaymentMethods({
   currency,
   preferredId,
   locale,
+  pricesNet,
 }: {
   methods: PaymentMethodSummary[];
   currency?: string | undefined;
   /** Feature 039 — pre-select this method (the resolved default) when present. */
   preferredId?: string | null;
   locale?: string | undefined;
+  /** The buyer sees net prices, so a surcharge, which is gross, says so (issue #904). */
+  pricesNet?: boolean;
 }): ReactNode {
   // Hide Apple Pay until client confirms support (avoids showing it on Chrome/Android).
   const [applePaySupported, setApplePaySupported] = useState(false);
@@ -77,6 +80,7 @@ export function PaymentMethods({
               defaultChecked={i === selectedIdx}
               currency={currency}
               locale={locale}
+              {...(pricesNet ? { pricesNet } : {})}
             />
           );
         })

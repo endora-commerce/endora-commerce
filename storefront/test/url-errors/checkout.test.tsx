@@ -193,14 +193,14 @@ const copy = [
     several: /(?:different|multiple|several) currencies|more than one currency/i, changed: 'The prices in your cart have changed',
     offDefault: /(?:cannot|can[’']t) (?:be )?order(?:ed)?\b[^.!]*\b(?:shop|store)[^.!]*\bcurrent currency/i,
     seller: /contact (?:the|your) seller/i, tryAgain: 'Try again', backToCart: 'Back to cart',
-    subtotal: 'Subtotal', netTotal: 'Net total', placeOrder: 'Place order' },
+    subtotal: 'Products net', netTotal: 'Net total', placeOrder: 'Place order' },
   { language: 'pl-PL', delivery: /wybierz\b[^.!]*metodę dostawy\b[^.!]*\bPLN/i,
     chooseDelivery: /(?:wybierz|zmień)\b[^.!]*metodę dostawy/i,
     previewFallback: 'Wybrana metoda dostawy nie odpowiada już walucie koszyka',
     several: /(?:różnych|wielu|kilku) walutach|więcej niż jednej walucie/i, changed: 'Ceny w Twoim koszyku uległy zmianie',
     offDefault: /nie (?:można|możesz)\b[^.!]*(?:zamówić|złożyć zamówienia)[^.!]*\b(?:aktualnej|obecnej|bieżącej) walucie sklepu/i,
     seller: /skontaktuj się ze? sprzedawcą/i, tryAgain: 'Spróbuj ponownie', backToCart: 'Wróć do koszyka',
-    subtotal: 'Suma częściowa', netTotal: 'Razem netto', placeOrder: 'Złóż zamówienie' },
+    subtotal: 'Produkty netto', netTotal: 'Razem netto', placeOrder: 'Złóż zamówienie' },
 ] as const;
 
 function expectLineGuidance(out: string, kind: (typeof lineRefusals)[number][0], words: (typeof copy)[number]) {
@@ -399,6 +399,7 @@ it.each([undefined, ...malformedMismatchDetails])('hides totals and keeps generi
   expect(out).toContain(copy[0].previewFallback);
   expect(out).not.toContain(untrustedDetail);
   expect(out).not.toContain('Subtotal');
+  expect(out).not.toContain('Products net');
   expect(out).not.toContain('Net total');
   expect(placeButton(host, 'Place order')?.disabled).toBe(true);
 });
@@ -430,6 +431,7 @@ it('keeps a newer delivery preview when an older selection finishes last', async
     expect(previewedDeliveryIds()).toEqual(['delivery-1', 'delivery-2']);
     expect(placeButton(host, 'Place order')?.disabled).toBe(true);
     expect(checkoutDisplay(host)).not.toContain('Subtotal');
+    expect(checkoutDisplay(host)).not.toContain('Products net');
 
     await act(async () => radio('delivery-3').click());
     expect(previewedDeliveryIds()).toEqual(['delivery-1', 'delivery-2', 'delivery-3']);
@@ -451,6 +453,7 @@ it('blocks checkout and hides stored totals when preview cannot confirm an order
   const host = await checkoutMarkup();
   expect(placeButton(host, 'Place order')?.disabled).toBe(true);
   expect(checkoutDisplay(host)).not.toContain('Subtotal');
+  expect(checkoutDisplay(host)).not.toContain('Products net');
   expect(checkoutDisplay(host)).not.toContain(backendSentence);
   expect(placementRequests()).toEqual([]);
 });
@@ -748,7 +751,7 @@ describe('currency refusals from the placement POST', () => {
     methodsAvailable = true;
     placementReply = orderPlaced;
     const host = await checkoutMarkup();
-    expect(visibleText(host.innerHTML)).toContain('Net total');
+    expect(visibleText(host.innerHTML)).toContain('Products net');
     expect(placeButton(host, 'Place order')?.disabled).toBe(false);
     expect(placementRequests()).toEqual([]);
     expect(await submitCheckout(await checkoutPage(), 'delivery-1')).toBe('/checkout/success?id=o1');

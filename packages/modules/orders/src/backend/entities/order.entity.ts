@@ -2,7 +2,7 @@ import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property, Unique } from '@mikro-orm/decorators/legacy';
 import { OrgScoped } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
-import type { NextAction, OrderChargeLine } from '@endora-commerce/contracts';
+import type { NextAction, OrderChargeLine, OrderVatMethod } from '@endora-commerce/contracts';
 import { ORDER_STATUS_COMPLETED } from '../domain/order-status-graph.js';
 
 /** `specs/182-related-payers/` — the payer frozen at placement (data-model §3). */
@@ -285,20 +285,19 @@ export class Order {
    * rate on the sum of the nets, `vatByRate`) for an order placed from 0.108.0;
    * `null` for one placed before, whose stored totals are the rule of their day.
    * Read wherever what the order charged matters (returns), never recomputed.
-   * The DB CHECK and `OrderVatMethod` already admit `per_rate_charges` (issue
-   * #904); this type widens in Phase B with its first writer, together with
-   * `returns.ts`, `order-return-context.ts` and `refund-math.ts`.
+   * `per_rate_charges` (issue #904) is `per_rate` with delivery and the payment
+   * surcharge taxed at the goods' rates as {@link chargeLines}: every order
+   * placed since.
    */
   @Property({ type: 'string', length: 16, nullable: true })
-  vatMethod?: 'per_rate' | null = null;
+  vatMethod?: OrderVatMethod | null = null;
 
   /**
    * Issue #904 — delivery and the payment surcharge split over the goods' VAT
    * rates, as `chargesByRate` answered it at placement: `[{ kind, rate, gross,
    * net }]`, two-place decimal strings. Read by every document the order
-   * produces, never recomputed. `null` on every order whose charges carry no
-   * VAT — which is every order until placement switches to `per_rate_charges`
-   * (Phase B); nothing writes it yet.
+   * produces, never recomputed. `null` on an order whose charges carry no VAT,
+   * one placed before `per_rate_charges`.
    */
   @Property({ type: 'json', nullable: true })
   chargeLines?: OrderChargeLine[] | null = null;

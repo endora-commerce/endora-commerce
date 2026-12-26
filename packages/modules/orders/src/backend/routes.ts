@@ -55,7 +55,7 @@ import { orgInScope } from '@endora-commerce/platform/tenancy';
 import { getResolvedChannel, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { orderTotalsMoney } from './services/order-money.js';
+import { orderSummaryNumbers, orderTotalsMoney } from './services/order-money.js';
 import { assertDeliveryCurrency, assertLineCurrencies, type OrderService } from './services/order-service.js';
 import { assertMethodsOfferedInChannel } from './services/method-channel-gate.js';
 import {
@@ -1231,12 +1231,7 @@ export async function registerOrderRoutes(
         data: {
           lines,
           summary: {
-            subtotal: Number(money.subtotal),
-            taxTotal: Number(money.taxTotal),
-            deliveryTotal: Number(money.deliveryTotal),
-            paymentSurcharge: Number(money.paymentSurcharge),
-            discountTotal: Number(money.discountTotal),
-            total: Number(money.total),
+            ...orderSummaryNumbers(money),
             currency,
           },
           messages,

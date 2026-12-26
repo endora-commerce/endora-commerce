@@ -24,6 +24,7 @@ import { StorefrontApiError } from '../../../../lib/api/client';
 import { isRecordId } from '../../../../lib/record-id';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
+import { readAmountSide } from '../../../../lib/orders/amount-side';
 import { isJustPlaced, justPlacedOrderHref } from '../../../../lib/orders/just-placed';
 import { OrderItemsTable } from '../../../../components/orders/OrderItemsTable';
 import { TransferDetails } from '../../../../components/checkout/TransferDetails';
@@ -80,7 +81,7 @@ export default async function OrderConfirmationPage({
     return await localeRedirect(`/login?next=${placed === '1' ? encodeURIComponent(justPlacedOrderHref(id)) : `/orders/${id}`}`);
   }
 
-  const { locale, modules } = await getServerContext();
+  const { locale, ctx, modules } = await getServerContext();
   const t = tForLocale(locale);
   const actionErrorKey = ORDER_ERRORS.errorKey(actionError?.trim());
 
@@ -185,6 +186,10 @@ export default async function OrderConfirmationPage({
       returnAction = null;
     }
   }
+
+  // Issue #904 — the totals on the side the shop shows this buyer prices on,
+  // read as the cart reads it: from the first line.
+  const side = await readAmountSide(order.items, ctx);
 
   // Invoices attached to this order (feature 047). Hidden when none are ready.
   let invoices: Awaited<ReturnType<typeof listMyOrderInvoices>> = [];
@@ -306,7 +311,7 @@ export default async function OrderConfirmationPage({
       </TableScroll>
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
-      <OrderItemsTable order={order} locale={locale} />
+      <OrderItemsTable order={order} locale={locale} side={side} />
 
       {awaitingPayment ? (
         <p className="b2b-auth__hint">

@@ -43,10 +43,15 @@ const input = () => ({
     },
     paymentRendererKey: null,
     subtotal: '100.00',
-    taxTotal: '23.00',
+    taxTotal: '26.17',
     discountTotal: '10.00',
     deliveryTotal: '12.00',
     total: '130.00',
+    side: 'net' as 'net' | 'gross',
+    subtotalGross: 123,
+    deliveryNet: 9.76,
+    paymentSurchargeNet: 4.07,
+    vatRows: [{ taxRate: 0.23, netTotal: 113.83, vatAmount: 26.17, grossTotal: 140 }],
     currency: 'PLN',
     promotionCode: 'SAVE10',
     deliveryAddress: {
@@ -117,8 +122,8 @@ describe('buildOrderConfirmationEmail', () => {
     const mail = buildOrderConfirmationEmail({ ...input(), language: 'pl-PL' }, renderers, prose);
     expect(mail.subject).toContain('Potwierdzenie zamówienia');
     expect(mail.text).toContain('Suma częściowa netto: 100.00 PLN');
-    expect(mail.text).toContain('VAT: 23.00 PLN');
-    expect(mail.text).toContain('Dostawa: 12.00 PLN');
+    expect(mail.text).toContain('Dostawa netto: 9.76 PLN');
+    expect(mail.text).toContain('VAT 23%: 26.17 PLN');
     expect(mail.text).toContain('Razem brutto: 130.00 PLN');
     expect(mail.text).toContain('Podsumowanie:');
   });
@@ -126,32 +131,63 @@ describe('buildOrderConfirmationEmail', () => {
 
 /** Issue #3253 — the surcharge had no row, so the summary did not add up to its total. */
 describe('the summary adds up to its total', () => {
-  const summaries = (additionalPrice: number, total: string): string[][] => {
+  const summaries = (change: (order: ReturnType<typeof input>['order']) => void = () => undefined): string[][] => {
     const i = input();
-    i.order.paymentMethodSnapshot.additionalPrice = additionalPrice;
-    i.order.total = total;
+    change(i.order);
     const text = buildOrderConfirmationEmail(i, renderers).text.split('Summary:\n')[1]!.split('\n\n')[0]!;
     const { summaryText } = buildOrderConfirmationVariables(i, renderers)['order'] as { summaryText: string };
     return [text.split('\n'), summaryText.split('\n')];
   };
 
   it('names the surcharge in a row of its own, in both forms of the e-mail', () => {
-    for (const rows of summaries(5, '130.00')) {
+    for (const rows of summaries()) {
       expect(rows).toEqual([
         '  Subtotal net: 100.00 PLN',
-        '  Tax: 23.00 PLN',
-        '  Delivery: 12.00 PLN',
-        '  Payment surcharge: 5.00 PLN',
+        '  Delivery net: 9.76 PLN',
+        '  Payment surcharge net: 4.07 PLN',
+        '  Tax 23%: 26.17 PLN',
         '  Discount: -10.00 PLN',
         '  Total gross: 130.00 PLN',
       ]);
       const amounts = rows.map((row) => Number(/-?[\d.]+(?= PLN)/.exec(row)![0]));
-      expect(amounts.slice(0, -1).reduce((sum, amount) => sum + amount, 0)).toBe(amounts.at(-1));
+      expect(amounts.slice(0, -1).reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(amounts.at(-1)!, 2);
     }
   });
 
   it('has no such row when the method costs nothing extra', () => {
-    for (const rows of summaries(0, '125.00')) expect(rows.join()).not.toContain('surcharge');
+    const rows = summaries((order) => {
+      order.paymentMethodSnapshot.additionalPrice = 0;
+    });
+    for (const summary of rows) expect(summary.join()).not.toContain('surcharge');
+  });
+
+  // Issue #904 — the e-mail follows the side the shop shows the buyer prices on.
+  it('for a buyer who sees gross prices, writes gross rows and the VAT the total includes', () => {
+    const rows = summaries((order) => {
+      order.side = 'gross';
+    });
+    for (const summary of rows) {
+      expect(summary).toEqual([
+        '  Subtotal gross: 123.00 PLN',
+        '  Delivery gross: 12.00 PLN',
+        '  Payment surcharge gross: 5.00 PLN',
+        '  Discount: -10.00 PLN',
+        '  Total gross: 130.00 PLN',
+        '  including tax 23%: 26.17 PLN',
+      ]);
+    }
+  });
+
+  it('writes the VAT as one amount on an order without its VAT per rate', () => {
+    const rows = summaries((order) => Object.assign(order, { vatRows: null }));
+    for (const summary of rows) expect(summary).toContain('  Tax: 26.17 PLN');
+  });
+
+  it('names a promotion that made the delivery free without an amount of 0.00', () => {
+    const i = input();
+    Object.assign(i.order, { discountTotal: '0.00', deliveryTotal: '0.00', deliveryNet: 0, promotionCode: 'FREESHIP' });
+    expect(buildOrderConfirmationEmail(i, renderers).text).toContain('discounts:\n  FREESHIP\n');
+    expect(buildOrderConfirmationVariables(i, renderers)['order']).toMatchObject({ discountsText: '  FREESHIP' });
   });
 });
 
@@ -160,14 +196,14 @@ describe('buildOrderConfirmationVariables', () => {
     const vars = buildOrderConfirmationVariables(input(), renderers);
     const order = vars['order'] as { summaryText: string };
     expect(order.summaryText).toContain('Subtotal net:');
-    expect(order.summaryText).toContain('Tax:');
+    expect(order.summaryText).toContain('Tax 23%:');
   });
 
   it('uses Polish totals labels for pl-PL', () => {
     const vars = buildOrderConfirmationVariables({ ...input(), language: 'pl-PL' }, renderers);
     const order = vars['order'] as { summaryText: string };
     expect(order.summaryText).toContain('Suma częściowa netto:');
-    expect(order.summaryText).toContain('VAT:');
+    expect(order.summaryText).toContain('VAT 23%:');
     expect(order.summaryText).toContain('Razem brutto:');
     expect(order.summaryText).not.toContain('Subtotal net:');
   });

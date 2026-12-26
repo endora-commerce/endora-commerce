@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { moneyDifference } from '@endora-commerce/contracts';
+import { lineAmountHalfUp, moneyDifference, moneySum, vatByRate } from '@endora-commerce/contracts';
 import { Invoice, InvoiceLine, Order, OrderItem, Organization, Refund } from '../../helpers/package-entities.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -97,12 +97,19 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
       channel?: string;
       completedDaysAgo?: number;
       nonReturnableLine?: boolean;
+      /** Issue #904 — the delivery's parts per rate, as placement stores them now. Absent: charged without VAT. */
+      chargeLines?: Array<{ kind: 'delivery' | 'payment_surcharge'; rate: string; gross: string; net: string }>;
+      /** The kettle's unit net, two of them at 23 %; 50.00 by default. */
+      unitPrice?: string;
     } = {},
   ): Promise<{ orderId: string; item: string; other?: string }> {
     const business = opts.buyer === 'business';
     const delivery = opts.delivery ?? '15.99';
     const surcharge = opts.surcharge ?? 0;
     const extra = opts.nonReturnableLine ? 12.3 : 0;
+    const unitPrice = opts.unitPrice ?? '50.00';
+    const goodsNet = lineAmountHalfUp(unitPrice, 2);
+    const goods = vatByRate([{ net: goodsNet, rate: '0.23' }], 'fraction');
     const em = h.em().fork();
     const order = em.create(Order, {
       organizationId: business ? TEST_ORGANIZATION_ID : consumer.organizationId,
@@ -110,7 +117,8 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
       salesChannelId: opts.channel ?? CH,
       status: 'completed',
       paymentStatus: 'paid',
-      vatMethod: 'per_rate',
+      vatMethod: opts.chargeLines ? 'per_rate_charges' : 'per_rate',
+      ...(opts.chargeLines ? { chargeLines: opts.chargeLines } : {}),
       deliveryAddress: { recipientName: 'A', street: 'S', city: 'C', postalCode: '00-000', country: 'PL' },
       billingAddress: { recipientName: 'Jan Kowalski', street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-002', country: 'PL' },
       deliveryMethodId: randomUUID(),
@@ -122,11 +130,15 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
         kind: 'bank_transfer',
         ...(surcharge > 0 ? { additionalPrice: surcharge } : {}),
       },
-      subtotal: opts.nonReturnableLine ? '110.00' : '100.00',
-      taxTotal: opts.nonReturnableLine ? '25.30' : '23.00',
+      subtotal: opts.nonReturnableLine ? '110.00' : goodsNet,
+      taxTotal: opts.chargeLines
+        ? moneySum([goods.vat, ...opts.chargeLines.map((c) => moneyDifference(c.gross, c.net))])
+        : opts.nonReturnableLine
+          ? '25.30'
+          : '23.00',
       deliveryTotal: delivery,
       discountTotal: '0.00',
-      total: (123 + extra + Number(delivery) + surcharge).toFixed(2),
+      total: (Number(goods.gross) + extra + Number(delivery) + surcharge).toFixed(2),
       currency: 'PLN',
       placedAt: new Date(),
     });
@@ -137,9 +149,9 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
       productSnapshot: { sku: 'WD-1', name: 'Kettle', primaryAssetUrl: null },
       quantity: 2,
       position: 0,
-      unitPrice: '50.00',
+      unitPrice,
       taxRate: '0.2300',
-      lineTotal: '123.00',
+      lineTotal: goods.gross,
       returnableAtPurchase: true,
     });
     const other = opts.nonReturnableLine
@@ -283,7 +295,7 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
     const { original, correction, lines } = await documentsOf(orderId);
     expect([original.total, correction.total]).toEqual(['138.99', '138.99']);
     expect(lines).toEqual([
-      ['0.2300', '100.00', '123.00', null],
+      ['0.2300', '100.00', '123.00', 'goods'],
       ['0.0000', '15.99', '15.99', 'delivery'],
     ]);
   });
@@ -331,7 +343,7 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
     expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue]).toEqual([152.99, 152.99, 0]);
     const { original, correction, lines } = await documentsOf(orderId);
     expect(lines).toEqual([
-      ['0.2300', '100.00', '123.00', null],
+      ['0.2300', '100.00', '123.00', 'goods'],
       ['0.0000', '15.99', '15.99', 'delivery'],
     ]);
     expect(moneyDifference(original.total, correction.total)).toBe('14.00');
@@ -355,8 +367,43 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
     expect(correction.total).toBe('138.99');
     expect(moneyDifference(original.total, correction.total)).toBe('0.00');
     expect(lines.map((l) => [l.taxRate, l.netValue, l.grossValue, l.lineKind ?? null])).toEqual([
-      ['0.2300', '100.00', '123.00', null],
+      ['0.2300', '100.00', '123.00', 'goods'],
       ['0.0000', '15.99', '15.99', 'delivery'],
+    ]);
+  });
+
+  it('#904 — a delivery charged at the goods’ rate is credited at that rate, and the invoice nets to 0', async () => {
+    const { orderId, item } = await seedOrder({ chargeLines: [{ kind: 'delivery', rate: '0.23', gross: '15.99', net: '13.00' }] });
+    expect((await issueInvoice(orderId)).statusCode).toBe(201);
+    const rc = await openCase(orderId, [{ orderItemId: item, quantity: 2 }]);
+    expect((await settle(rc.id)).totalRefundAmount).toBe(138.99);
+    const { original, correction, lines } = await documentsOf(orderId);
+    expect([original.netTotal, original.taxTotal, original.total]).toEqual(['113.00', '25.99', '138.99']);
+    expect([correction.netTotal, correction.taxTotal, correction.total]).toEqual(['113.00', '25.99', '138.99']);
+    expect(lines).toEqual([
+      ['0.2300', '100.00', '123.00', 'goods'],
+      ['0.2300', '13.00', '15.99', 'delivery'],
+    ]);
+  });
+
+  it('#904 — a surcharge whose line rounds to another gross is still credited whole', async () => {
+    // Goods 29.50 net and 2.50 of surcharge: its net 2.04 alone rounds to 2.51,
+    // while the buyer was charged 2.50 and is refunded 2.50.
+    const { orderId, item } = await seedOrder({
+      delivery: '0.00',
+      surcharge: 2.5,
+      unitPrice: '14.75',
+      chargeLines: [{ kind: 'payment_surcharge', rate: '0.23', gross: '2.50', net: '2.04' }],
+    });
+    expect((await issueInvoice(orderId)).statusCode).toBe(201);
+    const rc = await openCase(orderId, [{ orderItemId: item, quantity: 2 }]);
+    expect((await settle(rc.id)).totalRefundAmount).toBe(38.79);
+    const { original, correction, lines } = await documentsOf(orderId);
+    expect([original.netTotal, original.taxTotal, original.total]).toEqual(['31.54', '7.25', '38.79']);
+    expect([correction.netTotal, correction.taxTotal, correction.total]).toEqual(['31.54', '7.25', '38.79']);
+    expect(lines).toEqual([
+      ['0.2300', '29.50', '36.29', 'goods'],
+      ['0.2300', '2.04', '2.50', 'payment_surcharge'],
     ]);
   });
 

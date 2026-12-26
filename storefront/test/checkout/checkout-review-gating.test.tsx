@@ -65,7 +65,7 @@ async function renderCheckout(input: {
   cartSubtotal?: number;
   canTransact?: boolean;
   couponAction?: CouponAction;
-  linesGross?: boolean;
+  side?: 'net' | 'gross';
 }) {
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -89,7 +89,7 @@ async function renderCheckout(input: {
           moderationMessage={null}
           quoteRequestsPresent
           creditLimit={null}
-          {...(input.linesGross === undefined ? {} : { linesGross: input.linesGross })}
+          {...(input.side === undefined ? {} : { side: input.side })}
         />
       </CheckoutForm>
     );
@@ -115,33 +115,23 @@ describe('checkout review preview lines and submit gate', () => {
   it('shows the line amounts gross, as the basket did, where the shop shows gross prices only (issue #3291)', async () => {
     const { view } = await renderCheckout({
       preview: vi.fn<CheckoutPreviewAction>(),
-      linesGross: true,
+      side: 'gross',
+      firstPreview: { kind: 'ready', totals: { ...readyTotals(25), subtotalGross: 30.75, taxTotal: 5.75, total: 30.75 } },
       cartItems: lines.map((l) => ({ ...l, lineGross: { amount: l.quantity * l.unitPrice.amount * 1.23, currency: 'PLN' } })),
     });
     const cells = [...view.querySelectorAll<HTMLTableRowElement>('.b2b-account__table tbody tr')].slice(0, 2).map((r) => r.cells[2]?.textContent);
     expect(cells[0]).toMatch(/24\.60.* gross$/);
     expect(cells[1]).toMatch(/6\.15.* gross$/);
-    // The sums below stay net, so the first of them says so.
-    expect([...view.querySelectorAll('th')].map((th) => th.textContent)).toContain('Net subtotal');
+    expect([...view.querySelectorAll('th')].map((th) => th.textContent)).toContain('Products gross');
   });
 
   it('says that a line amount is net where gross prices are shown and the basket has no gross for it', async () => {
-    const { view } = await renderCheckout({ preview: vi.fn<CheckoutPreviewAction>(), linesGross: true });
+    const { view } = await renderCheckout({ preview: vi.fn<CheckoutPreviewAction>(), side: 'gross' });
     expect(view.querySelector<HTMLTableRowElement>('.b2b-account__table tbody tr')?.cells[2]?.textContent).toMatch(/20\.00.* net$/);
     act(() => root?.unmount());
     host?.remove();
     const plain = await renderCheckout({ preview: vi.fn<CheckoutPreviewAction>() });
     expect(plain.view.querySelector<HTMLTableRowElement>('.b2b-account__table tbody tr')?.cells[2]?.textContent).not.toContain('net');
-  });
-
-  it('shows no negative net total for a gross discount above the net', async () => {
-    const { view } = await renderCheckout({
-      preview: vi.fn<CheckoutPreviewAction>(),
-      firstPreview: { kind: 'ready', totals: { ...readyTotals(25), discountTotal: 30.75, taxTotal: 5.75, total: 0 } },
-    });
-    const net = [...view.querySelectorAll('th')].find((th) => th.textContent === 'Net total')?.closest('tr');
-    expect(net?.textContent).toMatch(/0\.00/);
-    expect(net?.textContent).not.toMatch(/[−-]/);
   });
 
   it('keeps line amounts and the delivery, VAT and gross estimate visible with a discounted preview', async () => {
@@ -156,11 +146,63 @@ describe('checkout review preview lines and submit gate', () => {
     expect([...items!.rows].map((row) => row.cells[2]?.textContent)).toEqual([
       expect.stringContaining('20.00'), expect.stringContaining('5.00'),
     ]);
-    expect([...summary!.rows].slice(-3).map((row) => [row.cells[0]?.textContent, row.cells[1]?.textContent])).toEqual([
-      [expect.stringMatching(/delivery/i), expect.stringContaining('4.00')],
-      [expect.stringMatching(/VAT/i), expect.stringContaining('5.75')],
-      [expect.stringMatching(/estimated/i), expect.stringContaining('29.75')],
+    expect([...summary!.rows].map((row) => row.cells[0]?.textContent)).toEqual([
+      'Products net', 'Delivery', 'Payment surcharge', 'VAT', 'Discount', 'Estimated total to pay',
     ]);
+  });
+
+  // Issue #904 — goods at two rates and a delivery at both
+  // (`specs/pricing/worked-examples.md` §10.17).
+  const taxed: OrderTotalPreview = {
+    subtotal: 150, subtotalGross: 175.5, taxTotal: 27.74, deliveryTotal: 15.99, deliveryNet: 13.75,
+    paymentSurcharge: 0, paymentSurchargeNet: 0, discountTotal: 0, total: 191.49, currency: 'PLN',
+    vatRows: [
+      { taxRate: 0.05, netTotal: 55.08, vatAmount: 2.75, grossTotal: 57.83 },
+      { taxRate: 0.23, netTotal: 108.67, vatAmount: 24.99, grossTotal: 133.66 },
+    ],
+  };
+  const taxedLines = [
+    { ...lines[0]!, unitPrice: { amount: 50, currency: 'PLN' }, lineGross: { amount: 123, currency: 'PLN' } },
+    { ...lines[1]!, unitPrice: { amount: 50, currency: 'PLN' }, lineGross: { amount: 52.5, currency: 'PLN' } },
+  ];
+  const figures = (table: HTMLTableElement | undefined): Array<[string, number]> =>
+    [...table!.rows].map((row) => [row.cells[0]!.textContent!, Number(row.cells[row.cells.length - 1]!.textContent!.replace(/[^0-9.]/g, ''))]);
+
+  it('for a buyer who sees net prices: net rows, the VAT per rate, the gross total, which they make', async () => {
+    const { view } = await renderCheckout({
+      preview: vi.fn<CheckoutPreviewAction>(), firstPreview: { kind: 'ready', totals: taxed }, cartItems: taxedLines, cartSubtotal: 150,
+    });
+    const [items, summary] = view.querySelectorAll<HTMLTableElement>('.b2b-account__table');
+    expect(figures(items).map(([, amount]) => amount)).toEqual([100, 50]);
+    const rows = figures(summary);
+    expect(rows).toEqual([
+      ['Products net', 150], ['Delivery net', 13.75], ['VAT 5%', 2.75], ['VAT 23%', 24.99], ['Estimated total to pay', 191.49],
+    ]);
+    expect(rows.slice(0, -1).reduce((sum, [, amount]) => sum + amount, 0)).toBeCloseTo(191.49, 2);
+  });
+
+  it('for a buyer who sees gross prices: gross rows that make the total, and the VAT it includes', async () => {
+    const { view } = await renderCheckout({
+      preview: vi.fn<CheckoutPreviewAction>(), firstPreview: { kind: 'ready', totals: taxed }, cartItems: taxedLines, cartSubtotal: 150,
+      side: 'gross',
+    });
+    const [items, summary] = view.querySelectorAll<HTMLTableElement>('.b2b-account__table');
+    expect(figures(items).map(([, amount]) => amount)).toEqual([123, 52.5]);
+    expect(items!.textContent).not.toContain('net');
+    expect(figures(summary)).toEqual([
+      ['Products gross', 175.5], ['Delivery gross', 15.99], ['Estimated total to pay', 191.49],
+      ['including VAT 5%', 2.75], ['including VAT 23%', 24.99],
+    ]);
+  });
+
+  it('keeps the net line amounts, saying so, where the preview prices another VAT rate', async () => {
+    const { view } = await renderCheckout({
+      preview: vi.fn<CheckoutPreviewAction>(), cartItems: taxedLines, cartSubtotal: 150, side: 'gross',
+      firstPreview: { kind: 'ready', totals: { ...taxed, subtotalGross: 150, taxTotal: 0, deliveryNet: 15.99, total: 165.99, vatRows: [] } },
+    });
+    const items = view.querySelector<HTMLTableElement>('.b2b-account__table')!;
+    expect(figures(items).map(([, amount]) => amount)).toEqual([100, 50]);
+    expect(items.textContent).toContain('net');
   });
 
   it.each([

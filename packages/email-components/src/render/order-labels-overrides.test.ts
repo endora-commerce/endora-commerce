@@ -142,11 +142,11 @@ describe('sample order texts accept labels', () => {
     });
     expect(text).toBe(
       [
-        '  Zwischensumme: 99.99 PLN',
-        '  MwSt.: 23.00 PLN',
-        '  Versand: 15.00 PLN',
-        '  Zahlungszuschlag: 5.00 PLN',
-        '  Gesamt: 142.99 PLN',
+        '  Zwischensumme: 100.00 PLN',
+        '  Versand net: 13.00 PLN',
+        '  Zahlungszuschlag net: 2.03 PLN',
+        '  MwSt. 23%: 26.46 PLN',
+        '  Gesamt: 141.49 PLN',
       ].join('\n'),
     );
   });
@@ -156,7 +156,7 @@ describe('sample order texts accept labels', () => {
   });
 
   it('keeps the code tier without labels', () => {
-    expect(sampleOrderSummaryText('pl-PL')).toContain('  Suma częściowa netto: 99.99 PLN');
+    expect(sampleOrderSummaryText('pl-PL')).toContain('  Suma częściowa netto: 100.00 PLN');
     expect(sampleOrderDiscountsText('en-US')).toBe('  none');
   });
 });

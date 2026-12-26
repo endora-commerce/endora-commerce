@@ -13,6 +13,7 @@ import { format } from '../../lib/i18n/format';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
 import { formatMoney } from '../../lib/i18n/money';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
+import { orderTotalRows, percentIn } from '../../lib/orders/total-rows';
 import { formatCount } from '../../lib/orderMinimum';
 import { BelowMinimumSummary } from './BelowMinimumSummary';
 import { useCheckoutSubmitGuard } from './CheckoutForm';
@@ -77,10 +78,12 @@ function cartMinimums(cart: ReviewCart): CheckoutBelowMinimumLine[] {
   return lines;
 }
 
+const absDecimal = (value: string): string => value.replace(/^-/, '');
+
 /** One preview for the review, payer totals and placement gate, read from the existing checkout form. */
 export function CheckoutReview({
   action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
-  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], linesGross = false,
+  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], side = 'net',
 }: {
   action: CheckoutPreviewAction;
   initial: InitialCheckoutPreview;
@@ -93,8 +96,8 @@ export function CheckoutReview({
   creditLimit: Pick<CreditLimitView, 'availableAmount' | 'currency'> | null;
   creditSummary?: ReactNode;
   buyerCreditMethodIds?: readonly string[];
-  /** Prices are shown gross only to this buyer, so the lines are too, and each says which it is. */
-  linesGross?: boolean;
+  /** The side the shop shows this buyer prices on: gross where it shows them gross only. */
+  side?: 'net' | 'gross';
 }): ReactNode {
   const t = useTranslator(locale);
   const anchor = useRef<HTMLDivElement>(null);
@@ -213,19 +216,26 @@ export function CheckoutReview({
     compareDecimals(decimalSum(...cart.items.map((item) => lineAmountHalfUp(item.unitPrice.amount, item.quantity))), totals.subtotal) === 0;
   const currency = totals?.currency ?? snapshot?.subtotal.currency;
   const subtotal = !checking ? totals?.subtotal ?? snapshot?.subtotal.amount : undefined;
-  const discount = totals?.discountTotal ?? snapshot?.discount?.amount ?? 0;
-  // The discount is a gross amount, so it can exceed the net; the cart's net total stops at zero too.
-  const net = totals ? Math.max(0, Number(decimalDifference(totals.subtotal, totals.discountTotal))) : snapshot?.grandTotal?.amount;
+  const discountLabel = cart.discount?.code ? format(t('commerce.common.discountWithCode'), { code: cart.discount.code }) : t('commerce.common.discount');
+  const snapshotDiscount = snapshot?.discount?.amount ?? 0;
   const creditTotal = totals?.total ?? snapshot?.subtotal.amount;
   const money = (amount: number, code: string) => formatMoney(amount, code, locale);
+  // The cart's own line grosses, for a buyer who sees gross prices, while they are
+  // the grosses the preview prices: a delivery abroad can change the VAT rate.
+  // Each is rounded alone and the VAT once per rate, so a grosz per line may differ.
+  const lineGrosses = side === 'gross' && cart.items.every((item) => item.lineGross?.currency === currency) &&
+    (!totals || (totals.subtotalGross !== undefined &&
+      compareDecimals(
+        absDecimal(decimalDifference(decimalSum(...cart.items.map((item) => item.lineGross!.amount)), totals.subtotalGross)),
+        Number((cart.items.length * 0.01).toFixed(2)),
+      ) <= 0));
   const lineMoney = (item: ReviewItem) => {
-    // Issue #3291 — gross where the basket shows gross, as the basket computed it. A payer's VAT may
-    // differ from the buyer's, so an order somebody else pays for keeps the net.
-    if (linesGross && !isPayer && item.lineGross) {
+    // Where the shop shows gross prices only, each amount says which it is (issue #3291).
+    if (lineGrosses && item.lineGross) {
       return format(t('commerce.checkout.lineAmountGross'), { amount: money(item.lineGross.amount, item.lineGross.currency) });
     }
     const amount = money(Number(lineAmountHalfUp(item.unitPrice.amount, item.quantity)), item.unitPrice.currency);
-    return linesGross ? format(t('commerce.checkout.lineAmountNet'), { amount }) : amount;
+    return side === 'gross' ? format(t('commerce.checkout.lineAmountNet'), { amount }) : amount;
   };
 
   return (
@@ -268,14 +278,20 @@ export function CheckoutReview({
           <TableScroll label={t(isPayer ? 'checkout.payer.totalsTitle' : 'commerce.checkout.review')}>
             <table className="b2b-account__table">
               <tbody>
-                <tr><th scope="row">{t(linesGross && !isPayer ? 'commerce.checkout.subtotalNet' : 'commerce.common.subtotal')}</th><td className="text-right">{money(subtotal, currency)}</td></tr>
-                {discount > 0 ? <tr><th scope="row">{cart.discount?.code ? format(t('commerce.common.discountWithCode'), { code: cart.discount.code }) : t('commerce.common.discount')}</th><td className="text-right">−{money(discount, currency)}</td></tr> : null}
-                {net !== undefined ? <tr><th scope="row"><strong>{t('commerce.checkout.netTotal')}</strong></th><td className="text-right">{money(net, currency)}</td></tr> : null}
-                {totals ? <>
-                  <tr><th scope="row">{t('checkout.payer.delivery')}</th><td className="text-right">{money(Number(decimalSum(totals.deliveryTotal, totals.paymentSurcharge)), currency)}</td></tr>
-                  <tr><th scope="row">{t('checkout.payer.vat')}</th><td className="text-right">{money(totals.taxTotal, currency)}</td></tr>
-                  <tr><th scope="row"><strong>{t(estimate ? 'commerce.checkout.estimatedTotal' : 'checkout.payer.gross')}</strong></th><td className="text-right"><strong>{money(totals.total, currency)}</strong></td></tr>
-                </> : null}
+                {totals ? orderTotalRows(totals, {
+                  side, t, percent: percentIn(locale), discountLabel,
+                  totalLabel: t(estimate ? 'commerce.checkout.estimatedTotal' : 'checkout.payer.gross'),
+                }).map((row) => (
+                  <tr key={row.key}>
+                    <th scope="row">{row.kind === 'total' ? <strong>{row.label}</strong> : row.label}</th>
+                    <td className="text-right">{row.kind === 'total' ? <strong>{money(row.amount, currency)}</strong>
+                      : `${row.kind === 'discount' ? '−' : ''}${money(row.amount, currency)}`}</td>
+                  </tr>
+                )) : <>
+                  <tr><th scope="row">{t(side === 'gross' ? 'commerce.checkout.subtotalNet' : 'commerce.common.subtotal')}</th><td className="text-right">{money(subtotal, currency)}</td></tr>
+                  {snapshotDiscount > 0 ? <tr><th scope="row">{discountLabel}</th><td className="text-right">−{money(snapshotDiscount, currency)}</td></tr> : null}
+                  {snapshot?.grandTotal ? <tr><th scope="row"><strong>{t('commerce.checkout.netTotal')}</strong></th><td className="text-right">{money(snapshot.grandTotal.amount, currency)}</td></tr> : null}
+                </>}
               </tbody>
             </table>
           </TableScroll>

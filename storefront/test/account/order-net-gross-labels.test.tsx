@@ -63,10 +63,10 @@ describe('the order table names net and gross (issue #3222)', () => {
     const all = table(WITH_VAT, 'en-US');
     expect(all[0]).toEqual(['Product', 'Qty', 'Unit price net', 'Line total gross']);
     expect(all.slice(3)).toEqual([
-      ['Subtotal net', 'PLN 47.50'],
-      ['Tax', 'PLN 10.93'],
-      ['Discount', '−PLN 5.00'],
+      ['Products net', 'PLN 47.50'],
       ['Delivery', 'PLN 15.00'],
+      ['VAT', 'PLN 10.93'],
+      ['Discount', '−PLN 5.00'],
       ['Total gross', 'PLN 68.43'],
     ]);
   });
@@ -75,7 +75,7 @@ describe('the order table names net and gross (issue #3222)', () => {
     const all = table(WITH_VAT, 'pl-PL');
     expect(all[0]).toEqual(['Produkt', 'Ilość', 'Cena jednostkowa netto', 'Wartość brutto']);
     expect(all[1]!.slice(1)).toEqual(['3', '12,50 zł', '46,13 zł']);
-    expect(all[3]).toEqual(['Suma częściowa netto', '47,50 zł']);
+    expect(all[3]).toEqual(['Produkty netto', '47,50 zł']);
     expect(all.at(-1)).toEqual(['Razem brutto', '68,43 zł']);
   });
 
@@ -97,7 +97,7 @@ describe('the order table names net and gross (issue #3222)', () => {
     ['pl-PL', 'Dopłata za płatność'],
   ])('gives the payment surcharge a row, so the rows add up (issue #3253), %s', (locale, label) => {
     const all = table({ ...WITH_VAT, paymentSurcharge: 4.5, total: 72.93 }, locale);
-    expect(all.at(-2)![0]).toBe(label);
+    expect(all.map((row) => row[0])).toContain(label);
     if (locale === 'en-US') {
       const totals = all.slice(3).map((row) => figure(row[1]!));
       expect(totals.slice(0, -1).reduce((sum, amount) => sum + amount, 0)).toBeCloseTo(totals.at(-1)!, 2);
@@ -105,6 +105,47 @@ describe('the order table names net and gross (issue #3222)', () => {
     for (const order of [WITH_VAT, { ...WITH_VAT, paymentSurcharge: 0 }]) {
       expect(table(order, locale).flat()).not.toContain(label);
     }
+  });
+
+  // Issue #904 — an order whose delivery and surcharge carry the goods' VAT.
+  const TAXED: Order = {
+    ...WITH_VAT,
+    items: [item(1, 29.5, 0.23, 36.29)],
+    subtotal: 29.5,
+    subtotalGross: 36.29,
+    deliveryTotal: 15.99,
+    deliveryNet: 13,
+    paymentSurcharge: 2.5,
+    paymentSurchargeNet: 2.04,
+    taxTotal: 10.24,
+    vatRows: [{ taxRate: 0.23, netTotal: 44.54, vatAmount: 10.24, grossTotal: 54.78 }],
+    discountTotal: 5,
+    total: 49.78,
+  };
+
+  it('shows a buyer who sees net prices net rows and the VAT per rate, which make the total', () => {
+    const totals = table(TAXED, 'en-US').slice(2);
+    expect(totals).toEqual([
+      ['Products net', 'PLN 29.50'],
+      ['Delivery net', 'PLN 13.00'],
+      ['Payment surcharge net', 'PLN 2.04'],
+      ['VAT 23%', 'PLN 10.24'],
+      ['Discount', '−PLN 5.00'],
+      ['Total gross', 'PLN 49.78'],
+    ]);
+    expect(totals.slice(0, -1).reduce((sum, row) => sum + figure(row[1]!), 0)).toBeCloseTo(49.78, 2);
+  });
+
+  it('shows a buyer who sees gross prices gross rows, and under the total the VAT it includes', () => {
+    const totals = rows(<OrderItemsTable order={TAXED} locale="pl-PL" side="gross" />).slice(2);
+    expect(totals).toEqual([
+      ['Produkty brutto', '36,29 zł'],
+      ['Dostawa brutto', '15,99 zł'],
+      ['Dopłata za płatność brutto', '2,50 zł'],
+      ['Rabat', '−5,00 zł'],
+      ['Razem brutto', '49,78 zł'],
+      ['w tym VAT 23%', '10,24 zł'],
+    ]);
   });
 
   it('on an order the Organization pays for, the same table', () => {

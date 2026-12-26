@@ -1,0 +1,88 @@
+import {
+  allocateHalfUp,
+  compareDecimals,
+  decimalProduct,
+  grossPartsAtRowTarget,
+  moneyDifference,
+  moneySum,
+  quotientHalfUp,
+  roundHalfUp,
+  type OrderChargeLine,
+} from '@endora-commerce/contracts';
+
+/**
+ * `amount` taken out of the parts of one charge, in proportion to what is left
+ * of each and never more than that: what a refund of the charge takes at each
+ * rate it was charged at (issue #904). A refund of the whole charge takes every
+ * part whole.
+ */
+export function chargeRefundByPart(amount: string | number, left: readonly string[]): string[] {
+  const all = moneySum(left);
+  if (compareDecimals(all, 0) <= 0) return left.map(() => '0.00');
+  const asked = roundHalfUp(amount);
+  const refund = compareDecimals(asked, all) > 0 ? all : asked;
+  return allocateHalfUp(
+    refund,
+    left.map((part) => quotientHalfUp(decimalProduct(refund, part), all, 6)),
+  );
+}
+
+/**
+ * What a document charges of the order's delivery and payment surcharge, one
+ * part per kind and rate (issue #904): the parts the order stored, less what
+ * was refunded of each charge.
+ *
+ * A part nothing was refunded of is charged exactly as stored, whatever goods
+ * came back: the delivery was supplied with all of them (ruling E-904-2), and
+ * nothing recomputes the split. The net of a part refunded in part is what makes
+ * its rate's gross on this document fall by the amount refunded
+ * (`grossPartsAtRowTarget`). A part refunded whole is left out.
+ *
+ * An order with no stored parts was placed before the charges carried VAT: they
+ * stay at 0 % on every document it has.
+ */
+export function chargesLeft(input: {
+  deliveryTotal: string | number;
+  paymentSurcharge: string | number;
+  chargeLines: readonly OrderChargeLine[] | null;
+  refunded: { delivery: string; surcharge: string };
+  /** The document's other lines, before the discount. */
+  goods: ReadonlyArray<{ net: string | number; rate: string | number }>;
+}): OrderChargeLine[] {
+  const refundOf = { delivery: input.refunded.delivery, payment_surcharge: input.refunded.surcharge };
+  if (!input.chargeLines) {
+    return (
+      [
+        ['delivery', input.deliveryTotal],
+        ['payment_surcharge', input.paymentSurcharge],
+      ] as const
+    ).flatMap(([kind, amount]) => {
+      const left = moneyDifference(roundHalfUp(amount), refundOf[kind]);
+      return compareDecimals(left, 0) > 0 ? [{ kind, rate: '0', gross: left, net: left }] : [];
+    });
+  }
+
+  const parts = input.chargeLines.map((line) => ({ line, left: line.gross }));
+  for (const kind of ['delivery', 'payment_surcharge'] as const) {
+    const own = parts.filter((p) => p.line.kind === kind);
+    const taken = chargeRefundByPart(refundOf[kind], own.map((p) => p.left));
+    own.forEach((p, i) => {
+      p.left = moneyDifference(p.left, taken[i]!);
+    });
+  }
+  const answer: OrderChargeLine[] = [];
+  for (const { line, left } of parts) {
+    if (compareDecimals(left, 0) <= 0) continue;
+    if (compareDecimals(left, line.gross) === 0) {
+      answer.push(line);
+      continue;
+    }
+    const [part] = grossPartsAtRowTarget({
+      goods: [...input.goods, ...answer],
+      parts: [{ gross: left, rate: line.rate }],
+      unit: 'fraction',
+    });
+    answer.push({ kind: line.kind, rate: line.rate, gross: left, net: part!.net });
+  }
+  return answer;
+}

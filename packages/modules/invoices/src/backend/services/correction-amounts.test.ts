@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chargesByRate,
   compareDecimals,
   decimalProduct,
   lineAmountHalfUp,
@@ -773,17 +774,6 @@ describe('correctionAmounts — a consumer withdrawal credits the delivery and t
     expect(moneyDifference(moneyDifference(ledger.invoice.originalGross, ledger.creditedBefore), second.credited)).toBe('0.00');
   });
 
-  it('credits a charge at the rate its invoice line carries, so a taxed delivery backs its VAT out', () => {
-    const r = correctionAmounts({
-      ...base,
-      total: '135.30',
-      lines: [line('123.00', 2, '0.23')],
-      charges: [{ kind: 'delivery', amount: '12.30', rate: '0.2300', remaining: '12.30' }],
-    });
-    expect(r.chargeLines).toEqual([{ kind: 'delivery', gross: '12.30', net: '10.00', rate: '0.2300' }]);
-    expect([r.credited, r.taxTotal]).toEqual(['135.30', '25.30']);
-  });
-
   it('refuses a charge above what the invoice still charges for it', () => {
     expect(() =>
       correctionAmounts({
@@ -799,6 +789,142 @@ describe('correctionAmounts — a consumer withdrawal credits the delivery and t
     const r = correctionAmounts({ ...base, total: '123.00', lines: [line('123.00', 2, '0.23')] });
     expect(r.chargeLines).toEqual([]);
     expect(r.credited).toBe('123.00');
+  });
+});
+
+/**
+ * Issue #904 — an invoice whose delivery and surcharge carry the goods' VAT:
+ * the charges are inside their rate's row, so what is kept of them stays
+ * charged when goods come back, and a withdrawal leaves nothing of the invoice.
+ */
+describe('correctionAmounts — delivery and the surcharge at the goods’ rates (issue #904)', () => {
+  const taxed = (lines: InvoicedLine[], charged: { delivery?: string; surcharge?: string }) => {
+    const nets = lines.map((l) => ({ net: lineAmountHalfUp(l.unit, l.qty), rate: l.rate }));
+    const parts = chargesByRate({
+      goods: nets,
+      charges: [
+        { kind: 'delivery', gross: charged.delivery ?? '0' },
+        { kind: 'payment_surcharge', gross: charged.surcharge ?? '0' },
+      ],
+      unit: 'fraction',
+    });
+    const vat = vatByRate([...nets, ...parts], 'fraction');
+    const charges = parts.map((c, i) => ({ ...c, rate: roundHalfUp(c.rate, 4), line: vat.lines[nets.length + i]!.gross }));
+    return {
+      parts: charges,
+      input: {
+        originalGross: vat.gross,
+        perRate: true,
+        originalLines: invoiceOf(lines).originalLines,
+        originalSummary: vat.rows.map((r) => ({ taxRate: r.rate, netTotal: r.net, vatAmount: r.vat, grossTotal: r.gross })),
+        originalCharges: charges.map((c) => ({ rate: c.rate, net: c.net, gross: c.line })),
+        earlierLines: [] as CreditedLine[],
+      },
+    };
+  };
+  /** Every charge credited whole, at what the order charged for each part. */
+  const whole = (parts: ReturnType<typeof taxed>['parts']) =>
+    parts.map((c) => ({ kind: c.kind, amount: c.gross, rate: c.rate, remaining: c.gross, remainingNet: c.net }));
+
+  const mixed = taxed(
+    [
+      { id: 'a', unit: '50.0000', qty: 2, rate: '0.23' },
+      { id: 'b', unit: '50.0000', qty: 1, rate: '0.05' },
+    ],
+    { delivery: '15.99' },
+  );
+
+  it('a return of some goods leaves the delivery charged as it was', () => {
+    // The 23 % row charged 108.67 + 24.99; it keeps 50.00 + 8.67 net and 13.49 VAT: 72.16.
+    const r = correctionAmounts({ ...mixed.input, total: '61.50', lines: [line('61.50', 1, '0.23')] });
+    expect(r.paths).toEqual({ '0.2300': 'quantity' });
+    expect(r.lines[0]).toMatchObject({ gross: '61.50', net: '50.00' });
+    expect(r.chargeLines).toEqual([]);
+  });
+
+  it('a withdrawal from the whole order credits the invoice to nothing, at every rate', () => {
+    const r = correctionAmounts({
+      ...mixed.input,
+      total: '191.49',
+      lines: [line('123.00', 2, '0.23'), line('52.50', 1, '0.05', 'b')],
+      charges: whole(mixed.parts),
+    });
+    expect([r.credited, r.netTotal, r.taxTotal]).toEqual(['191.49', '163.75', '27.74']);
+    expect(r.chargeLines).toEqual([
+      { kind: 'delivery', gross: '5.33', net: '5.08', rate: '0.0500' },
+      { kind: 'delivery', gross: '10.66', net: '8.67', rate: '0.2300' },
+    ]);
+    expect(r.vatSummary.map((v) => [v.taxRate, v.netTotal, v.vatAmount])).toEqual([
+      ['0.0500', '55.08', '2.75'],
+      ['0.2300', '108.67', '24.99'],
+    ]);
+  });
+
+  it('in two cases, the second with the delivery, it nets to nothing as well', () => {
+    const one = correctionAmounts({ ...mixed.input, total: '61.50', lines: [line('61.50', 1, '0.23')] });
+    const two = correctionAmounts({
+      ...mixed.input,
+      creditedBefore: one.credited,
+      earlierLines: [{ orderItemId: 'a', rate: '0.2300', net: one.lines[0]!.net, gross: '61.50', quantity: 1, unitNetPrice: '50.0000' }],
+      total: '129.99',
+      lines: [line('61.50', 1, '0.23'), line('52.50', 1, '0.05', 'b')],
+      charges: whole(mixed.parts),
+    });
+    expect(moneySum([one.credited, two.credited])).toBe('191.49');
+    expect(moneySum([one.netTotal, two.netTotal])).toBe('163.75');
+    expect(moneySum([one.taxTotal, two.taxTotal])).toBe('27.74');
+  });
+
+  it('credits a delivery alone, after its goods, and leaves nothing at the rate', () => {
+    const single = taxed([{ id: 'a', unit: '100.0000', qty: 1, rate: '0.23' }], { delivery: '12.30' });
+    const one = correctionAmounts({ ...single.input, total: '123.00', lines: [line('123.00', 1, '0.23')] });
+    const two = correctionAmounts({
+      ...single.input,
+      creditedBefore: one.credited,
+      earlierLines: [{ orderItemId: 'a', rate: '0.2300', net: one.lines[0]!.net, gross: '123.00', quantity: 1, unitNetPrice: '100.0000' }],
+      total: '12.30',
+      lines: [],
+      charges: whole(single.parts),
+    });
+    expect(two.chargeLines).toEqual([{ kind: 'delivery', gross: '12.30', net: '10.00', rate: '0.2300' }]);
+    expect([two.netTotal, two.taxTotal]).toEqual(['10.00', '2.30']);
+  });
+
+  it('credits part of a delivery at the rate it was charged at', () => {
+    const single = taxed([{ id: 'a', unit: '100.0000', qty: 1, rate: '0.23' }], { delivery: '24.60' });
+    const r = correctionAmounts({
+      ...single.input,
+      total: '135.30',
+      lines: [line('123.00', 1, '0.23')],
+      charges: [{ kind: 'delivery', amount: '12.30', rate: '0.2300', remaining: '24.60', remainingNet: '20.00' }],
+    });
+    expect(r.chargeLines).toEqual([{ kind: 'delivery', gross: '12.30', net: '10.00', rate: '0.2300' }]);
+    expect(r.lines[0]!.net).toBe('100.00');
+    // The invoice keeps a delivery of 12.30, 10.00 net.
+    expect(moneyDifference('147.60', r.credited)).toBe('12.30');
+  });
+
+  it('nets to nothing on every order of a sweep: goods refunded at the total less the charges', () => {
+    let seed = 7;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let i = 0; i < 3000; i++) {
+      const rates = ['0.23', '0.08', '0.05', '0'].slice(0, 1 + next(4));
+      const order = taxed(
+        rates.map((rate, n) => ({ id: `l${n}`, unit: `${next(300)}.${String(next(100)).padStart(2, '0')}00`, qty: 1 + next(3), rate })),
+        { delivery: `${next(30)}.${String(next(100)).padStart(2, '0')}`, surcharge: next(2) ? '2.50' : '0' },
+      );
+      const lines = rates.map((rate, n) => {
+        const row = order.input.originalSummary.find((r) => compareDecimals(r.taxRate, rate) === 0)!;
+        const parts = moneySum(order.parts.filter((c) => compareDecimals(c.rate, rate) === 0).map((c) => c.gross));
+        return line(moneyDifference(row.grossTotal, parts), order.input.originalLines[n]!.quantity, rate, `l${n}`);
+      });
+      const r = correctionAmounts({ ...order.input, total: order.input.originalGross, lines, charges: whole(order.parts) });
+      const left = order.input.originalSummary.map((row) => {
+        const back = r.vatSummary.find((v) => compareDecimals(v.taxRate, row.taxRate) === 0);
+        return [moneyDifference(row.netTotal, back?.netTotal ?? '0'), moneyDifference(row.vatAmount, back?.vatAmount ?? '0')];
+      });
+      expect(left.flat().every((v) => v === '0.00'), `order ${i}: ${JSON.stringify({ order, left })}`).toBe(true);
+    }
   });
 });
 
