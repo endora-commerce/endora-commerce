@@ -1076,6 +1076,13 @@ Wiersz płatności jest generowany przez rejestr szablonów e-mail płatności
 (`payments/services/payment-email-renderer.ts`) — klucz `renderers.email` adaptera zastępuje domyślny
 szablon platformy.
 
+Zamówienie, które czeka na przelew, ma pod metodą płatności informację, jak zapłacić: numer gotowej
+proformy, a bez niej konto sprzedawcy z ustawień faktur kanału sprzedaży zamówienia i numer
+zamówienia jako tytuł przelewu, a gdy konta nie ma — że dane do przelewu prześle sklep. Odpowiada na
+to moduł `invoices` przez `orderTransferDetailsPort`; gdy jest wyłączony, e-mail mówi, że dane
+prześle sklep. Informacja jest częścią `order.paymentLine`, więc pokazuje ją także zmieniony szablon,
+który ma blok metody płatności albo tę zmienną. Jest w każdej kopii e-maila.
+
 ## Dane firmy do rozliczenia
 
 Migawka danych rozliczeniowych zamówienia zawiera nazwę firmy i NIP tylko

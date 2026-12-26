@@ -84,10 +84,17 @@ describe('SearchEventSubscriber — every per-product handler marks', () => {
 
   it('the category updates of a commit are read and marked once (issue #3312)', async () => {
     const h = harness();
-    for (const id of ['cat-1', 'cat-2', 'cat-1']) h.subscriber.collectCategoryUpdate(id);
+    for (const id of ['cat-1', 'cat-2', 'cat-1']) h.subscriber.collectCategoryUpdate({ categoryId: id });
     await h.subscriber.handleCollectedCategoryChanges();
     await h.subscriber.handleCollectedCategoryChanges();
     expect(h.categoriesSubtreeProductIds.mock.calls).toEqual([[['cat-1', 'cat-2']]]);
+    expect(h.mark).toHaveBeenCalledTimes(1);
+  });
+
+  it('a category update that names no category is skipped, and the others are still marked', async () => {
+    const h = harness();
+    expect([{}, null, { categoryId: '' }, { categoryId: 'cat-1' }].map((payload) => h.subscriber.collectCategoryUpdate(payload))).toEqual([false, false, false, true]);
+    await h.subscriber.handleCollectedCategoryChanges();
     expect(h.mark).toHaveBeenCalledTimes(1);
   });
 

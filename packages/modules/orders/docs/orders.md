@@ -1148,6 +1148,13 @@ shipping and billing addresses. The payment line is rendered through the
 payment e-mail renderer registry (`payments/services/payment-email-renderer.ts`)
 — an adapter's `renderers.email` key overrides the platform default.
 
+An order that awaits a bank transfer has the way to pay under its payment method: the ready
+proforma's number, or else the seller's account from the invoice settings of the order's sales
+channel with the order's number as the title of the transfer, or else that the shop sends the
+details. `invoices` answers which over `orderTransferDetailsPort`; with that module off the e-mail
+says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds
+the *Payment method* block or that variable shows it too. Every copy of the e-mail carries it.
+
 ## Billing company data
 
 An order's billing snapshot carries a company name and a tax ID only when there

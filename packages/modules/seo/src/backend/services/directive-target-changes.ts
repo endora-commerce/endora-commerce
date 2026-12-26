@@ -74,6 +74,7 @@ const CATEGORY_IDS_MAX = 1_000;
 export class CategoryTargetChanges {
   private readonly ids = new Set<string>();
   private unreadable = false;
+  private lastPass: Promise<void> = Promise.resolve();
 
   collect(payload: unknown): void {
     const ids = changedIds('category', payload);
@@ -81,12 +82,27 @@ export class CategoryTargetChanges {
     else for (const id of ids) this.ids.add(id);
   }
 
-  async drop(deps: DirectiveTargetChangeDeps): Promise<void> {
-    if (this.ids.size === 0 && !this.unreadable) return;
-    const ids = this.unreadable || this.ids.size > CATEGORY_IDS_MAX ? '*' : [...this.ids];
-    this.ids.clear();
-    this.unreadable = false;
-    await dropNamers(await deps.namers('category', ids), deps);
+  /**
+   * Drop for everything collected. Resolves once every change collected before the call is handled,
+   * by this pass or by the one another commit's signal started: passes run one after another. A pass
+   * that fails puts its changes back, for the next one to take with its own.
+   */
+  drop(deps: DirectiveTargetChangeDeps): Promise<void> {
+    this.lastPass = this.lastPass.catch(() => undefined).then(async () => {
+      if (this.ids.size === 0 && !this.unreadable) return;
+      const taken = [...this.ids];
+      const every = this.unreadable || taken.length > CATEGORY_IDS_MAX;
+      this.ids.clear();
+      this.unreadable = false;
+      try {
+        await dropNamers(await deps.namers('category', every ? '*' : taken), deps);
+      } catch (error) {
+        if (every) this.unreadable = true;
+        else for (const id of taken) this.ids.add(id);
+        throw error;
+      }
+    });
+    return this.lastPass;
   }
 }
 

@@ -175,7 +175,7 @@ export const categoryUrlKeysUpdatedEventSchema = z.object({ categoryId: z.string
 | --- | --- | --- |
 | `category.url_keys.updated.v1` | a key write changed any key of the category (create with keys, update, port, import per touched category) | `catalog`: `catalogCategoryRevalidator.revalidate(['catalog:categories'])`; `megamenu`: drop cached menus + post its tag; `seo`: `seoSitemapService.markAllStale()`; **`url_redirects`** (spec 213): recompile + reconcile the category, through the category source's `changeEvents` |
 | `category.updated.v1` | as today, plus a Global key change through any writer, plus an import that changes an existing category's name, parent, order or visibility (once per category that really changed, issue #3312) | unchanged; `megamenu` also subscribes (cache drop); `url_redirects` through `changeEvents` |
-| `category.created.v1`, `category.deleted.v1` | as today | `megamenu` also subscribes (cache drop); `url_redirects` through `changeEvents` (recommended) |
+| `category.created.v1`, `category.deleted.v1` | as today; the import announces `category.created.v1` once per category it creates (issue #3319) | `megamenu` also subscribes (cache drop); `url_redirects` through `changeEvents` (recommended) |
 
 `category.url_keys.updated.v1` is internal: `catalog` does not push it into `webhookEventRegistry`
 (it offers only `product.created.v1`, `product.updated.v1`, `product.archived.v1`).
