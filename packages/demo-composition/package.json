@@ -46,6 +46,7 @@
     "@endora-commerce/mod-crm": "workspace:*",
     "@endora-commerce/mod-custom-fields": "workspace:*",
     "@endora-commerce/mod-customer-accounts": "workspace:*",
+    "@endora-commerce/mod-filter-landing-pages": "workspace:*",
     "@endora-commerce/mod-inventory": "workspace:*",
     "@endora-commerce/mod-megamenu": "workspace:*",
     "@endora-commerce/mod-organizations": "workspace:*",
@@ -78,6 +79,9 @@
     "@endora-commerce/mod-customer-accounts": {
       "optional": true
     },
+    "@endora-commerce/mod-filter-landing-pages": {
+      "optional": true
+    },
     "@endora-commerce/mod-inventory": {
       "optional": true
     },
@@ -106,6 +110,7 @@
     "@endora-commerce/mod-crm": "workspace:*",
     "@endora-commerce/mod-custom-fields": "workspace:*",
     "@endora-commerce/mod-customer-accounts": "workspace:*",
+    "@endora-commerce/mod-filter-landing-pages": "workspace:*",
     "@endora-commerce/mod-inventory": "workspace:*",
     "@endora-commerce/mod-megamenu": "workspace:*",
     "@endora-commerce/mod-organizations": "workspace:*",
