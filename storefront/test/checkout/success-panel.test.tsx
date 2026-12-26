@@ -76,3 +76,32 @@ describe('TransferDetails (issue #3291)', () => {
     expect(show({ kind: 'sent_by_shop' }, 'pl-PL')).toContain('Dane do przelewu prześle sklep');
   });
 });
+
+// Issue #3382 — an order on a related payer's limit draws on the payer's limit, not the buyer's.
+describe('SuccessPanel — an order on a related payer’s credit limit', () => {
+  const orderId = '11111111-2222-4333-8444-555555555555';
+
+  it.each([
+    ['en-US', 'This order draws on the credit limit of Payer SA and is now being processed.', 'your organization'],
+    ['pl-PL', 'Zamówienie zostało rozliczone z limitu kredytowego płatnika Payer SA i jest obecnie przetwarzane.', 'limitu kredytowego Organizacji'],
+  ])('names the payer’s limit (%s)', (locale, said, notSaid) => {
+    const html = renderToString(
+      <SuccessPanel businessId="93" orderId={orderId} paymentKind="credit_limit" payerName="Payer SA" locale={locale} />,
+    ).replaceAll('<!-- -->', '');
+    expect(html).toContain(said);
+    expect(html).not.toContain(notSaid);
+  });
+
+  it('keeps the organization’s own limit for an order the buyer pays', () => {
+    const html = renderToString(<SuccessPanel businessId="93" orderId={orderId} paymentKind="credit_limit" locale="en-US" />);
+    expect(html).toContain('your organization’s credit limit');
+  });
+
+  it('the success page hands the order’s payer to the panel', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const page = readFileSync(resolve(__dirname, '../../app/(commerce)/checkout/success/page.tsx'), 'utf8');
+    expect(page).toMatch(/payerName=\{order\.payer\?\.name \?\? null\}/);
+  });
+});
+
