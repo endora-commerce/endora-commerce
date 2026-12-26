@@ -83,6 +83,27 @@ describe('New organization — parent', () => {
     expect(postSpy.mock.calls[0]![1]).toMatchObject({ parentId: HEAD });
   });
 
+  // Review of #3335 — a branch may share its parent's stored id, wrong digit and all; the form does not
+  // know that id, so with a parent chosen the server decides and its refusal lands on the field.
+  it('leaves a branch’s tax id to the server when a parent is chosen', async () => {
+    postSpy.mockResolvedValue({ data: { id: '00000000-0000-4000-8000-00000000d003' } });
+    const user = userEvent.setup();
+    render();
+    await waitFor(() => screen.getByRole('checkbox', { name: /Retail/ }));
+    await user.click(screen.getByRole('combobox', { name: en['create.field.parent']! }));
+    await user.click(await screen.findByRole('option', { name: /Head Office/ }));
+    const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fill(en['create.field.name']!, 'Branch Sopot');
+    fill(en['create.field.taxId']!, 'PL1234567890');
+    fill(en['create.field.street']!, 'ul. Morska 3');
+    fill(en['create.field.postalCode']!, '81-001');
+    fill(en['create.field.city']!, 'Sopot');
+    fill(en['create.field.country']!, 'PL');
+    fireEvent.click(screen.getByRole('button', { name: en['create.submit']! }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    expect(postSpy.mock.calls[0]![1]).toMatchObject({ parentId: HEAD, taxId: 'PL1234567890' });
+  });
+
   it('sends no parentId when none is chosen', async () => {
     postSpy.mockResolvedValue({ data: { id: '00000000-0000-4000-8000-00000000d002' } });
     render();

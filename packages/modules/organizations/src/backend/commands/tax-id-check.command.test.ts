@@ -64,6 +64,30 @@ describe('organization.create — a Polish tax id’s check digit (#3292)', () =
   });
 });
 
+describe('organization.create under a parent — its stored id is never questioned (review of #3335)', () => {
+  const PARENT_ID = '00000000-0000-4000-8000-00000000b0a1';
+  /** A manager whose parent holds `stored`; anything past the parent read throws a marker. */
+  function withParent(stored: string): CommandContext {
+    const parent = { id: PARENT_ID, taxId: stored, deletedAt: null, path: `/${PARENT_ID}/` };
+    const past = (): never => {
+      throw new Error('past the tax id check');
+    };
+    const em = new Proxy({ findOne: async () => parent }, { get: (target, key) => (key === 'findOne' ? target.findOne : past) });
+    return { em, actor: { actorAdminUserId: 'admin-1', impersonatedCustomerAccountId: null, kind: 'admin' } } as unknown as CommandContext;
+  }
+  const branch = (taxId: string) => ({ ...(createInput(taxId) as object), parentId: PARENT_ID }) as never;
+
+  it('lets a branch share its parent’s stored id, wrong digit and all, however it is written', async () => {
+    const command = makeCreateOrganizationCommand({ tree: {} } as never, branch('123-456-78-90'));
+    await expect(command.run(withParent('PL1234567890'))).rejects.toThrow('past the tax id check');
+  });
+
+  it('still checks a branch whose id is not its parent’s', async () => {
+    const command = makeCreateOrganizationCommand({ tree: {} } as never, branch('PL1234567891'));
+    expectInvalid(await refusal(command.run(withParent('PL1234567890'))), 'taxId');
+  });
+});
+
 describe('organization.register — a Polish tax id’s check digit (#3292)', () => {
   it('refuses a wrong check digit on organization.taxId, before any write', async () => {
     const command = makeRegisterOrganizationCommand({} as never, {
