@@ -251,7 +251,7 @@ describe('invoices — the auto-issue reactor observes the dispatch result (#115
 });
 
 describe('invoices — an automatic invoice waits for a return being settled (#2903)', () => {
-  const refusing = (code: keyof typeof ERROR_CODES, details: unknown) => async (): Promise<never> => {
+  const refusing = (code: keyof typeof ERROR_CODES, details?: Record<string, unknown>) => async (): Promise<never> => {
     throw new HttpError(409, ERROR_CODES[code], 'Refused.', details);
   };
 
