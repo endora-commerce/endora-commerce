@@ -1,3 +1,4 @@
+import { UUID_SHAPE_PATTERN } from '@endora-commerce/contracts';
 import type { AdminScopeInput } from './resolve-tenant-context.js';
 import { excludedOrganizationsPredicate, excludedOrganizationsSql, pgTextArray } from './excluded-predicate.js';
 import {
@@ -247,24 +248,59 @@ export async function orgWriteInScope(organizationId: string, entity: string): P
   return constraintIncludes(constraintAt(undefined, 'org-write', entity), organizationId);
 }
 
-async function constraintIncludes(constraint: OrgConstraint, organizationId: string): Promise<boolean> {
+const CANONICAL_SHAPE = new RegExp(`^${UUID_SHAPE_PATTERN}$`);
+
+/**
+ * The one spelling organization ids are compared in: hyphenated 8-4-4-4-12, lower case. `null` for
+ * anything else, which is in **no** scope but a platform-wide one. PostgreSQL reads a uuid in other
+ * spellings too, so a value that is merely absent from a list may still name an organization on it.
+ */
+function canonicalOrganizationId(value: string): string | null {
+  return CANONICAL_SHAPE.test(value) ? value.toLowerCase() : null;
+}
+
+/** The set of each id list a constraint carries, built once per list: a reach is loaded once per context. */
+const comparableIds = new WeakMap<readonly string[], ReadonlySet<string>>();
+
+function comparable(organizationIds: readonly string[]): ReadonlySet<string> {
+  let ids = comparableIds.get(organizationIds);
+  if (!ids) {
+    ids = new Set(organizationIds.map((id) => id.toLowerCase()));
+    comparableIds.set(organizationIds, ids);
+  }
+  return ids;
+}
+
+/** The membership rule every single-id helper below answers by, over a constraint already loaded. */
+async function includesTest(constraint: OrgConstraint): Promise<(organizationId: string) => boolean> {
+  const over = (accepts: (id: string) => boolean) => (organizationId: string) => {
+    // Refuses the empty id too, which is how callers spell "no organization" (`?? ''`): under
+    // `excluded`, absence would be inclusion (issue #305).
+    const id = canonicalOrganizationId(organizationId);
+    return id !== null && accepts(id);
+  };
   switch (constraint.kind) {
     case 'all':
-      return true;
-    case 'single':
-      return constraint.organizationId === organizationId;
-    case 'allowed':
-      return constraint.organizationIds.includes(organizationId);
+      return () => true;
+    case 'single': {
+      const own = constraint.organizationId?.toLowerCase();
+      return over((id) => id === own);
+    }
+    case 'allowed': {
+      const allowed = comparable(constraint.organizationIds);
+      return over((id) => allowed.has(id));
+    }
     case 'excluded': {
-      // An empty id is how callers spell "no organization" (`?? ''`), and under
-      // the other arms it is simply absent from the set. Here absence would be
-      // *inclusion*, so it is refused by name: a row with no organization is in
-      // nobody's reach (issue #305).
-      if (organizationId === '') return false;
-      const { excludedOrganizationIds } = await constraint.loadReach();
-      return !excludedOrganizationIds.includes(organizationId);
+      const excluded = comparable((await constraint.loadReach()).excludedOrganizationIds);
+      return over((id) => !excluded.has(id));
     }
   }
+}
+
+async function constraintIncludes(constraint: OrgConstraint, organizationId: string): Promise<boolean> {
+  // An id in no accepted spelling loads nothing.
+  if (constraint.kind !== 'all' && canonicalOrganizationId(organizationId) === null) return false;
+  return (await includesTest(constraint))(organizationId);
 }
 
 /**
@@ -279,23 +315,7 @@ async function constraintIncludes(constraint: OrgConstraint, organizationId: str
  * judged.
  */
 export async function orgScopeTest(ctx?: OrgScopeSource): Promise<(organizationId: string) => boolean> {
-  const constraint = constraintOf(ctx, 'orgScopeTest');
-  switch (constraint.kind) {
-    case 'all':
-      return () => true;
-    case 'single': {
-      const own = constraint.organizationId;
-      return (organizationId) => own === organizationId;
-    }
-    case 'allowed': {
-      const allowed = new Set(constraint.organizationIds);
-      return (organizationId) => allowed.has(organizationId);
-    }
-    case 'excluded': {
-      const excluded = new Set((await constraint.loadReach()).excludedOrganizationIds);
-      return (organizationId) => organizationId !== '' && !excluded.has(organizationId);
-    }
-  }
+  return includesTest(constraintOf(ctx, 'orgScopeTest'));
 }
 
 /**
@@ -307,22 +327,8 @@ export async function orgScopeTest(ctx?: OrgScopeSource): Promise<(organizationI
  */
 export async function ruleInScope(ruleTargetOrgIds: readonly string[], ctx?: OrgScopeSource): Promise<boolean> {
   const constraint = constraintOf(ctx, 'ruleInScope');
-  switch (constraint.kind) {
-    case 'all':
-      return true;
-    case 'single':
-      return ruleTargetOrgIds.length === 0 || (constraint.organizationId != null && ruleTargetOrgIds.includes(constraint.organizationId));
-    case 'allowed': {
-      if (ruleTargetOrgIds.length === 0) return true;
-      const allowed = new Set(constraint.organizationIds);
-      return ruleTargetOrgIds.some((id) => allowed.has(id));
-    }
-    case 'excluded': {
-      if (ruleTargetOrgIds.length === 0) return true;
-      const excluded = new Set((await constraint.loadReach()).excludedOrganizationIds);
-      return ruleTargetOrgIds.some((id) => !excluded.has(id));
-    }
-  }
+  if (constraint.kind === 'all' || ruleTargetOrgIds.length === 0) return true;
+  return ruleTargetOrgIds.some(await includesTest(constraint));
 }
 
 /**
