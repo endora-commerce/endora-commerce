@@ -27,7 +27,8 @@ Gdy wybierzesz płatnika:
 - kwoty są przeliczane dla płatnika (VAT idzie za płatnikiem, więc płatnik zagraniczny albo
   zwolniony z VAT może zmienić kwotę brutto) i pokazywane jako *Kwoty rozliczane na płatnika*;
 - metody płatności są tymi, z których może korzystać płatnik; metoda w ramach limitu kredytowego
-  jest oferowana, gdy dostępny kredyt płatnika pokrywa kwotę, i wykorzystywany jest kredyt płatnika;
+  korzysta z limitu płatnika, a gdy dostępny limit nie pokrywa kwoty albo jest prowadzony w innej
+  walucie, strona o tym informuje i tą metodą nie można złożyć zamówienia;
 - adres i metody dostawy pozostają Wasze.
 
 Zamówienie jest Wasze: widnieje w Waszym koncie z dopiskiem *Płaci* i nazwą płatnika.

@@ -102,8 +102,8 @@ Każde ustawienie poza przełącznikiem aktywacji i strefą czasową można nadp
 - **Podatek idzie za płatnikiem.** VAT jest liczony według statusu VAT płatnika i kraju jego adresu
   rozliczeniowego, tak samo w podglądzie i przy składaniu zamówienia.
 - **Metody płatności idą za płatnikiem.** Checkout oferuje metody płatności dozwolone płatnikowi;
-  metoda w ramach limitu kredytowego jest oferowana, gdy dostępny kredyt płatnika pokrywa kwotę, a
-  zamówienie rezerwuje kredyt płatnika (albo właściciela jego kredytu, gdy płatnik korzysta ze
+  metoda w ramach limitu kredytowego jest oferowana, gdy płatnik ma limit. Checkout zatrzymuje
+  zamówienie, którego nie pokrywa dostępny kredyt płatnika, a złożone zamówienie rezerwuje kredyt płatnika (albo właściciela jego kredytu, gdy płatnik korzysta ze
   wspólnej puli organizacji nadrzędnej). Kredyt kupującego pozostaje nietknięty.
 - **Dostawa zostaje przy kupującym.** Adres i metody dostawy są kupującego.
 - **Zamówienie zostaje przy kupującym.** Należy do organizacji kupującej i ma blok *payer*
