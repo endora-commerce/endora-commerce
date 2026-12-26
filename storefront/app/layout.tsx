@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { Header } from '../components/Header';
 import { PageLocaleSwitcher } from '../components/PageLocaleSwitcher';
+import { ReloadOnLanguageChange } from '../components/ReloadOnLanguageChange';
 import { NewsletterSignup } from '../components/newsletter/NewsletterSignup';
 import { Footer } from '../components/Footer';
 import { getFooterLinks } from '../lib/footer-links';
@@ -326,6 +327,7 @@ export default async function RootLayout({
       {/* Feature 167 — every link below gets the current language's prefix through
           `LocalizedLink` / `useLocalizedPath`, which read this. */}
       <LocalePathProvider value={urlState}>
+      <ReloadOnLanguageChange />
       {/* Spec 206 — client components read the operator's wording through `useTranslator`,
           which reads this: the overridden entries only, never the catalogue. */}
       <TranslationOverridesProvider value={translationOverrides}>
@@ -375,7 +377,7 @@ export default async function RootLayout({
                   salesChannelCode={ctx.salesChannelCode}
                   modules={modules}
                   unreadNotificationCount={unreadNotificationCount}
-                  languageSwitcher={<PageLocaleSwitcher label={t('header.language')} />}
+                  languageSwitcher={<PageLocaleSwitcher label={t('header.language')} homeLabel={t('nav.home')} />}
                 />
                 <Hook code="header.bottom" />
               </>
