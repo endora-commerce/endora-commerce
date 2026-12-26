@@ -38,6 +38,11 @@ describe('PageHeader — heading', () => {
     expect(container.querySelector('header p')).toBeNull();
   });
 
+  it('lets the actions wrap, so a phone does not cut them off (#3277)', () => {
+    renderWithI18n(inRouter(<PageHeader title="Translations" actions={<Button>Import CSV</Button>} />), EN);
+    expect(screen.getByRole('button', { name: 'Import CSV' }).parentElement).toHaveClass('min-w-0', 'flex-wrap');
+  });
+
   it('clamps the description to one line', () => {
     renderWithI18n(inRouter(<PageHeader title="Orders" description="Placed in the last 30 days" />), EN);
     const description = screen.getByText('Placed in the last 30 days');
