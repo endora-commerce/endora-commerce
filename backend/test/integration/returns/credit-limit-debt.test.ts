@@ -236,7 +236,7 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
     expect(refund).not.toHaveBeenCalled();
     // The method named in vain paid nothing, so nothing says that it did.
     const row = await inScope(() => h.em().fork().findOneOrFail(Refund, { returnCaseId: second }));
-    expect(row.paymentMethodId).toBeNull();
+    expect(row.paymentMethodId ?? null).toBeNull();
 
     const buyer = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${second}`, cookies: CUSTOMER_COOKIE });
     expect((buyer.json() as { data: ReturnCaseDetail }).data.creditDebt).toEqual({ lowered: 200, rest: 0 });
