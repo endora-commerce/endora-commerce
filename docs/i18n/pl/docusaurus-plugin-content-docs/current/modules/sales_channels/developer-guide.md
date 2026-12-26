@@ -244,6 +244,12 @@ wyliczenie jest w `@endora-commerce/contracts`:
   język, jeśli kanał go obsługuje, w przeciwnym razie język domyślny kanału; ścieżka logiczna,
   gdy kanał nie jest znany. **Każdy e-mail, przekierowanie i feed z linkiem do strony sklepu
   przechodzi przez tę funkcję albo `productPath`.**
+- `createStorefrontAddressResolver(readSetting, storefrontBaseUrl)` i
+  `storefrontAddressFor(readSetting, salesChannelId)` z `@endora-commerce/platform/kernel` — to, co
+  stoi przed tą ścieżką: adres sklepu kanału z ustawienia *Adres sklepu*, a gdy go nie ma,
+  `STOREFRONT_BASE_URL`. Pierwsza zawsze zwraca adres, druga zwraca `null`, gdy żaden nie jest
+  ustawiony. `readSetting` to odczyt `sales_channels.storefront_url` przez `settingsReadPort`
+  w Twoim module. Kanał ścieżki i kanał adresu bierz z jednego miejsca.
 - `productPath({ key, languageCode, channel })` — strona produktu. Wcześniej przyjmowała
   `channelDefaultLanguage` i dopisywała `?lang=`; teraz przyjmuje `channel` i nigdy nie
   dopisuje `?lang=`. `productDefaultPath(key)` to adres `x-default` bez prefiksu.

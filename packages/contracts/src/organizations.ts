@@ -2101,6 +2101,20 @@ export interface OrganizationTaxProfilePort {
   } | null>;
 }
 
+/**
+ * Container name: `organizationMailChannelPort`. Owner: `organizations`.
+ *
+ * The sales channel an e-mail to a customer is written on when no request names one
+ * (issue #3206): the channel their Organization registered on, while it is still connected to it
+ * and the channel is active; else its only channel; else the default one. It is the rule the
+ * module's own e-mails follow (issue #3174).
+ *
+ * **Owner off:** the seam fails closed — the call answers 503 `MODULE_DISABLED`.
+ */
+export interface OrganizationMailChannelPort {
+  mailChannelIdFor(organizationId: string): Promise<string>;
+}
+
 // --- Sales-channel assignment and admin creation (feature 154) ------------
 
 /**

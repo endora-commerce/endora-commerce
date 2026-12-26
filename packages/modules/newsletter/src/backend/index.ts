@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { ChannelMemberEntityType, ChannelUrlFacts } from '@endora-commerce/contracts';
 import type { EmailBlockRendererRegistryPort } from '@endora-commerce/contracts';
 import type { EmailBlockRenderer } from '@endora-commerce/email-components/render/block-renderers';
@@ -23,6 +24,7 @@ import {
   lazyPort,
   resolvePublicApiBaseUrl,
   deferRequireAdmin,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { newsletterModule, type NewsletterModuleOptions } from './plugin.js';
@@ -285,7 +287,10 @@ export function registerModule(ctx: ModuleContext): void {
           // the two origins, and gets a capturing mailer through `emailMailer`.
           tokenSecret: newsletterTokenSecret,
           publicBaseUrl: resolvePublicApiBaseUrl(),
-          storefrontBaseUrl,
+          storefrontAddressFor: createStorefrontAddressResolver(
+            (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            storefrontBaseUrl,
+          ),
           // `lazyPort`, not `cradle().emailMailer`: this factory body runs once,
           // and a cradle read written into it resolves the name there — the
           // captured-registration shape `check:port-dependencies` refuses.

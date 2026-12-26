@@ -509,6 +509,9 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // **139 -> 140 is the same event, on `./kernel`:** issue #2605 — reserved
     // organization role names cover every enabled language, so the barrel
     // published `enabledTranslationLanguages`. Measured, not computed.
+    // **140 -> 142 is the same event, on `./kernel`:** issue #3206 — the address links to a
+    // channel's shop start with has one reader, so the barrel published
+    // `createStorefrontAddressResolver` and `storefrontAddressFor`. Measured, not computed.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -519,7 +522,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(140);
+    expect(total).toBe(142);
   });
 
   /**
