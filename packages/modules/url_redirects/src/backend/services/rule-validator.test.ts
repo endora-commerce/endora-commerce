@@ -424,12 +424,49 @@ describe('RuleValidator — live pages and warnings (213 T016)', () => {
     expect(codes(result.warnings)).toEqual(['OVERRIDES_ENTITY_REDIRECT']);
   });
 
+  it('finds one rule in the two spellings of an accented source (issue #3147)', async () => {
+    const taken = new Map([
+      [naturalKeyHash({ salesChannelId: CHANNEL_A, languageCode: null, matchType: 'exact', sourcePath: '/z%C5%BC%C3%B3%C5%82te', sourceQueryKey: '' }), 'stored'],
+    ]);
+    for (const source of ['/z\u017c\u00f3\u0142te', '/zz\u0307o\u0301\u0142te', '/zz%CC%87o%CC%81%C5%82te']) {
+      const result = await validator({ taken }).validate(rule({ source }));
+      expect(result.refusals, source).toEqual([{ code: 'URL_REDIRECT_SOURCE_TAKEN', details: { ruleId: 'stored' } }]);
+    }
+    // The operator's own text and the target stay as they were written.
+    const kept = await validator().validate(rule({ source: '/cafe\u0301', target: { kind: 'path', path: '/nowe\u0301' } }));
+    expect(kept.normalized).toMatchObject({ sourcePath: '/caf%C3%A9', sourceDisplay: '/cafe\u0301', targetPath: '/nowe\u0301' });
+  });
+
   it('warns TARGET_UNAVAILABLE for an entity the channel does not offer', async () => {
     const result = await validator().validate(
       rule({ salesChannelId: CHANNEL_B, target: { kind: 'entity', entityType: 'product', entityId: GONE_PRODUCT.replace('f3', 'f4') } }),
     );
     expect(result.refusals).toEqual([]);
     expect(codes(result.warnings)).toEqual(['TARGET_UNAVAILABLE']);
+  });
+});
+
+describe('RuleValidator.targetIsNoPage (issue #3131)', () => {
+  const none = (path: string, options: FakeOptions = {}, overrides: Partial<UrlRedirectRuleInput> = {}) =>
+    validator(options).targetIsNoPage(rule({ target: { kind: 'path', path }, ...overrides }));
+
+  it('is true for an address no owner has a page at', async () => {
+    expect(await none('/new-page')).toBe(true);
+    expect(await none('/p/unknown')).toBe(true);
+    expect(await none('/blog/unknown')).toBe(true);
+  });
+
+  it('is false for a live page, a former key, and a page on any channel an all-channels rule covers', async () => {
+    expect(await none('/new-page', { classes: { [`${CHANNEL_A}|en-US|/new-page`]: 'live' } })).toBe(false);
+    expect(await none('/new-page', { classes: { [`${CHANNEL_A}|en-US|/new-page`]: 'former' } })).toBe(false);
+    expect(await none('/new-page', { classes: { [`${CHANNEL_B}|de-DE|/new-page`]: 'live' } }, { salesChannelId: null })).toBe(false);
+    expect(await none('/new-page', { classes: { [`${CHANNEL_B}|de-DE|/new-page`]: 'live' } })).toBe(true);
+  });
+
+  it('is false for what the storefront serves itself, for the deployment\'s own areas, and where it cannot be said', async () => {
+    for (const path of ['/', '/cart', '/catalog', '/search?q=x', '/returns/new', '/blog', '/pl/catalog', '/robots.txt']) expect(await none(path), path).toBe(false);
+    expect(await none('/dealers/list', { reserved: ['dealers'] })).toBe(false);
+    expect(await none('/p/$1', {}, { matchType: 'pattern', source: '/old/*' })).toBe(false);
   });
 });
 
@@ -494,6 +531,54 @@ describe('RuleValidator — a lazy rule behind the language redirect (213 T153, 
     expect(
       codes((await check({ salesChannelId: PREFIXED_OPEN, target: { kind: 'entity', entityType: 'product', entityId: PRODUCT } })).warnings),
     ).not.toContain(CODE);
+  });
+});
+
+describe('RuleValidator — a language rule whose target repeats a language prefix (issue #3263)', () => {
+  const PREFIXED = '21300000-0000-4000-8000-0000000000d1';
+  const UNPREFIXED = '21300000-0000-4000-8000-0000000000d3';
+  const channel = { active: true, anonymousAccess: true, defaultLanguage: 'pl-PL', languages: ['pl-PL', 'en-US'] };
+  const channels: RuleValidatorChannel[] = [
+    { ...channel, id: UNPREFIXED, prefixDefaultLanguage: false },
+    { ...channel, id: PREFIXED, prefixDefaultLanguage: true },
+  ];
+  const CODE = 'TARGET_REPEATS_LANGUAGE_PREFIX';
+  const warned = async (path: string, overrides: Partial<UrlRedirectRuleInput> = {}) => {
+    const result = await validator({ channels }).validate(
+      rule({ salesChannelId: PREFIXED, languageCode: 'en-US', target: { kind: 'path', path }, ...overrides }),
+    );
+    expect(result.refusals).toEqual([]);
+    return result.warnings.filter((w) => w.code === CODE).map((w) => w.details);
+  };
+
+  it.each([
+    ['/en/c/tools', '/c/tools'],
+    ['/EN/c/tools', '/c/tools'],
+    ['/en', '/'],
+    ['/en?a=1', '/?a=1'],
+    ['/en/c/tools?a=/x#y', '/c/tools?a=/x#y'],
+    // Another language's prefix: the rule would send to /en/pl/c/tools.
+    ['/pl/c/tools', '/c/tools'],
+  ])('warns for %s and names %s', async (path, targetPath) => {
+    expect(await warned(path)).toEqual([{ salesChannelId: PREFIXED, targetPath, languageCode: 'en-US' }]);
+  });
+
+  it.each(['/c/tools', '/', '/english/tools', '/c/en'])('does not warn for %s', async (path) => {
+    expect(await warned(path)).toEqual([]);
+  });
+
+  it('does not warn without a language: the address is sent as written', async () => {
+    expect(await warned('/en/c/tools', { languageCode: null })).toEqual([]);
+  });
+
+  it('does not warn where the rule\'s language has no prefix, so nothing is added', async () => {
+    expect(await warned('/en/c/tools', { salesChannelId: UNPREFIXED, languageCode: 'pl-PL' })).toEqual([]);
+  });
+
+  it('names the channel of an all-channels rule that adds the prefix', async () => {
+    expect(await warned('/pl/c/tools', { salesChannelId: null, languageCode: 'pl-PL' })).toEqual([
+      { salesChannelId: PREFIXED, targetPath: '/c/tools', languageCode: 'pl-PL' },
+    ]);
   });
 });
 

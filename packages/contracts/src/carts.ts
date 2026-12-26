@@ -521,6 +521,11 @@ export const upsellProductSchema = z.object({
   productSlug: z.string(),
   productThumbnailUrl: z.string().nullable(),
   unitPrice: moneySchema.nullable(),
+  /**
+   * Issue #3164 — the VAT rate this basket is charged for the product, a fraction. Absent or `null`
+   * when it could not be resolved: show the net, labelled net.
+   */
+  vatRate: z.number().finite().nonnegative().nullable().optional(),
   matchCount: z.number().int().positive(),
 });
 export type UpsellProduct = z.infer<typeof upsellProductSchema>;

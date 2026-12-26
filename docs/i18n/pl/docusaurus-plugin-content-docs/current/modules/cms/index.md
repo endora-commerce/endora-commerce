@@ -70,7 +70,7 @@ Gdy usunięcie zostanie odrzucone, okno zostaje otwarte, podaje przyczynę i mó
 
 Na liście stron menu ma też pozycję **Archiwizuj**, a dla zarchiwizowanej strony **Przywróć z archiwum**, przed **Usuń**. Żadna z nich nie prosi o potwierdzenie, tak jak w edytorze strony: archiwizacja zdejmuje stronę ze sklepu i można ją cofnąć. **Przywróć z archiwum** robi ze strony szkic, więc wraca ona do sklepu dopiero po ponownej publikacji. Etykieta statusu w wierszu zmienia się od razu, wynik pojawia się obok przycisku **Nowa strona**, a fokus zostaje na menu wiersza. Gdy lista jest filtrowana po statusie, którego strona już nie ma, strona znika z listy, a fokus przechodzi do następnego wiersza. Jeśli zmiana się nie powiedzie, lista o tym informuje, a strona zachowuje swój status.
 
-Bez `cms.write` listy są tylko do odczytu: bez menu w wierszu i bez przycisku **Nowy**. Pusta lista mówi, do czego służy, a administratorowi, który może utworzyć rekord, pokazuje przycisk **Nowy**.
+Bez `cms.write` listy są tylko do odczytu: bez menu w wierszu i bez przycisku **Nowy**. Strona, blok i szablon też otwierają się tylko do odczytu: edytor mówi dlaczego, każde pole i każdy blok są zablokowane, a przyciski **Zapisz** i **Opublikuj** nie są dostępne. Pusta lista mówi, do czego służy, a administratorowi, który może utworzyć rekord, pokazuje przycisk **Nowy**.
 
 ### Duplikowanie strony, bloku lub szablonu
 
@@ -132,7 +132,7 @@ przebudowała i usunęła część bloków; ostatnia kolumna mówi, co się zmie
 | `cms.Text` | Tekst | Tekst z ustawieniami typografii; jako wartości domyślnych używa tokenów marki. **Rozszerzony** o maksymalną szerokość tekstu dla każdego progu (wąska, średnia, szeroka albo własna w px; domyślnie brak), która podąża za wyrównaniem tekstu. |
 | `cms.RichContent` | Treść sformatowana | Tekst sformatowany TipTap. **Rozszerzony** o zwijany tekst „czytaj więcej”, listę z ptaszkami, linki wyświetlane jako przyciski, kotwice nagłówków, nagłówki ukryte wizualnie, trzy style wyróżnienia i maksymalną szerokość tekstu dla każdego progu. Jego nagłówki idą za skalą typografii marki, gdy jest ustawiona (zob. [Nagłówki w tekście sformatowanym i skala typografii](#nagłówki-w-tekście-sformatowanym-i-skala-typografii)). Obraz w tekście ma **Szerokość** w px lub %, **Wyrównanie** (do lewej, do środka, do prawej) i opcję **W linii tekstu**, która umieszcza go w zdaniu (logo, mała grupa awatarów); to samo dotyczy tekstu sformatowanego w pozostałych blokach. W panelu administracyjnym **Źródło obrazu** pozwala wybrać obraz z **Biblioteki zasobów** (jego tekst alternatywny trafia do pola, gdy zasób go ma, a pole jest jeszcze puste) albo podać **Adres URL**. |
 | `cms.Button` | Przycisk | **Przebudowany.** Jeden przycisk opisany stylem (`primary`, `secondary`, `light`, `dark`), wypełnieniem (`solid`, `outline`, `text`), rozmiarem, opcjonalną ikoną (przed etykietą, po niej albo sama ikona), nadpisaniami kolorów i linkiem. Dawny wariant `ghost` to wypełnienie `text`. |
-| `cms.Image` | Obraz | **Rozszerzony.** **Obraz na telefon** wyświetlany poniżej szerokości tabletu, **Proporcje** dla każdego progu (karta **Responsive**; gotowa wartość albo własne `szer.:wys.`, domyślnie własne proporcje obrazu), **Nakładka** (jednolita lub gradient, z kierunkiem i intensywnością) oraz opcjonalny **Podpis** pod obrazem albo obok niego — obraz ze zdaniem obok, na przykład małą grupą awatarów. **Pełna szerokość** to dotychczasowa opcja Szerokość; w sekcji o szerokości **Bleed** obraz sięga krawędzi okna. Obraz ładuje się leniwie; z ustawionymi proporcjami jego miejsce jest zarezerwowane przed wczytaniem. Bez tych opcji wygląda jak dotąd. |
+| `cms.Image` | Obraz | **Rozszerzony.** **Obraz na telefon** wyświetlany poniżej szerokości tabletu, **Proporcje** dla każdego progu (karta **Responsywność**; gotowa wartość albo własne `szer.:wys.`, domyślnie własne proporcje obrazu), **Nakładka** (jednolita lub gradient, z kierunkiem i intensywnością) oraz opcjonalny **Podpis** pod obrazem albo obok niego — obraz ze zdaniem obok, na przykład małą grupą awatarów. **Pełna szerokość** to dotychczasowa opcja Szerokość; w sekcji o szerokości **Bleed** obraz sięga krawędzi okna. Obraz ładuje się leniwie; z ustawionymi proporcjami jego miejsce jest zarezerwowane przed wczytaniem. Bez tych opcji wygląda jak dotąd. |
 | `cms.Icons`, `cms.Social`, `cms.Spacer` | Ikony, Social media, Odstęp / Separator | Bez zmian. |
 | `cms.Hero` | Hero / Baner CTA | **Przebudowany.** Media (jednolity kolor, gradient, obraz z wersją mobilną albo wideo z własnego serwera z kadrem zastępczym i **Proporcjami wideo** dla każdego progu, gdy wideo jest nad tekstem, domyślnie 16:9) za tekstem lub nad nim; nadtytuł, tytuł, podtytuł i hasło, każde z własnym poziomem i rozmiarem; tekst sformatowany; do sześciu przycisków; dowód społeczny (obraz i podpis); **Przyciemnienie (nakładka na media w tle)**, minimalna wysokość, wyrównanie i opcjonalna animacja wejścia; **Typ** przyciemnienia to brak, jednolite albo gradientowe, a widoczne są tylko ustawienia, których ten typ używa (siła dla jednolitego i gradientowego, kierunek dla gradientowego). **Elementy: kolejność i odstępy** ustawia nadtytuł, tytuł, podtytuł, hasło, tekst, przyciski i dowód społeczny w dowolnej kolejności (niewymienione idą dalej w kolejności domyślnej), a każdy wymieniony element może mieć **Odstęp po elemencie** (rozmiar odstępu albo **Własny** w px); przy wartości **Domyślny** element zachowuje **Odstęp między elementami**, a gdy nie jest ustawiony — domyślne odstępy. **Szerokość mediów: Pełna szerokość okna** pozwala obrazowi lub wideo sięgać krawędzi okna, a tekst zostaje w banerze. Wersją mobilną wideo jest wideo z biblioteki albo, przy źródle URL, **Adres URL wideo na urządzenia mobilne**. **Źródło obrazu zastępczego** ustala, skąd pochodzą oba kadry: z **Biblioteki zasobów** (**Obraz zastępczy (plakat)**, **Obraz zastępczy na telefon (plakat)**) albo z **Adresu URL** (**Adres URL obrazu zastępczego**, **Adres URL obrazu zastępczego na telefon**); kadr na telefon jest widoczny, zanim wideo na telefon ruszy, więc wideo o innych proporcjach nie jest pokazywane przycięte. Tytuł ma **Grubość tytułu** i **Maksymalną szerokość tytułu** dla każdego progu: zob. [Nagłówki: grubość i szerokość](#nagłówki-grubość-i-szerokość). |
 | `cms.MediaText` | Media i tekst | **Nowy.** Obraz albo wideo (z Biblioteki zasobów albo, przy **Źródle wideo: Adres URL**, spod adresu, każde z opcjonalnym wideo na urządzenia mobilne pokazywanym poniżej szerokości tabletu, oraz z **Proporcjami wideo** dla każdego progu, domyślnie 16:9) obok tekstu: strona, kolejność na telefonie, podział kolumn, wyrównanie pionowe, elementy z ikonami, przyciski, przypis oraz powtarzane wiersze, które mogą zmieniać stronę na przemian. Wideo przyjmuje opcjonalny **Obraz zastępczy na telefon (plakat)** albo **Adres URL obrazu zastępczego na telefon** dla wideo na telefon. **Rozmiar tytułu elementu** (rozmiar ze skali typografii albo **Własny (px)**, dla każdego progu) i **Grubość tytułu elementu** (300–800) zmieniają tytuł każdego elementu; pozostawione na **Domyślny**, tytuły mają jak dotąd 16 px i są półgrube. |
@@ -143,7 +143,7 @@ przebudowała i usunęła część bloków; ostatnia kolumna mówi, co się zmie
 | `cms.FeatureList` | Lista funkcji | **Przebudowany.** Liczba kolumn dla każdego progu, wgrywane ikony SVG przyjmujące kolor tekstu, sformatowany tekst elementów, opcjonalny obraz pod siatką. |
 | `cms.Stats` | Statystyki | **Przebudowany.** Kluczowe liczby z opcjonalnym nagłówkiem i obrazem. |
 | `cms.Testimonial` | Opinia | **Przebudowany.** Dochodzi obraz i układ z tekstem na obrazie; domyślny pozostaje układ karty. |
-| `cms.Video` | Wideo | **Rozszerzony.** **Źródło: Osadzenie** (YouTube, Vimeo albo adres strony, jak dotąd: **Adres URL wideo** i **Dostawca**) lub **Plik wideo**. Dla pliku **Źródło pliku** ustala, skąd pochodzi wideo i jego opcjonalna wersja na telefon (pokazywana poniżej szerokości tabletu): z **Biblioteki zasobów** (**Plik wideo**, **Plik wideo na telefon**) albo z **Adresu URL** (**Adres URL wideo**, **Adres URL wideo na telefon**); **Źródło obrazu zastępczego** robi to samo dla **Obrazu zastępczego (plakatu)** i **Obrazu zastępczego na telefon (plakatu)** albo **Adresu URL obrazu zastępczego** i **Adresu URL obrazu zastępczego na telefon**. Widoczne są tylko pola wybranych źródeł. Wideo zapisane, zanim źródła istniały, otwiera się na źródle, które wynika z jego wartości — adres URL bez pliku z biblioteki to źródło URL — i odtwarza się jak dotąd: bez wybranego źródła plik lub obraz z biblioteki wygrywa z adresem URL. **Proporcje** przyjmują każdą gotową wartość i własne `szer.:wys.`, dla każdego progu (karta **Responsive**). Plik nie pobiera niczego, dopóki nie zostanie odtworzony; przy **Odtwarzaj automatycznie** gra bez dźwięku, tylko gdy jest widoczny, i nigdy dla odwiedzającego, który woli ograniczony ruch; w przeciwnym razie odwiedzający uruchamia go przyciskami sterowania. **Zaokrąglone narożniki** (brak, małe, średnie, duże) zaokrąglają ramkę odtwarzacza; domyślne, średnie, to dotychczasowe 8 px. Plik odtwarzany automatycznie zawsze jest wyciszony, więc **Wycisz** jest dostępne tylko dla pliku, który nie odtwarza się sam. |
+| `cms.Video` | Wideo | **Rozszerzony.** **Źródło: Osadzenie** (YouTube, Vimeo albo adres strony, jak dotąd: **Adres URL wideo** i **Dostawca**) lub **Plik wideo**. Dla pliku **Źródło pliku** ustala, skąd pochodzi wideo i jego opcjonalna wersja na telefon (pokazywana poniżej szerokości tabletu): z **Biblioteki zasobów** (**Plik wideo**, **Plik wideo na telefon**) albo z **Adresu URL** (**Adres URL wideo**, **Adres URL wideo na telefon**); **Źródło obrazu zastępczego** robi to samo dla **Obrazu zastępczego (plakatu)** i **Obrazu zastępczego na telefon (plakatu)** albo **Adresu URL obrazu zastępczego** i **Adresu URL obrazu zastępczego na telefon**. Widoczne są tylko pola wybranych źródeł. Wideo zapisane, zanim źródła istniały, otwiera się na źródle, które wynika z jego wartości — adres URL bez pliku z biblioteki to źródło URL — i odtwarza się jak dotąd: bez wybranego źródła plik lub obraz z biblioteki wygrywa z adresem URL. **Proporcje** przyjmują każdą gotową wartość i własne `szer.:wys.`, dla każdego progu (karta **Responsywność**). Plik nie pobiera niczego, dopóki nie zostanie odtworzony; przy **Odtwarzaj automatycznie** gra bez dźwięku, tylko gdy jest widoczny, i nigdy dla odwiedzającego, który woli ograniczony ruch; w przeciwnym razie odwiedzający uruchamia go przyciskami sterowania. **Zaokrąglone narożniki** (brak, małe, średnie, duże) zaokrąglają ramkę odtwarzacza; domyślne, średnie, to dotychczasowe 8 px. Plik odtwarzany automatycznie zawsze jest wyciszony, więc **Wycisz** jest dostępne tylko dla pliku, który nie odtwarza się sam. |
 | `cms.LogoStrip`, `cms.Map`, `cms.SimpleTable` | Pasek logo, Mapa, Tabela | Bez zmian. |
 | `cms.AnnouncementBar` | Pasek ogłoszeń | Bez zmian. |
 | `cms.ContentSlider` | Karuzela | **Przebudowany** w jedną karuzelę: nagłówek (tytuł, wstęp, przycisk), liczba slajdów w widoku dla każdego progu (1–8, co 0,25), efekt przesuwania lub przenikania, położenie strzałek dla każdego progu, styl, kształt, rozmiar i kolor strzałek, kropki, wyjście poza krawędź do brzegu okna, opcjonalne automatyczne przewijanie. Te same elementy można ułożyć w siatkę z liczbą kolumn dla każdego progu, a opcjonalny pasek filtrów pokazuje tylko elementy z jednym tagiem. Liczba slajdów w widoku jest ustalana w CSS, więc serwer i przeglądarka wyświetlają ten sam układ. Zobacz [Karuzele: sterowanie, siatka i filtr](#karuzele-sterowanie-siatka-i-filtr). |
@@ -201,9 +201,9 @@ kolorów, tło, odstępy, szerokość, położenie treści i animację wejścia 
 miejsce na dowolne inne bloki. Każde ustawienie jest osobnym polem. Szerokość,
 Odstęp nad, Odstęp pod, Położenie treści i Nachodzenie na poprzednią sekcję
 ustawia się dla każdego progu na karcie
-**Responsive** edytora: w **Scope settings** wybierz Base (telefon), Tablet
-albo Desktop i ustaw wartość dla tego progu, tak jak w wierszu (Row). Pozostałe
-ustawienia są na karcie **General**, a kotwica i animacja wejścia na końcu.
+**Responsywność** edytora: w **Zakres ustawień** wybierz Telefon, Tablet
+albo Komputer i ustaw wartość dla tego progu, tak jak w wierszu (Row). Pozostałe
+ustawienia są na karcie **Ogólne**, a kotwica i animacja wejścia na końcu.
 Żaden inny blok nie ma ustawień sekcji; blok poza sekcją wyświetla się
 dokładnie tak samo jak samodzielnie.
 
@@ -460,6 +460,16 @@ W storefroncie:
   własnym slugu, a wyświetla się w języku odwiedzającego. Gdy żądany adres nie
   jest adresem strony w tym języku — odwiedzający zmienił język na stronie —
   storefront odpowiada trwałym przekierowaniem (308) na właściwy.
+- **Adres strony w języku, którego ona nie ma, prowadzi do istniejącej wersji**
+  tymczasowym przekierowaniem (307): `/en/o-nas` do `/pl/o-nas`, dopóki nie ma
+  wersji angielskiej. Pierwszeństwo ma wersja w języku domyślnym kanału, potem
+  w pozostałych językach kanału, w ich kolejności. Strona bez żadnego z języków
+  kanału jest wyświetlana bez zmian, bez linków `hreflang`. Tak samo strona,
+  której istniejąca wersja jest objęta regułą przekierowania działającą zawsze,
+  bo ta reguła mogłaby prowadzić z powrotem.
+- **Przełącznik języka prowadzi na stronę główną** w języku, którego strona nie
+  ma. Tak samo jest na produkcie, kategorii i wpisie bloga, których w danym
+  języku nie widać.
 - **Dwie strony nie mogą mieć tego samego adresu w jednym kanale i jednym
   języku.** Ten sam slug może należeć do jednej strony po polsku i do innej po
   angielsku. Zapis, który łamie tę zasadę, jest odrzucany kodem
@@ -470,7 +480,9 @@ W storefroncie:
   adres w wyświetlanym języku.
 - Link kanoniczny to adres w wyświetlanym języku; każdy język jest alternatywą
   `hreflang`, a mapa witryny podaje adres każdego języka z pozostałymi jako
-  alternatywami. Reguła zastrzeżonych segmentów sprawdza slug każdego języka.
+  alternatywami. Strona w jednym języku nie wskazuje alternatyw, ani na stronie,
+  ani w mapie witryny. Reguła zastrzeżonych segmentów sprawdza slug każdego
+  języka.
 - Gdy moduł CMS jest wyłączony, moduł SEO pozostaje włączony, a mapa witryny
   jest nadal serwowana, tylko bez stron CMS. Ich pliki pozostają zapisane
   i wracają do mapy po ponownym włączeniu CMS.
@@ -490,12 +502,13 @@ użytego jako obraz do udostępniania nie można usunąć (`409 ASSET_REFERENCED
 
 Storefront publikuje wtedy, dla strony CMS i dla strony głównej opartej na CMS:
 
-- `og:image` oraz `twitter:card` `summary_large_image`, gdy obraz istnieje
-  (w przeciwnym razie `summary`);
+- `og:image` oraz `twitter:card` `summary_large_image`, gdy obraz istnieje i
+  jego adres jest adresem `http(s)` (w przeciwnym razie `summary` i bez obrazu:
+  podgląd linku nie może pobrać obrazu `data:`);
 - `og:locale` dla wyświetlanego języka i `og:locale:alternate` dla pozostałych
-  języków strony, które mają treść. Strona CMS ma też linki `hreflang`, po
-  jednym na język, bo każdy język ma własny adres (zob. *Nazwa, slug i opis w
-  każdym języku*). Strona główna oparta na CMS ich nie ma: `/` obsługuje
+  języków strony, które mają treść. Strona CMS w dwóch lub więcej językach ma
+  też linki `hreflang`, po jednym na język, bo każdy język ma własny adres (zob.
+  *Nazwa, slug i opis w każdym języku*). Strona główna oparta na CMS ich nie ma: `/` obsługuje
   wszystkie języki;
 - dane strukturalne `Organization` z logo sklepu i profilami społecznościowymi
   z modułu Settings (`shop.logo_asset_id`, `shop.social_profiles`).
@@ -573,7 +586,7 @@ stronie wygląda jak dotąd. W każdym bloku obowiązują trzy zasady:
   podstawowy**, **Wprowadzenie**, **Nagłówek 4** …) przynosi ze sobą wysokość
   linii, grubość i odstęp między literami tego stopnia z marki, na każdym progu
   — więc tekst ustawiony na **Tekst podstawowy** wszędzie wygląda jak tekst
-  podstawowy. Rozmiary ustawia się dla każdego progu na karcie **Responsive**.
+  podstawowy. Rozmiary ustawia się dla każdego progu na karcie **Responsywność**.
 - **Wysokość linii jest dostępna tylko przy rozmiarze Własny (px).** Stopień ma
   już swoją; wysokość linii (wielokrotność rozmiaru, np. 1,5) działa tylko na
   progu, którego rozmiar jest Własny (px).
@@ -733,7 +746,7 @@ przykład szary tytuł, który po najechaniu robi się biały. Etykieta w postac
 przycisku zachowuje kolory przycisku. Pozostawione puste — tytuł i etykieta
 mają swoje zwykłe kolory.
 
-Oba kolory ustawia się dla każdego progu na karcie **Responsive**, więc kafelek
+Oba kolory ustawia się dla każdego progu na karcie **Responsywność**, więc kafelek
 może mieć w spoczynku jeden kolor na telefonach i tabletach, a inny na
 komputerze — na przykład biały tytuł na obrazie na wąskich ekranach i ciemny
 pod nim na szerokich. Kolor ustawiony dla jednego progu obowiązuje od tego
@@ -744,7 +757,7 @@ pierwszeństwo.
 
 **Grubość podpisu** obrazu karuzeli oraz **Grubość tytułu** i **Grubość
 etykiety** kafelka z linkiem także ustawia się dla każdego progu na karcie
-**Responsive**, więc tytuł kafelka może mieć grubość normalną na telefonach i tabletach,
+**Responsywność**, więc tytuł kafelka może mieć grubość normalną na telefonach i tabletach,
 a średnią na komputerze. Grubość ustawiona dla jednego progu obowiązuje od tego
 progu w górę, dopóki szerszy próg nie ma własnej; próg poniżej pierwszego
 z grubością albo pozostawiony na **Domyślnej** zachowuje zwykłą grubość.
@@ -885,7 +898,7 @@ tekstem po lewej, obrazem pośrodku i tekstem z przyciskiem po prawej:
 
 1. Zaznacz blok Zakładki i otwórz kartę na pasku bocznym; upuść **Wiersz** w jej
    **Panelu** i wybierz **3 kolumny**.
-2. Ustaw szerokość każdej **Kolumny** na karcie **Responsive**, na przykład 3, 5
+2. Ustaw szerokość każdej **Kolumny** na karcie **Responsywność**, na przykład 3, 5
    i 4 z 12 na komputerze i po 12 na telefonie, gdzie kolumny ułożą się jedna pod
    drugą.
 3. Wypełnij kolumny: Nagłówek i Obraz z podpisem (linia z dowodem społecznym) w
@@ -1013,7 +1026,7 @@ konspekt; opublikowana strona pokazuje miejsce w siatce dla każdego progu.
 
 ### Kolumny: tło szersze niż kolumna
 
-**Wysunięcie tła poza treść (px)** kolumny, na karcie **Responsive**, sprawia, że
+**Wysunięcie tła poza treść (px)** kolumny, na karcie **Responsywność**, sprawia, że
 jej ramka — tło, obramowanie i cień — sięga o tyle pikseli poza kolumnę
 z każdej strony, a treść kolumny zostaje na miejscu: np. szara ramka nieco
 szersza niż kolumna tekstu obok. Ustaw je dla każdego progu, np. **0** na
@@ -1041,7 +1054,7 @@ a obraz przełącza się jak dotąd.
 
 Każda z poniższych opcji jest domyślnie pusta lub wyłączona, a strona zapisana
 wcześniej wygląda jak dotąd. Opcje oznaczone *dla każdego progu* ustawia się
-na karcie **Responsive**; próg bez własnej wartości przyjmuje wartość progu
+na karcie **Responsywność**; próg bez własnej wartości przyjmuje wartość progu
 niższego, a próg, do którego nie sięga żadna wartość, zachowuje wygląd bloku.
 
 **Slajd z mediami i tekstem**:
@@ -1106,7 +1119,7 @@ rozmiarze etykiety.
 
 Jak wyżej: każda z poniższych opcji jest domyślnie pusta, strona zapisana
 wcześniej wygląda jak dotąd, a opcje oznaczone *dla każdego progu* ustawia się
-na karcie **Responsive**.
+na karcie **Responsywność**.
 
 **Hero**: podpis dowodu społecznego umieszczony **Pod obrazem** zawsze
 zaczyna się w nowym wierszu, także z **Własną maksymalną szerokością podpisu
@@ -1181,7 +1194,7 @@ nadal wygrywa; wysokość linii działa tylko na progu z rozmiarem Własny (px).
 
 Jak wyżej: każda opcja poniżej jest domyślnie pusta, strona zapisana przed nimi
 wygląda jak dotąd, a opcje oznaczone *dla każdego progu* ustawia się na karcie
-**Responsive**.
+**Responsywność**.
 
 **Kolumny z 12** — w blokach **Media i tekst**, **Slajd z mediami i tekstem**
 oraz **Statystyki** (z obrazem), gdy wybrany jest układ na 12 kolumnach:
@@ -1255,14 +1268,14 @@ odnośnika.
 ### Marginesy i wypełnienie ramki dla każdego progu
 
 **Odstęp zewnętrzny** (margines) i **Odstęp wewnętrzny** (wypełnienie) każdego
-bloku, który je ma, ustawia się dla każdego progu na karcie **Responsive**:
-w **Scope settings** wybierz Base (telefon), Tablet albo Desktop i wpisz
+bloku, który je ma, ustawia się dla każdego progu na karcie **Responsywność**:
+w **Zakres ustawień** wybierz Telefon, Tablet albo Komputer i wpisz
 wartości dla tego progu, np. 16 px pod nagłówkiem na telefonie i 32 px na
 komputerze. Próg bez własnej wartości przyjmuje wartość progu niższego.
 
 ### Przyciski na pełną szerokość i „czytaj więcej” jako strzałka
 
-- **Przyciski na pełną szerokość.** Blok **Przycisk** ma na karcie **Responsive** opcję
+- **Przyciski na pełną szerokość.** Blok **Przycisk** ma na karcie **Responsywność** opcję
   **Szerokość**: **Dopasowana do etykiety** (domyślnie) albo **Pełna szerokość**, która rozciąga
   przycisk na całe pole. Można ją ustawić osobno dla każdego rozmiaru ekranu, na przykład pełna
   szerokość na telefonach i dopasowana od tabletu w górę. Bloki z listą przycisków — **Hero**,
@@ -1304,7 +1317,7 @@ komputerze. Próg bez własnej wartości przyjmuje wartość progu niższego.
   podziału) —, **Linie podziału** dla zwykłych elementów — **Brak**,
   **Między elementami** albo **Nad, między i pod elementami** (bez ustawienia **Styl** rysuje
   swoją zwykłą linię pod każdym elementem) — oraz **Odstęp nad i pod tytułem** na karcie
-  **Responsive**: rozmiar odstępu albo wartość **Własny (px)** dla każdego progu (12 px bez
+  **Responsywność**: rozmiar odstępu albo wartość **Własny (px)** dla każdego progu (12 px bez
   ustawienia). Każdy panel nadal jest w kodzie HTML strony, a zamknięte panele są ukryte do
   czasu otwarcia.
 - **Kolor tytułu, linia podziału i rozmiar ikony akordeonu.** **Kolor tytułu** (kolor marki
@@ -1314,7 +1327,7 @@ komputerze. Próg bez własnej wartości przyjmuje wartość progu niższego.
   panelem; przy **Między elementami** ostatni tytuł nie ma linii, a elementy w ramkach się nie
   zmieniają. **Rozmiar ikony** to **Mała (16 px)**, **Średnia (20 px)**, **Duża (24 px)** albo
   wartość **Własny (px)**; bez ustawienia ikona, jak dotąd, ma rozmiar tekstu tytułu.
-- **Odstępy i grubość tytułu akordeonu.** Na karcie **Responsive** opcja **Odstęp nad
+- **Odstępy i grubość tytułu akordeonu.** Na karcie **Responsywność** opcja **Odstęp nad
   rozwiniętym panelem** ustawia odstęp między tytułem elementu (albo jego linią, gdy linia jest
   pod tytułem) a otwartym panelem, a **Odstęp między elementami** — odstęp od jednego elementu
   do następnego; każdy to rozmiar odstępu albo wartość **Własny (px)** dla każdego progu. Próg
@@ -1327,7 +1340,7 @@ komputerze. Próg bez własnej wartości przyjmuje wartość progu niższego.
   **Własny (px)** dla każdego progu i otwierają się oraz zamykają razem z panelem. **Grubość
   tytułu** ustawia, jak gruby jest każdy tytuł — **Domyślna** (zwykła półgruba) albo grubość
   od **Cienka (300)** do **Bardzo gruba (800)** — jedną dla wszystkich szerokości albo, na
-  karcie **Responsive**, osobno dla każdego progu; próg poniżej pierwszego z ustawioną
+  karcie **Responsywność**, osobno dla każdego progu; próg poniżej pierwszego z ustawioną
   grubością zachowuje zwykłą grubość.
 - **Otwieranie i zamykanie z animacją.** Fragment „czytaj więcej” i element akordeonu otwierają
   się i zamykają z krótką animacją wysokości. Odwiedzający, którzy w systemie poprosili o
@@ -1350,7 +1363,7 @@ ustawienie wygląda i działa tak samo, gdziekolwiek się pojawia:
 
 - **Kolejność.** Najpierw treść, potem układ, wygląd, odstępy i obramowanie,
   na końcu **Ukryj na**. **Grubość** tekstu stoi obok jego **rozmiaru**, obie
-  na karcie **Responsive**, i ustawia się ją dla każdego progu jak rozmiar
+  na karcie **Responsywność**, i ustawia się ją dla każdego progu jak rozmiar
   (grubość zapisana jako jedna wartość nadal obowiązuje na każdej szerokości).
 - **Widać tylko to, co działa.** Na przykład odstęp między przewinięciami tylko
   przy włączonym **Autoodtwarzaniu**, wygląd strzałek tylko przy włączonym

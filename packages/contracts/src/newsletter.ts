@@ -529,7 +529,12 @@ export type TestProviderRequest = z.infer<typeof testProviderRequestSchema>;
 
 export const testProviderResponseSchema = z.union([
   z.object({ ok: z.literal(true) }),
-  z.object({ ok: z.literal(false), error: z.string() }),
+  z.object({
+    ok: z.literal(false),
+    error: z.string(),
+    /** `not_configured`: no usable e-mail credential is chosen, so there was nothing to test. */
+    reason: z.literal('not_configured').optional(),
+  }),
 ]);
 export type TestProviderResponse = z.infer<typeof testProviderResponseSchema>;
 

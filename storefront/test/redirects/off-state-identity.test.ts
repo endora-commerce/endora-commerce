@@ -23,8 +23,11 @@ import { ORIGIN, channel, mapOf, nextTrailingSlashAnswer, request, wire, type Wi
  * routine runs here, so the comparison is between two trees and not between two descriptions. A
  * running pair of builds is compared by T056.
  *
- * Two recorded answers were changed by hand since: the `301` from a former or fixed blog prefix is no
- * longer kept by a cache (`private, no-store`), whatever this module's state.
+ * Recorded answers were changed by hand since: the `301` from a former or fixed blog prefix is no
+ * longer kept by a cache (`private, no-store`), whatever this module's state; and the language `308`s
+ * likewise, since a kept one looped once the default language's prefix was switched on (issue #3050).
+ * A page rendered without a session on an open channel carries `x-storefront-anonymous-page`, which
+ * tells the service worker that it may be kept for offline use.
  *
  * `/gone` itself is not on the list: `gone` became a reserved, language-neutral segment with this
  * feature (`contracts/storefront-map.md` §6), whatever the module's state, so a CMS page slugged
@@ -40,6 +43,14 @@ const RECORD = process.env['RECORD_OFF_STATE_IDENTITY'] === '1';
 const FIXTURE = fileURLToPath(new URL('./fixtures/off-state-identity.json', import.meta.url));
 const MAP_PATH = '/api/v1/storefront/url-redirects/map';
 const TELEMETRY_PATH = '/api/v1/storefront/url-redirects/telemetry';
+/**
+ * The product and blog resolves the middleware asks before it sends a product or blog address to a
+ * language (`lib/redirects/key-hop.ts`). They are those modules' own redirects, which follow `seo` and
+ * not this module (the two switches are independent), so they are asked in every state; this backend
+ * knows no product and no blog entry, so every answer stays the recorded one.
+ */
+const KEY_RESOLVES = ['/api/v1/catalog/products/resolve/', '/api/v1/blog/resolve/'];
+const notThisModules = (path: string) => path !== MAP_PATH && !KEY_RESOLVES.some((route) => path.startsWith(route));
 const NOT_FOUND_LOG = 'x-endora-not-found-log';
 
 const state: { identity: ChannelIdentityRead; policy: RobotsPolicyRead } = {
@@ -230,7 +241,7 @@ describe('SC-007 — the module off, or on with no rule, answers as the storefro
     // Nothing but the map is asked for: no telemetry is sent, by the middleware or by the
     // not-found page rendered behind any of these answers (ruling 5 on #2750: module off only).
     await reportAndFlush(answers);
-    expect(backend.calls.filter((path) => path !== MAP_PATH)).toEqual([]);
+    expect(backend.calls.filter(notThisModules)).toEqual([]);
   });
 
   it('with the module on and an empty map: every answer identical', async () => {
@@ -244,7 +255,7 @@ describe('SC-007 — the module off, or on with no rule, answers as the storefro
     // The middleware counts no hit with no rule. Whether the not-found page reports is the map's
     // `notFoundLog` to say (ruling 5 on #2750, OQ-3): this map says no, the next case yes.
     await reportAndFlush(answers);
-    expect(backend.calls.filter((path) => path !== MAP_PATH)).toEqual([]);
+    expect(backend.calls.filter(notThisModules)).toEqual([]);
   });
 
   it('with the module on, an empty map and the not-found log on: identical but for that one request header', async () => {

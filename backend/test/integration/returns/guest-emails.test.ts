@@ -103,6 +103,33 @@ describe('returns — the e-mails of a guest’s case', () => {
     expect(mails.at(-1)!.text).not.toContain(linkOf(filed.caseId, 1));
   });
 
+  // Issue #3206 — the authorization is sent by the request, the comment by the queue's job.
+  it('links the case’s own channel when that channel has a Storefront URL', async () => {
+    const filed = await fileGuestCase(h, reasonId);
+    const [channel] = (await h.em().execute(
+      `select sc."code", sc."id" from "return_cases" rc join "sales_channels" sc on sc."id" = rc."sales_channel_id" where rc."id" = ?`,
+      [filed.caseId],
+    )) as Array<{ code: string; id: string }>;
+    const code = 'sales_channels.storefront_url';
+    await h.settings.adminService.setValueForSubset(code, [channel!.code], 'https://second.returns.test/', null, {
+      actorAdminUserId: null,
+    });
+    try {
+      await notifiedComment(filed.caseId, 'From the second shop');
+      const authorized = await admin('POST', `/api/v1/admin/returns/${filed.caseId}/authorize`);
+      expect(authorized.statusCode, authorized.body).toBe(200);
+      const link = `https://second.returns.test/returns/track/${trackingTokenOf(h, filed.caseId, 1)}`;
+      expect(mailsFor('return_guest_comment_added', filed.caseId).at(-1)!.text).toContain(link);
+      expect(mailsFor('return_guest_authorized', filed.caseId).at(-1)!.text).toContain(link);
+    } finally {
+      await h.em().execute(
+        `delete from "setting_values" where "sales_channel_id" = ? and "setting_id" = (select "id" from "settings" where "code" = ?)`,
+        [channel!.id, code],
+      );
+      await h.settings.cache.invalidate(code);
+    }
+  });
+
   it('sends nothing once the guest’s data is erased (FR-072)', async () => {
     const filed = await fileGuestCase(h, reasonId);
     await h

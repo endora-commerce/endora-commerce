@@ -46,6 +46,7 @@ export function newsletterConsentDeps(em: () => EntityManager): {
       emFactory: em,
       membership: new SalesChannelMembershipService(em, new EventBus()),
       languages,
+      privacyPolicyUrl: async () => null,
     }),
     resolveDefaultChannelId: async () => {
       const existing = await em().findOne(SalesChannel, { systemDefault: true });

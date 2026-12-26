@@ -20,6 +20,7 @@ import { RemoveMemberButton } from '../../../../components/account/RemoveMemberB
 import { RevokeInvitationButton } from '../../../../components/account/RevokeInvitationButton';
 import { changeRoleAction, inviteAction, removeAction, revokeAction } from './actions';
 import { approveJoinRequestAction, loadJoinRequestPlacementsAction, rejectJoinRequestAction } from './join-request-actions';
+import { TableScroll } from '../../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -189,88 +190,92 @@ export default async function MembersPage({
         </p>
       ) : null}
 
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>{t('account.common.name')}</th>
-            <th>{t('account.common.email')}</th>
-            <th>{t('account.common.role')}</th>
-            <th>{t('account.members.col.actions')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {members.map((m) => (
-            <tr key={m.id}>
-              <td>
-                {m.firstName} {m.lastName}
-              </td>
-              <td>{m.email}</td>
-              <td>
-                <form action={changeRoleAction} className="flex flex-wrap items-center gap-2">
-                  <input type="hidden" name="memberId" value={m.id} />
-                  <select
-                    name="roleId"
-                    className={ROW_SELECT_CLASS}
-                    defaultValue={m.organizationRole.id}
-                    aria-label={format(t('account.members.roleOf'), { name: `${m.firstName} ${m.lastName}` })}
-                  >
-                    {roleOptions}
-                  </select>
-                  <button type="submit" className={ROW_ACTION_CLASS}>
-                    {t('account.common.save')}
-                  </button>
-                </form>
-              </td>
-              <td>
-                {m.id === me.customerAccount.id ? null : (
-                  <RemoveMemberButton
-                    memberId={m.id}
-                    memberName={`${m.firstName} ${m.lastName}`.trim() || m.email}
-                    memberEmail={m.email}
-                    locale={locale}
-                    triggerClassName={ROW_DESTRUCTIVE_CLASS}
-                    removeAction={removeAction}
-                  />
-                )}
-              </td>
+      <TableScroll label={t('account.members.heading')}>
+        <table className="b2b-account__table">
+          <thead>
+            <tr>
+              <th>{t('account.common.name')}</th>
+              <th>{t('account.common.email')}</th>
+              <th>{t('account.common.role')}</th>
+              <th>{t('account.members.col.actions')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {members.map((m) => (
+              <tr key={m.id}>
+                <td>
+                  {m.firstName} {m.lastName}
+                </td>
+                <td>{m.email}</td>
+                <td>
+                  <form action={changeRoleAction} className="flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="memberId" value={m.id} />
+                    <select
+                      name="roleId"
+                      className={ROW_SELECT_CLASS}
+                      defaultValue={m.organizationRole.id}
+                      aria-label={format(t('account.members.roleOf'), { name: `${m.firstName} ${m.lastName}` })}
+                    >
+                      {roleOptions}
+                    </select>
+                    <button type="submit" className={ROW_ACTION_CLASS}>
+                      {t('account.common.save')}
+                    </button>
+                  </form>
+                </td>
+                <td>
+                  {m.id === me.customerAccount.id ? null : (
+                    <RemoveMemberButton
+                      memberId={m.id}
+                      memberName={`${m.firstName} ${m.lastName}`.trim() || m.email}
+                      memberEmail={m.email}
+                      locale={locale}
+                      triggerClassName={ROW_DESTRUCTIVE_CLASS}
+                      removeAction={removeAction}
+                    />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
 
       {pendingInvitations.length > 0 ? (
         <>
           <h3>{t('account.members.pending.heading')}</h3>
-          <table className="b2b-account__table">
-            <thead>
-              <tr>
-                <th>{t('account.common.email')}</th>
-                <th>{t('account.common.role')}</th>
-                <th>{t('account.members.pending.sent')}</th>
-                <th>{t('account.members.pending.expires')}</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {pendingInvitations.map((inv) => (
-                <tr key={inv.id}>
-                  <td>{inv.email}</td>
-                  <td>{inv.organizationRole.name}</td>
-                  <td>{new Date(inv.createdAt).toLocaleDateString(locale)}</td>
-                  <td>{new Date(inv.expiresAt).toLocaleDateString(locale)}</td>
-                  <td>
-                    <RevokeInvitationButton
-                      invitationId={inv.id}
-                      email={inv.email}
-                      locale={locale}
-                      triggerClassName={ROW_DESTRUCTIVE_CLASS}
-                      revokeAction={revokeAction}
-                    />
-                  </td>
+          <TableScroll label={t('account.members.pending.heading')}>
+            <table className="b2b-account__table">
+              <thead>
+                <tr>
+                  <th>{t('account.common.email')}</th>
+                  <th>{t('account.common.role')}</th>
+                  <th>{t('account.members.pending.sent')}</th>
+                  <th>{t('account.members.pending.expires')}</th>
+                  <th></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {pendingInvitations.map((inv) => (
+                  <tr key={inv.id}>
+                    <td>{inv.email}</td>
+                    <td>{inv.organizationRole.name}</td>
+                    <td>{new Date(inv.createdAt).toLocaleDateString(locale)}</td>
+                    <td>{new Date(inv.expiresAt).toLocaleDateString(locale)}</td>
+                    <td>
+                      <RevokeInvitationButton
+                        invitationId={inv.id}
+                        email={inv.email}
+                        locale={locale}
+                        triggerClassName={ROW_DESTRUCTIVE_CLASS}
+                        revokeAction={revokeAction}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
         </>
       ) : null}
 

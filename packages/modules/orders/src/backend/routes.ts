@@ -28,6 +28,7 @@ import {
   unitPriceHalfUp,
   withChannelOrderRules,
   isUuidShape,
+  taxRatesByProductType,
 } from '@endora-commerce/contracts';
 import type {
   AdminOrderDetail,
@@ -35,6 +36,7 @@ import type {
   OrderPendingEffect,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CatalogProductUrlKeyReadPort,
   CustomerAccountReadPort,
   CustomFieldListFilterPort,
   CustomFieldValuePort,
@@ -48,7 +50,7 @@ import type {
   PaymentMethodReadPort,
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, productAudienceOf } from '@endora-commerce/platform/http';
 import { orgInScope } from '@endora-commerce/platform/tenancy';
 import { getResolvedChannel, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -81,6 +83,7 @@ import type { CustomerOrderCancellationService } from './services/order-cancella
 import type { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import { Order } from './entities/order.entity.js';
 import { orderCustomFieldsUpdateCommand } from './services/order-audit-state.js';
+import { withProductSlugs } from './services/order-line-links.js';
 import { replyAfterCommittedWrite } from './services/committed-write-reply.js';
 import {
   listExternalReferenceRows,
@@ -171,6 +174,8 @@ export interface OrdersDeps {
    * returning rows from tables deactivation does not drop.
    */
   catalogProductRead: CatalogProductReadPort;
+  /** The URL keys the buyer's order detail links its lines by. */
+  catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   /** Feature 163 — the admin preview reports a line no longer available in the channel. */
   catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
@@ -451,7 +456,19 @@ export async function registerOrderRoutes(
     async (request) => {
       const ctx = resolveCustomerContext(request);
       const order = await orderService.getById(request.params.id, ctx);
-      return { data: await serializeForBuyer(order, ctx.customerAccountId) };
+      const detail = await serializeForBuyer(order, ctx.customerAccountId);
+      // On the channel the page is read on, not the order's: that is where a link is opened.
+      const channel = getResolvedChannel(request);
+      const items = await withProductSlugs(
+        { availability: deps.catalogProductAvailability, urlKeys: deps.catalogUrlKeys },
+        detail.items,
+        {
+          channelId: channel.id,
+          languageCode: requestScopeLanguage(channel, request.headers['accept-language']),
+          audience: productAudienceOf(request),
+        },
+      );
+      return { data: { ...detail, items } };
     },
   );
 
@@ -1189,14 +1206,11 @@ export async function registerOrderRoutes(
       // when nobody could tell it was wrong.
       const vatStatus = organization?.vatStatus ?? 'vat_payer';
       const taxCountry = organization?.registeredAddress?.country ?? null;
-      const rateByProductType = new Map<string, number>();
-      for (const productType of new Set(pricedLines.map((p) => p.productType))) {
-        const rate =
-          vatStatus === 'vat_payer'
-            ? await deps.resolveTaxRate({ country: taxCountry, productType, vatStatus })
-            : 0;
-        rateByProductType.set(productType, rate);
-      }
+      const rateByProductType = await taxRatesByProductType(
+        { vatStatus, country: taxCountry },
+        pricedLines.map((p) => p.productType),
+        deps.resolveTaxRate,
+      );
       // Feature 159 (FR-060) — the create screen sums a group's VAT from these.
       for (const { line, productType } of pricedLines) line.taxRate = rateByProductType.get(productType) ?? 0;
       // The totals placement computes, with the same function (issue #417): VAT

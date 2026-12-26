@@ -60,6 +60,44 @@ function changesOwnDirectives(entityType: SeoEntityType, payload: unknown): bool
   return entityType === 'product' && Array.isArray(fields) && (fields.includes('seo:robots') || fields.includes('seo:canonical'));
 }
 
+/**
+ * Issue #3312 — `seo`'s own signal: the category changes of a commit are collected. A categories
+ * import announces one event per category it changed; the bus dispatches the signal after all of
+ * them, so the pages naming any of them are looked up once. Nothing else may subscribe to it.
+ */
+export const SEO_CATEGORY_CHANGES_COLLECTED_EVENT = 'seo.category_changes_collected.v1';
+
+/** Past this many changed categories every page naming one is asked for, rather than listing the ids. */
+const CATEGORY_IDS_MAX = 1_000;
+
+/** The category changes of a commit, dropped as one. */
+export class CategoryTargetChanges {
+  private readonly ids = new Set<string>();
+  private unreadable = false;
+
+  collect(payload: unknown): void {
+    const ids = changedIds('category', payload);
+    if (ids === '*') this.unreadable = true;
+    else for (const id of ids) this.ids.add(id);
+  }
+
+  async drop(deps: DirectiveTargetChangeDeps): Promise<void> {
+    if (this.ids.size === 0 && !this.unreadable) return;
+    const ids = this.unreadable || this.ids.size > CATEGORY_IDS_MAX ? '*' : [...this.ids];
+    this.ids.clear();
+    this.unreadable = false;
+    await dropNamers(await deps.namers('category', ids), deps);
+  }
+}
+
+async function dropNamers(namers: ReadonlyArray<{ entityType: SeoEntityType; entityId: string }>, deps: DirectiveTargetChangeDeps): Promise<void> {
+  if (namers.length === 0) return;
+  await revalidateInCalls(
+    deps.revalidator,
+    namers.map((page) => SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity(page.entityType, page.entityId)),
+  );
+}
+
 export function directiveTargetChangedHandler(event: string, deps: DirectiveTargetChangeDeps): (payload: unknown) => Promise<void> {
   const entityType = DIRECTIVE_TARGET_CHANGE_EVENTS[event];
   if (entityType === undefined) throw new Error(`[seo] ${event} is not a directive target change event.`);
@@ -72,10 +110,6 @@ export function directiveTargetChangedHandler(event: string, deps: DirectiveTarg
       for (const event of directiveAnnouncements([...changed, ...namers])) deps.announce(event);
       return;
     }
-    if (namers.length === 0) return;
-    await revalidateInCalls(
-      deps.revalidator,
-      namers.map((page) => SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity(page.entityType, page.entityId)),
-    );
+    await dropNamers(namers, deps);
   };
 }

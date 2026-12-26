@@ -23,7 +23,7 @@ event loop and can always kill a child.
 
 ## What it does
 
-1. Empties `.next/cache/fetch-cache`, the backend's answers stored by an earlier start
+1. Empties `.next/cache/fetch-cache` beside `server.js`, the backend's answers stored by an earlier start
    ([why](#what-a-restart-keeps)), then starts `storefront/server.js` as a child process. The
    server's output goes to the container log as before.
 2. After the start grace, sends an HTTP `GET` to the probe address at a fixed interval, one probe
@@ -85,7 +85,10 @@ the container takes to start again.
 
 ## What a restart keeps {#what-a-restart-keeps}
 
-The storefront keeps the backend's answers in `.next/cache/fetch-cache`. When you change a product, a
+The storefront keeps the backend's answers in `.next/cache/fetch-cache` beside its `server.js`. In the image that is
+`storefront/.next/cache/fetch-cache`; `pnpm run start` runs the server from
+`.next/standalone/<storefront directory>/`, so there the folder is
+`.next/standalone/<storefront directory>/.next/cache/fetch-cache`. When you change a product, a
 price or a page, the backend tells the storefront which answers are out of date, and the storefront
 remembers that in memory only. A storefront that restarts over the same folder therefore forgets it,
 and a page nobody has opened since the change may show the state from before it.
@@ -95,19 +98,22 @@ This lasts until the stored answer's own lifetime ends: at most 5 minutes for al
 next one gets the new. Prices and other content for a signed-in buyer are not kept, so they are not
 affected.
 
-**Under the supervisor there is nothing to do.** It empties the folder each time it starts, before the
+**Under the supervisor there is nothing to do**, from release 0.117.0 on. A storefront of your own has the
+supervisor it was created with, and an earlier one does not do this: take over `scripts/supervise.mjs` and build the
+image again. The supervisor empties the folder each time it starts, before the
 server runs. If it cannot, it logs `could not empty` with the folder and the reason, and starts the
 server all the same.
 
 **Without the supervisor**, with `pnpm run start` on a server without containers, stop the storefront
 and empty the folder yourself before you start it, in the storefront's own directory.
-`pnpm run build` does not empty it.
+`pnpm run build` replaces `.next/standalone`, this folder included, so a start right after a build needs it only
+when the old storefront was still running.
 
 ```bash
-rm -rf .next/cache/fetch-cache
+rm -rf .next/standalone/*/.next/cache/fetch-cache
 ```
 
-Each storefront process needs a folder of its own. Do not put `.next/cache` on a volume that several
+Each storefront process needs a folder of its own. Do not put the server's `.next/cache` on a volume that several
 storefront containers share: one that starts would remove the answers of the others. The shipped
 compose examples put it on no volume.
 

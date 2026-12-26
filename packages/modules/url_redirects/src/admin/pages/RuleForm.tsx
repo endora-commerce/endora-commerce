@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Info, RotateCw } from 'lucide-react';
-import type { UrlRedirectCreateBody, UrlRedirectIssue, UrlRedirectRule, UrlRedirectValidateResponse } from '@endora-commerce/contracts';
-import { ApiError, readReturnTo, useAuth, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import type { UrlRedirectChannelStatus, UrlRedirectCreateBody, UrlRedirectIssue, UrlRedirectRule, UrlRedirectValidateResponse } from '@endora-commerce/contracts';
+import { ApiError, readReturnTo, useAdminName, useAuth, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -207,6 +207,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const t = useTranslation('url_redirects');
   const tc = useTranslation('core');
   const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('url_redirects:write');
   const { id } = useParams<{ id: string }>();
@@ -248,7 +249,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   /** Whether a save was asked for while a required field was empty; those fields then say so until filled. */
   const [requiredShown, setRequiredShown] = useState(false);
   const [focusField, setFocusField] = useState<IssueField | null>(null);
-  const [channels, setChannels] = useState<Array<{ id: string; code: string }>>([]);
+  const [channels, setChannels] = useState<readonly UrlRedirectChannelStatus[]>([]);
   /** `null` while being read; `'failed'` when it could not be. */
   const [entityTypes, setEntityTypes] = useState<readonly string[] | 'failed' | null>(null);
   const channelLanguages = useChannelLanguages(draft.languageCode === '' ? undefined : draft.languageCode);
@@ -280,7 +281,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
     let live = true;
     listChannelStatus()
       .then((rows) => {
-        if (live) setChannels(rows.map((row) => ({ id: row.salesChannelId, code: row.code })));
+        if (live) setChannels(rows);
       })
       .catch(() => {
         if (live) setChannels([]);
@@ -504,6 +505,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   };
 
   const disabled = !canWrite || saving;
+  // A refusal the check already lists above the buttons is not told twice: the save only says it was not done.
+  const listedAbove = saveError?.issue !== undefined && saveError?.issue !== null && formRefusals.some((issue) => issue.code === saveError.issue?.code);
   const versionConflict = saveError?.issue?.code === 'URL_REDIRECT_VERSION_CONFLICT';
 
   if (initialLoading) {
@@ -540,7 +543,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   }
 
   const languageOptions = channelLanguages.languages;
-  const channelKnown = draft.salesChannelId === '' || channels.some((channel) => channel.id === draft.salesChannelId);
+  const channelKnown = draft.salesChannelId === '' || channels.some((channel) => channel.salesChannelId === draft.salesChannelId);
   // Folded unless the stored rule already uses it; the operator's own toggling is left alone.
   const advancedOpen = baseline.queryHandling !== 'ignore' || baseline.applies !== 'always';
   const refreshFailed = editing && resource.error !== null && !resource.refreshing;
@@ -579,6 +582,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               required
               error={errorOf('source')}
               hint={check?.normalizedSource ? t('form.hint.normalizedSource', { source: check.normalizedSource }) : t('form.hint.source')}
+              help={t('form.help.source')}
             >
               <Input
                 ref={sourceRef}
@@ -608,8 +612,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               <Select value={draft.salesChannelId} disabled={disabled} onChange={(e) => set('salesChannelId', e.target.value)}>
                 <option value="">{t('form.channel.all')}</option>
                 {channels.map((channel) => (
-                  <option key={channel.id} value={channel.id}>
-                    {channel.code}
+                  <option key={channel.salesChannelId} value={channel.salesChannelId}>
+                    {adminName(channel.name, channel.code)}
                   </option>
                 ))}
                 {channelKnown ? null : <option value={draft.salesChannelId}>{t('channel.unknown')}</option>}
@@ -619,6 +623,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               label={t('form.field.language')}
               error={errorOf('language')}
               hint={channelLanguages.status === 'failed' ? t('form.hint.languageFreeText') : t('form.hint.language')}
+              help={t('form.help.language')}
             >
               {channelLanguages.status === 'failed' ? (
                 <Input
@@ -832,7 +837,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
             error={
               saveError === null || saveField !== null ? null : (
                 <div className="space-y-2">
-                  {saveError.issue === null ? <p>{saveError.message}</p> : <RefusalItem issue={saveError.issue} />}
+                  {saveError.issue === null ? <p>{saveError.message}</p> : listedAbove ? <p>{t('form.saveRefusedAbove')}</p> : <RefusalItem issue={saveError.issue} />}
                   {versionConflict ? (
                     <Button
                       type="button"

@@ -39,10 +39,11 @@ function render(
   languages: ChannelUrlLanguage[] = plEn,
   current = 'pl-PL',
   paths: Record<string, string> = {},
+  ownPages = false,
 ): string {
   return renderToString(
     <LocalePathProvider value={{ languages, aliases: [], current }}>
-      <LocaleSwitcher label="Language" paths={paths} />
+      <LocaleSwitcher label="Language" homeLabel="Home" paths={paths} ownPages={ownPages} />
     </LocalePathProvider>,
   );
 }
@@ -81,6 +82,31 @@ describe('LocaleSwitcher', () => {
     expect(render()).toMatch(/<nav[^>]*class="industria-topbar__switcher"[^>]*><ul><li><a/);
   });
 
+  describe('on a page that does not exist in one of the languages (issue #3040)', () => {
+    beforeEach(() => {
+      currentPath = '/pl/p/wiertarka';
+      currentSearch = 'variant=2';
+    });
+
+    it('leads to the home page of that language, without the query, and says so to a screen reader', () => {
+      const html = render(plEn, 'pl-PL', { 'pl-PL': '/pl/p/wiertarka' });
+      expect(html).toMatch(/<a[^>]*href="\/en"[^>]*>English<span class="sr-only" lang="pl-PL">, Home<\/span><\/a>/);
+      expect(html).toMatch(/<a[^>]*href="\/pl\/p\/wiertarka\?variant=2"[^>]*>Polski<\/a>/);
+    });
+
+    it('leads to `/` where the default language has no prefix', () => {
+      currentPath = '/en/p/drill';
+      const html = render([{ ...plEn[0]!, prefixed: false }, plEn[1]!], 'en-US', { 'en-US': '/en/p/drill' });
+      expect(html).toMatch(/<a[^>]*href="\/"[^>]*>Polski</);
+    });
+
+    it('swaps the prefix, and names no home page, when the page names no address', () => {
+      const html = render();
+      expect(html).toContain('href="/en/p/wiertarka?variant=2"');
+      expect(html).not.toContain('Home');
+    });
+  });
+
   it('renders nothing for a channel with one language (US4 #4)', () => {
     const html = render([plEn[0]!]);
     expect(html).not.toContain('<nav');
@@ -111,11 +137,14 @@ describe('LocaleSwitcher', () => {
     expect(html).toMatch(/href="\/en\/c\/drill-drivers\?color=red&amp;page=2"[^>]*>English</);
   });
 
-  it('swaps the prefix only for a language the page names no address in', () => {
-    currentPath = '/en/p/drill';
-    currentSearch = '';
-    const html = render(plEn, 'en-US', { 'en-US': '/en/p/drill' });
-    expect(html).toMatch(/href="\/pl\/p\/drill"[^>]*>Polski</);
+  // Issue #3042 — page 5 of the English blog is no page of the Polish one.
+  it('leads from a page of a blog list to its first page in the other language, the rest of the query kept', () => {
+    currentPath = '/en/news';
+    currentSearch = 'page=5&ref=mail';
+    const html = render(plEn, 'en-US', { 'pl-PL': '/pl/aktualnosci', 'en-US': '/en/news' }, true);
+    expect(html).toMatch(/href="\/pl\/aktualnosci\?ref=mail"[^>]*>Polski</);
+    currentSearch = 'page=5';
+    expect(render(plEn, 'en-US', {}, true)).toMatch(/href="\/pl\/news"[^>]*>Polski</);
   });
 
   it('keeps an absolute address on the visitor\'s own host', () => {

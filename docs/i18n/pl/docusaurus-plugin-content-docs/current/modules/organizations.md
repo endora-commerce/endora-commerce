@@ -25,7 +25,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `POST /api/v1/auth/customer/login` | anonimowy | Logowanie klienta → ustawia ciasteczko `b2b_session`; łączy koszyk anonimowy |
 | `POST /api/v1/auth/customer/logout` | klient | Zakończenie sesji |
 | `POST /api/v1/auth/password-reset/request` | anonimowy | Zawsze pusta odpowiedź 202 (ochrona przed sprawdzaniem, czy konto istnieje). Po sprawdzeniu limitu żądanie trafia do kolejki dla każdego adresu i w samym żądaniu nic więcej się nie dzieje; proces roboczy wyszukuje adres i, gdy należy on do konta, tworzy token i wysyła e-mail `customer_password_reset` z linkiem do resetu hasła — w sklepie kanału sprzedaży, z którego przyszło żądanie, pod prefiksem jego języka |
-| `POST /api/v1/auth/password-reset/confirm` | anonimowy | Użycie tokenu resetu z e-maila. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. |
+| `POST /api/v1/auth/password-reset/confirm` | anonimowy | Użycie tokenu resetu z e-maila. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. Potwierdza też adres, na który wysłano link, i działa tylko, dopóki konto ma ten adres (patrz *Weryfikacja adresu e-mail klienta* niżej). |
 | `GET /api/v1/me` | klient | Bieżący klient (z `organizationRole`, `permissions` i `preferredLanguage`, `null`, dopóki nieznany) i jego organizacja oraz `impersonation: { impersonatorAdminUserId }`, gdy administrator działa jako kupujący |
 | `POST /api/v1/me/password` | klient | Zmiana hasła (odrzucana przy błędnym `currentPassword`). Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
 | `GET /api/v1/organizations/mine/members` | administrator organizacji | Lista członków, każdy z `organizationRole` |
@@ -128,18 +128,32 @@ Klient prywatny dostaje e-mail `customer_email_verification`:
   adres nie jest zweryfikowany,
 - po zmianie adresu przez administratora, bo nowy adres wymaga własnego potwierdzenia.
 
-E-mail wychodzi na kanale sprzedaży i w języku żądania. Po zmianie przez administratora są to kanał
-organizacji klienta i język e-maili zapisany na koncie. Treść jest szablonem w **E-mailach
+E-mail wychodzi na kanale sprzedaży i w języku żądania. Po zmianie przez administratora są to kanał, na
+którym organizacja klienta się zarejestrowała, a bez niego jej jedyny kanał albo domyślny, oraz język
+e-maili zapisany na koncie. Treść jest szablonem w **E-mailach
 transakcyjnych**, po angielsku i po polsku; tego e-maila nie można wyłączyć, a bez definicji szablonu
-wysyłana jest zwykła wiadomość po angielsku. Link otwiera stronę `/verify` i działa przez 48 godzin.
+wysyłana jest zwykła wiadomość po angielsku. Link otwiera stronę `/verify`, na której adres
+weryfikuje jeden przycisk; samo otwarcie strony niczego nie weryfikuje. Link działa przez 48 godzin
+albo do wysłania nowszego. Dziennik dostarczania nie przechowuje linku.
 Klient, którego prośba o dołączenie do firmy czeka na potwierdzenie adresu, dostaje zamiast niego
 wiadomość o tej prośbie, z linkiem tego samego rodzaju.
 
-*Wyślij ponownie* jest ograniczone do 5 e-maili na godzinę dla jednego konta i 5 dla jednego adresu.
+*Wyślij ponownie* jest ograniczone do 5 e-maili na godzinę dla jednego konta i dla jednego adresu oraz
+do 10 na dobę dla jednego adresu.
 Odpowiedź jest taka sama niezależnie od tego, czy e-mail wychodzi, a strona mówi, ile odczekać.
 
 E-mail wychodzi z kolejki `organizations.email_verification.request` w procesie roboczym, w najwyżej
 pięciu próbach. Zadanie zawiera konto, kanał sprzedaży i język, nigdy adres, token ani link.
+
+Dokończony reset hasła także weryfikuje adres, bo jego link otwarto w tej samej
+skrzynce: konto zostaje zweryfikowane tak jak linkiem weryfikacyjnym, a prośba
+o dołączenie do firmy, która czeka na potwierdzenie adresu, zostaje zgłoszona.
+Dotyczy to resetu zamówionego przez klienta i rozpoczętego przez administratora.
+Weryfikacja konta jest zapisywana raz, z jednym zdarzeniem `organization.verified.v1`;
+otwarty później link weryfikacyjny nadal odpowiada, że adres jest zweryfikowany.
+Link resetu ustawia hasło tylko raz i działa tylko, dopóki konto ma adres, na który go wysłano: gdy konto ma
+już inny, link kończy się kodem `400 TOKEN_INVALID_OR_EXPIRED`, a strona pozwala
+poprosić o nowy.
 
 **Niezweryfikowany klient prywatny może wszystko to, co zweryfikowany**: logować się, zamawiać i
 korzystać z konta. Konta niezweryfikowane przed tą wersją nie dostają e-maila same z siebie; ich
@@ -453,6 +467,12 @@ działał: administratora albo nikogo przy zatwierdzeniu, którego dokonuje poli
 zmiany w bazie i nigdy dla zmiany odrzuconej lub wycofanej. Wiadomość e-mail do klienta o
 zatwierdzeniu lub odrzuceniu wysyłana jest po zapisie, a wiadomość, której nie udało się wysłać, nie
 cofa przejścia.
+
+Wiadomość jest napisana w języku zapisanym na koncie kupującego, według szablonu kanału sprzedaży, na
+którym firma się zarejestrowała (`organizations.registered_sales_channel_id`). Gdy firma nie jest już
+połączona z tym kanałem albo kanał jest nieaktywny lub usunięty, używany jest szablon kanału domyślnego. Firma
+zarejestrowana przed wersją 0.117.0 nie ma takiego zapisu: używany jest jej jedyny kanał, a gdy ma ich
+kilka, kanał domyślny. Konto bez zapisanego języka dostaje wiadomość w domyślnym języku użytego kanału.
 
 Dawny status `suspended` zmieniono na `blocked` w migracji
 `20260611T140349_organizations_consolidation.ts`, która w każdym przepisanym wierszu zapisuje
@@ -1309,6 +1329,9 @@ edycji.
   `vat_status = vat_exempt` staje się `vat_payer`, tak jak nowo tworzona. Organizacja, której status VAT
   ustawił operator albo integracja (według dziennika audytu), zachowuje go. Wiersz logu migracji podaje,
   ile organizacji zmieniono, a ile pozostawiono. Złożone zamówienia się nie zmieniają.
+- `20261224T230137_organizations_registered_sales_channel.ts` — dodaje kolumnę
+  `organizations.registered_sales_channel_id`: kanał, na którym firma się zarejestrowała. Istniejące
+  firmy mają w niej `null`.
 
 ### Organizacje osobiste (B2C)
 

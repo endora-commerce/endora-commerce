@@ -7,6 +7,7 @@
 // the declarations and emits nothing: registering the plugin stays the host's
 // job, exactly as before.
 import type {} from '@fastify/cookie';
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
   blockCustomerRequestSchema,
@@ -735,7 +736,7 @@ export async function registerCustomersAdminRoutes(
       // operator from the TenantContext, in one transaction. Counted in the
       // customer's reset throttle as a request by address is, so a 429 reaches
       // the operator from here and nothing is minted or sent.
-      const { rawToken } = await deps.passwordResetService.issueResetTokenForAccount(customer.id);
+      const { rawToken, recipientEmail } = await deps.passwordResetService.issueResetTokenForAccount(customer.id);
       if (rawToken) {
         // Feature 167 — the storefront's real reset page (`/password-reset/confirm`;
         // `/reset-password` was served by nothing), under the prefix of the
@@ -752,8 +753,9 @@ export async function registerCustomersAdminRoutes(
           { templateEmail: deps.templateEmail, mailer: deps.mailer },
           {
             customerId: customer.id,
-            to: customer.email,
-            messageId: `admin-pwd-reset.${customer.id}.${rawToken.slice(0, 8)}`,
+            to: recipientEmail ?? customer.email,
+            // One message per token, named by its digest: the delivery log keeps the id.
+            messageId: `admin-pwd-reset.${customer.id}.${createHash('sha256').update(rawToken, 'utf8').digest('hex').slice(0, 16)}`,
             resetUrl: link,
             language: channel?.defaultLanguage ?? null,
           },

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountReadPort, EmailMailerPort } from '@endora-commerce/contracts';
+import type { CustomerAccountReadPort, EmailMailerPort, TemplateEmailSendInput } from '@endora-commerce/contracts';
 import { OrganizationModerationService, type ModerationStatusChange } from './organization-moderation-service.js';
 
 /**
@@ -14,8 +14,16 @@ import { OrganizationModerationService, type ModerationStatusChange } from './or
 const ORG = '00000000-0000-4000-8000-000000186401';
 const ADMIN_ROLE = '00000000-0000-4000-8000-000000186402';
 
-function harness(options: { mailerFails?: boolean } = {}) {
-  const org = { id: ORG, name: 'Notice Co', version: 4 };
+interface HarnessOptions {
+  mailerFails?: boolean;
+  registeredOn?: string | null;
+  connected?: ReadonlyArray<{ id: string; active: boolean }>;
+  language?: string | null;
+}
+
+function harness(options: HarnessOptions = {}) {
+  const org = { id: ORG, name: 'Notice Co', version: 4, registeredSalesChannelId: options.registeredOn ?? null };
+  const templated: TemplateEmailSendInput[] = [];
   const reads: Array<Record<string, unknown> | undefined> = [];
   const em = {
     async findOne(entity: { name?: string }, _where: unknown, findOptions?: Record<string, unknown>) {
@@ -34,7 +42,7 @@ function harness(options: { mailerFails?: boolean } = {}) {
   } as unknown as EmailMailerPort;
   const accounts = {
     async listByOrganization() {
-      return [{ email: 'buyer@example.test', organizationRoleId: ADMIN_ROLE }];
+      return [{ email: 'buyer@example.test', organizationRoleId: ADMIN_ROLE, preferredLanguage: options.language ?? null }];
     },
   } as unknown as CustomerAccountReadPort;
   const service = new OrganizationModerationService(
@@ -44,9 +52,20 @@ function harness(options: { mailerFails?: boolean } = {}) {
     accounts,
     // No moderation policy: this test drives the transitions, not the reactor.
     undefined,
+    {
+      async trySend(input) {
+        templated.push(input);
+        return options.connected !== undefined;
+      },
+    },
+    async () => options.connected ?? [],
   );
-  return { service, sent, reads };
+  return { service, sent, reads, templated };
 }
+
+const SHOP_A = '00000000-0000-4000-8000-000000310701';
+const SHOP_B = '00000000-0000-4000-8000-000000310702';
+const on = (id: string, active = true) => ({ id, active });
 
 const change = (over: Partial<ModerationStatusChange>): ModerationStatusChange => ({
   organizationId: ORG,
@@ -90,5 +109,31 @@ describe('OrganizationModerationService.notifyStatusChanged (186 R-16.4)', () =>
     await expect(h.service.notifyStatusChanged(change({}))).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe('the language and the channel of the e-mail (issue #3107)', () => {
+  const DECISIONS = [change({}), change({ newStatus: 'rejected', reason: 'Missing documents' })];
+
+  it.each([
+    ['the channel the company registered on, among several', { registeredOn: SHOP_B, connected: [on(SHOP_A), on(SHOP_B)] }, SHOP_B],
+    ['the default channel when the company is no longer connected to it', { registeredOn: SHOP_B, connected: [on(SHOP_A)] }, null],
+    ['the default channel when it is not active', { registeredOn: SHOP_B, connected: [on(SHOP_A), on(SHOP_B, false)] }, null],
+    ['the only channel of a company registered before it was recorded', { connected: [on(SHOP_B)] }, SHOP_B],
+    ['the default channel when that only channel is not active', { connected: [on(SHOP_B, false)] }, null],
+    ['the default channel when it was not recorded and there are several', { connected: [on(SHOP_A), on(SHOP_B)] }, null],
+  ])('uses %s', async (_name, options, expected) => {
+    for (const decision of DECISIONS) {
+      const h = harness({ ...options, language: 'en-US' });
+      await h.service.notifyStatusChanged(decision);
+      expect(h.templated).toEqual([expect.objectContaining({ salesChannelId: expected, language: 'en-US' })]);
+      expect(h.sent).toEqual([]);
+    }
+  });
+
+  it('leaves the language to the channel when the account has none', async () => {
+    const h = harness({ registeredOn: SHOP_A, connected: [on(SHOP_A)] });
+    await h.service.notifyStatusChanged(change({}));
+    expect(h.templated).toEqual([expect.objectContaining({ salesChannelId: SHOP_A, language: null })]);
   });
 });

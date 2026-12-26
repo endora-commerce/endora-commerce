@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
 import { adminSession, renderWithSession } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
@@ -57,7 +58,7 @@ function keyBundle(): Bundle {
 }
 
 function renderPage(): void {
-  renderWithSession(<ImportExportPage />, {
+  renderWithSession(<MemoryRouter><ImportExportPage /></MemoryRouter>, {
     session: adminSession({ permissions: ['catalog:read', 'catalog:write'] }),
     bundle: keyBundle(),
   });

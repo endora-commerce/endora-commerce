@@ -20,22 +20,39 @@ import { NOT_FOUND_LOG_REQUEST_HEADER } from '../../lib/redirects/internal-heade
  * `specs/213-url-redirects/` T093 — the not-found reporter and the telemetry flush
  * (`contracts/storefront-map.md` §5; research R-10; US6 scenario 3; review items 4 and 13).
  *
- * `app/not-found.tsx` reports the address a visitor did not find — the CMS catch-all's and a
- * route-level `notFound()` alike, as both render that page — **only** when the middleware stamped
- * `x-endora-not-found-log: 1`, and reads no map: the render runtime holds none. The path is decided
+ * `notFoundOrRedirect()` reports the address a visitor did not find, where a route has decided on the
+ * 404, once per request and **only** when the middleware stamped `x-endora-not-found-log: 1`. It reads
+ * no map: the render runtime holds none. `app/not-found.tsx` reports nothing: Next renders it into the
+ * payload of every page, the found ones included. The path is decided
  * on the logical path through `notFoundPathAdmissible`, and reported as the browser had it, the
  * language prefix included and the query left out. Paths are held per runtime, at most 1 000 per
  * window; the flush runs at most every 60 s, through `after()` in the render and `event.waitUntil`
  * in the middleware, and empties both counters.
  */
 
-const { requestHeaders, scheduled } = vi.hoisted(() => ({
-  requestHeaders: new Map<string, string>(),
+const { request, session, scheduled } = vi.hoisted(() => ({
+  /** One object per request, as Next hands every `headers()` call of a request the same one. */
+  request: { headers: new Headers() },
+  session: { cookie: undefined as string | undefined },
   scheduled: [] as (() => unknown)[],
 }));
 
 vi.mock('next/headers', () => ({
-  headers: async () => ({ get: (name: string) => requestHeaders.get(name.toLowerCase()) ?? null }),
+  headers: async () => request.headers,
+  cookies: async () => ({
+    get: (name: string) => (session.cookie === undefined ? undefined : { name, value: session.cookie }),
+  }),
+}));
+vi.mock('next/navigation', () => ({
+  notFound: () => {
+    throw new Error('NEXT_NOT_FOUND');
+  },
+  permanentRedirect: (location: string) => {
+    throw new Error(`NEXT_REDIRECT 308 ${location}`);
+  },
+  redirect: (location: string) => {
+    throw new Error(`NEXT_REDIRECT 307 ${location}`);
+  },
 }));
 vi.mock('next/server', async (importActual) => ({
   ...(await importActual<typeof import('next/server')>()),
@@ -263,18 +280,19 @@ describe('the flush', () => {
   });
 });
 
-describe('app/not-found.tsx', () => {
-  const fetch = vi.fn(async () => new Response(null, { status: 202 }));
+describe('what a render reports', () => {
+  const fetch = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     vi.setSystemTime(new Date('2026-12-19T10:00:00Z'));
     vi.resetModules();
     vi.stubGlobal('fetch', fetch);
     vi.stubEnv('BACKEND_BASE_URL', BACKEND);
-    requestHeaders.clear();
+    session.cookie = undefined;
     scheduled.length = 0;
-    fetch.mockClear();
+    fetch.mockReset();
+    fetch.mockImplementation(async () => new Response(null, { status: 202 }));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -282,7 +300,17 @@ describe('app/not-found.tsx', () => {
     vi.unstubAllEnvs();
   });
 
-  async function renderPage(): Promise<void> {
+  /** A new request for `path`, with the log on unless `headers` says otherwise. */
+  function visit(path: string, headers: Record<string, string> = {}): void {
+    request.headers = stamped(path, headers);
+  }
+
+  async function answerNotFound(): Promise<void> {
+    const { notFoundOrRedirect } = await import('../../lib/redirects/lazy-resolve');
+    await notFoundOrRedirect();
+  }
+
+  async function renderNotFoundPage(): Promise<void> {
     const page = await import('../../app/not-found');
     renderToString(await page.default());
   }
@@ -291,31 +319,100 @@ describe('app/not-found.tsx', () => {
     for (const task of scheduled.splice(0)) await task();
   }
 
-  it('reports the path behind the header, reads no map, and flushes through after() once due', async () => {
-    requestHeaders.set(NOT_FOUND_LOG_REQUEST_HEADER, '1');
-    requestHeaders.set('x-pathname', '/old-page');
-    requestHeaders.set('x-storefront-language-prefix', 'en');
-    requestHeaders.set('x-sales-channel', 'b2b');
-    await renderPage();
-    expect(scheduled).toHaveLength(1);
+  /** Everything the counter holds, sent now. */
+  async function reported(): Promise<{ path: string; count: number }[]> {
+    await runScheduled();
+    const { flushTelemetry } = await import('../../lib/redirects/telemetry');
+    await flushTelemetry();
+    return fetch.mock.calls
+      .filter(([url]) => url === `${BACKEND}${TELEMETRY_PATH}`)
+      .flatMap(([, init]) => (JSON.parse(String(init?.body)) as Sent['body']).notFound)
+      .map(({ path, count }) => ({ path, count }));
+  }
+
+  it('a found page: nothing, although Next renders app/not-found.tsx into its payload', async () => {
+    visit('/c/drills');
+    await renderNotFoundPage();
+    expect(scheduled).toHaveLength(0);
+    expect(await reported()).toEqual([]);
+  });
+
+  it('a missing address: one, and two after a second request', async () => {
+    visit('/c/gone', { 'x-storefront-language-prefix': 'en', 'x-sales-channel': 'b2b' });
+    await expect(answerNotFound()).rejects.toThrow('NEXT_NOT_FOUND');
+    await renderNotFoundPage();
+    visit('/c/gone', { 'x-storefront-language-prefix': 'en', 'x-sales-channel': 'b2b' });
+    await expect(answerNotFound()).rejects.toThrow('NEXT_NOT_FOUND');
+    await renderNotFoundPage();
+    expect(await reported()).toEqual([{ path: '/en/c/gone', count: 2 }]);
+    expect(new Headers(fetch.mock.calls[0]![1]!.headers).get('x-sales-channel')).toBe('b2b');
+  });
+
+  it('a 404 only the page number caused: nothing, though a rule may still answer it (issue #3262)', async () => {
+    const { notFoundOrRedirect } = await import('../../lib/redirects/lazy-resolve');
+    visit('/c/drills', { 'x-search': '?page=999' });
+    await expect(notFoundOrRedirect({ onlyPageNumber: true })).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(scheduled).toHaveLength(0);
+    expect(await reported()).toEqual([]);
+
+    session.cookie = 'signed-in';
+    fetch.mockImplementation(async () => Response.json({ kind: 'redirect', status: 301, location: '/c/tools' }));
+    visit('/c/drills', { 'x-search': '?page=998' });
+    await expect(notFoundOrRedirect({ onlyPageNumber: true })).rejects.toThrow('NEXT_REDIRECT 308 /c/tools');
+  });
+
+  it('one request whose metadata and page both answer not-found: one', async () => {
+    visit('/p/gone');
+    await expect(answerNotFound()).rejects.toThrow('NEXT_NOT_FOUND');
+    await expect(answerNotFound()).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(await reported()).toEqual([{ path: '/p/gone', count: 1 }]);
+  });
+
+  it('sends the last address within a minute, with no later not-found to carry it', async () => {
+    visit('/old-page');
+    await expect(answerNotFound()).rejects.toThrow('NEXT_NOT_FOUND');
+    visit('/older-page');
+    await expect(answerNotFound()).rejects.toThrow('NEXT_NOT_FOUND');
     await runScheduled();
     expect(fetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(TELEMETRY_FLUSH_EVERY_MS);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await reported()).toEqual([
+      { path: '/old-page', count: 1 },
+      { path: '/older-page', count: 1 },
+    ]);
+  });
 
+  it('flushes through after(), once due', async () => {
+    visit('/old-page');
+    await expect(answerNotFound()).rejects.toThrow('NEXT_NOT_FOUND');
+    await runScheduled();
+    expect(fetch).not.toHaveBeenCalled();
     vi.setSystemTime(Date.now() + TELEMETRY_FLUSH_EVERY_MS);
-    await renderPage();
+    visit('/old-page');
+    await expect(answerNotFound()).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(fetch).not.toHaveBeenCalled();
     await runScheduled();
     expect(fetch).toHaveBeenCalledTimes(1);
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(`${BACKEND}${TELEMETRY_PATH}`);
-    expect(new Headers(init.headers).get('x-sales-channel')).toBe('b2b');
-    expect(JSON.parse(String(init.body))).toMatchObject({ notFound: [{ path: '/en/old-page', count: 2 }] });
   });
 
   it('reports nothing and schedules nothing without the header', async () => {
-    requestHeaders.set('x-pathname', '/old-page');
-    vi.setSystemTime(Date.now() + TELEMETRY_FLUSH_EVERY_MS);
-    await renderPage();
+    visit('/old-page', { [NOT_FOUND_LOG_REQUEST_HEADER]: '' });
+    await expect(answerNotFound()).rejects.toThrow('NEXT_NOT_FOUND');
     expect(scheduled).toHaveLength(0);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(await reported()).toEqual([]);
+  });
+
+  it('reports nothing for an address a rule only this visitor may follow answers', async () => {
+    session.cookie = 'signed-in';
+    fetch.mockImplementation(async (url) =>
+      url.endsWith('/resolve')
+        ? Response.json({ kind: 'redirect', status: 301, location: '/p/new' })
+        : new Response(null, { status: 202 }),
+    );
+    visit('/p/old');
+    await expect(answerNotFound()).rejects.toThrow('NEXT_REDIRECT 308 /p/new');
+    expect(scheduled).toHaveLength(0);
+    expect(await reported()).toEqual([]);
   });
 });

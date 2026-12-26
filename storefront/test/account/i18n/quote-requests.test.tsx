@@ -131,7 +131,7 @@ describe('account quote-request list — the shop language (issue #85)', () => {
     rows = [summary, { ...summary, id: 'x', awaitingCustomerRevisionAcceptance: true }];
     locale = 'en-US';
     const en = await renderList();
-    expect(en).toContain('Number Date Items Value Status');
+    expect(en).toContain('Number Date Items Value net Status');
     expect(en).toContain('Pending');
     expect(en).toContain('Awaiting your acceptance');
     expect(en).toContain('Details');
@@ -139,7 +139,7 @@ describe('account quote-request list — the shop language (issue #85)', () => {
 
     locale = 'pl-PL';
     const pl = await renderList();
-    expect(pl).toContain('Numer Data Pozycji Wartość Status');
+    expect(pl).toContain('Numer Data Pozycji Wartość netto Status');
     expect(pl).toContain('Oczekuje akceptacji');
     expect(pl).toContain('Szczegóły');
   });
@@ -153,7 +153,7 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
     expect(text).toContain('Quote request #RFQ-0001');
     expect(text).toContain('Approved');
     expect(text).toContain('Notes: Deliver on Monday');
-    expect(text).toContain('Product Quantity Requested price Agreed price Total');
+    expect(text).toContain('Product Quantity Requested price net Agreed price net Total net');
     expect(text).toContain('Net total');
     expect(text).toContain('VAT (23%)');
     expect(text).toContain('Gross total');
@@ -170,7 +170,7 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
     expect(text).toContain('Zapytanie #RFQ-0001');
     expect(text).toContain('Zatwierdzone');
     expect(text).toContain('Uwagi: Deliver on Monday');
-    expect(text).toContain('Produkt Ilość Cena żądana Cena uzgodniona Razem');
+    expect(text).toContain('Produkt Ilość Cena żądana netto Cena uzgodniona netto Razem netto');
     expect(text).toContain('Suma netto');
     expect(text).toContain('Suma brutto');
     expect(text).toContain('Historia zmian');
@@ -202,7 +202,8 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
 
       locale = 'en-US';
       const en = await renderDetail();
-      expect(en).toMatch(/Widget 2 10,00\s*zł 9,00\s*zł 18,00\s*zł/);
+      // Issue #3222 — amounts in the page's language.
+      expect(en).toMatch(/Widget 2 PLN\s*10\.00 PLN\s*9\.00 PLN\s*18\.00/);
       expect(en).toContain('· Sales representative');
       expect(en).toContain('· Platform administrator');
     } finally {
@@ -241,8 +242,8 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
     try {
       locale = 'pl-PL';
       const pl = await renderDetail();
-      expect(pl).toMatch(/Dodano: Bolt × 3 po 10,00\s*zł/);
-      expect(pl).toMatch(/Widget: cena 9,00\s*zł → 0,0125\s*zł/);
+      expect(pl).toMatch(/Dodano: Bolt × 3 po 10,00\s*zł netto/);
+      expect(pl).toMatch(/Widget: cena 9,00\s*zł netto → 0,0125\s*zł netto/);
     } finally {
       detail.awaitingCustomerRevisionAcceptance = false;
       detail.comparisonAgainstLastSeen = null;

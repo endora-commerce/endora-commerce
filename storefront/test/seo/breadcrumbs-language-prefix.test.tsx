@@ -32,7 +32,7 @@ const CRUMBS = [
 function render(languages: ChannelUrlLanguage[], current: string): string {
   return renderToString(
     <LocalePathProvider value={{ languages, aliases: [], current }}>
-      <Breadcrumbs locale={current} crumbs={CRUMBS} />
+      <Breadcrumbs locale={current} origin={ORIGIN} crumbs={CRUMBS} />
     </LocalePathProvider>,
   );
 }
@@ -80,7 +80,7 @@ describe('Breadcrumbs JSON-LD under a language prefix (issue #2879)', () => {
   it('keeps no item for a crumb with nowhere to go', () => {
     const html = renderToString(
       <LocalePathProvider value={{ languages: plEnPrefixed, aliases: [], current: 'en-US' }}>
-        <Breadcrumbs locale="en-US" crumbs={[{ href: '/', label: 'Home' }, { href: null, label: 'Hidden' }, { href: '/leaf', label: 'Leaf' }]} />
+        <Breadcrumbs locale="en-US" origin={ORIGIN} crumbs={[{ href: '/', label: 'Home' }, { href: null, label: 'Hidden' }, { href: '/leaf', label: 'Leaf' }]} />
       </LocalePathProvider>,
     );
     expect(jsonLdItems(html)).toEqual([`${ORIGIN}/en`, undefined, `${ORIGIN}/en/leaf`]);
@@ -89,7 +89,7 @@ describe('Breadcrumbs JSON-LD under a language prefix (issue #2879)', () => {
   it('leaves a crumb that already carries a prefix as it is, as blog crumbs do', () => {
     const html = renderToString(
       <LocalePathProvider value={{ languages: plEnPrefixed, aliases: [], current: 'en-US' }}>
-        <Breadcrumbs locale="en-US" crumbs={[{ href: '/en/blog', label: 'Blog' }, { href: '/en/blog/tools', label: 'Tools' }]} />
+        <Breadcrumbs locale="en-US" origin={ORIGIN} crumbs={[{ href: '/en/blog', label: 'Blog' }, { href: '/en/blog/tools', label: 'Tools' }]} />
       </LocalePathProvider>,
     );
     expect(jsonLdItems(html)).toEqual([`${ORIGIN}/en/blog`, `${ORIGIN}/en/blog/tools`]);

@@ -94,7 +94,7 @@ import { useConfirmRemoval } from '../components/editor/confirm-removal.js';
 import { RowRemoveButton } from '../components/editor/RowRemoveButton.js';
 import { ProductCreateForm } from './ProductCreateForm.js';
 import { describeIncompletePair } from '../lib/product-scopes-api.js';
-import { takeoverDetails, urlKeyErrorMessage, describeKeyInLanguage } from '../lib/product-url-keys-api.js';
+import { takeoverDetails, urlKeyErrorMessage, describeKeyInLanguage, isValidUrlKey, urlKeyGrammarRefusal } from '../lib/product-url-keys-api.js';
 import {
   initialEditorState,
   fieldViewAt,
@@ -737,6 +737,11 @@ function ScopedProductEditor({
         const parent = scopeShortWords(parentScope(s.scope), data.validScopes, t, adminLanguage);
         const errors: Record<string, string> = {};
         for (const [path, op] of s.staged) {
+          // A key outside the contract's grammar is said on its field, before the request.
+          if (path === 'urlKey' && op.op === 'set' && typeof op.value === 'string' && !isValidUrlKey(op.value)) {
+            errors[path] = t('productEditor.save.error.urlKeyInvalid');
+            continue;
+          }
           if (op.op !== 'empty') continue;
           if (fieldViewAt(data, path)?.required || refusesEmpty(path, s)) {
             errors[path] =
@@ -904,6 +909,15 @@ function ScopedProductEditor({
     if (e.code === ERROR_CODES.URL_KEY_TAKEN) {
       dispatch({ type: 'errors', errors: { urlKey: urlKeyErrorMessage(err, t) ?? t('errors.URL_KEY_TAKEN') } });
       setFormError({ kind: 'validation', count: 1 });
+      setTimeout(() => document.getElementById(fieldDomId('urlKey'))?.focus(), 0);
+      return;
+    }
+    // The request validation refused the key's grammar: said on the key's field, in the operator's
+    // words, never as the generic validation sentence alone.
+    const urlKeyRefusal = urlKeyGrammarRefusal(err);
+    if (urlKeyRefusal) {
+      dispatch({ type: 'errors', errors: { urlKey: t('productEditor.save.error.urlKeyInvalid') } });
+      setFormError(urlKeyRefusal.unmapped > 0 ? { kind: 'message', text: e.message } : { kind: 'validation', count: 1 });
       setTimeout(() => document.getElementById(fieldDomId('urlKey'))?.focus(), 0);
       return;
     }

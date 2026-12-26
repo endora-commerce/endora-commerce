@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ANONYMOUS_PAGE_HEADER } from '../../lib/pwa/anonymous-page';
 
 /**
  * T236 / FR-104 — service worker contract.
@@ -18,14 +19,6 @@ describe('service-worker.js — caching contract', () => {
   it('caches the offline fallback during install', () => {
     expect(swSource).toMatch(/install/);
     expect(swSource).toMatch(/cache\.add\(new Request\(OFFLINE_URL/);
-  });
-
-  it('declares stale-while-revalidate for catalog navigations', () => {
-    expect(swSource).toMatch(/staleWhileRevalidate/);
-    // The navigation prefixes that should follow SWR.
-    expect(swSource).toMatch(/'\/catalog'/);
-    expect(swSource).toMatch(/'\/c\/'/);
-    expect(swSource).toMatch(/'\/p\/'/);
   });
 
   it('declares cache-first for hashed _next/static assets', () => {
@@ -152,5 +145,152 @@ describe('service-worker.js — it answers for the storefront only', () => {
 
   it('leaves /api/ alone, as before', () => {
     expect(respondsTo('/api/v1/storefront/products', 'cors')).toBe(false);
+  });
+});
+
+/**
+ * What the worker keeps of a page, and when it answers with the copy. The worker runs against an
+ * in-memory `caches` that outlives it, as the browser's does, and a shop that renders the signed-in
+ * person's name and marks a page as the middleware does.
+ */
+describe('service-worker.js — pages kept for offline use', () => {
+  interface Browser {
+    readonly stores: Map<string, Map<string, Response>>;
+    person: string | null;
+    online: boolean;
+    openChannel: boolean;
+    cachingEnabled: boolean;
+  }
+  const browser = (extra: Partial<Browser> = {}): Browser => ({
+    stores: new Map(),
+    person: null,
+    online: true,
+    openChannel: true,
+    cachingEnabled: true,
+    ...extra,
+  });
+
+  /** One run of the worker's script; a second one on the same browser is the worker restarted. */
+  function start(b: Browser, version = 'v1') {
+    const listeners = new Map<string, (event: unknown) => void>();
+    const keyOf = (request: string | { url: string }) => new URL(typeof request === 'string' ? request : request.url, 'https://example.com').href;
+    const shop = async (input: string | { url: string }): Promise<Response> => {
+      if (!b.online) throw new TypeError('Failed to fetch');
+      const { pathname } = new URL(keyOf(input));
+      if (pathname === '/pwa/config') return Response.json({ cachingEnabled: b.cachingEnabled });
+      const marked = b.person === null && b.openChannel;
+      return new Response(`${pathname} for ${b.person ?? 'anyone'}`, { headers: marked ? { [ANONYMOUS_PAGE_HEADER]: '1' } : {} });
+    };
+    const storeOf = (name: string) => {
+      const store = b.stores.get(name) ?? new Map<string, Response>();
+      b.stores.set(name, store);
+      return {
+        match: async (request: string | { url: string }) => store.get(keyOf(request))?.clone(),
+        put: async (request: string | { url: string }, response: Response) => void store.set(keyOf(request), response),
+        add: async (request: string | { url: string }) => void store.set(keyOf(request), await shop(request)),
+      };
+    };
+    new Function('self', 'caches', 'fetch', 'URL', 'Request', 'Response', swSource)(
+      {
+        location: new URL(`https://example.com/service-worker.js?v=${version}`),
+        addEventListener: (type: string, listener: (event: unknown) => void) => void listeners.set(type, listener),
+        clients: { claim: async () => undefined, matchAll: async () => [] },
+        skipWaiting: async () => undefined,
+        registration: {},
+      },
+      {
+        open: async (name: string) => storeOf(name),
+        keys: async () => [...b.stores.keys()],
+        delete: async (name: string) => b.stores.delete(name),
+      },
+      shop,
+      URL,
+      class {
+        constructor(readonly url: string) {}
+      },
+      Response,
+    );
+    const lifecycle = async (type: 'install' | 'activate') => {
+      const work: Promise<unknown>[] = [];
+      listeners.get(type)!({ waitUntil: (p: Promise<unknown>) => void work.push(p) });
+      await Promise.all(work);
+    };
+    const open = async (path: string): Promise<string> => {
+      const work: Promise<unknown>[] = [];
+      let answer: Promise<Response> | undefined;
+      listeners.get('fetch')!({
+        request: { method: 'GET', url: `https://example.com${path}`, mode: 'navigate' },
+        respondWith: (p: Promise<Response>) => void (answer = p),
+        waitUntil: (p: Promise<unknown>) => void work.push(p),
+      });
+      const text = await (await answer!).text();
+      await Promise.all(work);
+      return text;
+    };
+    return { open, installAndActivate: async () => (await lifecycle('install'), await lifecycle('activate')), lifecycle };
+  }
+
+  const kept = (b: Browser) => [...b.stores.values()].flatMap((store) => [...store.keys()]).filter((url) => !url.endsWith('/offline'));
+
+  it.each(['/', '/catalog', '/c/tools', '/p/drill', '/search?q=drill'])('gives nothing of a signed-in person to the next one at %s', async (path) => {
+    const b = browser();
+    const worker = start(b);
+    await worker.installAndActivate();
+    b.person = 'Anna';
+    expect(await worker.open(path)).toContain('for Anna');
+    expect(kept(b)).toEqual([]);
+
+    b.person = null;
+    b.online = false;
+    expect(await worker.open(path)).not.toContain('Anna');
+    b.online = true;
+    expect(await worker.open(path)).toContain('for anyone');
+    b.online = false;
+    expect(await worker.open(path)).toContain('for anyone');
+  });
+
+  it('asks the network first, whatever it kept', async () => {
+    const b = browser();
+    const worker = start(b);
+    await worker.installAndActivate();
+    expect(await worker.open('/catalog')).toContain('for anyone');
+    expect(kept(b)).toEqual(['https://example.com/catalog']);
+    b.person = 'Anna';
+    expect(await worker.open('/catalog')).toContain('for Anna');
+  });
+
+  it('answers a page seen without a session when offline, also after the worker was restarted', async () => {
+    const b = browser();
+    await start(b).installAndActivate();
+    expect(await start(b).open('/p/drill')).toContain('for anyone');
+    b.online = false;
+    expect(await start(b).open('/p/drill')).toBe('/p/drill for anyone');
+    expect(await start(b).open('/p/never-seen')).toContain('/offline');
+  });
+
+  it('keeps no page on a closed channel, nor with caching switched off', async () => {
+    for (const extra of [{ openChannel: false }, { cachingEnabled: false }]) {
+      const b = browser(extra);
+      const worker = start(b);
+      await worker.installAndActivate();
+      await worker.open('/catalog');
+      expect(kept(b)).toEqual([]);
+    }
+  });
+
+  it('drops what an earlier worker kept when it activates, under the same build id too', async () => {
+    const b = browser();
+    for (const name of ['b2b-html-v1', 'b2b-html-v0', 'b2b-assets-v0', 'b2b-pages-v0']) {
+      b.stores.set(name, new Map([['https://example.com/catalog', new Response('/catalog for Anna')]]));
+    }
+    b.stores.set('theme-fonts', new Map());
+    await start(b).installAndActivate();
+    expect([...b.stores.keys()].sort()).toEqual(['b2b-pages-v1', 'theme-fonts']);
+    b.online = false;
+    expect(await start(b).open('/catalog')).not.toContain('Anna');
+  });
+
+  it('knows the mark by the name the middleware writes', () => {
+    expect(swSource).toContain(`const ANONYMOUS_PAGE_HEADER = '${ANONYMOUS_PAGE_HEADER}';`);
   });
 });

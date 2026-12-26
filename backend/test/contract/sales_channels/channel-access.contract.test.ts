@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, PwaPublicConfigSchema } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
@@ -31,6 +31,7 @@ import {
  */
 
 const PROBE = '/api/v1/catalog/products';
+const NIL_ID = '00000000-0000-4000-8000-00000000dead';
 const CUSTOMER = { b2b_session: 'stub-customer-session' };
 const NO_ORG_CUSTOMER = { b2b_session: 'stub-customer-session-no-org' };
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -73,9 +74,10 @@ describe('sales-channel access step', () => {
     };
     h = await setupBackendServer();
     const em = h.em();
-    for (const [code, anonymousAccess] of [
-      ['trade', false],
-      ['open-b', true],
+    for (const [code, anonymousAccess, active] of [
+      ['trade', false, true],
+      ['open-b', true, true],
+      ['retired', true, false],
     ] as const) {
       em.create(SalesChannel, {
         code,
@@ -84,7 +86,7 @@ describe('sales-channel access step', () => {
         defaultLanguage: 'en-US',
         currencies: ['PLN'],
         defaultCurrency: 'PLN',
-        active: true,
+        active,
         anonymousAccess,
       });
     }
@@ -313,6 +315,58 @@ describe('sales-channel access step', () => {
     });
     expect(res.statusCode).toBe(400);
     expect(errorOf(res).code).toBe(ERROR_CODES.UNKNOWN_SALES_CHANNEL);
+  });
+
+  // Issue #3146: the settings a page reads without a session, and what stays closed beside them.
+  const OPEN_SETTINGS = ['/api/v1/storefront/pwa/config', '/api/v1/storefront/speculation-rules'];
+
+  it('answers presentation settings on a closed channel, in named fields only', async () => {
+    const [pwa, prefetch] = await Promise.all(
+      OPEN_SETTINGS.map((url) => h.app.inject({ method: 'GET', url, headers: { 'x-sales-channel': 'trade' } })),
+    );
+    expect(pwa!.statusCode).toBe(200);
+    expect(Object.keys(pwa!.json() as object).sort()).toEqual(Object.keys(PwaPublicConfigSchema.shape).sort());
+    expect(prefetch!.statusCode).toBe(200);
+    expect(Object.keys((prefetch!.json() as { data: object }).data).sort()).toEqual(['eagerness', 'enabled']);
+  });
+
+  it.each([
+    '/api/v1/catalog/products',
+    '/api/v1/catalog/categories',
+    '/api/v1/catalog/filters',
+    `/api/v1/storefront/products/${NIL_ID}/resolved-price`,
+    '/api/v1/search/suggest?q=a',
+    '/api/v1/cms/pages/by-slug?slug=about',
+    '/api/v1/cms/blocks/by-code?code=footer',
+    '/api/v1/storefront/homepage',
+    '/api/v1/storefront/shop-info',
+    '/api/v1/newsletter/status',
+    '/api/v1/newsletter/consents',
+  ])('still refuses %s without a session on a closed channel', async (url) => {
+    const res = await h.app.inject({ method: 'GET', url, headers: { 'x-sales-channel': 'trade' } });
+    expect(res.statusCode).toBe(403);
+    expect(errorOf(res).code).toBe(ERROR_CODES.SALES_CHANNEL_SIGN_IN_REQUIRED);
+  });
+
+  it.each([
+    ['/api/v1/newsletter/subscribe', { email: 'visitor@example.com', consents: [] }],
+    ['/api/v1/search/record', { phrase: 'drill', resultCount: 1 }],
+    ['/api/v1/storefront/pwa/subscriptions', { endpoint: 'https://push.example.com/1', keys: { p256dh: 'k', auth: 'a' } }],
+  ] as const)('still refuses to write to %s without a session on a closed channel', async (url, payload) => {
+    const res = await h.app.inject({ method: 'POST', url, headers: { 'x-sales-channel': 'trade' }, payload });
+    expect(res.statusCode).toBe(403);
+    expect(errorOf(res).code).toBe(ERROR_CODES.SALES_CHANNEL_SIGN_IN_REQUIRED);
+  });
+
+  it.each([
+    ['no-such-channel', ERROR_CODES.UNKNOWN_SALES_CHANNEL],
+    ['retired', ERROR_CODES.INACTIVE_SALES_CHANNEL],
+  ] as const)('refuses the open settings of the channel "%s" like every other read', async (code, expected) => {
+    for (const url of [PROBE, ...OPEN_SETTINGS, '/api/v1/storefront/pwa/icons/192-any.png']) {
+      const res = await h.app.inject({ method: 'GET', url, headers: { 'x-sales-channel': code } });
+      expect(res.statusCode, url).toBe(400);
+      expect(errorOf(res).code, url).toBe(expected);
+    }
   });
 
   it('translates the refusal for a Polish reader', async () => {

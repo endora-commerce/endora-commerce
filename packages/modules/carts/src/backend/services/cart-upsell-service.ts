@@ -6,6 +6,7 @@ import {
   type CatalogProductRecord,
   type CatalogProductUrlKeyReadPort,
   type ProductAudience,
+  type ProductType,
   type UpsellProduct,
 } from '@endora-commerce/contracts';
 import { CartItem } from '../entities/cart-item.entity.js';
@@ -69,6 +70,8 @@ export class CartUpsellService {
      * only where it is effectively available there to `audience`, now.
      */
     scope?: { channelId: string; languageCode: string | null },
+    /** Issue #3164 — the basket's VAT rates by product type; absent, a candidate carries none. */
+    vatRates?: (productTypes: readonly ProductType[]) => Promise<ReadonlyMap<ProductType, number> | null>,
   ): Promise<CartUpsellCandidate[]> {
     if (limit <= 0) return [];
     const em = this.emFactory();
@@ -150,7 +153,11 @@ export class CartUpsellService {
       return aTime - bTime;
     });
 
-    return candidates.slice(0, limit);
+    const shown = candidates.slice(0, limit);
+    if (!vatRates) return shown;
+    const typeOf = (id: string): ProductType => byId.get(id)?.type ?? 'simple';
+    const rates = await vatRates(shown.map((c) => typeOf(c.productId)));
+    return shown.map((c) => ({ ...c, vatRate: rates === null ? null : (rates.get(typeOf(c.productId)) ?? 0) }));
   }
 
   private thumbnailFor(product: CatalogProductRecord): string | null {

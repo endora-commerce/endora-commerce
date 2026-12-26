@@ -67,6 +67,12 @@ describe('the ceilings of one flush (213 T094)', () => {
     expect(s.added.map((r) => [r.path, r.count])).toEqual([['/old-x', URL_REDIRECT_TELEMETRY_COUNT_MAX]]);
   });
 
+  it('counts the two spellings of an accented address as one path (issue #3147)', async () => {
+    const s = service();
+    await s.ingest({ notFound: ['/caf\u00e9', '/cafe\u0301', '/caf%C3%A9', '/cafe%CC%81'].map((path) => ({ path, count: 1, firstAt: AT, lastAt: AT })) });
+    expect(s.added.map((r) => [r.path, r.count])).toEqual([['/caf%C3%A9', 4]]);
+  });
+
   it('caps the dropped count of a flush at 1 000 000, the store\'s own drops included', async () => {
     const s = service();
     await s.ingest({ notFound: [{ path: '/old-y', count: 1, firstAt: AT, lastAt: AT }], dropped: URL_REDIRECT_TELEMETRY_COUNT_MAX });

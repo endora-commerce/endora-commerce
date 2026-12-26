@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { passthroughBundle } from '../helpers/render-with-i18n';
 import { adminSession, renderWithSession } from '../helpers/render-with-session';
 
@@ -77,7 +78,7 @@ async function card(name: string): Promise<HTMLElement> {
  * none of `catalog:write`, so no profile is asked for and the stubbed `get` serves the entities.
  */
 function renderAsStockAndOrdersOperator(): void {
-  renderWithSession(<ImportExportPage />, {
+  renderWithSession(<MemoryRouter><ImportExportPage /></MemoryRouter>, {
     session: adminSession({ permissions: ['catalog:read', 'inventory:write', 'orders:read'] }),
     bundle,
   });

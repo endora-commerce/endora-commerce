@@ -51,12 +51,14 @@ describe('a page past the last is a 404 (feature 171)', () => {
     headers: async () => new Headers(),
     cookies: async () => ({ get: () => undefined }),
   }));
+  const reportNotFound = vi.fn();
+  vi.doMock('../../lib/redirects/telemetry', () => ({ reportNotFound }));
   vi.doMock('../../lib/server-context', () => ({
     getServerContext: async () => ({ ctx: { locale: 'pl-PL' }, locale: 'pl-PL', modules: undefined }),
   }));
   vi.doMock('../../lib/api/blog', () => ({
     getBlogIndex: async (_ctx: unknown, page?: number) => index(page ?? 1, 2),
-    getBlogBySlug: async (_slug: string, _ctx: unknown, page?: number) => ({
+    getBlogBySlug: async (slug: string, _ctx: unknown, page?: number) => slug === 'brak' ? null : ({
       kind: 'category',
       category: {
         id: '33333333-2222-4333-8444-555555555555',
@@ -93,5 +95,13 @@ describe('a page past the last is a 404 (feature 171)', () => {
       await expect(render(slug, '3')).rejects.toThrow('NEXT_NOT_FOUND');
       expect(notFound).toHaveBeenCalled();
     }
+    // Issue #3262 — the not-found log keeps no query: it would list pages that exist.
+    expect(reportNotFound).not.toHaveBeenCalled();
+  });
+
+  it('reports a slug that names nothing, whatever the page number', async () => {
+    reportNotFound.mockClear();
+    await expect(render(['brak'], '3')).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(reportNotFound).toHaveBeenCalledTimes(1);
   });
 });

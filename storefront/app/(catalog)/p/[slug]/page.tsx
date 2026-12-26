@@ -41,7 +41,7 @@ import { ProductJsonLd, ProductReviewsSection, ProductReviewsSummaryLink } from 
 import { startProductReviews } from '../../../../lib/reviews/product-reviews-read';
 import { ViewItemTracker } from '../../../../components/analytics/EcommerceTrackers';
 import { getStorefrontQuoteRequestSettings } from '../../../../lib/api/rfq';
-import { getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
+import { getCategoryTree, getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
 import { getResolvedPrice, PRICING_UNAVAILABLE } from '../../../../lib/api/pricing';
 import { getStorefrontProductStock } from '../../../../lib/api/inventory';
 import { getMe, type MeResult } from '../../../../lib/api/account';
@@ -58,6 +58,8 @@ import {
   getOneClickEligibility,
   placeOneClickOrder,
 } from '../../../../lib/api/quick-order';
+import { PageLanguagePathsMarker } from '../../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { alternateLanguages, productById, productIdForKey } from './resolution';
 import { productTabPlan } from '../../../../lib/catalog/product-tabs';
@@ -69,8 +71,13 @@ import { errorFiguresQuery } from '../../../../lib/url-error-figures';
 import { withoutViewer } from '../../../../lib/api/client';
 import { getPageDirectives } from '../../../../lib/api/seo-directives';
 import { pageHeadMetadata } from '../../../../lib/seo/page-head';
+import { productShareImage, productShareImages } from '../../../../lib/seo/share-image';
+import { productStructuredData } from '../../../../lib/seo/product-json-ld';
+import { categoryTrail } from '../../../../lib/catalog/category-tree';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
+import { justPlacedOrderHref } from '../../../../lib/orders/just-placed';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
+import { pageOrigin } from '../../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -132,6 +139,7 @@ export async function generateMetadata({
         ? product.variants.find((v) => v.sku === variantSku) ?? null
         : null;
     const titleSuffix = selectedVariant ? ` — ${selectedVariant.sku}` : '';
+    const shareImage = productShareImage(product);
     return {
       title: `${product.seo.metaTitle}${titleSuffix}`,
       description: product.seo.metaDescription,
@@ -149,10 +157,14 @@ export async function generateMetadata({
         canonical: pageHead.alternates.canonical,
         ...(pageHead.alternates.languages ? { languages: pageHead.alternates.languages } : {}),
       },
+      // Issue #3213 — `og:url` is the page's own address, as on a CMS page and a filter landing page.
+      // Issue #3209 — the image is one a link preview can fetch: the next product image when the
+      // resolved one is not an http(s) address (an inline SVG placeholder), and none when no image is.
       openGraph: {
         title: `${product.seo.openGraph.title}${titleSuffix}`,
         description: product.seo.openGraph.description,
-        images: product.seo.openGraph.imageUrl ? [product.seo.openGraph.imageUrl] : undefined,
+        url: product.paths.canonical,
+        ...(shareImage !== null ? { images: [shareImage] } : {}),
       },
     };
   } catch {
@@ -179,6 +191,15 @@ export default async function ProductPage({
   const reviews = startProductReviews(product.id, search.reviewsPage, { ctx, modules });
 
   const primaryCategory = product.categories[0];
+  // Issue #3213 — the breadcrumb names every category above the product's own, read off the cached
+  // tree; a tree that cannot be read, or does not hold the category, leaves the category alone.
+  const categoryCrumbs = primaryCategory
+    ? await getCategoryTree(ctx)
+        .then((tree) => categoryTrail(tree, primaryCategory.id))
+        .catch(() => [])
+        .then((trail) => (trail.length > 0 ? trail : [primaryCategory]))
+    : [];
+  const origin = await pageOrigin();
   const rfqSettings = await getStorefrontQuoteRequestSettings(ctx);
   const stock = await getStorefrontProductStock(product.id, ctx);
   const member = await readMember();
@@ -250,8 +271,11 @@ export default async function ProductPage({
     }
   }
 
-  // A linked product or a set line carries its net price alone: beside a gross price it says so.
-  const netLabel = resolved?.displayMode === 'gross_only' ? t('commerce.common.net') : undefined;
+  // Issue #3164 — a linked product or a set line shows the gross on a store that shows gross prices, at
+  // its own rate. Where it shows the net on a store that shows gross prices too, it says so.
+  const showsGross = resolved?.displayMode === 'gross_only' || resolved?.displayMode === 'both';
+  const netLabel = showsGross ? t('commerce.common.net') : undefined;
+  const grossLabel = resolved?.displayMode === 'gross_only' ? t('commerce.common.gross') : undefined;
 
   // The "Add to compare" toggle rides in the ProductBuyActions second row when
   // that row renders; otherwise it's shown on its own below the action zone.
@@ -310,6 +334,7 @@ export default async function ProductPage({
   // T155 (B3)'s own `lang` mark on this element is gone.
   return (
     <div className="mx-auto max-w-[1360px] px-[24px] pt-[18px] pb-[64px] max-md:pb-[96px]">
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
       {/* Feature 049 — GA4 view_item (no-op unless Enhanced Ecommerce is on). */}
       <ViewItemTracker
         item={{
@@ -320,14 +345,12 @@ export default async function ProductPage({
           ...(price?.currency ? { currency: price.currency } : {}),
         }}
       />
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={origin.toString()}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/catalog', label: t('catalog.heading') },
-          ...(primaryCategory
-            ? // Feature 214 — the category's address at this channel and language.
-              [{ href: categoryLogicalPath(primaryCategory.urlKey), label: primaryCategory.name }]
-            : []),
+          // Feature 214 — each category's address at this channel and language.
+          ...categoryCrumbs.map((category) => ({ href: categoryLogicalPath(category.urlKey), label: category.name })),
           // Feature 163 — the page's own URL as the backend built it (`productPath()`).
           { href: product.paths.canonical, label: product.name },
         ]}
@@ -570,6 +593,7 @@ export default async function ProductPage({
               addToCartAction={addGroupedToCartAction}
               locale={locale}
               netLabel={netLabel}
+              grossLabel={grossLabel}
             />
           ) : null}
 
@@ -604,11 +628,19 @@ export default async function ProductPage({
           }}
           locale={locale}
           netLabel={netLabel}
+          grossLabel={grossLabel}
         />
       ) : null}
       <Hook code="product.bottom" />
 
-      <ProductJsonLd product={product.structuredDataJsonLd} reviews={reviews} />
+      {/* Issue #3213 — no empty value, and the page's own address and fetchable images (#3209). */}
+      <ProductJsonLd
+        product={productStructuredData(product.structuredDataJsonLd, {
+          url: new URL(product.paths.canonical, origin).toString(),
+          images: productShareImages(product).map((image) => new URL(image, origin).toString()),
+        })}
+        reviews={reviews}
+      />
     </div>
   );
 }
@@ -709,7 +741,8 @@ async function oneClickAction(
     await localeRedirect(result!.nextAction.url);
     return _prevState;
   }
-  await localeRedirect(`/orders/${result!.order.id}`);
+  // Issue #3286 — the order page thanks only for an order placed a moment ago.
+  await localeRedirect(justPlacedOrderHref(result!.order.id));
   return _prevState;
 }
 

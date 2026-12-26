@@ -37,6 +37,7 @@ import type { RegistrationService } from './services/registration-service.js';
 import type { EmailVerificationService } from './services/email-verification-service.js';
 import { readCustomerKnownDevice, rememberCustomerKnownDevice } from './known-device-cookie.js';
 import { buildVerificationEmail } from './email-templates/verification.js';
+import { verifyLinkOf } from './email-templates/verify-link.js';
 import {
   JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
   buildJoinRequestConfirmationEmail,
@@ -207,23 +208,21 @@ export async function registerOrganizationsPublicRoutes(
       return;
     }
 
+    const verifyUrl = verifyLinkOf({ rawToken: result.verificationToken, storefrontBaseUrl: origin, pagePath });
     if (result.outcome === 'join_request_sent') {
       const message = buildJoinRequestConfirmationEmail({
         customerAccountId: result.customerAccount.id,
-        rawToken: result.verificationToken,
         recipientEmail: result.customerAccount.email,
         requestedName: body.organization.name,
         taxId: body.organization.taxId,
-        storefrontBaseUrl: origin,
-        pagePath,
+        confirmUrl: verifyUrl,
       });
-      const confirmUrl = (message.meta as { confirmUrl?: string } | undefined)?.confirmUrl ?? '';
       const sentViaTemplate = deps.templateEmail
         ? await deps.templateEmail.trySend({
             code: JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
             to: result.customerAccount.email,
             messageId: message.messageId,
-            variables: { requestedName: body.organization.name, taxId: body.organization.taxId, confirmUrl },
+            variables: { requestedName: body.organization.name, taxId: body.organization.taxId, confirmUrl: verifyUrl },
             meta: message.meta,
             ...on,
           })
@@ -234,13 +233,10 @@ export async function registerOrganizationsPublicRoutes(
 
     const message = buildVerificationEmail({
       customerAccountId: result.customerAccount.id,
-      rawToken: result.verificationToken,
       recipientEmail: result.customerAccount.email,
       organizationName: result.organization.name,
-      storefrontBaseUrl: origin,
-      pagePath,
+      verifyUrl,
     });
-    const verifyUrl = (message.meta as { verifyUrl?: string } | undefined)?.verifyUrl ?? '';
     const sentViaTemplate = deps.templateEmail
       ? await deps.templateEmail.trySend({
           code: 'email_verification',
@@ -454,7 +450,13 @@ export async function registerOrganizationsPublicRoutes(
     { schema: { body: passwordResetConfirmSchema }, config: { salesChannelAccess: 'open' } },
     async (request, reply) => {
       const body = passwordResetConfirmSchema.parse(request.body);
-      await passwordResetService.confirmReset(body.token, body.newPassword);
+      const reset = await passwordResetService.redeemReset(body.token, body.newPassword);
+      // Issue #3174 — the link was opened in the mailbox it was sent to, which
+      // verifies the address. The password is set by now, so a failure here is
+      // logged and the customer can still use their verification e-mail.
+      await verificationService.verifyFromPasswordReset(reset).catch((err: unknown) => {
+        request.log.error({ err }, '[organizations] the password reset did not verify the e-mail address');
+      });
       return reply.status(200).send({ data: { ok: true } });
     },
   );

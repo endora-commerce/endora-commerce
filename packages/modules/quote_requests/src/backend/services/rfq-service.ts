@@ -43,6 +43,7 @@ import {
   type QuoteRequestBuyerLine,
 } from '../commands/quote-request-buyer-commands.js';
 import type { AssigneeEligibility } from './assignee-eligibility.js';
+import { readQuoteVat, type QuoteVat, type QuoteVatDeps, type QuoteVatSource } from './quote-vat.js';
 import { readRowUnderLock } from './transition-lock.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
@@ -235,12 +236,14 @@ export interface RfqServiceDeps {
    */
   businessId?: QuoteRequestBusinessIdGenerator;
   /**
-   * Resolves the VAT rate (fraction, e.g. `0.23`) applied to the quote's net
-   * prices for the given Organization. Mirrors the Orders flow.
+   * Resolves the VAT rate (fraction, e.g. `0.23`) of each product class for the
+   * given Organization, by the rule an order is charged by (issue #3290).
    *
-   * Required since issue #124 — see `QuoteRequestsModuleOptions.resolveTaxRate`.
+   * Required since issue #124 — see `QuoteRequestsModuleOptions.productTaxRates`.
    */
-  resolveTaxRate: (organizationId: string) => Promise<number>;
+  productTaxRates: QuoteVatDeps['productTaxRates'];
+  /** `orders`' lines, for the VAT of a quote that became an order (issue #3166). */
+  orders: QuoteVatDeps['orders'];
   /**
    * Issue #1906 — the buyer's create-and-submit and submit-again run as the
    * Commands `quote_request.create` and `.resubmit` (Principle XIII), declared
@@ -500,14 +503,19 @@ export class RfqService {
   }
 
   /**
-   * Resolves the VAT rate applied to a quote's net prices for an Organization.
-   *
-   * No unwired branch (issue #124): the resolver is required, and an absent
-   * `taxes` module surfaces through it as `MODULE_DISABLED` rather than as a
-   * quote silently priced at 0% VAT.
+   * The VAT each quote shows, by its id (issue #3166): its order's once it has one, else the rates
+   * an order placed now would charge. No unwired branch (issue #124): an absent `taxes` surfaces as
+   * `MODULE_DISABLED` rather than as a quote silently shown at 0% VAT.
    */
-  async taxRateForOrganization(organizationId: string): Promise<number> {
-    return this.deps.resolveTaxRate(organizationId);
+  async vatOfQuotes(
+    quotes: readonly QuoteVatSource[],
+    productIdsOf: (quoteId: string) => readonly string[],
+  ): Promise<Map<string, QuoteVat>> {
+    return readQuoteVat(
+      { orders: this.deps.orders, products: this.deps.catalogProducts, productTaxRates: this.deps.productTaxRates },
+      quotes,
+      productIdsOf,
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -578,15 +586,14 @@ export class RfqService {
     const requesters = await this.deps.customerAccounts.findByIds(requesterIds);
     const requesterById = new Map(requesters.map((r) => [r.id, r]));
 
-    // Every RFQ in a customer listing belongs to the same Organization
-    // (the caller's), so the VAT rate is resolved once for the page.
-    const taxRate = await this.taxRateForOrganization(ctx.organizationId);
+    // The present rates once per Organization, the products and the ordered quotes' order lines in one read each.
+    const vatByRfq = await this.vatOfQuotes(rfqs, (id) => (itemsByRfq.get(id) ?? []).map((it) => it.productId));
     return rfqs.map((rfq) => {
       const rfqItems = itemsByRfq.get(rfq.id) ?? [];
       const requester = requesterById.get(rfq.customerAccountId);
       return summarize(rfq, rfqItems, {
         requesterDisplayName: requester ? customerDisplayName(requester) : null,
-        taxRate,
+        vat: vatByRfq.get(rfq.id)!,
       });
     });
   }
@@ -1646,7 +1653,7 @@ export class RfqService {
     const arranged = await loadArrangedQuoteLines(em, rfq.id);
     const items = arranged.lines;
     const separators = orderSeparators(await loadQuoteSeparators(em, rfq.id), arranged.groups);
-    const taxRate = await this.taxRateForOrganization(rfq.organizationId);
+    const vat = (await this.vatOfQuotes([rfq], () => items.map((it) => it.productId))).get(rfq.id)!;
     const events = await em.find(
       QuoteRequestEvent,
       { quoteRequestId: rfq.id },
@@ -1738,7 +1745,7 @@ export class RfqService {
           lineDescription: it.lineDescription ?? null,
           lineCurrency: it.lineCurrency,
           discountPercent: it.discountPercent != null ? Number(it.discountPercent) : null,
-          taxRate,
+          taxRate: vat.rateOf(it.productId),
           packagingUnitName: it.packagingUnitName ?? null,
           packagingUnitBaseQuantity: it.packagingUnitBaseQuantity ?? null,
           // Feature 155 — the resolved catalogue unit; both replies (analyze F14).
@@ -1793,7 +1800,8 @@ export class RfqService {
       expiredAt: rfq.expiredAt?.toISOString() ?? null,
       expiresAt: rfq.expiresAt?.toISOString() ?? null,
       convertedOrderId: rfq.convertedOrderId ?? null,
-      taxRate,
+      taxRate: vat.taxRate,
+      taxRateStatus: vat.status,
       // `specs/199-quote-request-parties/` T034 (FR-020, data-model §4) — the stored document
       // currency, and the parties: the payer reaches a customer only once fixed (I-5).
       currency: rfq.currency,

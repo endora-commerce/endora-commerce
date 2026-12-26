@@ -364,6 +364,7 @@
   "provider.test": "Test",
   "provider.ok": "The provider works.",
   "provider.error": "The provider failed: {error}",
+  "provider.notConfigured": "No e-mail credential is chosen for the newsletter, so there is nothing to test. Choose one in Settings.",
   "provider.section": "Sender and throttle",
   "provider.field.fromEmail": "Sender e-mail",
   "provider.field.fromName": "Sender name",

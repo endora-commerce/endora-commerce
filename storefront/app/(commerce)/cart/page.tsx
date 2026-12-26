@@ -203,6 +203,13 @@ export default async function CartPage({
 
   const strings = STRINGS(locale);
 
+  // Issue #3164 — an up-sell shows its gross in a basket that shows gross prices, at its own rate; where
+  // it shows the net in a basket that shows gross prices too, it says so.
+  const upsellLabels = {
+    netLabel: displayMode === 'gross_only' || displayMode === 'both' ? tForLocale(locale)('commerce.common.net') : undefined,
+    grossLabel: displayMode === 'gross_only' ? tForLocale(locale)('commerce.common.gross') : undefined,
+  };
+
   // Issue #790 — `?listAdded=` names a list by id; the banner reads the name of the buyer's own
   // list, so a crafted link cannot put text on the page. An id that is not one shows nothing.
   const listAddedName =
@@ -390,7 +397,7 @@ export default async function CartPage({
               </div>
             </div>
 
-            <UpsellStrip upsells={upsells} locale={locale} strings={displayMode === 'gross_only' ? { ...strings.upsells, netLabel: tForLocale(locale)('commerce.common.net') } : strings.upsells} />
+            <UpsellStrip upsells={upsells} locale={locale} strings={{ ...strings.upsells, ...upsellLabels }} />
           </div>
 
           <aside className="sticky top-[96px] rounded-md border border-line bg-surface p-[20px]">
@@ -451,7 +458,8 @@ export default async function CartPage({
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
-              <span>{strings.taxesNote}</span>
+              {/* Issue #3291 — amounts shown with their VAT have no tax left to calculate. */}
+              <span>{displayMode !== 'net_only' && cart.vat ? strings.deliveryNote : strings.taxesNote}</span>
             </div>
           </aside>
         </div>
@@ -737,6 +745,7 @@ function STRINGS(locale: string): {
   itemCount: (n: number) => string;
   continueShopping: string;
   taxesNote: string;
+  deliveryNote: string;
   breadcrumbs: { label: string; home: string; cart: string };
   summary: { heading: string };
   line: Parameters<typeof CartLine>[0]['strings'];
@@ -774,6 +783,7 @@ function STRINGS(locale: string): {
     itemCount: (n: number) => t.plural('lineGroups.summary.items', n),
     continueShopping: t('commerce.common.continueShopping'),
     taxesNote: t('commerce.cart.taxesNote'),
+    deliveryNote: t('commerce.cart.deliveryNote'),
     breadcrumbs: { label: t('commerce.common.breadcrumb'), home: t('nav.home'), cart: t('nav.cart') },
     summary: { heading: t('commerce.common.summary') },
     line: {

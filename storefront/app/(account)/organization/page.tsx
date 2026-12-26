@@ -11,6 +11,7 @@ import { getOrganizationCustomFields } from '../../../lib/api/organization-custo
 import { customFieldDisplayValue } from '../../../lib/account/organization-custom-fields';
 import { OrganizationCustomFieldsForm } from '../../../components/account/OrganizationCustomFieldsForm';
 import { updateOrganizationCustomFieldsAction } from './actions';
+import { TableScroll } from '../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -48,34 +49,36 @@ export default async function OrganizationPage({
   return (
     <>
       <h2>{o.name}</h2>
-      <table className="b2b-account__table">
-        <tbody>
-          {o.taxId ? (
+      <TableScroll label={o.name}>
+        <table className="b2b-account__table">
+          <tbody>
+            {o.taxId ? (
+              <tr>
+                <th scope="row">{t('account.organization.taxId')}</th>
+                <td>{o.taxId}</td>
+              </tr>
+            ) : null}
             <tr>
-              <th scope="row">{t('account.organization.taxId')}</th>
-              <td>{o.taxId}</td>
+              <th scope="row">{t('account.common.status')}</th>
+              <td>{codeLabel(t, 'account.organizationStatus', o.status)}</td>
             </tr>
-          ) : null}
-          <tr>
-            <th scope="row">{t('account.common.status')}</th>
-            <td>{codeLabel(t, 'account.organizationStatus', o.status)}</td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.organization.vatStatus')}</th>
-            <td>{codeLabel(t, 'account.vatStatus', o.vatStatus)}</td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.organization.registeredAddress')}</th>
-            <td>
-              {o.registeredAddress.street}
-              <br />
-              {o.registeredAddress.postalCode} {o.registeredAddress.city}
-              <br />
-              {o.registeredAddress.country}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+            <tr>
+              <th scope="row">{t('account.organization.vatStatus')}</th>
+              <td>{codeLabel(t, 'account.vatStatus', o.vatStatus)}</td>
+            </tr>
+            <tr>
+              <th scope="row">{t('account.organization.registeredAddress')}</th>
+              <td>
+                {o.registeredAddress.street}
+                <br />
+                {o.registeredAddress.postalCode} {o.registeredAddress.city}
+                <br />
+                {o.registeredAddress.country}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </TableScroll>
       {customFields.length > 0 ? (
         <section aria-labelledby="organization-custom-fields">
           <h3 id="organization-custom-fields">{t('account.organization.customFields.heading')}</h3>
@@ -85,16 +88,18 @@ export default async function OrganizationPage({
             </p>
           ) : null}
           {readOnly.length > 0 ? (
-            <table className="b2b-account__table">
-              <tbody>
-                {readOnly.map((field) => (
-                  <tr key={field.key}>
-                    <th scope="row">{field.label}</th>
-                    <td>{customFieldDisplayValue(field, t)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <TableScroll label={t('account.organization.customFields.heading')}>
+              <table className="b2b-account__table">
+                <tbody>
+                  {readOnly.map((field) => (
+                    <tr key={field.key}>
+                      <th scope="row">{field.label}</th>
+                      <td>{customFieldDisplayValue(field, t)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableScroll>
           ) : null}
           {editable.length > 0 ? (
             <OrganizationCustomFieldsForm action={updateOrganizationCustomFieldsAction} fields={editable} locale={locale} />

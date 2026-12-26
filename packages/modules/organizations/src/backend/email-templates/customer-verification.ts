@@ -60,17 +60,13 @@ export const CUSTOMER_EMAIL_VERIFICATION_DEFAULT = {
 
 export interface BuildCustomerVerificationInput {
   readonly customerAccountId: string;
-  readonly rawToken: string;
   readonly recipientEmail: string;
-  readonly storefrontBaseUrl: string;
-  /** Puts the storefront language prefix on the page path. */
-  readonly pagePath: (path: string) => string;
+  /** `verifyLinkOf`'s. */
+  readonly verifyUrl: string;
 }
 
 /** The in-code fallback, sent when no template answers. The link is the storefront's `/verify` page. */
 export function buildCustomerVerificationEmail(input: BuildCustomerVerificationInput): EmailMailerSendInput {
-  const base = input.storefrontBaseUrl.replace(/\/+$/, '');
-  const verifyUrl = `${base}${input.pagePath(`/verify?token=${encodeURIComponent(input.rawToken)}`)}`;
   return {
     messageId: `${CUSTOMER_EMAIL_VERIFICATION_EMAIL_CODE}:${input.customerAccountId}`,
     to: input.recipientEmail,
@@ -79,10 +75,10 @@ export function buildCustomerVerificationEmail(input: BuildCustomerVerificationI
       'Hi,',
       '',
       'This address belongs to an account in our store. Confirm that it is yours by opening this link, which works for 48 hours:',
-      verifyUrl,
+      input.verifyUrl,
       '',
       'If you do not have an account with us, you can ignore this message.',
     ].join('\n'),
-    meta: { kind: CUSTOMER_EMAIL_VERIFICATION_EMAIL_CODE, customerAccountId: input.customerAccountId, verifyUrl },
+    meta: { kind: CUSTOMER_EMAIL_VERIFICATION_EMAIL_CODE, customerAccountId: input.customerAccountId },
   };
 }

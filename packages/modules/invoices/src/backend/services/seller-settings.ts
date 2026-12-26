@@ -24,6 +24,24 @@ export interface SettingsReader {
 export class SellerSettingsResolver {
   constructor(private readonly settings: SettingsReader) {}
 
+  /**
+   * The seller's account in a sales channel, for a buyer who pays by transfer (issue #3291);
+   * `null` when none is filled in. Unlike {@link resolve} it asks for no VAT number and no
+   * company data: a shop that issues no invoices may still take transfers.
+   */
+  async resolveBankAccount(
+    salesChannelId: string,
+  ): Promise<Pick<SellerCompanyData, 'bankName' | 'bankAccount' | 'swift'> | null> {
+    const raw = await this.settings.get(
+      INVOICES_SETTING_CODES.SELLER_COMPANY_DATA,
+      salesChannelId,
+      z.record(z.string(), z.unknown()),
+    );
+    const text = (key: string): string => (typeof raw[key] === 'string' ? raw[key].trim() : '');
+    const bankAccount = text('bankAccount');
+    return bankAccount ? { bankName: text('bankName'), bankAccount, swift: text('swift') } : null;
+  }
+
   async resolve(salesChannelId: string): Promise<SellerCompanyData> {
     let taxId = '';
     let raw: unknown = {};

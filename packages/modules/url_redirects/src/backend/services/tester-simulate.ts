@@ -1,6 +1,7 @@
 import {
   addressClassKey,
   canonicalQueryKey,
+  isTestableAddress,
   joinSegments,
   matchRedirect,
   normalizeRequestPath,
@@ -29,10 +30,14 @@ import { languagesOf } from './rule.service.js';
  * - An address no rule answers is asked about once, with every other such address, as a product
  *   or blog former key its owner redirects.
  * - The final address is compared with the expected target by {@link sameAddress}; with no
- *   expected target a chain that ends passes.
+ *   expected target the row says what happened instead: redirected, gone, or no rule (issue #3131).
+ * - A line that is no address (`isTestableAddress`) is `not_an_address`, whatever the maps say.
  *
  * The maps are arguments, so a draft of both tiers is evaluated as the compiled ones are.
  */
+
+/** A line that is no address goes nowhere: no rule is asked and there is no final address. */
+const NOWHERE: Walk = { tier: 'none', chain: [], finalUrl: '', finalStatus: null, end: 'ended', unanswered: null };
 
 /** The channel facts the language parse needs. */
 export interface SimulateChannel {
@@ -164,10 +169,19 @@ function walk(input: SimulateInput, url: string): Walk {
   }
 }
 
+/** What a row says: *passed* or *not as expected* only when it names an expected address (issue #3131). */
+function outcomeOf(row: UrlRedirectTestRow, w: Walk, caseSensitive: boolean): UrlRedirectSimulatedRow['outcome'] {
+  if (!isTestableAddress(row.url)) return 'not_an_address';
+  if (w.end !== 'ended') return w.end;
+  if (row.expected !== undefined) return sameAddress(w.finalUrl, row.expected, { caseSensitive }) ? 'pass' : 'fail';
+  if (w.chain.length === 0) return 'no_rule';
+  return w.finalStatus === 410 ? 'gone' : 'redirected';
+}
+
 /** Evaluates every row; answers the rows in order and their counts. */
 export async function simulateRows(input: SimulateInput): Promise<UrlRedirectSimulateResponse['data']> {
   const caseSensitive = input.publicMap.caseSensitive;
-  const walks = input.rows.map((row) => walk(input, row.url));
+  const walks = input.rows.map((row) => (isTestableAddress(row.url) ? walk(input, row.url) : NOWHERE));
 
   // One question to the owners for every address no rule answers.
   const keys = walks.map((w) => {
@@ -183,16 +197,7 @@ export async function simulateRows(input: SimulateInput): Promise<UrlRedirectSim
     const w = walks[index] as Walk;
     const key = keys[index];
     const formerType = key === null || key === undefined ? undefined : former.get(addressClassKey(key.languageCode, key.logicalPath));
-    const outcome: UrlRedirectSimulatedRow['outcome'] =
-      w.end === 'loop'
-        ? 'loop'
-        : w.end === 'too_many_hops'
-          ? 'too_many_hops'
-          : w.end === 'restricted'
-            ? 'restricted'
-            : row.expected === undefined || sameAddress(w.finalUrl, row.expected, { caseSensitive })
-              ? 'pass'
-              : 'fail';
+    const outcome = outcomeOf(row, w, caseSensitive);
     return {
       rowNumber: index + 1,
       inputUrl: row.url,
@@ -211,6 +216,16 @@ export async function simulateRows(input: SimulateInput): Promise<UrlRedirectSim
   return {
     channelId: input.channel.id,
     rows,
-    counts: { total: rows.length, passed: count('pass'), failed: count('fail'), restricted: count('restricted'), loops: count('loop') },
+    counts: {
+      total: rows.length,
+      passed: count('pass'),
+      failed: count('fail'),
+      redirected: count('redirected'),
+      gone: count('gone'),
+      noRule: count('no_rule'),
+      notAddresses: count('not_an_address'),
+      restricted: count('restricted'),
+      loops: count('loop'),
+    },
   };
 }

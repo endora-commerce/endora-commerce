@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { sanitiseNext } from '../../../../lib/auth/next-path';
 import { completeMfaSetupTicket } from '../../../../lib/api/mfa';
+import { isTwoStepNotSetUp } from '../../../../lib/auth/mfa-errors';
 import { MFA_SETUP_ERRORS } from '../../../../lib/auth/sign-in-errors';
 import {
   clearAnonCartCookie,
@@ -94,6 +95,11 @@ async function completeAction(formData: FormData): Promise<void> {
   try {
     result = await completeMfaSetupTicket(ticket.setupTicket, code);
   } catch (err) {
+    if (isTwoStepNotSetUp(err)) {
+      // Issue #3221 — nothing can be set up here; the password alone signs in.
+      await clearMfaSetupTicketCookie();
+      return await localeRedirect(`/login?error=MFA_NOT_SET_UP&next=${encodeURIComponent(next)}`);
+    }
     return await localeRedirect(
       `/login/setup?error=${MFA_SETUP_ERRORS.failureCode(err, 'MFA_SETUP_FAILED')}&next=${encodeURIComponent(next)}`,
     );

@@ -62,7 +62,7 @@ When the delete is refused, the dialog stays open, says why and tells you what t
 
 On the page list the menu also holds **Archive**, or **Unarchive** for an archived page, before **Delete**. Neither asks for confirmation, as in the page editor: archiving takes the page off the storefront and can be undone. **Unarchive** makes the page a draft, so it comes back to the storefront only when you publish it again. The row's status badge changes in place, the result is shown next to **New page**, and focus stays on the row's menu. When the list is filtered by a status the page no longer has, the page leaves the list and focus moves to the next row. If the change does not go through, the list says so and the page keeps its status.
 
-Without `cms.write` the lists are read-only: no row menu and no **New** button. A list with no records shows what it is for and, for an administrator who may create one, the **New** button.
+Without `cms.write` the lists are read-only: no row menu and no **New** button. A page, a block and a template open read-only too: the editor says why, every field and block is locked, and neither **Save** nor **Publish** is offered. A list with no records shows what it is for and, for an administrator who may create one, the **New** button.
 
 ### Duplicating a page, block or template
 
@@ -189,7 +189,7 @@ The **Section** block (`cms.Section`) carries the section settings — anchor,
 colour scheme, background, spacing, width, content position and an entrance
 reveal — and a slot that holds any other blocks. Each setting is a field of
 its own. Width, Space above, Space below, Content position and Overlap with the
-previous section are set per breakpoint on the editor's **Responsive** tab: choose Base (mobile), Tablet or Desktop in
+previous section are set per breakpoint on the editor's **Responsive** tab: choose Mobile, Tablet or Desktop in
 its **Scope settings** and edit the value for that breakpoint, as on a Row. The
 other settings are on the **General** tab, with the anchor and the entrance
 reveal last. No other block carries section settings; a block outside a
@@ -443,6 +443,16 @@ On the storefront:
   and served in the visitor's language. When the address asked for is not the
   page's address in that language — a visitor switched language on the page —
   the storefront answers a permanent (308) redirect to the right one.
+- **A page asked for in a language it does not have leads to the version it
+  has**, with a temporary (307) redirect: `/en/o-nas` to `/pl/o-nas` while there
+  is no English version. The version in the channel's default language comes
+  first, then the channel's other languages in their order. A page that has none
+  of the channel's languages is served as it is, without `hreflang` links. So is
+  one whose existing version is behind a redirect rule that always applies, because
+  the rule may lead straight back.
+- **The language switcher leads to the home page** in a language the page does
+  not have. So it does on a product, a category or a blog entry that is not
+  shown in that language.
 - **Two pages cannot share an address in one channel and one language.** The
   same slug may be one page's in Polish and another page's in English. A save
   that breaks this is refused with `409 CMS_SLUG_CONFLICT` (`details.language`
@@ -452,8 +462,9 @@ On the storefront:
   page's address in the served language.
 - The canonical link is the served language's address; every language is a
   `hreflang` alternate, and the sitemap lists every language's address with
-  the others as alternates. The reserved-segment rule checks every language's
-  slug.
+  the others as alternates. A page in one language names no alternates, on the
+  page and in the sitemap alike. The reserved-segment rule checks every
+  language's slug.
 - While the CMS module is switched off, the SEO module stays on and the sitemap
   is still served, without CMS pages. Their files are kept and are served
   again when CMS is switched back on.
@@ -473,12 +484,13 @@ published. An asset used as a sharing image cannot be deleted
 The storefront then emits, for a CMS page and for a CMS-backed home page:
 
 - `og:image` and `twitter:card` `summary_large_image` when an image exists
-  (`summary` otherwise);
+  and its address is an `http(s)` address (`summary`, and no image, otherwise:
+  a link preview cannot fetch a `data:` image);
 - `og:locale` for the served language and `og:locale:alternate` for the
-  page's other languages that have content. A CMS page also has `hreflang`
-  links, one per language, because each language has its own address (see
-  *Name, slug and description per language*). The CMS-backed home page has
-  none: `/` serves every language;
+  page's other languages that have content. A CMS page in two languages or
+  more also has `hreflang` links, one per language, because each language has
+  its own address (see *Name, slug and description per language*). The
+  CMS-backed home page has none: `/` serves every language;
 - `Organization` structured data with the shop logo and social profiles from
   the Settings module (`shop.logo_asset_id`, `shop.social_profiles`).
 
@@ -1192,8 +1204,8 @@ pointing on.
 ### Box margins and padding per breakpoint
 
 **Outer spacing** (margin) and **Inner spacing** (padding) of every block that
-has them are set per breakpoint on the **Responsive** tab: choose Base
-(mobile), Tablet or Desktop in its **Scope settings** and enter the values for
+has them are set per breakpoint on the **Responsive** tab: choose Mobile,
+Tablet or Desktop in its **Scope settings** and enter the values for
 that breakpoint, for example 16 px below a heading on phones and 32 px on the
 desktop. A breakpoint without its own value takes the one below it.
 

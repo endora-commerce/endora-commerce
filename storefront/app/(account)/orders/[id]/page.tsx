@@ -17,15 +17,16 @@ import { mayStartReturn, orderReturnAction, type OrderReturnAction } from '../..
 import { getMe } from '../../../../lib/api/account';
 import { memberSession } from '../../../../lib/commerce-permissions';
 import { orderBuyerActions } from '../../../../lib/orders/order-actions';
-import { listMyOrderInvoices, invoiceDownloadUrl } from '../../../../lib/api/invoices';
+import { getOrderTransferDetails, listMyOrderInvoices, invoiceDownloadUrl } from '../../../../lib/api/invoices';
 import { getSessionCookie } from '../../../../lib/session';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
 import { isRecordId } from '../../../../lib/record-id';
-import { formatMoney } from '../../../../lib/i18n/money';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
-import { OrderItemRows } from '../../../../components/orders/OrderItemRows';
+import { isJustPlaced, justPlacedOrderHref } from '../../../../lib/orders/just-placed';
+import { OrderItemsTable } from '../../../../components/orders/OrderItemsTable';
+import { TransferDetails } from '../../../../components/checkout/TransferDetails';
 import { OrderPayerLine } from '../../../../components/account/PaidOrders';
 import { PurchaseTracker } from '../../../../components/analytics/EcommerceTrackers';
 import { purchaseTrackingPayload } from '../../../../lib/analytics/purchase-eligibility';
@@ -35,6 +36,7 @@ import { ORDER_ERRORS, paymentRetryRefusedHref } from '../../../../lib/orders/or
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { format } from '../../../../lib/i18n/format';
 import { codeLabel, richText } from '../../../../lib/account/labels';
+import { TableScroll } from '../../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -44,8 +46,8 @@ import { codeLabel, richText } from '../../../../lib/account/labels';
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 /**
- * Order confirmation page (T158). Renders the order the buyer just placed
- * (or any prior order they own). The page also surfaces the `nextAction`
+ * A buyer's order (T158): the one just placed, which the page thanks for, or any
+ * prior one, headed by its number (issue #3286). The page also surfaces the `nextAction`
  * the backend returned — for the bank-transfer driver this is
  * `awaiting_transfer` and the page tells the buyer what to do next.
  */
@@ -62,17 +64,21 @@ export default async function OrderConfirmationPage({
    * said nothing. Issue #264 needed the same channel for a refused payment.
    *
    * Issue #274 then made this page where every payment gateway returns the
-   * buyer, so it also reads why they are back (`payment`).
+   * buyer, so it also reads why they are back (`payment`). Issue #3286 —
+   * `placed` says the order was placed a moment ago (`lib/orders/just-placed.ts`).
    *
    * Kept optional: Next.js always passes it to a page, but the fallback costs
    * nothing and the destructure cannot throw on a caller that does not.
    */
-  searchParams?: Promise<{ payment?: string; error?: string }>;
+  searchParams?: Promise<{ payment?: string; error?: string; placed?: string }>;
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
   const { id } = await params;
-  const { payment: paymentReturn, error: actionError } = (await searchParams) ?? {};
-  if (!session) return await localeRedirect(`/login?next=/orders/${id}`);
+  const { payment: paymentReturn, error: actionError, placed } = (await searchParams) ?? {};
+  if (!session) {
+    // The marker comes back from the sign-in, so its query is encoded.
+    return await localeRedirect(`/login?next=${placed === '1' ? encodeURIComponent(justPlacedOrderHref(id)) : `/orders/${id}`}`);
+  }
 
   const { locale, modules } = await getServerContext();
   const t = tForLocale(locale);
@@ -130,6 +136,10 @@ export default async function OrderConfirmationPage({
   // order is always a gateway order and `canRetryPayment` is always true for
   // it. Widening this would print both.
   const awaitingPayment = !isTerminal && order.paymentStatus === 'awaiting_payment';
+  // Issue #3291 — read from the order's payment method: `nextAction` is only on the reply to the
+  // placement, so a page that reads the order never saw it.
+  const byTransfer = order.paymentMethod.kind === 'bank_transfer';
+  const transfer = byTransfer && awaitingPayment ? await getOrderTransferDetails(session, order.id) : null;
   // Issue #264 — deliberately not gated on `isTerminal`. It was written when
   // the settlement ingress applied a `status_on_failure` seeded `cancelled`
   // everywhere, so a declined card left a terminal-looking order the buyer
@@ -188,10 +198,16 @@ export default async function OrderConfirmationPage({
     <div className="b2b-auth max-w-[720px]">
       {/* Feature 049 — GA4 purchase (no-op unless Enhanced Ecommerce is on). */}
       {purchase ? <PurchaseTracker order={purchase} orderId={order.id} /> : null}
-      <h1>{t('account.order.heading')}</h1>
-      <p className="b2b-auth__success">
-        {richText(t('account.order.received'), { number: <strong>{order.businessId}</strong> })}
-      </p>
+      {isJustPlaced({ placed, payment: paymentReturn }, order) ? (
+        <>
+          <h1>{t('account.order.heading')}</h1>
+          <p className="b2b-auth__success">
+            {richText(t('account.order.received'), { number: <strong>{order.businessId}</strong> })}
+          </p>
+        </>
+      ) : (
+        <h1>{format(t('account.paidOrders.heading.detail'), { number: order.businessId })}</h1>
+      )}
 
       {/* Issue #745 — `?error=` is a code; one this page does not know reads as its generic failure. */}
       {actionErrorKey ? (
@@ -205,9 +221,7 @@ export default async function OrderConfirmationPage({
       {/* `specs/182-related-payers/` FR-073 — who is billed, when it is not the buyer. */}
       <OrderPayerLine payer={order.payer} locale={locale} />
 
-      {order.nextAction?.kind === 'awaiting_transfer' ? (
-        <p>{t('account.order.bankTransfer')}</p>
-      ) : null}
+      {transfer ? <TransferDetails details={transfer} total={order.total} currency={order.currency} locale={locale} /> : null}
 
       {canRetryPayment ? (
         <div className="mb-6">
@@ -272,89 +286,35 @@ export default async function OrderConfirmationPage({
       </div>
 
       <h2 className="mt-10">{t('account.common.status')}</h2>
-      <table className="b2b-account__table">
-        <tbody>
-          <tr>
-            <th scope="row">{t('account.order.status.order')}</th>
-            <td>{resolveOrderStatusLabel(order, locale)}</td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.order.status.payment')}</th>
-            <td>{codeLabel(t, 'account.paymentStatus', order.paymentStatus)}</td>
-          </tr>
-          <tr>
-            <th scope="row">{t('account.order.status.placed')}</th>
-            <td>{new Date(order.placedAt).toLocaleString(locale)}</td>
-          </tr>
-        </tbody>
-      </table>
+      <TableScroll label={t('account.common.status')}>
+        <table className="b2b-account__table">
+          <tbody>
+            <tr>
+              <th scope="row">{t('account.order.status.order')}</th>
+              <td>{resolveOrderStatusLabel(order, locale)}</td>
+            </tr>
+            <tr>
+              <th scope="row">{t('account.order.status.payment')}</th>
+              <td>{codeLabel(t, 'account.paymentStatus', order.paymentStatus)}</td>
+            </tr>
+            <tr>
+              <th scope="row">{t('account.order.status.placed')}</th>
+              <td>{new Date(order.placedAt).toLocaleString(locale)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </TableScroll>
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>{t('account.common.product')}</th>
-            <th>{t('account.common.quantity')}</th>
-            <th>{t('account.order.items.unitPrice')}</th>
-            <th className="text-right">{t('account.order.items.lineTotal')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <OrderItemRows order={order} locale={locale} />
-        </tbody>
-        <tfoot>
-          <tr>
-            <th colSpan={3} className="text-right">
-              {t('account.order.totals.subtotal')}
-            </th>
-            <td className="text-right">
-              {formatMoney(order.subtotal, order.currency, locale)}
-            </td>
-          </tr>
-          <tr>
-            <th colSpan={3} className="text-right">
-              {t('account.order.totals.tax')}
-            </th>
-            <td className="text-right">
-              {formatMoney(order.taxTotal, order.currency, locale)}
-            </td>
-          </tr>
-          {order.discountTotal > 0 ? (
-            <tr>
-              <th colSpan={3} className="text-right">
-                {t('account.order.totals.discount')}
-              </th>
-              <td className="text-right">
-                −{formatMoney(order.discountTotal, order.currency, locale)}
-              </td>
-            </tr>
-          ) : null}
-          <tr>
-            <th colSpan={3} className="text-right">
-              {t('account.order.totals.delivery')}
-            </th>
-            <td className="text-right">
-              {formatMoney(order.deliveryTotal, order.currency, locale)}
-            </td>
-          </tr>
-          <tr>
-            <th colSpan={3} className="text-right">
-              <strong>{t('account.common.total')}</strong>
-            </th>
-            <td className="text-right">
-              <strong>
-                {formatMoney(order.total, order.currency, locale)}
-              </strong>
-            </td>
-          </tr>
-        </tfoot>
-      </table>
+      <OrderItemsTable order={order} locale={locale} />
 
       {awaitingPayment ? (
         <p className="b2b-auth__hint">
           {t('account.order.awaitingPayment')}{' '}
-          {order.nextAction?.kind === 'awaiting_transfer'
-            ? t('account.order.awaitingTransfer')
+          {byTransfer
+            ? transfer?.kind === 'account'
+              ? t('account.order.awaitingTransfer')
+              : null
             : t('account.order.completePayment')}
         </p>
       ) : null}

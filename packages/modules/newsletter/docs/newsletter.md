@@ -120,9 +120,10 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   `newsletter_default_header` and `newsletter_default_footer`.
 - **Unsubscribe link** — an email whose content holds no unsubscribe link gets a
   line with one at its end, in Polish when the campaign or automation is in
-  Polish, otherwise in English. The preview shows it.
+  Polish, otherwise in English. The preview shows it. The page the link opens
+  is in the language of the email, when the subscriber's channel has it.
 - **Variables** — newsletter catalogue includes `subscriber.email`,
-  `customFields.*`, `unsubscribeUrl`, `webviewUrl`, `channel.id`, plus branding
+  `customFields.*`, `unsubscribeUrl`, `channel.id`, plus branding
   keys; the admin **Insert variable** picker works on subject and content.
 - **Branding** — the logo and accent colour come from the campaign's or
   automation's sales channel. One created without a sales channel is previewed
@@ -138,10 +139,10 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   whether a campaign can be sent now. A usable credential is one that resolves and is
   of the SMTP kind; an Amazon SES credential is not usable yet. With none
   chosen, a production instance (`NODE_ENV=production`) refuses to send a
-  campaign with `NEWSLETTER_PROVIDER_NOT_CONFIGURED`, the connection test
-  fails, and a campaign already scheduled marks each recipient failed with
-  the reason. A development or test instance writes the e-mails to the server
-  log (the console sink) instead.
+  campaign with `NEWSLETTER_PROVIDER_NOT_CONFIGURED`, and a campaign already
+  scheduled marks each recipient failed with the reason. A development or test
+  instance writes the e-mails to the server log (the console sink) instead. On
+  either, the connection test says that no credential is chosen.
 
 ## Consents
 
@@ -172,7 +173,10 @@ Two badges in the list say what needs attention:
   upgrade: `newsletter_marketing`, required, marketing, every channel, with the
   platform's wording in English and Polish and a link to `/privacy-policy`. It
   keeps this badge until an operator saves it, unchanged or not. An existing
-  consent with that code is never overwritten.
+  consent with that code is never overwritten. While it has the badge, the shop
+  shows that link with the address set for the channel in
+  `customer_accounts.consent_privacy_policy_url`, or shows its words without a
+  link when the channel has none. Once saved, the consent is shown as written.
 - **Untranslated: `<languages>`** — the active storefront languages the consent
   has no text in.
 
@@ -436,7 +440,9 @@ neither. Automation e-mails are not tracked.
 
 Per-campaign counts of sent / delivered / failed / opened / clicked (plus
 per-link clicks) are aggregated from `newsletter_send_records` and
-`newsletter_engagement_events`. Opens are approximate: a mail client that
+`newsletter_engagement_events`. An e-mail counts as opened when it was sent and
+then opened or clicked, once however often; the rates divide by the sent e-mails.
+Opens are approximate: a mail client that
 blocks images reports none, and one that loads images for the reader reports
 an open that may not be one.
 

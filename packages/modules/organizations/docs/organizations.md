@@ -26,7 +26,7 @@ writes need `customers:manage`, unless a row names another code.
 | `POST /api/v1/auth/customer/login` | anon | Customer login → sets `b2b_session` cookie; merges anonymous cart |
 | `POST /api/v1/auth/customer/logout` | customer | Destroy session |
 | `POST /api/v1/auth/password-reset/request` | anon | Always an empty 202, whether or not an account has the address. After the throttle the request is queued for every address and nothing else is done in the request; the worker process looks the address up and, when it belongs to an account, mints the token and sends the `customer_password_reset` e-mail with the reset link, on the storefront of the request's sales channel and under its language prefix |
-| `POST /api/v1/auth/password-reset/confirm` | anon | Redeem the emailed reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
+| `POST /api/v1/auth/password-reset/confirm` | anon | Redeem the emailed reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. It also verifies the address the link was sent to, and works only while the account has that address (see *Verifying a customer's e-mail address* below). |
 | `GET /api/v1/me` | customer | Current customer (with `organizationRole`, `permissions` and `preferredLanguage`, `null` while unknown) + their organization, plus `impersonation: { impersonatorAdminUserId }` when an admin is acting as the buyer |
 | `POST /api/v1/me/password` | customer | Change password (rejects wrong `currentPassword`). A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
 | `GET /api/v1/organizations/mine/members` | org administrator | List members, each with its `organizationRole` |
@@ -132,21 +132,35 @@ A private customer gets the `customer_email_verification` e-mail:
   of its own.
 
 It goes out on the sales channel and in the language of the request. After an
-administrator's change these are the channel of the customer's organization and
-the e-mail language of the account. The wording is a template under
+administrator's change these are the channel the customer's organization
+registered on, or else its only channel or the default one, and the e-mail
+language of the account. The wording is a template under
 **Transactional emails**, in English and Polish; the e-mail cannot be switched
 off, and without a template definition it falls back to a plain English message.
-Its link opens `/verify` and works for 48 hours. A customer whose request to join
+Its link opens `/verify`, where one button verifies the address; opening the page
+alone verifies nothing. It works for 48 hours, or until a newer link is sent.
+The delivery log keeps no link. A customer whose request to join
 a company waits for the address gets the message about that request instead, with
 a link of the same kind.
 
-*Send again* is limited to 5 e-mails an hour for one account and 5 for one
-address. The answer is the same whether or not an e-mail goes out, and the page
+*Send again* is limited to 5 e-mails an hour for one account and for one
+address, and 10 a day for one address. The answer is the same whether or not an e-mail goes out, and the page
 says how long to wait.
 
 The e-mail is sent from the `organizations.email_verification.request` queue in
 the worker process, up to five times. A job carries the account, the sales
 channel and the language, never the address, the token or the link.
+
+A completed password reset verifies the address too, because its link was opened
+in the same mailbox: the account is verified as by its verification link, and a
+request to join a company that waits for the address is submitted. This covers
+the customer's own reset and one an administrator started. An account is
+recorded as verified once, with one `organization.verified.v1` event; a
+verification link opened later still answers that the address is verified. A
+reset link sets a password once and
+works only while the account has the address it was sent to: once the account has
+another one, the link is refused with `400 TOKEN_INVALID_OR_EXPIRED`, and the
+page offers to send a new one.
 
 **An unverified private customer can do everything a verified one can**: sign in,
 order and use the account. Accounts that were unverified before this version get
@@ -460,6 +474,14 @@ nobody for an approval the moderation policy makes (the `system` actor, with
 has committed, and never for one that was refused or rolled back. The
 customer's approval or rejection e-mail follows the commit, and a message
 that cannot be sent does not undo the transition.
+
+The e-mail is written in the language recorded on the buyer's account, with the
+template of the sales channel the company registered on
+(`organizations.registered_sales_channel_id`). When the company is no longer
+connected to that channel, or the channel is not active or was deleted, the
+default channel's template is used. A company registered before 0.117.0 has no such record: its
+only channel is used, and with several the default one. An account with no
+recorded language gets the default language of the channel used.
 
 The legacy `suspended` status was renamed to `blocked` by migration
 `20260611T140349_organizations_consolidation.ts`, which writes an explanatory
@@ -1370,6 +1392,9 @@ so it is a migration of `name_search`, not an edit.
   organization with `vat_status = vat_exempt` a `vat_payer`, as a new one is created. One whose
   VAT status an operator or an integration set, by the audit log, keeps it. The log line of the
   migration says how many were changed and how many were left. Placed orders are not changed.
+- `20261224T230137_organizations_registered_sales_channel.ts` — adds
+  `organizations.registered_sales_channel_id`, the channel a company registered on. Existing
+  companies keep `null`.
 
 ### Personal organizations (B2C)
 

@@ -247,8 +247,16 @@ export const core = defineMessages({
     'checkout.success.title': 'Thank you — your order is placed',
     'checkout.success.orderNumberPrefix': 'Your order number is ',
     'checkout.success.confirmationSent': 'We have received it and sent a confirmation e-mail.',
-    'checkout.success.bankTransferHint':
-      'Please pay by bank transfer using the reference on the proforma invoice we have e-mailed you. We will update the order once the payment clears.',
+    'checkout.transfer.proforma': 'Please pay by bank transfer as proforma invoice {number} says. You can download it on the order’s page.',
+    'checkout.transfer.heading': 'Bank transfer details',
+    'checkout.transfer.account': 'Please pay by bank transfer to this account:',
+    'checkout.transfer.bankAccount': 'Account number',
+    'checkout.transfer.bankName': 'Bank',
+    'checkout.transfer.swift': 'SWIFT',
+    'checkout.transfer.title': 'Transfer title',
+    'checkout.transfer.amount': 'Amount',
+    'checkout.transfer.sentByShop': 'Please pay by bank transfer. The shop will send you the details of the transfer.',
+    'checkout.transfer.afterwards': 'We will update the order once the payment clears.',
     'checkout.success.pickupHint':
       'You will pay on collection / delivery. No further action is needed now.',
     'checkout.success.creditLimitHint':
@@ -344,7 +352,7 @@ export const core = defineMessages({
     'checkout.address.street': 'Street and number',
     'checkout.address.postalCode': 'Postal code',
     'checkout.address.city': 'City',
-    'checkout.address.country': 'Country (e.g. PL)',
+    'checkout.address.country': 'Choose a country',
     'checkout.address.phone': 'Phone (optional)',
     'checkout.address.billingCompanyTitle': 'Billing company details',
     'checkout.address.billingCompanyHint':
@@ -586,6 +594,7 @@ export const core = defineMessages({
     /** Feature 196 (FR-018): the newsletter's consents changed since the page was rendered. */
     'newsletter.signup.consentReload': 'The consents have changed. Please reload the page and try again.',
     'newsletter.signup.required': 'required',
+    'newsletter.signup.topicsLegend': 'Topics',
     'newsletter.signup.pending': 'Almost done: check your inbox and confirm your subscription.',
     'newsletter.signup.active': 'Thank you, you are subscribed.',
     'newsletter.signup.consent': 'Please accept the consent to subscribe.',
@@ -847,8 +856,16 @@ export const core = defineMessages({
     'checkout.success.title': 'Dziękujemy — Twoje zamówienie zostało złożone',
     'checkout.success.orderNumberPrefix': 'Numer Twojego zamówienia: ',
     'checkout.success.confirmationSent': 'Otrzymaliśmy je i wysłaliśmy e-mail z potwierdzeniem.',
-    'checkout.success.bankTransferHint':
-      'Prosimy o przelew z użyciem numeru referencyjnego z faktury proforma, którą wysłaliśmy e-mailem. Zaktualizujemy zamówienie po zaksięgowaniu wpłaty.',
+    'checkout.transfer.proforma': 'Prosimy o przelew według faktury proforma {number}. Możesz ją pobrać na stronie zamówienia.',
+    'checkout.transfer.heading': 'Dane do przelewu',
+    'checkout.transfer.account': 'Prosimy o przelew na poniższe konto:',
+    'checkout.transfer.bankAccount': 'Numer konta',
+    'checkout.transfer.bankName': 'Bank',
+    'checkout.transfer.swift': 'SWIFT',
+    'checkout.transfer.title': 'Tytuł przelewu',
+    'checkout.transfer.amount': 'Kwota',
+    'checkout.transfer.sentByShop': 'Prosimy o przelew. Dane do przelewu prześle sklep.',
+    'checkout.transfer.afterwards': 'Zaktualizujemy zamówienie po zaksięgowaniu wpłaty.',
     'checkout.success.pickupHint':
       'Płatność przy odbiorze. Żadne dalsze czynności nie są obecnie wymagane.',
     'checkout.success.creditLimitHint':
@@ -922,7 +939,7 @@ export const core = defineMessages({
     'checkout.address.street': 'Ulica i numer',
     'checkout.address.postalCode': 'Kod pocztowy',
     'checkout.address.city': 'Miasto',
-    'checkout.address.country': 'Kraj (np. PL)',
+    'checkout.address.country': 'Wybierz kraj',
     'checkout.address.phone': 'Telefon (opcjonalnie)',
     'checkout.address.billingCompanyTitle': 'Dane firmy do rozliczenia',
     'checkout.address.billingCompanyHint':
@@ -1114,6 +1131,7 @@ export const core = defineMessages({
     'newsletter.signup.fields': 'Uzupełnij wymagane pola.',
     'newsletter.signup.consentReload': 'Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.',
     'newsletter.signup.required': 'wymagane',
+    'newsletter.signup.topicsLegend': 'Tematy',
     'newsletter.signup.pending': 'Prawie gotowe: sprawdź skrzynkę i potwierdź zapis.',
     'newsletter.signup.active': 'Dziękujemy, zapis jest aktywny.',
     'newsletter.signup.consent': 'Zaznacz zgodę, aby się zapisać.',

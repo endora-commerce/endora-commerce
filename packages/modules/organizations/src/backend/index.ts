@@ -128,6 +128,7 @@ import { PasswordResetDelivery } from './services/password-reset-delivery.js';
 import { PasswordResetThrottleNotices, type ThrottleNoticeStore } from './services/password-reset-throttle-notices.js';
 import { InvitationCreateLimit, type InvitationCreateLimitStore } from './services/invitation-create-limit.js';
 import { EmailVerificationDelivery } from './services/email-verification-delivery.js';
+import { ownMailChannelId } from './services/mail-channel.js';
 import { EmailVerificationResendLimit } from './services/email-verification-resend-limit.js';
 import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import {
@@ -564,6 +565,10 @@ export function registerModule(ctx: ModuleContext): void {
    * contribute rules beside it; `OrganizationModerationService.evaluateModeration`
    * evaluates them all and records the decision.
    */
+  /** The sales channels an Organization is connected to, through the kernel's membership reader, read per call. */
+  const connectedChannels = (organizationId: string) =>
+    lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity('organization', organizationId);
+
   const moderationPolicy = ctx.policyPoint(ORGANIZATION_POLICY_POINTS.moderation, {
     default: moderationDefaultRule(
       async () =>
@@ -924,20 +929,13 @@ export function registerModule(ctx: ModuleContext): void {
             {
               policy: () => moderationPolicy,
               registrationChannelIds: async (organizationId) =>
-                (
-                  await lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity(
-                    'organization',
-                    organizationId,
-                  )
-                ).map((channel) => channel.id),
+                (await connectedChannels(organizationId)).map((channel) => channel.id),
               log: ctx.log,
             },
-            // Where the approval and rejection messages get their language
-            // (`specs/093-backend-delivered-prose/` § the seam-B carve-out).
-            // Until this argument existed both were composed as hard-coded
-            // Polish prose and handed to `emailMailer` directly, so a buyer on
-            // an English sales channel received Polish unconditionally.
+            // The approval and rejection e-mails' templates, and the channel
+            // whose template they use (issue #3107).
             lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
+            connectedChannels,
           ),
       )
       .singleton(),
@@ -1625,13 +1623,11 @@ export function registerModule(ctx: ModuleContext): void {
           new EmailVerificationDelivery({
             emFactory,
             accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
-            organizationChannelIds: async (organizationId) =>
-              (
-                await lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort').listChannelsForEntity(
-                  'organization',
-                  organizationId,
-                )
-              ).map((channel) => channel.id),
+            accountChannelId: async (organizationId) => {
+              const organization = await emFactory().findOne(Organization, { id: organizationId });
+              const own = organization ? ownMailChannelId(organization, await connectedChannels(organizationId)) : null;
+              return own ?? (await cradle().salesChannelResolutionPort.getSystemDefault()).id;
+            },
             channelById: (salesChannelId) => cradle().salesChannelResolutionPort.getById(salesChannelId),
             originFor: createStorefrontOriginResolver(
               (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),

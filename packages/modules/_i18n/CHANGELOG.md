@@ -1,5 +1,214 @@
 # @endora-commerce/mod-i18n
 
+## 0.117.0
+
+### Minor Changes
+
+- 52ff837: The `core` bundle gains the product browser's quantity, selection-view and already-added keys, in en and pl (`specs/208-quote-line-editing/`): `productBrowser.quantity`, `productBrowser.quantity.row`, `productBrowser.quantityInvalid`, `productBrowser.quantityInvalid.field`, `productBrowser.selectionView`, `productBrowser.selectionView.remove`, `productBrowser.selectionView.actions`, `productBrowser.alreadyAddedMarker`, `productBrowser.quantityInvalid.more`, `productBrowser.action.adding`, the plural groups `productBrowser.action.confirmProducts.{one,few,many,other}` and `productBrowser.discard.title.{one,few,many,other}`, the discard question's `productBrowser.discard.{message,keep,confirm}`, and the attribute filter bar's `productBrowser.filters.{title,productGroup,variantGroup,variantHelp,attribute,value,choose,yes,no,valuePlaceholder,numberInvalid,add,active,chip,remove,clearAll,noMatches,notAllowed,notAllowedUnknown,valueRefused,tooBroad,loading,loadError,empty,stale,staleTooBroad}` and `productBrowser.filters.limit.{keys,values,total}`. They are used by `@endora-commerce/admin-kit`'s `ProductBrowserDialog` of the same release.
+
+### Patch Changes
+
+- aa0922e: The API key form's hint for a platform key (`apiKeys.create.kind.platform.hint`, en + pl) now also names stock synchronisation from an ERP, which the new `inventory:write` scope grants (`specs/219-erp-stock-sync/`).
+- 6d8d995: The `Superseded` quote status has its name in English and Polish (_Zastąpione_) in the shared admin
+  catalogue and on the customer's quote lists, and the admin history has sentences for a derived quote, a
+  closure and a creation based on another quote.
+- 8febbec: Postgres deadlock (`40P01`) and serialization failure (`40001`) map to a
+  retryable `409 TRANSACTION_CONFLICT` at the HTTP error boundary, with EN/PL
+  sentences, logged once at `warn` instead of as an unhandled error. Lock order
+  stays the primary fix; the Command Bus does not retry.
+- 88f53b0: Issue #2519: on the Translations screen, the module filter names the storefront's namespace with the storefront surface's own label, "Storefront" in English and "Sklep" in Polish (`translations.surface.storefront`). It used to show the raw id `storefront`. The summary still names only modules. The storefront catalogue is one namespace, not a module, so the screen labels it itself.
+- b1d363e: Issue #2600 — one per-language name editor for every admin screen that names something in the shop's languages.
+
+  - `LocalizedTextFields` (from `@endora-commerce/admin-kit/components`) draws one field per language the active sales channels offer, all at once. A stored language no channel offers stays read-only and flagged. While the channels load, cannot be read or offer nothing, a status line says so and the fields fall back to the stored languages plus the admin's own. Props: `idBase`, `offer`, `values`, `onChange`, `fieldLabel(languageName, code)`, and optional `multiline`, `disabled`, `requireFirst`, `maxLength`. It is the catalogue's category name editor (#1507), lifted into the kit.
+  - `useContentLanguageOffer(stored)` gives the offer for a record that stores those languages. It composes `useChannelLanguages`, `offerContentLanguages` and `contentLanguageFallback`.
+  - `contentLanguageFallback(stored, adminLanguage)` has moved here from `catalog`'s admin.
+  - `localizedTextToSave(values)` gives the map an editor sends: every language the form holds, with blank ones left out. A form that starts from the whole stored map therefore keeps the languages it does not draw.
+  - `@endora-commerce/mod-i18n`: the `core` bundle ships `localizedTextFields.*` in English and Polish (`loading`, `failed`, `noChannels`, `outside.badge`, `outside.hint`, `nameIn`). The `legacyMethods.fields.nameEn` / `namePl` labels are removed, because no screen reads them any more.
+
+- 928318b: The SEO screen's sitemap card shows each channel's sitemap files, the state of its build and every problem with its fix.
+
+  - **`@endora-commerce/mod-seo`** — a row per active channel with its index address, whether `robots.txt` names it and why not, its state (not built, queued, building, built, failed) and its files, addresses and size. Expanding a row lists the files with their type, addresses, size and last change, each with a preview and a download; a file of a module that is off is shown as withheld. _Rebuild_ answers at once, the row follows the build and the screen says how it ended — rebuilt, failed, or ended without a new sitemap; a queued rebuild is not asked for twice, a channel that lists no sitemap offers none, and a row whose state cannot be read three times is no longer followed. The index's preview and download are in the row's action menu, and a failed preview or download is said on its row. A storefront URL that is not set, a host that does not match, a failed or interrupted rebuild and two channels on one host are each shown on the row with what to do; a host nobody reported is a quiet line in the opened row. On a narrow screen the files and size move into the opened row and the actions stay in view. New admin routes: `GET /api/v1/admin/seo/sitemap/:channelCode/files`, and `?file=` on `GET /api/v1/admin/seo/sitemap/:channelCode/xml`. `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` now answers `409 SITEMAP_NOT_ADVERTISED` (`details.advertised` says why) for a channel that lists no sitemap and asks for nothing, where it used to answer as if a rebuild had run. The _Open SEO_ palette action is also found by "sitemap index". While Redis is slow, the changes waiting to be marked are held as at most 10,000 ids per type; above that the whole type is marked.
+  - **`@endora-commerce/mod-i18n`** — the card's strings moved into the `seo` bundle: the `seo.sitemap.*` keys of the shared `core` bundle are removed.
+  - **`@endora-commerce/contracts`** — `ERROR_CODES.SITEMAP_NOT_ADVERTISED`, declared by `seo`.
+
+- 1eb9eaf: Issue #2713: a second source of languages for the per-language name editor.
+
+  - `useTranslationLanguageOffer(stored)` (from `@endora-commerce/admin-kit/components`) offers every enabled translation language (`GET /api/v1/admin/i18n/languages`, the Languages screen) and then every stored language that is not enabled. Nothing is flagged read-only. While the list loads or cannot be read, it offers English, the admin's language and the stored ones. `translationLanguageOffer(enabled, stored, adminLanguage)` is the same rule as a pure function. This follows the owner ruling of 2026-12-15 on #2583: an operator-named status, reason or clause is written in every enabled language.
+  - `LocalizedTextFields` draws each field through the kit's `FormField`. New props: `error` (a refusal of the whole set, said at the first field), `hint` (under the last field) and `source: 'channels' | 'translationLanguages'` (which status line it shows). The read-only flag of a language outside the channels is the field's badge and hint, as before.
+  - `@endora-commerce/mod-i18n`: `core` adds `localizedTextFields.languages.loading` and `localizedTextFields.languages.failed` in English and Polish.
+
+- 5bb4750: The import centre accepts a CSV file whose cells are separated by semicolons, for every entity it imports: products, categories, URL redirects and the SEO metadata sheet. That is how Excel saves "CSV UTF-8 (Comma delimited)" on a Windows set to Polish, and to other languages that write a decimal comma. The header row decides: a header with semicolons and no comma is read as semicolon-separated, anything else as comma-separated, exactly as before. A leading byte order mark is skipped. In a semicolon file a comma inside a cell is plain text. The row named when a file is not UTF-8 is counted by the same separator, so a quoted line break after a semicolon no longer moves it. Exports stay comma-separated.
+
+  `@endora-commerce/contracts` exports `delimiterOf(csv)`, beside `parseCsv`: `';'` when the file's header row holds a semicolon and no comma, else `','`. It does not read quotes, so a semicolon header holding a quoted comma answers `','`. The translations import and the URL redirect tester read the separator through it; what they accept is unchanged.
+
+- 789e861: Page builder in Polish: the tabs of the block settings wrap instead of leaving _Zaawansowane_ cut off at the panel's edge, the preview's zoom reads _40% (auto)_ in full, and the badge on a selected block names it (_Wiersz_) where it spelled its type (`cms.Row`).
+- bd1a4d3: Words of the admin that were in English, or read wrongly, in a Polish shop:
+
+  - The page, e-mail and document builders show their own words (_Bloki_, _Struktura_, the preview widths, the tabs of the block settings, the actions on a block) in the admin's language, and the blocks of an e-mail carry the names their modules give them. _Heading_, _Outline_, _Page_, `legacy-side-bar` and `transactional_emails.EmailInsertTemplate` were shown.
+  - A row offers its column layout and _Add column_ in every admin language. Only an English admin had them.
+  - _Settings_ → the save button counts in words: _Zapisz 1 zmianę_, _Zapisz 2 zmiany_, _Zapisz 5 zmian_.
+  - The command palette names the settings of the feedback sent to Endora _Ustawienia opinii dla Endory_.
+  - Every country a shop starts with has a Polish name; 27 were listed in English in the checkout. An existing shop gets the missing names when it starts, and a name an operator entered stays.
+
+- 6916ca9: Wordings of the admin:
+
+  - _URL redirects_: the target type of a filter landing page is named _Filter landing page_ / _Strona filtrów_; its code was shown. The Polish Modules screen calls the module _Przekierowania URL_, as every other screen does.
+  - _Import profiles_: the examples of a file locale read `en-US` and `pl-PL`. `en_US` is accepted as before.
+  - Counts that read _product(s)_ or _produkt(ów)_ (undoing a bulk edit, the prompt actions panel, two messages of _Settings → Cache_) name the thing and give its number. The keys are the same, so an operator's own text for them still applies.
+  - Page builder: the hint under _Scope settings_ says what it refers to, and three Polish labels are clearer.
+
+- 3aa2bd8: The default footer of the store's e-mails is in the language of the e-mail: a Polish e-mail no
+  longer ends with an English sentence. Its words are two new `core` texts,
+  `emailComponents.defaultFooter.reason` and `emailComponents.defaultFooter.unsubscribe`, so they
+  follow every enabled language and can be changed under Translations. A footer that an operator has
+  written is left as it is. The plain-text part starts with the shop's name instead of `[Logo]`, and
+  with neither while the shop has no name. The alternative text of the default header's logo is the
+  shop's name too.
+- a1f84dc: The admin's order and quote pages label the VAT status of a private person who is charged VAT _VAT
+  charged_ instead of _VAT payer_.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

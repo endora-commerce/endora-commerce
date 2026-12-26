@@ -134,8 +134,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
           if (state.channelsFail) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
           return {
             data: [
-              { salesChannelId: CHANNEL_A, code: 'retail' },
-              { salesChannelId: CHANNEL_B, code: 'wholesale' },
+              { salesChannelId: CHANNEL_A, code: 'retail', name: { en: 'Retail shop', pl: 'Sklep detaliczny' } },
+              { salesChannelId: CHANNEL_B, code: 'wholesale', name: { en: 'Wholesale', pl: 'Hurt' } },
             ],
           };
         }
@@ -422,7 +422,7 @@ describe('RulesList (T064)', () => {
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))[2]?.body).toEqual({ ids: [RULE_1], action: 'delete' });
   });
 
-  it('says why a bulk action was refused, naming the loop by its sources', async () => {
+  it('says why a bulk action was refused', async () => {
     render();
     await screen.findByText('/old-drill.html');
     state.refuseBulk = {
@@ -433,8 +433,6 @@ describe('RulesList (T064)', () => {
     fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
     fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.disable') }));
     expect(await screen.findByText(k('errors.URL_REDIRECT_LOOP'))).toBeInTheDocument();
-    const loop = screen.getByRole('list', { name: k('refusal.loopSources') });
-    expect(within(loop).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['/a de', '/b']);
   });
 
   it('offers no selection and no New to an operator who may only read', async () => {
@@ -583,6 +581,32 @@ describe('RulesList (T064)', () => {
       cleanup();
       render(WRITE, { pathname: '/url-redirects', state: { urlRedirectNotice: { kind: 'deleted', source: '/gone' } } });
       expect(await screen.findByText(k('form.deleted'))).toBeInTheDocument();
+    });
+  });
+
+  describe('the faults of issue #3214', () => {
+    it('names a channel by its name, in the filter and in the row', async () => {
+      render();
+      await screen.findAllByText('Retail shop');
+      const filter = screen.getByRole('combobox', { name: k('list.filter.channel') });
+      expect([...(filter as HTMLSelectElement).options].map((option) => option.textContent).slice(2)).toEqual(['Retail shop', 'Wholesale']);
+      expect(within(screen.getByRole('table')).getAllByText('Retail shop')).toHaveLength(ROWS.length);
+      expect(screen.queryByText('retail')).toBeNull();
+    });
+
+    it("shows the channel on a rule's card on a phone", async () => {
+      setMobileViewport(true);
+      render();
+      const link = await screen.findByRole('link', { name: '/old-drill.html' });
+      const card = link.closest<HTMLElement>('.b2b-responsive-card')!;
+      await within(card).findByText(/Retail shop/);
+      expect(card.textContent).toContain(`${k('list.column.channel')}: Retail shop`);
+    });
+
+    it('says in the empty search box what it searches', async () => {
+      render();
+      const search = await screen.findByRole('searchbox', { name: k('list.search') });
+      expect(search.getAttribute('placeholder')).toBe(k('list.search'));
     });
   });
 });

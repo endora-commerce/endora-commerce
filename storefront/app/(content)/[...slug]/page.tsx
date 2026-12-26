@@ -8,6 +8,8 @@ import { OrganizationJsonLd } from '../../../components/seo/OrganizationJsonLd';
 import { getCmsPageBySlug, normalizeCmsUrlPath } from '../../../lib/api/cms';
 import { getHomepageConfig } from '../../../lib/api/homepage';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { PageLanguagePathsMarker } from '../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { cmsSocialMetadata } from '../../../lib/seo/cms-share-metadata';
@@ -18,8 +20,9 @@ import { getPageDirectives } from '../../../lib/api/seo-directives';
 import { pageHeadMetadata } from '../../../lib/seo/page-head';
 import { cmsRenderLocation, type PageSearchParams } from '../../../lib/page-builder/render-location';
 import { seo } from './seo';
-import { localePermanentRedirect, localizedAlternates } from '../../../lib/i18n/navigation';
+import { localePermanentRedirect, localizedAlternates, redirectToExistingVersion } from '../../../lib/i18n/navigation';
 import { stripLocalePrefix, type UrlLanguageState } from '../../../lib/i18n/locale-path';
+import { pageOrigin } from '../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string[] }>;
@@ -118,6 +121,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   // Spec 213 — every path no other route claims ends here: a rule only this visitor may
   // follow can still answer it.
   if (!page) return notFoundOrRedirect();
+  const origin = (await pageOrigin()).toString();
 
   // The page an operator selected as the home page is served at `/` and
   // nowhere else (contract §1.3): the row does not gain a second address, it
@@ -144,6 +148,13 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   if (cmsPageSlug !== null && [path, canonical, ...flatSlugs].includes(normalizeCmsUrlPath(cmsPageSlug))) {
     return await localePermanentRedirect('/');
   }
+
+  // Issue #3211 — asked for in a language it does not have, the page is at the address of the version
+  // the backend chose. Temporary: the missing version may be written tomorrow. A page in none of the
+  // channel's languages has no such address and is served as it is; so is one whose address a redirect
+  // rule covers (`redirectToExistingVersion`).
+  const existing = page.language === locale ? undefined : page.alternates?.find(({ language }) => language === page.language);
+  if (existing) await redirectToExistingVersion(existing.url);
 
   // R19D (T285): one address per page. The flat slug of a page served under
   // its parent's path still resolves, and answers a permanent redirect to it.
@@ -173,6 +184,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
   // another of its languages. `contents`: the wrapper draws no box.
   return (
     <div lang={page.language} className="contents">
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
       {/* Feature 163 (FR-035): the organisation's data on every CMS page, not only on `/`. */}
       <OrganizationJsonLd ctx={ctx} />
       {breadcrumbs.visible && breadcrumbs.overlay === true ? (
@@ -183,7 +195,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
         // section's own top padding, which the editor sets.
         <div data-cmsb-scheme={breadcrumbs.scheme} data-breadcrumbs-overlay="" className="relative z-20 h-0">
           <div className="absolute inset-x-0 top-0 mx-auto max-w-[var(--cmsb-container,1360px)] px-[var(--cmsb-gutter,24px)] pt-[24px] max-md:pt-[16px]">
-            <Breadcrumbs locale={locale} crumbs={crumbs} scheme={breadcrumbs.scheme} />
+            <Breadcrumbs locale={locale} origin={origin} crumbs={crumbs} scheme={breadcrumbs.scheme} />
           </div>
         </div>
       ) : breadcrumbs.visible ? (
@@ -204,7 +216,7 @@ export default async function CmsContentPage({ params, searchParams }: PageProps
                 : 'mx-auto max-w-[var(--cmsb-container,1360px)] px-[var(--cmsb-gutter,24px)] pt-[24px] pb-[16px] max-md:pt-[16px]'
             }
           >
-            <Breadcrumbs locale={locale} crumbs={crumbs} scheme={breadcrumbs.scheme} />
+            <Breadcrumbs locale={locale} origin={origin} crumbs={crumbs} scheme={breadcrumbs.scheme} />
           </div>
         </div>
       ) : null}
@@ -219,7 +231,8 @@ const DEFAULT_BREADCRUMBS: CmsResolvedPage['breadcrumbs'] = { visible: true, sch
  * The `hreflang` alternates (R24, feature 167): the backend's prefixed URL of every
  * language the page is served in, plus `x-default` — the default language's URL
  * without its prefix (url-shape §8), when the page is served in the default language.
- * A page in one language lists that one (FR-030: the languages it is available in).
+ * A page in one language ends up with none (issue #3208): `pageHeadMetadata` writes
+ * alternates only when they pair two languages, as the sitemap does.
  */
 function hreflangAlternates(page: CmsResolvedPage, urlState: UrlLanguageState): Record<string, string> | undefined {
   const alternates = page.alternates ?? [];

@@ -20,7 +20,7 @@ module's services.
 | `POST /api/v1/auth/customer/logout` | Destroy session |
 | `POST /api/v1/me/password` | Change password (rejects wrong `currentPassword`). A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
 | `POST /api/v1/auth/password-reset/request` | Begin reset flow. A new link retires every earlier unused one, so only the newest e-mail works. Repeated requests for one address are limited (see below) |
-| `POST /api/v1/auth/password-reset/confirm` | Redeem reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
+| `POST /api/v1/auth/password-reset/confirm` | Redeem reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. It also verifies the address the link was sent to. A link works only while the account has that address; a change of the address ends every open one. |
 | `GET /api/v1/admin/customer-groups` | Admin: list customer groups (`customer_groups:read`) |
 | `PUT /api/v1/admin/customer-groups/:code` | Admin: create or update the group with that code — `name`, optional `description` (`customer_groups:write`) |
 | `DELETE /api/v1/admin/customer-groups/:id` | Admin: delete a customer group, `204` (`customer_groups:write`) |
@@ -158,10 +158,16 @@ returns it for a caller to run as a **child** through `ctx.run`. The
 verification link in `organizations` uses the child: the stamp, the token's
 consumption, the registrant's join-request submit and their entries commit
 together, and two clicks on one link stamp the account once. An account
-already verified keeps its first stamp and records nothing; an unknown id is
-**404 `NOT_FOUND`**. The child also takes `expectedEmail`, the address the caller
+already verified keeps its first stamp, records nothing and answers
+`alreadyVerified: true`; an unknown id is **404 `NOT_FOUND`**. The child also takes `expectedEmail`, the address the caller
 has proof of: an account with another address by then is refused with **400
 `TOKEN_INVALID_OR_EXPIRED`** and is not stamped.
+
+`passwordResetService.redeemReset(token, newPassword)` sets the password and answers
+`{ customerAccountId, provenEmail }`: the address the reset link was sent to
+(`null` for a link that names none). It does not stamp the account;
+`organizations` does, through the child above. `confirmReset` does the same and
+answers nothing.
 
 ### What the audit log holds
 

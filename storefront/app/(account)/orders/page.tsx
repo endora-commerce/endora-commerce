@@ -2,12 +2,14 @@ import type { ReactNode } from 'react';
 import { listMyOrders, resolveOrderStatusLabel } from '../../../lib/api/orders';
 import { getSessionCookie } from '../../../lib/session';
 import { getServerContext } from '../../../lib/server-context';
+import { amountLabel } from '../../../lib/i18n/amount-label';
 import { formatMoney } from '../../../lib/i18n/money';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { codeLabel } from '../../../lib/account/labels';
+import { TableScroll } from '../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -45,38 +47,40 @@ export default async function OrdersListPage(): Promise<ReactNode> {
   return (
     <div className="b2b-auth max-w-[720px]">
       <h1>{t('account.orders.heading')}</h1>
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            {/* Issue #662 — the number first: it is what the buyer scans for and
-                quotes to support, and it is the row's one link to the detail, as
-                the name is on the shopping-lists table. Underlined, because a
-                storefront link inherits the text colour. */}
-            <th>{t('account.orders.col.order')}</th>
-            <th>{t('account.orders.col.placed')}</th>
-            <th>{t('account.common.status')}</th>
-            <th>{t('account.orders.col.payment')}</th>
-            <th className="text-right">{t('account.common.total')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {orders.map((o) => (
-            <tr key={o.id}>
-              <td>
-                <LocalizedLink href={`/orders/${o.id}`} className="b2b-account__link">
-                  {o.businessId}
-                </LocalizedLink>
-              </td>
-              <td>{new Date(o.placedAt).toLocaleDateString(locale)}</td>
-              <td>{resolveOrderStatusLabel(o, locale)}</td>
-              <td>{codeLabel(t, 'account.paymentStatus', o.paymentStatus)}</td>
-              <td className="text-right">
-                {formatMoney(o.total, o.currency, locale)}
-              </td>
+      <TableScroll label={t('account.orders.heading')}>
+        <table className="b2b-account__table">
+          <thead>
+            <tr>
+              {/* Issue #662 — the number first: it is what the buyer scans for and
+                  quotes to support, and it is the row's one link to the detail, as
+                  the name is on the shopping-lists table. Underlined, because a
+                  storefront link inherits the text colour. */}
+              <th>{t('account.orders.col.order')}</th>
+              <th>{t('account.orders.col.placed')}</th>
+              <th>{t('account.common.status')}</th>
+              <th>{t('account.orders.col.payment')}</th>
+              <th className="text-right">{amountLabel(t, 'account.common.total', 'gross')}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {orders.map((o) => (
+              <tr key={o.id}>
+                <td>
+                  <LocalizedLink href={`/orders/${o.id}`} className="b2b-account__link">
+                    {o.businessId}
+                  </LocalizedLink>
+                </td>
+                <td>{new Date(o.placedAt).toLocaleDateString(locale)}</td>
+                <td>{resolveOrderStatusLabel(o, locale)}</td>
+                <td>{codeLabel(t, 'account.paymentStatus', o.paymentStatus)}</td>
+                <td className="text-right">
+                  {formatMoney(o.total, o.currency, locale)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
     </div>
   );
 }

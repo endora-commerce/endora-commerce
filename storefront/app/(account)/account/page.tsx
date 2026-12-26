@@ -31,6 +31,7 @@ import { format } from '../../../lib/i18n/format';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { richText } from '../../../lib/account/labels';
 import { isCompanyOrganization, isPersonalOrganization } from '../../../lib/account/organization-area';
+import { TableScroll } from '../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -135,69 +136,71 @@ export default async function AccountProfilePage({
           <CreditLimitWidget limit={creditLimit} locale={locale} showReservations />
         </div>
       ) : null}
-      <table className="b2b-account__table">
-        <tbody>
-          <tr>
-            <th scope="row">{t('account.common.name')}</th>
-            <td>
-              {me.customerAccount.firstName} {me.customerAccount.lastName}
-            </td>
-          </tr>
-          <EmailAddressRow
-            locale={locale}
-            email={me.customerAccount.email}
-            verified={me.customerAccount.emailVerifiedAt !== null}
-            onBehalf={me.impersonation !== null}
-            resendAction={resendVerificationAction}
-            sent={sp.verification === 'sent'}
-            failed={sp.verification === 'error'}
-          />
-          {role ? (
+      <TableScroll label={t('account.profile.heading')}>
+        <table className="b2b-account__table">
+          <tbody>
             <tr>
-              <th scope="row">{t('account.common.role')}</th>
+              <th scope="row">{t('account.common.name')}</th>
               <td>
-                <span className="flex flex-wrap items-center gap-x-3">
-                  {role.name}
-                  {ownRole ? (
-                    <ModalDialog
-                      triggerLabel={t('account.profile.allows.heading')}
-                      title={t('account.profile.allows.heading')}
-                      closeLabel={t('account.common.close')}
-                    >
-                      <RoleAllowsList permissions={ownRole.permissions} t={t} />
-                    </ModalDialog>
-                  ) : null}
-                </span>
+                {me.customerAccount.firstName} {me.customerAccount.lastName}
               </td>
             </tr>
-          ) : null}
-          <tr>
-            <th scope="row">{t('account.profile.twoFactor')}</th>
-            <td>{me.customerAccount.twoFactorEnabled
-                ? t('account.profile.twoFactorEnabled')
-                : t('account.profile.twoFactorDisabled')}</td>
-          </tr>
-          {/* Issue #652 (D-292) — the language the buyer's e-mails are written in. */}
-          <EmailLanguageRow
-            locale={locale}
-            languages={channelLanguages.length > 0 ? channelLanguages : [channelDefault]}
-            defaultLanguage={channelDefault}
-            preferredLanguage={me.customerAccount.preferredLanguage ?? null}
-            labelOf={languageLabel}
-            editable={modules.isPresent('customers')}
-            saveAction={saveEmailLanguageAction}
-            saved={sp.languageSaved === '1'}
-            failed={sp.languageError === '1'}
-          />
-          {/* A personal Organization is not a company: no row names it (issue #757). */}
-          {isPersonalOrganization(me.organization) ? null : (
+            <EmailAddressRow
+              locale={locale}
+              email={me.customerAccount.email}
+              verified={me.customerAccount.emailVerifiedAt !== null}
+              onBehalf={me.impersonation !== null}
+              resendAction={resendVerificationAction}
+              sent={sp.verification === 'sent'}
+              failed={sp.verification === 'error'}
+            />
+            {role ? (
+              <tr>
+                <th scope="row">{t('account.common.role')}</th>
+                <td>
+                  <span className="flex flex-wrap items-center gap-x-3">
+                    {role.name}
+                    {ownRole ? (
+                      <ModalDialog
+                        triggerLabel={t('account.profile.allows.heading')}
+                        title={t('account.profile.allows.heading')}
+                        closeLabel={t('account.common.close')}
+                      >
+                        <RoleAllowsList permissions={ownRole.permissions} t={t} />
+                      </ModalDialog>
+                    ) : null}
+                  </span>
+                </td>
+              </tr>
+            ) : null}
             <tr>
-              <th scope="row">{t('account.profile.organization')}</th>
-              <td>{me.organization?.name ?? '—'}</td>
+              <th scope="row">{t('account.profile.twoFactor')}</th>
+              <td>{me.customerAccount.twoFactorEnabled
+                  ? t('account.profile.twoFactorEnabled')
+                  : t('account.profile.twoFactorDisabled')}</td>
             </tr>
-          )}
-        </tbody>
-      </table>
+            {/* Issue #652 (D-292) — the language the buyer's e-mails are written in. */}
+            <EmailLanguageRow
+              locale={locale}
+              languages={channelLanguages.length > 0 ? channelLanguages : [channelDefault]}
+              defaultLanguage={channelDefault}
+              preferredLanguage={me.customerAccount.preferredLanguage ?? null}
+              labelOf={languageLabel}
+              editable={modules.isPresent('customers')}
+              saveAction={saveEmailLanguageAction}
+              saved={sp.languageSaved === '1'}
+              failed={sp.languageError === '1'}
+            />
+            {/* A personal Organization is not a company: no row names it (issue #757). */}
+            {isPersonalOrganization(me.organization) ? null : (
+              <tr>
+                <th scope="row">{t('account.profile.organization')}</th>
+                <td>{me.organization?.name ?? '—'}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </TableScroll>
       <PushNotificationsSection
         config={pwaConfig}
         preferences={pushPreferences}

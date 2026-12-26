@@ -96,6 +96,7 @@
   "hookAttachments.selectHook": "Select a Hook.",
   "hookAttachments.title": "Attachments",
   "blockEditor.metadata": "Block metadata",
+  "blockEditor.readOnly": "You can view this block but not change it. Changing CMS blocks takes the permission to edit CMS content.",
   "blockEditor.errors.selectChannel": "Select at least one sales channel in Scope.",
   "blockEditor.errors.selectLanguage": "Select at least one content language in Scope.",
   "blockEditor.title.edit": "CMS Block",
@@ -107,6 +108,7 @@
   "pageEditor.title.edit": "CMS Page",
   "pageEditor.title.new": "New CMS Page",
   "templateEditor.metadata": "Template metadata",
+  "templateEditor.readOnly": "You can view this template but not change it. Changing CMS templates takes the permission to edit CMS content.",
   "templateEditor.errors.selectChannel": "Select at least one sales channel in Scope.",
   "templateEditor.errors.selectLanguage": "Select at least one content language in Scope.",
   "templateEditor.title.edit": "CMS Template",
@@ -3083,5 +3085,6 @@
   "seededHooks.register.top.name": "Register Page Top",
   "seededHooks.register.bottom.name": "Register Page Bottom",
   "module.name": "CMS",
-  "module.description": "Pages, blocks, templates, and hooks for content management."
+  "module.description": "Pages, blocks, templates, and hooks for content management.",
+  "pageEditor.readOnly": "You can view this page but not change it. Changing CMS pages takes the permission to edit CMS content."
 }

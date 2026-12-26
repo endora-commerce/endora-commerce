@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import { useConfirmDialog, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import type {
   SalesChannelListResponse,
@@ -17,7 +17,7 @@ import type {
 import { apiClient, ApiError, cn, normalize, useAdminName, useModulePresenceRefresh } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import { settingsClient } from '../api/settings-client.js';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ConflictBanner } from '../components/ConflictBanner.js';
 import { ActivationPointerRow } from '../components/ActivationPointerRow.js';
 import { useSettingLabels, type SettingLabels } from '../components/setting-label.js';
@@ -63,6 +63,7 @@ function listSalesChannels(activeOnly: boolean, pageSize: number): Promise<Sales
  */
 export function SettingsPage(): ReactNode {
   const t = useTranslation('settings');
+  const { tPlural } = useTranslationContext();
   const adminName = useAdminName();
   const { confirm, confirmDialog } = useConfirmDialog();
   const labels = useSettingLabels();
@@ -89,6 +90,10 @@ export function SettingsPage(): ReactNode {
   // context it is read in has to be the current one. Written where the state
   // is set, in `switchChannelContext`.
   const channelContextRef = useRef<string | null>(channelContext);
+  // The settings as last read: a switch of "Editing for" that runs after
+  // "Save and continue" re-baselines from the read that followed the save.
+  const groupsRef = useRef<SettingGroupDto[]>(groups);
+  groupsRef.current = groups;
   // `specs/209-quote-led-crm/` R-11 — a setting declared `surfaceFlag: true` travels on the
   // presence payload, so a write re-reads it: the sidebar and the palette follow the new value
   // without a reload. A no-op where no presence provider is mounted.
@@ -100,6 +105,7 @@ export function SettingsPage(): ReactNode {
       setError(null);
       try {
         const list = await settingsClient.list();
+        groupsRef.current = list.groups;
         setGroups(list.groups);
         setDrafts((prev) => mergeDrafts(prev, list.groups, channelContextRef.current));
         // Fetch sales channels separately so a permission/connectivity issue
@@ -281,26 +287,39 @@ export function SettingsPage(): ReactNode {
     setConflicts({});
   }, [groups, channelContext]);
 
-  const switchChannelContext = useCallback(
+  // A staged change is asked about before a link, the browser's Back / Forward,
+  // a navigation from the shell or a reload drops it — and before "Editing for"
+  // re-baselines it, through the same dialog, so a switch asks once.
+  const saveAllRef = useRef<() => Promise<boolean>>(async () => false);
+  const guard = useUnsavedChangesGuard({
+    dirty: totalDirtyCount > 0,
+    onSave: () => saveAllRef.current(),
+    onDiscard: discardAll,
+  });
+
+  const applyChannelContext = useCallback(
     (next: string | null): void => {
-      if (next === channelContext) return;
-      if (totalDirtyCount > 0) {
-        const ok = window.confirm(t('context.discardOnSwitch'));
-        if (!ok) return;
-      }
       channelContextRef.current = next;
       setChannelContext(next);
       setConflicts({});
       // Re-baseline every draft for the new context.
       setDrafts(() => {
         const out: Record<string, SettingDraft> = {};
-        for (const g of groups) {
+        for (const g of groupsRef.current) {
           for (const s of g.settings) out[s.code] = baselineDraft(s, next);
         }
         return out;
       });
     },
-    [channelContext, groups, t, totalDirtyCount],
+    [],
+  );
+
+  const switchChannelContext = useCallback(
+    (next: string | null): void => {
+      if (next === channelContext) return;
+      guard.confirm(() => applyChannelContext(next), { message: t('context.discardOnSwitch') });
+    },
+    [applyChannelContext, channelContext, guard, t],
   );
 
   const findSetting = useCallback(
@@ -313,8 +332,9 @@ export function SettingsPage(): ReactNode {
     [groups],
   );
 
-  const saveAll = useCallback(async (): Promise<void> => {
-    if (allDirtySettings.length === 0) return;
+  /** Resolves `true` when every staged change was saved. */
+  const saveAll = useCallback(async (): Promise<boolean> => {
+    if (allDirtySettings.length === 0) return true;
     // Issue #349, E-349-1 — the owning module may ask before a value is written
     // (switching `mfa.admin.totp_enforced` on signs administrators out). Asked
     // before anything is saved, so declining saves nothing. The setting is
@@ -337,7 +357,7 @@ export function SettingsPage(): ReactNode {
         fresh = await settingsClient.getByCode(s.code);
       } catch (err) {
         setError(err instanceof ApiError ? err.envelope.error.message : 'Save failed.');
-        return;
+        return false;
       }
       if (
         !fresh.confirmation ||
@@ -348,7 +368,7 @@ export function SettingsPage(): ReactNode {
       const question = labels.settingConfirmation(fresh);
       if (question === null) continue;
       const ok = await confirm({ message: question, confirmLabel: t('actions.saveAll') });
-      if (!ok) return;
+      if (!ok) return false;
       confirmed.push(fresh);
     }
     setSaving(true);
@@ -415,7 +435,10 @@ export function SettingsPage(): ReactNode {
     if (savedCodes.size > 0) void refreshPresence();
     await refresh();
     setSaving(false);
+    return Object.keys(newConflicts).length === 0;
   }, [allDirtySettings, channelContext, drafts, labels, refresh, refreshPresence, t, confirm]);
+
+  saveAllRef.current = saveAll;
 
   const resetSetting = useCallback(
     async (code: string): Promise<void> => {
@@ -565,7 +588,7 @@ export function SettingsPage(): ReactNode {
                       </span>
                       {dirtyCount > 0 && (
                         <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
-                          {t('actions.saveChanges', { count: dirtyCount })}
+                          {tPlural('settings', 'actions.saveChanges', dirtyCount)}
                         </span>
                       )}
                     </CardTitle>
@@ -640,13 +663,13 @@ export function SettingsPage(): ReactNode {
       {totalDirtyCount > 0 && (
         <div
           role="region"
-          aria-label={t('actions.saveChanges', { count: totalDirtyCount })}
+          aria-label={tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
           className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 shadow-lg backdrop-blur sm:px-6 lg:px-8"
         >
           <span className="mr-auto text-sm text-muted-foreground">
             {channelContext !== null
-              ? `${t('context.channelOverride', { code: channelContext })} · ${t('actions.saveChanges', { count: totalDirtyCount })}`
-              : t('actions.saveChanges', { count: totalDirtyCount })}
+              ? `${t('context.channelOverride', { code: channelContext })} · ${tPlural('settings', 'actions.saveChanges', totalDirtyCount)}`
+              : tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
           </span>
           <Button
             variant="outline"
@@ -663,11 +686,12 @@ export function SettingsPage(): ReactNode {
           >
             {saving
               ? t('actions.saveAll') + '…'
-              : t('actions.saveChanges', { count: totalDirtyCount })}
+              : tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
           </Button>
         </div>
       )}
       {confirmDialog}
+      {guard.dialog}
     </>
   );
 }

@@ -18,6 +18,7 @@ import {
   usePageBuilderPuck,
 } from '@endora-commerce/page-builder-core/editor';
 import { CarouselAddSlideMenu } from './CarouselAddSlideMenu.js';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { CarouselPreviewNav } from './CarouselPreviewNav.js';
 import { QuickTooltip } from '@endora-commerce/page-builder-admin';
 import { isPuckItemType, safeGetPuckData, safeGetPuckItem } from './puck-safe.js';
@@ -43,6 +44,7 @@ export function ContentSliderActionBarExtras({ sliderId }: { sliderId: string })
   const selectedItem = usePageBuilderPuck((s) => s.selectedItem);
   const getSelectorForId = usePageBuilderPuck((s) => s.getSelectorForId);
   const getPuck = useGetPuck();
+  const t = useTranslation('core');
   const tier = usePreviewBreakpointTier();
 
   const zone = contentSliderSlidesZone(sliderId);
@@ -165,8 +167,8 @@ export function ContentSliderActionBarExtras({ sliderId }: { sliderId: string })
         />
       )}
       <CarouselAddSlideMenu onAdd={addSlide} />
-      <QuickTooltip text="Remove slide">
-        <ActionBar.Action label="Remove slide" onClick={removeSlide}>
+      <QuickTooltip text={t('pageBuilder.slides.remove')}>
+        <ActionBar.Action label={t('pageBuilder.slides.remove')} onClick={removeSlide}>
           <Minus size={16} />
         </ActionBar.Action>
       </QuickTooltip>

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { Header } from '../components/Header';
 import { PageLocaleSwitcher } from '../components/PageLocaleSwitcher';
+import { ReloadOnLanguageChange } from '../components/ReloadOnLanguageChange';
 import { NewsletterSignup } from '../components/newsletter/NewsletterSignup';
 import { Footer } from '../components/Footer';
 import { getFooterLinks } from '../lib/footer-links';
@@ -26,6 +27,7 @@ import { localizePath } from '../lib/i18n/locale-path';
 import { blockPresenceOf } from '../lib/page-builder/presence';
 import { BlockRenderScope } from '../components/BlockRenderScope';
 import { siteUrl } from '../lib/seo/site-url';
+import { pageOrigin } from '../lib/seo/page-origin';
 import { generatorMarker } from '../lib/generator-marker.mjs';
 import { StorefrontDocument } from '../lib/theme/StorefrontDocument';
 import { fetchDictionary } from '../lib/dictionary/client';
@@ -137,9 +139,12 @@ async function readViewer(session: string): Promise<ViewerRead> {
 
 /**
  * `metadataBase` is what makes every route's `alternates.canonical` a **path**
- * (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-012). The deployment's origin
- * is declared once, here; a route that spelled its own absolute URL would go on
- * naming the old origin after a move, with nothing to notice.
+ * (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-012). It is the page's origin,
+ * declared once, here: the request channel's storefront origin, the one its
+ * sitemap lists, else `siteUrl()` (`lib/seo/page-origin.ts`). A route that
+ * spelled its own absolute URL would go on naming the old origin after a move,
+ * with nothing to notice. During an outage no channel can be read, so the
+ * outage render stays on `siteUrl()`.
  *
  * The default title and description are in the page's language (issue #85).
  * `generator` names the platform, with no version, unless the deployment
@@ -148,12 +153,12 @@ async function readViewer(session: string): Promise<ViewerRead> {
  * bare-document branch takes it: every backend read would fail.
  */
 export async function generateMetadata(): Promise<Metadata> {
-  const locale = (await isUnreachableBackendRender())
-    ? await outageLocale()
-    : (await getServerContext()).locale;
+  const outage = await isUnreachableBackendRender();
+  const locale = outage ? await outageLocale() : (await getServerContext()).locale;
+  const metadataBase = outage ? siteUrl() : await pageOrigin();
   const t = tForLocale(locale);
   return {
-    metadataBase: siteUrl(),
+    metadataBase,
     title: t('chrome.layout.title'),
     description: t('chrome.layout.description'),
     manifest: '/manifest.webmanifest',
@@ -225,8 +230,10 @@ export default async function RootLayout({
   const { config, locale, currency, ctx, theme, modules, brandTokens, urlState, anonymousAccess } = await getServerContext();
   const t = tForLocale(locale);
   // `specs/181-guest-complaints/` design review F-2 — the guest's tracking and verification
-  // pages carry a bearer token in their address: no third-party tag is loaded on them.
-  const trackers = !isSecretBearingPath((await headers()).get('x-pathname'));
+  // pages carry a bearer token in their address, as every page an e-mail links to does: no
+  // third-party tag is loaded on them.
+  const requestHeaders = await headers();
+  const trackers = !isSecretBearingPath(`${requestHeaders.get('x-pathname') ?? ''}${requestHeaders.get('x-search') ?? ''}`);
   // Feature 036 US5 — checkout uses a minimal, logo-only header. The full vs
   // minimal switch is decided per-route by the <HeaderSwitch> client component
   // (`usePathname`), because this Server-Component layout is NOT re-run on
@@ -322,6 +329,7 @@ export default async function RootLayout({
       {/* Feature 167 — every link below gets the current language's prefix through
           `LocalizedLink` / `useLocalizedPath`, which read this. */}
       <LocalePathProvider value={urlState}>
+      <ReloadOnLanguageChange />
       {/* Spec 206 — client components read the operator's wording through `useTranslator`,
           which reads this: the overridden entries only, never the catalogue. */}
       <TranslationOverridesProvider value={translationOverrides}>
@@ -371,7 +379,7 @@ export default async function RootLayout({
                   salesChannelCode={ctx.salesChannelCode}
                   modules={modules}
                   unreadNotificationCount={unreadNotificationCount}
-                  languageSwitcher={<PageLocaleSwitcher label={t('header.language')} />}
+                  languageSwitcher={<PageLocaleSwitcher label={t('header.language')} homeLabel={t('nav.home')} />}
                 />
                 <Hook code="header.bottom" />
               </>
@@ -386,7 +394,8 @@ export default async function RootLayout({
             {/* Feature 046 — PWA install prompt + push opt-in. Both render to
                 null unless supported and enabled (graceful degradation). */}
             <InstallPrompt locale={locale} />
-            <PushOptIn locale={locale} />
+            {/* A closed channel takes a subscription from a signed-in buyer only. */}
+            {anonymousAccess || ctx.viewerSession ? <PushOptIn locale={locale} /> : null}
             <Hook code="page.top" />
             {refusal === 'not_permitted' ? (
               <ChannelAccessDenied locale={locale} access={access} signOut={signOutAction} />
@@ -407,6 +416,7 @@ export default async function RootLayout({
                 <NewsletterSignup
                   place="footer"
                   channelCode={ctx.salesChannelCode}
+                  ctx={ctx}
                   locale={locale}
                   returnTo="/newsletter/subscribed?status=error"
                 />

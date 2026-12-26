@@ -21,7 +21,6 @@ const mfa = {
   recoveryFlash: null as string[] | null,
   setup: null as { secret: string; otpauthUri: string } | null,
 };
-const verify = { fails: false };
 const session = { cookie: 'session' as string | null };
 
 vi.mock('../../lib/server-context', () => ({
@@ -58,9 +57,6 @@ vi.mock('../../lib/api/mfa', () => ({
   getMfaStatus: vi.fn(async () => mfa.status),
 }));
 vi.mock('../../lib/api/auth', () => ({
-  verifyEmail: vi.fn(async () => {
-    if (verify.fails) throw new Error('network');
-  }),
   registerOrganization: vi.fn(),
 }));
 // Feature 173 — the registration page renders the registry lookup when it is on.
@@ -128,7 +124,6 @@ beforeEach(() => {
   };
   mfa.recoveryFlash = null;
   mfa.setup = null;
-  verify.fails = false;
   session.cookie = 'session';
 });
 
@@ -210,11 +205,11 @@ inBoth(
   'the password-reset acknowledgement',
   () => render(ResetRequestPage, { status: 'sent', email: 'buyer@example.com' }),
   {
-    'en-US': ['Check your inbox', 'If the address you entered matches an account', 'The link expires in 24 hours.'],
+    'en-US': ['Check your inbox', 'If the address you entered matches an account', 'The link expires in 1 hour.'],
     'pl-PL': [
       'Sprawdź skrzynkę odbiorczą',
       'Jeśli podany adres należy do konta',
-      'Link wygasa po 24 godzinach.',
+      'Link wygasa po godzinie.',
     ],
   },
 );
@@ -223,6 +218,15 @@ inBoth('the new-password form', () => render(ResetConfirmPage, { token: 'abc' })
   'en-US': ['Choose a new password', 'New password (at least 12 characters)', 'Update password'],
   'pl-PL': ['Ustaw nowe hasło', 'Nowe hasło (co najmniej 12 znaków)', 'Zmień hasło'],
 });
+
+inBoth(
+  'the new-password form after a refused link',
+  () => render(ResetConfirmPage, { token: 'abc', error: 'TOKEN_INVALID_OR_EXPIRED' }),
+  {
+    'en-US': ['This link is invalid or has expired.', 'Ask for a new link'],
+    'pl-PL': ['Ten link jest nieprawidłowy lub wygasł.', 'Poproś o nowy link'],
+  },
+);
 
 inBoth('the password-reset link without a token', () => render(ResetConfirmPage), {
   'en-US': ['Reset link missing', 'This page expects a <code>?token=</code> query parameter'],
@@ -234,29 +238,34 @@ inBoth('the password updated page', () => render(ResetConfirmPage, { status: 'do
   'pl-PL': ['Hasło zostało zmienione', 'Przejdź do logowania'],
 });
 
-const verifiedSignedOut = () => {
+const verifySignedOut = (params: Record<string, string>) => () => {
   session.cookie = null;
-  return render(VerifyPage, { token: 'abc' });
+  return render(VerifyPage, params);
 };
 
-inBoth('the verified e-mail', verifiedSignedOut, {
+inBoth('the page of a verification link', () => render(VerifyPage, { token: 'abc' }), {
+  'en-US': ['Email verification', 'Confirm that this email address is yours.', 'Confirm address'],
+  'pl-PL': ['Weryfikacja adresu e-mail', 'Potwierdź, że ten adres e-mail należy do Ciebie.', 'Potwierdź adres'],
+});
+
+inBoth('a verification that failed for want of an answer', () => render(VerifyPage, { token: 'abc', error: 'failed' }), {
+  'en-US': ['Verification failed. Try again.', 'Confirm address'],
+  'pl-PL': ['Weryfikacja nie powiodła się. Spróbuj ponownie.', 'Potwierdź adres'],
+});
+
+inBoth('the verified e-mail', verifySignedOut({ status: 'done' }), {
   'en-US': ['Email verification', 'Your email is verified.', 'Sign in to continue'],
   'pl-PL': ['Weryfikacja adresu e-mail', 'Twój adres e-mail został zweryfikowany.', 'Zaloguj się, aby kontynuować'],
 });
 
-inBoth('the verified e-mail of a signed-in customer', () => render(VerifyPage, { token: 'abc' }), {
+inBoth('the verified e-mail of a signed-in customer', () => render(VerifyPage, { status: 'done' }), {
   'en-US': ['Your email is verified.', 'Go to your account'],
   'pl-PL': ['Twój adres e-mail został zweryfikowany.', 'Przejdź do swojego konta'],
 });
 
-describe('a verification that failed for want of an answer', () => {
-  it('says so in the page language', async () => {
-    verify.fails = true;
-    context.locale = 'pl-PL';
-    const html = await render(VerifyPage, { token: 'abc' });
-    expect(html).toContain('Weryfikacja nie powiodła się.');
-    expect(html).toContain('Potrzebujesz nowego linku?');
-  });
+inBoth('a verification link that was refused', () => render(VerifyPage, { status: 'invalid' }), {
+  'en-US': ['This link is invalid or has expired.', 'Send it again from your account'],
+  'pl-PL': ['Ten link jest nieprawidłowy lub wygasł.', 'Wyślij go ponownie ze swojego konta'],
 });
 
 inBoth('the account security page with 2FA off', () => render(SecurityPage), {

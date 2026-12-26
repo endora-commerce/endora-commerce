@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { pageLanguagePaths } from '../lib/i18n/page-languages';
+import { pageHasOwnPages, pageLanguagePaths } from '../lib/i18n/page-languages';
 import { LocaleSwitcher } from './HeaderPreferenceSwitchers';
 
 /**
@@ -7,6 +7,7 @@ import { LocaleSwitcher } from './HeaderPreferenceSwitchers';
  * server sends (issue #2880), so a visitor without JavaScript, or one who clicks before it has
  * loaded, goes straight there instead of through a redirect.
  */
-export async function PageLocaleSwitcher({ label }: { label: string }): Promise<ReactNode> {
-  return <LocaleSwitcher label={label} paths={await pageLanguagePaths()} />;
+export async function PageLocaleSwitcher(labels: { label: string; homeLabel: string }): Promise<ReactNode> {
+  const [paths, ownPages] = await Promise.all([pageLanguagePaths(), pageHasOwnPages()]);
+  return <LocaleSwitcher {...labels} paths={paths} ownPages={ownPages} />;
 }

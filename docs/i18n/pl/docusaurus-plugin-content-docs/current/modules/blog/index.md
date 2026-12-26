@@ -275,6 +275,22 @@ którym istnieją — które storefront zapisuje jako linki `hreflang` i wykorzy
 języka. Każdy zapis kluczy to jedno audytowane polecenie (`blog.url_keys.update`,
 `blog.url_redirect.delete`).
 
+Stary adres prowadzi do celu jednym przekierowaniem, także bez prefiksu języka. W kanale sprzedaży,
+którego język domyślny ma prefiks ścieżki, adres `/<prefiks>/<klucz>` jest najpierw przekierowywany do
+języka. Przed tym przekierowaniem sklep referencyjny pyta `GET /api/v1/blog/resolve/:key` w języku,
+do którego ono prowadzi:
+
+- `{ kind: "redirect", path, permanent: true }` — dawny klucz: odwiedzający trafia od razu na adres
+  wpisu lub kategorii w tym języku jednym przekierowaniem **308**, także po zmianie prefiksu bloga;
+- `permanent: false` — klucz jest bieżącym kluczem w innym języku kanału, więc adres jest aktualny:
+  przekierowanie do języka działa bez zmian;
+- `{ kind: "entry" }`, czyli bieżący klucz, albo `404 BLOG_POST_NOT_FOUND`: przekierowanie do języka
+  działa bez zmian.
+
+Pytanie ma te same ograniczenia co pytanie o produkty: czeka najwyżej pół sekundy, odpowiedź
+negatywna dla anonimowego odwiedzającego jest pamiętana przez minutę, a po trzech błędach z rzędu
+sklep nie pyta przez pięć sekund. Gdy moduł SEO jest wyłączony, dawny klucz nie przekierowuje.
+
 ## Autorzy
 
 Wpis może wskazać jednego **autora**: administratora wybieranego w edytorze spośród aktywnych
@@ -308,6 +324,7 @@ kolejnych uruchomieniach i odświeża tylko kanoniczną listę uprawnień, gdy s
 | ------ | ------------------------------------- | -------------------------------------------------------- |
 | GET    | `/api/v1/blog/by-channel?page=…`      | `BlogIndexResponse` — strona wpisów (`posts.data`, `posts.pagination`) według `posts_per_page`, kategorie pierwszego poziomu na stronie 1 |
 | GET    | `/api/v1/blog/by-slug?slug=…`         | `BlogBySlugResponse` w postaci unii rozłącznej (kategoria / wpis)     |
+| GET    | `/api/v1/blog/resolve/:key`           | `BlogKeyResolution` — czy klucz jest bieżący, czy został zmieniony, bez treści wpisu |
 | GET    | `/api/v1/blog/tag-by-code?code=…`     | `BlogTagByCodeResponse` — stronicowane wpisy z danym tagiem       |
 | GET    | `/api/v1/blog/posts?page=…&perPage=…&categorySlug=…&tagCode=…&authorId=…` | `{ data: BlogPostCard[], pagination }` — opublikowane wpisy, od najnowszego, strona po stronie |
 | GET    | `/api/v1/blog/routing`                | `BlogRoutingResponse` — prefiks kanału dla każdego języka i dawne prefiksy; `404 BLOG_DISABLED`, gdy blog jest w kanale wyłączony. Odpowiada też w kanale zamkniętym dla niezalogowanych |
@@ -389,8 +406,8 @@ opublikowane wpisy kanału sprzedaży strony w jej języku:
 | Opcja | Znaczenie |
 | --- | --- |
 | Nagłówek | Opcjonalny tytuł, tekst wstępu i przycisk nad wpisami. |
-| Liczba wpisów | Ile wpisów, 1–12 (domyślnie 6). Na karcie **Data**. |
-| Kategoria | Tylko wpisy z tej kategorii; puste oznacza wszystkie. Na karcie **Data**, wybierana spośród kategorii bloga (blok nadal zapisuje slug kategorii, więc blok zapisany wcześniej się nie zmienia). |
+| Liczba wpisów | Ile wpisów, 1–12 (domyślnie 6). Na karcie **Dane**. |
+| Kategoria | Tylko wpisy z tej kategorii; puste oznacza wszystkie. Na karcie **Dane**, wybierana spośród kategorii bloga (blok nadal zapisuje slug kategorii, więc blok zapisany wcześniej się nie zmienia). |
 | Układ | Karuzela (z opcjami karuzeli: liczba slajdów w widoku dla każdego progu, odstęp, efekt, strzałki i kropki) albo siatka (liczba kolumn dla każdego progu). |
 | Etykieta „czytaj więcej” | Tekst linku na każdej karcie. Nowy blok dostaje go w języku edytowanej treści: „Read more” na stronie angielskiej, „Czytaj więcej” na polskiej. |
 

@@ -7,7 +7,7 @@ import {
   type SelfNewsletterStatus,
   type SelfUnsubscribeRequest,
 } from '@endora-commerce/contracts';
-import { apiGet, apiGetForViewer, StorefrontApiError, type RequestContext } from './client';
+import { apiGet, StorefrontApiError, type RequestContext } from './client';
 import { apiMutate, apiGetAuthed } from './mutations';
 import { withReadTimeout } from './read-timeout';
 import { backendBaseUrl } from '../env.mjs';
@@ -61,44 +61,14 @@ export const NEWSLETTER_CONSENTS_API_PATH = '/api/v1/newsletter/consents';
  * definitions that apply to the request's channel, with their text in the page language (the
  * platform default where a language has none), ordered by position.
  *
- * The same for every viewer, so read anonymously — the channel and the language only — from the
- * shared 60 s cache entry, tagged so a definition change drops it. `[]` when the newsletter is
- * absent or the read fails: the surface then shows no consent, and the server decides.
+ * The same for every viewer, so read anonymously from the shared 60 s cache entry, tagged so a
+ * definition change drops it; on a channel closed to anonymous visitors `apiGet` repeats the read
+ * as the signed-in buyer. `[]` is a channel that asks for no consent; `null` is a read that failed:
+ * a form then says that signing up is not possible, never shows without its consents (issue #3178).
  */
-export async function getNewsletterConsents(ctx: RequestContext): Promise<PublicNewsletterConsent[]> {
-  return (await readNewsletterConsents(ctx)) ?? [];
-}
-
-/**
- * {@link getNewsletterConsents} for the newsletter page of the customer account: on a channel closed
- * to anonymous visitors they are read with the customer's session, as that channel refuses any other read.
- */
-export async function getAccountNewsletterConsents(
-  ctx: RequestContext,
-  anonymousAccess: boolean,
-): Promise<PublicNewsletterConsent[]> {
-  if (anonymousAccess) return getNewsletterConsents(ctx);
+export async function getNewsletterConsents(ctx: RequestContext): Promise<PublicNewsletterConsent[] | null> {
   try {
-    const response = await apiGetForViewer<{ data: { items: PublicNewsletterConsent[] } }>(consentsPath(ctx), ctx);
-    return Array.isArray(response.data?.items) ? response.data.items : [];
-  } catch {
-    return [];
-  }
-}
-
-/** The language rides on the URL as well as `Accept-Language`, so each language has its own cache entry. */
-function consentsPath(ctx: RequestContext): string {
-  return `${NEWSLETTER_CONSENTS_API_PATH}${ctx.locale ? `?language=${encodeURIComponent(ctx.locale)}` : ''}`;
-}
-
-/** {@link getNewsletterConsents}, with `null` for a read that failed: `[]` is a channel that asks for no consent. */
-async function readNewsletterConsents(ctx: RequestContext): Promise<PublicNewsletterConsent[] | null> {
-  const anonymous: RequestContext = {
-    ...(ctx.salesChannelCode !== undefined ? { salesChannelCode: ctx.salesChannelCode } : {}),
-    ...(ctx.locale !== undefined ? { locale: ctx.locale } : {}),
-  };
-  try {
-    const response = await apiGet<{ data: { items: PublicNewsletterConsent[] } }>(consentsPath(ctx), anonymous, {
+    const response = await apiGet<{ data: { items: PublicNewsletterConsent[] } }>(consentsPath(ctx), consentsContext(ctx), {
       revalidate: 60,
       tags: [NEWSLETTER_STOREFRONT_CACHE_TAGS.consents],
     });
@@ -108,18 +78,32 @@ async function readNewsletterConsents(ctx: RequestContext): Promise<PublicNewsle
   }
 }
 
+/** What the read is told: the channel, the language and the buyer's session for a closed channel. */
+function consentsContext(ctx: RequestContext): RequestContext {
+  return {
+    ...(ctx.salesChannelCode !== undefined ? { salesChannelCode: ctx.salesChannelCode } : {}),
+    ...(ctx.locale !== undefined ? { locale: ctx.locale } : {}),
+    ...(ctx.viewerSession !== undefined ? { viewerSession: ctx.viewerSession } : {}),
+  };
+}
+
+/** The language rides on the URL as well as `Accept-Language`, so each language has its own cache entry. */
+function consentsPath(ctx: RequestContext): string {
+  return `${NEWSLETTER_CONSENTS_API_PATH}${ctx.locale ? `?language=${encodeURIComponent(ctx.locale)}` : ''}`;
+}
+
 /**
- * Whether a page may offer the public sign-up. Not while the newsletter is absent; not on a
- * channel closed to anonymous visitors, which refuses the sign-up to a signed-in buyer too (they
- * use the newsletter page of their account); and not when the consents cannot be read, so no form
- * stands without its consent text.
+ * Whether a page may offer the public sign-up. Not while the newsletter is absent; on a channel
+ * closed to anonymous visitors only to a signed-in buyer, since it refuses anyone else's sign-up;
+ * and not when the consents cannot be read, so no form stands without its consent text.
  */
 export async function offersNewsletterSignup(
   ctx: RequestContext,
   { anonymousAccess, modules }: { anonymousAccess: boolean; modules: { isPresent(id: 'newsletter'): boolean } },
 ): Promise<boolean> {
-  if (!anonymousAccess || !ctx.salesChannelCode || !modules.isPresent('newsletter')) return false;
-  return (await readNewsletterConsents(ctx)) !== null;
+  if (!ctx.salesChannelCode || !modules.isPresent('newsletter')) return false;
+  if (!anonymousAccess && !ctx.viewerSession) return false;
+  return (await getNewsletterConsents(ctx)) !== null;
 }
 
 /**
@@ -154,12 +138,16 @@ export async function subscribeNewsletter(input: {
   consents?: string[];
   /** Feature 196: the language of the page the consents were shown in. */
   language?: string;
-}): Promise<NewsletterSubscribeResponse> {
+}, options: {
+  /** The buyer's session, on a channel closed to anonymous visitors only (issue #3178): it refuses the sign-up without one. */
+  sessionCookie?: string | undefined;
+} = {}): Promise<NewsletterSubscribeResponse> {
   try {
     const res = await apiMutate<NewsletterSubscribeResponse>({
       method: 'POST',
       path: '/api/v1/newsletter/subscribe',
       body: input,
+      ...(options.sessionCookie ? { sessionCookie: options.sessionCookie } : {}),
     });
     return res.data ?? { status: 'pending' };
   } catch (error) {

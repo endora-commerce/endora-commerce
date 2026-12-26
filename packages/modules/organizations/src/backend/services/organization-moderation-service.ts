@@ -4,6 +4,7 @@ import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-
 import type { CustomerAccountReadPort, EmailMailerPort, OrganizationModerationTrigger } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
+import { ownMailChannelId } from './mail-channel.js';
 import { predefinedRoleIdOn } from './organization-role-store.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 import { makeApproveOrganizationCommand } from '../commands/approve-organization.command.js';
@@ -49,8 +50,8 @@ export {
  * (`specs/188-policy-points/` WP-B).
  *
  * Customer email notifications (approval, rejection) go through the
- * admin-editable transactional template, which resolves them in the
- * recipient's language, and fall back to the English in-code builders below
+ * admin-editable transactional template of the channel the company registered
+ * on, in the recipient's language, and fall back to the English in-code builders below
  * only when the platform holds no definition for the code. The recipient is
  * the Organization's first Customer account holding its *Administrator* role
  * (`specs/170-organization-roles/` WP-03), read through `customer_accounts`'
@@ -119,6 +120,10 @@ export class OrganizationModerationService {
      * builders below.
      */
     private readonly templateEmail: OrgTemplateEmail = noopOrgTemplateEmail,
+    /** The sales channels a company is connected to now; absent, the e-mails go out on the default channel. */
+    private readonly connectedChannels?: (
+      organizationId: string,
+    ) => Promise<ReadonlyArray<{ readonly id: string; readonly active: boolean }>>,
   ) {}
 
   /**
@@ -259,6 +264,11 @@ export class OrganizationModerationService {
     }
   }
 
+  /** The channel whose template the company's e-mail uses ({@link ownMailChannelId}). */
+  private async noticeChannelOf(org: Organization): Promise<string | null> {
+    return ownMailChannelId(org, (await this.connectedChannels?.(org.id)) ?? []);
+  }
+
   private async notifyCustomer(
     org: Organization,
     input: {
@@ -298,31 +308,18 @@ export class OrganizationModerationService {
       () => this.customerAccounts.listByOrganization(org.id, { activeOnly: true }),
     );
     const administratorRoleId = await predefinedRoleIdOn(this.emFactory(), org.id, 'administrator');
-    const recipient = members.find((m) => m.organizationRoleId === administratorRoleId)?.email;
-    if (!recipient) return;
+    const administrator = members.find((m) => m.organizationRoleId === administratorRoleId);
+    if (!administrator?.email) return;
+    const recipient = administrator.email;
     const messageId = `organization.${input.messageIdSuffix}.${org.id}.${org.version}`;
     const meta = { organizationId: org.id, kind: input.messageIdSuffix };
 
     /**
-     * The language this message is written in, and where it comes from
-     * (`specs/093-backend-delivered-prose/` § Out of scope — the seam-B
-     * carve-out).
-     *
-     * Both of these messages were finished Polish sentences composed right
-     * here and handed straight to the transport, so a buyer on an English
-     * sales channel was sent Polish unconditionally. They carry a code now,
-     * and `templateEmailPort` resolves the language from the **system-default
-     * sales channel's `defaultLanguage`**, falling back to `en-US`.
-     *
-     * That is the honest derivation available at this call site and not a
-     * convenience. There is no per-buyer language to read: neither
-     * `CustomerAccountRecord` nor `Organization` carries one, and
-     * `specs/083-buyer-language-resolution/` records the reserved rung for it
-     * as deliberately absent. Nor is the request's language usable — this runs
-     * `afterCommit`, and on the two paths that reach it the request either
-     * belongs to the moderating **administrator**, whose language is not the
-     * recipient's, or does not exist at all, `evaluateModeration` being
-     * driven by an event subscriber.
+     * Issue #3107 — the buyer's own language, recorded on the account at
+     * registration (#652), and the template of the channel the company
+     * registered on. Not the request's: this runs after the commit, and the
+     * request, where there is one, is the moderating administrator's. An account
+     * without a recorded language reads the channel's default.
      *
      * `trySend` answers `false` only for a code with no definition, and then
      * the English builders below send. A message that silently fails to go out
@@ -334,6 +331,8 @@ export class OrganizationModerationService {
       messageId,
       variables: input.variables,
       meta,
+      salesChannelId: await this.noticeChannelOf(org),
+      language: administrator.preferredLanguage,
     });
     if (sentViaTemplate) return;
 

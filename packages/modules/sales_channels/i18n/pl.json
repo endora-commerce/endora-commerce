@@ -97,7 +97,7 @@
   "identity.prefixDefaultLanguage.label": "Prefiks języka domyślnego w adresach URL",
   "identity.prefixDefaultLanguage.hint": "Gdy wyłączone, adresy w języku domyślnym nie mają prefiksu: /p/wiertarka.",
   "identity.prefixDefaultLanguage.prefixesHeading": "Prefiksy języków w adresach sklepu",
-  "identity.prefixDefaultLanguage.urlChangeWarning": "Zapisanie zmieni adresy URL sklepu. Stare adresy są przekierowywane; przeglądarki mogą pamiętać przekierowanie do godziny.",
+  "identity.prefixDefaultLanguage.urlChangeWarning": "Zapisanie zmieni adresy URL sklepu. Stare adresy są przekierowywane na nowe.",
   "list.badge.signInRequired": "Wymaga logowania",
   "actions.openSalesChannels.keywords": "kanał, kanały, sprzedaży",
   "actions.newSalesChannel.keywords": "kanał, sprzedaży",

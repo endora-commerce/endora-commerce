@@ -172,13 +172,14 @@ describe('EmailVerificationService.verify — one Command (issue #2128)', () => 
     ]);
   });
 
-  it('answers the click that lost the race from the stamp the other one left: no child, no submit', async () => {
+  it('answers the click that lost the race from the stamp the other one left: no entry, no submit', async () => {
     const h = harness('active', { isPersonal: true, consumedUnderLock: true, emailVerifiedAt: STAMP });
 
     await expect(h.service.verify(RAW_TOKEN)).resolves.toEqual(FIRST_ANSWER);
 
+    // The Command locked the account through its child, found the token consumed and failed.
     expect(h.runs).toEqual([]);
-    expect(h.order).toEqual([]);
+    expect(h.order).toEqual(['child:customer_account.email_verified:open']);
     expect(h.submitted).toEqual([]);
   });
 
@@ -239,6 +240,21 @@ describe('EmailVerificationService.verify — the address the link was sent to (
   });
 });
 
+describe('EmailVerificationService.verify — a link that a newer one retired (issue #3174)', () => {
+  it('is refused while the address is not verified', async () => {
+    const h = harness('active');
+    Object.assign(h.token, { consumedAt: new Date() });
+    await expect(h.service.verify(RAW_TOKEN)).rejects.toMatchObject({ statusCode: 400, code: 'TOKEN_INVALID_OR_EXPIRED' });
+    expect(h.runs).toEqual([]);
+  });
+
+  it('is refused when it was sent to another address, though the account is verified', async () => {
+    const h = harness('active', { emailVerifiedAt: STAMP });
+    Object.assign(h.token, { consumedAt: new Date(), recipientProof: recipientProofOf(RAW_TOKEN, 'old@example.test') });
+    await expect(h.service.verify(RAW_TOKEN)).rejects.toMatchObject({ statusCode: 400, code: 'TOKEN_INVALID_OR_EXPIRED' });
+  });
+});
+
 describe('EmailVerificationService.verify — the Organization status (issue #1893)', () => {
   it('leaves a pending organization pending: the operator, not the link, approves it', async () => {
     const h = harness('pending_verification');
@@ -271,12 +287,12 @@ describe('EmailVerificationService.verify — the registrant\'s join request (19
     },
   );
 
-  it('claims the token, stamps the account, then submits — all on the Command\'s em', async () => {
+  it('stamps the account, claims the token, then submits — all on the Command\'s em', async () => {
     const h = harness('active', { isPersonal: true });
 
     await h.service.verify(RAW_TOKEN);
 
-    expect(h.order).toEqual(['child:customer_account.email_verified:consumed', 'submit']);
+    expect(h.order).toEqual(['child:customer_account.email_verified:open', 'submit']);
   });
 
   it('submits nothing when the join requests are not composed', async () => {

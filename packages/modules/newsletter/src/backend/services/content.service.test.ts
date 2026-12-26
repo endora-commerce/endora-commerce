@@ -77,7 +77,12 @@ describe('renderNewsletterEmail', () => {
   });
 
   it('adds it to an empty e-mail and leaves one that has it alone', () => {
-    const empty = renderNewsletterEmail({ subject: 'x', content: {}, context: baseContext });
+    const empty = renderNewsletterEmail({
+      subject: 'x', content: {}, context: baseContext,
+      embeds: { blocks: { newsletter_default_footer: textTree('Stored footer') }, templates: {} },
+    });
+    expect(empty.html).not.toContain('Stored footer');
+    expect(empty.text).not.toContain('Stored footer');
     expect(empty.html).toContain('>Unsubscribe</a>');
     const own = renderNewsletterEmail({
       subject: 'x',
@@ -94,8 +99,23 @@ describe('renderNewsletterEmail', () => {
       context: baseContext,
     });
     expect(own.html).toContain('>Leave</a>');
+    expect(own.text).toContain('Our shop. Leave:');
     expect(own.html).not.toContain('subscribed to our newsletter');
     expect(own.text).not.toContain('subscribed to our newsletter');
+  });
+
+  it.each([
+    ['en-US', 'this address is subscribed to our newsletter', 'Unsubscribe'],
+    ['pl-PL', 'zapisano ten adres do naszego newslettera', 'Wypisz się'],
+  ])('explains the newsletter subscription in the default footer (%s)', (language, reason, label) => {
+    const out = renderNewsletterEmail({ subject: 'x', content: defaultFooterTree(), language, context: baseContext });
+    for (const part of [out.html, out.text]) {
+      expect(part).toContain(reason);
+      expect(part).not.toMatch(/your account|Twoim koncie/);
+      expect(part.split(baseContext.unsubscribeUrl)).toHaveLength(2);
+    }
+    expect(out.html).toContain(`>${label}</a>`);
+    expect(out.text).toContain(`${label}: ${baseContext.unsubscribeUrl}`);
   });
 
   it('keeps the shared default footer\'s unsubscribe link, in HTML and in text (#520)', () => {
@@ -115,6 +135,8 @@ describe('renderNewsletterEmail', () => {
       context: baseContext,
     });
     expect(out.html).toContain('href="https://shop.example/newsletter/unsubscribe?token=abc"');
+    expect(out.html).toContain('this address is subscribed to our newsletter');
+    expect(out.text).toContain('this address is subscribed to our newsletter');
     expect(out.html).toContain('>Unsubscribe</a>');
     expect(out.text).toContain('Unsubscribe: https://shop.example/newsletter/unsubscribe?token=abc');
     expect(out.text).not.toContain('<a');

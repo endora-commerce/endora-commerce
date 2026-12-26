@@ -134,7 +134,7 @@
   "settingLabels.pwa.icon_asset_id.name": "Icon source asset id",
   "settingLabels.pwa.icon_asset_id.description": "Source icon from the Assets Library. Empty: built-in placeholder icons.",
   "settingLabels.pwa.caching_enabled.name": "Static-asset caching enabled",
-  "settingLabels.pwa.caching_enabled.description": "The service worker caches static files for faster visits and an offline shell.",
+  "settingLabels.pwa.caching_enabled.description": "The browser keeps static files for faster visits, and pages seen without signing in for when there is no connection.",
   "settingLabels.pwa.push_enabled.name": "Push notifications enabled",
   "settingLabels.pwa.push_enabled.description": "The storefront offers push notifications and delivers them to subscribed devices.",
   "settingLabels.pwa.push_order_status_enabled.name": "Push on order status changes",

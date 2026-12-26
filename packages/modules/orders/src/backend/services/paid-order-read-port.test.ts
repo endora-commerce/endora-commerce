@@ -27,12 +27,13 @@ function order(id: string, payer: string | null, placedAt: string) {
     taxTotal: '23.00',
     discountTotal: '0.00',
     deliveryTotal: '10.00',
-    total: '133.00',
+    total: '137.50',
     currency: 'PLN',
     customerNote: 'S182-NOTE call me',
     deliveryAddress: { recipientName: 'X', street: 'S182-STREET', city: 'W', postalCode: '00-001', country: 'PL', phone: '+48 600 182 182' },
     billingAddress: { recipientName: 'Payer SA', street: 'Płatnika 9', city: 'K', postalCode: '30-001', country: 'PL', phone: null, companyName: 'Payer SA', taxId: 'PL1234567890' },
     deliveryMethodSnapshot: { code: 'dpd', name: 'DPD', cost: 10 },
+    paymentMethodSnapshot: { code: 'cod', name: 'COD', kind: 'pickup', additionalPrice: 4.5 },
   };
 }
 
@@ -45,6 +46,7 @@ const ORDERS = [
 
 function harness() {
   const modes: string[] = [];
+  const linkReads: Array<{ audience: string | null; mode: string }> = [];
   const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
     Object.entries(where).every(([k, v]) => (typeof v === 'object' && v !== null ? true : row[k] === v));
   const em = {
@@ -91,16 +93,32 @@ function harness() {
       listForOrder: async (orderId: string) =>
         orderId === ORDERS[0]!.id ? ([{ id: '00000000-0000-4000-8000-0000000000a9', number: 'FV/1/2026', kind: 'invoice', status: 'ready' }] as never) : [],
     }),
+    lineLinks: {
+      availability: {
+        filterAvailable: async (ids, scope) => {
+          linkReads.push({ audience: scope.audience.organizationId, mode: getTenantContext()?.mode ?? 'none' });
+          return new Set(ids);
+        },
+      },
+      urlKeys: { effectiveKeys: async (ids) => new Map(ids.map((id) => [id, new Map([['pl-PL', 'sruba-m8']])])) },
+    },
   });
-  return { service, modes };
+  return { service, modes, linkReads };
 }
 
 describe('PaidOrderReadService (paidOrderReadPort)', () => {
+  it('names the payment surcharge, so the amounts add up to the total (issue #3253)', async () => {
+    const { service } = harness();
+    const detail = paidOrderDetailSchema.parse(await service.find(Y, ORDERS[0]!.id));
+    expect(detail.paymentSurcharge).toBe(4.5);
+    expect(detail.subtotal + detail.taxTotal + detail.deliveryTotal + detail.paymentSurcharge - detail.discountTotal).toBe(detail.total);
+  });
+
   it('lists only the orders naming the payer, newest first, under a system scope', async () => {
     const { service, modes } = harness();
     const page = await service.list(Y, { limit: 20 });
     expect(page.items.map((o) => o.id)).toEqual([ORDERS[1]!.id, ORDERS[0]!.id]);
-    expect(page.items[0]).toMatchObject({ buyerOrganizationId: X, total: 133, currency: 'PLN', statusLabel: 'New' });
+    expect(page.items[0]).toMatchObject({ buyerOrganizationId: X, total: 137.5, currency: 'PLN', statusLabel: 'New' });
     expect(page.hasMore).toBe(false);
     expect(new Set(modes)).toEqual(new Set(['system']));
   });
@@ -127,6 +145,21 @@ describe('PaidOrderReadService (paidOrderReadPort)', () => {
       invoices: [{ id: '00000000-0000-4000-8000-0000000000a9', number: 'FV/1/2026' }],
       items: [{ quantity: 2, unitPrice: 50, lineTotal: 100 }],
     });
+  });
+
+  it('names the page of each product for the payer who opens it, outside the system scope', async () => {
+    const { service, linkReads } = harness();
+    const reader = { channelId: 'c1', languageCode: 'pl-PL', audience: { organizationId: Y, authenticated: true } };
+    const detail = await service.find(Y, ORDERS[0]!.id, reader);
+    expect(detail!.items.map((it) => it.productSlug)).toEqual(['sruba-m8']);
+    expect(linkReads).toEqual([{ audience: Y, mode: 'none' }]);
+  });
+
+  it('asks the catalogue nothing for a caller that links no line', async () => {
+    const { service, linkReads } = harness();
+    const detail = await service.find(Y, ORDERS[0]!.id);
+    expect(detail!.items[0]).not.toHaveProperty('productSlug');
+    expect(linkReads).toEqual([]);
   });
 
   it('pages by a cursor', async () => {

@@ -453,13 +453,13 @@ export class RfqAdminService {
       rfqs.flatMap((r) => (r.payerOrganizationId ? [r.payerOrganizationId] : [])),
     );
 
-    // Resolve the VAT rate once per distinct Organization (mirrors Orders).
-    const taxRateByOrg = new Map<string, number>();
-    for (const orgId of new Set(rfqs.map((r) => r.organizationId))) {
-      taxRateByOrg.set(orgId, await this.deps.rfqService.taxRateForOrganization(orgId));
-    }
+    // The present rates once per Organization, the products and the ordered quotes' order lines in one read each.
+    const vatByRfq = await this.deps.rfqService.vatOfQuotes(rfqs, (id) =>
+      (itemsByRfq.get(id) ?? []).map((it) => it.productId),
+    );
     const rows = rfqs.map((rfq): QuoteRequestSummary => {
       const rfqItems = itemsByRfq.get(rfq.id) ?? [];
+      const vat = vatByRfq.get(rfq.id)!;
       const customer = customerById.get(rfq.customerAccountId);
       const org = orgById.get(rfq.organizationId);
       // Exact sums (issue #417), the customer list's helper. The list shows
@@ -483,7 +483,8 @@ export class RfqAdminService {
         totalAtAgreedPrice,
         amount,
         agreement,
-        taxRate: taxRateByOrg.get(rfq.organizationId) ?? 0,
+        taxRate: vat.taxRate,
+        taxRateStatus: vat.status,
         // `specs/199-quote-request-parties/` FR-020 — the stored document currency.
         currency: rfq.currency,
         submittedAt: rfq.submittedAt?.toISOString() ?? null,

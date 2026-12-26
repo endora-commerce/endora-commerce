@@ -100,7 +100,7 @@ describe('the comparison and the history name the currency and the contact chang
       'EUR',
     );
     // Owner manual test 2026-12-04, item 7: the money formatter the totals use, not "1.50 EUR".
-    expect(text).toBe('Bolt: price 1,50\u00a0€ → 1,25\u00a0€');
+    expect(text).toBe('Bolt: price €1.50 net → €1.25 net');
     expect(text).not.toContain('1.50 EUR');
   });
 

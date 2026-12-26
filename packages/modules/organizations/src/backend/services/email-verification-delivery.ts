@@ -16,6 +16,7 @@ import {
   JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
   buildJoinRequestConfirmationEmail,
 } from '../email-templates/join-request-defaults.js';
+import { verifyLinkOf } from '../email-templates/verify-link.js';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
 import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
 import type { OrgTemplateEmail } from './org-template-email.js';
@@ -47,8 +48,8 @@ export interface EmailVerificationDeliveryDeps {
   readonly emFactory: () => EntityManager;
   /** `customer_accounts`' port, resolved per call. */
   readonly accounts: () => Pick<CustomerAccountReadPort, 'findById'>;
-  /** The channels an Organization belongs to. */
-  readonly organizationChannelIds: (organizationId: string) => Promise<readonly string[]>;
+  /** The channel of an account's Organization, else the default one: where a request named none. */
+  readonly accountChannelId: (organizationId: string) => Promise<string>;
   /** The channel's URL facts, for the language prefix of the link; `null`: no such channel. */
   readonly channelById: (salesChannelId: string) => Promise<ChannelUrlFacts | null>;
   /** The storefront origin of a channel, without a trailing slash. */
@@ -65,27 +66,32 @@ export class EmailVerificationDelivery {
 
   /**
    * One run of one job. A failure before the e-mail is accepted throws and the
-   * queue retries it, minting again. Earlier links stay valid until they
-   * expire: a customer who asked twice may open either message, and each link
-   * proves the one address it was sent to.
+   * queue retries it, minting again. A new link retires the earlier ones, as a
+   * new password-reset link does: only the message that arrived last works. Once
+   * the e-mail is accepted nothing makes the queue run the job again, so a
+   * progress that could not be recorded sends no second one.
    */
   async deliver(job: EmailVerificationJob, attempt: EmailVerificationDeliveryAttempt): Promise<EmailVerificationDeliveryOutcome> {
     if (attempt.alreadySent) return 'already_sent';
     const account = await this.deps.accounts().findById(job.customerAccountId);
     if (!account || account.deletedAt || account.blockedAt || account.emailVerifiedAt) return 'nothing_to_verify';
 
-    const salesChannelId = job.salesChannelId ?? (await this.deps.organizationChannelIds(account.organizationId))[0] ?? null;
-    const channel = salesChannelId === null ? null : await this.deps.channelById(salesChannelId);
+    const salesChannelId = job.salesChannelId ?? (await this.deps.accountChannelId(account.organizationId));
+    const channel = await this.deps.channelById(salesChannelId);
     const language = job.language ?? account.preferredLanguage ?? null;
     const storefrontBaseUrl = await this.deps.originFor(salesChannelId);
 
     const em = this.deps.emFactory();
     const token = newVerificationToken(account.email);
+    const now = new Date();
+    for (const earlier of await em.find(EmailVerificationToken, { customerAccountId: account.id, consumedAt: null })) {
+      earlier.consumedAt = now;
+    }
     const row = em.create(EmailVerificationToken, {
       customerAccountId: account.id,
       tokenHash: token.tokenHash,
       recipientProof: token.recipientProof,
-      expiresAt: new Date(Date.now() + EMAIL_VERIFICATION_TOKEN_TTL_HOURS * 60 * 60 * 1_000),
+      expiresAt: new Date(now.getTime() + EMAIL_VERIFICATION_TOKEN_TTL_HOURS * 60 * 60 * 1_000),
     });
     // command-coverage-ignore: issues a short-lived, one-shot verification token,
     // as the password reset's queue consumer does; what it proves is recorded when
@@ -98,16 +104,14 @@ export class EmailVerificationDelivery {
       customerAccountId: account.id,
       state: 'awaiting_email_confirmation',
     });
-    const link = {
-      customerAccountId: account.id,
+    const verifyUrl = verifyLinkOf({
       rawToken: token.rawToken,
-      recipientEmail: account.email,
       storefrontBaseUrl,
-      pagePath: (path: string) => storefrontPagePathFor({ path, channel, requestedLanguage: language }),
-    };
+      pagePath: (path) => storefrontPagePathFor({ path, channel, requestedLanguage: language }),
+    });
     const composed: { code: string; message: EmailMailerSendInput; variables: Record<string, unknown> } = joining
-      ? joinRequestMessage(link, joining)
-      : customerMessage(link);
+      ? joinRequestMessage(account, verifyUrl, joining)
+      : customerMessage(account, verifyUrl);
     // Each message is its own: the sender drops one whose id it has seen.
     const message = { ...composed.message, messageId: `${composed.code}:${row.id}` };
     const handled = await this.deps.templateEmail.trySend({
@@ -125,28 +129,33 @@ export class EmailVerificationDelivery {
         this.deps.log.warn({ reason: outcome.reason }, '[organizations] the e-mail verification message was not sent');
       }
     }
-    await attempt.recordSent();
+    try {
+      await attempt.recordSent();
+    } catch (err) {
+      this.deps.log.warn({ err }, '[organizations] a sent e-mail verification message could not be recorded as sent');
+    }
     return 'sent';
   }
 }
 
-type VerificationLink = Parameters<typeof buildCustomerVerificationEmail>[0];
+interface Recipient {
+  readonly id: string;
+  readonly email: string;
+}
 
-function customerMessage(link: VerificationLink) {
-  const message = buildCustomerVerificationEmail(link);
+function customerMessage(account: Recipient, verifyUrl: string) {
   return {
     code: CUSTOMER_EMAIL_VERIFICATION_EMAIL_CODE,
-    message,
-    variables: { verifyUrl: (message.meta as { verifyUrl: string }).verifyUrl },
+    message: buildCustomerVerificationEmail({ customerAccountId: account.id, recipientEmail: account.email, verifyUrl }),
+    variables: { verifyUrl },
   };
 }
 
-function joinRequestMessage(link: VerificationLink, request: OrganizationJoinRequest) {
-  const about = { requestedName: request.requestedName ?? '', taxId: request.requestedTaxId };
-  const message = buildJoinRequestConfirmationEmail({ ...link, ...about });
+function joinRequestMessage(account: Recipient, confirmUrl: string, request: OrganizationJoinRequest) {
+  const variables = { requestedName: request.requestedName ?? '', taxId: request.requestedTaxId, confirmUrl };
   return {
     code: JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
-    message,
-    variables: { ...about, confirmUrl: (message.meta as { confirmUrl: string }).confirmUrl },
+    message: buildJoinRequestConfirmationEmail({ customerAccountId: account.id, recipientEmail: account.email, ...variables }),
+    variables,
   };
 }

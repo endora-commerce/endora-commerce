@@ -13,7 +13,7 @@ decides.
 | | | |
 | --- | --- | --- |
 | `NEXT_PUBLIC_API_BASE_URL` | where a **browser** calls the API | build time |
-| `NEXT_PUBLIC_SITE_URL` | this storefront's own public address: canonical links, the sitemap and `robots.txt` are built from it | build time |
+| `NEXT_PUBLIC_SITE_URL` | this storefront's own public address, the fallback for canonical links, language alternates, `og:url`, structured data and the `llms.txt` page links. Those use the channel's storefront address (its **Storefront URL** setting, else the backend's `STOREFRONT_BASE_URL`), the origin its sitemap lists, and this value only when neither is set. The sitemap and the `robots.txt` sitemap line come from the backend | build time |
 | `NEXT_PUBLIC_SALES_CHANNEL_CODE` | the Sales Channel it sells on | build time |
 | `BACKEND_BASE_URL` | where this storefront's **own server** calls the API — the same API, reached from this machine | run time |
 | `REVALIDATE_SECRET` | the value the API holds under the same name; it is how the API asks this storefront to refresh a cached page | run time |

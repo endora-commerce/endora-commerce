@@ -305,6 +305,8 @@ describe('newsletter subscribe/confirm (US1)', () => {
 
     it('stores the default-language text and language when the requested language has none', async () => {
       settings.mode = 'single';
+      // Reviewed, so that its text is shown as stored (issue #3179).
+      await db.em().execute(`update newsletter_consent_definitions set reviewed_at = now() where code = 'newsletter_marketing'`);
       const email = 'l194@example.com';
       await service.subscribe({ email, salesChannelId: null, consents: { ...GIVES_MARKETING_CONSENT, language: 'de-DE' } });
       const [row] = await records(email);

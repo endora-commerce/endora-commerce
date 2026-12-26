@@ -9,7 +9,7 @@ import {
   type NewsletterSubscriberHookData,
   type TemplateEmailPort,
 } from '@endora-commerce/contracts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { NEWSLETTER_CONFIRMATION_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
@@ -418,17 +418,19 @@ export class NewsletterSubscriberService {
     const language = channel && channelLanguage(channel, page.language);
     const token = await this.deps.optIn.mintConfirmToken(subscriberId, settingsChannelId, signupId, language);
     const url = this.deps.links.confirm(token);
+    // One message per link, named by its digest: the delivery log keeps the id.
+    const messageId = `newsletter-confirm-${createHash('sha256').update(token, 'utf8').digest('hex')}`;
     const handled = await this.deps.templateEmail?.trySend({
       code: NEWSLETTER_CONFIRMATION_EMAIL_CODE,
       to: email,
-      messageId: `newsletter-confirm-${token}`,
+      messageId,
       variables: { confirmUrl: url },
       salesChannelId: page.channelId,
       language,
     });
     if (handled) return;
     const outcome = await this.deps.mailer.send({
-      messageId: `newsletter-confirm-${token}`,
+      messageId,
       to: email,
       subject: 'Confirm your newsletter subscription',
       text: `Please confirm your subscription by opening this link:\n${url}\n`,

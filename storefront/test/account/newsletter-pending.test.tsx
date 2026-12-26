@@ -23,7 +23,6 @@ vi.mock('../../lib/api/newsletter', () => ({
     earlierAddress: state.earlierAddress,
   }),
   getNewsletterConsents: async () => [],
-  getAccountNewsletterConsents: async () => [],
 }));
 
 vi.mock('../../lib/api/account', () => ({

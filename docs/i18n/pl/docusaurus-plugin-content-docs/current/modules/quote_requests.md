@@ -800,6 +800,20 @@ samej zasady, której używają sumy oferty — a tam, gdzie ekran pokazuje ceny
 względem ceny katalogowej. Są przeliczane przy każdej edycji i przeniesieniu pozycji. Ekran
 tworzenia nie pokazuje VAT, więc jego sekcje pokazują liczbę pozycji i wartość netto.
 
+**Która stawka VAT.** Oferta przechowuje ceny netto, a nie stawkę VAT. Dopóki nie stanie się
+zamówieniem, każda pozycja pokazuje stawkę, którą zamówienie złożone teraz naliczyłoby za jej
+produkt: według statusu VAT i kraju rejestracji organizacji oraz reguł podatkowych, które mogą się
+różnić między typami produktów. Pozycja dodana podczas edycji ma stawkę dopiero po zapisaniu zmiany;
+do tego czasu jej sekcja pokazuje tylko wartość netto. Gdy stała się zamówieniem, pokazuje stawki zapisane w pozycjach
+tego zamówienia, także wtedy, gdy status VAT albo reguła podatkowa zmieni się później: w widoku
+szczegółów i na liście, u kupującego i u administratora, oraz w pliku PDF. Jeżeli pozycje mają
+kilka stawek, szczegóły pokazują osobny wiersz VAT dla każdej z nich. Gdy całe zamówienie ma jedną
+stawkę, oferta pokazuje ją także przy produkcie, którego w zamówieniu już nie ma. Jeżeli stawek nie
+da się odczytać — zamówienie nie ma już pozycji, produktu z oferty nie ma w zamówieniu z kilkoma
+stawkami albo moduł zamówień jest wyłączony — oferta pokazuje kwoty netto bez VAT. W API mówi o tym pole `taxRateStatus`: `single`
+(`taxRate` dotyczy każdej pozycji), `mixed` (`taxRate` wynosi `0`, a stawkę ma każda pozycja) albo
+`unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką).
+
 **Zapis.** Grupowanie zapisuje ten sam przycisk, który zapisuje pozycje — **Zapisz rewizję** albo
 przycisk tworzenia — w tym samym zapisie, z tym samym sprawdzeniem współbieżności, i jest ono
 utrwalane we wpisie audytu tego zapisu (`quote_request.modify` albo
@@ -1418,9 +1432,11 @@ realizacji* sklepu). Sumy: razem wg cennika, rabaty, razem netto, stawka VAT, VA
   ma wartość* znika, gdy nikt nie dostał rabatu.
 - Pola wyróżnione pogrubieniem są **wewnętrzne**: klienci nie widzą ich w innych miejscach. Szablon
   może je drukować, a edytor oznacza każdą kolumnę, wpis szczegółów i sumę, która to robi.
-- **VAT** jest liczony od sumy netto według jednej stawki VAT oferty, a `brutto = netto + VAT`, jak
-  na ekranach oferty; kolumna VAT pozycji jest zaokrąglana dla każdej pozycji osobno i może różnić
-  się od sumy VAT o grosz.
+- **VAT** jest liczony osobno dla każdej stawki, od sumy netto przy tej stawce, a
+  `brutto = netto + VAT`, jak na ekranach oferty; kolumna VAT pozycji jest zaokrąglana dla każdej
+  pozycji osobno i może różnić się od sumy VAT o grosz. Oferta otwarta drukuje
+  obecną stawkę każdego produktu, a oferta, która stała się zamówieniem, stawki tego zamówienia; *stawka VAT* w sumach nie ma wartości, gdy stawek jest kilka, a gdy nie da
+  się ich odczytać, VAT nie jest drukowany.
 - Nazwa produktu, SKU i atrybuty są odczytywane z katalogu w chwili tworzenia PDF. Nazwa to nazwa
   produktu w języku układu w kanale sprzedaży oferty (w kanale domyślnym systemu, gdy oferta nie ma
   kanału) — angielski układ oferty złożonej po polsku drukuje więc nazwy angielskie. Zapisana w

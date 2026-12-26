@@ -80,6 +80,11 @@ export interface OrderItem {
   groupId?: string | null;
   /** Feature 159 — 0-based order within the line's section. */
   position?: number;
+  /**
+   * The product's URL key now; `null` when its page cannot be opened here.
+   * Absent on the lists and on an older backend, which is read as `null`.
+   */
+  productSlug?: string | null | undefined;
 }
 
 /** Feature 159 — a named group of an order's lines, read-only after placement. */
@@ -117,6 +122,8 @@ export interface OrderSummary {
   taxTotal: number;
   discountTotal: number;
   deliveryTotal: number;
+  /** The payment method's surcharge, part of `total`; absent on an older backend. */
+  paymentSurcharge?: number;
   total: number;
   currency: string;
   customerNote: string | null;

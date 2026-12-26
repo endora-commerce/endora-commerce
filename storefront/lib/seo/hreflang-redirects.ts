@@ -1,8 +1,9 @@
 import { matchRedirect, type CompiledRedirectMap, type RedirectRequest } from '@endora-commerce/contracts/url-redirect-matcher';
 import { isLanguageNeutral, parseLocalePath, type UrlLanguageState } from '../i18n/locale-path';
-import { createRedirectMapReader } from '../redirects/redirect-map';
+import { createRedirectMapReader, type RedirectMapRead } from '../redirects/redirect-map';
 import { PROCESS_READER_DEPS } from './crawler-policy';
 import { getServerContext } from '../server-context';
+import { pairedAlternates } from './paired-alternates';
 
 /**
  * Issue #3041 — a page's `hreflang` alternates name no address that a **public** URL redirect rule
@@ -137,12 +138,40 @@ export function createAlternatesFilter(deps: AlternatesFilterDeps): AlternatesFi
   };
 }
 
+/**
+ * Whether a page may redirect to `url`, another address of its own (issue #3211): only when no public
+ * rule covers that address, because the rule may lead straight back here. A map that cannot be read
+ * within {@link ALTERNATES_MAP_BUDGET_MS} counts as a rule; a channel without redirects has none.
+ */
+export async function mayRedirectTo(
+  url: string,
+  facts: LanguageFacts,
+  read: Promise<RedirectMapRead>,
+  delay: (ms: number) => Promise<void>,
+): Promise<boolean> {
+  const known = await Promise.race([
+    read.catch(() => ({ kind: 'unknown' }) as const),
+    delay(ALTERNATES_MAP_BUDGET_MS).then(() => ({ kind: 'unknown' }) as const),
+  ]);
+  if (known.kind === 'none') return true;
+  return known.kind === 'map' && !covered(known.map, url, facts);
+}
+
 const reader = createRedirectMapReader(PROCESS_READER_DEPS);
 const processFilter = createAlternatesFilter({ readMap: (channelCode) => reader.read(channelCode), delay: PROCESS_READER_DEPS.delay });
+
+/** {@link mayRedirectTo} for the request being rendered, on its sales channel. */
+export async function mayRedirectWithinPage(url: string): Promise<boolean> {
+  const { ctx, urlState } = await getServerContext();
+  return mayRedirectTo(url, urlState, reader.readKnown(ctx?.salesChannelCode), PROCESS_READER_DEPS.delay);
+}
 
 /**
  * A page's `alternates.languages` for the request being rendered, less the addresses a public URL
  * redirect rule covers on its sales channel. Every page that writes `hreflang` passes them here.
+ *
+ * Issue #3208 — and none at all unless two languages or more are left, map or no map, as the sitemap
+ * writes no alternates for a page listed in one language (`paired-alternates.ts`).
  */
 export async function withoutRedirectedAlternates<T extends Alternates | undefined>(
   languages: T,
@@ -151,6 +180,6 @@ export async function withoutRedirectedAlternates<T extends Alternates | undefin
   // The request's sales channel: the one the middleware stamped, else the channel the server
   // context resolved — the same channel the middleware's copy of the map is read for.
   const { ctx, urlState } = await getServerContext();
-  if (urlState.languages.length === 0) return languages;
-  return processFilter(languages, { channelCode: ctx?.salesChannelCode, state: urlState });
+  if (urlState.languages.length === 0) return pairedAlternates(languages);
+  return pairedAlternates(await processFilter(languages, { channelCode: ctx?.salesChannelCode, state: urlState }));
 }

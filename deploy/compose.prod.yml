@@ -94,6 +94,9 @@ x-backend-env: &backend-env
   # see deploy/.env.prod.example for why 1 is the answer here.
   TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-}
   TRUSTED_PROXY_ADDRESSES: ${TRUSTED_PROXY_ADDRESSES:-}
+  # Requests a minute from one client address; every page the storefront renders
+  # counts as one client. Unset, the limit is 1000 — see deploy/.env.prod.example.
+  BACKEND_RATE_LIMIT_MAX: ${BACKEND_RATE_LIMIT_MAX:-}
   # Demo instances that publish an administrator password ONLY: `off` switches
   # off the account-wide limit on wrong administrator passwords. Unset, the
   # limit is on — see deploy/.env.prod.example.

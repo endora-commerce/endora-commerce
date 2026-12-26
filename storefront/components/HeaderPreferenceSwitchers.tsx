@@ -6,6 +6,7 @@ import { CurrencyPicker } from '../lib/dictionary/pickers/CurrencyPicker';
 import { useDictionary } from '../lib/dictionary/DictionaryProvider';
 import { useUrlLanguageState } from '../lib/i18n/localized-link';
 import { localizePath, stripLocalePrefix } from '../lib/i18n/locale-path';
+import { PAGE_LANGUAGE_PATHS_ATTRIBUTE } from '../lib/i18n/page-language-paths-attribute';
 import type { PageLanguagePaths } from '../lib/i18n/page-languages';
 
 /**
@@ -21,8 +22,11 @@ import type { PageLanguagePaths } from '../lib/i18n/page-languages';
  * its Polish one, so each option leads to the page's own address in that language: the
  * server renders it from `paths` (issue #2880), and after a client-side navigation, which
  * does not render the header again, it comes from the page's `<link rel="alternate"
- * hreflang>`. Only a page that names neither gets its own path with the prefix swapped.
- * The query (filters, a page number, a variant) is kept on every option. Following an
+ * hreflang>` or its marker. A language the page is known not to have leads to that
+ * language's home page (issue #3040). Only a page that names no address at all gets its
+ * own path with the prefix swapped.
+ * The query (filters, a page number, a variant) is kept on every option, except the page number
+ * of a blog list, whose pages differ per language. Following an
  * option also writes the `lang` cookie (OR-11), which chooses where the next
  * unprefixed visit is sent; the click handler never cancels the navigation.
  */
@@ -44,8 +48,9 @@ function setPreferenceCookie(name: string, value: string): void {
 
 /**
  * The path, query and fragment of an alternate's `href`. The head's alternates are
- * absolute on the configured site URL (`metadataBase`); the switcher keeps the visitor
- * on the origin they are on, which may be another host serving the channel.
+ * absolute on the page's origin (`metadataBase`: the channel's storefront origin, else
+ * the build-time site URL); the switcher keeps the visitor on the origin they are on,
+ * which may be another host serving the channel.
  */
 export function alternatePath(href: string): string | null {
   try {
@@ -70,24 +75,63 @@ function documentAlternates(): Record<string, string> {
 
 const NO_PATHS: PageLanguagePaths = {};
 
+/** The paths the page itself names (`PageLanguagePathsMarker`). */
+function documentPaths(): PageLanguagePaths {
+  const marker = document.querySelector(`[${PAGE_LANGUAGE_PATHS_ATTRIBUTE}]`);
+  try {
+    return (JSON.parse(marker?.getAttribute(PAGE_LANGUAGE_PATHS_ATTRIBUTE) ?? '{}') as PageLanguagePaths | null) ?? NO_PATHS;
+  } catch {
+    return NO_PATHS;
+  }
+}
+
 /** `path` with the page's query, unless it carries one of its own. */
 function withSearch(path: string, search: string): string {
   return path.includes('?') ? path : `${path}${search}`;
 }
 
-function LocaleLinks({ label, search, paths }: { label: string; search: string; paths: PageLanguagePaths }): ReactNode {
+/** `search` without the page number. */
+function withoutPageNumber(search: string): string {
+  const params = new URLSearchParams(search);
+  if (!params.has('page')) return search;
+  params.delete('page');
+  const rest = params.toString();
+  return rest ? `?${rest}` : '';
+}
+
+/** On the pager of a list whose pages differ per language (the blog's). */
+export const OWN_PAGES_ATTRIBUTE = 'data-own-pages-per-language';
+
+interface LocaleLinksProps {
+  label: string;
+  homeLabel: string;
+  search: string;
+  paths: PageLanguagePaths;
+  /** Whether page 5 of this list is another page, or none, in another language (issue #3042). */
+  ownPages: boolean;
+}
+
+function LocaleLinks({ label, homeLabel, search: pageSearch, paths, ownPages }: LocaleLinksProps): ReactNode {
   const state = useUrlLanguageState();
   const pathname = usePathname() ?? '/';
   const dictionary = useDictionary();
   const [alternates, setAlternates] = useState<Record<string, string>>({});
+  const [pagePaths, setPagePaths] = useState(NO_PATHS);
+  const [pagerOwnPages, setPagerOwnPages] = useState(false);
   useEffect(() => {
     setAlternates(documentAlternates());
-  }, [pathname, search]);
+    setPagePaths(documentPaths());
+    setPagerOwnPages(document.querySelector(`[${OWN_PAGES_ATTRIBUTE}]`) !== null);
+  }, [pathname, pageSearch]);
   // The server's paths belong to the page they were rendered with. The header stays as it is when
   // the visitor moves on, so on any other page they no longer apply.
   const [rendered, setRendered] = useState({ paths, pathname });
   if (rendered.paths !== paths) setRendered({ paths, pathname });
   const serverPaths = rendered.pathname === pathname ? paths : NO_PATHS;
+  const knownPaths = Object.keys(serverPaths).length > 0 ? serverPaths : pagePaths;
+  const languagesKnown = Object.keys(knownPaths).length > 0;
+  // The blog's list in another language starts at its first page.
+  const search = pagerOwnPages || (ownPages && rendered.pathname === pathname) ? withoutPageNumber(pageSearch) : pageSearch;
 
   if (state.languages.length < 2) return null;
   const logicalPath = stripLocalePrefix(pathname, state);
@@ -99,9 +143,12 @@ function LocaleLinks({ label, search, paths }: { label: string; search: string; 
       <ul>
         {state.languages.map((language) => {
           const code = language.languageCode;
-          const served = serverPaths[code];
+          const served = knownPaths[code];
           const own = alternates[code.toLowerCase()] ?? (served ? alternatePath(served) : null);
-          const href = own ? withSearch(own, search) : localizePath(`${logicalPath}${search}`, state, code);
+          // The page does not exist in this language, so its address there would answer "not found".
+          const toHome = !own && languagesKnown && code !== state.current;
+          const swapped = localizePath(toHome ? '/' : `${logicalPath}${search}`, state, code);
+          const href = own ? withSearch(own, search) : swapped;
           return (
             <li key={code}>
               <a
@@ -112,6 +159,7 @@ function LocaleLinks({ label, search, paths }: { label: string; search: string; 
                 onClick={() => setPreferenceCookie('lang', code)}
               >
                 {nativeLabel(code)}
+                {toHome ? <span className="sr-only" lang={state.current}>{`, ${homeLabel}`}</span> : null}
               </a>
             </li>
           );
@@ -121,24 +169,29 @@ function LocaleLinks({ label, search, paths }: { label: string; search: string; 
   );
 }
 
-function LocaleLinksWithSearch({ label, paths }: { label: string; paths: PageLanguagePaths }): ReactNode {
+function LocaleLinksWithSearch({ paths, ownPages, ...labels }: Omit<LocaleLinksProps, 'search'>): ReactNode {
   const params = useSearchParams();
   const query = params?.toString() ?? '';
-  return <LocaleLinks label={label} search={query ? `?${query}` : ''} paths={paths} />;
+  return <LocaleLinks {...labels} search={query ? `?${query}` : ''} paths={paths} ownPages={ownPages} />;
 }
 
 /** The language switcher: one link per channel language; hidden for a single-language channel. */
 export function LocaleSwitcher({
-  label,
   paths = NO_PATHS,
+  ownPages = false,
+  ...labels
 }: {
   label: string;
+  /** Said after a language whose link leads to the home page, for screen readers. */
+  homeLabel: string;
   /** The page's own path per language, from the server (`pageLanguagePaths`); empty when it has none. */
   paths?: PageLanguagePaths;
+  /** From the server too (`pageHasOwnPages`): the list's page number means nothing in another language. */
+  ownPages?: boolean;
 }): ReactNode {
   return (
-    <Suspense fallback={<LocaleLinks label={label} search="" paths={paths} />}>
-      <LocaleLinksWithSearch label={label} paths={paths} />
+    <Suspense fallback={<LocaleLinks {...labels} search="" paths={paths} ownPages={ownPages} />}>
+      <LocaleLinksWithSearch {...labels} paths={paths} ownPages={ownPages} />
     </Suspense>
   );
 }

@@ -52,6 +52,7 @@ import {
 import type { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterSelfService } from './services/self.service.js';
 import { NewsletterConsentCatalog } from './services/consent-catalog.service.js';
+import { readPrivacyPolicyUrl } from './services/privacy-policy-link.js';
 import { NewsletterConsentDefinitionService } from './services/consent-definition.service.js';
 import { registerNewsletterStorefrontRoutes } from './routes.storefront.js';
 import { registerNewsletterAdminRoutes } from './routes.admin.js';
@@ -261,6 +262,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     emFactory: options.emFactory,
     membership: options.consents.membership,
     languages: options.consents.languages,
+    privacyPolicyUrl: (channelId) => readPrivacyPolicyUrl(options.settings, channelId),
   });
 
   const subscribers = new NewsletterSubscriberService({

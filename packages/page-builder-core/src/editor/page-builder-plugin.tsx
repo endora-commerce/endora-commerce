@@ -6,6 +6,7 @@ import { FieldsTabPanel } from './fields-tab-panel.js';
 import { PageBuilderComponentOverlay } from './page-builder-component-overlay.js';
 import { PageBuilderOutline } from './page-builder-outline.js';
 import { PreviewViewportBridge } from './preview-viewport-bridge.js';
+import { usePageBuilderPuck } from './use-page-builder-puck.js';
 import { renderResponsiveNumberField, renderResponsiveSelectField } from '../fields/responsive-field-types.js';
 
 /** Stable references — recreating these remounts Puck fields and drops input focus. */
@@ -27,13 +28,21 @@ const STABLE_OUTLINE_OVERRIDE = ({ children }: { children: ReactNode }): ReactEl
   <PageBuilderOutline>{children}</PageBuilderOutline>
 );
 
-const STABLE_COMPONENT_OVERLAY_OVERRIDE = (props: {
+interface ComponentOverlayProps {
   children: ReactNode;
   hover: boolean;
   isSelected: boolean;
   componentId: string;
   componentType: string;
-}): ReactElement => <PageBuilderComponentOverlay {...props} />;
+}
+
+/** The badge names the block as the palette does, in the admin's language. */
+function LabelledComponentOverlay(props: ComponentOverlayProps): ReactElement {
+  const label = usePageBuilderPuck((s) => s.config.components[props.componentType]?.label);
+  return <PageBuilderComponentOverlay {...props} label={label} />;
+}
+
+const STABLE_COMPONENT_OVERLAY_OVERRIDE = (props: ComponentOverlayProps): ReactElement => <LabelledComponentOverlay {...props} />;
 
 const STABLE_PUCK_OVERRIDE = ({ children }: { children: ReactNode }): ReactElement => (
   <PreviewViewportBridge>{children}</PreviewViewportBridge>

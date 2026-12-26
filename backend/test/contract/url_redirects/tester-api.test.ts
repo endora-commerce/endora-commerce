@@ -193,7 +193,8 @@ describe('url_redirects tester API (213 T104)', () => {
     expect(res.statusCode, res.body).toBe(200);
     const data = urlRedirectSimulateResponseSchema.parse(res.json()).data;
     expect(data.rows[0]).toMatchObject({ tier: 'public', firstStatus: 301, hops: 1, finalUrl: `/new-${tag}`, outcome: 'pass' });
-    expect(data.rows[1]).toMatchObject({ tier: 'none', hops: 0, outcome: 'pass' });
+    expect(data.rows[1]).toMatchObject({ tier: 'none', hops: 0, outcome: 'no_rule' });
+    expect(data.counts).toMatchObject({ total: 2, passed: 1, noRule: 1 });
     expect(await countRuns()).toBe(runs);
     expect(await h.em().count(AuditLogEntry, { action: { $like: 'url_redirect.test_run%' } })).toBe(audits);
 

@@ -14,6 +14,7 @@ import { memberSession } from '../../../lib/commerce-permissions';
 import { filedByColleague, mayStartReturn } from '../../../lib/returns/returnForm';
 import { signedOutReturnsTarget } from '../../../lib/returns/guest';
 import { getGuestAvailability } from '../../../lib/api/returns-guest';
+import { TableScroll } from '../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -36,10 +37,10 @@ export default async function ReturnsListPage(): Promise<ReactNode> {
     const { ctx } = await getServerContext();
     return await localeRedirect(signedOutReturnsTarget('/returns', await getGuestAvailability({ ctx })));
   }
-  const [cases, me] = await Promise.all([listMyReturns(session), getMe(session).catch(() => null)]);
+  const { locale, ctx } = await getServerContext();
+  const [cases, me] = await Promise.all([listMyReturns(session, ctx), getMe(session).catch(() => null)]);
   const viewerId = me?.customerAccount.id;
   const mayStart = mayStartReturn(memberSession(me));
-  const { locale } = await getServerContext();
   const t = tForLocale(locale);
 
   return (
@@ -53,59 +54,61 @@ export default async function ReturnsListPage(): Promise<ReactNode> {
       {cases.length === 0 ? (
         <p>{t('account.returns.empty')}</p>
       ) : (
-        <table className="b2b-account__table">
-          <thead>
-            <tr>
-              <th>{t('account.returns.col.submitted')}</th>
-              <th>{t('returns.list.case')}</th>
-              <th>{t('returns.list.product')}</th>
-              <th>{t('account.returns.col.kind')}</th>
-              <th>{t('account.common.status')}</th>
-              <th className="text-right">{t('account.returns.col.refund')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cases.map((c) => (
-              <tr key={c.id}>
-                <td>{new Date(c.submittedAt).toLocaleDateString(locale)}</td>
-                <td>
-                  {/* 180 D-4, R-3.7 — the reference names the case, never a dash. */}
-                  <LocalizedLink href={`/returns/${c.id}`} className="b2b-account__link">{c.reference ?? c.rmaNumber ?? t('account.common.open')}</LocalizedLink>
-                  {filedByColleague(c.customerAccountId, viewerId) ? (
-                    <span className="block text-[12px] text-muted">{t('account.returns.filedByColleague')}</span>
-                  ) : null}
-                </td>
-                <td>
-                  {c.productLabel ?? '—'}
-                  {(c.lineCount ?? 1) > 1 ? ` ${format(t('returns.list.more'), { count: String((c.lineCount ?? 1) - 1) })}` : ''}
-                  {c.offPlatform ? (
-                    <span className="block text-[12px] text-muted">
-                      {t('returns.boughtElsewhere')}
-                      {c.purchaseDate
-                        ? ` · ${format(t('returns.list.purchased'), {
-                            date: new Date(`${c.purchaseDate}T00:00:00Z`).toLocaleDateString(locale, { timeZone: 'UTC' }),
-                          })}`
-                        : ''}
-                    </span>
-                  ) : null}
-                </td>
-                <td>{codeLabel(t, 'returns.new.kind', c.kind)}</td>
-                <td>{c.statusLabel}</td>
-                <td className="text-right">
-                  {c.offPlatform ? (
-                    // No order, no money (FR-B36): a dash for the eye, the words for a screen reader.
-                    <>
-                      <span aria-hidden="true">—</span>
-                      <span className="sr-only">{t('returns.list.notApplicable')}</span>
-                    </>
-                  ) : (
-                    formatMoney(c.totalRefundAmount, c.currency)
-                  )}
-                </td>
+        <TableScroll label={t('account.returns.heading')}>
+          <table className="b2b-account__table">
+            <thead>
+              <tr>
+                <th>{t('account.returns.col.submitted')}</th>
+                <th>{t('returns.list.case')}</th>
+                <th>{t('returns.list.product')}</th>
+                <th>{t('account.returns.col.kind')}</th>
+                <th>{t('account.common.status')}</th>
+                <th className="text-right">{t('account.returns.col.refund')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {cases.map((c) => (
+                <tr key={c.id}>
+                  <td>{new Date(c.submittedAt).toLocaleDateString(locale)}</td>
+                  <td>
+                    {/* 180 D-4, R-3.7 — the reference names the case, never a dash. */}
+                    <LocalizedLink href={`/returns/${c.id}`} className="b2b-account__link">{c.reference ?? c.rmaNumber ?? t('account.common.open')}</LocalizedLink>
+                    {filedByColleague(c.customerAccountId, viewerId) ? (
+                      <span className="block text-[12px] text-muted">{t('account.returns.filedByColleague')}</span>
+                    ) : null}
+                  </td>
+                  <td>
+                    {c.productLabel ?? '—'}
+                    {(c.lineCount ?? 1) > 1 ? ` ${format(t('returns.list.more'), { count: String((c.lineCount ?? 1) - 1) })}` : ''}
+                    {c.offPlatform ? (
+                      <span className="block text-[12px] text-muted">
+                        {t('returns.boughtElsewhere')}
+                        {c.purchaseDate
+                          ? ` · ${format(t('returns.list.purchased'), {
+                              date: new Date(`${c.purchaseDate}T00:00:00Z`).toLocaleDateString(locale, { timeZone: 'UTC' }),
+                            })}`
+                          : ''}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td>{codeLabel(t, 'returns.new.kind', c.kind)}</td>
+                  <td>{c.statusLabel}</td>
+                  <td className="text-right">
+                    {c.offPlatform ? (
+                      // No order, no money (FR-B36): a dash for the eye, the words for a screen reader.
+                      <>
+                        <span aria-hidden="true">—</span>
+                        <span className="sr-only">{t('returns.list.notApplicable')}</span>
+                      </>
+                    ) : (
+                      formatMoney(c.totalRefundAmount, c.currency, locale)
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </div>
   );

@@ -87,7 +87,7 @@ describe('blog links come from the payload (feature 171)', () => {
       },
       posts: { data: [POST_CARD], pagination: PAGINATION },
     };
-    const html = renderToString(<BlogCategoryPage payload={category} locale="pl-PL" />);
+    const html = renderToString(<BlogCategoryPage origin="https://shop.example.com/" payload={category} locale="pl-PL" />);
     expect(hrefs(html)).toEqual(
       expect.arrayContaining([`${BASE}/wydarzenia`, `${BASE}/porady`, `${BASE}/nowosci`, `${BASE}/nowosci?page=3`]),
     );
@@ -103,7 +103,7 @@ describe('blog links come from the payload (feature 171)', () => {
         { name: 'DIY', url: `${BASE}/tag/diy` },
       ],
     };
-    const html = renderToString(<BlogTagPage payload={tag} locale="pl-PL" />);
+    const html = renderToString(<BlogTagPage origin="https://shop.example.com/" payload={tag} locale="pl-PL" />);
     expect(hrefs(html)).toEqual(expect.arrayContaining([`${BASE}/porady`, `${BASE}/tag/diy`]));
     expectNoBlogRoute(html);
   });
@@ -133,7 +133,7 @@ describe('blog links come from the payload (feature 171)', () => {
       },
     };
     const html = renderToString(
-      <BlogPostPage presence={ALL_PRESENT} payload={post} language="pl-PL" locale="pl-PL" relatedProducts={[]} salesChannelCode="b2b" />,
+      <BlogPostPage origin="https://shop.example.com/" presence={ALL_PRESENT} payload={post} language="pl-PL" locale="pl-PL" relatedProducts={[]} salesChannelCode="b2b" />,
     );
     expect(hrefs(html)).toEqual(expect.arrayContaining([BASE, `${BASE}/tag/diy`, `${BASE}/porady`]));
     expect(html).toContain(`${BASE}/jak-wybrac`);

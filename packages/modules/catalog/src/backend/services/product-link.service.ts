@@ -18,6 +18,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { Product } from '../entities/product.entity.js';
 import { ProductLink, type ProductLinkKind, type StoredProductLinkKind } from '../entities/product-link.entity.js';
 import { isPublicLinkKind, publicLinkKindWhere } from './public-link-kinds.js';
+import { vatRateFieldFor, type BuyerVatRates } from './product-vat-rates.js';
 import { resolvePrimaryAssetUrls } from './primary-asset-url.js';
 import { viewerOrganizationFor, pricingViewerFields } from './viewer-organization.js';
 import { availableAmong, toScopeChannel } from './product-availability.service.js';
@@ -27,6 +28,8 @@ import {
   loadChannelOverridesByProduct,
 } from './storefront-value-overrides.js';
 interface StorefrontContext {
+  /** Issue #3164 — the buyer's VAT rates; absent, a link carries none. */
+  vatRates?: BuyerVatRates | undefined;
   /**
    * The request's resolved sales channel (feature 053 / FR-002). Always
    * present — the canonical resolver guarantees a concrete channel — so
@@ -125,6 +128,8 @@ export interface StorefrontLinkSummary {
     name: string;
     primaryAssetUrl: string | null;
     price: { amount: number; currency: string } | null;
+    /** Issue #3164 — the buyer's rate for this product; `null` where resolving it failed. */
+    vatRate?: number | null;
   };
 }
 
@@ -508,6 +513,7 @@ export class ProductLinkService {
     // Feature 174 — the tile's name at the request's (C, L): C×L → C → Global.
     const overrideCtx = { channelId: channel.id, languageCode: scopeLanguage };
 
+    const vatRateOf = await vatRateFieldFor(ctx.vatRates, visibleTargets);
     const out: StorefrontLinkSummary[] = [];
     for (const link of rows) {
       if (!visibleIds.has(link.targetProductId)) continue;
@@ -528,6 +534,7 @@ export class ProductLinkService {
           name,
           primaryAssetUrl: assetUrlByProductId.get(target.id) ?? null,
           price,
+          ...vatRateOf(target),
         },
       });
     }

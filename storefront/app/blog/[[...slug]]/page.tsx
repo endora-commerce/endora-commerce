@@ -14,6 +14,8 @@ import {
   getBlogRelatedProducts,
   getBlogTagByCode,
 } from '../../../lib/api/blog';
+import { PageLanguagePathsMarker } from '../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
@@ -25,6 +27,7 @@ import { localizedAlternates } from '../../../lib/i18n/navigation';
 import { stripLocalePrefix } from '../../../lib/i18n/locale-path';
 import { format } from '../../../lib/i18n/format';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { pageOrigin } from '../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug?: string[] }>;
@@ -191,15 +194,17 @@ export default async function BlogCatchAllPage({
   // /blog → index
   if (!slug || slug.length === 0) {
     const payload = await getBlogIndex(ctx, readPage(sp));
-    if (!payload || pastLastPage(payload.posts?.pagination)) return notFoundOrRedirect();
+    if (!payload) return notFoundOrRedirect();
+    if (pastLastPage(payload.posts?.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
     return <BlogIndexPage payload={payload} locale={locale} />;
   }
 
   // /blog/tag/<code> → tag view
   if (slug[0] === 'tag' && slug.length === 2) {
     const payload = await getBlogTagByCode(slug[1] as string, ctx, readPage(sp));
-    if (!payload || pastLastPage(payload.posts.pagination)) return notFoundOrRedirect();
-    return <BlogTagPage payload={payload} locale={locale} />;
+    if (!payload) return notFoundOrRedirect();
+    if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
+    return <BlogTagPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
   }
 
   // /blog/<slug> → category | post (one slug only at v1)
@@ -209,21 +214,30 @@ export default async function BlogCatchAllPage({
     // Feature 171 — a former key, or a base slug of a language with its own key.
     if (payload.kind === 'redirect') permanentRedirect(payload.path);
     if (payload.kind === 'category') {
-      if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect();
-      return <BlogCategoryPage payload={payload} locale={locale} />;
+      if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
+      return (
+        <>
+          <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
+          <BlogCategoryPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />
+        </>
+      );
     }
     // Issue #590 — the related products are read as the viewer, here, and not
     // in the post payload, which is cached for every visitor.
     const relatedProducts = await getBlogRelatedProducts(payload.post.relatedProductIds, ctx, modules);
     return (
-      <BlogPostPage
-        payload={payload}
-        language={language}
-        locale={locale}
-        relatedProducts={relatedProducts}
-        salesChannelCode={ctx.salesChannelCode}
-        presence={moduleActionPresence(modules)}
-      />
+      <>
+        <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
+        <BlogPostPage
+          payload={payload}
+          language={language}
+          locale={locale}
+          relatedProducts={relatedProducts}
+          salesChannelCode={ctx.salesChannelCode}
+          presence={moduleActionPresence(modules)}
+          origin={(await pageOrigin()).toString()}
+        />
+      </>
     );
   }
 

@@ -37,6 +37,10 @@ describe('the e-mail address row (#3174)', () => {
     expect(html).not.toContain('role="alert"');
   });
 
+  it('lets a long address wrap, which stands in the row and in the answer', () => {
+    expect(render({ sent: true })).toMatch(/<td class="\[overflow-wrap:anywhere\]">/);
+  });
+
   it('a verified address has nothing to send', () => {
     const html = render({ verified: true, sent: true, failed: true });
     expect(html).toContain('(verified)');

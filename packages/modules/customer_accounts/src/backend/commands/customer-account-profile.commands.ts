@@ -13,6 +13,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { retireResetTokens } from '../services/credential-withdrawal.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { changedKeys } from '../services/customer-account-audit-state.js';
 
@@ -92,6 +93,8 @@ export function makeUpdateCustomerAccountProfileCommand(input: {
           }
           account.email = nextEmail;
           account.emailVerifiedAt = null;
+          // Open reset links were sent to the address the account no longer has.
+          await retireResetTokens(em, account.id);
         }
       }
       if (patch.firstName !== undefined) account.firstName = patch.firstName;
@@ -122,7 +125,7 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
     /** The address that was proven; the account must still have it. Absent: whatever it has. */
     readonly expectedEmail?: string;
   },
-  toResult: (account: CustomerAccount) => TResult,
+  toResult: (account: CustomerAccount, alreadyVerified: boolean) => TResult,
 ): Command<TResult> {
   // Set by `run` when it set the stamp; the bus calls `event` after it.
   let verified: CustomerAccountEmailVerifiedEventV1 | null = null;
@@ -133,13 +136,13 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
     event: () => (verified ? { eventName: CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, payload: verified } : undefined),
     run: async ({ em }) => {
       const account = isUuidShape(input.customerAccountId)
-        ? await em.findOne(CustomerAccount, { id: input.customerAccountId }, { lockMode: LockMode.PESSIMISTIC_WRITE })
+        ? await em.findOne(CustomerAccount, { id: input.customerAccountId }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true })
         : null;
       if (!account) throw accountNotFound();
       if (input.expectedEmail !== undefined && account.email !== input.expectedEmail) {
         throw new HttpError(400, ERROR_CODES.TOKEN_INVALID_OR_EXPIRED, 'The account has another e-mail address now.');
       }
-      if (account.emailVerifiedAt) return { result: toResult(account), skipAudit: true };
+      if (account.emailVerifiedAt) return { result: toResult(account, true), skipAudit: true };
       account.emailVerifiedAt = input.verifiedAt;
       await em.flush();
       verified = {
@@ -149,7 +152,7 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
         organizationId: account.organizationId,
       };
       return {
-        result: toResult(account),
+        result: toResult(account, false),
         before: { emailVerifiedAt: null },
         after: { emailVerifiedAt: input.verifiedAt.toISOString() },
       };
