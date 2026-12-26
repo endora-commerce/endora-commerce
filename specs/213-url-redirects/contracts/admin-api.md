@@ -334,7 +334,9 @@ consulted only on a would-be 404 and cannot hide the live page, research R-20 §
 research R-12 step 6), `LAZY_RULE_BEHIND_LANGUAGE_REDIRECT` (a rule with no language and an
 unprefixed source that the compile can only put in the lazy tier, on a channel whose default
 language is prefixed: the language redirect answers the address first, so the rule never applies;
-`details.salesChannelId`, `details.prefixedSource`, `details.languageCode`; T153, ruling 2 on #2750).
+`details.salesChannelId`, `details.prefixedSource`, `details.languageCode`; T153, ruling 2 on #2750), `TARGET_REPEATS_LANGUAGE_PREFIX` (a language
+rule's path target that already starts with a language prefix, on a channel that adds the rule's own;
+`details.salesChannelId`, `details.targetPath`, `details.languageCode`; #3263).
 
 **Restricted administrators**: `targetLabel` is present only when the caller may see the entity
 under its owner's admin read rule (§1, T159);

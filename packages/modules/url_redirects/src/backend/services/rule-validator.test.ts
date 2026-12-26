@@ -534,6 +534,54 @@ describe('RuleValidator — a lazy rule behind the language redirect (213 T153, 
   });
 });
 
+describe('RuleValidator — a language rule whose target repeats a language prefix (issue #3263)', () => {
+  const PREFIXED = '21300000-0000-4000-8000-0000000000d1';
+  const UNPREFIXED = '21300000-0000-4000-8000-0000000000d3';
+  const channel = { active: true, anonymousAccess: true, defaultLanguage: 'pl-PL', languages: ['pl-PL', 'en-US'] };
+  const channels: RuleValidatorChannel[] = [
+    { ...channel, id: UNPREFIXED, prefixDefaultLanguage: false },
+    { ...channel, id: PREFIXED, prefixDefaultLanguage: true },
+  ];
+  const CODE = 'TARGET_REPEATS_LANGUAGE_PREFIX';
+  const warned = async (path: string, overrides: Partial<UrlRedirectRuleInput> = {}) => {
+    const result = await validator({ channels }).validate(
+      rule({ salesChannelId: PREFIXED, languageCode: 'en-US', target: { kind: 'path', path }, ...overrides }),
+    );
+    expect(result.refusals).toEqual([]);
+    return result.warnings.filter((w) => w.code === CODE).map((w) => w.details);
+  };
+
+  it.each([
+    ['/en/c/tools', '/c/tools'],
+    ['/EN/c/tools', '/c/tools'],
+    ['/en', '/'],
+    ['/en?a=1', '/?a=1'],
+    ['/en/c/tools?a=/x#y', '/c/tools?a=/x#y'],
+    // Another language's prefix: the rule would send to /en/pl/c/tools.
+    ['/pl/c/tools', '/c/tools'],
+  ])('warns for %s and names %s', async (path, targetPath) => {
+    expect(await warned(path)).toEqual([{ salesChannelId: PREFIXED, targetPath, languageCode: 'en-US' }]);
+  });
+
+  it.each(['/c/tools', '/', '/english/tools', '/c/en'])('does not warn for %s', async (path) => {
+    expect(await warned(path)).toEqual([]);
+  });
+
+  it('does not warn without a language: the address is sent as written', async () => {
+    expect(await warned('/en/c/tools', { languageCode: null })).toEqual([]);
+  });
+
+  it('does not warn where the rule\'s language has no prefix, so nothing is added', async () => {
+    expect(await warned('/en/c/tools', { salesChannelId: UNPREFIXED, languageCode: 'pl-PL' })).toEqual([]);
+  });
+
+  it('names the channel of an all-channels rule that adds the prefix', async () => {
+    expect(await warned('/pl/c/tools', { salesChannelId: null, languageCode: 'pl-PL' })).toEqual([
+      { salesChannelId: PREFIXED, targetPath: '/c/tools', languageCode: 'pl-PL' },
+    ]);
+  });
+});
+
 describe('RuleValidator — case variants per channel (owner ruling OD-2, ruling Q4)', () => {
   const variantOnA = [{ id: 'lower', sourcePath: '/foo', salesChannelId: CHANNEL_A, sourcePathFolded: '/foo' }];
 

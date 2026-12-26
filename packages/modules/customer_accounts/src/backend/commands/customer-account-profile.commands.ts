@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import {
   ERROR_CODES,
   isUuidShape,
@@ -63,7 +64,12 @@ export function makeUpdateCustomerAccountProfileCommand(input: {
     }),
     run: async ({ em }) => {
       const account = isUuidShape(input.customerAccountId)
-        ? await em.findOne(CustomerAccount, { id: input.customerAccountId, deletedAt: null })
+        ? await em.findOne(
+            CustomerAccount,
+            { id: input.customerAccountId, deletedAt: null },
+            // A verification of the old address that commits meanwhile must be seen, or its stamp would stay on the new one.
+            { lockMode: LockMode.PESSIMISTIC_WRITE },
+          )
         : null;
       if (!account) throw accountNotFound();
       const snapshot = () => ({
@@ -107,6 +113,8 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
   input: {
     readonly customerAccountId: string;
     readonly verifiedAt: Date;
+    /** The address that was proven; the account must still have it. Absent: whatever it has. */
+    readonly expectedEmail?: string;
   },
   toResult: (account: CustomerAccount) => TResult,
 ): Command<TResult> {
@@ -116,9 +124,12 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
     objectId: input.customerAccountId,
     run: async ({ em }) => {
       const account = isUuidShape(input.customerAccountId)
-        ? await em.findOne(CustomerAccount, { id: input.customerAccountId })
+        ? await em.findOne(CustomerAccount, { id: input.customerAccountId }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true })
         : null;
       if (!account) throw accountNotFound();
+      if (input.expectedEmail !== undefined && account.email !== input.expectedEmail) {
+        throw new HttpError(400, ERROR_CODES.TOKEN_INVALID_OR_EXPIRED, 'The account has another e-mail address now.');
+      }
       if (account.emailVerifiedAt) return { result: toResult(account), skipAudit: true };
       account.emailVerifiedAt = input.verifiedAt;
       await em.flush();
