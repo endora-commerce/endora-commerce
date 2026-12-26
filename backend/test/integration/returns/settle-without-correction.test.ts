@@ -9,7 +9,8 @@ import type {
   SettlementPrefill,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { AuditEntry, Order, Payment } from '../../helpers/package-entities.js';
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import { Order, Payment } from '../../helpers/package-entities.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -115,7 +116,7 @@ describe('returns — a settlement finished without its corrective invoice (#341
   const refusedAs = (code: string) => ({ code: 'RETURN_CORRECTION_WAIVER_REFUSED', details: { code } });
   const audited = (id: string, action: string) =>
     withSystemScope('test: read the audit log', async () =>
-      (await h.em().fork().find(AuditEntry, { objectId: id, action }, { orderBy: { createdAt: 'desc' } })).map((e) => e.stateAfter),
+      (await h.em().fork().find(AuditLogEntry, { objectId: id, action }, { orderBy: { actedAt: 'desc' } })).map((e) => e.stateAfter),
     );
 
   /** `invoices` refuses every correction from now on; `atOnce: false`: only once the money has moved. */
