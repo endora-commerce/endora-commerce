@@ -3,6 +3,7 @@ import type { OrderSummary } from '../../lib/api/orders';
 import { amountLabel } from '../../lib/i18n/amount-label';
 import { tForLocale } from '../../lib/i18n/messages';
 import { formatMoney } from '../../lib/i18n/money';
+import { orderTotalRows, percentIn, type OrderAmounts } from '../../lib/orders/total-rows';
 import { TableScroll } from '../TableScroll';
 import { OrderItemRows } from './OrderItemRows';
 
@@ -10,30 +11,22 @@ import { OrderItemRows } from './OrderItemRows';
  * The *Items* table of an order with its totals: on the buyer's order and on an
  * order the Organization pays for.
  *
- * Issue #3222 — an order stores the unit price and the subtotal net, and the
- * line total and the total gross, whatever the shop shows its prices in. The
- * last column is therefore headed gross, and the subtotal, the one net amount
- * in it, says so on its row. The discount comes off the gross;
- * the delivery and the payment surcharge, shown when there is one (issue #3253),
- * go onto it.
+ * Issue #3222 — a line stores its unit price net and its total gross, whatever
+ * the shop shows its prices in, so its columns are headed net and gross.
+ *
+ * Issue #904 — the totals follow the buyer's display: net rows and the VAT per
+ * rate, or gross rows with the VAT they include under the total.
  */
 export function OrderItemsTable(props: {
-  order: Pick<
-    OrderSummary,
-    'items' | 'itemGroups' | 'currency' | 'subtotal' | 'taxTotal' | 'discountTotal' | 'deliveryTotal' | 'paymentSurcharge' | 'total'
-  >;
+  order: Pick<OrderSummary, 'items' | 'itemGroups' | 'currency'> & OrderAmounts;
   locale: string;
+  /** The side the shop shows this buyer prices on. */
+  side?: 'net' | 'gross';
 }): ReactNode {
-  const { order, locale } = props;
+  const { order, locale, side = 'net' } = props;
   const t = tForLocale(locale);
   const money = (amount: number): string => formatMoney(amount, order.currency, locale);
-  const surcharge = order.paymentSurcharge ?? 0;
-  const row = (label: ReactNode, amount: ReactNode): ReactNode => (
-    <tr>
-      <th colSpan={3} className="text-right">{label}</th>
-      <td className="text-right">{amount}</td>
-    </tr>
-  );
+  const totals = orderTotalRows(order, { side, t, percent: percentIn(locale) });
   return (
     <TableScroll label={t('account.common.items')}>
       <table className="b2b-account__table">
@@ -49,12 +42,15 @@ export function OrderItemsTable(props: {
           <OrderItemRows order={order} locale={locale} />
         </tbody>
         <tfoot>
-          {row(amountLabel(t, 'account.order.totals.subtotal', 'net'), money(order.subtotal))}
-          {row(t('account.order.totals.tax'), money(order.taxTotal))}
-          {order.discountTotal > 0 ? row(t('account.order.totals.discount'), `−${money(order.discountTotal)}`) : null}
-          {row(t('account.order.totals.delivery'), money(order.deliveryTotal))}
-          {surcharge > 0 ? row(t('account.order.totals.paymentSurcharge'), money(surcharge)) : null}
-          {row(<strong>{amountLabel(t, 'account.common.total', 'gross')}</strong>, <strong>{money(order.total)}</strong>)}
+          {totals.map((row) => {
+            const amount = `${row.kind === 'discount' ? '−' : ''}${money(row.amount)}`;
+            return (
+              <tr key={row.key}>
+                <th colSpan={3} className="text-right">{row.kind === 'total' ? <strong>{row.label}</strong> : row.label}</th>
+                <td className="text-right">{row.kind === 'total' ? <strong>{amount}</strong> : amount}</td>
+              </tr>
+            );
+          })}
         </tfoot>
       </table>
     </TableScroll>

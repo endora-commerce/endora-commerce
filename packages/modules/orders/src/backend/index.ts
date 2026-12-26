@@ -46,6 +46,7 @@ import type {
   PromptActionToolRegistryPort,
   AdminSearchProviderRegistryPort,
   TaxServicePort,
+  ProductDisplayModePort,
   SalesChannelAttributionRegistryPort,
   SettingWriteValidatorRegistryPort,
   ShippingEmailRendererPort,
@@ -713,6 +714,7 @@ export function registerModule(ctx: ModuleContext): void {
             customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
             creditLimit: lazyPort<CreditLimitPort>(ctx, 'creditLimitService'),
             pricingService: lazyPort<OrdersCradle['pricingService']>(ctx, 'pricingService'),
+            displayModes: lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
             promotionService: lazyPort<OrdersCradle['promotionService']>(ctx, 'promotionService'),
             promotionUsageFinalizer: lazyPort<PromotionUsageFinalizer>(
               ctx,

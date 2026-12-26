@@ -954,10 +954,43 @@ carries `itemGroups` (`{ id, name, position }`) and, per line, `groupId` and
 `position`, lines in display order; an integration that ignores them keeps
 working.
 
-**Net and gross on the buyer's order.** The unit price and the subtotal are net, the
-line total and the total are gross, and each says so, whichever of the two the shop
-shows its prices in. An order the buyer's Organization pays for reads the same, and so
-does an order without VAT. The order confirmation e-mail names them the same way.
+**Net and gross on an order.** A line's unit price is net and its line total gross, and each
+says so. The totals under the lines follow the side the shop shows the buyer prices on:
+
+- a buyer who sees net prices reads the products, the delivery and the payment surcharge net,
+  the VAT at each rate, the discount and the gross total;
+- a buyer who sees gross prices only reads the same rows gross and, under the gross total, the
+  VAT it includes at each rate.
+
+Either way the rows add up to the total. The checkout, the buyer's order, the order paid for by
+another Organization and the confirmation e-mail all follow this rule. The administration panel
+shows the net rows. The delivery and payment choices at checkout keep the price as it was entered,
+which is gross, and say so to a buyer who sees net prices.
+
+**VAT on the delivery and the payment surcharge.** Both take the VAT rate of the goods in the
+order, and their price stays what the buyer was shown: it is gross, and the VAT is taken out of
+it. When the goods have several rates, the price is split over them in proportion to the net value
+of the goods at each rate. For example, with goods of 100.00 net at 23 % and 50.00 net at 5 %, a
+delivery of 15.99 is 10.66 at 23 % (8.67 net) and 5.33 at 5 % (5.08 net). A buyer whose goods
+carry no VAT, such as a company in another EU country, pays none on them either. A promotion that
+makes the delivery free, or cheaper, lowers the delivery itself, so there is no VAT on what was
+not charged; the order's discount is then only what was taken off the goods.
+
+VAT is rounded once per rate, on the whole of it. Now and then no net amount gives the exact gross
+of a rate, and the total is then a grosz more or less than the sum of the displayed prices. That
+grosz is in the products row, never in the delivery or the payment surcharge.
+
+An order placed before this rule charged both without VAT. It is never recomputed: its pages,
+invoices, corrections and returns keep them so.
+
+**In the API**, every order reply and both total previews carry both sides of each row, so a client
+computes neither: `subtotal` and `subtotalGross`, `deliveryNet` and `deliveryTotal`,
+`paymentSurchargeNet` and `paymentSurcharge`, and `vatRows`, the VAT per rate. `taxTotal` is the
+whole VAT of the order, the delivery and the surcharge included. The net rows plus `taxTotal` less
+`discountTotal` make `total`, and so do the gross rows less `discountTotal`. `chargeLines` is the
+split of the two charges over the rates, `null` on an order that charged them without VAT.
+`vatMethod` in the database says which rule an order was placed under: `per_rate_charges` for this
+one. `vatRows` is `null` on an order placed before 0.108.0, whose lines do not reproduce its VAT.
 
 **The payment surcharge.** When the payment method had an *Additional price*, the buyer's
 order, the order paid for by another Organization, the admin's order and the confirmation

@@ -7,11 +7,11 @@ import {
 } from '../src/index.js';
 
 /**
- * Issue #904, Phase A — the contract fields delivery and the payment surcharge
- * will carry their VAT in. They are additive: an answer without them, which is
- * every answer the platform gives until the Phase B switch, still parses.
+ * Issue #904 — the contract fields the delivery and the payment surcharge carry
+ * their VAT in. They are additive: an answer without them, such as an older
+ * server's, still parses.
  */
-describe('order charge lines (#904 Phase A)', () => {
+describe('order charge lines (#904)', () => {
   it('names the VAT method an order with taxed charges is placed under', () => {
     expect(orderVatMethodSchema.options).toEqual(['per_rate', 'per_rate_charges']);
   });

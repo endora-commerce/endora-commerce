@@ -126,6 +126,14 @@ delivery and the surcharge less what a consumer's withdrawal refunded of them,
 and the kept goods' share of the discount. It is not refused for an order
 refunded in full.
 
+**The delivery and the payment surcharge carry the VAT of the goods** they go
+with (issue #904). The order stores how each splits over the goods' VAT rates
+(see *VAT on the delivery and the payment surcharge* in the orders
+documentation), and an invoice, a proforma and their PDFs list one line per rate
+exactly as stored: the line's net, its rate and its share of the gross. An order
+placed before this rule charged them without VAT, and every document issued for
+it, now or later, keeps them on a 0 % line.
+
 An **amount withheld on a return** — the operator approved less than the
 default refund — is a fee or damages, as the operator declares it on the
 return line (see *Returns*). A **fee** is part of the goods'
@@ -296,8 +304,9 @@ per-rate VAT method, the correction is worked out from what the invoice keeps:
 - The delivery and the payment surcharge are credited only on a consumer's
   withdrawal: the return that completes the withdrawal from a B2C order. Each is
   credited on a line of its own (`lineKind` `delivery` or `payment_surcharge`),
-  named like the invoice's line and at its VAT rate (0 % today), for the amount
-  the settlement refunded. After a full withdrawal the invoice nets to zero. A
+  named like the invoice's line and at its VAT rate, for the amount the
+  settlement refunded. A charge the invoice lists at several rates is credited at
+  each, in proportion to what the invoice still charges there. After a full withdrawal the invoice nets to zero. A
   correction that would credit more of a charge than the invoice still charges
   for it is refused with `422 INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING`
   (`details.code` is the charge, `delivery` or `payment_surcharge`, with
@@ -395,12 +404,11 @@ issued; see *Debit notes*).
 says what the line is: `goods`, `delivery`, `payment_surcharge`, `discount`,
 `retained` (an amount withheld on a return) on an invoice or a proforma, or
 `price_reduction` (a complaint refunded before the proforma) on a proforma. Every line of a
-document issued from this release records it, the 0 % delivery and surcharge
-lines included; it changes no amount. A line issued before, and a correction's
-goods, price-reduction and discount lines, carry `null` and are told apart as
-before, by whether they name an order line, by their quantity and by their
-sign. A correction's credited delivery or surcharge carries `delivery` or
-`payment_surcharge`.
+document, a correction included, records it; it changes no amount. A line issued
+before kinds were recorded carries `null` and is told apart as before, by
+whether it names an order line, by its quantity and by its sign. A delivery or a
+payment surcharge has one line per VAT rate it was charged at, so a document may
+carry several lines of one of these kinds.
 
 The invoice detail (`InvoiceDetail` in `@endora-commerce/contracts`, returned by
 `GET /api/v1/admin/invoices/:id` and handed to the PDF render) publishes both

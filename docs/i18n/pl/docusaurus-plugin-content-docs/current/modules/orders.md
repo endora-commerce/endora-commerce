@@ -890,11 +890,45 @@ z zamówieniem — dla administratora, klienta i zewnętrznego API zamówień �
 (`{ id, name, position }`) oraz dla każdej pozycji `groupId` i `position`, z pozycjami w kolejności
 wyświetlania; integracja, która je pomija, działa dalej.
 
-**Netto i brutto na zamówieniu kupującego.** Cena jednostkowa i suma częściowa są netto,
-wartość pozycji i suma do zapłaty są brutto, i każda z tych kwot jest tak podpisana,
-niezależnie od tego, w których cenach sklep pokazuje swoją ofertę. Tak samo wygląda
-zamówienie, za które płaci organizacja kupującego, oraz zamówienie bez VAT. Tak samo podpisuje je
-e-mail z potwierdzeniem zamówienia.
+**Netto i brutto na zamówieniu.** Cena jednostkowa pozycji jest netto, a wartość pozycji brutto,
+i każda z tych kwot jest tak podpisana. Podsumowanie pod pozycjami zależy od tego, w jakich cenach
+sklep pokazuje kupującemu ofertę:
+
+- kupujący, który widzi ceny netto, dostaje produkty, dostawę i dopłatę za płatność netto, VAT
+  według stawek, rabat i sumę brutto;
+- kupujący, który widzi tylko ceny brutto, dostaje te same wiersze brutto, a pod sumą brutto
+  zawarty w niej VAT według stawek.
+
+W obu układach wiersze sumują się do kwoty końcowej. Tak samo działa checkout, zamówienie
+kupującego, zamówienie, za które płaci inna organizacja, i e-mail z potwierdzeniem. Panel
+administracyjny pokazuje wiersze netto. Przy wyborze dostawy i płatności w checkoucie cena jest
+taka, jak ją wpisano, czyli brutto, a kupujący, który widzi ceny netto, ma przy niej słowo
+„brutto”.
+
+**VAT od dostawy i dopłaty za płatność.** Obie mają stawkę VAT towarów z zamówienia, a ich cena
+zostaje taka, jaką widział kupujący: jest to kwota brutto, w której VAT już jest. Gdy towary mają
+różne stawki, cena dzieli się między nie proporcjonalnie do wartości netto towarów w każdej stawce.
+Przykład: przy towarach za 100,00 netto z 23 % i 50,00 netto z 5 % dostawa za 15,99 to 10,66
+z 23 % (8,67 netto) i 5,33 z 5 % (5,08 netto). Kupujący, którego towary są bez VAT, na przykład
+firma z innego kraju UE, nie płaci go też od dostawy. Promocja, która daje darmową albo tańszą
+dostawę, obniża samą dostawę, więc od tego, czego nie naliczono, nie ma VAT. Rabat zamówienia to
+wtedy tylko to, co odjęto od towarów.
+
+VAT zaokrągla się raz na stawkę, od całości. Czasem żadna kwota netto nie daje dokładnie kwoty
+brutto stawki i suma różni się wtedy o grosz od sumy pokazanych cen. Ten grosz jest w wierszu
+produktów, nigdy w dostawie ani w dopłacie.
+
+Zamówienie złożone przed tą zmianą ma dostawę i dopłatę bez VAT. Nigdy nie jest przeliczane:
+jego strony, faktury, korekty i zwroty pokazują je tak dalej.
+
+**W API** każda odpowiedź z zamówieniem i oba podglądy sumy podają obie strony każdego wiersza,
+więc klient niczego nie liczy: `subtotal` i `subtotalGross`, `deliveryNet` i `deliveryTotal`,
+`paymentSurchargeNet` i `paymentSurcharge` oraz `vatRows`, czyli VAT według stawek. `taxTotal` to
+cały VAT zamówienia, razem z VAT od dostawy i dopłaty. Wiersze netto plus `taxTotal` minus
+`discountTotal` dają `total`, tak samo wiersze brutto minus `discountTotal`. `chargeLines` to podział
+obu opłat na stawki, a `null` na zamówieniu, które naliczyło je bez VAT. `vatMethod` w bazie danych
+mówi, według której reguły złożono zamówienie: `per_rate_charges` to ta reguła. `vatRows` ma wartość
+`null` na zamówieniu sprzed 0.108.0, bo z jego pozycji nie da się odtworzyć VAT.
 
 **Dopłata za płatność.** Gdy metoda płatności miała *Dodatkową opłatę*, zamówienie kupującego,
 zamówienie opłacane przez inną organizację, zamówienie w panelu i e-mail z potwierdzeniem pokazują

@@ -49,7 +49,7 @@ holder reaches the shared list any more.
 
 `PaymentMethod` — `code`, `kind`, **`adapter`** (registry key), default +
 per-language `name`, `status`, **`additionalPrice`** (flat surcharge in the
-order currency), and the three Order-status references
+order currency, a gross amount whose VAT follows the goods), and the three Order-status references
 **`statusOnPending` / `statusOnSuccess` / `statusOnFailure`**. Sales-channel
 scoping via `sales_channel_payment_methods`; per-Organization availability via
 `organization_payment_methods`.

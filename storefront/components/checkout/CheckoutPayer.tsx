@@ -145,12 +145,14 @@ export function PayerAwarePaymentMethods({
   currency,
   preferredId,
   locale,
+  pricesNet,
 }: {
   methods: PaymentMethodSummary[];
   methodsByPayer: Readonly<Record<string, PaymentMethodSummary[]>>;
   currency?: string | undefined;
   preferredId?: string | null;
   locale?: string | undefined;
+  pricesNet?: boolean;
 }): ReactNode {
   const payer = useCheckoutPayer();
   const list = payer ? (methodsByPayer[payer.payerOrganizationId] ?? []) : methods;
@@ -161,6 +163,7 @@ export function PayerAwarePaymentMethods({
       currency={currency}
       preferredId={payer ? null : (preferredId ?? null)}
       locale={locale}
+      {...(pricesNet ? { pricesNet } : {})}
     />
   );
 }

@@ -115,6 +115,13 @@ rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i do
 co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
 jest odrzucana dla zamówienia zwróconego w całości.
 
+**Dostawa i dopłata za płatność mają VAT towarów**, z którymi idą (zgłoszenie #904). Zamówienie
+zapisuje, jak każda z nich dzieli się między stawki VAT towarów (zob. *VAT od dostawy i dopłaty za
+płatność* w dokumentacji zamówień), a faktura, faktura proforma i ich PDF-y mają po jednej pozycji na
+stawkę, dokładnie tak, jak je zapisano: wartość netto, stawka i część kwoty brutto. Zamówienie
+złożone przed tą zmianą naliczyło je bez VAT i każdy dokument do niego, także wystawiony później,
+ma je w pozycji ze stawką 0 %.
+
 **Kwota zatrzymana przy zwrocie** — operator zatwierdził mniej niż domyślny zwrot — jest opłatą
 albo odszkodowaniem, zależnie od tego, jak operator określi ją na pozycji zwrotu (zob. *Zwroty*).
 **Opłata** jest częścią ceny towarów według ich stawki VAT (decyzja właściciela
@@ -259,8 +266,9 @@ stawki korekta wynika z tego, co faktura zatrzymuje:
   wystawione przed 0.116.0 uznawały część proporcjonalną do zatwierdzonej kwoty i się nie zmieniają.
 - Dostawa i dopłata za płatność są uznawane tylko przy odstąpieniu konsumenta: zwrocie, który
   zamyka odstąpienie od zamówienia B2C. Każda jest uznawana w osobnej pozycji (`lineKind`
-  `delivery` albo `payment_surcharge`), nazwanej jak pozycja faktury i z jej stawką VAT (dziś 0 %),
-  na kwotę zwróconą w rozliczeniu. Po odstąpieniu od całego zamówienia faktura po korekcie wynosi
+  `delivery` albo `payment_surcharge`), nazwanej jak pozycja faktury i z jej stawką VAT,
+  na kwotę zwróconą w rozliczeniu. Opłata, którą faktura wykazuje w kilku stawkach, jest uznawana
+  w każdej z nich, proporcjonalnie do tego, co faktura jeszcze w niej nalicza. Po odstąpieniu od całego zamówienia faktura po korekcie wynosi
   zero. Korekta, która uznałaby więcej z opłaty, niż faktura jeszcze za nią nalicza, jest odrzucana
   z `422 INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING` (`details.code` to opłata, `delivery` albo
   `payment_surcharge`, wraz z `remaining` i `currency`), zanim zostaną przekazane
@@ -346,11 +354,10 @@ księgowe*).
 mówi, czym jest pozycja: `goods`, `delivery`, `payment_surcharge`, `discount`,
 `retained` (kwota zatrzymana przy zwrocie) na fakturze i fakturze proforma lub `price_reduction`
 (reklamacja zwrócona przed wystawieniem faktury proforma) na fakturze proforma.
-Zapisuje go każda pozycja dokumentu wystawionego od tego wydania, także pozycje dostawy
-i dopłaty za płatność ze stawką 0 %; nie zmienia żadnej kwoty. Pozycja wystawiona
-wcześniej oraz pozycje towarów, obniżki ceny i rabatu w korekcie mają `null` i są rozróżniane
-jak dotąd: po tym, czy wskazują pozycję zamówienia, po ilości i po znaku kwoty. Uznana w korekcie
-dostawa lub dopłata ma `delivery` albo `payment_surcharge`.
+Zapisuje go każda pozycja dokumentu, także korekty; nie zmienia żadnej kwoty. Pozycja wystawiona,
+zanim zapisywano rodzaje, ma `null` i jest rozróżniana jak dotąd: po tym, czy wskazuje pozycję
+zamówienia, po ilości i po znaku kwoty. Dostawa i dopłata za płatność mają po jednej pozycji na
+stawkę VAT, w której je naliczono, więc dokument może mieć kilka pozycji tego samego rodzaju.
 
 Szczegóły faktury (`InvoiceDetail` w `@endora-commerce/contracts`, zwracane przez
 `GET /api/v1/admin/invoices/:id` i przekazywane do renderowania PDF) publikują oba zapisane pola

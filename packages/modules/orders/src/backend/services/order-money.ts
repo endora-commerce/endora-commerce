@@ -1,10 +1,17 @@
 import {
+  chargesByRate,
+  compareDecimals,
   decimalDifference,
   decimalSum,
   lineAmountHalfUp,
+  moneyDifference,
+  moneySum,
   roundHalfUp,
   vatByRate,
+  type OrderChargeLine,
+  type VatSummaryRow,
 } from '@endora-commerce/contracts';
+import { paymentSurchargeOf } from '../payment-surcharge.js';
 
 /** A line as the order prices it: the cart's stored unit price, its quantity and its rate (a fraction). */
 export interface OrderMoneyLine {
@@ -26,55 +33,195 @@ export interface OrderLineMoney {
 /**
  * An order's totals, at two places, under **the one VAT method** (`vatByRate`,
  * owner ruling of 2026-10-24, issue #417; art. 106e ust. 1 pkt 13–14): per
- * rate, VAT on the sum of the lines' nets at that rate, rounded half-up once.
- * The subtotal is the nets' sum; delivery, the payment surcharge and the
- * discount are added and subtracted on the gross without tax of their own (the
- * invoice carries them as 0 % lines); the total is rounded once. The one
+ * rate, VAT on the sum of the nets at that rate, rounded half-up once. The one
  * computation placement, the checkout preview and the admin preview share, and
- * the invoice computes the same figures with the same function — so the paid
- * amount, the proforma, the order total and the invoice gross are one number.
+ * the invoice reads what it stored — so the paid amount, the proforma, the
+ * order total and the invoice gross are one number.
+ *
+ * **Delivery and the payment surcharge take the VAT of the goods** (issue #904,
+ * owner ruling of 2026-11-07). Each is a gross, what the buyer pays;
+ * `chargesByRate` splits it over the goods' rates (`chargeLines`), and the VAT
+ * total is the goods' and the charges' together:
+ *
+ *     subtotal + deliveryNet + paymentSurchargeNet + taxTotal − discountTotal = total
+ *
+ * exactly. The discount is subtracted from the gross, without tax of its own
+ * (issue #926). Where the VAT method cannot produce a rate's gross the total is
+ * a grosz off "goods gross + charges" (owner ruling E-904-6 of 2026-11-08);
+ * `subtotalGross`, what the goods come to beside the charges and the discount
+ * the buyer was shown, takes that grosz, so the gross figures add up as well:
+ *
+ *     subtotalGross + deliveryTotal + paymentSurcharge − discountTotal = total.
  *
  * `lines` is each line's stored amounts: a line's gross is its own rounding,
  * `round(net × (1 + rate))` — what the shop shows (owner ruling of
  * 2026-10-24) — so the line grosses may differ from the products' gross by a
  * cent; the VAT and the totals are the per-rate figures.
+ *
+ * With no line there is no rate to follow (the admin preview before the first
+ * priced line): a charge is then shown as entered, with no VAT.
  */
 export function orderTotalsMoney(input: {
   lines: readonly OrderMoneyLine[];
+  /** What the buyer is charged for the delivery: its price less what a promotion takes off it. */
   deliveryTotal: string | number;
   paymentSurcharge: string | number;
+  /** The discount on the goods. One on the delivery is already out of `deliveryTotal`. */
   discountTotal: string | number;
-}): {
-  subtotal: string;
-  taxTotal: string;
-  deliveryTotal: string;
-  paymentSurcharge: string;
-  discountTotal: string;
-  total: string;
-  lines: OrderLineMoney[];
-} {
+}): OrderTotalsMoney {
   const nets = input.lines.map((l) => lineAmountHalfUp(l.unitPrice, l.quantity));
-  const vat = vatByRate(
-    input.lines.map((l, i) => ({ net: nets[i]!, rate: l.taxRate })),
-    'fraction',
-  );
+  const goods = input.lines.map((l, i) => ({ net: nets[i]!, rate: l.taxRate }));
   const deliveryTotal = roundHalfUp(input.deliveryTotal);
   const paymentSurcharge = roundHalfUp(input.paymentSurcharge);
   const discountTotal = roundHalfUp(input.discountTotal);
-  const total = roundHalfUp(
-    decimalDifference(decimalSum(vat.net, vat.vat, deliveryTotal, paymentSurcharge), discountTotal),
-  );
+  const chargeLines: OrderChargeLine[] =
+    goods.length === 0
+      ? []
+      : chargesByRate({
+          goods,
+          charges: [
+            { kind: 'delivery', gross: deliveryTotal },
+            { kind: 'payment_surcharge', gross: paymentSurcharge },
+          ],
+          unit: 'fraction',
+        });
+  const vat = vatByRate([...goods, ...chargeLines], 'fraction');
+  const untaxed = goods.length === 0 ? moneySum([deliveryTotal, paymentSurcharge]) : '0.00';
+  const total = roundHalfUp(decimalDifference(decimalSum(vat.gross, untaxed), discountTotal));
   return {
-    subtotal: vat.net,
+    subtotal: moneySum(nets),
+    subtotalGross: goodsGross({ total, discountTotal, deliveryTotal, paymentSurcharge }),
     taxTotal: vat.vat,
     deliveryTotal,
+    deliveryNet: goods.length === 0 ? deliveryTotal : chargeNet(chargeLines, 'delivery'),
     paymentSurcharge,
+    paymentSurchargeNet: goods.length === 0 ? paymentSurcharge : chargeNet(chargeLines, 'payment_surcharge'),
     discountTotal,
     total,
+    chargeLines,
+    vatRows: vatRowsOf(vat.rows),
     lines: input.lines.map((l, i) => ({
       net: nets[i]!,
       gross: vat.lines[i]!.gross,
       taxRate: roundHalfUp(l.taxRate, 4),
     })),
   };
+}
+
+/** {@link orderTotalsMoney}'s answer: two-place decimal strings. */
+export interface OrderTotalsMoney {
+  /** The goods' net. */
+  subtotal: string;
+  /** What the goods come to in gross, beside the charges and before the discount. */
+  subtotalGross: string;
+  /** The whole VAT: the goods' and the charges'. */
+  taxTotal: string;
+  deliveryTotal: string;
+  deliveryNet: string;
+  paymentSurcharge: string;
+  paymentSurchargeNet: string;
+  discountTotal: string;
+  total: string;
+  /** The charges' parts per rate, as `orders.charge_lines` stores them. */
+  chargeLines: OrderChargeLine[];
+  /** The VAT per rate, goods and charges together. */
+  vatRows: VatSummaryRow[];
+  lines: OrderLineMoney[];
+}
+
+/** The totals as a reply's order summary carries them: two-place decimals read as numbers, losslessly. */
+export function orderSummaryNumbers(money: OrderTotalsMoney) {
+  return {
+    subtotal: Number(money.subtotal),
+    subtotalGross: Number(money.subtotalGross),
+    taxTotal: Number(money.taxTotal),
+    deliveryTotal: Number(money.deliveryTotal),
+    deliveryNet: Number(money.deliveryNet),
+    paymentSurcharge: Number(money.paymentSurcharge),
+    paymentSurchargeNet: Number(money.paymentSurchargeNet),
+    vatRows: money.vatRows,
+    discountTotal: Number(money.discountTotal),
+    total: Number(money.total),
+  };
+}
+
+/**
+ * What a promotion engine's one discount is taken off: the delivery, or the
+ * goods (issue #904, ruling D3 of #926). A free delivery is a delivery at 0.00
+ * — nothing is charged for it, so nothing is taxed — and not a delivery at its
+ * full price beside an equal discount on the goods.
+ */
+export function discountedDelivery(input: {
+  deliveryCost: string | number;
+  /** The whole discount, the delivery's included. */
+  discountTotal: string | number;
+  /** What the promotions leave of the delivery. */
+  deliveryLeft: string | number;
+}): { deliveryTotal: string; discountTotal: string } {
+  const cost = roundHalfUp(input.deliveryCost);
+  const left = roundHalfUp(input.deliveryLeft);
+  const deliveryTotal = compareDecimals(left, cost) > 0 ? cost : left;
+  return {
+    deliveryTotal,
+    discountTotal: moneyDifference(roundHalfUp(input.discountTotal), moneyDifference(cost, deliveryTotal)),
+  };
+}
+
+/** An order as {@link orderAmountRows} reads it: what placement stored. */
+export interface StoredOrderAmounts {
+  vatMethod?: string | null | undefined;
+  taxTotal: string;
+  deliveryTotal: string;
+  discountTotal?: string | null | undefined;
+  total: string;
+  chargeLines?: readonly OrderChargeLine[] | null | undefined;
+  paymentMethodSnapshot?: { additionalPrice?: number | string | undefined } | null | undefined;
+}
+
+/**
+ * The figures an order reply shows beside the stored totals, so that no
+ * consumer computes them (issue #904): the goods' gross, each charge's net, and
+ * the VAT per rate. Read from what the order stored. On an order placed before
+ * its charges carried VAT, a charge's net is its gross.
+ *
+ * `vatRows` is `null` where the stored lines do not reproduce the stored VAT —
+ * an order placed before 0.108.0, or an imported one: rows that do not add up to
+ * the VAT beside them would be wrong, and the VAT total stands alone.
+ */
+export function orderAmountRows(
+  order: StoredOrderAmounts,
+  items: ReadonlyArray<{ unitPrice: string; quantity: number; taxRate: string }>,
+): { subtotalGross: number; deliveryNet: number; paymentSurchargeNet: number; vatRows: VatSummaryRow[] | null } {
+  const paymentSurcharge = roundHalfUp(paymentSurchargeOf(order));
+  const deliveryTotal = roundHalfUp(order.deliveryTotal);
+  const parts = order.chargeLines ?? null;
+  const vat = vatByRate(
+    [...items.map((it) => ({ net: lineAmountHalfUp(it.unitPrice, it.quantity), rate: it.taxRate })), ...(parts ?? [])],
+    'fraction',
+  );
+  return {
+    subtotalGross: Number(
+      goodsGross({ total: order.total, discountTotal: order.discountTotal ?? '0', deliveryTotal, paymentSurcharge }),
+    ),
+    deliveryNet: Number(parts ? chargeNet(parts, 'delivery') : deliveryTotal),
+    paymentSurchargeNet: Number(parts ? chargeNet(parts, 'payment_surcharge') : paymentSurcharge),
+    vatRows: order.vatMethod && compareDecimals(vat.vat, order.taxTotal) === 0 ? vatRowsOf(vat.rows) : null,
+  };
+}
+
+function goodsGross(o: { total: string; discountTotal: string; deliveryTotal: string; paymentSurcharge: string }): string {
+  return roundHalfUp(decimalDifference(decimalSum(o.total, o.discountTotal), decimalSum(o.deliveryTotal, o.paymentSurcharge)));
+}
+
+function chargeNet(parts: readonly OrderChargeLine[], kind: OrderChargeLine['kind']): string {
+  return moneySum(parts.filter((p) => p.kind === kind).map((p) => p.net));
+}
+
+function vatRowsOf(rows: ReadonlyArray<{ rate: string; net: string; vat: string; gross: string }>): VatSummaryRow[] {
+  return rows.map((r) => ({
+    taxRate: Number(r.rate),
+    netTotal: Number(r.net),
+    vatAmount: Number(r.vat),
+    grossTotal: Number(r.gross),
+  }));
 }

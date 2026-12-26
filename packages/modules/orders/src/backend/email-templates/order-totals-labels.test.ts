@@ -32,7 +32,11 @@ afterEach(() => {
 
 const GERMAN: Record<string, string> = {
   'emailComponents.orderTotals.subtotal': 'Zwischensumme',
+  'emailComponents.orderTotals.subtotalGross': 'Zwischensumme brutto',
   'emailComponents.orderTotals.tax': 'MwSt.',
+  'emailComponents.orderTotals.taxIncluded': 'inkl. MwSt.',
+  'emailComponents.orderTotals.net': 'netto',
+  'emailComponents.orderTotals.gross': 'brutto',
   'emailComponents.orderTotals.delivery': 'Versand',
   'emailComponents.orderTotals.paymentSurcharge': 'Zahlungszuschlag',
   'emailComponents.orderTotals.discount': 'Rabatt',
@@ -72,10 +76,15 @@ const input = (discount: boolean) => ({
     paymentMethodSnapshot: { code: 'cod', name: 'Nachnahme', kind: 'pickup', additionalPrice: 0 },
     paymentRendererKey: null,
     subtotal: '100.00',
-    taxTotal: '23.00',
+    taxTotal: '25.24',
     discountTotal: discount ? '10.00' : '0.00',
     deliveryTotal: '12.00',
     total: '125.00',
+    side: 'net' as const,
+    subtotalGross: 123,
+    deliveryNet: 9.76,
+    paymentSurchargeNet: 0,
+    vatRows: [{ taxRate: 0.23, netTotal: 109.76, vatAmount: 25.24, grossTotal: 135 }],
     currency: 'EUR',
     promotionCode: null,
     deliveryAddress: {
@@ -103,7 +112,11 @@ describe('resolveOrderTotalsLabels (issue #2457)', () => {
     const labels = await resolveOrderTotalsLabels(germanCore(), 'de-DE', 'ch-de');
     expect(labels).toEqual({
       subtotal: 'Zwischensumme',
+      subtotalGross: 'Zwischensumme brutto',
       tax: 'MwSt.',
+      taxIncluded: 'inkl. MwSt.',
+      net: 'netto',
+      gross: 'brutto',
       delivery: 'Versand',
       paymentSurcharge: 'Zahlungszuschlag',
       discount: 'Rabatt',
@@ -116,7 +129,7 @@ describe('resolveOrderTotalsLabels (issue #2457)', () => {
   it('asks in the enabled primary language and forwards the sales channel', async () => {
     const calls: Call[] = [];
     await resolveOrderTotalsLabels(germanCore(calls), 'de-AT', 'ch-at');
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(12);
     for (const call of calls) {
       expect(call.language).toBe('de');
       expect(call.options).toEqual({ channel: 'ch-at' });
@@ -152,7 +165,7 @@ describe('order confirmation — German labels (issue #2457)', () => {
       order: { summaryText: string; discountsText: string; billingAddressText: string };
     };
     expect(vars.order.summaryText).toBe(
-      ['  Zwischensumme: 100.00 EUR', '  MwSt.: 23.00 EUR', '  Versand: 12.00 EUR', '  Gesamt: 125.00 EUR'].join('\n'),
+      ['  Zwischensumme: 100.00 EUR', '  Versand netto: 9.76 EUR', '  MwSt. 23%: 25.24 EUR', '  Gesamt: 125.00 EUR'].join('\n'),
     );
     expect(vars.order.discountsText).toBe('  keine');
     expect(vars.order.billingAddressText).toContain('  USt-IdNr.: DE123456789');

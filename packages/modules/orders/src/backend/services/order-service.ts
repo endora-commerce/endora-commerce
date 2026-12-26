@@ -152,7 +152,7 @@ import {
   quoteBoundProductIds,
 } from './placement-minimums.js';
 import { returnableAtPurchase } from './returnable-at-purchase.js';
-import { orderTotalsMoney } from './order-money.js';
+import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
 import { makeOrderPlaceCommand, orderPlaceOrigin } from '../commands/order-place.command.js';
 import type { InvoicePlacementApplyPort } from '@endora-commerce/mod-invoices/ports';
@@ -196,6 +196,7 @@ import type {
   OrderPreviewTotalResponse,
   QuoteCommitmentRefusal,
   QuoteRequestLineRecord,
+  ProductDisplayModePort,
   QuoteRequestReadPort,
   QuoteRequestRecord,
   ShippingAdapterRegistryPort,
@@ -692,6 +693,7 @@ export class OrderService {
   private readonly translate: OrdersTranslate | undefined;
   /** The `core` bundle, for the order e-mail's totals and address labels (issue #2457). */
   private readonly translateCore: OrdersTranslate | undefined;
+  private readonly displayModes: ProductDisplayModePort | undefined;
 
   constructor(
     private readonly emFactory: () => EntityManager,
@@ -763,6 +765,11 @@ export class OrderService {
        */
       translateCore?: OrdersTranslate;
       /**
+       * `price_lists`' display mode, by which the order e-mail shows net or gross
+       * rows (issue #904). Absent, net.
+       */
+      displayModes?: ProductDisplayModePort;
+      /**
        * Resolve the VAT rate (as a fraction, e.g. `0.23`) for a single product
        * line, given the billing country, the product's tax class (its `type`),
        * and the organization's VAT status. Optional only because the parameter
@@ -798,6 +805,7 @@ export class OrderService {
     this.commandBus = paymentDeps?.commandBus;
     this.translate = paymentDeps?.translate;
     this.translateCore = paymentDeps?.translateCore;
+    this.displayModes = paymentDeps?.displayModes;
     this.log = paymentDeps?.log;
     this.resolveMinOrderValue = paymentDeps?.resolveMinOrderValue;
     this.resolveChannelFulfilmentStrategy = paymentDeps?.resolveChannelFulfilmentStrategy;
@@ -886,6 +894,28 @@ export class OrderService {
     );
   }
 
+  /**
+   * The side the shop shows this buyer prices on: gross where it shows them
+   * gross only, resolved from the first line as the storefront resolves it
+   * (issue #904). Net where the price module cannot answer: the confirmation of
+   * a placed order is sent whatever the state of another module.
+   */
+  private async amountSide(order: Order, items: readonly OrderItem[]): Promise<'net' | 'gross'> {
+    const first = items[0];
+    if (!this.displayModes || !first) return 'net';
+    try {
+      const mode = await this.displayModes.resolveDisplayMode({
+        productId: first.productId,
+        organizationId: order.organizationId,
+        salesChannelId: order.salesChannelId,
+        customerKind: 'signed_in',
+      });
+      return mode === 'gross_only' ? 'gross' : 'net';
+    } catch {
+      return 'net';
+    }
+  }
+
   private async sendOrderConfirmation(order: Order): Promise<OrderEmailResult> {
     const emailContext = { orderId: order.id, code: 'order_confirmation' };
     if (!this.mailer) return orderEmailNotSent(undefined, emailContext, 'no_transport');
@@ -896,6 +926,8 @@ export class OrderService {
       loadArrangedOrderLines(em, order.id).then((arranged) => arranged.lines),
     ]);
     if (!customer) return orderEmailNotSent(undefined, emailContext, 'no_recipient');
+    // Issue #904 — both sides of every amount, and the side the buyer sees.
+    const amounts = { ...orderAmountRows(order, items), side: await this.amountSide(order, items) };
 
     // Feature 047 — when the transactional_emails module is wired, send the
     // admin-editable template; otherwise fall through to the legacy builder.
@@ -928,6 +960,7 @@ export class OrderService {
             discountTotal: order.discountTotal,
             deliveryTotal: order.deliveryTotal,
             total: order.total,
+            ...amounts,
             currency: order.currency,
             promotionCode: order.promotionCode ?? null,
             deliveryAddress: order.deliveryAddress,
@@ -1014,6 +1047,7 @@ export class OrderService {
           discountTotal: order.discountTotal,
           deliveryTotal: order.deliveryTotal,
           total: order.total,
+          ...amounts,
           currency: order.currency,
           promotionCode: order.promotionCode ?? null,
           deliveryAddress: order.deliveryAddress,
@@ -1358,12 +1392,6 @@ export class OrderService {
   }): Promise<{
     /** The same totals as two-place decimal strings — what placement stores (issue #417). */
     money: ReturnType<typeof orderTotalsMoney>;
-    subtotal: number;
-    taxTotal: number;
-    deliveryTotal: number;
-    paymentSurcharge: number;
-    discountTotal: number;
-    total: number;
     currency: string;
     appliedPromotionCode: string | null;
     appliedPromotions: PromotionApplication['appliedPromotions'];
@@ -1394,7 +1422,11 @@ export class OrderService {
 
     // Promotion engine — includes automatic (couponless) promotions plus the
     // cart's applied coupon. No-op when no promotion port is wired.
-    let discountTotal = 0;
+    //
+    // Issue #904 (ruling D3 of #926) — what a promotion takes off the delivery
+    // lowers the delivery itself, so a free delivery carries no VAT; the
+    // discount is what is taken off the goods.
+    let charged = { deliveryTotal: roundHalfUp(input.deliveryCost), discountTotal: '0.00' };
     let appliedPromotionCode: string | null = null;
     let appliedPromotions: PromotionApplication['appliedPromotions'] = [];
     if (this.promotion) {
@@ -1418,7 +1450,11 @@ export class OrderService {
       };
       const application = await this.promotion.applyToCart(snapshot);
       if (application.discountTotal > 0) {
-        discountTotal = application.discountTotal;
+        charged = discountedDelivery({
+          deliveryCost: input.deliveryCost,
+          discountTotal: application.discountTotal,
+          deliveryLeft: application.deliveryTotal,
+        });
         appliedPromotionCode = input.appliedPromotionCode ?? null;
         appliedPromotions = application.appliedPromotions;
       }
@@ -1426,27 +1462,21 @@ export class OrderService {
 
     // The one VAT method (issue #417, owner ruling of 2026-10-24): VAT per rate
     // on the sum of the nets at that rate (`vatByRate`), rounded once per rate;
-    // the total rounded once.
+    // the total rounded once. Delivery and the surcharge follow the goods' rates
+    // (issue #904).
     const money = orderTotalsMoney({
       lines: items.map((it) => ({
         unitPrice: it.unitPrice,
         quantity: it.quantity,
         taxRate: rateForProductId(it.productId),
       })),
-      deliveryTotal: input.deliveryCost,
+      deliveryTotal: charged.deliveryTotal,
       paymentSurcharge: input.paymentSurcharge,
-      discountTotal,
+      discountTotal: charged.discountTotal,
     });
 
     return {
       money,
-      // Two-place decimals read as numbers, losslessly.
-      subtotal: Number(money.subtotal),
-      taxTotal: Number(money.taxTotal),
-      deliveryTotal: Number(money.deliveryTotal),
-      paymentSurcharge: Number(money.paymentSurcharge),
-      discountTotal: Number(money.discountTotal),
-      total: Number(money.total),
       currency,
       appliedPromotionCode,
       appliedPromotions,
@@ -1594,13 +1624,7 @@ export class OrderService {
        */
       languageTag?: string | undefined;
     } = {},
-  ): Promise<{
-    subtotal: number;
-    taxTotal: number;
-    deliveryTotal: number;
-    paymentSurcharge: number;
-    discountTotal: number;
-    total: number;
+  ): Promise<ReturnType<typeof orderSummaryNumbers> & {
     currency: string;
     belowMinimumLines: OrderPreviewTotalResponse['belowMinimumLines'];
     quoteCommitmentRefusal: QuoteCommitmentRefusal | null;
@@ -1795,12 +1819,7 @@ export class OrderService {
     });
 
     return {
-      subtotal: totals.subtotal,
-      taxTotal: totals.taxTotal,
-      deliveryTotal: totals.deliveryTotal,
-      paymentSurcharge: totals.paymentSurcharge,
-      discountTotal: totals.discountTotal,
-      total: totals.total,
+      ...orderSummaryNumbers(totals.money),
       currency: totals.currency,
       belowMinimumLines,
       quoteCommitmentRefusal,
@@ -2736,9 +2755,7 @@ export class OrderService {
         // preview endpoint and order placement can never drift.
         const {
           money,
-          paymentSurcharge,
           currency,
-          total,
           appliedPromotionCode,
           appliedPromotions,
         } = await this.computeMonetaryTotals({
@@ -2755,6 +2772,7 @@ export class OrderService {
           organizationId: promotionBuyer.organizationId,
           customerGroupId,
         });
+        const total = Number(money.total);
 
         // Sales channel — resolved once above (request channel preferred, the
         // system default otherwise) so the stamped channel matches the one used
@@ -2869,7 +2887,7 @@ export class OrderService {
             name: this.anyValue(paymentMethod.name),
             kind: paymentMethod.kind,
             adapter: paymentMethod.adapter,
-            additionalPrice: paymentSurcharge,
+            additionalPrice: Number(money.paymentSurcharge),
           },
           // Feature 034 — the method's statusOnPending drives the initial order
           // status (validated against the OrderStatusRegistry when wired; falls
@@ -2902,7 +2920,10 @@ export class OrderService {
           // on purpose, and only for rows that predate it — see the migration.
           purchaseConversionOwed: true,
           // Issue #417 — placed under the per-rate VAT method.
-          vatMethod: 'per_rate',
+          // Issue #904 — with delivery and the surcharge at the goods' rates, as
+          // `chargeLines` splits them.
+          vatMethod: 'per_rate_charges',
+          chargeLines: money.chargeLines,
           ...(carry && carry.carried.length > 0 ? { customFieldValues: { ...carry.values } } : {}),
           ...(options?.customFieldValues
             ? { customFieldValues: { ...(carry?.values ?? {}), ...options.customFieldValues } }

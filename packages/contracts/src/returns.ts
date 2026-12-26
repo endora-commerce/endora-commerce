@@ -3,6 +3,7 @@ import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
+import type { OrderChargeLine, OrderVatMethod } from './orders.js';
 
 /**
  * Returns & Complaints (Refunds, RMA) — feature 046.
@@ -1651,14 +1652,22 @@ export interface OrderReturnContext {
   /**
    * The VAT method the order was placed under (issue #417): `per_rate` — VAT
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the
-   * stored totals followed the rule of their day. Decides how a return groups
-   * what was paid.
+   * stored totals followed the rule of their day; `per_rate_charges` — the same
+   * method with delivery and the payment surcharge at the goods' rates — since
+   * issue #904. Decides how a return groups what was paid.
    */
-  vatMethod: 'per_rate' | null;
+  vatMethod: OrderVatMethod | null;
   /**
-   * What the order charged for its products, as stored: subtotal + tax total −
-   * discount total (two places). The discount is taken off the gross without tax
-   * of its own; delivery and the payment surcharge are not products.
+   * Issue #904 — how the delivery and the surcharge split over the VAT rates, as
+   * placement stored it: the charges are part of their rate's VAT, so what a
+   * rate's goods are worth is read beside them. `null` on an order whose charges
+   * carry no VAT.
+   */
+  chargeLines: OrderChargeLine[] | null;
+  /**
+   * What the order charged for its products, as stored (two places): the total
+   * less the delivery and the payment surcharge, which are not products. The
+   * discount is taken off the gross without tax of its own.
    */
   productsPaidTotal: string;
   /** The order-level discount, as stored (two places) — the part of it a return carries is credited back as a discount. */

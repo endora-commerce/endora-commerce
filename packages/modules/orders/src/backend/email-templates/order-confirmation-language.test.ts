@@ -41,10 +41,15 @@ const input = (language: string, discount = true) => ({
     },
     paymentRendererKey: null,
     subtotal: '100.00',
-    taxTotal: '23.00',
+    taxTotal: '26.17',
     discountTotal: discount ? '10.00' : '0.00',
     deliveryTotal: '12.00',
     total: '130.00',
+    side: 'net' as const,
+    subtotalGross: 123,
+    deliveryNet: 9.76,
+    paymentSurchargeNet: 4.07,
+    vatRows: [{ taxRate: 0.23, netTotal: 113.83, vatAmount: 26.17, grossTotal: 140 }],
     currency: 'PLN',
     promotionCode: discount ? 'SAVE10' : null,
     deliveryAddress: {
@@ -82,7 +87,7 @@ describe('order confirmation — the language is a parameter (issue #95)', () =>
       'Dziękujemy za zamówienie.\n\nZamówienie: ORD-1042\n\nProdukty:\n  2 × Widget (SKU-1) — 98.40 PLN' +
         '\n\nMetoda dostawy: Kurier — 12.00 PLN\nMetoda płatności: Za pobraniem (+5.00 PLN)' +
         '\n\nZastosowane rabaty:\n  SAVE10: -10.00 PLN' +
-        '\n\nPodsumowanie:\n  Suma częściowa netto: 100.00 PLN\n  VAT: 23.00 PLN\n  Dostawa: 12.00 PLN\n  Dopłata za płatność: 5.00 PLN\n  Rabat: -10.00 PLN\n  Razem brutto: 130.00 PLN' +
+        '\n\nPodsumowanie:\n  Suma częściowa netto: 100.00 PLN\n  Dostawa netto: 9.76 PLN\n  Dopłata za płatność netto: 4.07 PLN\n  VAT 23%: 26.17 PLN\n  Rabat: -10.00 PLN\n  Razem brutto: 130.00 PLN' +
         ADDRESSES_PL,
     );
     expect(buildOrderConfirmationEmail(input('pl-PL', false), renderers, prose).text).toContain(

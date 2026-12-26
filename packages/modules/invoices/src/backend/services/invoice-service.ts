@@ -8,7 +8,6 @@ import {
   lineAmountHalfUp,
   moneyDifference,
   quotientHalfUp,
-  roundHalfUp,
   supportedLanguageOf,
   type InvoiceDetail,
   type InvoiceKind,
@@ -30,6 +29,7 @@ import { refuseDuplicateInvoiceNumber } from './duplicate-number-refusal.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { SellerSettingsResolver } from './seller-settings.js';
 import { buildInvoiceLines, readModelVatSummary, type RawOrderLine } from './invoice-line-builder.js';
+import { chargesLeft } from './charges-left.js';
 import { invoicePaidPosition } from './invoice-paid.js';
 import { keptDiscount, keptOrderLines, priceAdjustmentLines } from './kept-quantities.js';
 import type { OrderReturnsLock } from './order-returns-lock.js';
@@ -339,9 +339,8 @@ export class InvoiceService {
     }
 
     // Itemize the order's non-product amounts so the invoice total reconciles
-    // with the order total. The order model adds delivery + payment surcharge
-    // and subtracts the discount on the gross without extra VAT, so each is a
-    // 0%-VAT line (the discount is a negative line).
+    // with the order total. The order subtracts the discount on the gross
+    // without VAT of its own, so it is a negative 0 % line (issue #926).
     // The amounts are read as the decimals they are stored as (issue #417).
     // Issue #876 — less what a settled return refunded of each: a consumer's
     // withdrawal from the whole sale refunds the delivery and the surcharge, so
@@ -353,31 +352,24 @@ export class InvoiceService {
     // parcel's case refunded of them, which no correction follows.
     const charges = returned.length > 0 || !fullValue ? await this.returnRefunds?.refundedChargesFor(orderId) : undefined;
     const refundedCharges = (fullValue ? charges?.deliveryRefused : charges) ?? { delivery: '0', surcharge: '0' };
-    const deliveryTotal = maxDecimal(moneyDifference(roundHalfUp(order.deliveryTotal ?? 0), refundedCharges.delivery), '0.00');
-    if (Number(deliveryTotal) > 0) {
+    // Issue #904 — each charge at the rates the order stored it at, one line per
+    // rate; an order placed before that charged them without VAT, and its
+    // documents keep saying so.
+    for (const part of chargesLeft({
+      deliveryTotal: order.deliveryTotal ?? 0,
+      paymentSurcharge: order.paymentMethodSnapshot?.additionalPrice ?? 0,
+      chargeLines: order.chargeLines ?? null,
+      refunded: refundedCharges,
+      goods: raw.map((l) => ({ net: l.netValue, rate: l.taxRate })),
+    })) {
       raw.push({
-        name: names['lines.delivery'],
+        name: names[part.kind === 'delivery' ? 'lines.delivery' : 'lines.paymentSurcharge'],
         unit: names['lines.unit.service'],
         quantity: 1,
-        unitNetPrice: deliveryTotal,
-        taxRate: 0,
-        netValue: deliveryTotal,
-        lineKind: 'delivery',
-      });
-    }
-    const surcharge = maxDecimal(
-      moneyDifference(roundHalfUp(order.paymentMethodSnapshot?.additionalPrice ?? 0), refundedCharges.surcharge),
-      '0.00',
-    );
-    if (Number(surcharge) > 0) {
-      raw.push({
-        name: names['lines.paymentSurcharge'],
-        unit: names['lines.unit.service'],
-        quantity: 1,
-        unitNetPrice: surcharge,
-        taxRate: 0,
-        netValue: surcharge,
-        lineKind: 'payment_surcharge',
+        unitNetPrice: part.net,
+        taxRate: part.rate,
+        netValue: part.net,
+        lineKind: part.kind,
       });
     }
     // Whether anything is left to sell: a product line, an amount withheld on
