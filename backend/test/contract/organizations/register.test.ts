@@ -31,7 +31,7 @@ describe('POST /api/v1/organizations/register — duplicate taxId', () => {
   const payload = {
     organization: {
       name: 'Acme Sp. z o.o.',
-      taxId: 'PL1234567890',
+      taxId: 'PL1234567096',
       registeredAddress: {
         street: 'ul. Testowa 1',
         city: 'Warszawa',
@@ -66,7 +66,7 @@ describe('POST /api/v1/organizations/register — duplicate taxId', () => {
     });
     expect(second.statusCode).toBe(202);
     expect(second.json()).toEqual(first.json());
-    expect(await organizationsWith('PL1234567890')).toBe(1);
+    expect(await organizationsWith('PL1234567096')).toBe(1);
     expect(await accountsWith('other@example.com')).toBe(0);
   });
 
@@ -79,12 +79,12 @@ describe('POST /api/v1/organizations/register — duplicate taxId', () => {
       url: '/api/v1/organizations/register',
       payload: {
         ...payload,
-        organization: { ...payload.organization, taxId: 'pl 1234-567-890' },
+        organization: { ...payload.organization, taxId: 'pl 1234-567-096' },
         firstUser: { ...payload.firstUser, email: 'normalised-duplicate@example.com' },
       },
     });
     expect(res.statusCode, res.body).toBe(202);
-    expect(await organizationsWith('PL1234567890')).toBe(1);
+    expect(await organizationsWith('PL1234567096')).toBe(1);
     expect(await accountsWith('normalised-duplicate@example.com')).toBe(0);
   });
 

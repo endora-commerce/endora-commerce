@@ -27,7 +27,7 @@ describe('POST /api/v1/organizations/register — verification email', () => {
     const payload = {
       organization: {
         name: 'VerifyMail Org AS',
-        taxId: 'PL9988776655',
+        taxId: 'PL9988776155',
         registeredAddress: {
           street: 'ul. Pocztowa 2',
           city: 'Kraków',

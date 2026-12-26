@@ -3,6 +3,7 @@ import { PostgresOutboxStore, runCommandOutboxDrainTick } from '@endora-commerce
 import { AuditLogEntry, SalesChannel } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { Organization } from '../../helpers/package-entities.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/176-command-hooks-outbox/` T044 (FR-030, FR-034; spec US3 scenarios
@@ -31,7 +32,7 @@ describe('afterCommit delivery restores the row’s tenant context (176 T044)', 
   let channel: string;
   const stamp = Date.now().toString().slice(-8);
   let seq = 0;
-  const taxId = (): string => `PL176O${stamp}${(seq++).toString().padStart(2, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
 
   beforeAll(async () => {
     h = await setupBackendServer({ deployment: 'example' });

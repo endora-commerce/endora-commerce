@@ -18,6 +18,7 @@ import { makeConvertToCompanyCommand } from '../../../../packages/modules/organi
 import { makeSetTaxIdScopeCommand } from '../../../../packages/modules/organizations/src/backend/commands/set-tax-id-scope.command.js';
 import { TaxIdScopeService } from '../../../../packages/modules/organizations/src/backend/services/tax-id-scope-service.js';
 import { runOrganizationWrite, taxIdExistsRefusal } from '../../../../packages/modules/organizations/src/backend/services/organization-write.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/177-tax-id-scope/` T050 — `organization.convert_to_company`
@@ -127,7 +128,8 @@ describe('organization.convert_to_company', () => {
 
   it('turns the personal organization into a company, keeping its id and status', async () => {
     const org = await personal();
-    const body = input({ taxId: 'pl 526-025-11-77' });
+    const digits = uniqueNip();
+    const body = input({ taxId: `pl ${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6, 8)}-${digits.slice(8)}` });
 
     const result = await convert(org.id, body);
 
@@ -135,7 +137,7 @@ describe('organization.convert_to_company', () => {
     const after = await row(org.id);
     expect(after).toMatchObject({
       is_personal: false,
-      tax_id: 'PL5260251177',
+      tax_id: `PL${digits}`,
       name: body.name,
       legal_name: body.legalName,
       vat_status: 'vat_payer',
@@ -278,7 +280,8 @@ describe('organization.convert_to_company', () => {
   it('audits names only (audit-state.md): changedFields, the approval flag and the scope', async () => {
     const org = await personal();
     const sentinel = 'S177-CONVERT-NAME';
-    await convert(org.id, input({ name: sentinel, legalName: `${sentinel} Sp. z o.o.`, taxId: 'PL177S177S177' }));
+    const taxId = `PL${uniqueNip()}`;
+    await convert(org.id, input({ name: sentinel, legalName: `${sentinel} Sp. z o.o.`, taxId }));
     const entries = await sql<Array<{ action: string; state_before: unknown; state_after: Record<string, unknown> }>>(
       `select "action", "state_before", "state_after" from "audit_log_entries"
         where "action" = 'organization.convert_to_company' and "object_id" = ?`,
@@ -287,7 +290,7 @@ describe('organization.convert_to_company', () => {
     expect(entries).toHaveLength(1);
     expectNoAuditValues(
       entries.map((entry) => ({ action: entry.action, stateBefore: entry.state_before as never, stateAfter: entry.state_after as never })),
-      [sentinel, 'PL177S177S177', 'Gdańsk', 'Firmowa'],
+      [sentinel, taxId, 'Gdańsk', 'Firmowa'],
     );
     expect(entries[0]!.state_before).toEqual({ isPersonal: true });
     expect(entries[0]!.state_after).toMatchObject({

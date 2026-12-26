@@ -54,7 +54,7 @@ let server: FixtureServer;
 let h: BackendServerHandle;
 let channel: string;
 let kept: string;
-const taxId = taxIdFactory('PL193O');
+const taxId = taxIdFactory();
 
 const address = { street: 'ul. Wyłączona 1', city: 'Gdańsk', postalCode: '80-193', country: 'PL' };
 const createBody = (name: string, extra: Record<string, unknown> = {}) => ({

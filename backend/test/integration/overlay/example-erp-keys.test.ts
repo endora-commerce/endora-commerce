@@ -27,6 +27,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `example_erp_keys`, the reference overlay, through a composed server on the
@@ -62,14 +63,13 @@ let details: OrganizationDetailsPort;
 let channel: string;
 const restore: Record<string, string | undefined> = {};
 const stamp = Date.now().toString().slice(-8);
-let seq = 0;
 
 /** The organization with an ERP key, and one without. */
 let keyed: string;
 let unkeyed: string;
 const KEY = `SAP-${stamp}`;
 
-const taxId = (): string => `PL190E${stamp}${(seq++).toString().padStart(3, '0')}`;
+const taxId = (): string => `PL${uniqueNip()}`;
 const asImport = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('test: ERP key import', fn);
 const inOrganization = (organizationId: string): TenantContext => ({
   mode: 'single-org',

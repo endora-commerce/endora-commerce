@@ -18,6 +18,7 @@ import {
 } from '../../helpers/test-server.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Issue #1029 — a connector's find, create and update of an Organization, first
@@ -44,14 +45,13 @@ import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js'
 describe('a connector’s Organization find, create and update [contract] (#1029)', () => {
   let h: BackendServerHandle;
   const stamp = Date.now().toString().slice(-8);
-  let seq = 0;
   let channelA: string;
   let channelB: string;
 
   const port = (): OrganizationCommandPort => h.container.resolve<OrganizationCommandPort>('organizationCommandPort');
   const details = (): OrganizationDetailsPort => h.container.resolve<OrganizationDetailsPort>('organizationDetailsPort');
   const asWorker = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('test: an ERP connector sync', fn);
-  const taxId = (): string => `PL1029W${stamp}${(seq++).toString().padStart(2, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
 
   function input(overrides: Partial<OrganizationWriteCreateInput> = {}): OrganizationWriteCreateInput {
     return {

@@ -4,6 +4,7 @@ import { Address, AdminRole, AdminUser, Organization } from '../../helpers/packa
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /** `specs/182-related-payers/` — fixtures shared by the related_payers integration files. */
 
@@ -230,11 +231,12 @@ export async function adminNotificationsAbout(
 }
 
 /**
- * A tax ID no Organization holds yet, of the fixture shape — for the payer without an account
- * (`specs/182-related-payers/` US5).
+ * A tax ID no Organization holds yet — for the payer without an account
+ * (`specs/182-related-payers/` US5). Checksum-valid (issue #3292): the operator's create of the
+ * payer Organization refuses a Polish id whose check digit does not match.
  */
 export function unusedTaxId(): string {
-  return `PL19${randomUUID().replace(/\D/g, '').slice(0, 8).padEnd(8, '0')}`;
+  return `PL${uniqueNip()}`;
 }
 
 /** The registration token an invitation e-mail carries in its link (`?payerInvitation=`). */

@@ -17,6 +17,7 @@ import {
 } from '../../helpers/test-server.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { deepStrict, disagreements } from '../../helpers/strict-schema.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
 /** The seeded Organization's administrator. */
@@ -131,7 +132,7 @@ describe('organization responses parse with the published schemas', () => {
       payload: {
         organization: {
           name: `Schema Co ${stamp}`,
-          taxId: `PL9${stamp}`,
+          taxId: `PL${uniqueNip()}`,
           registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
         },
         firstUser: {
