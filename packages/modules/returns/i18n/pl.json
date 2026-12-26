@@ -139,6 +139,7 @@
   "statusConfig.recipientsMissing.any": "Wiadomości o nowych zgłoszeniach nie trafiają do nikogo: brak odbiorcy dla żadnego kanału.",
   "statusConfig.recipientsMissing.link": "Skonfiguruj odbiorców",
   "detail.actions": "Akcje",
+  "detail.noActions": "W tym statusie nie ma dostępnych akcji.",
   "detail.caseCard": "Zgłoszenie",
   "detail.submitted": "Złożono",
   "detail.authorized": "Autoryzacja",
