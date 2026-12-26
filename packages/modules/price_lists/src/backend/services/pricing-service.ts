@@ -133,6 +133,7 @@ export class PricingService implements PricingServiceContract {
         listProductIdsInCategory: (id) => this.#categoryRead().listProductIdsInCategory(id),
         listProductIdsInSubtrees: (ids) => this.#categoryRead().listProductIdsInSubtrees(ids),
         listAssignmentsForProducts: (ids) => this.#categoryRead().listAssignmentsForProducts(ids),
+        ancestorsOf: (id) => this.#categoryRead().ancestorsOf(id),
       },
       bookChannels: async (bookId) => {
         if (!this.options.bookChannels) {
