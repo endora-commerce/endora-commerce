@@ -8,5 +8,5 @@ Issue #3411: `POST /api/v1/organizations/invitations/inspect` says whether an in
 - The body is `{ token }`, as on `accept`; the answer is `{ data: { usable } }` and nothing else.
 - `usable` is `false` alike for a used, expired, revoked or unknown token, so the answer tells nothing that submitting the form would not.
 - The route is open whatever the sales-channel access rule, and limited to 20 requests per 10 minutes per address (`429 RATE_LIMITED`).
-- It only reads; an inspected invitation stays redeemable.
+- It only reads, and answers `Cache-Control: no-store`; an inspected invitation stays redeemable.
 - `inspectInvitationRequestSchema` and `inspectInvitationResponseSchema` are new in `@endora-commerce/contracts`.

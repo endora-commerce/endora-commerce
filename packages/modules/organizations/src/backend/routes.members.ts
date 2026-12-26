@@ -245,8 +245,10 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
   app.post(
     '/api/v1/organizations/invitations/inspect',
     { schema: { body: inspectInvitationRequestSchema }, config: inspectConfig },
-    async (request): Promise<InspectInvitationResponse> => {
+    async (request, reply): Promise<InspectInvitationResponse> => {
       const body = inspectInvitationRequestSchema.parse(request.body);
+      // The answer is about one token: no cache on the way keeps it.
+      reply.header('cache-control', 'no-store');
       return { data: { usable: await invitationService.isUsable(body.token) } };
     },
   );
