@@ -2935,6 +2935,21 @@ export interface CatalogProductLookupOptions {
 }
 
 /**
+ * Issue #3410 — how {@link CatalogProductReadPort.findBySkus} and
+ * {@link CatalogProductReadPort.findVariantsBySkus} compare a requested SKU with a stored one.
+ *
+ * - `'exact'` (the default, and the answer when the option is absent): the SKU as written. A SKU
+ *   is unique case-sensitively, so `DEMO-X` and `demo-x` may both be live and are two SKUs.
+ * - `'insensitive'`: equal ignoring letter case, as Postgres `lower()` compares them. Only live
+ *   rows (`deletedAt` null) are candidates, and every one is answered — not one per SKU — so a
+ *   caller grouping the answer by the lower-cased SKU sees whether a requested SKU matched one row
+ *   or several.
+ */
+export interface CatalogSkuMatchOptions {
+  matchCase?: 'exact' | 'insensitive';
+}
+
+/**
  * Container name: `catalogProductReadPort`. Owner: `catalog`.
  *
  * Forty-six of `catalog`'s inbound sites are a read of the `Product` entity,
@@ -2977,10 +2992,17 @@ export interface CatalogProductReadPort {
     sku: string,
     options?: CatalogProductLookupOptions & EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<CatalogProductRecord> | null>;
-  /** At most one product per SKU, chosen as {@link findBySku} chooses it. */
+  /**
+   * At most one product per SKU, chosen as {@link findBySku} chooses it.
+   *
+   * Issue #3410 — with `matchCase: 'insensitive'` ({@link CatalogSkuMatchOptions}) it answers
+   * instead every live product whose SKU equals one of `skus` ignoring letter case, an exact match
+   * among them, each with its own stored SKU; `liveOnly` is implied, and `activeOnly` and `include`
+   * apply as without it. Without `matchCase`, the lookup is exact, as it always was.
+   */
   findBySkus(
     skus: readonly string[],
-    options?: CatalogProductLookupOptions & EntityExtensionReadOptions,
+    options?: CatalogProductLookupOptions & EntityExtensionReadOptions & CatalogSkuMatchOptions,
   ): Promise<WithEntityExtensions<CatalogProductRecord>[]>;
   /** `count === ids.length` existence check, without loading the rows. */
   countByIds(ids: readonly string[]): Promise<number>;
@@ -3004,8 +3026,15 @@ export interface CatalogProductReadPort {
   /**
    * At most one variant per SKU: the live one, else the most recently deleted. A variant is
    * deleted with its product and its SKU may then be reused (issue #693).
+   *
+   * Issue #3410 — with `matchCase: 'insensitive'` ({@link CatalogSkuMatchOptions}) it answers
+   * instead every live variant whose SKU equals one of `skus` ignoring letter case, each with its
+   * own stored SKU. Without `matchCase`, the lookup is exact, as it always was.
    */
-  findVariantsBySkus(skus: readonly string[]): Promise<CatalogProductVariantRecord[]>;
+  findVariantsBySkus(
+    skus: readonly string[],
+    options?: CatalogSkuMatchOptions,
+  ): Promise<CatalogProductVariantRecord[]>;
   /** A variant, but only if it belongs to that parent. */
   findVariantInProduct(
     parentProductId: string,

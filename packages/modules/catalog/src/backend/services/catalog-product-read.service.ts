@@ -12,6 +12,7 @@ import type {
   CatalogProductValueOverrideRecord,
   CatalogValueOverrideLookupOptions,
   CatalogProductVariantRecord,
+  CatalogSkuMatchOptions,
   EntityExtensionReadOptions,
   ProductScopeStatus,
   ProductLinkKind,
@@ -32,6 +33,7 @@ import { predicateClause, requireVisibility, SYSTEM_PRODUCT_SCOPE, type CatalogA
 const HOST = 'catalog.Product';
 
 type LookupOptions = CatalogProductLookupOptions & EntityExtensionReadOptions;
+type SkuLookupOptions = LookupOptions & CatalogSkuMatchOptions;
 type Extended = WithEntityExtensions<CatalogProductRecord>;
 
 /**
@@ -121,10 +123,24 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     return product ? this.#attachOne(product, options, em) : null;
   }
 
-  /** One record per SKU, chosen as {@link findBySku} chooses it (issue #693). */
-  async findBySkus(skus: readonly string[], options?: LookupOptions): Promise<Extended[]> {
+  /**
+   * One record per SKU, chosen as {@link findBySku} chooses it (issue #693). Issue #3410 — with
+   * `matchCase: 'insensitive'`, every live product whose SKU equals a requested one ignoring
+   * letter case, ordered by SKU.
+   */
+  async findBySkus(skus: readonly string[], options?: SkuLookupOptions): Promise<Extended[]> {
     if (skus.length === 0) return [];
     const em = this.emFactory();
+    if (options?.matchCase === 'insensitive') {
+      const ids = await liveIdsBySkuIgnoringCase(em, 'products', skus);
+      if (ids.length === 0) return [];
+      const products = await em.find(
+        Product,
+        { id: { $in: ids }, ...productFilter({ ...options, liveOnly: true }) },
+        { orderBy: { sku: QueryOrder.ASC, id: QueryOrder.ASC } },
+      );
+      return this.#attach(products, options, em);
+    }
     const products = await em.find(
       Product,
       { sku: { $in: [...skus] }, ...productFilter(options) },
@@ -224,8 +240,23 @@ export class CatalogProductReadService implements CatalogProductReadPort {
    * One variant per SKU: the live one, else the most recently deleted (issue #693) — a variant
    * is deleted with its product, and its SKU may then be reused by a live variant.
    */
-  async findVariantsBySkus(skus: readonly string[]): Promise<CatalogProductVariantRecord[]> {
+  async findVariantsBySkus(
+    skus: readonly string[],
+    options?: CatalogSkuMatchOptions,
+  ): Promise<CatalogProductVariantRecord[]> {
     if (skus.length === 0) return [];
+    if (options?.matchCase === 'insensitive') {
+      // Issue #3410 — every live variant whose SKU equals a requested one ignoring letter case.
+      const em = this.emFactory();
+      const ids = await liveIdsBySkuIgnoringCase(em, 'product_variants', skus);
+      if (ids.length === 0) return [];
+      const variants = await em.find(
+        ProductVariant,
+        { id: { $in: ids }, deletedAt: null },
+        { orderBy: { sku: QueryOrder.ASC, id: QueryOrder.ASC } },
+      );
+      return variants.map(toCatalogProductVariantRecord);
+    }
     const variants = await this.emFactory().find(
       ProductVariant,
       { sku: { $in: [...skus] } },
@@ -470,6 +501,26 @@ export const SPARSE_SEARCH_LIMIT = 2000;
  * most recently deleted, then by id: the order a lookup by SKU takes its one row in.
  */
 const LIVE_FIRST = { deletedAt: QueryOrder.DESC_NULLS_FIRST, id: QueryOrder.ASC } as const;
+
+/**
+ * Issue #3410 — the ids of the live rows of `table` whose SKU equals one of `skus` ignoring
+ * letter case. Both sides go through Postgres `lower()`, so the comparison is the one
+ * `products_sku_lower_live_index` / `product_variants_sku_lower_live_index` hold, and the SKUs
+ * are bound as one array parameter whatever their number.
+ */
+async function liveIdsBySkuIgnoringCase(
+  em: EntityManager,
+  table: 'products' | 'product_variants',
+  skus: readonly string[],
+): Promise<string[]> {
+  const rows = await em.execute<Array<{ id: string }>>(
+    `select "id" from "${table}"
+      where "deleted_at" is null
+        and lower("sku") = any(array(select lower(s) from unnest(?::text[]) as s))`,
+    [uuidArrayLiteral([...new Set(skus)])],
+  );
+  return rows.map((row) => row.id);
+}
 
 /** The first row of each SKU, in the order given. */
 function firstPerSku<T extends { sku: string }>(rows: readonly T[]): T[] {
