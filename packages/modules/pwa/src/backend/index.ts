@@ -8,6 +8,7 @@ import type {
   CustomerAccountReadPort,
   CustomerGroupReadPort,
   CustomerPushPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrganizationDetailsPort,
   SettingWriteValidatorRegistryPort,
@@ -188,6 +189,7 @@ export function registerModule(ctx: ModuleContext): void {
           // reads (and, for the system default channel, `customerPushPort`).
           statusPush: {
             orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            orderLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
             channels: ports.channels,
             translate: lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService'),
           },

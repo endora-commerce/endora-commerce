@@ -243,6 +243,7 @@ export const manifest = defineModuleManifest({
     { code: 'RELATED_PAYER_REQUEST_LIMIT' },
     { code: 'RELATED_PAYER_REQUEST_DECIDED' },
     { code: 'RELATED_PAYER_OWN_TAX_ID' },
+    { code: 'RELATED_PAYER_TAX_ID_INVALID' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

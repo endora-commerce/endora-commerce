@@ -1027,6 +1027,27 @@ to moduł `invoices` przez `orderTransferDetailsPort`; gdy jest wyłączony, e-m
 prześle sklep. Informacja jest częścią `order.paymentLine`, więc pokazuje ją także zmieniony szablon,
 który ma blok metody płatności albo tę zmienną. Jest w każdej kopii e-maila.
 
+## Język zamówienia {#order-language}
+
+Zamówienie zapisuje język, w którym je złożono (`orders.language`, `OrderRecord.language`): język
+stron sklepu przy składaniu zamówienia. W tym języku są zapisane nazwy produktów oraz metody
+dostawy i płatności, i w nim jest pisana każda wiadomość o zamówieniu — potwierdzenie, e-maile o
+komentarzach, płatnościach, przesyłkach i fakturach, e-maile do płatnika oraz powiadomienia push.
+
+- **Zamówienie, którego nie składa strona sklepu** — złożone przez operatora, integrację albo
+  zadanie w tle — dostaje język konta kupującego (`preferredLanguage`, zob. `customer_accounts`),
+  jeśli kanał sprzedaży zamówienia go oferuje, a w przeciwnym razie domyślny język kanału.
+- **Zamówienie z zewnętrznego API** dostaje język, o który żądanie prosi w `Accept-Language`, jeśli
+  oferuje go kanał klucza. Bez tego nagłówka, z `*` albo z językami, których kanał nie oferuje,
+  działa powyższa zasada dla konta przypisanego do klucza. Język nie zmienia żadnej odmowy: pozycje
+  są nadal sprawdzane w domyślnym języku kanału.
+- **Zamówienie złożone, zanim język był zapisywany,** ma `null`. Powyższa zasada działa wtedy przy
+  każdej wysyłce, według stanu konta i kanału w tej chwili. Zapisane na nim nazwy się nie zmieniają.
+
+Moduł, który pisze do kupującego o zamówieniu, pyta `orderEmailLanguagePort.languageOf(order)`,
+które stosuje te zasady. Dla wiadomości, która nie dotyczy zamówienia, użyj
+`accountMessageLanguage(channel, preferredLanguage)` z `@endora-commerce/contracts`.
+
 ## Dane firmy do rozliczenia
 
 Migawka danych rozliczeniowych zamówienia zawiera nazwę firmy i NIP tylko
@@ -1190,8 +1211,9 @@ zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
   roboczy wskazany w `options.workingBasketId` zostaje usunięty.
 - **Uprawnienia nie są sprawdzane**, a kontekst klienta jest przyjmowany tak, jak go podajesz: Twój
   kod ręczy, że konto klienta należy do tej organizacji i może w jej imieniu zamawiać.
-- `options` przyjmuje `language` (język, w którym odmowa nazywa produkt), `languageTag`
-  i `workingBasketId` obok opcji opisanych niżej.
+- `options` przyjmuje `language` (język, w którym odmowa nazywa produkt), `languageTag` (język
+  żądania ze sklepu, zapisywany jako [język zamówienia](#order-language)) i `workingBasketId` obok
+  opcji opisanych niżej.
 
 `orderPlacementPort.placeOrder` jest przestarzałe od 0.114.0 i wywołuje `place`; przejdź na
 `orderCommandPort.place(ctx, request, options)` (zob. uwagi o aktualizacji do 0.114.0).

@@ -149,7 +149,7 @@ export const manifest = defineModuleManifest({
   // rather than a flip-time refusal.
   dependencies: [
     // `_i18n` owns `adminI18nService`, from which the in-code order
-    // confirmation takes its sentences in the channel's language (issue #95).
+    // confirmation takes its sentences in the order's language (issue #95).
     // It declares `activation.nonDeactivatable`, so the edge costs no operator
     // an activation control.
     '_i18n',
@@ -728,6 +728,8 @@ export const manifest = defineModuleManifest({
     { code: 'IDEMPOTENCY_KEY_REUSED' },
     { code: 'ORDER_NOT_CANCELLABLE' },
     { code: 'ORDER_NOT_FOUND' },
+    // Issue #3292 — a Polish billing tax id typed at checkout whose last digit does not match.
+    { code: 'ORDER_BILLING_TAX_ID_INVALID' },
     // Feature 154 — placement refuses a basket of another sales channel.
     { code: 'ORDER_SALES_CHANNEL_MISMATCH' },
     // Issue #515 — an operator's order on a customer's behalf names a channel

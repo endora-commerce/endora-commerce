@@ -1,6 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { AdminCreateRequestOrganizationRequest, OrganizationSalesChannelOptionsResponse } from '@endora-commerce/contracts';
-import { apiClient } from '@endora-commerce/admin-kit/lib';
+import {
+  ERROR_CODES,
+  taxIdProblem,
+  type AdminCreateRequestOrganizationRequest,
+  type OrganizationSalesChannelOptionsResponse,
+} from '@endora-commerce/contracts';
+import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { Button, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { relatedPayersClient } from '../api.js';
@@ -26,6 +31,24 @@ export interface NewOrganizationState {
   readonly lookupNote: string | null;
   readonly set: (key: keyof NewOrganizationValues) => (event: { target: { value: string } }) => void;
   readonly lookup: () => Promise<void>;
+  /** Issue #3292 — the tax ID's refusal, shown once a submit was tried; `null` when there is none. */
+  readonly taxIdError: string | null;
+  /** Checks the tax ID before a submit: `false`, with the refusal shown at the field, when it fails. */
+  readonly checkTaxId: () => boolean;
+  /**
+   * Review of #3335 — whether `error` is the server's `ORGANIZATION_TAX_ID_INVALID`; when it is, the
+   * refusal is shown at the field until the tax ID is changed.
+   */
+  readonly taxIdRefused: (error: unknown) => boolean;
+}
+
+/**
+ * Issue #3292 — whether the typed tax id is a Polish one whose last digit does not match: the
+ * backend's own rule (`taxIdProblem`), read by the registered address's country. An empty field is
+ * the required check's to answer.
+ */
+function taxIdFails(fields: NewOrganizationValues): boolean {
+  return fields.taxId.trim() !== '' && taxIdProblem({ taxId: fields.taxId, country: fields.country }) !== null;
 }
 
 export function useNewOrganizationFields(initial: Partial<NewOrganizationValues> = {}): NewOrganizationState {
@@ -42,6 +65,8 @@ export function useNewOrganizationFields(initial: Partial<NewOrganizationValues>
     ...initial,
   });
   const [lookupNote, setLookupNote] = useState<string | null>(null);
+  const [taxIdChecked, setTaxIdChecked] = useState(false);
+  const [refusedTaxId, setRefusedTaxId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,7 +110,21 @@ export function useNewOrganizationFields(initial: Partial<NewOrganizationValues>
     }
   };
 
-  return { fields, channels, lookupNote, set, lookup };
+  const checkTaxId = (): boolean => {
+    setTaxIdChecked(true);
+    return !taxIdFails(fields);
+  };
+  const taxIdRefused = (error: unknown): boolean => {
+    if (!(error instanceof ApiError) || error.envelope.error.code !== ERROR_CODES.ORGANIZATION_TAX_ID_INVALID) return false;
+    setRefusedTaxId(fields.taxId);
+    return true;
+  };
+  const taxIdError =
+    (taxIdChecked && taxIdFails(fields)) || (refusedTaxId !== null && refusedTaxId === fields.taxId)
+      ? t('panel.field.taxIdChecksum')
+      : null;
+
+  return { fields, channels, lookupNote, set, lookup, taxIdError, checkTaxId, taxIdRefused };
 }
 
 /** The Organization the create routes take, from the fields. */
@@ -101,17 +140,28 @@ export function newOrganizationBody(fields: NewOrganizationValues): AdminCreateR
 /** The tax ID with its lookup, the name, the registered address and the sales channel. */
 export function NewOrganizationFields({ id, state }: { id: string; state: NewOrganizationState }): ReactNode {
   const t = useTranslation('related_payers');
-  const { fields, channels, lookupNote, set, lookup } = state;
-  const text = (key: keyof NewOrganizationValues, label: string) => (
+  const { fields, channels, lookupNote, set, lookup, taxIdError } = state;
+  const text = (key: keyof NewOrganizationValues, label: string, error: string | null = null) => (
     <div className="grid gap-1">
       <Label htmlFor={`${id}-${key}`}>{t(label)}</Label>
-      <Input id={`${id}-${key}`} value={fields[key]} onChange={set(key)} required />
+      <Input
+        id={`${id}-${key}`}
+        value={fields[key]}
+        onChange={set(key)}
+        required
+        {...(error ? { 'aria-invalid': 'true', 'aria-describedby': `${id}-${key}-error` } : {})}
+      />
+      {error ? (
+        <p id={`${id}-${key}-error`} className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
   return (
     <>
       <div className="flex flex-wrap items-end gap-2">
-        {text('taxId', 'panel.field.taxId')}
+        {text('taxId', 'panel.field.taxId', taxIdError)}
         <Button type="button" size="sm" variant="outline" onClick={() => void lookup()} disabled={!fields.taxId.trim()}>
           {t('panel.create.lookup')}
         </Button>

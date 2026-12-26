@@ -159,6 +159,7 @@ export async function registerOrdersExternalRoutes(
           parsed.data,
           {
             language: await request.responseLanguage(),
+            acceptLanguage: request.headers['accept-language'],
             // Feature 163 (W5) — who is asking, off the actor the auth plugin
             // resolved for this bound key.
             audience: productAudienceOf(request),

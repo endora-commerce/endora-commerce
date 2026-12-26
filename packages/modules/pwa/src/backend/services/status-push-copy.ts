@@ -18,11 +18,11 @@ import { messageLanguageOf } from '@endora-commerce/platform/kernel';
  */
 
 /**
- * The channel's default language reduced to its primary subtag when that is an
+ * The language of a message reduced to its primary subtag when that is an
  * enabled translation language; anything else is English (FR-010, issue #2457).
  */
-export function notificationLanguage(channelLanguage: string | null | undefined): TranslationLanguage {
-  return messageLanguageOf(channelLanguage?.trim());
+export function notificationLanguage(language: string | null | undefined): TranslationLanguage {
+  return messageLanguageOf(language?.trim());
 }
 
 /**
