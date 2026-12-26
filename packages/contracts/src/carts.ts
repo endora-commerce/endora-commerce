@@ -343,6 +343,21 @@ export const cartPreviousRejectionSchema = z.object({
 export type CartPreviousRejection = z.infer<typeof cartPreviousRejectionSchema>;
 
 /**
+ * Issue #3375 — the buyer changed Organization, and this basket replaced the one
+ * of the Organization they left. Answered from the read that opened it until the
+ * buyer changes the basket; `null` otherwise, and when the old basket was empty.
+ */
+export const cartPreviousOrganizationSchema = z.object({
+  /** How many of the old basket's lines came along, priced for the new Organization. */
+  carriedLineCount: z.number().int().nonnegative(),
+  /** The lines that did not, because they cannot be bought here, with the reason. */
+  skippedLines: z.array(cartDroppedLineSchema),
+  /** The old basket was made from a quote for that Organization, so nothing came along. */
+  quoteLeftBehind: z.boolean(),
+});
+export type CartPreviousOrganization = z.infer<typeof cartPreviousOrganizationSchema>;
+
+/**
  * `specs/182-related-payers/` (FR-110, research R-3) — the cart's *Buying for*
  * context: the payer the cart is bought for, and the terms its link carried when
  * it was set. `null` — the buyer's own Organization. With `terms = 'payer'` every
@@ -404,6 +419,11 @@ export const cartFullPayloadSchema = z.object({
    * without the key parses as `null`.
    */
   previousRejection: cartPreviousRejectionSchema.nullable().default(null),
+  /**
+   * Issue #3375 — see {@link cartPreviousOrganizationSchema}. Additive: a reply
+   * without the key parses as `null`.
+   */
+  previousOrganization: cartPreviousOrganizationSchema.nullable().default(null),
   /**
    * Issue #436 — see {@link cartVatSchema}. Answered by `GET /api/v1/cart`;
    * `null` on the empty basket, on the line-mutation replies and when the read

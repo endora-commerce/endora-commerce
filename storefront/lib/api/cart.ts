@@ -136,6 +136,16 @@ export interface CartSummary {
    */
   previousRejection?: CartPreviousRejection | null;
   /**
+   * Issue #3375 — this basket replaced the one of an organization the buyer has left; `null` once
+   * the buyer changes it.
+   */
+  previousOrganization?: {
+    carriedLineCount: number;
+    skippedLines: NonNullable<CartSummary['droppedLines']>;
+    /** The old basket was made from a quote, so nothing came along. */
+    quoteLeftBehind: boolean;
+  } | null;
+  /**
    * Issue #436 — the cart's VAT per rate and its gross totals, computed by the
    * backend the way the order computes them. The storefront renders these and
    * never derives a gross for the cart itself; `null` when the read had none.

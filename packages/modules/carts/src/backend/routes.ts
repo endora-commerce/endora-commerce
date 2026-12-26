@@ -58,6 +58,7 @@ export interface CartBuyingForRoutes extends Pick<CartBuyingForService, 'set' | 
 import { agreementOf } from './services/cart-line-pricing.js';
 import { productMetaOf, type ProductMeta } from './services/cart-line-meta.js';
 import { derivePrimaryCta } from './services/cart-state-machine.js';
+import { previousOrganizationOf } from './services/cart-organization-change.js';
 import { previousRejectionOf } from './services/cart-previous-rejection.js';
 import {
   evaluateCartViewMinimums,
@@ -331,7 +332,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
    *
    * Issue #650 — and, for a signed-in buyer, with the rejection of their
    * previous basket on the channel (`previousRejectionOf`), which no state of
-   * this basket can carry.
+   * this basket can carry. Issue #3375 — and with what was carried over from
+   * the basket of an Organization they have left.
    */
   const answer = async (
     actor: {
@@ -347,7 +349,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     const previousRejection = customer
       ? await previousRejectionOf(emFactory(), payload)
       : null;
-    const answered: CartFullPayload = { ...payload, previousRejection };
+    const previousOrganization = customer ? await previousOrganizationOf(emFactory(), payload.id) : null;
+    const answered: CartFullPayload = { ...payload, previousRejection, previousOrganization };
     if (answered.primaryCta !== 'checkout' || answered.approvalStatus !== 'not_required') return { data: answered };
     if (!customer?.organizationId) return { data: answered };
     const requiresApproval = await deps.cartApprovalPolicy({
@@ -1067,6 +1070,7 @@ function emptyCart(): CartFullPayload {
     updatedAt: null,
     lastActivityAt: null,
     previousRejection: null,
+    previousOrganization: null,
     vat: null,
     buyingFor: null,
     buyingForReset: null,
@@ -1259,6 +1263,7 @@ function serializeCart(
     lastActivityAt: cart.lastActivityAt.toISOString(),
     // Issue #650 — a read of other baskets, made by `answer()`.
     previousRejection: null,
+    previousOrganization: null,
     vat: vat
       ? {
           currency,
