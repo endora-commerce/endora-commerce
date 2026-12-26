@@ -90,6 +90,7 @@
   "create.error": "The organization could not be created.",
   "create.error.required": "Fill in this field.",
   "create.error.taxIdLength": "A tax ID has 8 to 32 characters.",
+  "taxId.error.checksum": "Check the tax ID: the last digit does not match.",
   "create.error.customField": "Check the field “{field}”: it holds a value it does not accept.",
   "create.error.country": "Enter a two-letter country code, for example PL.",
   "create.error.taxIdExists": "An organization with this tax ID already exists.",

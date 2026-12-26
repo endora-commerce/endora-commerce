@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ORGANIZATION_FIELD_SET,
   ORGANIZATION_FORMS,
+  taxIdProblem,
   type OrganizationSalesChannelOption,
 } from '@endora-commerce/contracts';
 import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
@@ -181,6 +182,8 @@ export function OrganizationCreate(): ReactNode {
       const text = input.value.trim();
       if (text === '') found[input.id] = t('create.error.required');
       else if (input.id === 'org-new-tax-id' && text.replace(/[\s.-]+/g, '').length < input.minLength) found[input.id] = t('create.error.taxIdLength');
+      // Issue #3292 — the backend's own rule, read by the country typed in the same form.
+      else if (input.id === 'org-new-tax-id' && taxIdProblem({ taxId: text, country: address.country }) !== null) found[input.id] = t('taxId.error.checksum');
       else if (input.id === 'org-new-country' && input.validity.patternMismatch) found[input.id] = t('create.error.country');
       else continue;
       first ??= input;
@@ -230,7 +233,10 @@ export function OrganizationCreate(): ReactNode {
       setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
       // A field rule or a slot's refusal, said at the field it names.
       declared.applyError(err);
-      if (err instanceof ApiError && err.envelope.error.code === 'ORGANIZATION_TAX_ID_EXISTS') {
+      if (err instanceof ApiError && err.envelope.error.code === 'ORGANIZATION_TAX_ID_INVALID') {
+        setInputErrors((current) => ({ ...current, 'org-new-tax-id': t('taxId.error.checksum') }));
+        document.getElementById('org-new-tax-id')?.focus();
+      } else if (err instanceof ApiError && err.envelope.error.code === 'ORGANIZATION_TAX_ID_EXISTS') {
         // The server's sentence is a registering customer's ("sign in, or ask for an invitation").
         // The answer names no organization: the list shows it only within the operator's reach.
         setTakenTaxId(taxId.trim());

@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
+import { sameTaxId, taxIdProblem } from '@endora-commerce/contracts';
 import { Alert, AlertDescription, Button, Checkbox, Input, Label } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 
@@ -33,6 +34,8 @@ export interface ChangeTaxIdResult {
 export interface ChangeTaxIdFormProps {
   organizationId: string;
   currentTaxId: string | null;
+  /** The registered address's country: what bare digits are read by (issue #3292). */
+  registeredCountry?: string | null;
   /** Whether the operator may run a VAT validation (`customers:manage`). */
   canValidate: boolean;
   onChanged: (result: ChangeTaxIdResult) => void;
@@ -65,7 +68,11 @@ export function ChangeTaxIdForm(props: ChangeTaxIdFormProps): ReactNode {
       ? t('changeTaxId.error.required')
       : normalised.length < 8 || normalised.length > 32
         ? t('changeTaxId.error.taxIdLength')
-        : null;
+        : // Issue #3292 — a new Polish id's last digit; the stored id is never questioned.
+          !sameTaxId(props.currentTaxId, normalised) &&
+            taxIdProblem({ taxId: normalised, country: props.registeredCountry ?? null }) !== null
+          ? t('taxId.error.checksum')
+          : null;
     setError(found);
     setRefusal(null);
     if (found) return;
@@ -79,7 +86,9 @@ export function ChangeTaxIdForm(props: ChangeTaxIdFormProps): ReactNode {
       props.onChanged(result);
     } catch (err) {
       setSaving(false);
-      if (err instanceof ApiError && err.envelope.error.code === 'ORGANIZATION_TAX_ID_EXISTS') {
+      if (err instanceof ApiError && err.envelope.error.code === 'ORGANIZATION_TAX_ID_INVALID') {
+        setError(t('taxId.error.checksum'));
+      } else if (err instanceof ApiError && err.envelope.error.code === 'ORGANIZATION_TAX_ID_EXISTS') {
         setError(err.envelope.error.message);
       } else {
         setRefusal(err instanceof ApiError ? err.envelope.error.message : t('changeTaxId.error.generic'));

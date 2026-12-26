@@ -33,6 +33,7 @@
   "panel.field.origin": "Created by",
   "panel.field.payer": "Payer",
   "panel.field.taxId": "Tax ID",
+  "panel.field.taxIdChecksum": "Check the tax ID: the last digit does not match.",
   "panel.field.name": "Name",
   "panel.field.street": "Street",
   "panel.field.city": "City",

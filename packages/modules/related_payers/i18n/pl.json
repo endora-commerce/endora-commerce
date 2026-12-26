@@ -33,6 +33,7 @@
   "panel.field.origin": "Utworzone przez",
   "panel.field.payer": "Płatnik",
   "panel.field.taxId": "NIP",
+  "panel.field.taxIdChecksum": "Sprawdź numer NIP: ostatnia cyfra się nie zgadza.",
   "panel.field.name": "Nazwa",
   "panel.field.street": "Ulica",
   "panel.field.city": "Miasto",

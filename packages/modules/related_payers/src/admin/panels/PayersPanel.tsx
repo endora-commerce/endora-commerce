@@ -608,6 +608,7 @@ function CreatePayerForm(props: {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (!organization.checkTaxId()) return;
     void props
       .run(
         'create',

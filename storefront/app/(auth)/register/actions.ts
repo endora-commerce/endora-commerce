@@ -95,7 +95,7 @@ export async function registerFormAction(previous: RegisterFormState, formData: 
 
   // Issue #3292 — the backend's own rule, before anything is sent: a Polish tax id whose last
   // digit does not match is refused at its field, with everything typed kept.
-  if (taxIdProblem({ taxId: values.taxId, country: values.country }) !== null) {
+  if (values.taxId.trim() !== '' && taxIdProblem({ taxId: values.taxId, country: values.country }) !== null) {
     return refusedTaxId(previous, formData, tForLocale(locale)('auth.register.taxIdChecksum'), customFields.typed);
   }
 

@@ -496,6 +496,7 @@ function CreateRequestOrganizationDialog(props: {
         className="grid gap-3"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!organization.checkTaxId()) return;
           props.onSubmit(newOrganizationBody(organization.fields));
         }}
       >

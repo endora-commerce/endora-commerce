@@ -90,6 +90,7 @@
   "create.error": "Nie udało się utworzyć organizacji.",
   "create.error.required": "Uzupełnij to pole.",
   "create.error.taxIdLength": "Numer podatkowy ma od 8 do 32 znaków.",
+  "taxId.error.checksum": "Sprawdź numer NIP: ostatnia cyfra się nie zgadza.",
   "create.error.customField": "Sprawdź pole „{field}”: wpisana wartość nie jest w nim dozwolona.",
   "create.error.country": "Podaj dwuliterowy kod kraju, na przykład PL.",
   "create.error.taxIdExists": "Organizacja z tym numerem podatkowym już istnieje.",
