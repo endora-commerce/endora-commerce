@@ -160,7 +160,11 @@ attribute value across every page, and the **Line kind** filter narrows to one k
 on other pages are kept while you page and search.
 
 Lines that price nothing are shown as *Inactive* with the reason — an attribute that lost *Price
-list rules* or was deleted, a product, variant or category that was deleted — and still open.
+list rules* or was deleted, a product or variant that was deleted — and still open.
+
+A line for a **deleted category** is different: its price still applies, because the products stay
+assigned to the category. The line says so. To remove the price, clear the cells of the line and
+save. You can no longer change it to another price.
 
 A book other than a base book holds at most 5 000 price rows; the grid refuses an edit that would
 exceed it before saving.

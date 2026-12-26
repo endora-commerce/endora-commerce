@@ -50,6 +50,7 @@ import {
   lazyPort,
   deferRequireAdmin,
   messageLanguageOf,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
@@ -91,7 +92,6 @@ import {
   createGuestRetentionReader,
 } from './services/guest/guest-erasure.js';
 import { trackingUrlOf } from './services/notifications/customer-message.js';
-import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { ReturnsNotificationDispatch, type ReturnsNotificationJob } from './services/notifications/dispatch.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
 import { createNotificationStore } from './services/notifications/store.js';
@@ -385,7 +385,7 @@ export function registerModule(ctx: ModuleContext): void {
     returnsStorefrontOrigin: ctx
       .asFunction(({ storefrontBaseUrl }: ReturnsCradle) => {
         const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
-        return createStorefrontOriginResolver(
+        return createStorefrontAddressResolver(
           (salesChannelId) => settings.get('sales_channels.storefront_url', salesChannelId, z.string()),
           storefrontBaseUrl,
         );

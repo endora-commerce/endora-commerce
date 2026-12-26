@@ -13,7 +13,10 @@ Mirrors the `orders` module's configurable status-graph workflow.
 
 ## Public surface
 
-Admin routes are gated by `returns:read` (read) / `returns:write` (mutations).
+Admin routes are gated by `returns:read` (read) / `returns:write` (mutations). The
+case page offers *Authorize*, *Reject* and *Move to …* only where the status graph
+allows the move, and without `returns:write` it is read-only. It links the order for
+a holder of `orders:read` and the corrective invoice for a holder of `invoices:read`.
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |

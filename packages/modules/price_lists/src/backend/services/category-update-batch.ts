@@ -3,7 +3,7 @@ import type { SurfaceChange } from './surface-change.js';
 /**
  * Issue #3312 — the category changes of a commit, handed to the pricing generation as one. A
  * categories import announces one `category.updated.v1` per category it changed, and each bump
- * marks the prices of the category's products.
+ * clears every process's cached prices.
  */
 export class CategoryUpdateBatch {
   private readonly ids = new Set<string>();
@@ -25,7 +25,7 @@ export class CategoryUpdateBatch {
   markCollected(): Promise<void> {
     this.lastPass = this.lastPass.catch(() => undefined).then(async () => {
       if (this.ids.size === 0 && !this.unreadable) return;
-      const change: SurfaceChange = this.unreadable ? { kind: 'all' } : { kind: 'categories', categoryIds: [...this.ids] };
+      const change: SurfaceChange = this.unreadable ? { kind: 'all' } : { kind: 'category_tree', categoryIds: [...this.ids] };
       this.ids.clear();
       this.unreadable = false;
       await this.bump(change);

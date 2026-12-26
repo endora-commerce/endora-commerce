@@ -82,7 +82,6 @@ import { NegotiationPolicyService } from './services/negotiation-policy-service.
 import { startRfqExpirySweep } from './workers/rfq-expiry-sweep-worker.js';
 import { startRfqNotificationDelivery } from './workers/rfq-notification-delivery-worker.js';
 import { createNotificationKickProducer } from './services/notifications/kick.js';
-import { resolveCustomerStorefrontUrl } from './services/notifications/storefront-url.js';
 import { registerQuoteRequestSalesChannelAttributions } from './services/sales-channel-attributions.js';
 import {
   effectiveState,
@@ -93,6 +92,7 @@ import {
   SettingOutOfScopeForChannel,
   deferRequireAdmin,
   deferRequireAdminAny,
+  storefrontAddressFor,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { resolveCommandActor, type CommandBus } from '@endora-commerce/platform/commands';
@@ -491,10 +491,10 @@ export function registerModule(ctx: ModuleContext): void {
           // `specs/199-quote-request-parties/` D1 — the channel setting alone: an empty env, so the
           // `STOREFRONT_BASE_URL` rung never answers for a channel.
           channelStorefrontUrl: (salesChannelId) =>
-            resolveCustomerStorefrontUrl(
+            storefrontAddressFor(
               (id) => ctx.cradle<QuoteRequestsCradle>().settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
               salesChannelId,
-              {},
+              null,
             ),
           emFactory,
           eventBus,
@@ -708,7 +708,7 @@ export function registerModule(ctx: ModuleContext): void {
             // The setting, then `STOREFRONT_BASE_URL` — as the setting defines
             // itself — and no third rung.
             storefrontUrl: (salesChannelId) =>
-              resolveCustomerStorefrontUrl(
+              storefrontAddressFor(
                 (id) =>
                   ctx
                     .cradle<QuoteRequestsCradle>()
@@ -930,7 +930,7 @@ export function registerModule(ctx: ModuleContext): void {
               catalogTexts: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
               catalogUrlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
               storefrontUrl: (salesChannelId) =>
-                resolveCustomerStorefrontUrl(
+                storefrontAddressFor(
                   (id) =>
                     ctx
                       .cradle<QuoteRequestsCradle>()

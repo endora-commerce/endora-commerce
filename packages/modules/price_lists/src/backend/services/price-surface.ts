@@ -8,6 +8,7 @@ import {
   type ListingPriceOrderRow,
 } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled, SalesChannel } from '@endora-commerce/platform/kernel';
+import { PriceDisplayModeOverride } from '../entities/price-display-mode-override.entity.js';
 import type { BookLineAnswer, BookPricing, BookPricingViewer, ProfileListingAnswer } from './book-pricing.js';
 import { compareDecimal } from './matrix-decimal.js';
 import type { PricedProductRef } from './pricing-service.interface.js';
@@ -92,6 +93,9 @@ const REBUILD_PASSES = 1_000;
 /** Above this many products a change concerning a profile rebuilds it whole rather than marking each. */
 const PARTIAL_LIMIT = 10_000;
 
+/** Above this many display modes set on categories, a category change marks its subtree (issue #3323). */
+const CATEGORY_MODES_READ = 200;
+
 /** Marks (and refreshed rows) written or deleted per statement. */
 const MARK_CHUNK = 5_000;
 
@@ -166,12 +170,14 @@ export interface PriceSurfaceDeps {
   /**
    * `catalog`'s category reads (Principle I: the marking asks the owner, never
    * its tables): which products a category row selects, which products a
-   * category event concerns, and the assignments a category row is matched on.
+   * category's display mode concerns, the assignments a category row is matched
+   * on, and a category's chain up to its root, itself first.
    */
   categories: {
     listProductIdsInCategory(categoryId: string): Promise<readonly string[]>;
     listProductIdsInSubtrees(categoryIds: readonly string[]): Promise<readonly string[]>;
     listAssignmentsForProducts(productIds: readonly string[]): Promise<ReadonlyArray<{ productId: string; categoryId: string }>>;
+    ancestorsOf(categoryId: string): Promise<ReadonlyArray<{ id: string }>>;
   };
   /** A book's channel set, through the membership accessor (Principle XII). */
   bookChannels: (bookId: string) => Promise<readonly string[]>;
@@ -252,6 +258,49 @@ export class PriceSurface {
     await this.deps.requestRebuild?.().catch(() => undefined);
   }
 
+  /**
+   * Issue #3323 — the products a change of these categories can put on the surface or take off it. A
+   * product is off it while the display mode that wins for it is `none`, and between two of its
+   * **own** categories the deeper one wins, then the lower order (`pickCategoryOverride`). So only a
+   * product assigned to a category set to `none` and to one set to another mode can change, and only
+   * when a changed category is one of the two or above one of them. A moved category is still above
+   * everything it took along, so the tree as it is now answers for the old place too.
+   *
+   * With many display modes set, asking for each chain costs more than it saves: the products of the
+   * changed subtrees are marked instead.
+   */
+  async #productsBetweenDisplayModes(categoryIds: readonly string[]): Promise<Set<string>> {
+    const modes = await this.deps
+      .emFactory()
+      .find(PriceDisplayModeOverride, { scope: 'category' }, { fields: ['targetId', 'mode'], limit: CATEGORY_MODES_READ + 1 });
+    const { categories } = this.deps;
+    if (modes.length > CATEGORY_MODES_READ) return new Set(await categories.listProductIdsInSubtrees(categoryIds));
+    const withheld = modes.filter((m) => displayModeWithholdsAmounts(m.mode)).map((m) => m.targetId);
+    const shown = modes.filter((m) => !displayModeWithholdsAmounts(m.mode)).map((m) => m.targetId);
+    const out = new Set<string>();
+    if (withheld.length === 0 || shown.length === 0) return out;
+
+    const changed = new Set(categoryIds);
+    const productsOf = new Map<string, Promise<readonly string[]>>();
+    const products = (id: string): Promise<readonly string[]> => {
+      const held = productsOf.get(id) ?? categories.listProductIdsInCategory(id);
+      productsOf.set(id, held);
+      return held;
+    };
+    for (const [own, others] of [
+      [withheld, shown],
+      [shown, withheld],
+    ] as const) {
+      for (const id of own) {
+        if (!(await categories.ancestorsOf(id)).some((c) => changed.has(c.id))) continue;
+        const inOwn = new Set(await products(id));
+        if (inOwn.size === 0) continue;
+        for (const other of others) for (const p of await products(other)) if (inOwn.has(p)) out.add(p);
+      }
+    }
+    return out;
+  }
+
   async #markEvery(where = 'true', params: unknown[] = []): Promise<void> {
     await this.deps
       .emFactory()
@@ -317,8 +366,12 @@ export class PriceSurface {
         await this.#write(await this.#plan(targetsForProducts(profiles, change.currencyCodes), new Set(change.productIds)));
         return;
       }
-      case 'categories': {
-        const products = new Set(await this.deps.categories.listProductIdsInSubtrees(change.categoryIds));
+      case 'categories':
+      case 'category_tree': {
+        const products =
+          change.kind === 'categories'
+            ? new Set(await this.deps.categories.listProductIdsInSubtrees(change.categoryIds))
+            : await this.#productsBetweenDisplayModes(change.categoryIds);
         if (products.size === 0) return;
         const profiles = await this.#profileRefs();
         await this.#write(await this.#plan(targetsForProducts(profiles), products));

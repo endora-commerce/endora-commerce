@@ -37,6 +37,7 @@ async function appWith(clicks: RecordedClick[], opens: string[] = []): Promise<F
     },
     recordClick: async (id: string, linkId: string | null, url: string | null) => {
       clicks.push({ id, linkId, url });
+      return null;
     },
   } as unknown as NewsletterTrackingService;
   await registerNewsletterStorefrontRoutes(instance, {
@@ -47,7 +48,7 @@ async function appWith(clicks: RecordedClick[], opens: string[] = []): Promise<F
     consentCatalog: {} as NewsletterStorefrontDeps['consentCatalog'],
     resolveChannelIdByCode: async () => null,
     resolveDefaultChannelId: async () => null,
-    storefrontBaseUrl: STOREFRONT,
+    subscriberPageUrl: async (_subscriberId, path) => `${STOREFRONT}${path}`,
   });
   app = instance;
   return instance;

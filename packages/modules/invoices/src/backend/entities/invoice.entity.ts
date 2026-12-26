@@ -1,7 +1,13 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property, Unique } from '@mikro-orm/decorators/legacy';
 import { randomUUID } from 'crypto';
-import type { CorrectionCause, ExternalDocumentRef, InvoiceBuyer, SellerCompanyData } from '@endora-commerce/contracts';
+import type {
+  CorrectionCause,
+  CorrectionWording,
+  ExternalDocumentRef,
+  InvoiceBuyer,
+  SellerCompanyData,
+} from '@endora-commerce/contracts';
 import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 
 /** One row of a stored per-rate VAT summary — two-place decimal strings, the rate a fraction. */
@@ -37,6 +43,7 @@ export class Invoice {
     | 'correctionIdempotencyKey'
     | 'correctionReason'
     | 'correctionCause'
+    | 'correctionWording'
     | 'templateId'
     | 'sellerSnapshot'
     | 'buyerSnapshot'
@@ -130,6 +137,15 @@ export class Invoice {
   /** Issue #2820 — on a correction, what caused it. Null as `correctionReason` is. */
   @Property({ type: 'string', length: 16, nullable: true })
   correctionCause?: CorrectionCause | null;
+
+  /**
+   * Issue #3282 — the wording the correction was issued with. A PDF is rendered
+   * anew on every download, so this is what keeps an issued document's print:
+   * null on every correction issued before the column, and on every other kind.
+   * Read it through `correctionWordingOf`.
+   */
+  @Property({ type: 'string', length: 16, nullable: true })
+  correctionWording?: CorrectionWording | null;
 
   @Property({ type: 'uuid', nullable: true })
   templateId?: string | null;

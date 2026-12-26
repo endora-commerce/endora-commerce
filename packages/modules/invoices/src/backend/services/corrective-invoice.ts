@@ -42,6 +42,7 @@ import type {
 import { supportedLanguageOf } from '@endora-commerce/contracts';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
 import { invoicesProse, type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
+import { NEW_CORRECTION_WORDING } from './correction-direction.js';
 import { correctionCauseOf, joinCorrectionReasons, PRODUCT_SLOT, REASON_ELLIPSIS, reasonWithoutProduct } from './correction-reason.js';
 
 /** Which template names a correction line, and with what; the product is filled in apart. */
@@ -1150,6 +1151,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         // Issue #2820 — why the document corrects, and what caused it.
         correctionReason,
         correctionCause,
+        // Issue #3282 — names the corrected invoice and states a reduction.
+        correctionWording: NEW_CORRECTION_WORDING,
         ...(input.idempotencyKey ? { correctionIdempotencyKey: input.idempotencyKey } : {}),
         ...(original.buyerSnapshot ? { buyerSnapshot: original.buyerSnapshot } : {}),
         ...(original.sellerSnapshot ? { sellerSnapshot: original.sellerSnapshot } : {}),

@@ -333,8 +333,14 @@ too slow, so price sorting and price-range filtering read a precomputed **price 
   profiles whose vector holds it (a buyer book), the profiles of its currency on its channels
   before and after (an everyone book) or every profile of its currency (a base book); a base price
   and a product event concern the product in every profile (of the written currencies, for a base
-  price); a category event the products of the category's subtree; an attribute event the products
-  the rows naming the attribute select. A buyer surface stores only what differs from the everyone
+  price); an attribute event the products the rows naming the attribute select. A category event
+  concerns no price, because a row matches the product's own assignments and not the tree. It can
+  change which display mode wins, so it marks the products assigned both to a category set to `none`
+  and to one set to another mode, when the changed category is one of the two or above one of them;
+  with more than 200 display modes set on categories it marks the products of the category's
+  subtree. The worker reads core prices only: an overlay whose own price step reads the category
+  tree and which also decorates `orderByUnitPrice` keeps its order fresh itself, from
+  `category.updated.v1`. A buyer surface stores only what differs from the everyone
   surface, so a change at everyone level marks a product in a buyer profile only when one of the
   profile's books can select the product or the profile's surface holds a row for it — any other
   buyer resolves that product over the everyone profile's books and answers what it answers. A
