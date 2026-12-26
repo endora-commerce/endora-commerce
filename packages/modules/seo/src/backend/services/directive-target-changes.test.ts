@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CMS_CONTENT_CHANGED_EVENT, SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS, type SeoEntityType, type SeoPageDirectivesChangedEvent } from '@endora-commerce/contracts';
-import { DIRECTIVE_TARGET_CHANGE_EVENTS, directiveTargetChangedHandler } from './directive-target-changes.js';
+import { CategoryTargetChanges, DIRECTIVE_TARGET_CHANGE_EVENTS, directiveTargetChangedHandler, type DirectiveTargetChangeDeps } from './directive-target-changes.js';
 
 /**
  * `specs/220-page-robots-canonical/` PR-1p (review of PR-1, point 4) — a canonical target's owner
@@ -19,16 +19,16 @@ function harness(names: Array<{ entityType: SeoEntityType; entityId: string }> =
   const announced: SeoPageDirectivesChangedEvent[] = [];
   const asked: Array<{ entityType: SeoEntityType; ids: readonly string[] | '*' }> = [];
   const revalidated: string[][] = [];
-  const handle = (event: string) =>
-    directiveTargetChangedHandler(event, {
-      namers: async (entityType, ids) => {
-        asked.push({ entityType, ids });
-        return names;
-      },
-      announce: (event) => void announced.push(event),
-      revalidator: () => ({ revalidate: async (tags) => void revalidated.push(tags) }),
-    });
-  return { asked, announced, revalidated, handle };
+  const deps: DirectiveTargetChangeDeps = {
+    namers: async (entityType, ids) => {
+      asked.push({ entityType, ids });
+      return names;
+    },
+    announce: (event) => void announced.push(event),
+    revalidator: () => ({ revalidate: async (tags) => void revalidated.push(tags) }),
+  };
+  const handle = (event: string) => directiveTargetChangedHandler(event, deps);
+  return { asked, announced, revalidated, handle, deps };
 }
 
 describe('directive target changes (220 PR-1p)', () => {
@@ -113,5 +113,27 @@ describe('directive target changes (220 PR-1p)', () => {
     const h = harness();
     await h.handle('product.updated.v1')({ ...envelope });
     expect(h.asked).toEqual([{ entityType: 'product', ids: '*' }]);
+  });
+
+  // Issue #3312 — a categories import announces one event per category it changed.
+  it('the category changes of a commit are looked up once, and then not again', async () => {
+    const h = harness();
+    const changes = new CategoryTargetChanges();
+    for (const categoryId of [P1, P2, P1]) changes.collect({ ...envelope, categoryId });
+    await changes.drop(h.deps);
+    await changes.drop(h.deps);
+    expect(h.asked).toEqual([{ entityType: 'category', ids: [P1, P2] }]);
+    expect(h.revalidated).toEqual([[SEO_DIRECTIVES_STOREFRONT_CACHE_TAGS.entity('product', NAMER)]]);
+  });
+
+  it('a payload that names no category, or more than 1 000 of them, asks for every page naming one', async () => {
+    const h = harness();
+    const changes = new CategoryTargetChanges();
+    changes.collect({ ...envelope, categoryId: P1 });
+    changes.collect({ ...envelope });
+    await changes.drop(h.deps);
+    for (let i = 0; i <= 1_000; i += 1) changes.collect({ ...envelope, categoryId: `id-${i}` });
+    await changes.drop(h.deps);
+    expect(h.asked.map(({ ids }) => ids)).toEqual(['*', '*']);
   });
 });
