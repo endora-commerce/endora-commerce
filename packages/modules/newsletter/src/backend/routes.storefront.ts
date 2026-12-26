@@ -9,7 +9,7 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import type { NewsletterConsentCatalog } from './services/consent-catalog.service.js';
-import type { NewsletterSubscriberService } from './services/subscriber.service.js';
+import { inSystemScope, type NewsletterSubscriberService } from './services/subscriber.service.js';
 import type { NewsletterOptInService } from './services/opt-in.service.js';
 import { matchesClickDestination, type NewsletterTokenHelper } from './services/token.helper.js';
 import type { NewsletterTrackingService } from './services/tracking.service.js';
@@ -98,23 +98,29 @@ export async function registerNewsletterStorefrontRoutes(
 
   // Feature 154 — the confirmation, unsubscribe and tracking links below are
   // opened from an e-mail, with no storefront channel signal, so they are
-  // reachable whatever the sales-channel access rule decides.
+  // reachable whatever the sales-channel access rule decides. The signed token
+  // is what authorizes them, not who is signed in: a customer's session reaches
+  // only the customer's own subscribers, so they run in the system scope.
   app.get('/api/v1/newsletter/confirm', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const { token } = request.query as { token?: string };
     const claims = token ? deps.tokens.verify(token, 'confirm') : null;
-    const confirmed = claims !== null && (await deps.subscribers.confirm(claims.id, claims.signupId ?? null)).ok;
+    const confirmed = claims !== null && (await followLink(() => deps.subscribers.confirm(claims.id, claims.signupId ?? null))).ok;
     const status = confirmed ? 'ok' : 'invalid';
-    return reply.redirect(await deps.subscriberPageUrl(claims?.id ?? null, `/newsletter/confirm?status=${status}`, claims?.language));
+    return reply.redirect(
+      await followLink(() => deps.subscriberPageUrl(claims?.id ?? null, `/newsletter/confirm?status=${status}`, claims?.language)),
+    );
   });
 
   app.get('/api/v1/newsletter/unsubscribe', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const { token } = request.query as { token?: string };
     const claims = token ? deps.tokens.verify(token, 'unsubscribe') : null;
     const valid = claims !== null;
-    const page = await deps.subscriberPageUrl(
-      claims?.id ?? null,
-      `/newsletter/unsubscribe?token=${encodeURIComponent(token ?? '')}&valid=${valid}`,
-      claims?.language,
+    const page = await followLink(() =>
+      deps.subscriberPageUrl(
+        claims?.id ?? null,
+        `/newsletter/unsubscribe?token=${encodeURIComponent(token ?? '')}&valid=${valid}`,
+        claims?.language,
+      ),
     );
     return reply.redirect(page);
   });
@@ -122,7 +128,7 @@ export async function registerNewsletterStorefrontRoutes(
   app.post('/api/v1/newsletter/unsubscribe', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const body = publicUnsubscribeRequestSchema.parse(request.body);
     const claims = deps.tokens.verify(body.token, 'unsubscribe');
-    if (claims) await deps.subscribers.unsubscribe(claims.id, body.reason);
+    if (claims) await followLink(() => deps.subscribers.unsubscribe(claims.id, body.reason));
     // Always neutral — invalid tokens look the same as success.
     return reply.send({ data: { ok: true } });
   });
@@ -135,7 +141,7 @@ export async function registerNewsletterStorefrontRoutes(
   app.get('/api/v1/newsletter/open.gif', { config: { streamingResponse: true, salesChannelAccess: 'open' } }, async (request, reply) => {
     const { token } = request.query as { token?: string };
     const claims = typeof token === 'string' && token ? deps.tokens.verify(token, 'open') : null;
-    if (claims) await deps.tracking.recordOpen(claims.id);
+    if (claims) await followLink(() => deps.tracking.recordOpen(claims.id));
     reply.header('content-type', 'image/gif');
     reply.header('cache-control', 'no-store, no-cache, must-revalidate, private');
     return reply.send(TRACKING_PIXEL);
@@ -158,9 +164,17 @@ export async function registerNewsletterStorefrontRoutes(
       matchesClickDestination(u, claims.urlHash)
         ? u
         : null;
-    const subscriberId = await deps.tracking.recordClick(claims.id, claims.linkId ?? null, dest);
-    return reply.redirect(dest ?? (await deps.subscriberPageUrl(subscriberId, '/')));
+    const page = await followLink(async () => {
+      const subscriberId = await deps.tracking.recordClick(claims.id, claims.linkId ?? null, dest);
+      return dest ?? deps.subscriberPageUrl(subscriberId, '/');
+    });
+    return reply.redirect(page);
   });
+}
+
+/** Runs what a link in an e-mail asks for, whoever is signed in where it is opened. */
+function followLink<T>(fn: () => Promise<T>): Promise<T> {
+  return inSystemScope('newsletter: a signed link in an e-mail', fn);
 }
 
 /** The first-party surfaces a public signup's consent record may name; anything else is `storefront` (research R-7). */

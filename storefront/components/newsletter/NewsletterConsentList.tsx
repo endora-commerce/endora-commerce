@@ -59,7 +59,7 @@ export function NewsletterConsentList({
               </span>
             </label>
             {invalid && errorText ? (
-              <p id={`${id}-error`} className="newsletter-consent__error text-sm text-destructive">
+              <p id={`${id}-error`} className="newsletter-consent__error text-sm text-bad">
                 {errorText}
               </p>
             ) : null}

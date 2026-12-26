@@ -194,7 +194,7 @@ vi.mock('../../../lib/api/quick-order', () => ({
   upsertQuickOrderPreference: async () => undefined,
 }));
 vi.mock('../../../lib/api/newsletter', () => ({
-  getSelfNewsletter: async () => ({ subscribed: true, tags: [{ name: 'B2B' }] }),
+  getSelfNewsletter: async () => ({ subscribed: true, tags: [{ name: 'B2B' }], canManage: true }),
   selfSubscribeNewsletter: async () => undefined,
   selfUnsubscribeNewsletter: async () => undefined,
 }));

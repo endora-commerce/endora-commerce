@@ -1,29 +1,59 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { SelfNewsletterStatus } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  type CustomerAccountReadPort,
+  type SelfNewsletterStatus,
+} from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterTag } from '../entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
-import type { NewsletterSubscriberService } from './subscriber.service.js';
+import type { NewsletterAccountLinkService } from './account-link.service.js';
+import { inSystemScope, type NewsletterSubscriberService } from './subscriber.service.js';
 
-/** Customer self-service newsletter view (feature 048, US9). */
+export const NEWSLETTER_SELF_REASON = "newsletter: the subscriber of an account's verified address";
+
+interface Self {
+  readonly id: string;
+  readonly email: string;
+  /** Whether the account has verified the address it has now. */
+  readonly verified: boolean;
+}
+
+/**
+ * Customer self-service newsletter view (feature 048, US9).
+ *
+ * An account that has verified its address manages the subscriber of that
+ * address. One that has not is told nothing about it, and its sign-up is a
+ * public form's: the link in the e-mail does the rest. Either way, a subscriber
+ * the account owns under an address it used before can be ended here, without
+ * the address being shown.
+ */
 export class NewsletterSelfService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly subscribers: NewsletterSubscriberService,
+    private readonly links: Pick<NewsletterAccountLinkService, 'linkAddress'>,
+    private readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById'>,
   ) {}
 
-  async getStatus(email: string): Promise<SelfNewsletterStatus> {
-    const em = this.emFactory();
-    const sub = await em.findOne(NewsletterSubscriber, { email: email.toLowerCase() });
-    if (!sub) return { subscribed: false, status: null, tags: [], canManage: true };
-    const links = await em.find(NewsletterSubscriberTag, { subscriberId: sub.id });
-    const tags = await em.find(NewsletterTag, { id: { $in: links.map((l) => l.tagId) } });
-    return {
-      subscribed: sub.status === 'active',
-      status: sub.status,
-      tags: tags.map((t) => ({ code: t.code, name: t.name })),
-      canManage: true,
-    };
+  async getStatus(customerAccountId: string): Promise<SelfNewsletterStatus> {
+    const self = await this.#self(customerAccountId);
+    const earlierAddress = (await this.#earlier(self)).some((subscriber) => subscriber.status === 'active');
+    if (!self.verified) return { subscribed: false, status: null, tags: [], canManage: false, earlierAddress };
+    return this.#onSubscriber(self, async (sub) => {
+      if (!sub) return { subscribed: false, status: null, tags: [], canManage: true, earlierAddress };
+      const em = this.emFactory();
+      const links = await em.find(NewsletterSubscriberTag, { subscriberId: sub.id });
+      const tags = await em.find(NewsletterTag, { id: { $in: links.map((l) => l.tagId) } });
+      return {
+        subscribed: sub.status === 'active',
+        status: sub.status,
+        tags: tags.map((t) => ({ code: t.code, name: t.name })),
+        canManage: true,
+        earlierAddress,
+      };
+    });
   }
 
   /**
@@ -33,7 +63,6 @@ export class NewsletterSelfService {
    * channel, as before.
    */
   async subscribe(
-    email: string,
     customerAccountId: string,
     input: {
       tags?: string[];
@@ -43,28 +72,80 @@ export class NewsletterSelfService {
       channelId: string;
     },
   ): Promise<{ status: 'pending' | 'active' }> {
-    return this.subscribers.subscribe({
-      email,
+    const self = await this.#self(customerAccountId);
+    const signUp = {
+      email: self.email,
       salesChannelId: null,
       source: 'account',
-      entry: 'account',
-      customerAccountId,
       ...(input.tags ? { tags: input.tags } : {}),
       ...(input.customFields ? { customFields: input.customFields } : {}),
       consents: {
         codes: input.consents,
         language: input.language,
-        source: 'account',
+        source: 'account' as const,
         channelId: input.channelId,
         enforce: true,
       },
+    };
+    if (!self.verified) return this.subscribers.signUp(signUp);
+    await this.#link(self);
+    return this.#onSubscriber(self, () => this.subscribers.subscribe({ ...signUp, entry: 'account' }));
+  }
+
+  async unsubscribe(
+    customerAccountId: string,
+    options: { readonly reason?: string | undefined; readonly earlierAddress?: boolean | undefined } = {},
+  ): Promise<{ ok: boolean }> {
+    const self = await this.#self(customerAccountId);
+    if (options.earlierAddress) {
+      for (const { id } of await this.#earlier(self)) {
+        await this.subscribers.unsubscribe(id, options.reason, { ownedBy: self.id });
+      }
+      return { ok: true };
+    }
+    // The same answer as for an address with no subscriber.
+    if (!self.verified) return { ok: true };
+    await this.#link(self);
+    return this.#onSubscriber(self, async (sub) => (sub ? this.subscribers.unsubscribe(sub.id, options.reason) : { ok: true }));
+  }
+
+  async #self(customerAccountId: string): Promise<Self> {
+    const account = await this.customerAccounts.findById(customerAccountId);
+    if (!account) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer not found.');
+    return { id: account.id, email: account.email.toLowerCase(), verified: account.emailVerifiedAt !== null };
+  }
+
+  /** What the account owns and the page does not show: under another address, or under one it has to verify again. */
+  async #earlier(self: Self): Promise<NewsletterSubscriber[]> {
+    return this.emFactory().find(NewsletterSubscriber, {
+      customerAccountId: self.id,
+      status: { $in: ['active', 'pending'] },
+      ...(self.verified ? { email: { $ne: self.email } } : {}),
     });
   }
 
-  async unsubscribe(email: string, reason?: string): Promise<{ ok: boolean }> {
-    const em = this.emFactory();
-    const sub = await em.findOne(NewsletterSubscriber, { email: email.toLowerCase() });
-    if (!sub) return { ok: true };
-    return this.subscribers.unsubscribe(sub.id, reason);
+  /** Before the account acts on it, a subscriber nobody owns becomes its own. */
+  async #link(self: Self): Promise<void> {
+    if (await this.#own(self)) return;
+    await inSystemScope(NEWSLETTER_SELF_REASON, () => this.links.linkAddress(self.email));
+  }
+
+  #own(self: Self): Promise<NewsletterSubscriber | null> {
+    return this.emFactory().findOne(NewsletterSubscriber, { email: self.email, customerAccountId: self.id });
+  }
+
+  /**
+   * Runs `fn` on the subscriber of the account's verified address, in the
+   * customer's own scope, so that an audit entry names the customer. Only a
+   * subscriber the account does not own needs the system scope: one of another
+   * account, which had the address before, or one not linked yet.
+   */
+  async #onSubscriber<T>(self: Self, fn: (subscriber: NewsletterSubscriber | null) => Promise<T>): Promise<T> {
+    const own = await this.#own(self);
+    if (own) return fn(own);
+    const other = await inSystemScope(NEWSLETTER_SELF_REASON, () =>
+      this.emFactory().findOne(NewsletterSubscriber, { email: self.email }),
+    );
+    return other ? inSystemScope(NEWSLETTER_SELF_REASON, () => fn(other)) : fn(null);
   }
 }

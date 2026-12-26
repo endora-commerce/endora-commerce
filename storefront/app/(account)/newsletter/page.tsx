@@ -7,6 +7,8 @@ import {
   selfSubscribeNewsletter,
   selfUnsubscribeNewsletter,
 } from '../../../lib/api/newsletter';
+import { getMe, resendVerificationEmail } from '../../../lib/api/account';
+import { ResendVerification } from '../../../components/account/EmailAddressRow';
 import { NewsletterConsentList } from '../../../components/newsletter/NewsletterConsentList';
 import { newsletterConsentCodes } from '../../../components/newsletter/consent-codes';
 import type { Metadata } from 'next';
@@ -31,11 +33,16 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  * consent definitions for the request's channel, in the page language — the required ones required —
  * and sends the ticked codes with the page language on the request's context. A refusal for missing
  * required consents comes back as `?error=consent&missing=<codes>`, shown at each.
+ *
+ * An account that has not verified its address is told nothing about the address: it is asked to
+ * verify first, and its sign-up is a public form's, answered by the opt-in setting alone
+ * (`?signup=`). What still goes to an address the account used before can be ended here, without
+ * the address being shown.
  */
 export default async function AccountNewsletterPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ error?: string; missing?: string }>;
+  searchParams?: Promise<{ error?: string; missing?: string; signup?: string; verification?: string }>;
 } = {}): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/newsletter');
@@ -49,14 +56,21 @@ export default async function AccountNewsletterPage({
   // A missing code this page does not show: the consents changed since it was rendered.
   const unknownMissing = sp.error === 'consent' && (missing.length === 0 || missing.some((code) => !(consents ?? []).some((c) => c.code === code)));
 
+  // Whose address it is and whether an operator is looking on: asked only where the page needs it.
+  const me = status.canManage ? null : await getMe(session);
+
+  // The page then cannot show the subscription itself.
+  const answersSignup = !status.canManage;
+
   async function subscribe(formData: FormData): Promise<void> {
     'use server';
     const s = await getSessionCookie();
     if (!s) return await localeRedirect('/login?next=/newsletter');
     const { locale: language, ctx: requestCtx } = await getServerContext();
     const codes = newsletterConsentCodes(formData.getAll('consents'));
+    let answer: 'pending' | 'active';
     try {
-      await selfSubscribeNewsletter(s, { ...(codes.length > 0 ? { consents: codes } : {}), language }, requestCtx);
+      ({ status: answer } = await selfSubscribeNewsletter(s, { ...(codes.length > 0 ? { consents: codes } : {}), language }, requestCtx));
     } catch (err) {
       if (err instanceof NewsletterConsentRequiredError) {
         const refused = newsletterConsentCodes(err.missingConsentCodes);
@@ -64,7 +78,7 @@ export default async function AccountNewsletterPage({
       }
       throw err;
     }
-    return await localeRedirect('/newsletter');
+    return await localeRedirect(answersSignup ? `/newsletter?signup=${answer}` : '/newsletter');
   }
 
   async function unsubscribe(formData: FormData): Promise<void> {
@@ -72,35 +86,87 @@ export default async function AccountNewsletterPage({
     const s = await getSessionCookie();
     if (!s) return await localeRedirect('/login?next=/newsletter');
     const reason = String(formData.get('reason') ?? '').trim();
-    await selfUnsubscribeNewsletter(s, reason || undefined);
+    await selfUnsubscribeNewsletter(s, reason ? { reason } : {});
     return await localeRedirect('/newsletter');
+  }
+
+  async function endEarlierAddress(): Promise<void> {
+    'use server';
+    const s = await getSessionCookie();
+    if (!s) return await localeRedirect('/login?next=/newsletter');
+    await selfUnsubscribeNewsletter(s, { earlierAddress: true });
+    return await localeRedirect('/newsletter');
+  }
+
+  async function resendVerification(): Promise<void> {
+    'use server';
+    const s = await getSessionCookie();
+    if (!s) return await localeRedirect('/login?next=/newsletter');
+    const { ctx: requestCtx } = await getServerContext();
+    let asked = true;
+    try {
+      await resendVerificationEmail(s, requestCtx);
+    } catch {
+      asked = false;
+    }
+    // Outside the `try`: `redirect` throws by design.
+    return await localeRedirect(`/newsletter?verification=${asked ? 'sent' : 'error'}`);
   }
 
   return (
     <section className="space-y-4">
       <h1 className="text-2xl font-semibold">{t('account.newsletter.heading')}</h1>
+      {status.earlierAddress ? (
+        <form action={endEarlierAddress} className="flex flex-col gap-2 rounded-lg border border-line p-4 sm:max-w-md">
+          <p className="m-0 text-sm">{t('account.newsletter.earlierAddress')}</p>
+          <button type="submit" className="btn btn--outline self-start">
+            {t('account.newsletter.earlierAddress.end')}
+          </button>
+        </form>
+      ) : null}
+      {me ? (
+        <div className="flex flex-col gap-2 rounded-lg border border-line p-4 text-sm sm:max-w-md">
+          <p className="m-0">{t('account.newsletter.verifyFirst')}</p>
+          {me.impersonation === null ? (
+            <ResendVerification
+              locale={locale}
+              email={me.customerAccount.email}
+              resendAction={resendVerification}
+              sent={sp.verification === 'sent'}
+              failed={sp.verification === 'error'}
+            />
+          ) : null}
+          <p className="m-0 text-muted">{t('account.newsletter.verifyFirst.unsubscribe')}</p>
+        </div>
+      ) : null}
       {status.subscribed ? (
         <>
           <p className="text-sm">{t('account.newsletter.subscribed')}</p>
           {status.tags.length > 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-muted">
               {format(t('account.newsletter.tags'), { tags: status.tags.map((tag) => tag.name).join(', ') })}
             </p>
           ) : null}
           <form action={unsubscribe} className="flex flex-col gap-2 sm:max-w-md">
-            <textarea name="reason" rows={2} placeholder={t('account.newsletter.reason')} className="rounded border px-3 py-2 text-sm" />
-            <button type="submit" className="self-start rounded border px-4 py-2 text-sm font-medium">
+            <textarea name="reason" rows={2} placeholder={t('account.newsletter.reason')} className="rounded border border-line-strong px-3 py-2 text-sm" />
+            <button type="submit" className="btn btn--outline self-start">
               {t('account.newsletter.unsubscribe')}
             </button>
           </form>
         </>
       ) : (
         <>
-          <p className="text-sm">
-            {t(status.status === 'pending' ? 'account.newsletter.pending' : 'account.newsletter.notSubscribed')}
-          </p>
+          {status.canManage ? (
+            <p className="text-sm">
+              {t(status.status === 'pending' ? 'account.newsletter.pending' : 'account.newsletter.notSubscribed')}
+            </p>
+          ) : sp.signup === 'pending' || sp.signup === 'active' ? (
+            <p role="status" className="text-sm">
+              {t(`account.newsletter.signedUp.${sp.signup}`)}
+            </p>
+          ) : null}
           {consents === null ? (
-            <p role="status" className="text-sm text-muted-foreground">
+            <p role="status" className="text-sm text-muted">
               {t('newsletter.signup.unavailable')}
             </p>
           ) : (
@@ -114,11 +180,11 @@ export default async function AccountNewsletterPage({
                 errorText={t('account.newsletter.consentMissing')}
               />
               {unknownMissing ? (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-sm text-bad">
                   {t('account.newsletter.consentReload')}
                 </p>
               ) : null}
-              <button type="submit" className="self-start rounded bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
+              <button type="submit" className="btn btn--primary self-start">
                 {t('account.newsletter.subscribe')}
               </button>
             </form>

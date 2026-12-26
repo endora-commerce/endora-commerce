@@ -5,23 +5,26 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import type { z } from 'zod';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
-import { newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
+import { NewsletterAccountLinkService } from '../../../../packages/modules/newsletter/dist/backend/services/account-link.service.js';
 import { NewsletterSelfService } from '../../../../packages/modules/newsletter/dist/backend/services/self.service.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import {
   CustomerAccount,
   NewsletterSubscriber,
+  NewsletterTag,
   Organization,
 } from '../../helpers/package-entities.js';
 
 class FakeSettings {
+  mode: 'single' | 'double' = 'single';
   async get<T>(code: string, _ch: string, schema: z.ZodType<T>): Promise<T> {
-    if (code === 'newsletter.opt_in_mode') return schema.parse('single');
+    if (code === 'newsletter.opt_in_mode') return schema.parse(this.mode);
     if (code === 'newsletter.confirm_ttl_hours') return schema.parse(168);
     return schema.parse('' as unknown);
   }
@@ -33,6 +36,37 @@ describe('newsletter self-service (US9)', () => {
   /** The signed-in customer this file subscribes, and the organisation behind it. */
   let accountId: string;
   let organizationId: string;
+  let address: string;
+  let settings: FakeSettings;
+  let subscribers: NewsletterSubscriberService;
+  let links: NewsletterAccountLinkService;
+
+  const consents = async () => ({
+    consents: ['newsletter_marketing'],
+    channelId: await newsletterConsentDeps(() => db.em()).resolveDefaultChannelId(),
+  });
+  const row = async (email = address): Promise<NewsletterSubscriber> => {
+    db.em().clear();
+    return db.em().findOneOrFail(NewsletterSubscriber, { email });
+  };
+  const account = async (patch: Record<string, unknown>, id = accountId): Promise<void> => {
+    await db.em().nativeUpdate(CustomerAccount, { id }, patch);
+    db.em().clear();
+  };
+  const secondAccount = async (email: string, verified: boolean): Promise<string> => {
+    const other = db.em().create(CustomerAccount, {
+      organizationId,
+      email,
+      passwordHash: 'x'.repeat(60),
+      firstName: 'Second',
+      lastName: 'Account',
+      ...(verified ? { emailVerifiedAt: new Date() } : {}),
+    });
+    await db.em().persist(other).flush();
+    return other.id;
+  };
+  /** Somebody signs the address up in the footer; under single opt-in it is subscribed at once. */
+  const footer = (email = address) => subscribers.subscribe({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
 
   beforeAll(async () => {
     db = await setupTestDb();
@@ -66,60 +100,169 @@ describe('newsletter self-service (US9)', () => {
     await em.persist(organization).flush();
     organizationId = organization.id;
 
-    const account = em.create(CustomerAccount, {
+    address = `newsletter-self-${stamp}@x.test`;
+    const holder = em.create(CustomerAccount, {
       organizationId,
-      email: `newsletter-self-${stamp}@x.test`,
+      email: address,
+      emailVerifiedAt: new Date(),
       passwordHash: 'x'.repeat(60),
       firstName: 'Self',
       lastName: 'Service',
     });
-    await em.persist(account).flush();
-    accountId = account.id;
+    await em.persist(holder).flush();
+    accountId = holder.id;
 
-    const optIn = new NewsletterOptInService(new FakeSettings() as unknown as SettingsService, new NewsletterTokenHelper('s'));
-    const subscribers = new NewsletterSubscriberService({
+    settings = new FakeSettings();
+    const customerAccounts = customerAccountPortsFor(() => db.em()).read;
+    const commandBus = newsletterTestCommandBus(() => db.em());
+    const optIn = new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('s'));
+    subscribers = new NewsletterSubscriberService({
       emFactory: () => db.em(),
       optIn,
       ...newsletterConsentDeps(() => db.em()),
       // The real read port over this transaction's own rows, so the
       // organisation the subscriber carries is the one the account really has
       // rather than one a stub asserted.
-      customerAccounts: customerAccountPortsFor(() => db.em()).read,
+      customerAccounts,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
-      commandBus: newsletterTestCommandBus(() => db.em()),
+      commandBus,
     });
-    self = new NewsletterSelfService(() => db.em(), subscribers);
+    links = new NewsletterAccountLinkService({ emFactory: () => db.em(), commandBus, customerAccounts });
+    self = new NewsletterSelfService(() => db.em(), subscribers, links, customerAccounts);
   });
   afterEach(async () => {
     await db.rollbackTx();
   });
 
   it('reports not-subscribed, then subscribes, shows status + tags, then unsubscribes', async () => {
-    const email = 'me@x.test';
+    db.em().create(NewsletterTag, { code: 'promo', name: 'Promo' });
+    await db.em().flush();
+    expect(await self.getStatus(accountId)).toEqual({ subscribed: false, status: null, tags: [], canManage: true, earlierAddress: false });
 
-    expect(await self.getStatus(email)).toMatchObject({ subscribed: false, status: null, tags: [] });
-
-    const sub = await self.subscribe(email, accountId, {
-      tags: ['promo'],
-      consents: ['newsletter_marketing'],
-      channelId: await newsletterConsentDeps(() => db.em()).resolveDefaultChannelId(),
-    });
-    expect(sub.status).toBe('active');
-
-    db.em().clear();
-    const record = await db.em().findOneOrFail(NewsletterSubscriber, { email });
-    expect(record.customerAccountId).toBe(accountId);
+    expect(await self.subscribe(accountId, { tags: ['promo'], ...(await consents()) })).toEqual({ status: 'active' });
     // D-187 — the organisation arrives with the account, derived from the
     // account's own row and never from an ambient context.
-    expect(record.organizationId).toBe(organizationId);
+    expect(await row()).toMatchObject({ customerAccountId: accountId, organizationId });
+    expect(await self.getStatus(accountId)).toMatchObject({ subscribed: true, status: 'active', tags: [{ code: 'promo' }] });
 
-    const status = await self.getStatus(email);
-    expect(status.subscribed).toBe(true);
-    expect(status.status).toBe('active');
+    await self.unsubscribe(accountId, { reason: 'no longer interested' });
+    expect(await self.getStatus(accountId)).toMatchObject({ subscribed: false, status: 'unsubscribed' });
+  });
 
-    await self.unsubscribe(email, 'no longer interested');
-    const after = await self.getStatus(email);
-    expect(after.subscribed).toBe(false);
-    expect(after.status).toBe('unsubscribed');
+  it('takes over the subscriber of the verified address that nobody owned', async () => {
+    await account({ emailVerifiedAt: null });
+    await footer();
+    expect((await row()).customerAccountId ?? null).toBeNull();
+    await account({ emailVerifiedAt: new Date() });
+    // Shown before it is linked, and linked by the first thing the customer does.
+    expect(await self.getStatus(accountId)).toMatchObject({ subscribed: true, canManage: true });
+    await self.unsubscribe(accountId);
+    expect(await row()).toMatchObject({ customerAccountId: accountId, organizationId, status: 'unsubscribed' });
+  });
+
+  describe('an account that has not verified its address', () => {
+    beforeEach(() => account({ emailVerifiedAt: null }));
+
+    it.each(['single', 'double'] as const)('is told the same whether or not the address is subscribed (%s opt-in)', async (mode) => {
+      settings.mode = mode;
+      const nothing = { subscribed: false, status: null, tags: [], canManage: false, earlierAddress: false };
+      const signedUp = { status: mode === 'single' ? 'active' : 'pending' };
+      expect(await self.getStatus(accountId)).toEqual(nothing);
+      expect(await self.unsubscribe(accountId)).toEqual({ ok: true });
+      expect(await self.subscribe(accountId, await consents())).toEqual(signedUp);
+
+      await db.em().nativeUpdate(NewsletterSubscriber, { email: address }, { status: 'active', pendingSignup: null });
+      expect(await self.getStatus(accountId)).toEqual(nothing);
+      expect(await self.subscribe(accountId, await consents())).toEqual(signedUp);
+      expect(await self.unsubscribe(accountId)).toEqual({ ok: true });
+      expect(await row()).toMatchObject({ status: 'active' });
+      expect((await row()).customerAccountId ?? null).toBeNull();
+    });
+  });
+
+  describe('an address the account used before', () => {
+    const earlier = 'earlier-address@x.test';
+    beforeEach(async () => {
+      await footer();
+      await db.em().nativeUpdate(NewsletterSubscriber, { email: address }, { email: earlier });
+      db.em().clear();
+    });
+
+    it.each([true, false])('is said to get the newsletter still, without its name, and can be ended (verified: %s)', async (verified) => {
+      if (!verified) await account({ emailVerifiedAt: null });
+      const status = await self.getStatus(accountId);
+      expect(status).toMatchObject({ subscribed: false, status: null, canManage: verified, earlierAddress: true });
+      expect(JSON.stringify(status)).not.toContain('earlier-address');
+
+      expect(await self.unsubscribe(accountId)).toEqual({ ok: true });
+      expect(await row(earlier)).toMatchObject({ status: 'active' });
+      expect(await self.unsubscribe(accountId, { earlierAddress: true })).toEqual({ ok: true });
+      expect(await row(earlier)).toMatchObject({ status: 'unsubscribed', customerAccountId: accountId });
+      expect(await self.getStatus(accountId)).toMatchObject({ earlierAddress: false });
+    });
+
+    it('stays with the account, and is managed by the one that has verified it since', async () => {
+      const second = await secondAccount(earlier, true);
+      expect(await self.getStatus(second)).toMatchObject({ subscribed: true, canManage: true });
+      expect(await self.subscribe(second, await consents())).toEqual({ status: 'active' });
+      await self.unsubscribe(second);
+      expect(await row(earlier)).toMatchObject({ status: 'unsubscribed', customerAccountId: accountId });
+    });
+  });
+
+  it('the accounts answer for verified, live addresses only, in any letter case', async () => {
+    await secondAccount('not-verified@x.test', false);
+    const read = customerAccountPortsFor(() => db.em()).read;
+    const asked = [address.toUpperCase(), 'not-verified@x.test', 'nobody-has-it@x.test'];
+    expect(await read.findVerifiedByEmails(asked)).toEqual([{ email: address, customerAccountId: accountId, organizationId }]);
+    expect(await read.findVerifiedByEmails([])).toEqual([]);
+    for (const gone of [{ deletedAt: new Date() }, { deletedAt: null, anonymizedAt: new Date() }]) {
+      await account(gone);
+      expect(await read.findVerifiedByEmails(asked)).toEqual([]);
+    }
+  });
+
+  describe('linking (NewsletterAccountLinkService)', () => {
+    it('links on the event, for a verified live account only, and once', async () => {
+      await account({ emailVerifiedAt: null });
+      await footer();
+      expect(await links.linkForAccount(accountId)).toBe(false);
+      await account({ emailVerifiedAt: new Date(), deletedAt: new Date() });
+      expect(await links.linkForAccount(accountId)).toBe(false);
+      await account({ deletedAt: null });
+      expect(await links.linkForAccount(accountId)).toBe(true);
+      expect(await row()).toMatchObject({ customerAccountId: accountId, organizationId, status: 'active' });
+      expect(await links.linkForAccount(accountId)).toBe(false);
+    });
+
+    it('the pass links the ownerless subscribers of verified accounts, and no other', async () => {
+      await account({ emailVerifiedAt: null });
+      await footer();
+      await footer('nobody-has-it@x.test');
+      const unverified = await secondAccount('not-verified@x.test', false);
+      await footer('not-verified@x.test');
+      await account({ emailVerifiedAt: new Date() });
+
+      expect(await links.linkOwnerless(null, () => false)).toEqual({ linked: 0, next: null });
+      const { linked, next } = await links.linkOwnerless(null);
+      expect(linked).toBeGreaterThanOrEqual(1);
+      expect(next).toBeNull();
+      expect(await row()).toMatchObject({ customerAccountId: accountId });
+      expect((await row('nobody-has-it@x.test')).customerAccountId ?? null).toBeNull();
+      expect((await row('not-verified@x.test')).customerAccountId ?? null).toBeNull();
+      expect(unverified).toEqual(expect.any(String));
+      expect((await links.linkOwnerless(null)).linked).toBe(0);
+    });
+
+    it('links while a sign-up waits, and changes nothing of it', async () => {
+      settings.mode = 'double';
+      await footer();
+      const waiting = await row();
+      expect(waiting).toMatchObject({ customerAccountId: accountId, status: 'pending' });
+      await db.em().nativeUpdate(NewsletterSubscriber, { email: address }, { customerAccountId: null, organizationId: null });
+      db.em().clear();
+      expect(await links.linkForAccount(accountId)).toBe(true);
+      expect(await row()).toMatchObject({ customerAccountId: accountId, status: 'pending', pendingSignup: waiting.pendingSignup });
+    });
   });
 });

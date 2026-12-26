@@ -13,6 +13,7 @@ import type {
   CreateNewsletterEmailBlockRequest,
   CreateNewsletterTagRequest,
   CreateNewsletterConsentDefinitionRequest,
+  CustomerNewsletterSubscriptions,
   MoveNewsletterConsentDefinitionRequest,
   NewsletterConsentDefinition,
   NewsletterConsentDefinitionListResponse,
@@ -65,6 +66,9 @@ export const newsletterClient = {
     apiClient
       .get<Wrap<SubscriberListResponse>>(`${BASE}/subscribers${qs(q as Record<string, string | number | undefined>)}`)
       .then((r) => ({ ...r.data, scopeNotice: scopeNoticeOf(r) })),
+  /** What still receives the newsletter for one customer account. */
+  accountSubscriptions: (customerAccountId: string): Promise<CustomerNewsletterSubscriptions> =>
+    unwrap(apiClient.get<Wrap<CustomerNewsletterSubscriptions>>(`${BASE}/accounts/${customerAccountId}/subscriptions`)),
   getSubscriber: (id: string): Promise<SubscriberDetail> =>
     unwrap(apiClient.get<Wrap<SubscriberDetail>>(`${BASE}/subscribers/${id}`)),
   unsubscribe: (id: string, expectedVersion: number, reason?: string): Promise<SubscriberDetail> =>

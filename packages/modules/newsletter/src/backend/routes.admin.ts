@@ -21,8 +21,11 @@ import {
   createNewsletterConsentDefinitionRequestSchema,
   updateNewsletterConsentDefinitionRequestSchema,
   moveNewsletterConsentDefinitionRequestSchema,
+  ERROR_CODES,
+  type CustomerAccountReadPort,
   type SalesChannelOption,
 } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
 import { z } from 'zod';
 import type { NewsletterCampaignService } from './services/campaign.service.js';
 import type { NewsletterSubscriberService } from './services/subscriber.service.js';
@@ -40,6 +43,7 @@ export interface NewsletterAdminDeps {
   campaigns: NewsletterCampaignService;
   subscribers: NewsletterSubscriberService;
   subscriberAdmin: NewsletterSubscriberAdminService;
+  customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
   tags: NewsletterTagService;
   customFields: NewsletterCustomFieldService;
   automations: NewsletterAutomationService;
@@ -114,6 +118,12 @@ export async function registerNewsletterAdminRoutes(
     reply.header('content-type', 'text/csv; charset=utf-8');
     reply.header('content-disposition', 'attachment; filename="newsletter-subscribers.csv"');
     return reply.send(csv);
+  });
+  app.get(`${base}/accounts/:customerAccountId/subscriptions`, read, async (req, reply) => {
+    const { customerAccountId } = req.params as { customerAccountId: string };
+    const account = await deps.customerAccounts.findById(customerAccountId);
+    if (!account) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer not found.');
+    return reply.send({ data: await deps.subscriberAdmin.forAccount(account) });
   });
   app.get(`${base}/subscribers/:id`, read, async (req, reply) =>
     reply.send({ data: await deps.subscriberAdmin.getDetail(idOf(req)) }),

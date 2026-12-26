@@ -472,6 +472,8 @@
   "transactionalEmails.newsletter_confirmation.reason": "Potrzebny do potwierdzenia zapisu do newslettera — po wyłączeniu odbiorca nie ma jak dokończyć zapisu, a żaden zastępczy e-mail nie jest wysyłany.",
   "customerDelete.label": "Wypisz też z newslettera",
   "customerDelete.help": "Odznacz, jeśli klient chce zamknąć tylko konto. Przywrócenie konta nie zapisze klienta ponownie.",
+  "customerDelete.addressLabel": "Zakończ zapis na newsletter z tym samym adresem e-mail",
+  "customerDelete.addressHelp": "Ten zapis nie jest powiązany z kontem, bo klient nie potwierdził adresu. Zaznacz tylko wtedy, gdy wiesz, że to adres klienta.",
   "customerDelete.part": "Wypisanie z newslettera",
   "customerDelete.reason": "Usunięto konto klienta",
   "customerDelete.found": "Ten klient ma zapis na newsletter. Wybierz, czy ma się też zakończyć, i potwierdź ponownie.",

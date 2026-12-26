@@ -51,8 +51,12 @@ describe('newsletter subscriber writes are Commands (issue #1381)', () => {
     expect(subscribed.statusCode, subscribed.body).toBe(200);
     const id = await subscriberIdOf(email);
     const pending = (subscribed.json().data as { status: string }).status === 'pending';
+    const [waiting] = (await h.em().getConnection().execute(
+      `select pending_signup ->> 'id' as signup from newsletter_subscribers where id = ?`,
+      [id],
+    )) as Array<{ signup: string }>;
 
-    const confirmUrl = `/api/v1/newsletter/confirm?token=${encodeURIComponent(tokens.mint('confirm', { id }, 3600))}`;
+    const confirmUrl = `/api/v1/newsletter/confirm?token=${encodeURIComponent(tokens.mint('confirm', { id, signupId: waiting!.signup }, 3600))}`;
     expect((await h.app.inject({ method: 'GET', url: confirmUrl })).statusCode).toBe(302);
     // Already active: the second confirmation changes nothing and records nothing.
     expect((await h.app.inject({ method: 'GET', url: confirmUrl })).statusCode).toBe(302);

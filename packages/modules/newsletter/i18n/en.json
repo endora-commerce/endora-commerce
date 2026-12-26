@@ -472,6 +472,8 @@
   "transactionalEmails.newsletter_confirmation.reason": "Required to confirm a newsletter sign-up — switching it off leaves the recipient with no way to complete the sign-up, and no fallback email is sent.",
   "customerDelete.label": "Also unsubscribe from the newsletter",
   "customerDelete.help": "Clear this if the customer wants to close only the account. Restoring the account later does not subscribe the customer again.",
+  "customerDelete.addressLabel": "End the newsletter subscription of the same e-mail address",
+  "customerDelete.addressHelp": "This subscription is not linked to the account, because the customer has not verified the address. Select this only if you know that the address is theirs.",
   "customerDelete.part": "Newsletter unsubscribe",
   "customerDelete.reason": "Customer account deleted",
   "customerDelete.found": "This customer has a newsletter subscription. Choose whether it ends too, then confirm again.",

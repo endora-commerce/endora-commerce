@@ -8,6 +8,7 @@ import {
   type CustomerAccountMemberWritePort,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
+  type VerifiedCustomerAddress,
   type CustomerAuthPort,
   type CustomerPasswordStatePort,
   type CustomerPasswordVerificationPort,
@@ -215,6 +216,18 @@ export class CustomerAccountReadService implements CustomerAccountReadPort {
       ...activeFilter(options),
     });
     return account ? toOneCustomerAccountRecord(this.twoFactorEnrolments, account) : null;
+  }
+
+  async findVerifiedByEmails(emails: readonly string[]): Promise<readonly VerifiedCustomerAddress[]> {
+    const folded = [...new Set(emails.map(normalizeEmailAddress))];
+    if (folded.length === 0) return [];
+    const accounts = await this.emFactory().find(CustomerAccount, {
+      email: { $in: folded },
+      emailVerifiedAt: { $ne: null },
+      deletedAt: null,
+      anonymizedAt: null,
+    });
+    return accounts.map(({ id, email, organizationId }) => ({ email, customerAccountId: id, organizationId }));
   }
 
   async findInOrganization(

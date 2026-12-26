@@ -8,12 +8,16 @@ import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/plat
  *
  * **BullMQ is the clock and nothing more.** One module-wide Job Scheduler fires
  * once a day and its job carries no data: what is due is read from the tables
- * on every tick, so a flushed Redis loses a tick and never an erasure. The one
- * pass is the **erasure reconciliation**: the subscribers of customer accounts
- * that were anonymised — or no longer resolve — while the event subscriber
- * could not hear it, because the newsletter was off (FR-029). It is
- * idempotent, so two worker processes ticking at once cost a little work and
- * change nothing.
+ * on every tick, so a flushed Redis loses a tick and never an erasure. Two
+ * passes, each of them idempotent, so two worker processes ticking at once cost
+ * a little work and change nothing:
+ *
+ * - the **erasure reconciliation**: the subscribers of customer accounts that
+ *   were anonymised — or no longer resolve — while the event subscriber could
+ *   not hear it, because the newsletter was off (FR-029);
+ * - the **account links**: the subscribers nobody owns whose address an account
+ *   has verified since. One run is bounded; what is left is a job of its own,
+ *   which carries the id to go on from and runs this pass alone.
  */
 
 export const NEWSLETTER_MAINTENANCE_QUEUE = 'newsletter.maintenance';
@@ -24,7 +28,12 @@ export const NEWSLETTER_MAINTENANCE_EVERY_MS = 24 * 60 * 60_000;
 export const NEWSLETTER_ERASURE_SCOPE_REASON =
   'newsletter: erase the subscribers of anonymised customer accounts';
 
-export type NewsletterMaintenanceJobData = Record<string, never>;
+export const NEWSLETTER_LINK_SCOPE_REASON = 'newsletter: link the subscribers of verified customer accounts';
+
+/** Empty for a tick; the rest of a bounded run of the account links names the subscriber it goes on after. */
+export interface NewsletterMaintenanceJobData {
+  readonly linkAfter?: string;
+}
 
 export interface NewsletterMaintenanceJobDeps {
   /** Whether this module is present — the platform's one answer, on both axes. */
@@ -35,35 +44,58 @@ export interface NewsletterMaintenanceJobDeps {
     /** One reconciliation pass, inside the system scope the tick enters. */
     reconcile(): Promise<unknown>;
   };
+  readonly links: {
+    /** One bounded run from the subscriber after `after`; `next` is where the rest begins. */
+    linkOwnerless(after: string | null, isPresent: () => boolean): Promise<{ readonly next: string | null }>;
+  };
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
 
 /**
- * One tick. **Presence first** (Constitution XVII — a module that is off asks
- * its tables nothing; the pass is state-based, so the first tick after the
- * return finds what accumulated), then the probe outside any scope — a question
- * that cannot be answered counts as yes — and only then the system scope, whose
- * entry writes the `tenant.escape_hatch` audit row: an idle installation writes
- * none. A failed pass is logged and not re-thrown (the next tick is the retry);
- * a module switched off underneath it is the exception.
+ * One job, with no request behind it; both passes are platform-wide by design. **Presence first** (Constitution XVII — a module that is off asks
+ * its tables nothing; the passes are state-based, so the first tick after the
+ * return finds what accumulated). The erasure asks its probe outside any scope —
+ * a question that cannot be answered counts as yes — and only then enters the
+ * system scope, whose entry writes the `tenant.escape_hatch` audit row. A failed
+ * pass is logged and not re-thrown (the next tick is the retry), and does not
+ * keep the other from running; a module switched off underneath it is the
+ * exception. `continueLinks` queues the rest of a bounded run of the links.
  */
-export async function runNewsletterMaintenanceJob(deps: NewsletterMaintenanceJobDeps): Promise<void> {
+export async function runNewsletterMaintenanceJob(
+  deps: NewsletterMaintenanceJobDeps,
+  data: NewsletterMaintenanceJobData = {},
+  continueLinks: (after: string) => Promise<unknown> = () => Promise.resolve(),
+): Promise<void> {
   if (!deps.isPresent()) return;
-  let hasWork = true;
+  if (data.linkAfter === undefined && (await mayHaveErasures(deps))) {
+    await runPass(deps, NEWSLETTER_ERASURE_SCOPE_REASON, () =>
+      enterSystemScope(NEWSLETTER_ERASURE_SCOPE_REASON, () => deps.erasure.reconcile()),
+    );
+  }
+  await runPass(deps, NEWSLETTER_LINK_SCOPE_REASON, () =>
+    enterSystemScope(NEWSLETTER_LINK_SCOPE_REASON, async () => {
+      const { next } = await deps.links.linkOwnerless(data.linkAfter ?? null, deps.isPresent);
+      if (next !== null) await continueLinks(next);
+    }),
+  );
+}
+
+async function mayHaveErasures(deps: NewsletterMaintenanceJobDeps): Promise<boolean> {
   try {
-    hasWork = await deps.erasure.hasWork();
+    return await deps.erasure.hasWork();
   } catch (error) {
     rethrowIfModuleDisabled(error);
-    hasWork = true;
+    return true;
   }
-  if (!hasWork) return;
+}
+
+async function runPass(deps: NewsletterMaintenanceJobDeps, reason: string, pass: () => Promise<unknown>): Promise<void> {
   try {
-    // There is no request behind a tick, and the pass is platform-wide by design.
-    await enterSystemScope(NEWSLETTER_ERASURE_SCOPE_REASON, () => deps.erasure.reconcile());
+    await pass();
   } catch (error) {
     rethrowIfModuleDisabled(error);
     deps.log.warn(
-      { pass: NEWSLETTER_ERASURE_SCOPE_REASON, error: error instanceof Error ? error.message : String(error) },
+      { pass: reason, error: error instanceof Error ? error.message : String(error) },
       'newsletter: a maintenance pass failed; the next tick retries',
     );
   }
@@ -103,10 +135,11 @@ export async function startNewsletterMaintenance(input: {
   });
   input.attach(
     // One tick at a time per process: a second concurrent pass would only find the first's work done.
-    new Worker<NewsletterMaintenanceJobData>(NEWSLETTER_MAINTENANCE_QUEUE, () => runNewsletterMaintenanceJob(input.deps), {
-      connection: moduleQueueRedis,
-      concurrency: 1,
-    }),
+    new Worker<NewsletterMaintenanceJobData>(
+      NEWSLETTER_MAINTENANCE_QUEUE,
+      (job) => runNewsletterMaintenanceJob(input.deps, job.data, (linkAfter) => queue.add('links', { linkAfter })),
+      { connection: moduleQueueRedis, concurrency: 1 },
+    ),
   );
   await queue.upsertJobScheduler(
     NEWSLETTER_MAINTENANCE_SCHEDULER_ID,

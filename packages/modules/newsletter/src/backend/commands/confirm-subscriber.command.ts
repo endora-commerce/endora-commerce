@@ -21,17 +21,17 @@ export interface ConfirmSubscriberResult {
  * `newsletter_subscriber.confirm` (feature 048 US1, issue #1381, Principle
  * XIII; `newsletter_confirm` before issue #1843).
  *
- * Activates a double opt-in subscriber from a verified confirmation token. For
- * an address that was active all along it records what the sign-up asked: its
- * tags and custom fields, and each consent whose text differs from the one the
- * address last gave. The caller runs it only for a sign-up it found waiting
+ * Activates a double opt-in subscriber from a verified confirmation token, and
+ * records what the sign-up the link belongs to asked: its tags and custom
+ * fields, and each consent whose text differs from the one the address last
+ * gave. The caller runs it only for a sign-up it found waiting
  * (`NewsletterSubscriberService.confirm`), so an unknown, malformed or already
  * confirmed link is answered there and runs nothing. Inside the transaction the
  * row it was planned against may have gone — deleted in between — which
  * refuses `409` as the subscribe plan does; or may no longer be waiting — a
  * second click that won the race — which writes and records nothing, and
  * hands the hooks `previousStatus` equal to `status`. The one entry holds the
- * new status only.
+ * new status, and the source and codes of the consents it recorded.
  *
  * Hookable (issue #1843): a `beforeCommit` hook runs on this transaction after
  * the activation is flushed and may veto it; an `afterCommit` handler is
@@ -69,27 +69,30 @@ export function makeConfirmSubscriberCommand(input: {
           skipAudit: true,
         };
       }
-      if (subscriber.status === 'active' && proposal) {
-        subscriber.pendingSignup = null;
-        const consentCodes = await applyProposal(em, subscriber, proposal);
+      subscriber.pendingSignup = null;
+      if (previousStatus === 'active') {
+        const consentCodes = await applyProposal(em, subscriber, proposal!);
         return {
           result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: true },
-          after: { status: 'active', consentSource: proposal.source, consentCodes },
+          after: { status: 'active', consentSource: proposal!.source, consentCodes },
         };
       }
       subscriber.status = 'active';
       subscriber.confirmedAt = new Date();
-      subscriber.pendingSignup = null;
       // The confirmed sign-up lifts the suppression an unsubscribe left; a bounce
       // or complaint one stays.
       const suppressed = await em.findOne(NewsletterSuppression, { email: subscriber.email });
       if (suppressed?.reason === 'unsubscribe') em.remove(suppressed);
-      // Feature 196 (FR-013) — confirming is `confirmedAt`; `consentAt` is the
-      // grant time the subscribe Command recorded, and confirmation leaves it.
       await em.flush();
+      // Feature 196 (FR-013) — `confirmedAt` is the click and `consentAt` stays
+      // the time of the sign-up, which the proposal carries. A sign-up without
+      // one had its consents recorded when it was entered.
+      const recorded = proposal
+        ? { consentSource: proposal.source, consentCodes: await applyProposal(em, subscriber, proposal) }
+        : {};
       return {
         result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: true },
-        after: { status: 'active' },
+        after: { status: 'active', ...recorded },
       };
     },
   };
