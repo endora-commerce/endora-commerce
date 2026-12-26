@@ -6,6 +6,7 @@ import { manifest as customersManifest } from '../../../../packages/modules/cust
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { registrationBody } from '../../helpers/registry-lookup.js';
 import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
@@ -23,6 +24,7 @@ type SocialLogin = { autoCreate(email: string, context: { salesChannelId: string
 
 describe('customer_account.created.v1 (#2654)', () => {
   let h: BackendServerHandle;
+  let stopHearing: () => void = () => {};
   const heard: Array<{ event: CustomerAccountCreatedEventV1; committed: Promise<number> }> = [];
 
   const email = (tag: string) => `s2654-${tag}-${randomUUID().slice(0, 8)}@example.test`;
@@ -74,7 +76,7 @@ describe('customer_account.created.v1 (#2654)', () => {
       payload: { scope: 'all', value: true },
     });
     expect(enabled.statusCode, enabled.body).toBeLessThan(300);
-    h.eventBus.on(CUSTOMER_ACCOUNT_CREATED_EVENT, (payload) => {
+    stopHearing = h.eventBus.on(CUSTOMER_ACCOUNT_CREATED_EVENT, (payload) => {
       const event = payload as unknown as CustomerAccountCreatedEventV1;
       // A connection of its own: it sees only what has committed.
       const committed = sql('select 1 from customer_accounts where id = ?', [event.customerAccountId]).then((rows) => rows.length);
@@ -87,6 +89,7 @@ describe('customer_account.created.v1 (#2654)', () => {
   });
 
   afterAll(async () => {
+    stopHearing();
     await teardownBackendServer(h);
   });
 
@@ -112,7 +115,7 @@ describe('customer_account.created.v1 (#2654)', () => {
 
   it('a business registration', async () => {
     const address = email('b2b');
-    const taxId = `S2654${Date.now().toString().slice(-8)}`;
+    const taxId = `PL${uniqueNip()}`;
     const res = await h.app.inject({
       method: 'POST',
       url: '/api/v1/organizations/register',

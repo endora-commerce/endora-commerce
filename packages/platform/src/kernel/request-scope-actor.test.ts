@@ -5,7 +5,7 @@ import { actorFromContext } from '../commands/actor.js';
 import { withSystemScope } from '../tenancy/escape-hatch.js';
 import { getTenantContext, type TenantContext } from '../tenancy/tenant-context.js';
 import { actorTenantContext, refusingWiderScopeThanTheActorMayHold } from './actor-tenant-context.js';
-import { registerRequestScopeHook, scopeRequestToActor } from './request-scope-hook.js';
+import { registerRequestScopeHook, runAsAnonymous, scopeRequestToActor } from './request-scope-hook.js';
 import { getCurrentPlatformScope } from './scope.js';
 
 /**
@@ -110,6 +110,7 @@ async function appWith(options: AppOptions = {}): Promise<FastifyInstance> {
     });
   }
   app.get('/open', async (request) => report(request));
+  app.get('/token', { preHandler: runAsAnonymous }, async (request) => report(request));
   app.get('/admin', { preHandler: adminGate }, async (request) => report(request));
   app.get('/customer', { preHandler: customerGate }, async (request) => report(request));
   app.get('/admin/widened', { preHandler: adminGate }, async (request) => ({
@@ -192,6 +193,23 @@ describe('a request is scoped to the actor its gate accepted', () => {
       kind: 'admin',
     });
     expect(whileImpersonating.body.tenant.impersonation).toBeUndefined();
+    await app.close();
+  });
+
+  it.each([
+    ['a customer', customer],
+    ['an admin', admin],
+    ['nobody', null],
+  ])('runs a route that serves whoever its token names as nobody, when the request came with %s (#3397)', async (_who, ambient) => {
+    const app = await appWith();
+
+    const { status, body } = await ask(app, '/token', ambient, null);
+    const anonymous = await ask(app, '/open', null, null);
+
+    expect(status).toBe(200);
+    expect(body.tenant).toEqual(anonymous.body.tenant);
+    expect(body.scopeTenantMode).toBe(anonymous.body.scopeTenantMode);
+    expect(body.commandActor).toEqual(anonymous.body.commandActor);
     await app.close();
   });
 
