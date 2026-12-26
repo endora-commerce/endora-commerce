@@ -32,6 +32,8 @@ export interface CampaignPlanJobData {
 }
 export interface SendJobData {
   recordId: string;
+  /** Settles the campaign when the record is gone; absent on a job queued before the upgrade. */
+  campaignId?: string;
 }
 export interface AutomationStepJobData {
   runId: string;

@@ -37,7 +37,7 @@ export type CampaignTargetType = z.infer<typeof campaignTargetTypeSchema>;
 
 /**
  * A campaign's lifecycle. A dispatched campaign ends, once no send record is
- * left queued, in `sent` (every recipient was handed to the provider),
+ * left queued, in `sent` (every e-mail was handed to the provider, or skipped),
  * `partially_failed` (some sends failed) or `failed` (every send failed) —
  * issue #1394.
  */
@@ -67,6 +67,8 @@ export const sendRecordStatusSchema = z.enum([
   'failed',
   'bounced',
   'complained',
+  // Not sent: the subscriber had left the newsletter by its turn (issue #3436).
+  'skipped',
 ]);
 export type SendRecordStatus = z.infer<typeof sendRecordStatusSchema>;
 
@@ -290,6 +292,8 @@ export const campaignStatsSchema = z.object({
   sent: z.number().int(),
   delivered: z.number().int(),
   failed: z.number().int(),
+  /** Not sent, because the subscriber had left the newsletter by then. */
+  skipped: z.number().int(),
   opened: z.number().int(),
   clicked: z.number().int(),
   openRate: z.number(),

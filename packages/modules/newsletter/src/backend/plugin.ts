@@ -367,7 +367,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       options.registerWorker(
         createCampaignPlanWorker(options.redis, async (job) => {
           const recordIds = await dispatch.planCampaign(job.data.campaignId);
-          for (const recordId of recordIds) await sendQueue.add('send', { recordId });
+          for (const recordId of recordIds) await sendQueue.add('send', { recordId, campaignId: job.data.campaignId });
         }),
         { logger: app.log },
       );
@@ -375,7 +375,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         createSendWorker(
           options.redis,
           async (job) => {
-            await dispatch.sendRecord(job.data.recordId);
+            await dispatch.sendRecord(job.data.recordId, job.data.campaignId);
           },
           rate,
         ),

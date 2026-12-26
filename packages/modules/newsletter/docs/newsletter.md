@@ -51,7 +51,10 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   A dispatched campaign is **Sending** until its last recipient has been tried,
   then ends **Sent** when every e-mail was handed to the provider, **Partly
   failed** when some failed, and **Failed** when every one failed; the
-  campaign's statistics count the failures.
+  campaign's statistics count the failures. Right before each e-mail the worker
+  checks the recipient again: one who left the newsletter in the meantime, or whose
+  address was suppressed, is sent nothing and counts as **Skipped**, which is no
+  failure.
 - **Automation** — a linear `send` / `wait N days` sequence triggered by
   all/tag/tag-list. Send steps use the same email Page Builder. The step model
   is designed to extend to conditional branching later without rework. An
@@ -469,7 +472,7 @@ campaign with no sales channel reads the default sales channel's values):
 A campaign created through the API with `trackingEnabled: false` is sent with
 neither. Automation e-mails are not tracked.
 
-Per-campaign counts of sent / delivered / failed / opened / clicked (plus
+Per-campaign counts of sent / delivered / failed / skipped / opened / clicked (plus
 per-link clicks) are aggregated from `newsletter_send_records` and
 `newsletter_engagement_events`. An e-mail counts as opened when it was sent and
 then opened or clicked, once however often; the rates divide by the sent e-mails.
