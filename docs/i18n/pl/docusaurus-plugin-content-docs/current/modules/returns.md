@@ -417,33 +417,35 @@ reguła ich nie przepuści.
 
 ## Reset danych demo {#demo-reset}
 
-`demo reset` usuwa sprawy zwrotów organizacji demo razem z wierszami ich załączników, a także
+`demo reset` usuwa sprawy zwrotów organizacji demo razem z ich załącznikami, a także
 nieprzypisane przesłane pliki organizacji demo (pliki wysłane, ale nigdy niedołączone do sprawy).
-**Pliki, na które wskazują te wiersze, zostają w magazynie obiektów: reset nie usuwa żadnego z
-nich.** Zanim wiersze zostaną usunięte, reset liczy te pliki, a jego raport podaje je w wierszu
-dotyczącym spraw zwrotów: backend magazynu, prefiks klucza i liczbę plików, wraz z tym, ile z nich
-to nieprzypisane przesłane pliki. Na przykład:
+Wiersze są usuwane w transakcji resetu. Pliki, na które wskazują, są usuwane z magazynu obiektów
+po zatwierdzeniu resetu, więc reset, który został odrzucony, nie usuwa żadnego pliku.
+
+Raport podaje te pliki w wierszu dotyczącym spraw zwrotów, a na końcu mówi, co się z nimi stało.
+Na przykład:
 
 ```text
-return cases of the demo organisation; 3 attachment files left in storage, not deleted: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+return cases of the demo organisation; 3 attachment files to remove from storage: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+
+Files in storage:
+  returns — 2 removed, 1 left
+      left: local returns/guest/<attachmentId> — <reason>
 ```
 
-Plik klienta jest zapisany jako `returns/<organizationId>/<attachmentId>`, plik gościa jako
-`returns/guest/<attachmentId>`. Wiersze bez zapisanego pliku oraz stare wiersze wskazujące na zasób
-biblioteki mediów nie są liczone. Gdy demo nie zostawiło żadnego pliku, wiersz raportu zawiera samą
-nazwę sekcji.
+Plik zostaje, gdy magazyn jest nieosiągalny albo gdy moduł zwrotów lub biblioteka mediów są
+wyłączone. Sam reset i tak się powiódł. Jego raport jest wtedy jedynym śladem po pliku: ponowny
+reset go nie znajdzie, bo wiersza już nie ma. Usuń go ręcznie, w backendzie i pod kluczem, które
+podaje ta linia:
 
-Pliki usuń ręcznie po zakończeniu resetu, w backendzie i pod prefiksem klucza, które podaje wiersz
-raportu:
+- `local` — w katalogu bazowym biblioteki mediów (ustawienie `assets.local.base_dir`).
+- `s3` — w buckecie ustawionym w `assets.s3.bucket`.
+- `gcs` — w buckecie ustawionym w `assets.gcs.bucket`.
 
-- `local` — katalog `returns/` w katalogu bazowym biblioteki mediów (ustawienie
-  `assets.local.base_dir`).
-- `s3` — obiekty pod prefiksem klucza `returns/` w buckecie ustawionym w `assets.s3.bucket`.
-- `gcs` — obiekty pod prefiksem klucza `returns/` w buckecie ustawionym w `assets.gcs.bucket`.
-
-Ustawienia `assets.s3.prefix` i `assets.gcs.prefix` nie dotyczą tych kluczy. Usuwaj tylko prefiksy
-podane w raporcie: pod `returns/guest/` są też pliki spraw prawdziwych gości, więc usuń stamtąd
-tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
+Ustawienia `assets.s3.prefix` i `assets.gcs.prefix` nie dotyczą tych kluczy. Pliki pozostawione
+przez resety z wcześniejszych wydań zostają na miejscu; ich prefiksy podają raporty tamtych
+resetów. Pod `returns/guest/` są też pliki spraw prawdziwych gości, więc usuń stamtąd tylko pliki,
+których nie wskazuje już żaden wiersz `return_case_attachments`.
 
 ## Najważniejsze zachowania
 

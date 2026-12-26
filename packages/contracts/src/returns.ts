@@ -1529,6 +1529,40 @@ export interface ReturnCaseCommandPort {
   issuePendingCorrectiveInvoices(orderId: string, options?: AggregateCommandOptions): Promise<PendingCorrectiveInvoices>;
 }
 
+/** One stored file, by the backend that holds it and its locator there. */
+export interface StoredFileRef {
+  readonly backend: string;
+  readonly locator: string;
+}
+
+/** What {@link ReturnStoredFilePort.removeStoredFiles} did. */
+export interface StoredFileRemoval {
+  /** How many files are gone; one that was gone already counts. */
+  readonly removed: number;
+  /** The files still in storage, each with the reason in English. */
+  readonly kept: readonly (StoredFileRef & { readonly reason: string })[];
+}
+
+/**
+ * Container name: `returnStoredFilePort`. Owner: `returns`.
+ *
+ * Issue #2700 — removes the files of return-case attachments whose rows are
+ * already gone. The demo reset deletes those rows in its own transaction, where
+ * object storage cannot be reached, and calls this after the commit.
+ *
+ * It removes only this module's files (`returns/…`) and none that an attachment
+ * row still names. A file it could not remove is an entry in `kept`, never a
+ * throw, and does not stop the others. **No permission is checked**: the caller
+ * is the gate, and runs in the system scope; never resolve it for a request.
+ *
+ * **Owner off:** the seam fails closed — resolving this port throws
+ * `ModuleDisabledError`. It throws the same when the media library, whose
+ * storage holds the files, is off.
+ */
+export interface ReturnStoredFilePort {
+  removeStoredFiles(files: readonly StoredFileRef[]): Promise<StoredFileRemoval>;
+}
+
 /** What {@link ReturnCaseCommandPort.issuePendingCorrectiveInvoices} did (issue #2754). */
 export interface PendingCorrectiveInvoices {
   issued: Array<{ returnCaseId: string; invoiceId: string; number: string }>;

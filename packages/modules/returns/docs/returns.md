@@ -457,36 +457,35 @@ rule lets it through.
 
 ## Demo reset {#demo-reset}
 
-`demo reset` deletes the demo organization's return cases with their attachment rows,
-and also the demo organization's unclaimed uploads (files sent but never attached to a
-case). **The files those rows point at stay in object storage: the reset deletes none of
-them.** Before the rows go it counts the files, and its report names them on the line for
-the return cases: the storage backend, the key prefix and the number of files, with how
-many of them were unclaimed uploads. For example:
+`demo reset` deletes the demo organization's return cases with their attachments, and also
+the demo organization's unclaimed uploads (files sent but never attached to a case). The
+rows go inside the reset's transaction. The files they point at are removed from object
+storage after the reset has committed, so a reset that is refused removes no file.
+
+The report names the files on the line for the return cases, and says at the end what
+became of them. For example:
 
 ```text
-return cases of the demo organisation; 3 attachment files left in storage, not deleted: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+return cases of the demo organisation; 3 attachment files to remove from storage: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+
+Files in storage:
+  returns — 2 removed, 1 left
+      left: local returns/guest/<attachmentId> — <reason>
 ```
 
-A customer's file is stored as `returns/<organizationId>/<attachmentId>`, a guest's as
-`returns/guest/<attachmentId>`. Rows with no stored file, and old rows that point at a
-media-library asset, are not counted. The line shows the section name alone when the
-demo left no file.
+A file is left when the storage cannot be reached, or when returns or the media library is
+switched off. The reset itself has still succeeded. Its report is then the only record of
+the file: running the reset again does not find it, because its row is gone. Remove it by
+hand, in the backend and under the key the line names:
 
-To remove the files, do it by hand after the reset has finished, in the backend the line
-names, under the key prefix it names:
-
-- `local` — the `returns/` directory under the media library's base directory (setting
-  `assets.local.base_dir`).
-- `s3` — the objects under the `returns/` key prefix in the bucket set in
-  `assets.s3.bucket`.
-- `gcs` — the objects under the `returns/` key prefix in the bucket set in
-  `assets.gcs.bucket`.
+- `local` — under the media library's base directory (setting `assets.local.base_dir`).
+- `s3` — in the bucket set in `assets.s3.bucket`.
+- `gcs` — in the bucket set in `assets.gcs.bucket`.
 
 The settings `assets.s3.prefix` and `assets.gcs.prefix` are not applied to these keys.
-Remove only the prefixes the report names: `returns/guest/` also holds the files of real
-guests' cases, so delete from it only the files that no row of `return_case_attachments`
-still names.
+Files left by resets of earlier releases stay where they are; the reports of those resets
+name their prefixes. `returns/guest/` also holds the files of real guests' cases, so delete
+from it only the files that no row of `return_case_attachments` still names.
 
 ## Key behaviours
 
