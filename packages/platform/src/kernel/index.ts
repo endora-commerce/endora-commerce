@@ -211,6 +211,9 @@ export {
   type TranslationLanguageProvider,
 } from './i18n/request-language.js';
 
+// Issue #3121 — the office's copies of an e-mail to a customer.
+export { sendOfficeEmailCopies, type OfficeEmailCopies } from './office-email-copies.js';
+
 export {
   hashPassword,
   verifyPassword,
