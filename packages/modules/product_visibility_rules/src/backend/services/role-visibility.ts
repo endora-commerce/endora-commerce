@@ -1,6 +1,6 @@
 import {
   ADMIN_PERMISSION_WILDCARD,
-  PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION,
+  PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS,
   PRODUCT_VISIBILITY_PLATFORM_ADMIN_ROLE_CODE,
   PRODUCT_VISIBILITY_SELF_LIFTING_PERMISSIONS,
   type ProductVisibilityMappingTarget,
@@ -26,12 +26,15 @@ export function holdsSelfLiftingPermission(role: RoleFacts): boolean {
   return role.permissions.some((p) => SELF_LIFTING.has(p));
 }
 
+const FAIL_CLOSED: ReadonlySet<string> = new Set(PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS);
+
 /**
- * FR-023, C2-04 — the role handles quote requests: it holds `rfqs:handle` as the platform
- * resolves a permission (`PermissionService.hasPermission`), the code itself or the wildcard.
+ * FR-023, C2-04 — the role handles or reads quote requests: it holds `rfqs:handle` or `rfqs:read`
+ * (issue #3238) as the platform resolves a permission (`PermissionService.hasPermission`), the code
+ * itself or the wildcard.
  */
 export function handlesQuoteRequests(role: RoleFacts): boolean {
-  return role.permissions.includes(ADMIN_PERMISSION_WILDCARD) || role.permissions.includes(PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION);
+  return role.permissions.includes(ADMIN_PERMISSION_WILDCARD) || role.permissions.some((p) => FAIL_CLOSED.has(p));
 }
 
 /** FR-022, FR-026 — `platform_admin` and every self-lifting role are never mapped. */
@@ -42,7 +45,7 @@ export function isRoleMappable(role: RoleFacts): boolean {
 /**
  * Research R-13 — one order, and nothing else decides: platform administrator; a
  * self-lifting permission (whatever is stored, FR-026); mapped to unrestricted (FR-025);
- * mapped to a category; unmapped and holding `rfqs:handle` (fail-closed, FR-023); otherwise
+ * mapped to a category; unmapped and holding `rfqs:handle` or `rfqs:read` (fail-closed, FR-023); otherwise
  * unrestricted. `mapping` is the stored target, `null` when the role has none.
  */
 export function roleScopeKind(role: RoleFacts, mapping: ProductVisibilityMappingTarget | null): RoleScopeKind {
