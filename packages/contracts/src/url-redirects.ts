@@ -955,15 +955,15 @@ export interface CompiledEntityAddresses {
   readonly paths: ReadonlyMap<string, string>;
 }
 
+/** What {@link UrlAddressSource.changedIds} answers: entities, one channel's entities, or all of them. */
+export type ChangedAddresses = readonly string[] | { readonly channelId: string } | '*';
+
 /**
  * One entity type's addresses, contributed to `urlAddressSourceRegistry` by the module that owns
  * the entity (research R-19). A contribution descriptor, not a port: the two tracking methods and
  * `labels` are optional, and a source that declares `tracksMoves` must implement both tracking
  * methods ({@link parseUrlAddressSource}).
  */
-/** What {@link UrlAddressSource.changedIds} answers: entities, one channel's entities, or all of them. */
-export type ChangedAddresses = readonly string[] | { readonly channelId: string } | '*';
-
 export interface UrlAddressSource {
   readonly entityType: string;
   /** Events after which the map must recompile and the named entities be reconciled. */

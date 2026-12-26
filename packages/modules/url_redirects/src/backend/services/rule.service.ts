@@ -254,10 +254,16 @@ function decodeFormerCursor(cursor: string | undefined): FormerCursor {
   }
 }
 
-/** A stable id for a former key, shaped as a UUID (version 8) so the row parses as a rule's; never a rule's id. */
+/**
+ * A stable id for a former key, shaped as a UUID (version 8) so the row parses as a rule's; never a
+ * rule's id. The owners compare keys and languages without regard to letter case, so every spelling of
+ * one address has one id: a hop the tester followed names the row the list shows.
+ */
 export function formerKeyId(item: FormerAddress): string {
+  const path = normalizeRequestPath(item.logicalPath, { caseSensitive: false });
+  const logicalPath = path === null ? item.logicalPath : joinSegments(path.folded);
   const hex = createHash('sha256')
-    .update(['url_redirects:former', item.entityType, item.salesChannelId ?? '', item.languageCode ?? '', item.logicalPath].join('\n'))
+    .update(['url_redirects:former', item.entityType, item.salesChannelId ?? '', (item.languageCode ?? '').toLowerCase(), logicalPath].join('\n'))
     .digest('hex');
   const variant = ((Number.parseInt(hex[16] as string, 16) & 0x3) | 0x8).toString(16);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
