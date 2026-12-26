@@ -119,8 +119,11 @@ export async function apiMutate<T>(opts: MutateOptions): Promise<MutateResult<T>
     throwFromErrorEnvelope(response.status, envelope);
   }
 
-  const payload = (await response.json()) as { data: T };
-  return { data: payload.data, status: response.status, setCookie };
+  // An accepted request (202) may answer without a body.
+  const payload = (response.status === 202 ? await response.json().catch(() => null) : await response.json()) as {
+    data: T;
+  } | null;
+  return { data: payload?.data ?? null, status: response.status, setCookie };
 }
 
 /**

@@ -203,8 +203,8 @@ usuwa treści, nadpisań ani dostosowań dla kanałów. Wyłączony e-mail w chw
 `{ status: 'deactivated' }` i **nie jest wysyłana żadna wiadomość zastępcza**.
 
 E-maili potrzebnych do założenia konta lub odzyskania do niego dostępu w ogóle nie można wyłączyć:
-obecnie są to `email_verification`, `organization_invitation`, `customer_password_reset` i
-`customer_password_reset_by_admin`. Nie można też wyłączyć `newsletter_confirmation`, bez którego nie
+obecnie są to `email_verification`, `customer_email_verification`, `organization_invitation`,
+`customer_password_reset` i `customer_password_reset_by_admin`. Nie można też wyłączyć `newsletter_confirmation`, bez którego nie
 da się dokończyć zapisu do newslettera z podwójnym potwierdzeniem.
 Deklaracja znajduje się we wpisie
 rejestru modułu, do którego należy e-mail (`EmailDefaults.nonDeactivatable`), a nie na liście
@@ -245,6 +245,11 @@ konta, porównywany bez rozróżniania wielkości liter: odbiorca zostaje zastą
 anonimizacji, a temat, koperta i treść błędu serwera pocztowego są usuwane; identyfikator
 wiadomości, kod e-maila, status, powód, kanał sprzedaży, odwołanie do dokumentu i czas próby
 zostają. Każdy wyczyszczony zapis dostaje jeden wpis audytu `email_delivery.anonymized`.
+
+Zapis nie przechowuje ani wiadomości, ani jej linków i tokenów: nadawca wpisuje do koperty
+identyfikatory, a tam, gdzie jeden link to jedna wiadomość, nazywa ją skrótem. Inaczej działa
+sterownik konsolowy: zapisuje w logu serwera całe wiadomości, razem z linkami, więc nadaje się tylko
+do sklepu lokalnego albo demo bez prawdziwych danych klientów.
 
 ## Uprawnienia
 

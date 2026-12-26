@@ -259,6 +259,7 @@ import { Migration20261210T164537DocumentTemplatesQuoteLineDescriptionDetail } f
 
 // ── email ───────────────────────────────────────────────────────────────────
 import { Migration20260817T070014EmailDeliveryRecord } from '@endora-commerce/mod-email/migrations';
+import { Migration20261225T223301EmailDeliveryLogLinks } from '@endora-commerce/mod-email/migrations';
 
 // ── erp_connector ───────────────────────────────────────────────────────────
 import { Migration20260911T120000ErpConnectorInit } from '@endora-commerce/mod-erp-connector/migrations';
@@ -391,6 +392,7 @@ import { Migration20261201T090839OrganizationsJoinRequests } from '@endora-comme
 import { Migration20261201T154728OrganizationsJoinRequestDeciderKindLength } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261224T141309OrganizationsPersonalVatStatus } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261224T230137OrganizationsRegisteredSalesChannel } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261225T191800OrganizationsVerificationTokenRecipient } from '@endora-commerce/mod-organizations/migrations';
 
 // ── payment_methods ─────────────────────────────────────────────────────────
 import { Migration20260611T140353PaymentMethodsAdapter } from '@endora-commerce/mod-payment-methods/migrations';
@@ -795,6 +797,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
 
   // ── email ───────────────────────────────────────────────────────────────────
   migration('email', Migration20260817T070014EmailDeliveryRecord),
+  migration('email', Migration20261225T223301EmailDeliveryLogLinks),
 
   // ── erp_connector ───────────────────────────────────────────────────────────
   migration('erp_connector', Migration20260911T120000ErpConnectorInit),
@@ -927,6 +930,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('organizations', Migration20261201T154728OrganizationsJoinRequestDeciderKindLength),
   migration('organizations', Migration20261224T141309OrganizationsPersonalVatStatus),
   migration('organizations', Migration20261224T230137OrganizationsRegisteredSalesChannel),
+  migration('organizations', Migration20261225T191800OrganizationsVerificationTokenRecipient),
 
   // ── payment_methods ─────────────────────────────────────────────────────────
   migration('payment_methods', Migration20260611T140353PaymentMethodsAdapter),

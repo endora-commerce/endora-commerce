@@ -479,6 +479,9 @@ groups*), `OrderExternalReference` (see *External system references*), and the
 `organizations.order_confirmation_emails` column (owned by `organizations`,
 read via a port). `OrderItem` snapshots the product + variant + unit price +
 tax rate at placement so historical orders survive pricing / catalog changes.
+The order keeps the names of its delivery and payment method the same way, in
+the language it was placed in; a method with no name in that language gives its
+`default` name, then the English one, then any other, as at checkout.
 It also copies the cart line's `price_source` — `agreed`, `base`, `catalogue`,
 `buyer` or `sale`, the price-book step (or the quote agreement) that priced the
 line — into `order_items.price_source`; the column is stored for reporting and
@@ -1088,6 +1091,13 @@ delivery), the applied discounts, the order-total summary, and both the
 shipping and billing addresses. The payment line is rendered through the
 payment e-mail renderer registry (`payments/services/payment-email-renderer.ts`)
 — an adapter's `renderers.email` key overrides the platform default.
+
+An order that awaits a bank transfer has the way to pay under its payment method: the ready
+proforma's number, or else the seller's account from the invoice settings of the order's sales
+channel with the order's number as the title of the transfer, or else that the shop sends the
+details. `invoices` answers which over `orderTransferDetailsPort`; with that module off the e-mail
+says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds
+the *Payment method* block or that variable shows it too. Every copy of the e-mail carries it.
 
 ## Billing company data
 

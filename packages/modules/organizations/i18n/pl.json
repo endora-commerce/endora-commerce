@@ -408,6 +408,8 @@
   "settingLabels.organizations.join_requests.time_zone.description": "Strefa czasowa IANA (np. Europe/Warsaw), której północ zeruje dzienny limit próśb o dołączenie do firmy.",
   "transactionalEmails.email_verification.name": "Weryfikacja adresu e-mail",
   "transactionalEmails.email_verification.reason": "Potrzebny do założenia konta lub odzyskania do niego dostępu — po wyłączeniu odbiorca nie ma jak dokończyć procesu, a żaden zastępczy e-mail nie jest wysyłany.",
+  "transactionalEmails.customer_email_verification.name": "Weryfikacja adresu e-mail (klient)",
+  "transactionalEmails.customer_email_verification.reason": "Potrzebny do potwierdzenia adresu e-mail — po wyłączeniu klienci nie mają jak go potwierdzić, a żaden zastępczy e-mail nie jest wysyłany.",
   "transactionalEmails.organization_invitation.name": "Zaproszenie do organizacji",
   "transactionalEmails.organization_invitation.reason": "Potrzebny do założenia konta lub odzyskania do niego dostępu — po wyłączeniu odbiorca nie ma jak dokończyć procesu, a żaden zastępczy e-mail nie jest wysyłany.",
   "transactionalEmails.customer_password_reset.name": "Reset hasła (klient)",

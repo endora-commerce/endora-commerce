@@ -30,3 +30,33 @@ export async function loadArrangedOrderLines(em: EntityManager, orderId: string)
     lines: flattenSections(arrangeLineGroups(lineGroups, lines, { includeEmptyGroups: true })),
   };
 }
+
+/**
+ * Issue #3258 — the lines of several orders, order by order (by order id), each order's lines in
+ * the display order of `loadArrangedOrderLines`. Two reads, whatever the number of orders.
+ */
+export async function loadArrangedLinesForOrders(em: EntityManager, orderIds: readonly string[]): Promise<OrderItem[]> {
+  if (orderIds.length === 0) return [];
+  const ids = [...orderIds];
+  const [groups, lines] = await Promise.all([
+    em.find(OrderItemGroup, { orderId: { $in: ids } }, { orderBy: { orderId: 'asc', position: 'asc' } }),
+    em.find(OrderItem, { orderId: { $in: ids } }, { orderBy: { orderId: 'asc', ...ORDER_LINE_STORAGE_ORDER } }),
+  ]);
+  const groupsByOrder = new Map<string, LineGroup[]>();
+  for (const group of groups) {
+    const list = groupsByOrder.get(group.orderId) ?? [];
+    list.push({ id: group.id, name: group.name, position: group.position });
+    groupsByOrder.set(group.orderId, list);
+  }
+  const linesByOrder = new Map<string, OrderItem[]>();
+  for (const line of lines) {
+    const list = linesByOrder.get(line.orderId) ?? [];
+    list.push(line);
+    linesByOrder.set(line.orderId, list);
+  }
+  return [...linesByOrder.keys()]
+    .sort()
+    .flatMap((orderId) =>
+      flattenSections(arrangeLineGroups(groupsByOrder.get(orderId) ?? [], linesByOrder.get(orderId) ?? [])),
+    );
+}

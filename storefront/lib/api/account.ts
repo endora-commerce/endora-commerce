@@ -47,6 +47,16 @@ export async function updatePreferredLanguage(
   return result.data?.preferredLanguage ?? null;
 }
 
+/** Issue #3174 — asks for another verification e-mail; the server answers the same whether or not one goes out. */
+export async function resendVerificationEmail(sessionCookie: string, ctx?: RequestContext): Promise<void> {
+  await apiMutate({
+    method: 'POST',
+    path: '/api/v1/me/email-verification/resend',
+    sessionCookie,
+    ...(ctx ? { ctx } : {}),
+  });
+}
+
 export async function changePassword(
   sessionCookie: string,
   currentPassword: string,

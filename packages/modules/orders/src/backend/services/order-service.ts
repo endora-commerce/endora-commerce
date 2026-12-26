@@ -6,6 +6,7 @@ import {
   compareDecimals,
   lineAmountHalfUp,
   moneySum,
+  orderAwaitsTransfer,
   organizationCompanyTaxId,
   resolveScopeLanguage,
   sameTaxId,
@@ -20,6 +21,8 @@ import {
   type OrderCreatedEventPayload,
   type OrderPaymentStatusChangedEventV1,
   type OrderPlaceOrigin,
+  type OrderTransferDetails,
+  type OrderTransferDetailsPort,
   type OriginReference,
   type PlaceOrderRequest,
   type PromotionApplication,
@@ -29,6 +32,8 @@ import {
   type RelatedPayerPolicyPort,
   type UsablePayer,
   isUuidShape,
+  pickMethodName,
+  taxRatesByProductType,
   type CartRecord,
 } from '@endora-commerce/contracts';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
@@ -204,6 +209,7 @@ import type {
 } from '@endora-commerce/contracts';
 import {
   buildOrderConfirmationEmail,
+  ORDER_CONFIRMATION_PROSE_EN,
   resolveOrderConfirmationProse,
   resolveOrderTotalsLabels,
   buildOrderConfirmationVariables,
@@ -406,6 +412,8 @@ export interface OrderServiceNeighbourPorts {
    * operator, and what this module did not do while it wrote the row itself.
    */
   readonly invoicePlacementApply: () => InvoicePlacementApplyPort | null;
+  /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
+  readonly orderTransferDetails: () => OrderTransferDetailsPort | null;
   /**
    * The Quote Request a basket says it was seeded from, read back before the
    * order is stamped with it — `null` when `quote_requests` is not effectively
@@ -912,6 +920,20 @@ export class OrderService {
     );
   }
 
+  /**
+   * How to pay, for the confirmation e-mail of an order that awaits a bank transfer (issue #3302);
+   * `null` for any other. Every copy of the e-mail carries it. Best effort like the send
+   * itself: with `invoices` off, or unable to answer, the e-mail says that the shop sends the details.
+   */
+  private async confirmationTransferDetails(order: Order): Promise<OrderTransferDetails | null> {
+    if (!orderAwaitsTransfer(order)) return null;
+    try {
+      return (await this.neighbours.orderTransferDetails()?.forOrder(order)) ?? { kind: 'sent_by_shop' };
+    } catch {
+      return { kind: 'sent_by_shop' };
+    }
+  }
+
   private async sendOrderConfirmation(order: Order): Promise<OrderEmailResult> {
     const emailContext = { orderId: order.id, code: 'order_confirmation' };
     if (!this.mailer) return orderEmailNotSent(undefined, emailContext, 'no_transport');
@@ -931,6 +953,10 @@ export class OrderService {
       // Issue #2457 — the totals and address labels in the channel's language
       // and wording, as the in-code builder's sentences are below.
       const labels = await resolveOrderTotalsLabels(this.translateCore, language, order.salesChannelId);
+      const transfer = await this.confirmationTransferDetails(order);
+      const prose = transfer
+        ? await resolveOrderConfirmationProse(this.translate, language, order.salesChannelId)
+        : ORDER_CONFIRMATION_PROSE_EN;
       const rendererKey =
         this.paymentAdapters?.get(order.paymentMethodSnapshot.adapter ?? '')?.renderers?.email ?? null;
       const deliveryMethod =
@@ -948,6 +974,7 @@ export class OrderService {
             deliveryMethodSnapshot: order.deliveryMethodSnapshot,
             paymentMethodSnapshot: order.paymentMethodSnapshot,
             paymentRendererKey: rendererKey,
+            transfer,
             shippingRendererKey,
             subtotal: order.subtotal,
             taxTotal: order.taxTotal,
@@ -968,6 +995,7 @@ export class OrderService {
         },
         this.orderConfirmationRenderers(),
         labels,
+        prose,
       );
       const messageId = `order_confirmation:${order.id}`;
       const meta = { kind: 'order_confirmation', orderId: order.id };
@@ -1034,6 +1062,7 @@ export class OrderService {
           deliveryMethodSnapshot: order.deliveryMethodSnapshot,
           paymentMethodSnapshot: order.paymentMethodSnapshot,
           paymentRendererKey: rendererKey,
+          transfer: await this.confirmationTransferDetails(order),
           shippingRendererKey,
           subtotal: order.subtotal,
           taxTotal: order.taxTotal,
@@ -1407,20 +1436,11 @@ export class OrderService {
     // refused; the refusal is loud, and an audit six months later is not.
     const resolveTaxRate = this.resolveTaxRate;
     if (!resolveTaxRate) throw new MissingTaxAuthorityError();
-    const rateByType = new Map<string, number>();
-    for (const productType of new Set(
+    const rateByType = await taxRatesByProductType(
+      { vatStatus: input.vatStatus, country: input.taxCountry },
       items.map((it) => productById.get(it.productId)?.type ?? 'simple'),
-    )) {
-      const rate =
-        input.vatStatus === 'vat_payer'
-          ? await resolveTaxRate({
-              country: input.taxCountry,
-              productType,
-              vatStatus: input.vatStatus,
-            })
-          : 0;
-      rateByType.set(productType, rate);
-    }
+      resolveTaxRate,
+    );
     // Every product type in `items` seeded the map above, so a miss here is a
     // programming error rather than an unpriced line — and 0 is the only value
     // that cannot be mistaken for a resolved rate.
@@ -2896,13 +2916,13 @@ export class OrderService {
           deliveryMethodId: deliveryMethod.id,
           deliveryMethodSnapshot: {
             code: deliveryMethod.code,
-            name: this.anyValue(deliveryMethod.name),
+            name: pickMethodName(deliveryMethod.name, orderLanguage),
             cost: Number(deliveryMethod.cost),
           },
           paymentMethodId: paymentMethod.id,
           paymentMethodSnapshot: {
             code: paymentMethod.code,
-            name: this.anyValue(paymentMethod.name),
+            name: pickMethodName(paymentMethod.name, orderLanguage),
             kind: paymentMethod.kind,
             adapter: paymentMethod.adapter,
             additionalPrice: paymentSurcharge,
@@ -3613,11 +3633,6 @@ export class OrderService {
       languageCode,
     });
     return new Map([...texts].map(([id, text]) => [id, text.name]));
-  }
-
-  private anyValue(blob: Record<string, string>): string {
-    const k = Object.keys(blob)[0];
-    return k ? (blob[k] ?? '') : '';
   }
 }
 

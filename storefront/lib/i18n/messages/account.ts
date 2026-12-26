@@ -237,6 +237,12 @@ export const account = defineMessages({
     'account.profile.heading': 'Your profile',
     'account.profile.verified': '(verified)',
     'account.profile.unverified': '(unverified)',
+    'account.profile.verification.hint':
+      'Open the link in our verification email to confirm this address. You can use your account in the meantime.',
+    'account.profile.verification.resend': 'Send again',
+    'account.profile.verification.sent':
+      'We are sending a new link to {email}. If it does not arrive, check your spam folder. Only the newest link works. After several requests, wait at least an hour before the next one.',
+    'account.profile.verification.error': 'The message could not be sent. Try again.',
     'account.profile.twoFactor': 'Two-step verification',
     'account.profile.twoFactorEnabled': 'Enabled',
     'account.profile.twoFactorDisabled': 'Disabled',
@@ -563,8 +569,6 @@ export const account = defineMessages({
     'account.order.notFound.body': 'We couldn’t find that order.',
     'account.order.heading': 'Thank you — order placed',
     'account.order.received': 'Order {number} has been received.',
-    'account.order.bankTransfer':
-      'Pay by bank transfer using the reference printed on the proforma invoice we’ll email shortly. We’ll update the order once the payment clears.',
     'account.order.reorderToCart': 'Order again → cart',
     'account.order.reorderToQuote': 'Order again → quote request',
     'account.order.downloadInvoice': 'Download invoice {number}',
@@ -1231,6 +1235,12 @@ export const account = defineMessages({
     'account.profile.heading': 'Twój profil',
     'account.profile.verified': '(zweryfikowany)',
     'account.profile.unverified': '(niezweryfikowany)',
+    'account.profile.verification.hint':
+      'Otwórz link z naszej wiadomości weryfikacyjnej, aby potwierdzić ten adres. Do tego czasu możesz korzystać z konta.',
+    'account.profile.verification.resend': 'Wyślij ponownie',
+    'account.profile.verification.sent':
+      'Wysyłamy nowy link na adres {email}. Jeśli nie dotrze, sprawdź folder ze spamem. Działa tylko najnowszy link. Po kilku prośbach odczekaj co najmniej godzinę przed następną.',
+    'account.profile.verification.error': 'Nie udało się wysłać wiadomości. Spróbuj ponownie.',
     'account.profile.twoFactor': 'Weryfikacja dwuetapowa',
     'account.profile.twoFactorEnabled': 'Włączone',
     'account.profile.twoFactorDisabled': 'Wyłączone',
@@ -1543,8 +1553,6 @@ export const account = defineMessages({
     'account.order.notFound.body': 'Nie udało się znaleźć tego zamówienia.',
     'account.order.heading': 'Dziękujemy — zamówienie zostało złożone',
     'account.order.received': 'Otrzymaliśmy zamówienie {number}.',
-    'account.order.bankTransfer':
-      'Zapłać przelewem, podając w tytule numer z faktury proforma, którą wkrótce wyślemy e-mailem. Zaktualizujemy zamówienie po zaksięgowaniu wpłaty.',
     'account.order.reorderToCart': 'Zamów ponownie → koszyk',
     'account.order.reorderToQuote': 'Zamów ponownie → zapytanie ofertowe',
     'account.order.downloadInvoice': 'Pobierz fakturę {number}',

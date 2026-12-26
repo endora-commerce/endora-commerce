@@ -65,7 +65,7 @@ async function renderCheckout(input: {
   cartSubtotal?: number;
   canTransact?: boolean;
   couponAction?: CouponAction;
-  labelLinesNet?: boolean;
+  linesGross?: boolean;
 }) {
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -89,7 +89,7 @@ async function renderCheckout(input: {
           moderationMessage={null}
           quoteRequestsPresent
           creditLimit={null}
-          {...(input.labelLinesNet === undefined ? {} : { labelLinesNet: input.labelLinesNet })}
+          {...(input.linesGross === undefined ? {} : { linesGross: input.linesGross })}
         />
       </CheckoutForm>
     );
@@ -112,8 +112,21 @@ describe('checkout review preview lines and submit gate', () => {
     expect(rows[1]?.textContent).toContain('5.00');
   });
 
-  it('labels the line amounts net where the shop shows gross prices only, and nowhere else', async () => {
-    const { view } = await renderCheckout({ preview: vi.fn<CheckoutPreviewAction>(), labelLinesNet: true });
+  it('shows the line amounts gross, as the basket did, where the shop shows gross prices only (issue #3291)', async () => {
+    const { view } = await renderCheckout({
+      preview: vi.fn<CheckoutPreviewAction>(),
+      linesGross: true,
+      cartItems: lines.map((l) => ({ ...l, lineGross: { amount: l.quantity * l.unitPrice.amount * 1.23, currency: 'PLN' } })),
+    });
+    const cells = [...view.querySelectorAll<HTMLTableRowElement>('.b2b-account__table tbody tr')].slice(0, 2).map((r) => r.cells[2]?.textContent);
+    expect(cells[0]).toMatch(/24\.60.* gross$/);
+    expect(cells[1]).toMatch(/6\.15.* gross$/);
+    // The sums below stay net, so the first of them says so.
+    expect([...view.querySelectorAll('th')].map((th) => th.textContent)).toContain('Net subtotal');
+  });
+
+  it('says that a line amount is net where gross prices are shown and the basket has no gross for it', async () => {
+    const { view } = await renderCheckout({ preview: vi.fn<CheckoutPreviewAction>(), linesGross: true });
     expect(view.querySelector<HTMLTableRowElement>('.b2b-account__table tbody tr')?.cells[2]?.textContent).toMatch(/20\.00.* net$/);
     act(() => root?.unmount());
     host?.remove();

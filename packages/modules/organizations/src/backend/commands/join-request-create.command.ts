@@ -11,11 +11,12 @@ import {
 } from '@endora-commerce/contracts';
 import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
 import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
 import { Organization } from '../entities/organization.entity.js';
 import { predefinedRoleIdOn } from '../services/organization-role-store.js';
+import { newVerificationToken } from '../services/verification-token.js';
 import type { OrganizationEventBus } from '../services/registration-service.js';
 import { TaxIdLookupService } from '../services/tax-id-lookup-service.js';
 import type { ProvisionPersonalOrganizationInput } from './provision-personal-organization.command.js';
@@ -303,10 +304,11 @@ export function makeRegistrationJoinRequestCommand(
         createdAt: now,
         updatedAt: now,
       });
-      const verificationToken = randomBytes(32).toString('base64url');
+      const verification = newVerificationToken(customerAccount.email);
       em.create(EmailVerificationToken, {
         customerAccountId: customerAccount.id,
-        tokenHash: createHash('sha256').update(verificationToken, 'utf8').digest('hex'),
+        tokenHash: verification.tokenHash,
+        recipientProof: verification.recipientProof,
         expiresAt: new Date(now.getTime() + EMAIL_VERIFICATION_TOKEN_TTL_HOURS * 60 * 60 * 1_000),
       });
       try {
@@ -326,7 +328,7 @@ export function makeRegistrationJoinRequestCommand(
       });
 
       return {
-        result: { ...outcomeOf(row), customerAccount, verificationToken },
+        result: { ...outcomeOf(row), customerAccount, verificationToken: verification.rawToken },
         before: null,
         after: {
           ...joinRequestAuditState(row),

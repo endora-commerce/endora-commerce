@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import type { OrderTransferDetails } from '@endora-commerce/contracts';
 import {
   buildOrderConfirmationEmail,
   buildOrderConfirmationVariables,
   resolveOrderConfirmationProse,
+  type OrderConfirmationProse,
 } from './order-confirmation.js';
 import {
   noCarrierShippingLineRenderer,
@@ -187,5 +189,38 @@ describe('buildOrderConfirmationVariables — unit prices', () => {
     const vars = buildOrderConfirmationVariables(input(), renderers);
     const [item] = (vars['order'] as { items: Array<{ unitPrice: string }> }).items;
     expect(item!.unitPrice).toBe('40.00 PLN');
+  });
+});
+
+describe('how to pay by bank transfer (issue #3302)', () => {
+  const account = { kind: 'account', bankName: 'Example Bank', bankAccount: '00 1111 2222', swift: '', title: 'ORD-7' } as const;
+  const paying = (transfer: OrderTransferDetails | null) => {
+    const i = input();
+    return { ...i, order: { ...i.order, transfer } };
+  };
+  const lineOf = (transfer: OrderTransferDetails | null, prose?: OrderConfirmationProse): string =>
+    (buildOrderConfirmationVariables(paying(transfer), renderers, undefined, prose) as { order: { paymentLine: string } }).order.paymentLine;
+
+  it('shows the account under the payment method, without a line for what the shop left empty', () => {
+    const line = lineOf(account);
+    expect(line).toContain('\nPlease pay by bank transfer to this account:\n  Account number: 00 1111 2222\n  Bank: Example Bank\n  Transfer title: ORD-7\n  Amount: ');
+    expect(line).not.toContain('SWIFT');
+  });
+
+  it('names a ready proforma, and says that the shop sends the details when there is neither', () => {
+    expect(lineOf({ kind: 'proforma', number: 'PF 1/2026' })).toContain('proforma invoice PF 1/2026');
+    expect(lineOf({ kind: 'sent_by_shop' })).toMatch(/\nThe shop will send you the details of the transfer\.$/);
+  });
+
+  it('adds nothing for an order that awaits no transfer', () => {
+    expect(lineOf(null)).toBe(lineOf(undefined as never));
+    expect(lineOf(null)).not.toContain('\n');
+  });
+
+  it('is in the language of the e-mail, in the template and in the in-code e-mail', async () => {
+    const pl = JSON.parse(readFileSync(new URL('../../../i18n/pl.json', import.meta.url), 'utf8')) as Record<string, string>;
+    const prose = await resolveOrderConfirmationProse(async (key) => pl[key] ?? key, 'pl-PL');
+    expect(lineOf(account, prose)).toContain('Tytuł przelewu: ORD-7');
+    expect(buildOrderConfirmationEmail(paying(account), renderers, prose).text).toContain('Numer konta: 00 1111 2222');
   });
 });

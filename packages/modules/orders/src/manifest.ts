@@ -573,6 +573,19 @@ export const manifest = defineModuleManifest({
     },
     {
       moduleId: 'invoices',
+      name: 'orderTransferDetailsPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the confirmation e-mail of an order paid by bank transfer says that the shop sends the ' +
+        'transfer details, instead of naming the proforma or the account',
+      reason:
+        'The proforma and the seller’s account are `invoices` data (issue #3302). Same ground as ' +
+        'the entries above: `invoices` declares this module, so `dependencies` would close a ' +
+        'cycle, and an acknowledged edge would make `invoices.enabled` unusable. The send asks ' +
+        '`effectiveState.isPresent` first, and an order is confirmed either way.',
+    },
+    {
+      moduleId: 'invoices',
       name: 'invoicePdfPort',
       kind: 'degrades-without',
       whenAbsent: 'an order’s invoice PDF is no longer offered; nothing else about an order changes',

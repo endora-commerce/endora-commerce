@@ -9,6 +9,9 @@ import {
   type InvoiceAttachmentFetchPort,
   type OrderInvoiceListResponse,
   type OrderReadPort,
+  type OrderTransferDetailsPort,
+  type OrderTransferDetailsResponse,
+  orderAwaitsTransfer,
   type OrganizationPermissionPort,
   type OrderRecord,
   isUuidShape,
@@ -38,6 +41,7 @@ export interface InvoicesCustomerDeps {
    */
   organizationPermissions: OrganizationPermissionPort;
   invoiceService: InvoiceService;
+  transferDetails: OrderTransferDetailsPort;
   /** `document_templates`' render port (`specs/152-compare-pdf-template/`). */
   documents: Pick<DocumentRenderPort, 'render'>;
 }
@@ -67,6 +71,7 @@ export async function registerInvoicesCustomerRoutes(
     resolveCustomerContext,
     organizationPermissions,
     invoiceService,
+    transferDetails,
     documents,
   } = deps;
 
@@ -127,6 +132,27 @@ export async function registerInvoicesCustomerRoutes(
           downloadHref: `/api/v1/orders/${request.params.id}/invoices/${i.id}/pdf`,
         })),
       };
+    },
+  );
+
+  /**
+   * Issue #3291 — how the buyer pays an order they placed with a bank transfer. The seller's
+   * account is given only to the member who placed the order, only while the order awaits the
+   * transfer, and with nothing else of the seller's data. A colleague who may read the order
+   * gets `null`, as does an order paid another way, settled or cancelled.
+   */
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/orders/:id/transfer-details',
+    { preHandler: requireCustomer },
+    async (request): Promise<OrderTransferDetailsResponse> => {
+      const order = await ownedOrderOr404(request, request.params.id);
+      if (
+        order.placedByCustomerAccountId !== resolveCustomerContext(request).customerAccountId ||
+        !orderAwaitsTransfer(order)
+      ) {
+        return { data: null };
+      }
+      return { data: await transferDetails.forOrder(order) };
     },
   );
 
