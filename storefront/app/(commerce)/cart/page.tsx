@@ -61,6 +61,7 @@ import { shoppingListDisplayName } from '../../../lib/shopping-list-name';
 import { formatMoney } from '../../../lib/i18n/money';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
+import { OrderCurrencyNotice } from '../../../components/OrderCurrencyNotice';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -162,7 +163,7 @@ export default async function CartPage({
   // keeps editing the guest basket (owner ruling PR-4). Whether the basket
   // must be sent for approval is not judged here at all: the backend answers
   // it in `primaryCta` from the role (issue #619, FR-031).
-  const { locale, ctx, modules } = await getServerContext();
+  const { locale, ctx, modules, currency, defaultCurrency } = await getServerContext();
   // Issue #672 (Principle XVII item 5) — the conversion into a quote request and
   // save-to-list are offered only while their modules are present, too.
   const abilities = withModulePresence(commerceAbilities(memberSession(me)), moduleActionPresence(modules));
@@ -343,6 +344,8 @@ export default async function CartPage({
           {strings.readOnlyNote}
         </div>
       ) : null}
+
+      <OrderCurrencyNotice place="cart" chosen={currency} channelDefault={defaultCurrency} locale={locale} className="mb-3" />
 
       {/* A refusal beside a line is shown there, not here. */}
       {cart.items.some((it) => cartLineEditError(params, it, locale) !== null) ? null : errorAlert}

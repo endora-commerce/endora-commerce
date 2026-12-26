@@ -24,6 +24,7 @@ import { PdpPriceToggle } from '../../../../components/pricing/PdpPriceToggle';
 import { StockBadge } from '../../../../components/StockBadge';
 import { NotifyWhenAvailableDialog } from '../../../../components/inventory/NotifyWhenAvailableDialog';
 import { BackorderHint } from '../../../../components/inventory/BackorderHint';
+import { OrderCurrencyNotice } from '../../../../components/OrderCurrencyNotice';
 import { ProductBuyActions } from '../../../../components/ProductBuyActions';
 import { AddToShoppingListButton } from '../../../../components/AddToShoppingListButton';
 import { CompareToggle } from '../../../../components/CompareToggle';
@@ -179,7 +180,7 @@ export default async function ProductPage({
   const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const selectedVariantSku = typeof search.variant === 'string' ? search.variant : null;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, currency, defaultCurrency } = await getServerContext();
   const t = tForLocale(locale);
 
   // Feature 163 — which product the key names here, or the permanent redirect to
@@ -287,6 +288,10 @@ export default async function ProductPage({
     !isQuoteOnly &&
     buyRowOffered &&
     (buyShowCart || buyShowQuote);
+
+  // Issue #3348 — the page offers a way into the cart, so it says which currency the order is in.
+  const cartOffered =
+    product.type === 'simple' || product.type === 'configurable' ? !isQuoteOnly && buyShowCart : abilities.editCart;
 
   // Industria PDP detail tabs (below the gallery). "Opis" (description) is the
   // lead tab; "Parametry" and "Załączniki" are added only when they have
@@ -425,6 +430,16 @@ export default async function ProductPage({
 
           {stock?.backorderEnabled && stock.isOutOfStock ? (
             <BackorderHint label={t('product.backorder.hint')} />
+          ) : null}
+
+          {cartOffered ? (
+            <OrderCurrencyNotice
+              place="product"
+              chosen={currency}
+              channelDefault={defaultCurrency}
+              locale={locale}
+              className="mt-4"
+            />
           ) : null}
 
           <div className="mt-4 flex flex-col items-stretch gap-3">
