@@ -515,6 +515,10 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     // **142 -> 143 is the same event, on `./kernel`:** issue #3397 — a route authorised by a
     // token runs as nobody through one hook, so the barrel published `runAsAnonymous`.
     // Measured, not computed.
+    // **143 -> 144 is the same event, on `./kernel`:** issue #3121 — `payments` and `shipments` send
+    // the shop's office copies of their e-mails in one way, so the barrel published
+    // `sendOfficeEmailCopies`; `OfficeEmailCopies` is a type and carries no identity. Measured,
+    // not computed.
     //
     // It is summed over the **five published** subpaths and not over every
     // comparison, which is what preserves that provenance: no host-internal
@@ -525,7 +529,7 @@ describe('the platform is one copy (feature 080, the relocation)', () => {
     const total = comparisons
       .filter((entry) => published.has(entry.subpath))
       .reduce((sum, entry) => sum + entry.shared.length, 0);
-    expect(total).toBe(143);
+    expect(total).toBe(144);
   });
 
   /**
