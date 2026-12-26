@@ -28,7 +28,7 @@ sprawdzane względem katalogu:
   średnikami jest czytany tak samo jak zapisany z przecinkami.
 - Plik bez użytecznego wiersza nagłówka dostaje w odpowiedzi `summary.missingHeader: true`, a każdy
   jego wiersz jest odrzucany jako `malformed_row`. Podgląd kupującego i operatora prosi wtedy
-  o wiersz nagłówka `sku,quantity`.
+  o pierwszy wiersz z nazwami kolumn `sku` i `quantity`, rozdzielonymi tak samo jak wiersze.
 - Odpowiedź dzieli wiersze na `recognized` i `rejected` (każdy odrzucony z powodem: `sku_missing`,
   `quantity_invalid`, `product_not_found`, `product_archived`, `malformed_row`,
   `variant_not_resolved`, `variant_ambiguous`, `row_limit_exceeded`, `below_minimum`) i zawiera

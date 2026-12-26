@@ -15,10 +15,8 @@ import { isRecordId } from '../../../../lib/record-id';
 import { getServerContext } from '../../../../lib/server-context';
 import { getProductBySlug } from '../../../../lib/api/catalog';
 import { ClearListButton } from '../../../../components/shopping-lists/ClearListButton';
-import {
-  ShoppingListProductCell,
-  type ShoppingListResolvedProduct,
-} from '../../../../components/shopping-lists/ShoppingListProductCell';
+import { ShoppingListProductCell } from '../../../../components/shopping-lists/ShoppingListProductCell';
+import { resolveShoppingListProducts } from '../../../../lib/account/shopping-list-products';
 import {
   type CarriedConversionSkip,
   type CarriedReport,
@@ -107,10 +105,6 @@ export default async function ShoppingListDetailPage({
     throw err;
   }
 
-  // Resolve each item's product so the table can show a name + SKU and link to
-  // the product card (the item row only carries the product UUID). The detail
-  // endpoint accepts an id or a slug; failures (archived / removed) fall back
-  // to the raw id so the row still renders.
   /** A counted sentence of this page — "Added 3 items to your cart." — in the page's language. */
   const counted = (base: string, raw: string | undefined): string => t.plural(base, Number(raw ?? 0));
   // Feature 155 (FR-011) — which rows the conversion left out, and why (a minimum included).
@@ -118,18 +112,12 @@ export default async function ShoppingListDetailPage({
   const cartSkipReport = sp.cartAdded !== undefined ? decodeConversionSkips(sp.cartSkips) : { lines: [], more: 0 };
   // Issue #1161 — the quote-request conversion names its skipped rows the same way, each with its reason.
   const rfqSkipReport = sp.rfqAdded !== undefined ? decodeConversionSkips(sp.rfqSkips) : { lines: [], more: 0 };
-  const uniqueProductIds = [...new Set(list.items.map((it) => it.productId))];
-  const resolvedEntries = await Promise.all(
-    uniqueProductIds.map(async (pid): Promise<[string, ShoppingListResolvedProduct | null]> => {
-      try {
-        const product = await getProductBySlug(pid, ctx);
-        return [pid, { name: product.name, sku: product.sku, slug: product.slug }];
-      } catch {
-        return [pid, null];
-      }
-    }),
+  // Each line's product, read once, for its name, SKU and link. Only a 404 reads as no longer
+  // available; any other failure fails the page (review of #3409).
+  const productsById = await resolveShoppingListProducts(
+    list.items.map((it) => it.productId),
+    (id) => getProductBySlug(id, ctx),
   );
-  const productsById = new Map<string, ShoppingListResolvedProduct | null>(resolvedEntries);
 
   return (
     <>

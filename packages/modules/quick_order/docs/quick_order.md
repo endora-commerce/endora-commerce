@@ -28,7 +28,8 @@ normalized to the same row model and validated against the catalog:
   spreadsheet saved as CSV with semicolons reads as one saved with commas.
 - A file without a usable header row answers `summary.missingHeader: true`, and
   each of its rows is rejected as `malformed_row`. The buyer's and the
-  operator's previews then ask for the `sku,quantity` header row.
+  operator's previews then ask for a first row naming `sku` and `quantity`,
+  separated the same way as the rows.
 - The response partitions rows into `recognized` + `rejected` (each with a
   per-row reason: `sku_missing`, `quantity_invalid`, `product_not_found`,
   `product_archived`, `malformed_row`, `variant_not_resolved`,

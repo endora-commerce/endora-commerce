@@ -371,7 +371,9 @@ export function QuickOrderOnBehalfPage(): ReactNode {
                 </TableBody>
               </Table>
             ) : (
-              <p className="text-sm text-muted-foreground">{t(previewEmptyKey(preview.summary))}</p>
+              <p className="text-sm text-muted-foreground" role="status">
+                {t(previewEmptyKey(preview.summary))}
+              </p>
             )}
 
             {preview.rejected.length > 0 ? (

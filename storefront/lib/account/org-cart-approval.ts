@@ -19,7 +19,7 @@ const FAILED = 'FAILED';
 
 const ERROR_KEYS = {
   CART_APPROVAL_NOT_PENDING: 'account.orgCart.error.CART_APPROVAL_NOT_PENDING',
-  // Issue #3384: the buyer changed the cart after submitting it, which withdraws the submission.
+  // Issue #3384: the cart left `pending` for `not_required` without a decision.
   CART_APPROVAL_WITHDRAWN: 'account.orgCart.error.CART_APPROVAL_WITHDRAWN',
   // Feature 170 (FR-032): one's own pending cart, and a role without `carts.approve`.
   CART_APPROVAL_SELF_APPROVE: 'account.orgCart.error.CART_APPROVAL_SELF_APPROVE',
@@ -40,10 +40,10 @@ function isKnown(code: string): code is OrgCartErrorCode {
 /**
  * The code a failed approve or reject reports: the API's own when the page can name it.
  *
- * Issue #3384 — `CART_APPROVAL_NOT_PENDING` is also the answer for a cart its buyer changed after
- * submitting it (a change moves a pending cart to `not_required`, issue #649). No decision was
- * made then, so that refusal, told apart by its `details.approvalStatus`, says the submission was
- * withdrawn.
+ * Issue #3384 — `CART_APPROVAL_NOT_PENDING` also answers a cart that left `pending` for
+ * `not_required` without a decision: its owner changed it (issue #649), the owner's role no longer
+ * needs approval (`releasePendingApprovals`), or the owner left the organization. That refusal,
+ * told apart by its `details.approvalStatus`, says so without naming one cause as certain.
  */
 export function orgCartFailureCode(err: unknown): OrgCartErrorCode {
   if (!(err instanceof StorefrontApiError) || !isKnown(err.code)) return FAILED;

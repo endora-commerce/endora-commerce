@@ -468,7 +468,9 @@ function PreviewPanel({
           </form>
         </>
       ) : (
-        <p className="muted">{t(previewEmptyKey(preview.summary))}</p>
+        <p className="muted" role="status">
+          {t(previewEmptyKey(preview.summary))}
+        </p>
       )}
 
       {preview.rejected.length > 0 ? (
