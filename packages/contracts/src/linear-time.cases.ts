@@ -1,17 +1,22 @@
 /**
- * Whether a function's cost grows no faster than its input — the **one**
- * implementation of the linear-time protocol (issues #612, #250, #953).
+ * Whether a function's cost grows no faster than its input — the
+ * linear-time protocol (issues #612, #250, #953).
  *
  * Imported by the tests that guard a cost's shape: the contracts tests beside
- * this file, `@endora-commerce/mod-crm`'s `reference-tokens.test.ts` and the
- * storefront's `test/seo/` tests. It is a `*.cases.ts` file so this package's
- * `tsconfig.build.json` keeps it out of `dist`: it is reached through the
- * source path and never published.
+ * this file and `@endora-commerce/mod-crm`'s `reference-tokens.test.ts`. It is a
+ * `*.cases.ts` file so this package's `tsconfig.build.json` keeps it out of
+ * `dist`: it is reached through the source path and never published.
  *
- * One copy remains, in `@endora-commerce/mod-seo`'s `preview-model.test.ts`
- * (#951, where this protocol was first written): that test is type-checked by
- * the module's admin program, whose `rootDir` is the module's own `src`, so it
- * cannot name a file of another package. Change the two together.
+ * Two copies exist, each where a test cannot name a file of another package.
+ * Change them together:
+ *
+ * - `storefront/test/seo/linear-time.ts` (#3234) — `endora new storefront` copies
+ *   the storefront's tests into a repository that has no `packages/`. The code
+ *   from {@link GROWTH} on is the same, and
+ *   `backend/test/unit/scripts/linear-time-copy.test.ts` holds it to that;
+ * - `@endora-commerce/mod-seo`'s `preview-model.test.ts` (#951, where this
+ *   protocol was first written) — it is type-checked by the module's admin
+ *   program, whose `rootDir` is the module's own `src`.
  *
  * **Why not a clock budget (#612).** "This took less than 250 ms" measures the
  * machine as much as the code, and on a loaded host it fails although nothing

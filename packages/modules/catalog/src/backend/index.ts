@@ -8,7 +8,7 @@ import {
   CATALOG_WEBHOOK_EVENT_TYPES,
   ERROR_CODES,
   SEARCH_INDEX_PRODUCTS_SYNCED_EVENT,
-  createProductTaxRateResolver,
+  createBuyerTaxRateReader,
   type ListingPriceOrderPort,
   type ListingPricePort,
   type ListingPriceDetailPort,
@@ -109,6 +109,8 @@ import { ProductChannelScope } from './entities/product-channel-scope.entity.js'
 import { ProductContentValue } from './entities/product-content-value.entity.js';
 import { ProductUrlKey } from './entities/product-url-key.entity.js';
 import { CategoryUrlKey } from './entities/category-url-key.entity.js';
+import { CategoryFormerSlug } from './entities/category-former-slug.entity.js';
+import { ProductFormerSlug } from './entities/product-former-slug.entity.js';
 import { CategoryUpgradeSlugRename } from './entities/category-upgrade-slug-rename.entity.js';
 import { ProductUrlRedirect } from './entities/product-url-redirect.entity.js';
 import { ProductEditorPreference } from './entities/product-editor-preference.entity.js';
@@ -134,6 +136,7 @@ import {
   indexSyncedHandler,
   productPageChangeHandler,
 } from './services/product-page-revalidation.js';
+import { productPageKeys } from './services/product-page-keys.js';
 import { UrlKeyService } from './services/url-key.service.js';
 import {
   PublicationWindowSweep,
@@ -806,16 +809,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory, catalogCategoryRevalidator }: Pick<CatalogCradle, 'emFactory' | 'catalogCategoryRevalidator'>) =>
           new ProductPageRevalidation({
             revalidator: catalogCategoryRevalidator,
-            keysOf: async (productIds) => {
-              const em = emFactory();
-              const ids = [...productIds];
-              const [products, keys, redirects] = await Promise.all([
-                em.find(Product, { id: { $in: ids } }, { fields: ['slug'] }),
-                em.find(ProductUrlKey, { productId: { $in: ids } }, { fields: ['key'] }),
-                em.find(ProductUrlRedirect, { productId: { $in: ids } }, { fields: ['key'] }),
-              ]);
-              return [...products.map((p) => p.slug), ...keys.map((k) => k.key), ...redirects.map((r) => r.key)];
-            },
+            keysOf: (productIds) => productPageKeys(emFactory(), productIds),
             // Spec 202 (FR-059, FR-061) — a membership change on a governed channel also drops the
             // listing and search reads; with `product_visibility_rules` off nothing is governed (FR-073).
             governedChannelIds: governedChannelIdsSource({
@@ -964,7 +958,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #852 — the buyer's VAT rate per product, by the rule the
             // cart uses: `organizations`' tax profile and `taxes`' rules, both
             // owners non-deactivatable.
-            productTaxRates: createProductTaxRateResolver({
+            productTaxRates: createBuyerTaxRateReader({
               taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
               taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
             }),
@@ -2023,6 +2017,7 @@ export const entities = [
   BundleSlotOption,
   BundleSlot,
   Category,
+  CategoryFormerSlug,
   CategoryUpgradeSlugRename,
   CategoryUrlKey,
   GalleryItemLabel,
@@ -2037,6 +2032,7 @@ export const entities = [
   ProductChannelScope,
   ProductContentValue,
   ProductEditorPreference,
+  ProductFormerSlug,
   ProductLink,
   ProductListSavedView,
   ProductPackagingUnit,

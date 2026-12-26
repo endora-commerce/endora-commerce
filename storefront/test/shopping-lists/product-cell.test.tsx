@@ -23,7 +23,7 @@ describe('ShoppingListProductCell', () => {
   it('names a product that resolves, with its SKU and link', () => {
     const html = renderToString(
       <ShoppingListProductCell
-        product={{ name: 'Hex bolt', sku: 'BOLT-M8', slug: 'hex-bolt' }}
+        product={{ name: 'Hex bolt', sku: 'BOLT-M8', slug: 'hex-bolt', variants: [] }}
         variantId={null}
         t={tForLocale('en-US')}
       />,
@@ -31,5 +31,23 @@ describe('ShoppingListProductCell', () => {
     expect(html).toContain('href="/p/hex-bolt"');
     expect(html).toContain('Hex bolt');
     expect(html).toContain('BOLT-M8');
+  });
+
+  // Issue #3414 — a variant showed the start of its record id.
+  it.each([
+    ['en-US', '7a2c90d1-0000-4000-8000-000000000002', 'variant BOLT-M8-ZN'],
+    ['pl-PL', '7a2c90d1-0000-4000-8000-000000000002', 'wariant BOLT-M8-ZN'],
+    ['en-US', '7a2c90d1-0000-4000-8000-000000000009', 'Variant no longer available'],
+    ['pl-PL', '7a2c90d1-0000-4000-8000-000000000009', 'Wariant nie jest już dostępny'],
+  ])('names a variant by its SKU, or says that it is gone (%s, %s)', (locale, variantId, said) => {
+    const html = renderToString(
+      <ShoppingListProductCell
+        product={{ name: 'Hex bolt', sku: 'BOLT-M8', slug: 'hex-bolt', variants: [{ id: '7a2c90d1-0000-4000-8000-000000000002', sku: 'BOLT-M8-ZN' }] }}
+        variantId={variantId}
+        t={tForLocale(locale)}
+      />,
+    );
+    expect(html).toContain(said);
+    expect(html).not.toContain('7a2c90d1');
   });
 });

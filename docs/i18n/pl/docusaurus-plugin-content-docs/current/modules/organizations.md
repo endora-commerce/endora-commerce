@@ -482,7 +482,9 @@ Wiadomość jest napisana w języku zapisanym na koncie kupującego, według sza
 którym firma się zarejestrowała (`organizations.registered_sales_channel_id`). Gdy firma nie jest już
 połączona z tym kanałem albo kanał jest nieaktywny lub usunięty, używany jest jedyny
 aktywny kanał, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, kanał domyślny. Tak samo jest
-z firmą zarejestrowaną przed wersją 0.117.0, która nie ma takiego zapisu. Konto bez zapisanego języka dostaje wiadomość w domyślnym języku użytego kanału.
+z firmą zarejestrowaną przed wersją 0.117.0, która nie ma takiego zapisu. Konto
+bez zapisanego języka albo z językiem, którego ten kanał nie oferuje, dostaje wiadomość w domyślnym
+języku kanału. Tę samą zasadę stosuje e-mail potwierdzający adres.
 
 Dawny status `suspended` zmieniono na `blocked` w migracji
 `20260611T140349_organizations_consolidation.ts`, która w każdym przepisanym wierszu zapisuje
@@ -662,7 +664,9 @@ Wpis w dzwonku zawiera tekst angielski oraz klucze `notifications.newRegistratio
 modułu, więc każdy administrator czyta go we własnym języku. E-mail korzysta z szablonu
 `new_org_registration`, jeśli taki jest zdefiniowany; w przeciwnym razie moduł składa go sam, z tego
 samego bundla, w domyślnym języku domyślnego systemowego kanału sprzedaży, o ile ten język jest
-włączony na ekranie **Języki**, a w przeciwnym razie po angielsku.
+włączony na ekranie **Języki**, a w przeciwnym razie po angielsku. Prowadzi do organizacji w panelu
+administracyjnym pod adresem z `ADMIN_BASE_URL` (zmienna szablonu `adminUrl`); gdy nie jest on
+ustawiony, e-mail nie ma odnośnika.
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |

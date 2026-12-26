@@ -42,7 +42,9 @@ i pozostawia możliwość wystawienia ręcznego. Wystawienie zapisuje kopię poz
 `invoice.corrected.v1`). Przy włączonym `invoices.email.send_on_issue` (domyślnie wyłączone) wysyłany
 jest e-mail z fakturą, z plikiem PDF w załączniku albo z linkiem do panelu klienta
 (`invoices.email.delivery_mode`, domyślnie `attachment`). E-mail jest pisany w języku zamówienia
-(`orderEmailLanguagePort` modułu `orders`). Plik PDF nie jest przechowywany: każde
+(`orderEmailLanguagePort` modułu `orders`). Przy zamówieniu opłacanym przez powiązanego płatnika
+dostają go też członkowie płatnika z *Podglądem zamówień, za które płacimy*, gdy moduł
+`related_payers` jest włączony. Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).
 
 ### Ceny jednostkowe i wartości pozycji

@@ -23,10 +23,6 @@ import { makeCreateOrganizationInvitationCommand } from '../commands/organizatio
 import { makeRevokeOrganizationInvitationCommand } from '../commands/organization-invitation-revoke.command.js';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
 import type { OrganizationsTranslate } from './organizations-prose.js';
-import {
-  emitCustomerAccountCreated,
-  type OrganizationEventBus,
-} from './registration-service.js';
 
 /**
  * InvitationService (T173, FR-043).
@@ -113,7 +109,6 @@ export interface InvitationServiceDeps {
   readonly mailer?: EmailMailerPort | null;
   /** The address the redemption link starts with, for the sales channel the invitation is sent on (issue #3206). */
   readonly acceptBaseUrlFor?: (salesChannelId: string | null) => Promise<string>;
-  readonly events?: OrganizationEventBus;
   readonly templateEmail?: OrgTemplateEmail;
   /**
    * This module's bundle, for the role label the template e-mail shows
@@ -426,10 +421,6 @@ export class InvitationService {
         customerAccountId: customer.id,
       }),
     );
-
-    if (this.deps.events) {
-      emitCustomerAccountCreated(this.deps.events, customer.id, invitation.organizationId);
-    }
 
     return { customerAccount: customer };
   }
