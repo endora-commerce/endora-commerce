@@ -283,6 +283,8 @@ describe('newsletter automations (US4)', () => {
       enqueueStep: async (runId, stepIndex, delayMs) => {
         pending.push({ runId, stepIndex, delayMs });
       },
+      enqueueResume: async () => undefined,
+      requeueStep: async () => undefined,
       resolveEmailBranding: branding.resolve,
       resolveDefaultChannelId: async () => db.systemDefaultChannelId,
     });
