@@ -61,12 +61,12 @@
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/email-components": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@mikro-orm/core": "^7.2.13",
-    "@mikro-orm/decorators": "^7.2.13",
-    "@mikro-orm/migrations": "^7.2.13",
-    "@mikro-orm/postgresql": "^7.2.13",
+    "@mikro-orm/core": "^7.2.16",
+    "@mikro-orm/decorators": "^7.2.16",
+    "@mikro-orm/migrations": "^7.2.16",
+    "@mikro-orm/postgresql": "^7.2.16",
     "@types/node": "^22.20.7",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }
