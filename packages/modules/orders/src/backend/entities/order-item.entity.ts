@@ -70,7 +70,12 @@ export class OrderItem {
    * documents (detail, invoice, CSV, email) show the suffix automatically.
    */
   @Property({ type: 'json', nullable: true })
-  packagingUnitSnapshot?: { name: string; baseQuantity: number } | null;
+  packagingUnitSnapshot?: {
+    name: string;
+    /** Issue #2556 — its name in every language of the channel; absent on older lines. */
+    names?: Record<string, string>;
+    baseQuantity: number;
+  } | null;
 
   /**
    * Feature 155 (FR-016a) — whether the product was returnable when the line

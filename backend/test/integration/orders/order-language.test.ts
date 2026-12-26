@@ -100,14 +100,14 @@ describe('the language of an order and of the messages about it (issue #3346)', 
     return (res.json() as { data: { id: string } }).data.id;
   };
 
-  async function checkout(acceptLanguage?: string): Promise<string> {
+  async function checkout(acceptLanguage?: string, packagingUnitId?: string): Promise<string> {
     const headers = { 'x-sales-channel': channelCode, ...(acceptLanguage ? { 'accept-language': acceptLanguage } : {}) };
     const added = await h.app.inject({
       method: 'POST',
       url: '/api/v1/cart/items',
       headers,
       cookies: CUSTOMER,
-      payload: { productId, quantity: 1 },
+      payload: { productId, quantity: 1, ...(packagingUnitId ? { packagingUnitId } : {}) },
     });
     expect(added.statusCode, added.body).toBe(200);
     return placed(await h.app.inject({ method: 'POST', url: '/api/v1/orders', headers, cookies: CUSTOMER, payload: methodsAndAddresses }));
@@ -165,11 +165,31 @@ describe('the language of an order and of the messages about it (issue #3346)', 
   }
 
   it('a line keeps the product’s name in every language of the channel, as it stood (issue #2556)', async () => {
-    const orderId = await checkout('en-US');
+    const unit = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/catalog/products/${productId}/packaging-units`,
+      cookies: ADMIN,
+      payload: { name: 'Pack', baseQuantity: 2, isDefault: false },
+    });
+    expect(unit.statusCode, unit.body).toBe(201);
+    const unitId = (unit.json() as { data: { id: string } }).data.id;
+    await seedScopedValues(h.em(), productId, [
+      { field: `packagingUnit:${unitId}:name`, scope: { level: 'channel_language', channelId, languageCode: 'pl-PL' }, value: 'Opakowanie' },
+    ]);
+    const orderId = await checkout('en-US', unitId);
     await h.em().nativeUpdate(Product, { id: productId }, { name: `Renamed ${run}` });
     const read = h.container.resolve<OrderReadPort>('orderReadPort');
     const [line] = await enterSystemScope('test: read the order line', () => read.listItems(orderId));
-    expect(line).toMatchObject({ productSnapshot: { name: names['en-US'] }, productNames: names });
+    expect(line).toMatchObject({
+      productSnapshot: { name: `${names['en-US']} (Pack)` },
+      productNames: names,
+      packagingUnitSnapshot: { name: 'Pack', names: { 'pl-PL': 'Opakowanie', 'en-US': 'Pack' }, baseQuantity: 2 },
+    });
+    const order = await enterSystemScope('test: read the order', () => read.findById(orderId));
+    expect(order!.paymentMethodSnapshot).toMatchObject({
+      name: WORDS['en-US'].payment,
+      names: { 'pl-PL': WORDS['pl-PL'].payment, 'en-US': WORDS['en-US'].payment },
+    });
     await h.em().nativeUpdate(Product, { id: productId }, { name: names['en-US'] });
 
     await sql('update "order_items" set "product_names" = null where "order_id" = ?', [orderId]);
