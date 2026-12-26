@@ -23,8 +23,9 @@ export interface ConfirmSubscriberResult {
  *
  * Activates a double opt-in subscriber from a verified confirmation token, and
  * records what the sign-up the link belongs to asked: its tags and custom
- * fields, and each consent whose text differs from the one the address last
- * gave. The caller runs it only for a sign-up it found waiting
+ * fields, and the consents. An address that was subscribed already gives again
+ * only a consent whose text differs from the one it last gave; any other one
+ * gives them all, whatever was recorded before. The caller runs it only for a sign-up it found waiting
  * (`NewsletterSubscriberService.confirm`), so an unknown, malformed or already
  * confirmed link is answered there and runs nothing. Inside the transaction the
  * row it was planned against may have gone — deleted in between — which
@@ -71,7 +72,7 @@ export function makeConfirmSubscriberCommand(input: {
       }
       subscriber.pendingSignup = null;
       if (previousStatus === 'active') {
-        const consentCodes = await applyProposal(em, subscriber, proposal!);
+        const consentCodes = await applyProposal(em, subscriber, proposal!, await changedGrants(em, subscriber.id, proposal!.grants));
         return {
           result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: true },
           after: { status: 'active', consentSource: proposal!.source, consentCodes },
@@ -88,7 +89,7 @@ export function makeConfirmSubscriberCommand(input: {
       // the time of the sign-up, which the proposal carries. A sign-up without
       // one had its consents recorded when it was entered.
       const recorded = proposal
-        ? { consentSource: proposal.source, consentCodes: await applyProposal(em, subscriber, proposal) }
+        ? { consentSource: proposal.source, consentCodes: await applyProposal(em, subscriber, proposal, proposal.grants) }
         : {};
       return {
         result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: true },
@@ -98,19 +99,26 @@ export function makeConfirmSubscriberCommand(input: {
   };
 }
 
-/** Applies a confirmed proposal; answers the codes it recorded. */
-async function applyProposal(
-  em: EntityManager,
-  subscriber: NewsletterSubscriber,
-  proposal: NonNullable<NewsletterPendingSignup['proposal']>,
-): Promise<string[]> {
-  const given = await em.find(NewsletterSubscriberConsent, { subscriberId: subscriber.id, withdrawnAt: null });
+type Proposal = NonNullable<NewsletterPendingSignup['proposal']>;
+
+/** The grants whose text differs from the one in force for a subscribed address. */
+async function changedGrants(em: EntityManager, subscriberId: string, grants: Proposal['grants']): Promise<Proposal['grants']> {
+  const given = await em.find(NewsletterSubscriberConsent, { subscriberId, withdrawnAt: null });
   const latest = new Map<string, NewsletterSubscriberConsent>();
   for (const record of given) {
     const known = latest.get(record.code);
     if (!known || known.grantedAt < record.grantedAt) latest.set(record.code, record);
   }
-  const grants = proposal.grants.filter((grant) => !isDeepStrictEqual(latest.get(grant.code)?.text, grant.text));
+  return grants.filter((grant) => !isDeepStrictEqual(latest.get(grant.code)?.text, grant.text));
+}
+
+/** Applies a confirmed proposal, recording `grants`; answers their codes. */
+async function applyProposal(
+  em: EntityManager,
+  subscriber: NewsletterSubscriber,
+  proposal: Proposal,
+  grants: Proposal['grants'],
+): Promise<string[]> {
   const grantedAt = new Date(proposal.grantedAt);
   if (grants.length > 0) subscriber.consentAt = grantedAt;
   await mergeCustomFields(em, subscriber, proposal.customFields);

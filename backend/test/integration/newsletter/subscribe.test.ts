@@ -303,6 +303,29 @@ describe('newsletter subscribe/confirm (US1)', () => {
       expect(written[0]!.granted_at.getTime()).toBeLessThanOrEqual(signedUp.getTime());
     });
 
+    it.each(['pending', 'unsubscribed', 'deactivated'] as const)(
+      'records a confirmed consent of an address that was %s, also when its text is the one given before',
+      async (status) => {
+        settings.mode = 'double';
+        const email = `again-${status}@example.com`;
+        await service.subscribe({ email, salesChannelId: null, entry: 'operator', consents: { ...GIVES_MARKETING_CONSENT, source: 'admin' } });
+        const [first] = await records(email);
+        // `deactivated` keeps the first record in force, as `pending` does; an unsubscribe withdraws it.
+        if (status === 'unsubscribed') await service.unsubscribe((await subscriberRow(email)).id);
+        else await db.em().nativeUpdate(NewsletterSubscriber, { email }, { status });
+        db.em().clear();
+
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await service.signUp({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+        expect(await records(email)).toHaveLength(1);
+        expect(await followLink(email)).toEqual({ ok: true });
+        const written = await records(email);
+        expect(written.map((record) => record.source)).toEqual(['admin', GIVES_MARKETING_CONSENT.source]);
+        expect(written[1]!.granted_at.getTime()).toBeGreaterThan(first!.granted_at.getTime());
+        expect((await subscriberRow(email)).consentAt).toEqual(written[1]!.granted_at);
+      },
+    );
+
     it('stores the default-language text and language when the requested language has none', async () => {
       settings.mode = 'single';
       // Reviewed, so that its text is shown as stored (issue #3179).

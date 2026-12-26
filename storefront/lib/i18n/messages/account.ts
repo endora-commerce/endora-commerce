@@ -553,6 +553,9 @@ export const account = defineMessages({
     'account.newsletter.signedUp.active': 'Thank you for subscribing.',
     'account.newsletter.earlierAddress': 'The newsletter still goes to an email address you used before.',
     'account.newsletter.earlierAddress.end': 'Stop sending to that address',
+    /** The account's own subscription of the address it has now and has to verify. */
+    'account.newsletter.unverifiedAddress':
+      'The newsletter goes to your current email address. You can end it here without verifying the address.',
     'account.newsletter.tags': 'Tags: {tags}',
     'account.newsletter.reason': 'Reason (optional)',
     'account.newsletter.unsubscribe': 'Unsubscribe',
@@ -1552,6 +1555,8 @@ export const account = defineMessages({
     'account.newsletter.signedUp.active': 'Dziękujemy za zapis.',
     'account.newsletter.earlierAddress': 'Newsletter nadal przychodzi na adres e-mail, którego używano wcześniej na tym koncie.',
     'account.newsletter.earlierAddress.end': 'Zakończ wysyłkę na tamten adres',
+    'account.newsletter.unverifiedAddress':
+      'Newsletter przychodzi na Twój obecny adres e-mail. Możesz z niego zrezygnować tutaj bez weryfikacji adresu.',
     'account.newsletter.tags': 'Tagi: {tags}',
     'account.newsletter.reason': 'Powód (opcjonalnie)',
     'account.newsletter.unsubscribe': 'Wypisz się',

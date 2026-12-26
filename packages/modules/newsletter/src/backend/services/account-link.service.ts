@@ -29,6 +29,10 @@ export interface NewsletterAccountLinkServiceDeps {
  *   It finds what happened while the newsletter was off or an event was lost,
  *   and, on upgrade, the subscribers from before.
  *
+ * A link that is refused — the account's organization is being merged, or a
+ * deployment rule forbids the write — is logged and left to the next pass: it
+ * stops neither the other subscribers of the pass nor what the customer does.
+ *
  * A subscriber of another account is never moved, and one that is linked stays
  * with its account when the account's address changes.
  */
@@ -83,14 +87,22 @@ export class NewsletterAccountLinkService {
     return { linked, next: last };
   }
 
-  #link(subscriberId: string, { email, customerAccountId, organizationId }: VerifiedCustomerAddress): Promise<boolean> {
-    return this.deps.commandBus.run(
-      makeLinkSubscriberAccountCommand({
+  async #link(subscriberId: string, { email, customerAccountId, organizationId }: VerifiedCustomerAddress): Promise<boolean> {
+    try {
+      return await this.deps.commandBus.run(
+        makeLinkSubscriberAccountCommand({
+          subscriberId,
+          email,
+          owner: { kind: 'customer', customerAccountId, organizationId },
+        }),
+      );
+    } catch (err) {
+      console.warn('[newsletter] a subscriber was not linked to its account; the daily check tries again', {
         subscriberId,
-        email,
-        owner: { kind: 'customer', customerAccountId, organizationId },
-      }),
-    );
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return false;
+    }
   }
 
   /** The next page of ownerless subscribers after `after`, in id order (keyset paging). */

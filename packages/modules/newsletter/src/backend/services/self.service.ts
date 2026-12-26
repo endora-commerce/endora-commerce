@@ -26,8 +26,8 @@ interface Self {
  * An account that has verified its address manages the subscriber of that
  * address. One that has not is told nothing about it, and its sign-up is a
  * public form's: the link in the e-mail does the rest. Either way, a subscriber
- * the account owns under an address it used before can be ended here, without
- * the address being shown.
+ * the account owns can be ended here: under an address it used before, without
+ * the address being shown, and under one it has to verify.
  */
 export class NewsletterSelfService {
   constructor(
@@ -40,9 +40,13 @@ export class NewsletterSelfService {
   async getStatus(customerAccountId: string): Promise<SelfNewsletterStatus> {
     const self = await this.#self(customerAccountId);
     const earlierAddress = (await this.#earlier(self)).some((subscriber) => subscriber.status === 'active');
-    if (!self.verified) return { subscribed: false, status: null, tags: [], canManage: false, earlierAddress };
+    if (!self.verified) {
+      const unverifiedAddress = (await this.#own(self))?.status === 'active';
+      return { subscribed: false, status: null, tags: [], canManage: false, earlierAddress, unverifiedAddress };
+    }
+    const others = { canManage: true, earlierAddress, unverifiedAddress: false };
     return this.#onSubscriber(self, async (sub) => {
-      if (!sub) return { subscribed: false, status: null, tags: [], canManage: true, earlierAddress };
+      if (!sub) return { subscribed: false, status: null, tags: [], ...others };
       const em = this.emFactory();
       const links = await em.find(NewsletterSubscriberTag, { subscriberId: sub.id });
       const tags = await em.find(NewsletterTag, { id: { $in: links.map((l) => l.tagId) } });
@@ -50,8 +54,7 @@ export class NewsletterSelfService {
         subscribed: sub.status === 'active',
         status: sub.status,
         tags: tags.map((t) => ({ code: t.code, name: t.name })),
-        canManage: true,
-        earlierAddress,
+        ...others,
       };
     });
   }
@@ -103,8 +106,12 @@ export class NewsletterSelfService {
       }
       return { ok: true };
     }
-    // The same answer as for an address with no subscriber.
-    if (!self.verified) return { ok: true };
+    if (!self.verified) {
+      // The same answer as for an address with no subscriber.
+      const own = await this.#own(self);
+      if (own) await this.subscribers.unsubscribe(own.id, options.reason, { ownedBy: self.id });
+      return { ok: true };
+    }
     await this.#link(self);
     return this.#onSubscriber(self, async (sub) => (sub ? this.subscribers.unsubscribe(sub.id, options.reason) : { ok: true }));
   }
@@ -115,12 +122,12 @@ export class NewsletterSelfService {
     return { id: account.id, email: account.email.toLowerCase(), verified: account.emailVerifiedAt !== null };
   }
 
-  /** What the account owns and the page does not show: under another address, or under one it has to verify again. */
+  /** What the account owns under an address it used before. */
   async #earlier(self: Self): Promise<NewsletterSubscriber[]> {
     return this.emFactory().find(NewsletterSubscriber, {
       customerAccountId: self.id,
       status: { $in: ['active', 'pending'] },
-      ...(self.verified ? { email: { $ne: self.email } } : {}),
+      email: { $ne: self.email },
     });
   }
 

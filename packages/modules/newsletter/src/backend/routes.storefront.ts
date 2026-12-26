@@ -4,6 +4,7 @@ import {
   type NewsletterConsentSource,
   publicNewsletterConsentsQuerySchema,
   publicUnsubscribeRequestSchema,
+  type PublicUnsubscribeResponse,
   ERROR_CODES,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -128,9 +129,10 @@ export async function registerNewsletterStorefrontRoutes(
   app.post('/api/v1/newsletter/unsubscribe', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
     const body = publicUnsubscribeRequestSchema.parse(request.body);
     const claims = deps.tokens.verify(body.token, 'unsubscribe');
-    if (claims) await followLink(() => deps.subscribers.unsubscribe(claims.id, body.reason));
-    // Always neutral — invalid tokens look the same as success.
-    return reply.send({ data: { ok: true } });
+    const ended = claims !== null && (await followLink(() => deps.subscribers.unsubscribe(claims.id, body.reason))).ok;
+    // `false` says that the link ends nothing: its token is not valid, or its
+    // subscriber was deleted. It is the same whether or not the address signed up again.
+    return reply.send({ data: { ok: ended } satisfies PublicUnsubscribeResponse });
   });
 
   // --- Engagement tracking (US6) -----------------------------------------

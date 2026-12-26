@@ -572,17 +572,34 @@ export const publicUnsubscribeRequestSchema = z.object({
 });
 export type PublicUnsubscribeRequest = z.infer<typeof publicUnsubscribeRequestSchema>;
 
+/**
+ * `ok: false` — the link is no longer valid and ended nothing. It does not say
+ * whether the address is subscribed: a subscriber deleted and signed up again has
+ * a link of its own.
+ */
+export const publicUnsubscribeResponseSchema = z.object({ ok: z.boolean() });
+export type PublicUnsubscribeResponse = z.infer<typeof publicUnsubscribeResponseSchema>;
+
 export const selfNewsletterStatusSchema = z.object({
   subscribed: z.boolean(),
   status: subscriberStatusSchema.nullable(),
   tags: z.array(z.object({ code: z.string(), name: z.string() })),
   /**
    * `false` until the account has verified its e-mail address: the answer then
-   * says nothing about the address (`subscribed: false`, `status: null`, no tags).
+   * says nothing about the address (`subscribed: false`, `status: null`, no tags),
+   * except what `unverifiedAddress` does.
    */
   canManage: z.boolean(),
-  /** The newsletter still goes to an address the account used before; which one is not said. */
+  /**
+   * The account owns an active subscription of another address than the one it
+   * has now: one it used before. Which one is not said.
+   */
   earlierAddress: z.boolean(),
+  /**
+   * The account owns an active subscription of the address it has now, which it
+   * has not verified. The unsubscribe request without `earlierAddress` ends it.
+   */
+  unverifiedAddress: z.boolean(),
 });
 export type SelfNewsletterStatus = z.infer<typeof selfNewsletterStatusSchema>;
 

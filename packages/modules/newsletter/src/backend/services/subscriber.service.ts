@@ -11,7 +11,7 @@ import {
 } from '@endora-commerce/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
+import { getTenantContext, mergeWriteRefusal, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { NEWSLETTER_CONFIRMATION_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
@@ -157,10 +157,13 @@ export class NewsletterSubscriberService {
    * The owner of an address: the account that has verified it, whoever enters
    * the address. The session says nothing about it — a customer may have an
    * address that is not theirs, and sign up with any other in the footer.
+   *
+   * Nobody's while the account's organization is being merged and takes no
+   * write; the daily check links the subscriber afterwards.
    */
   async #ownerOf(email: string): Promise<ResolvedSubscriberOwner> {
     const [holder] = await this.deps.customerAccounts.findVerifiedByEmails([email]);
-    return holder
+    return holder && mergeWriteRefusal('organization', holder.organizationId) === null
       ? { kind: 'customer', customerAccountId: holder.customerAccountId, organizationId: holder.organizationId }
       : { kind: 'anonymous' };
   }

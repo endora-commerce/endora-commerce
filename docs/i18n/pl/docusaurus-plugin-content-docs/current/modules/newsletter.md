@@ -244,7 +244,9 @@ w stopce, przy rejestracji, na stronie konta albo przez operatora. Powiązanie p
 - przy zapisie, gdy jakieś konto zweryfikowało już ten adres;
 - gdy klient zweryfikuje adres;
 - podczas codziennego sprawdzenia newslettera, które wyszukuje pozostałych, na przykład tych, którzy
-  zweryfikowali adres przy wyłączonym newsletterze. Przetwarza ich partiami.
+  zweryfikowali adres przy wyłączonym newsletterze. Przetwarza ich partiami. Subskrybent, którego
+  powiązanie zostało odrzucone, bo organizacja konta jest właśnie scalana albo zabrania tego reguła
+  wdrożenia, trafia do logu, a następnego dnia próba jest ponawiana.
 
 Subskrybent jednego konta nigdy nie przechodzi do innego. Gdy klient zmieni adres, subskrybent zostaje
 przy koncie, a newsletter nadal przychodzi na wcześniejszy adres.
@@ -255,8 +257,9 @@ swoje tagi od razu. Gdy newsletter nadal przychodzi na adres, którego używano 
 strona o tym mówi, nie pokazując adresu, i pozwala klientowi to zakończyć.
 
 Klient, który nie zweryfikował adresu, jest najpierw o to proszony i może użyć przycisku **Wyślij
-ponownie**, aby dostać e-mail weryfikacyjny. Może się zapisać tak jak w publicznym formularzu; strona nie
-mówi, czy adres subskrybuje, więc nie kończy też subskrypcji. Link do wypisania w każdym e-mailu
+ponownie**, aby dostać e-mail weryfikacyjny. Może się zapisać tak jak w publicznym formularzu, a strona nie
+mówi, czy adres subskrybuje. Tylko gdy subskrypcja tego adresu już należy do konta, na przykład po
+powrocie do poprzedniego adresu, strona o tym mówi i pozwala klientowi ją zakończyć. Link do wypisania w każdym e-mailu
 z newsletterem działa bez konta.
 
 Subskrybent dodany przez operatora (na ekranie administracyjnym albo przez
@@ -449,7 +452,10 @@ strona potwierdzenia podwójnej zgody, strona wypisania (z opcjonalnym powodem) 
 klienta pokazujący stan subskrypcji i tagi, z przyciskami zapisu i wypisania.
 
 Linki potwierdzenia i wypisania w e-mailach prowadzą do API, które przekierowuje na stronę w sklepie
-kanału sprzedaży subskrybenta: pod jego **Adres sklepu**, a bez niego pod `STOREFRONT_BASE_URL`.
+kanału sprzedaży subskrybenta: pod jego **Adres sklepu**, a bez niego pod `STOREFRONT_BASE_URL`. Link do wypisania kończy subskrypcję, dla której go wysłano.
+Gdy tego subskrybenta usunięto, `POST /api/v1/newsletter/unsubscribe` odpowiada `ok: false`, a strona
+mówi, że link nie jest już ważny, i kieruje do linku z najnowszego e-maila. Odpowiedź jest taka sama
+niezależnie od tego, czy adres zapisał się ponownie.
 
 **Zgody przy każdym zapisie.** Każdy własny formularz zapisu pokazuje zgody z
 ekranu *Zgody*, które dotyczą kanału sprzedaży strony, z treścią w języku strony

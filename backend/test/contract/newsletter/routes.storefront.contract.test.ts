@@ -149,7 +149,25 @@ describe('Newsletter storefront routes (feature 048)', () => {
         payload: { token: mint('unsubscribe', { id }) },
       });
       expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toEqual({ data: { ok: true } });
       expect((await row(email)).status).toBe('unsubscribed');
+    });
+
+    it('an unsubscribe link of a subscriber that was deleted says so, whether or not the address signed up again', async () => {
+      const email = await signedUp('deleted-unsubscribe');
+      const token = mint('unsubscribe', { id: (await row(email)).id });
+      const follow = async (value = token) => {
+        const res = await h.app.inject({ method: 'POST', url: '/api/v1/newsletter/unsubscribe', payload: { token: value } });
+        expect(res.statusCode, res.body).toBe(200);
+        return res.json();
+      };
+      await h.em().getConnection().execute('delete from newsletter_subscribers where email = ?', [email]);
+      const gone = await follow();
+      expect(gone).toEqual({ data: { ok: false } });
+      expect((await h.app.inject({ method: 'POST', url: '/api/v1/newsletter/subscribe', payload: { email, channelCode: 'default', consents: MARKETING } })).statusCode).toBeLessThan(300);
+      expect(await follow()).toEqual(gone);
+      expect(await follow('not-a-token')).toEqual(gone);
+      expect((await row(email)).status).toBe('pending');
     });
 
     it('a click is counted', async () => {

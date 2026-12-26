@@ -4,6 +4,7 @@ import {
   type NewsletterStatusResponse,
   type NewsletterSubscribeResponse,
   type PublicNewsletterConsent,
+  type PublicUnsubscribeResponse,
   type SelfNewsletterStatus,
   type SelfUnsubscribeRequest,
 } from '@endora-commerce/contracts';
@@ -155,12 +156,14 @@ export async function subscribeNewsletter(input: {
   }
 }
 
-export async function publicUnsubscribe(token: string, reason?: string): Promise<void> {
-  await apiMutate({
+/** Whether the link ended the subscription; `false`: it is no longer valid. */
+export async function publicUnsubscribe(token: string, reason?: string): Promise<boolean> {
+  const res = await apiMutate<PublicUnsubscribeResponse>({
     method: 'POST',
     path: '/api/v1/newsletter/unsubscribe',
     body: { token, reason },
   });
+  return res.data?.ok === true;
 }
 
 export async function getSelfNewsletter(sessionCookie: string): Promise<SelfNewsletterStatus> {
@@ -191,7 +194,7 @@ export async function selfSubscribeNewsletter(
   }
 }
 
-/** Ends the account's subscription, or with `earlierAddress` only what still goes to an address it used before. */
+/** Ends the account's subscription of its own address, or with `earlierAddress` only what still goes to an address it used before. */
 export async function selfUnsubscribeNewsletter(sessionCookie: string, body: SelfUnsubscribeRequest = {}): Promise<void> {
   await apiMutate({ method: 'POST', path: '/api/v1/me/newsletter/unsubscribe', body, sessionCookie });
 }

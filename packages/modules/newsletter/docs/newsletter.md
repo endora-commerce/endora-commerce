@@ -267,7 +267,9 @@ the account page or through an operator. It is linked
 - at the signup, when an account has verified the address already;
 - when a customer verifies the address;
 - by the newsletter's daily check, which finds the ones left, for example those
-  who verified while the newsletter was off. It works through them in batches.
+  who verified while the newsletter was off. It works through them in batches. A
+  subscriber whose link is refused, because the account's organization is being
+  merged or a deployment rule forbids it, is logged and tried again the next day.
 
 A subscriber of one account is never moved to another. When a customer changes
 their address, the subscriber stays with the account and the newsletter goes on to
@@ -280,9 +282,10 @@ newsletter still goes to an address the account used before, the page says so,
 without showing the address, and lets the customer end it.
 
 A customer who has not verified the address is asked to do that first, with
-**Send again** for the verification e-mail. They can sign up as in a public form;
-the page does not say whether the address is subscribed, and so does not end a
-subscription. The unsubscribe link in every newsletter e-mail works without an
+**Send again** for the verification e-mail. They can sign up as in a public form,
+and the page does not say whether the address is subscribed. Only when the account
+already owns the subscription of that address, for example after a change of
+address back to it, the page says so and lets the customer end it. The unsubscribe link in every newsletter e-mail works without an
 account.
 
 A subscriber an operator adds (the admin screen or
@@ -498,7 +501,10 @@ panel showing subscription status + tags with subscribe/unsubscribe actions
 
 The confirmation and unsubscribe links in e-mails lead to the API, which redirects to
 the page in the shop of the subscriber's sales channel: its **Storefront URL**, else
-`STOREFRONT_BASE_URL`.
+`STOREFRONT_BASE_URL`. An unsubscribe link ends the subscription it was sent for. Once
+that subscriber has been deleted, `POST /api/v1/newsletter/unsubscribe` answers
+`ok: false`, and the page says that the link is no longer valid and points to the one in
+the latest e-mail. The answer is the same whether or not the address signed up again.
 
 **Consents on every signup.** Every first-party signup shows the consents of
 the *Consents* screen that apply to the page's sales channel, with their text in

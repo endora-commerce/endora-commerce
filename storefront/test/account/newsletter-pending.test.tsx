@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { expect, it, vi } from 'vitest';
 
 /** The account newsletter page says when a sign-up waits for the link in the confirmation e-mail. */
-const state = { locale: 'en-US', status: null as string | null, canManage: true, earlierAddress: false, onBehalf: false };
+const state = { locale: 'en-US', status: null as string | null, canManage: true, earlierAddress: false, unverifiedAddress: false, onBehalf: false };
 
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
@@ -21,6 +21,7 @@ vi.mock('../../lib/api/newsletter', () => ({
     tags: [],
     canManage: state.canManage,
     earlierAddress: state.earlierAddress,
+    unverifiedAddress: state.unverifiedAddress,
   }),
   getNewsletterConsents: async () => [],
 }));
@@ -70,4 +71,17 @@ it('says that the newsletter still goes to an earlier address, and offers to end
   expect(html).toContain('Zakończ wysyłkę na tamten adres');
   state.earlierAddress = false;
   expect(await page()).not.toContain('Zakończ wysyłkę');
+});
+
+it.each([
+  ['en-US', 'goes to your current email address', '>Unsubscribe<', '>Subscribe<', 'used before'],
+  ['pl-PL', 'przychodzi na Twój obecny adres', '>Wypisz się<', '>Zapisz się<', 'używano wcześniej'],
+])('%s: offers to end a subscription of the address the customer has to verify, and calls it no earlier one', async (locale, words, end, signUp, earlier) => {
+  Object.assign(state, { locale, status: null, canManage: false, earlierAddress: false, unverifiedAddress: true });
+  const html = await page();
+  expect(html).toContain(words);
+  expect(html).toContain(end);
+  expect(html).not.toContain(signUp);
+  expect(html).not.toContain(earlier);
+  state.unverifiedAddress = false;
 });

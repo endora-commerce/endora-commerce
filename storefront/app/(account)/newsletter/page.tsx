@@ -37,7 +37,8 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  * An account that has not verified its address is told nothing about the address: it is asked to
  * verify first, and its sign-up is a public form's, answered by the opt-in setting alone
  * (`?signup=`). What still goes to an address the account used before can be ended here, without
- * the address being shown.
+ * the address being shown; so can the account's own subscription of the address it has to verify,
+ * which then takes the place of the sign-up.
  */
 export default async function AccountNewsletterPage({
   searchParams,
@@ -139,7 +140,14 @@ export default async function AccountNewsletterPage({
           <p className="m-0 text-muted">{t('account.newsletter.verifyFirst.unsubscribe')}</p>
         </div>
       ) : null}
-      {status.subscribed ? (
+      {status.unverifiedAddress ? (
+        <form action={unsubscribe} className="flex flex-col gap-2 sm:max-w-md">
+          <p className="m-0 text-sm">{t('account.newsletter.unverifiedAddress')}</p>
+          <button type="submit" className="btn btn--outline self-start">
+            {t('account.newsletter.unsubscribe')}
+          </button>
+        </form>
+      ) : status.subscribed ? (
         <>
           <p className="text-sm">{t('account.newsletter.subscribed')}</p>
           {status.tags.length > 0 ? (

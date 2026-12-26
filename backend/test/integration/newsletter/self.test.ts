@@ -137,7 +137,7 @@ describe('newsletter self-service (US9)', () => {
   it('reports not-subscribed, then subscribes, shows status + tags, then unsubscribes', async () => {
     db.em().create(NewsletterTag, { code: 'promo', name: 'Promo' });
     await db.em().flush();
-    expect(await self.getStatus(accountId)).toEqual({ subscribed: false, status: null, tags: [], canManage: true, earlierAddress: false });
+    expect(await self.getStatus(accountId)).toEqual({ subscribed: false, status: null, tags: [], canManage: true, earlierAddress: false, unverifiedAddress: false });
 
     expect(await self.subscribe(accountId, { tags: ['promo'], ...(await consents()) })).toEqual({ status: 'active' });
     // D-187 — the organisation arrives with the account, derived from the
@@ -165,7 +165,7 @@ describe('newsletter self-service (US9)', () => {
 
     it.each(['single', 'double'] as const)('is told the same whether or not the address is subscribed (%s opt-in)', async (mode) => {
       settings.mode = mode;
-      const nothing = { subscribed: false, status: null, tags: [], canManage: false, earlierAddress: false };
+      const nothing = { subscribed: false, status: null, tags: [], canManage: false, earlierAddress: false, unverifiedAddress: false };
       const signedUp = { status: mode === 'single' ? 'active' : 'pending' };
       expect(await self.getStatus(accountId)).toEqual(nothing);
       expect(await self.unsubscribe(accountId)).toEqual({ ok: true });
@@ -178,6 +178,19 @@ describe('newsletter self-service (US9)', () => {
       expect(await row()).toMatchObject({ status: 'active' });
       expect((await row()).customerAccountId ?? null).toBeNull();
     });
+  });
+
+  it('a subscription of its own at the address it has to verify is told apart from an earlier one', async () => {
+    await footer();
+    await account({ emailVerifiedAt: null });
+    expect(await self.getStatus(accountId)).toEqual({
+      subscribed: false, status: null, tags: [], canManage: false, earlierAddress: false, unverifiedAddress: true,
+    });
+    await self.unsubscribe(accountId, { earlierAddress: true });
+    expect(await row()).toMatchObject({ status: 'active' });
+    await self.unsubscribe(accountId);
+    expect(await row()).toMatchObject({ status: 'unsubscribed' });
+    expect(await self.getStatus(accountId)).toMatchObject({ earlierAddress: false, unverifiedAddress: false });
   });
 
   describe('an address the account used before', () => {
