@@ -1,6 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { accountMessageLanguage } from '@endora-commerce/contracts';
 import type {
   AdminNotificationRecordPort,
+  ChannelUrlFacts,
   CustomerAccountReadPort,
   CustomerAccountRecord,
   CustomerNotificationRecordPort,
@@ -30,8 +32,8 @@ export interface JoinRequestNotificationDeps {
   readonly administratorRoleId: (organizationId: string) => Promise<string>;
   /** `transactional_emails`' late-bound sender; `undefined` until announced. */
   readonly sender: () => TransactionalEmailSender | undefined;
-  /** The store's language for a channel, or the default store's for `null`: a recipient with no language of their own. */
-  readonly language: (salesChannelId: string | null) => Promise<string>;
+  /** The store of a channel, or the default store for `null`: a recipient's language counts while it offers it. */
+  readonly channelOf: (salesChannelId: string | null) => Promise<Pick<ChannelUrlFacts, 'languages' | 'defaultLanguage'> | null>;
   /** The storefront origin of a channel, without a trailing slash. */
   readonly storefrontOrigin: (salesChannelId: string | null) => Promise<string>;
   /** The time zone a channel writes its dates in (issue #2991). */
@@ -150,11 +152,12 @@ export class JoinRequestNotifications {
     variables: Record<string, unknown> | ((language: string) => Record<string, unknown>),
   ): Promise<void> {
     const salesChannelId = request.salesChannelId ?? null;
+    const channel = await this.deps.channelOf(salesChannelId);
     for (const recipient of recipients) {
       const sender = this.deps.sender();
       if (!sender) return this.deps.log('[organizations] a join-request e-mail was not sent', { code, reason: 'no_sender' });
       try {
-        const language = recipient.preferredLanguage ?? (await this.deps.language(salesChannelId));
+        const language = accountMessageLanguage(channel, recipient.preferredLanguage);
         const outcome = await sender.send({
           code,
           salesChannelId,

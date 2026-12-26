@@ -162,7 +162,6 @@ import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
 import { makeOrderPlaceCommand, orderPlaceOrigin } from '../commands/order-place.command.js';
-import type { InvoicePlacementApplyPort } from '@endora-commerce/mod-invoices/ports';
 import type { PaymentPlacementApplyPort } from '../../ports/index.js';
 import type { CreditLimitPort } from '@endora-commerce/mod-credit-limits/ports';
 import type { PromotionUsageFinalizer } from '@endora-commerce/mod-promotions/ports';
@@ -176,7 +175,6 @@ export type {
   CartPlacementApplyPort,
   CreditLimitPort,
   InventoryReservationApplyPort,
-  InvoicePlacementApplyPort,
   PaymentPlacementApplyPort,
   PromotionUsageFinalizer,
 };
@@ -363,6 +361,7 @@ export interface OrderServiceNeighbourPorts {
   readonly catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
     'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
+    | 'effectivePackagingUnitNames'
   >;
   /** `null` ⇒ `payment_methods` is not effectively present. */
   readonly paymentMethodRead: () => PaymentMethodReadPort | null;
@@ -401,18 +400,6 @@ export interface OrderServiceNeighbourPorts {
    * re-opened to serve a read (D-169).
    */
   readonly cartRead: CartReadPort;
-  /**
-   * The proforma placement opens — `null` when `invoices` is not effectively
-   * present (feature 080, T048).
-   *
-   * An accessor rather than a field, and for the same reason `inventory` above
-   * is one: the module is switchable, this module is not, so the edge is
-   * declared `degrades-without` and placement asks before it calls. With
-   * invoicing off no proforma is opened and nothing else about the order
-   * changes — which is what `invoices.enabled`'s own description promises an
-   * operator, and what this module did not do while it wrote the row itself.
-   */
-  readonly invoicePlacementApply: () => InvoicePlacementApplyPort | null;
   /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
   readonly orderTransferDetails: () => OrderTransferDetailsPort | null;
   /**
@@ -2481,6 +2468,29 @@ export class OrderService {
           orderChannel.id,
           placedLanguage,
         );
+        // Issue #2556 — the same names in the channel's other languages, frozen beside them, and
+        // the packaging units'.
+        const channelLanguages = [...new Set([...orderChannel.languages, orderChannel.defaultLanguage])];
+        const unitIds = [...new Set(items.flatMap((item) => item.packagingUnitId ?? []))];
+        const unitNamesByLanguage = new Map<string, ReadonlyMap<string, string | null>>();
+        const namesByLanguage = new Map<string, ReadonlyMap<string, string>>();
+        for (const language of channelLanguages) {
+          if (unitIds.length > 0) {
+            unitNamesByLanguage.set(
+              language,
+              await this.neighbours.catalogProductAvailability.effectivePackagingUnitNames(unitIds, {
+                channelId: orderChannel.id,
+                languageCode: language,
+              }),
+            );
+          }
+          namesByLanguage.set(
+            language,
+            language === placedLanguage
+              ? namesAtOrder
+              : await this.#namesAt(catalogue.products.map((p) => p.id), orderChannel.id, language),
+          );
+        }
         // Issue #167 — owner ruling of 2026-11-02: a basket priced at a quote
         // whose validity has ended cannot be ordered; a new quote must be issued.
         // Before the minimums, because it is the buyer's real obstacle: a lapsed
@@ -2968,6 +2978,9 @@ export class OrderService {
           paymentMethodSnapshot: {
             code: paymentMethod.code,
             name: pickMethodName(paymentMethod.name, placedLanguage),
+            names: Object.fromEntries(
+              channelLanguages.map((language) => [language, pickMethodName(paymentMethod.name, language)]),
+            ),
             kind: paymentMethod.kind,
             adapter: paymentMethod.adapter,
             additionalPrice: paymentSurcharge,
@@ -3111,10 +3124,21 @@ export class OrderService {
               name: snapshotName,
               primaryAssetUrl: null,
             },
+            productNames: product
+              ? Object.fromEntries(
+                  [...namesByLanguage].map(([language, names]) => [language, names.get(product.id) || product.name]),
+                )
+              : null,
             ...(item.packagingUnitName && item.packagingUnitBaseQuantity != null
               ? {
                   packagingUnitSnapshot: {
                     name: item.packagingUnitName,
+                    names: Object.fromEntries(
+                      [...unitNamesByLanguage].map(([language, names]) => [
+                        language,
+                        (item.packagingUnitId && names.get(item.packagingUnitId)) || item.packagingUnitName!,
+                      ]),
+                    ),
                     baseQuantity: item.packagingUnitBaseQuantity,
                   },
                 }
@@ -3331,33 +3355,6 @@ export class OrderService {
           // else's aggregate.
           order.paymentStatus = 'deferred';
           await this.neighbours.paymentPlacementApply.markDeferred(tx, { paymentId: payment.id });
-        }
-
-        // Kick off the proforma — status stays `pending` for the unit test that
-        // hits the "not ready" contract; fixtures transition it to `ready` for
-        // the download test.
-        //
-        // Written by `invoices`, on **this** transaction, for the reason the
-        // `payments` note above gives about `invoices_order_fk` (feature 080,
-        // T048; D-169). The constraint is untouched — a foreign key needs the
-        // table and never the class — and what moved is the statement, to the
-        // module that owns the table.
-        //
-        // **Presence is decided here, and the call is skipped whole.** `invoices`
-        // is switchable and this module is not, so the edge is declared
-        // `degrades-without` with `whenAbsent: 'an order is placed without a
-        // proforma document'`, and this is the check that declaration obliges.
-        // Until it existed, an operator who switched invoicing off went on having
-        // a row written into `invoices`' own table by every placement — the shape
-        // issue #188 names, one table over — while `invoices.enabled`'s
-        // description promised them the opposite.
-        const invoicePlacement = this.neighbours.invoicePlacementApply();
-        if (invoicePlacement !== null) {
-          await invoicePlacement.createProformaForOrder(tx, {
-            orderId: order.id,
-            currency,
-            total: money.total,
-          });
         }
 
         // Clear cart — the cart produced an Order, so its lifecycle terminates

@@ -557,22 +557,6 @@ export const manifest = defineModuleManifest({
     },
     {
       moduleId: 'invoices',
-      name: 'invoicePlacementApplyPort',
-      kind: 'degrades-without',
-      whenAbsent: 'an order is placed without a proforma document; nothing else about the order changes',
-      reason:
-        'The proforma row placement opens, on the placement `EntityManager` because ' +
-        '`invoices_order_fk` (`on delete restrict`) means it cannot exist before its order ' +
-        'does (feature 080, T048; D-169). Same ground as the two entries above: `invoices` ' +
-        'declares this module, so `dependencies` would close a cycle, and an acknowledged ' +
-        'edge would keep the bind and make `invoices.enabled` unusable, because this module ' +
-        'is non-deactivatable. `order-service.ts` asks `effectiveState.isPresent` before the ' +
-        'call and skips it whole. The degrade is the repair, not its cost: until T048 this ' +
-        'module wrote the row itself, so an operator who had switched invoicing off went on ' +
-        'having a document opened in every placement.',
-    },
-    {
-      moduleId: 'invoices',
       name: 'orderTransferDetailsPort',
       kind: 'degrades-without',
       whenAbsent:

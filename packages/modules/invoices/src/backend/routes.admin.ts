@@ -1,16 +1,22 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FilterQuery } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   adminDebitNotesListQuerySchema,
   type AdminInvoiceListItem,
   type AdminInvoiceListResponse,
   type DocumentRenderPort,
+  ERROR_CODES,
+  type InvoiceEmailOnIssueResponse,
+  isUuidShape,
   issueInvoiceRequestSchema,
   sendInvoiceEmailRequestSchema,
   type IssueInvoiceEmailOutcome,
   type OrderReadPort,
 } from '@endora-commerce/contracts';
 import { Invoice } from './entities/invoice.entity.js';
+import { HttpError } from '@endora-commerce/platform/http';
+import { NOT_PROFORMA_PLACEHOLDER } from './services/proforma.js';
 import { orgInScope, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { invoiceOwnerOrganizationId } from './services/invoice-owner.js';
 import type { InvoiceService } from './services/invoice-service.js';
@@ -58,8 +64,8 @@ export interface InvoicesAdminDeps {
   emailDispatcher: InvoiceEmailDispatcher;
   resolveAdminUserId: (req: FastifyRequest) => string | null;
   /** Issue #2787 (PR 3) — the debit notes damages withheld on returns are documented by. */
-  debitNotes: Pick<DebitNoteService, 'list' | 'get'>;
-  /** The language a note's PDF is printed in, and this module's bundle. */
+  debitNotes: Pick<DebitNoteService, 'list' | 'get' | 'issuedLabels'>;
+  /** This module's bundle, which a note's PDF is printed from. */
   debitNoteProse: DebitNoteProse;
 }
 
@@ -128,13 +134,14 @@ export async function registerInvoicesAdminRoutes(
       // out-of-scope row never shortens a page, never ends the walk early, and
       // never becomes the cursor, which is always the last row answered.
       const batch = limit + 1;
+      const listed: FilterQuery<Invoice>[] = [where, NOT_PROFORMA_PLACEHOLDER];
       const visible: Invoice[] = [];
       const businessIdByOrder = new Map<string, string>();
       let position: InvoiceListPosition | null = after;
       for (;;) {
         const rows: Invoice[] = await em.find(
           Invoice,
-          position ? { $and: [where, afterPosition(position)] } : where,
+          { $and: position ? [...listed, afterPosition(position)] : listed },
           { orderBy: { issuedAt: 'desc', id: 'desc' }, limit: batch },
         );
         visible.push(...(await scoped(rows, businessIdByOrder, organizationFilter)));
@@ -210,6 +217,20 @@ export async function registerInvoicesAdminRoutes(
         .header('content-type', 'application/pdf')
         .header('content-disposition', `attachment; filename="invoice-${detail.number.replace(/\W+/g, '_')}.pdf"`);
       return reply.send(pdf);
+    },
+  );
+
+  // Whether issuing a document for the order sends the customer an e-mail: the panel says it before
+  // it issues a proforma (issue #3448).
+  app.get<{ Params: { orderId: string } }>(
+    '/api/v1/admin/orders/:orderId/invoices/email-on-issue',
+    { preHandler: requireAdmin('invoices:write') },
+    async (request): Promise<InvoiceEmailOnIssueResponse> => {
+      const order = isUuidShape(request.params.orderId) ? await orderReadPort.findById(request.params.orderId) : null;
+      if (!order || !(await orgInScope(order.organizationId ?? ''))) {
+        throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
+      }
+      return { data: { enabled: await deps.emailDispatcher.sendOnIssueEnabled(order.salesChannelId ?? null) } };
     },
   );
 
@@ -305,7 +326,10 @@ export async function registerInvoicesAdminRoutes(
     { preHandler: requireAdmin('invoices:read'), config: { streamingResponse: true } },
     async (request, reply) => {
       const note = await deps.debitNotes.get(request.params.id);
-      const pdf = await renderDebitNotePdf(note, deps.debitNoteProse);
+      const pdf = await renderDebitNotePdf(note, {
+        ...deps.debitNoteProse,
+        labels: await deps.debitNotes.issuedLabels(note.id),
+      });
       reply
         .header('content-type', 'application/pdf')
         .header('content-disposition', `attachment; filename="debit-note-${note.number.replace(/\W+/g, '_')}.pdf"`);

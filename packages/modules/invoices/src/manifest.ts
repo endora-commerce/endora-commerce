@@ -14,6 +14,8 @@ export const INVOICES_SETTING_CODES = {
   SELLER_TAX_ID: 'invoices.seller.tax_id',
   SELLER_COMPANY_DATA: 'invoices.seller.company_data',
   AUTO_ISSUE_TRIGGER_STATUS: 'invoices.auto_issue.trigger_status',
+  /** Issue #2556 — the language a document is issued in first; the buyer's is printed beside it. */
+  PRIMARY_LANGUAGE: 'invoices.primary_language',
   EMAIL_SEND_ON_ISSUE: 'invoices.email.send_on_issue',
   EMAIL_DELIVERY_MODE: 'invoices.email.delivery_mode',
   NUMBERING_INVOICE_PATTERN: 'invoices.numbering.invoice.pattern',
@@ -64,6 +66,16 @@ export const invoicesSettingsManifest = defineModuleSettingsManifest({
       groupCode: 'invoices',
       valueType: 'string',
       defaultValue: '',
+    },
+    {
+      code: INVOICES_SETTING_CODES.PRIMARY_LANGUAGE,
+      name: 'Primary language of invoices',
+      description:
+        "The language of your accounting and KSeF. The order's language is printed beside it when that is another one.",
+      groupCode: 'invoices',
+      valueType: 'string',
+      defaultValue: 'pl-PL',
+      enumOptions: ['pl-PL', 'en-US'],
     },
     {
       code: INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE,
@@ -369,6 +381,10 @@ export const manifest = defineModuleManifest({
     // Issue #2903 — the same service refuses a note asked again for a case
     // with other amounts than the note issued for it states. No token.
     { code: 'DEBIT_NOTE_AMOUNT_CHANGED' },
+    // Issue #3448 — `invoice-service.ts` refuses a second proforma, naming the
+    // issued one's number, and a proforma for a cancelled order. No token.
+    { code: 'PROFORMA_ALREADY_ISSUED' },
+    { code: 'PROFORMA_ORDER_CANCELLED' },
   ],
   actions: [
     {

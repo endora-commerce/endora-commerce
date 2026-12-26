@@ -116,10 +116,11 @@ export class QuoteRequestDocumentService {
     const quote = await this.findVisible(em, ctx, id);
     const choices = await this.listChoices(quote.salesChannelId ?? null);
     const remembered = quote.documentTemplateId ?? null;
-    const [suggestedLanguage, requester] = await Promise.all([
-      this.deps.builder.suggestedLanguage(quote.salesChannelId),
-      this.deps.customerAccounts.findById(quote.customerAccountId),
-    ]);
+    const requester = await this.deps.customerAccounts.findById(quote.customerAccountId);
+    const suggestedLanguage = await this.deps.builder.suggestedLanguage(
+      quote.salesChannelId,
+      requester?.preferredLanguage,
+    );
     return {
       templates: choices.templates.map((template) => ({ ...template, languages: [...template.languages] })),
       rememberedTemplateId: remembered,
@@ -186,7 +187,12 @@ export class QuoteRequestDocumentService {
       em.findOne(QuoteRequestRevision, { quoteRequestId: quote.id, revisionNumber: quote.currentRevisionNumber }),
     ]);
     const items = arranged.lines;
-    const language = input.language ?? (await this.deps.builder.suggestedLanguage(quote.salesChannelId));
+    const language =
+      input.language ??
+      (await this.deps.builder.suggestedLanguage(
+        quote.salesChannelId,
+        (await this.deps.customerAccounts.findById(quote.customerAccountId))?.preferredLanguage,
+      ));
     const data = await this.deps.builder.build({
       quote,
       lines: items,

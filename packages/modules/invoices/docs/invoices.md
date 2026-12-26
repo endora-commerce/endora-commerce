@@ -20,6 +20,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/invoices` | admin (`invoices:read`) | List with `filter[status]`, `filter[kind]`, `filter[orderId]`, `filter[orderNumber]`, `filter[salesChannelId]`, `filter[issuedFrom]` / `filter[issuedTo]`, `filter[totalMin]` / `filter[totalMax]`; default limit 50, capped at 200; newest first, paged by the opaque `pagination.cursor` passed back as `?cursor=` |
 | `GET /api/v1/admin/invoices/:id` | admin (`invoices:read`) | Invoice detail |
 | `GET /api/v1/admin/invoices/:id/pdf` | admin (`invoices:read`) | Download the PDF, rendered on demand |
+| `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue` | admin (`invoices:write`) | Whether issuing a document for the order e-mails it to the customer (`invoices.email.send_on_issue` of the order's sales channel): `{ data: { enabled } }` |
 | `POST /api/v1/admin/orders/:orderId/invoices` | admin (`invoices:write`) | Issue a VAT invoice or a proforma (`kind`, optional `saleDate`, `paymentDueDate`); `201` with the invoice and the e-mail outcome |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | admin (`invoices:write`) | Re-run the render to surface a template error; stores nothing |
 | `POST /api/v1/admin/invoices/:id/send-email` | admin (`invoices:write`) | (Re)send the invoice e-mail, optionally choosing `mode` (`attachment` / `link`) |
@@ -47,6 +48,36 @@ link to the customer panel (`invoices.email.delivery_mode`, default
 `attachment`). The e-mail is written in the language of the order
 (`orderEmailLanguagePort` of `orders`). The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
+
+### The languages of an invoice {#the-languages-of-an-invoice}
+
+An invoice, a proforma and a correction are one document in up to two languages:
+
+- **The primary language** is the language of the seller's accounting, the setting *Primary
+  language of invoices* (`invoices.primary_language`, default `pl-PL`), which a sales channel can
+  override. It offers Polish and English, the two languages the invoice's own texts are delivered in.
+- **The second language** is the one the messages about the order are written in
+  (`orderEmailLanguagePort`): the language the order was placed in or, for an order that keeps none,
+  the account's when the channel offers it, else the channel's default one. A second language that
+  is the primary one again, in another region too (`en-GB` beside `en-US`), is left out, and the
+  document is in one language.
+
+Both are decided when the document is issued and stored on it (`primaryLanguage`,
+`secondaryLanguage`), so a later download prints the same languages whatever the order or the setting
+says by then. **A correction has the names and the languages of the invoice it corrects**, never the
+order's. A document issued before the two languages, and an imported one, store none and are printed
+in Polish only, as before.
+
+A line's `name` and `unit` are the primary language's, and `secondaryName` and `secondaryUnit` the
+second one's. The product, the packaging unit and the payment method have the names the order kept
+for its channel's languages when it was placed, never the ones they have today. An order that kept no
+name in the primary language (one placed before the names were kept, or on a channel that does not
+offer that language) has its one name on the invoice, as `name`, and no second one. Delivery, the
+payment surcharge, the discount, the default units and the wording of a correction come from this
+module's translations.
+
+**An e-invoice or an accounting export reads `name` and `unit`**, so it carries one name, in the
+primary language.
 
 ### Unit prices and line values
 
@@ -138,6 +169,19 @@ delivery and the surcharge less what a consumer's withdrawal refunded of them,
 and the kept goods' share of the discount. It is not refused for an order
 refunded in full.
 
+An operator issues it with *Issue proforma* in the order's *More* menu, or over the
+API with `kind: "proforma"`. The panel offers it while the order has neither a VAT
+invoice nor a proforma and is not cancelled, and says before it issues whether the
+customer gets an e-mail (`GET …/invoices/email-on-issue`). An order has one
+proforma: another request answers `409 PROFORMA_ALREADY_ISSUED` with the issued
+number in `details.number`, and a cancelled order `409 PROFORMA_ORDER_CANCELLED`. A
+proforma always takes the shop's own number and is `ready` at once, also where a
+vendor numbers the invoices.
+
+Checkout writes no document. Until 0.118.0 it stored an empty `pending` proforma
+with every order. Those rows stay, no invoice list shows them, and issuing the
+order's proforma fills its row in.
+
 An **amount withheld on a return** — the operator approved less than the
 default refund — is a fee or damages, as the operator declares it on the
 return line (see *Returns*). A **fee** is part of the goods'
@@ -204,8 +248,17 @@ set-off against the refund.
   storefront, and no reader of invoices, such as `invoiceReadPort`, lists it.
 - **No event.** Issuing a note emits nothing: nothing downstream of invoices,
   a ledger or e-invoicing, may take it for an invoice.
-- **PDF.** A fixed layout, printed in Polish and drawn on demand; no document
-  template applies.
+- **Languages.** A note is in the languages of the VAT invoice it refers to, and its lines name the
+  products as that invoice does. A note issued before the first VAT invoice has the languages that
+  invoice would have, and the names the order kept (see *The languages of an invoice*). Both are stored
+  on the note (`primaryLanguage`, `secondaryLanguage`, and `secondaryName` on a line). The operator's
+  reason is printed as typed in both. A note issued before this, or for an invoice issued before the
+  two languages, is in Polish only.
+- **PDF.** A fixed layout, drawn on demand; no document template applies. In two languages the labels
+  are beside each other, and in the table and under each sentence the second language stands on its own
+  line, in smaller type. Its texts in a further language are the keys that begin with `debitNote.` and
+  `pdf.` on the *Translations* screen, in English until they are filled in. A note keeps the labels
+  it was issued with, as an invoice does.
 
 A **complaint refunded before the order was invoiced** is a price reduction
 granted after delivery. The VAT invoice charges the goods at full value, and
@@ -336,7 +389,7 @@ net and gross values. A VAT invoice never carries one.
 the whole document, why it corrects and what caused it:
 
 - `correctionReason` — the reason of its lines without the product, from the same
-  wording and in the invoice's language:
+  wording and in the invoice's primary language (`secondaryCorrectionReason` in the second one):
   *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* for a return,
   *Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny* for a complaint. Lines that state different reasons (a fee withheld on
   one of them, say) give each reason once, joined with `; `. The text is at most 256
@@ -416,6 +469,11 @@ under the buyer. The payer downloads it through its read-only view of the order.
 `status ∈ {pending, ready, cancelled}`, `origin ∈ {platform, erp_import}`,
 issued/sale/due dates, currency and totals; immutable once `ready`, changed only
 by a correction).
+
+An `Invoice` also stores the languages it was issued in (`primaryLanguage`, `secondaryLanguage`) and
+its payment method and correction reason in the second one; an `InvoiceLine` stores the name and the
+unit in it. Migration `20261226T120551_invoices_two_languages.ts` adds these columns, `null` for every
+existing row; rolling it back drops them.
 
 `DebitNote` and `DebitNoteLine` (a debit note and its lines, immutable once
 issued; see *Debit notes*).
@@ -548,7 +606,26 @@ template's palette. Every invoice PDF — the administrator and customer
 downloads, the regenerate, and the PDF attached to the invoice e-mail — is
 produced from the default invoice template of the invoice's sales channel,
 else the default for all channels, else the built-in invoice layout. Invoice
-PDFs are printed in Polish.
+PDFs are printed in the languages of the invoice (see *The languages of an invoice*).
+
+On an invoice in two languages every label is printed in both, `Data wystawienia / Issue date`.
+In the tables the second language stands on its own line under the first, in smaller type: the
+column headers, the items' names and the units. A text that is the same in both is printed once. The
+amount in words and the format of the numbers are the primary language's. A label typed in the template is printed as typed. The notes and the
+footer block have a *Text in the second language*, printed under their text on an invoice in two
+languages only; a typed footer without one is printed alone. The default footer says its sentence in
+both languages and the seller's line once.
+
+The labels of the second language are this module's translations. English and Polish are delivered;
+for another language the shop adds them under **Settings → Translations** (`/settings/translations`),
+module `invoices`, the keys that begin with `pdf.` and `lines.`. **Until then its labels are
+printed in English**: a shop that sells in German issues invoices with Polish and English labels
+beside German item names.
+
+**An issued document keeps its labels.** They are stored with it in both languages, with the shop's
+own wording, when it is issued. A label translated or changed later, or a language switched off,
+changes the documents issued from then on and no reprint of an earlier one. A document issued before
+labels were stored prints those of today.
 
 The logo block prints an image picked from the assets library. A PDF loads
 nothing from a web address: a template that names its logo by URL is refused

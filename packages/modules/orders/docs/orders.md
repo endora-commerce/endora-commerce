@@ -1118,6 +1118,15 @@ e-mails and the push notifications.
   a message is sent, with the account and the channel as they are at that moment. The names stored
   on it stay as they were.
 
+Beside the one name an order line shows, it keeps the product's name in every language of the
+order's sales channel (`order_items.product_names`, `OrderItemRecord.productNames`), as it stood when
+the order was placed. A later rename or removal of the product does not change it. A language with no
+translation holds the name the shop showed in its place, and a line placed before this holds `null`.
+The same goes for the packaging unit (`packagingUnitSnapshot.names`), which `product_names` leaves
+out, and for the payment method (`paymentMethodSnapshot.names`). The delivery method keeps its name
+in the order's language only. A language the channel does not offer has no name here: an order from an
+English-only shop of a Polish seller holds no Polish names.
+
 A module that writes to the buyer about an order asks `orderEmailLanguagePort.languageOf(order)`,
 which applies all of this. For a message that is not about an order, use `accountMessageLanguage(channel,
 preferredLanguage)` of `@endora-commerce/contracts`.
@@ -1264,7 +1273,7 @@ for a malformed value.
 places an order from that customer's basket — their active basket of the
 order's channel, or the working basket `options.workingBasketId` names — exactly
 as the buyer's checkout does: one transaction with the same stock allocation,
-credit reservation, promotion usage, payment row and proforma, the same
+credit reservation, promotion usage and payment row, the same
 `order.place` command hooks, then `order.created.v1` and the confirmation
 e-mail. `request` is the checkout's body. `request.salesChannelId` is the
 channel you have already established for the customer; without it the order is
@@ -1409,7 +1418,7 @@ ruling D-302).
 
 **`beforeCommit` runs inside the placement's transaction, last.** By then the
 order and its lines, the stock allocation, the credit reservation, the
-promotion usage rows, the payment row, the proforma and the cart's completion
+promotion usage rows, the payment row and the cart's completion
 are all written. A hook that throws a `CommandHookRefusal` (any `HttpError`)
 refuses the placement: all of it rolls back, usage rows included, the buyer
 gets the hook's status, code and details, and the basket is left as it was (a

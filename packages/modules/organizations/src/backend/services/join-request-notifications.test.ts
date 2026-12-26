@@ -97,7 +97,7 @@ function harness(options: {
           return { status: 'sent' };
         },
       }) as unknown as TransactionalEmailSender,
-    language: async () => 'en-US',
+    channelOf: async () => ({ defaultLanguage: 'en-US', languages: ['en-US', 'pl-PL'] }),
     storefrontOrigin: async () => 'https://shop.example',
     timeZone: async () => 'Europe/Warsaw',
     centre: () =>
@@ -134,6 +134,12 @@ describe('a request routed to the company (T058)', () => {
     // Each recipient reads the day in their own language (issue #2991).
     expect(h.sent[1]!.variables).toMatchObject({ expiresOn: 'December 15, 2026' });
     expect(h.bell).toEqual([]);
+  });
+
+  it('writes in the channel’s default language to a recipient whose own it does not offer (#3346)', async () => {
+    const h = harness({ members: [account('20000000-0000-4000-8000-0000000000a1', { preferredLanguage: 'de-DE' })] });
+    await h.notifications.submitted(REQUEST, { state: 'pending', routing: 'organization_administrators' });
+    expect(h.sent.map((m) => m.language)).toEqual(['en-US']);
   });
 
   it('tells nobody when the request is no longer pending', async () => {

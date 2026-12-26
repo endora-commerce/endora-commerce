@@ -85,6 +85,11 @@ export interface InvoicePlacementApplyPort {
    * passes the `EntityManager` its own transaction runs on; an optional
    * parameter is what lets the same method double as a standalone transaction,
    * and that is a lie about a seam a foreign key holds together.
+   *
+   * Checkout stopped calling it (issue #3448): the row is not a document, and
+   * an issued proforma is written by `POST /api/v1/admin/orders/:orderId/invoices`.
+   *
+   * @deprecated since 0.118.0; no replacement: an order is placed without a proforma, which is issued later.
    */
   createProformaForOrder(
     em: EntityManager,

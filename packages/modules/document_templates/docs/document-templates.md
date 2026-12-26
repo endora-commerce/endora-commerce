@@ -94,11 +94,12 @@ may hold every active content language: a buyer gets the layout in the language
 the storefront is shown in, else one with the same base language, else English,
 else the first the template has; product and attribute names, dates and prices
 are printed in that language. Choosing a language the template does not hold
-offers to start it from the language being edited. Invoices are printed in
-Polish only, so the invoice editor offers no language choice. An invoice
-block's label left empty is printed in Polish, and so is the footer when its
-text is empty; the built-in layout leaves all of them empty. A label you type is
-printed exactly as typed, in whatever language you typed it. A quote request's
+offers to start it from the language being edited. An invoice is printed in the
+languages it was issued in, from one layout, so the invoice editor offers no
+language choice. An invoice block's label left empty is printed in those
+languages, and so is the footer when its text is empty; the built-in layout and
+a new block leave all of them empty. A label you type is printed exactly as
+typed, once, in whatever language you typed it. A quote request's
 own words — a block's label left empty, the status, the column and total names,
 yes and no — follow any language enabled on the Languages screen: the wording
 you set for the quote requests module on the Translations screen applies, at the
