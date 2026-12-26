@@ -65,9 +65,11 @@ interface Props {
   resetting: boolean;
   /**
    * Feature 073 / FR-033 — the module that owns this setting is not effectively
-   * present. The stored value is still shown (off is not uninstall), but every
-   * input is disabled and the server refuses the write anyway, so a stale tab
-   * cannot save through this row either.
+   * present. The stored value is still shown (off is not uninstall), but no
+   * input takes an edit — a text field is read-only, every other control
+   * disabled — and the server refuses the write anyway, so a stale tab cannot
+   * save through this row either. Issue #3238: the page also locks every row
+   * for a caller without `settings:write`.
    */
   readOnly?: boolean;
   /**
@@ -158,6 +160,14 @@ export function SettingRowEditor({
   // single-line control. A text area, a JSON value and a composite editor need
   // the row's width, so they keep the stacked field.
   const isWide = isComposite || isMultiline || setting.valueType === 'json';
+  // Issue #3238 — a locked text field stays focusable and readable: it is
+  // `readOnly`, not disabled. A choice, a switch and a composite editor have
+  // no read-only state of their own, so the fieldset still disables them.
+  const isTextLike =
+    !hasEnum &&
+    !isComposite &&
+    setting.valueType !== 'boolean' &&
+    setting.valueType !== 'credential_ref';
   const facts = settingFacts({
     setting,
     channelContext,
@@ -287,7 +297,7 @@ export function SettingRowEditor({
         {...(facts !== null && !isReference ? { hint: facts } : {})}
       >
         {(control) => (
-          <fieldset disabled={readOnly} className="contents">
+          <fieldset disabled={readOnly && !isTextLike} className="contents">
             <div className={cn(isWide && 'w-full', !isWide && !(isBoolean && !hasEnum) && 'w-72 max-w-full')}>
               {setting.enumOptions && setting.enumOptions.length > 0 ? (
                 <select
@@ -332,7 +342,7 @@ export function SettingRowEditor({
                   autoComplete="new-password"
                   value={draft.text}
                   onChange={(e) => setText(e.target.value)}
-                  disabled={readOnly}
+                  readOnly={readOnly}
                   placeholder={
                     hasGlobalOverride || setting.valuesByChannel.some((v) => v.isSet)
                       ? t('editor.placeholder.secretSet')
@@ -485,7 +495,7 @@ function renderInput(
         className="min-h-[96px] w-full rounded-md border bg-background px-3 py-2 font-mono text-sm"
         value={value}
         onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setValue(e.target.value)}
-        disabled={readOnly}
+        readOnly={readOnly}
         placeholder={t('editor.placeholder.json')}
       />
     );
@@ -500,7 +510,7 @@ function renderInput(
         className="min-h-[160px] w-full resize-y rounded-md border bg-background px-3 py-2 font-mono text-sm"
         value={value}
         onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setValue(e.target.value)}
-        disabled={readOnly}
+        readOnly={readOnly}
         spellCheck={false}
       />
     );
@@ -511,7 +521,7 @@ function renderInput(
         {...control}
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        disabled={readOnly}
+        readOnly={readOnly}
         placeholder={t('editor.placeholder.stringList')}
       />
     );
@@ -522,7 +532,7 @@ function renderInput(
       type={valueType === 'number' ? 'number' : 'text'}
       value={value}
       onChange={(e) => setValue(e.target.value)}
-      disabled={readOnly}
+      readOnly={readOnly}
     />
   );
 }
