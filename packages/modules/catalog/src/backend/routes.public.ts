@@ -26,7 +26,7 @@ import {
   type ProductAudience,
   type ProductListCapabilities,
   type ProductListSort,
-  type ProductTaxRateResolver,
+  type BuyerTaxRateReader,
   type ProductType,
   type SearchQueryPort,
 } from '@endora-commerce/contracts';
@@ -130,7 +130,7 @@ export interface CatalogPublicDeps {
    * carry it as `vatRate`. Absent in a composition that wires none, and then
    * no product carries one.
    */
-  productTaxRates?: ProductTaxRateResolver;
+  productTaxRates?: BuyerTaxRateReader;
   /**
    * `specs/221-numbered-pagination/` — the product count's cache (five minutes per listing,
    * channel, language and audience). Absent in a composition that wires none, and then every
@@ -180,17 +180,17 @@ export async function registerCatalogPublicRoutes(
    * not be read, and no rate is invented for it. A switched-off owner is not a
    * failure to tolerate (issue #84) and is re-thrown; both owners are
    * non-deactivatable today.
+   *
+   * Call it once per request: the answer reads the buyer's tax profile once,
+   * however many times the request asks it (issue #3195).
    */
   function vatRatesFor(ctx: ReturnType<typeof readContext>, log: FastifyRequest['log']): BuyerVatRates | undefined {
-    const resolve = deps.productTaxRates;
-    if (!resolve) return undefined;
+    if (!deps.productTaxRates) return undefined;
+    // RP-14 — the VAT rate is the priced Organization's (the payer's on its terms).
+    const rates = deps.productTaxRates(ctx.audience.pricingOrganizationId ?? ctx.audience.organizationId);
     return async (productTypes) => {
       try {
-        return await resolve({
-          // RP-14 — the VAT rate is the priced Organization's (the payer's on its terms).
-          organizationId: ctx.audience.pricingOrganizationId ?? ctx.audience.organizationId,
-          productTypes,
-        });
+        return await rates(productTypes);
       } catch (err) {
         // A failed read degrades to "no rate", never to a rate: see above.
         rethrowIfModuleDisabled(err);
@@ -203,10 +203,9 @@ export async function registerCatalogPublicRoutes(
   /** Each product with its rate for this buyer ({@link vatRatesFor}). */
   async function withVatRates<T extends { type: ProductType }>(
     products: T[],
-    ctx: ReturnType<typeof readContext>,
-    log: FastifyRequest['log'],
+    vatRates: BuyerVatRates | undefined,
   ): Promise<Array<T & { vatRate?: number | null }>> {
-    const vatRateOf = await vatRateFieldFor(vatRatesFor(ctx, log), products);
+    const vatRateOf = await vatRateFieldFor(vatRates, products);
     return products.map((p) => ({ ...p, ...vatRateOf(p) }));
   }
 
@@ -362,7 +361,7 @@ export async function registerCatalogPublicRoutes(
       if (outcome.status === 'ok') {
         reply.header('x-search-backend', 'meilisearch');
         const page = await withListPlaceholder(outcome.result, ctx.resolvedChannel.code);
-        return { ...page, data: await withVatRates(page.data, ctx, request.log), capabilities };
+        return { ...page, data: await withVatRates(page.data, vatRatesFor(ctx, request.log)), capabilities };
       }
       request.log.warn(
         { err: outcome.reason },
@@ -385,7 +384,7 @@ export async function registerCatalogPublicRoutes(
     );
     reply.header('x-search-backend', 'postgres');
     const page = await withListPlaceholder(result, ctx.resolvedChannel.code);
-    return { ...page, data: await withVatRates(page.data, ctx, request.log), capabilities };
+    return { ...page, data: await withVatRates(page.data, vatRatesFor(ctx, request.log)), capabilities };
   });
 
   // GET /api/v1/catalog/product-count — `specs/221-numbered-pagination/` FR-046: how many products
@@ -417,13 +416,14 @@ export async function registerCatalogPublicRoutes(
       const ctx = await pricedContext(request);
       markPersonalisedPricing(reply, ctx.audience);
       // Issue #3164 — its links and the lines of a set carry their rates too.
+      const vatRates = vatRatesFor(ctx, request.log);
       const found = await queryService.getProductByIdOrSlug(
         request.params.idOrSlug,
-        { ...ctx, vatRates: vatRatesFor(ctx, request.log) },
+        { ...ctx, vatRates },
         // Issue #3088 — a slug a document stored may be one the product had before.
         { formerSlug: query.formerSlug === 'accept' },
       );
-      const product = (await withVatRates([found], ctx, request.log))[0] ?? found;
+      const product = (await withVatRates([found], vatRates))[0] ?? found;
       // Issue #3160 — with the rate known, the offer states the price the page shows.
       product.structuredDataJsonLd = withProductOfferJsonLd(product);
       // Imageless product → fall back to the configured placeholder so the PDP

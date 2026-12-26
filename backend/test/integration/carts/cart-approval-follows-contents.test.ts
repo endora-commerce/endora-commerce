@@ -16,6 +16,7 @@ import { cartWritePortOf } from '../../helpers/orders-neighbour-ports.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-catalog.js';
 import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
+import { ADMIN as OPERATOR, makeAddress, makeOrganization, setSetting } from '../related_payers/fixtures.js';
 
 /**
  * An organization cart's approval follows its contents: an approval covers the
@@ -51,7 +52,7 @@ describe('carts — an approved cart returns to pending approval when its conten
   /** The stock this file draws on, put back in `afterAll`: the database is shared. */
   let savedStock: Array<{ id: string; on_hand: number; reserved: number }> = [];
 
-  function call(actor: Actor, method: 'GET' | 'POST', url: string, payload?: Record<string, unknown>) {
+  function call(actor: Actor, method: 'GET' | 'POST' | 'PUT', url: string, payload?: Record<string, unknown>) {
     return h.app.inject({
       method,
       url,
@@ -80,6 +81,12 @@ describe('carts — an approved cart returns to pending approval when its conten
     }
     await em.flush();
     await requireCartApprovalForMembers(em, ORG);
+    // Choosing a payer is no member default; granted before the first request reads the role.
+    await em.execute(
+      `update "organization_roles" set "permissions" = array_append("permissions", 'related_payers.order_with_payer')
+        where "organization_id" = ? and "kind" = 'member'`,
+      [ORG],
+    );
     const accounts = [
       { ...MEMBER, role: 'member' as const, label: 'member' },
       { ...ADMIN, role: 'administrator' as const, label: 'admin' },
@@ -140,13 +147,14 @@ describe('carts — an approved cart returns to pending approval when its conten
   const basketCtx = () => ({ customerAccountId: MEMBER.id, organizationId: ORG, salesChannelId: channelId });
 
   /** A fresh member basket holding one line, submitted and approved by the administrator. */
-  async function approvedBasket(): Promise<string> {
+  async function approvedBasket(beforeSubmit?: (cartId: string) => Promise<void>): Promise<string> {
     await emptyCustomerBasket(h, { customerAccountId: MEMBER.id, salesChannelId: channelId });
     const add = await call(MEMBER, 'POST', '/api/v1/cart/items', { productId: SEED_PRODUCT_101_ID, quantity: 1 });
     expect(add.statusCode, add.body).toBe(200);
     const read = await call(MEMBER, 'GET', '/api/v1/cart');
     expect(read.statusCode, read.body).toBe(200);
     const cartId = (read.json() as { data: { id: string } }).data.id;
+    await beforeSubmit?.(cartId);
     const submit = await call(MEMBER, 'POST', '/api/v1/cart/submit-for-approval');
     expect(submit.statusCode, submit.body).toBe(200);
     const approve = await call(ADMIN, 'POST', `/api/v1/organization/carts/${cartId}/approve`, {});
@@ -179,6 +187,56 @@ describe('carts — an approved cart returns to pending approval when its conten
           order by "occurred_at", "id"`,
         [cartId],
       )) as Array<{ from_state: string; to_state: string }>;
+  }
+
+  /** The platform audit log's entries of the re-arm. */
+  async function rearmEntries(cartId: string): Promise<Array<Record<string, unknown>>> {
+    return h
+      .em()
+      .getConnection()
+      .execute(
+        `select "state_before", "state_after", "actor_customer_account_id" from "audit_log_entries"
+          where "object_id" = ? and "action" = 'cart.approval_resubmission_required'`,
+        [cartId],
+      );
+  }
+
+  async function payerOf(cartId: string): Promise<string | null> {
+    const [row] = (await h
+      .em()
+      .getConnection()
+      .execute(`select "buying_for_organization_id" as "payer" from "carts" where "id" = ?`, [cartId])) as Array<{
+      payer: string | null;
+    }>;
+    return row!.payer;
+  }
+
+  /**
+   * Per audit entry of a re-arm, oldest first: whether the transaction that wrote it (`xmin`) also
+   * wrote a cart history row of the re-arm, and the cart row as it now stands.
+   */
+  async function rearmTransactions(cartId: string): Promise<Array<{ with_history: boolean; with_cart: boolean }>> {
+    return h
+      .em()
+      .getConnection()
+      .execute(
+        `select exists (select 1 from "cart_audit_entries" c
+                         where c."cart_id" = ? and c."action" = 'approval_resubmission_required'
+                           and c.xmin = a.xmin) as "with_history",
+                exists (select 1 from "carts" c where c."id" = ? and c.xmin = a.xmin) as "with_cart"
+           from "audit_log_entries" a
+          where a."object_id" = ? and a."action" = 'cart.approval_resubmission_required'
+          order by a."acted_at", a."id"`,
+        [cartId, cartId, cartId],
+      );
+  }
+
+  async function linePrices(cartId: string): Promise<number[]> {
+    const rows = (await h
+      .em()
+      .getConnection()
+      .execute(`select "unit_price" from "cart_items" where "cart_id" = ?`, [cartId])) as Array<{ unit_price: string }>;
+    return rows.map((row) => Number(row.unit_price));
   }
 
   async function orderCount(): Promise<number> {
@@ -247,6 +305,54 @@ describe('carts — an approved cart returns to pending approval when its conten
     expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'pending' }]);
   });
 
+  it('an approved cart returns to pending approval when its payer is chosen, and when that choice is reset', async () => {
+    await setSetting(h, 'related_payers.enabled', true);
+    const payerId = await makeOrganization(h.em(), 'Approval contents payer');
+    await makeAddress(h.em(), payerId, 'billing');
+    const link = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/organizations/${ORG}/related-payers`,
+      cookies: OPERATOR,
+      payload: { payerOrganizationId: payerId },
+    });
+    expect(link.statusCode, link.body).toBe(201);
+    const linkId = (link.json() as { data: { id: string } }).data.id;
+    const cartId = await approvedBasket();
+
+    const choose = await call(MEMBER, 'PUT', '/api/v1/cart/buying-for', { payerOrganizationId: payerId });
+    expect(choose.statusCode, choose.body).toBe(200);
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 1 });
+    expect(await payerOf(cartId)).toBe(payerId);
+    expect(await rearmTransactions(cartId)).toEqual([{ with_history: true, with_cart: true }]);
+
+    const approve = await call(ADMIN, 'POST', `/api/v1/organization/carts/${cartId}/approve`, {});
+    expect(approve.statusCode, approve.body).toBe(200);
+    const revoke = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/related-payers/links/${linkId}/revoke`,
+      cookies: OPERATOR,
+      payload: {},
+    });
+    expect(revoke.statusCode, revoke.body).toBe(200);
+
+    // The buyer's next cart read finds the payer no longer usable and resets it.
+    const read = await call(MEMBER, 'GET', '/api/v1/cart');
+    expect(read.statusCode, read.body).toBe(200);
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 1 });
+    expect(await payerOf(cartId)).toBeNull();
+    expect(await resubmissions(cartId)).toEqual([
+      { from_state: 'approved', to_state: 'pending' },
+      { from_state: 'approved', to_state: 'pending' },
+    ]);
+    const entry = {
+      state_before: { state: 'approved' },
+      state_after: { state: 'pending' },
+      actor_customer_account_id: MEMBER.id,
+    };
+    expect(await rearmEntries(cartId)).toEqual([entry, entry]);
+    expect((await rearmTransactions(cartId)).at(-1)).toEqual({ with_history: true, with_cart: true });
+  });
+
   it('placement refuses an approved basket whose lines differ from those approved, writing nothing', async () => {
     const cartId = await approvedBasket();
     await h
@@ -266,6 +372,46 @@ describe('carts — an approved cart returns to pending approval when its conten
         [OTHER_ORG, cartId],
       );
     await expectRefusedAsNotApproved(cartId);
+  });
+
+  it('a price refreshed after a refused placement stays, with the re-arm and one entry, while the order leaves nothing', async () => {
+    let current = 0;
+    // The basket is submitted and approved at a price that is not the current one.
+    const cartId = await approvedBasket(async (id) => {
+      [current] = (await linePrices(id)) as [number];
+      await h
+        .em()
+        .getConnection()
+        .execute(`update "cart_items" set "unit_price" = "unit_price" + 1 where "cart_id" = ?`, [id]);
+    });
+    expect(await linePrices(cartId)).toEqual([current + 1]);
+    const before = await orderCount();
+
+    const refused = await place();
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect((refused.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.CART_PRICE_CHANGED);
+
+    expect(await orderCount()).toBe(before);
+    expect(await linePrices(cartId)).toEqual([current]);
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 1 });
+    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'pending' }]);
+    expect(await rearmEntries(cartId)).toEqual([
+      {
+        state_before: { state: 'approved' },
+        state_after: { state: 'pending' },
+        actor_customer_account_id: MEMBER.id,
+      },
+    ]);
+  });
+
+  it('a basket outside approval is replaced by a reorder with no re-arm recorded', async () => {
+    const cartId = await approvedBasket();
+    const seed = [{ productId: SEED_PRODUCT_102_ID, quantity: 2, unitPrice: '10.00', currency: 'PLN' }];
+    // approved → pending → not_required, and then nothing left to re-arm.
+    for (let i = 0; i < 3; i += 1) await cartWritePortOf(h).replaceItemsForCustomer(basketCtx(), seed);
+    expect(await stored(cartId)).toMatchObject({ approval_status: 'not_required', lines: 1 });
+    expect(await resubmissions(cartId)).toHaveLength(2);
+    expect(await rearmEntries(cartId)).toHaveLength(2);
   });
 
   it('placement orders an approved basket whose lines and payer are those approved', async () => {

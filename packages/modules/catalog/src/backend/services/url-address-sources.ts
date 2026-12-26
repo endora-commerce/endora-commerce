@@ -86,7 +86,8 @@ export interface ProductAtPath {
  * `products` sitemap source (`specs/220-page-robots-canonical/contracts/sitemap-indexability.md` §1):
  * which live product of the channel holds each (language, `/p/<key>`) — as its effective key at that
  * language (`live`) or as a former key kept in `product_url_redirects` (`former`). Keyed by
- * {@link addressClassKey} over the item as given; an item no product holds is absent. Applies no
+ * {@link addressClassKey} over the item as given; an item no product holds is absent. Where two
+ * products have the key, the one the storefront opens answers. Applies no
  * availability and no audience; membership of the channel goes through the kernel's bridge table
  * (Principle XII). Three statements whatever the number of items, none when no item is a product path.
  */
@@ -101,20 +102,26 @@ export async function productsAtPaths(
     .filter((item): item is typeof item & { key: string } => item.key !== null);
   if (wanted.length === 0) return out;
   const lowered = [...new Set(wanted.map((item) => item.key.toLowerCase()))];
-  // Candidates: a channel key row with the key, or a live product whose slug is the key.
+  // Candidates: a product with a key row of the channel holding the key, or one whose slug is the key.
   const candidates = await em.execute<Array<{ id: string; slug: string }>>(
     `select p.id::text as id, p.slug from products p
       where p.deleted_at is null
         and exists (select 1 from sales_channel_products m where m.product_id = p.id and m.sales_channel_id = ?)
         and (lower(p.slug) = any(array[?]::text[])
              or exists (select 1 from product_url_keys k
-                         where k.product_id = p.id and k.sales_channel_id = ? and lower(k.key) = any(array[?]::text[])))`,
+                         where k.product_id = p.id and k.sales_channel_id = ? and lower(k.key) = any(array[?]::text[])))
+      order by p.id`,
     [channel.id, lowered, channel.id, lowered],
   );
   const keys = await loadEffectiveKeys(em, candidates, { id: channel.id, languages: [...channel.languages] });
+  // The storefront's own order (`findCurrentKeyHolder`): a key set on the channel before a Global key (issue #3268).
   const live = new Map<string, string>();
-  for (const [productId, productKeys] of keys) {
-    for (const [languageCode, key] of productKeys) live.set(addressClassKey(languageCode.toLowerCase(), key.toLowerCase()), productId);
+  for (const setOnChannel of [false, true]) {
+    for (const { id, slug } of candidates) {
+      for (const [languageCode, key] of keys.get(id) ?? []) {
+        if ((key !== slug) === setOnChannel) live.set(addressClassKey(languageCode.toLowerCase(), key.toLowerCase()), id);
+      }
+    }
   }
   const former = await em.execute<Array<{ product_id: string; language_code: string; key: string }>>(
     `select r.product_id::text as product_id, r.language_code, r.key from product_url_redirects r

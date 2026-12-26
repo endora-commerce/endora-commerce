@@ -35,6 +35,7 @@ import { Migration20261022T182527PriceListsProductLines } from './20261022T18252
 import { Migration20261023T152351PriceListsPriceSurfaceTargetedMarks } from './20261023T152351_price_lists_price_surface_targeted_marks.js';
 import { Migration20261110T073922PriceListsValueChanges } from './20261110T073922_price_lists_value_changes.js';
 import { Migration20261125T133746PriceListsCatalogueChangeWatermark } from './20261125T133746_price_lists_catalogue_change_watermark.js';
+import { Migration20261226T191500PriceListsPriceBookListSavedViews } from './20261226T191500_price_lists_price_book_list_saved_views.js';
 
 export const migrations = [
   Migration20260426T075235PriceListsPricingInit,
@@ -50,6 +51,7 @@ export const migrations = [
   Migration20261023T152351PriceListsPriceSurfaceTargetedMarks,
   Migration20261110T073922PriceListsValueChanges,
   Migration20261125T133746PriceListsCatalogueChangeWatermark,
+  Migration20261226T191500PriceListsPriceBookListSavedViews,
 ];
 
 export {
@@ -66,4 +68,5 @@ export {
   Migration20261023T152351PriceListsPriceSurfaceTargetedMarks,
   Migration20261110T073922PriceListsValueChanges,
   Migration20261125T133746PriceListsCatalogueChangeWatermark,
+  Migration20261226T191500PriceListsPriceBookListSavedViews,
 };

@@ -207,6 +207,8 @@ export const manifest = defineModuleManifest({
     'price_lists',
     'sales_channels',
     'settings',
+    // Issue #3195 — a suggestion's VAT rate, through `taxService` as on the listing.
+    'taxes',
   ],
   settings,
   activation: { settingCode: 'search.enabled', default: true },
