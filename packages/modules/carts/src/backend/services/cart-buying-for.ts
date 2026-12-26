@@ -119,6 +119,12 @@ export class CartBuyingForService {
     };
   }
 
+  /** Whether the next {@link resetIfUnusable} would leave this cart's payer in place; writes nothing. */
+  async stillUsable(cart: Cart, subject: PayerPolicySubject): Promise<boolean> {
+    const payer = cart.buyingForOrganizationId ?? null;
+    return payer === null || (await this.#unusableReason(subject, payer, cart.buyingForTerms ?? null)) === null;
+  }
+
   async #unusableReason(
     subject: PayerPolicySubject,
     payerOrganizationId: string,

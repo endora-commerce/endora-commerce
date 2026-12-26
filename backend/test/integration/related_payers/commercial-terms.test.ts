@@ -55,7 +55,7 @@ describe('related_payers — the payer\'s commercial terms on the cart (US9)', (
         id: string;
         buyingFor: { organizationId: string; terms: string } | null;
         buyingForReset: { reason: string } | null;
-        items: Array<{ productId: string; unitPrice: { amount: number } }>;
+        items: Array<{ id: string; productId: string; unitPrice: { amount: number } }>;
       };
     }).data;
   };
@@ -147,6 +147,7 @@ describe('related_payers — the payer\'s commercial terms on the cart (US9)', (
   });
 
   it('US9-5: a link turned to the buyer\'s terms resets the cart on its next read, with a reason (FR-116)', async () => {
+    const line = (await cart()).items.find((i) => i.productId === SEED_PRODUCT_101_ID)!;
     const current = await inject('GET', `/api/v1/admin/organizations/${TEST_ORGANIZATION_ID}/related-payers`, undefined, ADMIN);
     const version = (current.json().data.asBuyer as Array<{ id: string; version: number }>).find((l) => l.id === linkId)!.version;
     const patched = await h.app.inject({
@@ -157,6 +158,10 @@ describe('related_payers — the payer\'s commercial terms on the cart (US9)', (
       payload: { commercialTerms: 'buyer' },
     });
     expect(patched.statusCode, patched.body).toBe(200);
+    // Issue #3293 — a line changed first leaves the reset and its reason to that read.
+    const changed = await inject('PATCH', `/api/v1/cart/items/${line.id}`, { quantity: 1 });
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect(changed.json().data).toMatchObject({ buyingForReset: null, vat: null });
     const read = await cart();
     expect(read.buyingFor).toBeNull();
     expect(read.buyingForReset).toEqual({ reason: 'terms_changed' });

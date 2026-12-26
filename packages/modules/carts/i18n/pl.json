@@ -139,6 +139,8 @@
   "carts.audit.actionLabel.line_qty_changed": "Zmieniono ilość",
   "carts.audit.actionLabel.cart_merged_from_anon": "Scalono z koszykiem gościa",
   "carts.audit.actionLabel.lines_restored_from_rejection": "Przywrócono pozycje po odrzuceniu",
+  "carts.audit.actionLabel.closed_organization_changed": "Zamknięty: kupujący zmienił organizację",
+  "carts.audit.actionLabel.lines_carried_over": "Przeniesiono pozycje z poprzedniej organizacji",
   "carts.reject.open": "Odrzuć koszyk",
   "carts.reject.title": "Odrzucić ten koszyk?",
   "carts.reject.message": "Koszyk zostanie zamknięty na stałe, a kupujący zobaczy podany przez Ciebie powód.",
