@@ -258,6 +258,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       resolveCustomerContext: options.resolveCustomerContext,
       organizationPermissions: options.organizationPermissions,
       invoiceService,
+      sellerSettings,
       documents: options.documents,
     });
   };
