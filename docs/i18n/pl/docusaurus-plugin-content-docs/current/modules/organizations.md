@@ -339,6 +339,7 @@ Ich odmowy:
 | `422 VALIDATION_FAILED` | Dane poza powyższymi granicami (pusta nazwa, NIP, który po normalizacji nie ma od 8 do 32 znaków, kod kraju inny niż dwuliterowy, pusta lub powtarzająca się lista kanałów, nieprawidłowy e-mail) albo klucz `update`, którego port nie zapisuje |
 | `409 DICTIONARY_ENTRY_NOT_FOUND` / `DICTIONARY_ENTRY_INACTIVE` | Kraj, który nie jest dostępny. Przy `update` sprawdzany tylko, gdy kraj się zmienia |
 | `409 ORGANIZATION_TAX_ID_EXISTS` | `create` z NIP, na który nie pozwala obowiązujący zakres unikalności. Usunięte organizacje też się liczą, więc `findByTaxId` może zwrócić `[]`, a `create` mimo to odmówić |
+| `422 ORGANIZATION_TAX_ID_INVALID` | `create` z polskim NIP-em, którego ostatnia cyfra się nie zgadza (zob. *Cyfra kontrolna polskiego NIP-u* niżej) |
 | `422 UNKNOWN_SALES_CHANNEL` | `create` z kanałem, który nie istnieje |
 | `422 CUSTOM_FIELD_VALUE_INVALID` | `create` z wartościami pól niestandardowych, które odrzucają reguły administratora |
 | `422 ORGANIZATION_TREE_INVALID` | `create` pod organizacją nadrzędną na maksymalnej głębokości drzewa |
@@ -1438,6 +1439,36 @@ odrzuca wiersz, który łamie którąkolwiek z tych reguł.
 NIP wpisuje się przy tworzeniu (albo zamianie) organizacji. `PATCH /api/v1/admin/organizations/:id`
 go nie przyjmuje; błędny NIP poprawia się przyciskiem **Zmień numer podatkowy** (zob. *Korekta NIP*
 niżej) — osobną operacją zapisywaną w dzienniku audytu.
+
+### Cyfra kontrolna polskiego NIP-u
+
+Polski NIP ma dziesięć cyfr, a ostatnia jest wyliczana z dziewięciu pozostałych. **Nowy** polski
+NIP, którego ostatnia cyfra się nie zgadza, jest odrzucany, zanim cokolwiek zostanie zapisane —
+z nazwą pola i zdaniem *Sprawdź numer NIP: ostatnia cyfra się nie zgadza.* NIP jest polski, gdy
+zaczyna się od `PL` albo gdy nie ma dwuliterowego prefiksu, a adres rejestrowy jest w Polsce
+(przy zamówieniu: adres do faktury). Numer podatkowy innego kraju jest przyjmowany jak dotąd,
+także z polskim adresem.
+
+| Gdzie jest wpisywany | Odmowa |
+| --- | --- |
+| Rejestracja (`POST /api/v1/organizations/register`) | `422 ORGANIZATION_TAX_ID_INVALID`, `details: { field: 'organization.taxId', problem: 'tax_id_checksum' }` |
+| *Nowa organizacja* w panelu, `create` z konektora, nowa organizacja płatnika utworzona z *Płatników powiązanych* | `422 ORGANIZATION_TAX_ID_INVALID`, `details: { field: 'taxId', problem: 'tax_id_checksum' }` |
+| *Zamiana na firmę* | to samo |
+| *Zmień numer podatkowy* | to samo, tylko dla nowej wartości |
+| NIP do faktury wpisany przy zamówieniu | `422 ORDER_BILLING_TAX_ID_INVALID`, `details: { field: 'billingTaxId', problem: 'tax_id_checksum' }` |
+
+NIP, który jest już zapisany, nigdy nie jest sprawdzany: organizacja zarejestrowana przed
+wprowadzeniem tej kontroli zachowuje swój NIP, *Zmień numer podatkowy* wysłane z zapisaną
+wartością (ze spacjami, myślnikami lub prefiksem `PL` albo bez nich) niczego nie zmienia, a
+domyślny NIP przy zamówieniu — własny NIP organizacji — jest przyjmowany taki, jaki jest. NIP
+wskazanego płatnika też nie jest sprawdzany przy zamówieniu. Formularze sklepu i panelu stosują
+tę samą regułę, zanim cokolwiek wyślą, i pokazują zdanie przy polu. Kod serwera bierze regułę z
+`@endora-commerce/contracts` (`taxIdProblem`, `polishTaxIdChecksumValid`, `sameTaxId`);
+wyszukiwanie w rejestrze używa tej samej funkcji.
+
+Odmowa dotyczy tylko zapisu, który niósł ten NIP: konektor tworzący organizacje po jednym
+wywołaniu `create` dostaje ją tylko dla tej organizacji i może ją zgłosić, a resztę przetworzyć
+dalej.
 
 ### Korekta NIP
 
