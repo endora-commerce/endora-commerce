@@ -9394,6 +9394,15 @@
         }
       }
     },
+    "/api/v1/admin/tasks/lookups/people": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/tasks/lookups/records": {
       "get": {
         "responses": {
