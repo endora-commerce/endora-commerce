@@ -58,6 +58,8 @@ import {
   getOneClickEligibility,
   placeOneClickOrder,
 } from '../../../../lib/api/quick-order';
+import { PageLanguagePathsMarker } from '../../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { alternateLanguages, productById, productIdForKey } from './resolution';
 import { productTabPlan } from '../../../../lib/catalog/product-tabs';
@@ -332,6 +334,7 @@ export default async function ProductPage({
   // T155 (B3)'s own `lang` mark on this element is gone.
   return (
     <div className="mx-auto max-w-[1360px] px-[24px] pt-[18px] pb-[64px] max-md:pb-[96px]">
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
       {/* Feature 049 — GA4 view_item (no-op unless Enhanced Ecommerce is on). */}
       <ViewItemTracker
         item={{

@@ -132,6 +132,12 @@ Sklep pamięta przez minutę, że klucz nie ma takiego przekierowania dla anonim
 więc klucz zmieniony w tym czasie prowadzi do jej końca przez dwa przekierowania. Po trzech błędach z
 rzędu nie pyta przez pięć sekund. Gdy `seo` jest wyłączony, dawny klucz jest więc przekierowywany do języka, gdzie nie zostaje znaleziony.
 
+Kategorie, wyniki wyszukiwania i strona główna prowadzą pod nowy adres produktu zaraz po zmianie
+klucza. Podczas importu, który zmienia wiele kluczy, sklep odczytuje te listy ponownie najwyżej raz
+na 30 sekund i jeszcze raz po zakończeniu importu. Wymaga to ustawień `STOREFRONT_BASE_URL` i
+`REVALIDATE_SECRET` w każdym procesie backendu, który zapisuje produkty. Bez nich lista zachowuje
+dawny adres przez minutę, a pierwszy odwiedzający po tym czasie nadal może go dostać.
+
 `GET /api/v1/catalog/products/:idOrSlug` przyjmuje identyfikator, bieżący klucz w kanale i języku
 żądania albo klucz globalny produktu — nigdy przekierowanie. Szczegóły produktu zawierają
 `paths: { canonical, alternates, xDefault }`: adres strony w kanale i języku żądania, po jednym

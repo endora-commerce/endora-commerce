@@ -250,7 +250,7 @@ export default async function CheckoutPage(_props: {
     // One display mode for the basket, resolved from its first line as the cart page resolves it.
     getProductDisplayMode(cart.items[0]!.productId, ctx),
   ]);
-  const labelLinesNet =
+  const linesGross =
     priceDisplay !== null && priceDisplay !== PRICING_UNAVAILABLE && priceDisplay.displayMode === 'gross_only';
 
   return (
@@ -321,13 +321,14 @@ export default async function CheckoutPage(_props: {
             action={checkoutPreviewAction}
             initial={{ selection, result: preview }}
             cart={{
-              items: cart.items.map(({ id, productId, displayName, productName, productSku, quantity, unitPrice, unavailable, belowMinimum }) => ({
+              items: cart.items.map(({ id, productId, displayName, productName, productSku, quantity, unitPrice, unavailable, belowMinimum, lineGross }) => ({
                 id, productId, quantity, unitPrice,
                 ...(displayName !== undefined ? { displayName } : {}),
                 ...(productName !== undefined ? { productName } : {}),
                 ...(productSku !== undefined ? { productSku } : {}),
                 ...(unavailable !== undefined ? { unavailable } : {}),
                 ...(belowMinimum !== undefined ? { belowMinimum } : {}),
+                ...(lineGross !== undefined ? { lineGross } : {}),
               })),
               subtotal: cart.subtotal,
               ...(cart.discount !== undefined ? { discount: cart.discount } : {}),
@@ -340,7 +341,7 @@ export default async function CheckoutPage(_props: {
             quoteRequestsPresent={modules.isPresent('quote_requests')}
             creditLimit={creditLimit ? { availableAmount: creditLimit.availableAmount, currency: creditLimit.currency } : null}
             creditSummary={creditLimit ? <CreditLimitWidget limit={creditLimit} locale={locale} /> : null}
-            labelLinesNet={labelLinesNet}
+            linesGross={linesGross}
             buyerCreditMethodIds={paymentMethods.filter((method) => method.kind === 'credit_limit').map((method) => method.id)}
           />
         </CheckoutForm>
