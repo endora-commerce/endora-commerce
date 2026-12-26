@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CategoryUrlKeyService } from '../../../../packages/modules/catalog/dist/backend/services/category-url-key.service.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
@@ -19,14 +20,16 @@ describe('a categories import announces what it changes', () => {
   const offs: Array<() => void> = [];
   const sql = <T = unknown>(text: string, params: unknown[] = []) => h.em().fork().getConnection().execute(text, params) as Promise<T>;
 
-  async function importCsv(...rows: string[]): Promise<{ imported: number; errors: unknown[] }> {
+  const importCsv = (...rows: string[]) => importFile([HEADER, ...rows]);
+
+  async function importFile(lines: string[]): Promise<{ imported: number; errors: unknown[] }> {
     seen.length = 0;
     const res = await h.app.inject({
       method: 'POST',
       url: '/api/v1/admin/import/categories',
       headers: { 'content-type': 'text/csv' },
       cookies: ADMIN,
-      payload: [HEADER, ...rows].join('\n'),
+      payload: lines.join('\n'),
     });
     return (res.json() as { data: { imported: number; errors: unknown[] } }).data;
   }
@@ -52,6 +55,7 @@ describe('a categories import announces what it changes', () => {
   afterAll(async () => {
     if (!h) return;
     for (const off of offs) off();
+    await sql(`delete from "category_url_keys" where "category_id" in (select "id" from "categories" where "slug" like ?)`, [`${prefix}%`]);
     await sql(`delete from "sales_channel_categories" where "category_id" in (select "id" from "categories" where "slug" like ?)`, [`${prefix}%`]);
     await sql(`update "categories" set "parent_category_id" = null where "slug" like ?`, [`${prefix}%`]);
     await sql(`delete from "categories" where "slug" like ?`, [`${prefix}%`]);
@@ -81,6 +85,35 @@ describe('a categories import announces what it changes', () => {
   it('is silent when a later row of the file takes the change back', async () => {
     await importCsv(`${s('b')},${s('root')},1,B once,true`, `${s('b')},${s('root')},1,B,true`);
     expect(announced()).toEqual([]);
+  });
+
+  it('announces a category it sets back after somebody else saved it during the import (#3326)', async () => {
+    const id = await idOf('b');
+    const lockAndCheck = CategoryUrlKeyService.prototype.lockAndCheck;
+    let saved: { statusCode: number } | undefined;
+    // The file is read, and the row's key write has not locked the category yet: the save lands here.
+    vi.spyOn(CategoryUrlKeyService.prototype, 'lockAndCheck').mockImplementation(async function (this: CategoryUrlKeyService, ...args) {
+      saved = await h.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/admin/catalog/categories/${id}`,
+        cookies: ADMIN,
+        payload: { sortOrder: 9 },
+      });
+      seen.length = 0;
+      return lockAndCheck.apply(this, args);
+    });
+    try {
+      const [channel] = await sql<Array<{ code: string }>>(`select "code" from "sales_channels" order by "code" limit 1`);
+      expect(await importFile([`${HEADER},urlKey@${channel!.code}`, `${s('b')},${s('root')},1,B,true,${s('b-web')}`])).toMatchObject({ imported: 1, errors: [] });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(saved?.statusCode).toBe(200);
+    expect(await sql(`select "sort_order" from "categories" where "id" = ?`, [id])).toEqual([{ sort_order: 1 }]);
+    expect(announced()).toEqual([
+      ['category.url_keys.updated.v1', id],
+      ['category.updated.v1', id],
+    ]);
   });
 
   it('announces nothing for a file it refuses', async () => {
