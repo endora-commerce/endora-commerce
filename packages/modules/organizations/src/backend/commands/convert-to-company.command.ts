@@ -16,7 +16,7 @@ import { toOrganizationRecord } from '../services/organization-details-port.js';
 import { predefinedRoleIdOn } from '../services/organization-role-store.js';
 import { taxIdConflictOf } from '../services/tax-id-conflict.js';
 import { TaxIdScopeService } from '../services/tax-id-scope-service.js';
-import { taxIdExistsRefusal } from '../services/organization-write.js';
+import { assertTaxIdAcceptable, taxIdExistsRefusal } from '../services/organization-write.js';
 import { taxIdAvailableFor } from './create-organization.command.js';
 
 /** The event name, as `OrganizationEvents` declares it. */
@@ -114,6 +114,8 @@ export function makeConvertToCompanyCommand(
       if (!org) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
       if (!org.isPersonal) throw conversionRefusal('not_personal');
       if (org.deletedAt) throw conversionRefusal('deleted');
+      // Issue #3292 — a personal organization has no tax id to keep, so the new one is always checked.
+      assertTaxIdAcceptable({ taxId: input.taxId, country: input.registeredAddress.country }, 'taxId');
 
       const taxId = normalizeTaxId(input.taxId);
       const rootId = org.path.split('/').filter(Boolean)[0] ?? org.id;

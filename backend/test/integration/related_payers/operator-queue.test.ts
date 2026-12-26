@@ -9,6 +9,7 @@ import {
   makeOrganization,
   makeOrganizationWithAdmin,
   setSetting,
+  unusedTaxId,
 } from './fixtures.js';
 
 /**
@@ -151,7 +152,7 @@ describe('related_payers — operator queue (T073)', () => {
 
   it('FR-044: under unregistered mode `admin`, a tax ID nobody has waits for the operator', async () => {
     const x = await makeOrganizationWithAdmin(h.em(), 'Unknown payer buyer');
-    const id = await requestFrom(x, `PL77${randomUUID().replace(/\D/g, '').slice(0, 8).padEnd(8, '0')}`);
+    const id = await requestFrom(x, unusedTaxId());
     const row = await queued(id);
     expect(row, JSON.stringify(row)).toMatchObject({ operatorReason: 'no_account', counterpartyOrganizationId: null });
   });

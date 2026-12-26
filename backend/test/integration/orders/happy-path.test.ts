@@ -38,7 +38,7 @@ describe('orders happy path — register to admin visibility', () => {
       payload: {
         organization: {
           name: 'HappyPath Sp. z o.o.',
-          taxId: 'PL0000000001',
+          taxId: 'PL0000000106',
           registeredAddress: {
             street: 'ul. Happy 1',
             city: 'Warszawa',

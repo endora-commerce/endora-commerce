@@ -210,6 +210,17 @@ describe('Payers page (T076)', () => {
     expect(PAYERS_ERRORS.errorKey(undefined)).toBeNull();
   });
 
+  // Issue #3292 — a request naming a Polish tax ID with a wrong last digit says what to fix.
+  it('says what to fix when the tax ID of a request has a wrong last digit, in both languages', async () => {
+    const { StorefrontApiError } = await import('../../lib/api/client');
+    const refusal = new StorefrontApiError(422, 'RELATED_PAYER_TAX_ID_INVALID', 'A sentence the URL never carries.');
+    expect(PAYERS_ERRORS.failureCode(refusal, 'FAILED')).toBe('RELATED_PAYER_TAX_ID_INVALID');
+    const key = PAYERS_ERRORS.errorKey('RELATED_PAYER_TAX_ID_INVALID');
+    expect(key).toBe('account.payers.error.taxIdChecksum');
+    expect(tForLocale('en-US')(key!)).toBe('Check the tax ID: the last digit does not match.');
+    expect(tForLocale('pl-PL')(key!)).toBe('Sprawdź numer NIP: ostatnia cyfra się nie zgadza.');
+  });
+
   // Owner, 2026-11-19 — "revoke" has one Polish verb everywhere (admin, storefront, e-mails).
   it('names revoking a payer link with the Polish verb the admin uses', () => {
     const revoked = { ...LINK, id: '00000000-0000-4000-8000-0000000000c2', state: 'revoked' as const };

@@ -4,6 +4,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { ADMIN, makeAddress, makeAdmin, makeOrganization } from './fixtures.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/182-related-payers/` US1 (FR-010 – FR-013, FR-020 – FR-022, FR-119) — an operator
@@ -207,10 +208,11 @@ describe('related payers — operator links (US1)', () => {
     const x = await makeOrganization(h.em(), 'Buyer X');
     const channelId = await systemDefaultSalesChannelId(h.em());
     const stamp = Date.now().toString().slice(-8);
+    const taxId = `PL${uniqueNip()}`;
     const created = await inject('POST', `${listUrl(x)}/new-organization`, {
       organization: {
         name: `New Payer ${stamp}`,
-        taxId: `PL182${stamp}`,
+        taxId,
         registeredAddress: { street: 'Nowa 1', city: 'Kraków', postalCode: '30-001', country: 'PL' },
         salesChannelIds: [channelId],
       },
@@ -220,7 +222,7 @@ describe('related payers — operator links (US1)', () => {
     const { organizationId, link } = created.json().data;
     expect(link).toMatchObject({ buyerOrganizationId: x, payerOrganizationId: organizationId, state: 'active', commercialTerms: 'payer' });
     const org = await h.app.inject({ method: 'GET', url: `/api/v1/admin/organizations/${organizationId}`, cookies: ADMIN });
-    expect(org.json().data).toMatchObject({ status: 'active', taxId: `PL182${stamp}` });
+    expect(org.json().data).toMatchObject({ status: 'active', taxId });
 
     const invite = await inject('POST', `/api/v1/admin/organizations/${organizationId}/members/invite`, {
       email: `payer-${stamp}@example.test`,
@@ -256,7 +258,7 @@ describe('related payers — operator links (US1)', () => {
           {
             organization: {
               name: 'Refused',
-              taxId: 'PL1820000000',
+              taxId: 'PL1820000005',
               registeredAddress: { street: 'a', city: 'b', postalCode: 'c', country: 'PL' },
               salesChannelIds: [await systemDefaultSalesChannelId(h.em())],
             },

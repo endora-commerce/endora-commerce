@@ -51,37 +51,9 @@ export function createRecipientEmailResolver(
 }
 
 /**
- * The language the invoice e-mail is rendered in.
- *
- * A read of the platform's own `SalesChannel` entity through this module's
- * `EntityManager`, which is what both composition roots did and what `orders`
- * and `returns` do at the identical site — resolving the language for a
- * transactional e-mail.
- *
- * **Not `salesChannelResolutionPort`**, though the platform contributes it and
- * its `CachedChannel` carries `defaultLanguage`. That port is the *cache*, and
- * swapping a direct read for a cached one changes what this answers for a
- * channel written outside the invalidation path — a design decision about
- * channel reads rather than a drain's. Constitution XII is untouched either
- * way: this resolves no request channel, it reads one attribute of the channel
- * the invoice already names.
- *
- * `en-US` for an invoice with no channel, or a channel that is not there, is
- * the fallback both roots carried.
- */
-export function createChannelLanguageResolver(
-  emFactory: () => EntityManager,
-): (salesChannelId: string | null) => Promise<string> {
-  return async (salesChannelId) =>
-    (salesChannelId
-      ? (await emFactory().findOne(SalesChannel, { id: salesChannelId }))?.defaultLanguage
-      : null) ?? 'en-US';
-}
-
-/**
  * Feature 167 (OR-14) — a channel's URL-language facts (its languages, default and
  * *prefix the default language* setting), for links to storefront pages. The kernel
- * `SalesChannel` row, read as the language resolver above reads it.
+ * `SalesChannel` row, read directly and not through the cached `salesChannelResolutionPort`.
  */
 export function createChannelUrlFactsResolver(
   emFactory: () => EntityManager,

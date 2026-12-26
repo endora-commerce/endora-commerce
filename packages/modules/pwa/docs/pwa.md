@@ -50,8 +50,9 @@ abstraction.
   request notification goes to the requester and to the members of their
   organization who may open the request — the same people the Quote Requests
   module e-mails. Each is sent to the devices they subscribed on that sales
-  channel, and is written in the sales channel's language when it is enabled on
-  the Languages screen, and in English otherwise.
+  channel. An order notification is written in the language the order was placed
+  in, a quote request notification in the sales channel's default language; when
+  that language is not enabled on the Languages screen, both are in English.
 - **Choosing which status changes notify** — in **Settings → PWA**, under the
   push switch, *Notify on order status changes* and *Notify on quote status
   changes* each turn one category on or off, globally or per Sales Channel.
@@ -95,8 +96,8 @@ the order (placed by a customer account) → its channel (the system default for
 an order with none) → `pwa.push_enabled` and `pwa.push_order_status_enabled`
 for that channel → the account (missing, deleted or anonymised accounts are
 skipped) → the customer's preference. It renders `notification.orderStatus.*`
-from this module's own bundle through `_i18n`, in the channel's default
-language — the order number and the status label from
+from this module's own bundle through `_i18n`, in the order's language
+(`orderEmailLanguagePort` of `orders`) — the order number and the status label from
 `orderReadPort.findStatusDefinition(to)` (name in the language → name in the same primary
 language → default name → English name → code),
 opening `/orders/<id>` — and enqueues one message per event with

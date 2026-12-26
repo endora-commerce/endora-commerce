@@ -65,6 +65,12 @@ export interface ReturnNotifierEmailOptions {
 /** Where one of the two e-mails goes: the account's address, or a guest's (181 research R-7). */
 type Recipient = { readonly to: string; readonly guest: null } | { readonly to: string; readonly guest: { code: string; trackingUrl: string } };
 
+/** What the templates tell a return from a complaint by (#3347): "yes" or empty, as `offPlatform` is. */
+function kindVariables(rc: ReturnCase): { isReturn: string; isComplaint: string } {
+  const complaint = rc.kind === 'complaint';
+  return { isReturn: complaint ? '' : 'yes', isComplaint: complaint ? 'yes' : '' };
+}
+
 /**
  * ReturnEmailNotifier — feature 046 (US2, FR-017).
  *
@@ -127,14 +133,14 @@ export class ReturnEmailNotifier implements ReturnNotifier {
           language: await this.language(rc.salesChannelId),
           to,
           messageId: `${kind}:${rc.id}`,
-          variables: { rmaNumber, returnCaseId: rc.id },
+          variables: { rmaNumber, returnCaseId: rc.id, ...kindVariables(rc) },
           meta: { returnCaseId: rc.id, kind },
         });
         if (outcome.status !== 'sent') return this.notSent(rc, kind, outcome.status);
         return { sent: true };
       }
       const outcome = await this.mailer.send(
-        buildReturnAuthorizedEmail({ to, rmaNumber, returnCaseId: rc.id }),
+        buildReturnAuthorizedEmail({ to, rmaNumber, returnCaseId: rc.id, kind: rc.kind }),
       );
       if (outcome.status !== 'sent') return this.notSent(rc, kind, outcome.status);
       return { sent: true };
@@ -166,14 +172,14 @@ export class ReturnEmailNotifier implements ReturnNotifier {
           language: await this.language(rc.salesChannelId),
           to,
           messageId: `${kind}:${rc.id}`,
-          variables: { reason, returnCaseId: rc.id },
+          variables: { reason, returnCaseId: rc.id, ...kindVariables(rc) },
           meta: { returnCaseId: rc.id, kind },
         });
         if (outcome.status !== 'sent') return this.notSent(rc, kind, outcome.status);
         return { sent: true };
       }
       const outcome = await this.mailer.send(
-        buildReturnRejectedEmail({ to, reason, returnCaseId: rc.id }),
+        buildReturnRejectedEmail({ to, reason, returnCaseId: rc.id, kind: rc.kind }),
       );
       if (outcome.status !== 'sent') return this.notSent(rc, kind, outcome.status);
       return { sent: true };

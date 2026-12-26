@@ -3673,6 +3673,27 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/import-csv.md, ' +
       'PR D), which did not exist when the prefix chain was deleted: an import by an administrator limited to some organisations.',
   },
+  ORGANIZATION_TAX_ID_INVALID: {
+    to: 'organizations',
+    reason:
+      'Minted by issue #3292 for a new or changed Polish tax ID whose last digit does not match the ' +
+      'other nine (registration, an operator\'s create, Convert to company, Change tax ID). The raise ' +
+      'site is `organizations`\' write service; the noun is the Organization\'s tax ID.',
+  },
+  ORDER_BILLING_TAX_ID_INVALID: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3292 for a Polish billing tax ID typed at checkout whose last digit does not ' +
+      'match the other nine. The raise site is `orders`\' placement; the noun is the order\'s billing data.',
+  },
+  RELATED_PAYER_TAX_ID_INVALID: {
+    to: 'related_payers',
+    reason:
+      'Minted by issue #3292 for a payer request or an invitation naming a Polish tax ID whose last digit ' +
+      'does not match the other nine. Raised by `related_payers`\' request service from what was sent ' +
+      'alone, before the daily limit and the tax-ID lookup. `ORGANIZATION_TAX_ID_INVALID` is not reused: ' +
+      'no Organization is written, and that code is `organizations`\' own.',
+  },
 };
 
 /**

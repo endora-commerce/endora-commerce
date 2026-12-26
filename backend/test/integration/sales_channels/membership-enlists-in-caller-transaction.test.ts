@@ -6,6 +6,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Issue #1926 (`specs/186-aggregate-ports/` research R-16.1) [real DB] — when a
@@ -105,7 +106,7 @@ describe('the membership writer enlists in the caller’s transaction (#1926)', 
       cookies: { b2b_session: 'stub-admin-session' },
       payload: {
         name: `Enlist ${stamp}`,
-        taxId: `PL1926${stamp}`,
+        taxId: `PL${uniqueNip()}`,
         registeredAddress: { street: 'ul. Kanałowa 1', city: 'Gdańsk', postalCode: '80-001', country: 'PL' },
         salesChannelIds: [channel],
       },

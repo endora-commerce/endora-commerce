@@ -8,13 +8,15 @@ export function buildReturnAuthorizedEmail(params: {
   to: string;
   rmaNumber: string;
   returnCaseId: string;
+  kind: 'return' | 'complaint';
 }): EmailMailerSendInput {
+  const complaint = params.kind === 'complaint';
   return {
     messageId: `return_authorized:${params.returnCaseId}`,
     to: params.to,
-    subject: `Your return was approved — RMA ${params.rmaNumber}`,
+    subject: `Your ${params.kind} ${params.rmaNumber} was approved`,
     text: [
-      `Your return request has been approved. Your RMA number is ${params.rmaNumber}.`,
+      `Your ${complaint ? 'complaint' : 'return request'} has been approved. Your RMA number is ${params.rmaNumber}.`,
       'Please write this RMA number on the package or the return label before sending the goods back.',
       'You can track the case from your account under Returns.',
     ].join('\n'),

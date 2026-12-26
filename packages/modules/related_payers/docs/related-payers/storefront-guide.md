@@ -53,7 +53,10 @@ says why.
 - **Ask a company to pay for our orders** (*Manage payers*) — enter the company's exact tax ID, a
   contact e-mail at that company and an optional comment. The answer is always the same: the
   request shows as *Pending* until it is accepted, rejected or expires. Your Organization can send
-  a limited number of requests and invitations per day.
+  a limited number of requests and invitations per day. A Polish tax ID whose last digit does not
+  match the other nine is refused before anything is sent, with *Check the tax ID: the last digit
+  does not match.*; the same holds for an invitation. Bare digits count as a Polish tax ID when your
+  Organization is registered in Poland.
 - **Requests we sent** — their state, the reason when one was rejected, and **Withdraw** while one
   is pending.
 - **Payers offering to pay for our orders** (*Manage payers*) — invitations from payers to

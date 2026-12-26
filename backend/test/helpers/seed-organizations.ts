@@ -14,6 +14,7 @@ import {
 import { bindOrganizationsToFixtureChannelsSql } from './sales-channel-access.js';
 import { predefinedRoleIdOf } from './seed-organization-roles.js';
 import { organizationTreePath } from './organization-tree.js';
+import { uniqueNip } from './polish-tax-id.js';
 
 /**
  * Seeds the Organization + CustomerAccount rows that back the stub-session
@@ -188,7 +189,9 @@ export async function seedAdHocOrganization(
     id,
     ...(parent ? { parentId: parent.id, path: organizationTreePath(id, parent) } : {}),
     name,
-    taxId: `PL${String(Math.floor(performance.now() * 1000)).slice(-8).padStart(8, '0')}${String(Math.floor(Math.random() * 100)).padStart(2, '0')}`,
+    // Checksum-valid (issue #3292): tests send this id back through registration and the tax id
+    // change, which refuse a Polish id whose check digit does not match before any duplicate check.
+    taxId: `PL${uniqueNip()}`,
     status: 'active',
     vatStatus: 'vat_payer',
     registeredAddress: {

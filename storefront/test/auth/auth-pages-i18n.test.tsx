@@ -205,11 +205,11 @@ inBoth(
   'the password-reset acknowledgement',
   () => render(ResetRequestPage, { status: 'sent', email: 'buyer@example.com' }),
   {
-    'en-US': ['Check your inbox', 'If the address you entered matches an account', 'The link expires in 24 hours.'],
+    'en-US': ['Check your inbox', 'If the address you entered matches an account', 'The link expires in 1 hour.'],
     'pl-PL': [
       'Sprawdź skrzynkę odbiorczą',
       'Jeśli podany adres należy do konta',
-      'Link wygasa po 24 godzinach.',
+      'Link wygasa po godzinie.',
     ],
   },
 );
@@ -218,6 +218,15 @@ inBoth('the new-password form', () => render(ResetConfirmPage, { token: 'abc' })
   'en-US': ['Choose a new password', 'New password (at least 12 characters)', 'Update password'],
   'pl-PL': ['Ustaw nowe hasło', 'Nowe hasło (co najmniej 12 znaków)', 'Zmień hasło'],
 });
+
+inBoth(
+  'the new-password form after a refused link',
+  () => render(ResetConfirmPage, { token: 'abc', error: 'TOKEN_INVALID_OR_EXPIRED' }),
+  {
+    'en-US': ['This link is invalid or has expired.', 'Ask for a new link'],
+    'pl-PL': ['Ten link jest nieprawidłowy lub wygasł.', 'Poproś o nowy link'],
+  },
+);
 
 inBoth('the password-reset link without a token', () => render(ResetConfirmPage), {
   'en-US': ['Reset link missing', 'This page expects a <code>?token=</code> query parameter'],

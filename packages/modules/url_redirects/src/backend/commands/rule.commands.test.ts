@@ -290,6 +290,7 @@ describe('url_redirect.update (213 T018)', () => {
     );
     const row = h.rows[0] as UrlRedirectRule;
     row.version = 5; // someone changed it since
+    row.targetPath = '/theirs';
     const refused = await applyUndo(h.em, again.revert, ruleRevertHandlers);
     expect(refused.conflicts).toEqual([{ recordId: RULE_1, reason: 'changed_since_operation' }]);
   });

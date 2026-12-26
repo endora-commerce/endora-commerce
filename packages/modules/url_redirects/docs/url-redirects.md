@@ -465,7 +465,9 @@ written.
 
 **Undo.** Each applied file is one change in the audit log and is listed under **Imports**, where
 it can be undone: the rules it created are deleted and the ones it changed or deleted are put
-back. A rule changed since the import is left as it is and listed, and so is a rule whose old
+back. A rule changed since the import is left as it is and listed by its old address; one that a
+later import changed, or a bulk delete removed, counts as unchanged once that import or delete is
+undone, so several imports can be undone one by one, the newest first. Also left is a rule whose old
 address another redirect now uses in other capital letters on a channel that ignores case. An
 import can be undone once. The undo checks neither loops nor the per-channel limits: a rule it puts
 back may close a loop with a redirect saved after the import — the import changed `/a` → `/b` to
@@ -609,7 +611,7 @@ values before and after.
 | `GET /target-entity-types` | `url_redirects:read` | The entity types a rule's target may name: those registered by modules that are switched on |
 | `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, and its warnings, each naming the rule by its source and language |
 | `GET /imports` | `url_redirects:read` | The applied imports, newest first: file name, time, counts, and whether each can still be undone |
-| `POST /imports/:id/revert` | `url_redirects:write` | Undo an import: `{ reverted, conflicts: [{ ruleId, reason }] }` |
+| `POST /imports/:id/revert` | `url_redirects:write` | Undo an import: `{ reverted, conflicts: [{ ruleId, sourceDisplay, reason }] }` |
 | `GET /operations` | `url_redirects:read` | The bulk deletions that can still be undone, newest first: time, administrator (`requestedByAdminUserId` and `requestedByName`), count, `undoStatus`, the last undo's conflicts and `expiresAt`; 50 per page, at most 200, with a `cursor` |
 | `POST /operations/:id/undo` | `url_redirects:write` | Undo a bulk deletion: `{ operationId, undoStatus, restored, conflicts: [{ ruleId, sourceDisplay, reason, details }] }` |
 | `GET /not-found` | `url_redirects:read` | One channel's not-found log: `channelId` is required; `q`, `includeDismissed`; sort by `hits` or `lastSeenAt`; 50 per page, at most 200, with a `cursor`; `droppedLastDay` counts the paths not kept over the last day |

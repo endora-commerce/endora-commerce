@@ -312,6 +312,8 @@ Pozycja koszyka jest zamawiana po zapisanej cenie `unit_price`, dlatego ta cena 
   Zaokrąglana jest tylko wartość pozycji — cena jednostkowa × ilość — raz, połówkowo w górę, do dwóch
   miejsc: 10 000 sztuk to 125,00. Pozycja dodana przed wydaniem 0.108.0 ma cenę z dwoma miejscami i
   jest przeliczana przed złożeniem zamówienia, gdy bieżąca cena ma więcej miejsc.
+- Koszyk i zamówienie są w **domyślnej walucie** kanału sprzedaży, bez względu na walutę wybraną przez
+  kupującego w nagłówku. Gdy się różnią, mówi o tym strona produktu i koszyk.
 - Każda pozycja zapisuje w `price_source`, **skąd pochodzi jej cena**: `agreed` (cena uzgodniona w
   ofercie), `base`, `catalogue`, `buyer` albo `sale` (krok wyceny w cennikach, który ją ustalił);
   na pozycji wycenionej przed wprowadzeniem cenników pole ma wartość `null`. Złożenie zamówienia

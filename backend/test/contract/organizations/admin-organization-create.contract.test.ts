@@ -8,6 +8,7 @@ import {
 } from '../../helpers/test-server.js';
 import { AdminRole, AdminUser, Organization } from '../../helpers/package-entities.js';
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Feature 154 — an operator creates a customer Organization and chooses its
@@ -26,9 +27,8 @@ describe('POST /api/v1/admin/organizations', () => {
   const MANAGER = `stub-orgcreate-manager-${stamp}`;
   let channelA: string;
   let channelB: string;
-  let seq = 0;
 
-  const taxId = (): string => `PL154N${stamp}${(seq++).toString().padStart(2, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
 
   function body(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return {
@@ -184,7 +184,7 @@ describe('POST /api/v1/admin/organizations', () => {
   // `specs/177-tax-id-scope/` T041d (D-290 / OD-11) — stored normalised, and a
   // second spelling of one tax ID is the same tax ID.
   it('stores the tax ID normalised and refuses another spelling of it', async () => {
-    const digits = `${stamp}77`;
+    const digits = uniqueNip();
     const res = await post(body({ taxId: `pl ${digits.slice(0, 3)}-${digits.slice(3)}` }));
     expect(res.statusCode, res.body).toBe(201);
     expect((res.json() as { data: { taxId: string } }).data.taxId).toBe(`PL${digits}`);

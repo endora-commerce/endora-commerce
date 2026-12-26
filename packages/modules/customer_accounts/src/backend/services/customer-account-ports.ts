@@ -554,7 +554,11 @@ export function createCustomerAccountMemberCommandPort(
       makeMarkCustomerAccountEmailVerifiedCommand(
         { customerAccountId, verifiedAt, ...(expectedEmail !== undefined ? { expectedEmail } : {}) },
         // Set by now: the Command stamped it, or found the first stamp and kept it.
-        (account): CustomerAccountEmailVerifiedResult => ({ customerAccountId: account.id, emailVerifiedAt: account.emailVerifiedAt! }),
+        (account, alreadyVerified): CustomerAccountEmailVerifiedResult => ({
+          customerAccountId: account.id,
+          emailVerifiedAt: account.emailVerifiedAt!,
+          alreadyVerified,
+        }),
       ),
   };
 }
