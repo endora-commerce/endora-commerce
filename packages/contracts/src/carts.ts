@@ -139,6 +139,8 @@ export const cartDroppedLineReasonSchema = z.enum([
   'removed_by_conversion',
   /** Feature 155 — the line would leave its product below a minimum (R8). */
   'below_minimum',
+  /** Issue #3376 — a bundle or a grouped set, which is added from its product page. */
+  'composite_product',
 ]);
 export type CartDroppedLineReason = z.infer<typeof cartDroppedLineReasonSchema>;
 
@@ -354,6 +356,8 @@ export const cartPreviousOrganizationSchema = z.object({
   skippedLines: z.array(cartDroppedLineSchema),
   /** The old basket was made from a quote for that Organization, so nothing came along. */
   quoteLeftBehind: z.boolean(),
+  /** The buyer's role in the new Organization does not allow creating a cart, so nothing came along. */
+  creationNotAllowed: z.boolean().default(false),
 });
 export type CartPreviousOrganization = z.infer<typeof cartPreviousOrganizationSchema>;
 
@@ -1031,8 +1035,11 @@ export interface CartSeedOptions {
 export interface CartSeedUnorderableLine {
   productId: string;
   variantId: string | null;
-  /** `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only. */
-  reason: 'unpriced' | 'quote_only';
+  /**
+   * `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only;
+   * `composite`: a bundle or a grouped set without the products it consists of.
+   */
+  reason: 'unpriced' | 'quote_only' | 'composite';
 }
 
 /**

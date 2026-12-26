@@ -101,6 +101,18 @@ describe('links to the shop open the shop of their own channel (issue #3206)', (
     expect(linkTo(email)).toBe(page);
   });
 
+  it.each([
+    ['the customer’s language while the channel offers it', 'en-US', 'en', 'password'],
+    ['the channel’s default language while it does not', 'de-DE', 'pl', 'hasł'],
+  ])('the password reset an operator starts is written in %s, and so is its page (issue #3346)', async (_case, language, prefix, word) => {
+    const { id, email } = await customer(pl, [pl]);
+    await h.em().getConnection().execute('update "customer_accounts" set "preferred_language" = ? where "id" = ?', [language, id]);
+    const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/customers/${id}/password-reset`, cookies: ADMIN });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(linkTo(email)).toBe(`https://pl.example.test/shop/${prefix}/password-reset/confirm`);
+    expect(sent.find(({ to }) => to === email)!.text!.replace(/https?:\S+/g, '')).toContain(word);
+  });
+
   it('a registered channel the company has left gives way to the default one when two others are connected', async () => {
     const { organizationId } = await customer(pl, [en, bare]);
     const port = h.container.resolve<OrganizationMailChannelPort>('organizationMailChannelPort');

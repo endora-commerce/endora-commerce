@@ -7,7 +7,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { makePriceListMergeReassignCommand } from '../commands/price-list-merge-reassign.command.js';
-import type { ResolvedPricingBumpOptions } from '../services/pricing-generation.js';
+import type { PricingBumpOptions } from '../services/pricing-generation.js';
 import { isLiveStatus, type SurfaceChange } from '../services/surface-change.js';
 
 /** The manifest key of this module's Organization participation. */
@@ -25,7 +25,7 @@ export interface PriceListMergeParticipantDeps {
    * itself, so an empty object cannot slip through and take the announcing default
    * (`PricingGeneration.bump` holds the only default).
    */
-  readonly bumpPricing: (change: SurfaceChange, options: ResolvedPricingBumpOptions) => Promise<void>;
+  readonly bumpPricing: (change: SurfaceChange, options: PricingBumpOptions) => Promise<void>;
 }
 
 /**

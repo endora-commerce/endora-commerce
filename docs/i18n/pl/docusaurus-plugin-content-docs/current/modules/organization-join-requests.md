@@ -53,7 +53,7 @@ Przy wysłaniu prośba jest raz **kierowana**:
 
 - do **administratorów firmy**, gdy `decided_by` ma wartość `organization_administrators`, firma
   jest aktywna i ma co najmniej jednego aktywnego Administratora. Każdy Administrator dostaje
-  e-mail w swoim języku z linkiem do ekranu członków w sklepie;
+  e-mail w swoim języku, o ile kanał sprzedaży go oferuje, a w przeciwnym razie w domyślnym języku kanału, z linkiem do ekranu członków w sklepie;
 - w pozostałych przypadkach do **operatora**: z powodu ustawienia, braku aktywnego
   Administratora albo nieaktywnej firmy. Operatorzy dostają powiadomienie w panelu, które
   otwiera prośbę w kolejce.

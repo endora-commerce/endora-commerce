@@ -868,6 +868,7 @@ function STRINGS(locale: string): {
       reasonNotPurchasable: t('commerce.cart.dropped.reason.notPurchasable'),
       reasonOutOfStock: t('commerce.cart.dropped.reason.outOfStock'),
       reasonNoPriceInCustomerList: t('commerce.cart.dropped.reason.noPriceInCustomerList'),
+      reasonCompositeProduct: t('commerce.cart.dropped.reason.compositeProduct'),
       reasonRemovedByConversion: t('commerce.cart.dropped.reason.removedByConversion'),
       reasonBelowMinimum: (minimum: number | undefined) => droppedBelowMinimumReason(minimum, locale),
     },
@@ -888,7 +889,8 @@ function STRINGS(locale: string): {
           : t('commerce.cart.approval.previousRejected'),
         ...(restored ? [t('commerce.cart.approval.previousRejectedRestored')] : []),
       ].join(' '),
-    previousOrganization: ({ carriedLineCount, quoteLeftBehind }) => {
+    previousOrganization: ({ carriedLineCount, quoteLeftBehind, creationNotAllowed }) => {
+      if (creationNotAllowed) return t('commerce.cart.previousOrganization.creationNotAllowed');
       if (quoteLeftBehind) return t('commerce.cart.previousOrganization.quote');
       return t(
         carriedLineCount > 0

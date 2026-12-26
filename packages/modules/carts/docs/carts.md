@@ -207,13 +207,13 @@ organization before the upgrade; nothing has to be run.
   notification is sent for it, and no activity brings it back. If it was waiting
   for approval, the request is withdrawn as soon as the buyer leaves.
 - **Permission.** A member whose role does not hold *Create and edit carts*
-  (`carts.create`) gets an empty basket.
+  (`carts.create`) gets an empty basket, and the cart page says why.
 - **During the checkout.** An order placed from the old basket is refused with
   `409 VERSION_CONFLICT` (`details.code`: `cart_organization_changed`), and the
   buyer is sent back to the cart.
 
 `GET /api/v1/cart` answers `previousOrganization` — `{ carriedLineCount,
-skippedLines, quoteLeftBehind }` — until the buyer changes the new basket. An
+skippedLines, quoteLeftBehind, creationNotAllowed }` — until the buyer changes the new basket. An
 organization merge moves its members' baskets itself, and they stay as they are.
 
 Placement enforces the approval: a member's basket that is not `approved` —
@@ -243,10 +243,10 @@ Each approval step sends an e-mail, after the step has been saved:
 | Cart approved (`cart_approved`) | An approver approves the basket | The member who owns the basket, naming who approved it |
 | Cart rejected (`cart_rejected`) | An approver rejects the basket | The member who owns the basket, with the reason the approver gave |
 
-- The messages are written in the default language of the store (sales channel)
-  the basket belongs to, and in English when the store has none. A customer
-  account does not record a language of its own, so the store's language is
-  the one the platform knows for its reader.
+- Each message is written in its reader's own language, the one on their
+  account, when the store (sales channel) the basket belongs to offers it, and
+  in the store's default language otherwise. Two approvers of one basket can
+  each get it in a different language.
 - The subject and body of each message ship in English and Polish and can be
   edited per language and per store, or switched off, on the e-mail templates
   screen (group *carts*). The messages carry no link: the reader signs in to
@@ -264,9 +264,9 @@ Each approval step sends an e-mail, after the step has been saved:
 | Verb + Path | Purpose |
 | --- | --- |
 | `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `vat` (see *Line prices*). Not gated by any permission |
-| `POST /api/v1/cart/items` | Add line item (200-line cap enforced) — `carts.create` for a signed-in member; a guest is not judged |
-| `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete) — as above |
-| `DELETE /api/v1/cart/items/:itemId` | Remove line — as above |
+| `POST /api/v1/cart/items` | Add line item (200-line cap enforced); answers the lines at their stored prices, without the discount and the VAT, which the next `GET /api/v1/cart` shows — `carts.create` for a signed-in member; a guest is not judged |
+| `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete); answers the basket as `GET /api/v1/cart` does, the discount and the VAT included — permission as above |
+| `DELETE /api/v1/cart/items/:itemId` | Remove line; answers the basket, as above — permission as above |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Push line to a Purchase List — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Explicit page-open ping; bumps `last_activity_at` and reactivates an abandoned cart |
 | `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`); each carries `unitPrice`, the net price the catalogue shows this basket's buyer (`null` for a product sold on request only, or when the prices could not be read; the lowest one, with `priceVariesByVariant`, where variants differ), and `vatRate`, the VAT rate this basket is charged for the product |
@@ -339,6 +339,13 @@ price for the line's **current** quantity:
   refused with `422 CART_PRODUCT_UNPRICED` — the buyer can ask for a quote
   instead. A product sold on request only is refused with
   `400 CART_PRODUCT_QUOTE_ONLY`.
+- A **bundle** or a **grouped product** is sold as the products it contains: its
+  product page adds one line for each. The set itself is refused on every way
+  into the cart with `422 CART_PRODUCT_COMPOSITE` (`details.productId`,
+  `details.productType`), because a line of the set alone would not say what to
+  ship. Quick order reports the line, a shopping list and a reorder leave it out
+  and name it (`composite_product`). A line from an accepted quote, and one that
+  was in a cart before this rule, stay.
 - A line seeded from an accepted quote keeps the agreed price only while it
   holds the agreed quantity. At any other quantity it is priced from the price
   books, and it gets the agreed price back at the agreed quantity.

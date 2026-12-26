@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
+import { CUSTOMER_ACCOUNT_CREATED_EVENT } from '@endora-commerce/contracts';
 import type {
   CartShoppingListRegistryPort,
   CartWritePort,
@@ -134,8 +135,8 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
-   * Eagerly provision a "Default" shopping list when an org-attached customer is
-   * created — registration, admin direct-create, invitation accept — so the list
+   * Eagerly provision a "Default" shopping list when a customer account is
+   * created, whichever way (issue #2654: a private customer's too), so the list
    * exists immediately instead of only on first storefront read. `ensureDefault`
    * is idempotent, so a redundant event is harmless.
    *
@@ -143,7 +144,7 @@ export function registerModule(ctx: ModuleContext): void {
    * `shopping_lists` still created rows in its own tables while every route that
    * could show them refused (issue #107).
    */
-  ctx.subscribe('customer_account.created.v1', async (payload) => {
+  ctx.subscribe(CUSTOMER_ACCOUNT_CREATED_EVENT, async (payload) => {
     const { customerAccountId, organizationId } = payload as {
       customerAccountId: string;
       organizationId: string;

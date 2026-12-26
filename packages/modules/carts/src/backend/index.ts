@@ -277,12 +277,8 @@ export function registerModule(ctx: ModuleContext): void {
               organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
               // FR-033 — the "submitted" e-mail goes to the holders of `carts.approve`.
               permissions: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
-              channelLanguage: async (salesChannelId) =>
-                (
-                  await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(
-                    salesChannelId,
-                  )
-                )?.defaultLanguage ?? null,
+              channelById: (salesChannelId) =>
+                lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId),
               log: (message, context) => ctx.log.warn(context, message),
             }),
           ),
@@ -706,6 +702,7 @@ function buyingForRoutes(
   return {
     set: service.set.bind(service),
     resetIfUnusable: service.resetIfUnusable.bind(service),
+    stillUsable: service.stillUsable.bind(service),
     available: () => effectiveState.isPresent('related_payers'),
     payerName: async (organizationId: string) =>
       (await lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort').findById(organizationId))?.name ?? '',
