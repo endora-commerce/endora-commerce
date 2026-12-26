@@ -73,10 +73,10 @@ R17.
 
 | Trigger | Marked |
 | --- | --- |
-| book patch (priority, dates, audience, channel set), members, activate, draftify, status flip by the sweeper | when the book was or is `active`/`scheduled`: the products its rows select, in the profiles containing it — a buyer book's profiles; an everyone book's profiles of its currency on its channels (before ∪ after); a base book's every profile of its currency. A name-only patch marks nothing |
+| book patch (priority, dates, audience, channel set), members, activate, draftify, status flip by the sweeper | nothing when the book is out of force before and after, or stays in force and only its dates or members changed (issue #3366, below); otherwise the products its rows select, in the profiles containing it — a buyer book's profiles; an everyone book's profiles of its currency on its channels (before ∪ after); a base book's every profile of its currency. A name-only patch marks nothing |
 | book create, duplicate | nothing: the new book is a draft |
 | book delete | as a patch, from the rows read before the delete; the buyer profiles whose vector holds the book are dropped |
-| row batch | the products the removed, replaced and written rows select, in the profiles containing the book |
+| row batch | nothing when the book is out of force; otherwise the products the removed, replaced and written rows select, in the profiles containing the book |
 | base prices (`setBasePrices`, `priceBookWritePort`) | the product, in every profile of the written currencies |
 | `product.created/updated/archived/deleted.v1` | the product, in every profile |
 | `category.updated.v1` | the products assigned both to a category whose display mode is `none` and to one with another mode, when the changed category is one of the two or above one of them, in every profile; otherwise nothing (issue #3323: no amount reads a category's name, parent, order or state, but the parent and the order rank the display modes). With more than 200 display modes set on categories, the products of the category's subtree |
@@ -99,6 +99,15 @@ for it**; every other buyer answers what the everyone profile answers, before an
 earlier text's "the everyone profiles of that currency, for the product (and every profile whose
 rows are percentages of it)" for base prices was too narrow; this is the narrowest correct set and
 contains it.
+
+**Only what can move a price now** (issue #3366). `marksOf` compares the book before and after the
+write. Out of force before and after: nothing, because the sweep marks the book at its start. In force
+before and after, with the same rows, priority and audience kind: only the profiles of the channels it
+joined or left. Everything else, and every case that is not certain, is marked as the table says. The
+standing of a book is read from its status under the row's lock, because the sweep marks exactly when
+it moves the status: a start or end that has passed and has not been swept is uncertain, and so is one
+within a minute. The sweep writes its marks in the transaction that moves the status. The
+`SurfaceChange` stays whole, so the announcement built from it does too.
 
 **Whole-profile marks.** A change whose selection is an attribute-only or an all-products row (it
 may select any product), a change concerning more than 10 000 products, a channel event and the

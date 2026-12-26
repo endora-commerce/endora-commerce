@@ -351,6 +351,14 @@ too slow, so price sorting and price-range filtering read a precomputed **price 
   a product or category display-mode override marks the product, or the products of the category's
   subtree, in every profile, because a product whose own step is `none` is left out of the surface
   (below). Deleting a book also drops the buyer profiles whose vector holds it. When the marking itself fails, every profile is marked whole.
+- **A book marks only when its change can move a price now** (`marksOf` in `surface-change.ts`). A
+  book out of force before and after a write marks nothing: its rows, dates, priority, audience and
+  channels wait for the sweep that starts it. While a book stays in force, new dates and new audience
+  members mark nothing either, and a new channel set marks only the profiles of the channels it
+  joined or left. Whether a book is in force is read from its status under the row's lock, not from
+  its dates alone, and decided after the commit; a book whose start or end has come but has not been
+  swept yet, or is within a minute, counts as uncertain and is marked whole. The `SurfaceChange`
+  stays complete in every case, so `price_lists.catalogue_prices_changed` is announced as before.
 - The **worker** consumes the BullMQ queue `price_lists.surface` (one coalesced job id, three
   attempts with exponential backoff), attached with `ctx.worker` so it stops with the module, and
   runs only in a process that consumes queues (`BACKEND_ROLE` unset, `all` or `worker`) with a queue
@@ -397,7 +405,11 @@ products, 1 000 organizations): the figures are in `specs/pricing/read-paths-and
 `PriceListStatusWorker.sweep()` runs every five minutes in the API process (an in-process interval,
 skipped while the module is absent) and moves a book's **status** — `scheduled → active` at its
 start, `active → expired` at its end — for the admin's display. It decides no price: applicability
-is evaluated at request time. A sweep that flips a book bumps the pricing generation. The test-only
+is evaluated at request time. A sweep that flips a book bumps the pricing generation. It is what
+marks the price surface at a book's start and end, so it writes the marks in the transaction that
+flips the status: a sweep cut short leaves both to the next one, and a start or end that passed while
+the server was down is marked by the first sweep after it. A module that writes the status of a book
+itself has to mark the surface itself too. The test-only
 hook is `POST /api/v1/admin/price-books/internal/sweep`. A `PATCH` that moves an `active` or
 `scheduled` book's dates re-decides its status as activation does (`expired` once ended, `scheduled`
 before its start, `active` otherwise), so a book moved to a future start is `scheduled` and the
@@ -711,6 +723,7 @@ replacement.
 | The worked-example vectors (E1–E3, precedence, sale, priority, quantity tiers, audiences, channels, surcharges, variants) | `backend/test/integration/price_lists/worked-examples/` |
 | Exhaustive precedence, the resolver's order key and properties | `src/backend/services/precedence.test.ts`, `book-resolver.test.ts` |
 | Every surface agrees; batch = single; sorted order = cards | `backend/test/integration/price_lists/pricing-surfaces-agree.test.ts`, `listing-prices-batch.test.ts`, `line-prices-batch.test.ts`, `price-surface-identity.test.ts` |
+| What a changed price book marks, against a full rebuild | `backend/test/integration/price_lists/price-surface-list-changes.test.ts`, `src/backend/services/surface-change.test.ts` |
 | Cart read = placement | `backend/test/integration/carts/cart-read-equals-placement.test.ts` |
 | Admin API, scope, versions, dry run, removed routes | `backend/test/contract/price_lists/` |
 | The module write ports | `backend/test/integration/price_lists/price-book-write-port.test.ts`, `price-book-row-write-port.test.ts`, `src/backend/services/price-book-row-write.test.ts` |
