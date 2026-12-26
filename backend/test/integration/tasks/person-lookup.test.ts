@@ -1,0 +1,136 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  TaskDetailResponseSchema,
+  TaskPersonLookupResponseSchema,
+  type TaskDetail,
+  type TaskPerson,
+} from '@endora-commerce/contracts';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { AdminUser } from '../../helpers/package-entities.js';
+import { seedCrmAdmin } from '../../helpers/seed-crm.js';
+
+/**
+ * `GET /tasks/lookups/people` — whom the Tasks list may be filtered by (issue
+ * #502): the assignees and Creators of the Tasks the caller may see, by name,
+ * for a reader of Tasks, and never an e-mail address.
+ */
+describe('tasks — the people the list is filtered by (#502)', () => {
+  let h: BackendServerHandle;
+  type Person = { cookies: { b2b_session: string }; adminUserId: string; undo: () => void };
+  const people: Record<'reader' | 'creator' | 'assignee' | 'left' | 'nameless' | 'idle' | 'secret' | 'outsider', Person> =
+    {} as never;
+  const API = '/api/v1/admin/tasks';
+  /** In every name this file gives, so a search meets only its own people. */
+  const token = `plk${randomUUID().replace(/-/g, '').slice(0, 10)}`;
+  const createdTasks: string[] = [];
+
+  const call = (method: 'GET' | 'POST' | 'DELETE', path: string, cookies: Record<string, string>, payload?: unknown) =>
+    h.app.inject({ method, url: `${API}${path}`, cookies, ...(payload ? { payload: payload as Record<string, unknown> } : {}) });
+
+  async function create(cookies: Record<string, string>, body: Record<string, unknown>): Promise<TaskDetail> {
+    const response = await call('POST', '', cookies, { title: `${token} task`, ...body });
+    expect(response.statusCode, response.body).toBe(201);
+    const { data } = TaskDetailResponseSchema.parse(response.json());
+    createdTasks.push(data.id);
+    return data;
+  }
+
+  async function rename(who: Person, change: Partial<Pick<AdminUser, 'firstName' | 'lastName' | 'status'>>): Promise<void> {
+    await h.em().nativeUpdate(AdminUser, { id: who.adminUserId }, change);
+  }
+
+  async function lookup(query: string, cookies = people.reader.cookies): Promise<TaskPerson[]> {
+    const response = await call('GET', `/lookups/people?${query}`, cookies);
+    expect(response.statusCode, response.body).toBe(200);
+    // Not one address, whatever the shape says.
+    expect(response.body).not.toContain('@');
+    for (const row of (response.json() as { data: object[] }).data) expect(Object.keys(row).sort()).toEqual(['id', 'name']);
+    return TaskPersonLookupResponseSchema.parse(response.json()).data;
+  }
+  const ids = (rows: TaskPerson[]) => rows.map((row) => row.id);
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    const seed = (label: string, permissions: string[]) => seedCrmAdmin(h.em(), `plk-${label}`, permissions);
+    people.reader = await seed('reader', ['tasks:read']);
+    people.creator = await seed('creator', ['tasks:read', 'tasks:write']);
+    people.assignee = await seed('assignee', ['tasks:read']);
+    people.left = await seed('left', ['tasks:read']);
+    people.nameless = await seed('nameless', ['tasks:read']);
+    people.idle = await seed('idle', ['tasks:read']);
+    people.secret = await seed('secret', ['tasks:read', 'tasks:write']);
+    people.outsider = await seed('outsider', ['orders:read']);
+    await rename(people.creator, { firstName: 'Łucja', lastName: token });
+    await rename(people.assignee, { firstName: 'Anna', lastName: token });
+    await rename(people.left, { firstName: 'Bogdan', lastName: token });
+    await rename(people.nameless, { firstName: '', lastName: '' });
+    await rename(people.idle, { firstName: 'Idle', lastName: token });
+    await rename(people.secret, { firstName: 'Secret', lastName: token });
+    await create(people.creator.cookies, {
+      assigneeIds: [people.assignee.adminUserId, people.left.adminUserId, people.nameless.adminUserId],
+    });
+    await create(people.secret.cookies, { private: true });
+    await rename(people.left, { status: 'inactive' });
+  });
+
+  afterAll(async () => {
+    if (createdTasks.length > 0) {
+      await h.em().getConnection().execute(`delete from "tasks" where "id" in (${createdTasks.map(() => '?').join(',')})`, createdTasks);
+    }
+    for (const person of Object.values(people)) person.undo();
+    await teardownBackendServer(h);
+  });
+
+  it('names the assignees and Creators of the Tasks the reader may see, somebody deactivated among them', async () => {
+    expect((await lookup(`q=${token}`)).map((row) => row.name)).toEqual([`Anna ${token}`, `Bogdan ${token}`, `Łucja ${token}`]);
+  });
+
+  it('leaves out the Creator of a private Task, whom only that Creator is told', async () => {
+    const hidden = people.secret.adminUserId;
+    expect(ids(await lookup(`q=${token}`))).not.toContain(hidden);
+    expect(await lookup(`id=${hidden}`)).toEqual([]);
+    expect(ids(await lookup(`q=${token}`, people.secret.cookies))).toContain(hidden);
+  });
+
+  it('searches names without regard to case or diacritics, and never the e-mail address', async () => {
+    expect(ids(await lookup(`q=${encodeURIComponent(`LUCJA ${token}`)}`))).toEqual([people.creator.adminUserId]);
+    const { email } = await h.em().findOneOrFail(AdminUser, { id: people.assignee.adminUserId });
+    expect(await lookup(`q=${encodeURIComponent(email)}`)).toEqual([]);
+    expect(await lookup(`q=${encodeURIComponent(email.split('@')[0]!)}`)).toEqual([]);
+  });
+
+  it('names people by id, and leaves out an id nobody has', async () => {
+    const found = await lookup(`id=${people.left.adminUserId}&id=${randomUUID()}&id=${people.assignee.adminUserId}`);
+    expect(ids(found)).toEqual([people.assignee.adminUserId, people.left.adminUserId]);
+  });
+
+  it('gives somebody without a name a neutral label, in the reader’s language', async () => {
+    expect(await lookup(`id=${people.nameless.adminUserId}`)).toEqual([
+      { id: people.nameless.adminUserId, name: 'Administrator without a name' },
+    ]);
+    await h.em().nativeUpdate(AdminUser, { id: people.reader.adminUserId }, { preferredLanguage: 'pl' });
+    expect((await lookup(`id=${people.nameless.adminUserId}`))[0]?.name).toBe('Administrator bez nazwy');
+    await h.em().nativeUpdate(AdminUser, { id: people.reader.adminUserId }, { preferredLanguage: null });
+  });
+
+  it('answers twenty at most, in name order', async () => {
+    const many: Person[] = [];
+    for (let n = 0; n < 21; n += 1) {
+      const person = await seedCrmAdmin(h.em(), `plk-many-${n}`, ['tasks:read']);
+      await rename(person, { firstName: `Many${String(n).padStart(2, '0')}`, lastName: `x${token}` });
+      many.push(person);
+    }
+    await create(people.creator.cookies, { assigneeIds: many.slice(0, 11).map((person) => person.adminUserId) });
+    await create(people.creator.cookies, { assigneeIds: many.slice(11).map((person) => person.adminUserId) });
+    const found = await lookup(`q=${encodeURIComponent(`x${token}`)}`);
+    expect(ids(found)).toEqual(many.slice(0, 20).map((person) => person.adminUserId));
+    for (const person of many) person.undo();
+  });
+
+  it('is for readers of Tasks, and takes a search or ids, not both', async () => {
+    expect((await call('GET', '/lookups/people', people.outsider.cookies)).statusCode).toBe(403);
+    expect((await call('GET', `/lookups/people?q=a&id=${randomUUID()}`, people.reader.cookies)).statusCode).toBe(400);
+    expect((await call('GET', '/lookups/people?id=anna', people.reader.cookies)).statusCode).toBe(400);
+  });
+});

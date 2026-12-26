@@ -95,18 +95,21 @@ device you sign in from, and so are the filters you set while switching.
   was. Without the permission to change tasks the board can be viewed but not
   moved.
 - **Filters**, the same for the list and the board. Always shown: a search by
-  number or title, status, assignees (anyone, you, or nobody), due from and
+  number or title, status, assignees (anyone, you, nobody, or a person found by name), due from and
   until, and only overdue tasks. *More filters* opens the rest — open or
-  closed, created by (anyone or you), priority, tags (every one chosen), only
+  closed, created by (anyone, you, or a person found by name), priority, tags (every one chosen), only
   sub-tasks, only top-level tasks or only tasks with sub-tasks, only your
   drafts, only private tasks, and the task custom fields marked as list
   filters — and, while it is closed, says how many of them are in use. A *Tasks* panel's *Show in the task list* opens the list of
-  one record's tasks, with *Show all tasks* to go back.
+  one record's tasks, with *Show all tasks* to go back. The people offered are those who
+  created, or are assigned to, a task you may see — somebody deactivated since
+  included — by name only, never by e-mail address.
 - **Saved views** keep a set of filters under a name, for you alone or shared
   with everyone who may view tasks, and apply to the list and the board alike.
   Only the person who saved a view, or a platform administrator, may change or
-  delete it. A view that names a status, priority, tag or person that no longer
-  exists still opens, leaving that value out and saying so.
+  delete it. A view that names a status, priority or tag that no longer exists
+  still opens, leaving that value out and saying so. A person who is on no task
+  you may see is shown as *Unknown person*.
 
 **My tasks** (`/tasks/mine`) is your own open work: the published tasks
 assigned to you that are not closed, the soonest due first and those without a
@@ -483,6 +486,7 @@ does not exist.
 | `POST /:id/links`; `DELETE /:id/links/:linkId` | `tasks:write` | `{ kind, id }` → `201` a new link, `200` the existing one; `422` `TASK_LINK_INVALID`. |
 | `GET`, `POST /:id/reminders`; `DELETE /:id/reminders/:reminderId` | `tasks:read` to list, `tasks:write` to add | `{ remindAt }` or `{ offsetMinutes }`, and `recipientIds`; `422` `TASK_REMINDER_INVALID`. Its creator, or a holder of `tasks:write`, removes one. |
 | `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`: `tasks:read`) | The pickers: assignees, people to mention, the `@@` document list (groups `order`, `quote_request`, `task`, `opportunity`, `project`, each for its readers while its module is on), link targets, and projects with their stages. |
+| `GET /lookups/people` | `tasks:read` | Whom the list may be filtered by: `?q=` (part of a name) or `?id=` (at most 20, not both) → `{ data: { id, name }[] }`, at most 20 — the creators and assignees of the tasks the caller may see. Never an e-mail address: somebody without a name gets a neutral label, and an id that is not among them is left out. |
 | `GET /custom-field-filters` | `tasks:read` | The task custom fields usable as list filters. |
 | `GET /workflow`; `POST /statuses`; `PUT /statuses/order`; `PATCH`, `DELETE /statuses/:code`; `PUT /transitions` | `tasks:read` to read, `tasks:configure` to change | Every write answers the whole workflow; `422` `TASK_WORKFLOW_INVALID` (`details.rule`); removing a status in use needs `?replacement=`; `409` `TASK_STATUS_IN_USE_TOO_MANY` above 5,000 tasks. `PUT /statuses/order` takes `{ orderedCodes }`, every configured status exactly once in the new order; anything else — a code that is not configured, a status left out or named twice — answers `409` `ORDER_STALE`, and the list should be reloaded. `PUT /priorities/order` is the same for priorities. |
 | `GET`, `POST /priorities`; `PUT /priorities/order`; `PATCH`, `DELETE /priorities/:code` | `tasks:read` to read, `tasks:configure` to change | As statuses; `replacement` may be `none`. |
