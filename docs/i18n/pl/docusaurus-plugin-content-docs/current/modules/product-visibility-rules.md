@@ -26,8 +26,8 @@ czego przygotowywać. Jedna odmowa dostarczana obok niego nie należy do tego mo
 niezależnie od tego, czy jest włączony: kontekst klienta wywołujący port poleceń zapytań ofertowych
 jest odrzucany (zob. [Kontekst klienta w porcie zapytań ofertowych](#quote-port-customer-context)).
 
-**Skonfiguruj go zaraz po pierwszym włączeniu.** Od tej chwili każda rola, która obsługuje zapytania
-ofertowe (ma `rfqs:handle` albo `rfqs:read` — tylko do odczytu), nie jest przypisana i nie ma żadnego z
+**Skonfiguruj go zaraz po pierwszym włączeniu.** Od tej chwili każda rola, która ogląda lub obsługuje
+zapytania ofertowe (ma `rfqs:handle` albo `rfqs:read` — tylko do odczytu), nie jest przypisana i nie ma żadnego z
 [uprawnień znoszących ograniczenie](#self-lifting-permissions), **nie widzi żadnych produktów**,
 dopóki nie zostanie przypisana. Administratorzy, którzy konfigurują moduł, mają
 `product_visibility:manage`, więc przez cały czas widzą wszystko. Ekran konfiguracji pokazuje role
@@ -37,7 +37,7 @@ w tym stanie jako „Brak kategorii — nie widzi żadnych produktów”.
 
 Przełącznik aktywacji jest na **Platforma → Moduły**. Jego opis mówi, co robi przełącznik:
 
-> Włączenie działa od razu: rola obsługująca zapytania ofertowe, która nie ma przypisania, nie widzi
+> Włączenie działa od razu: rola oglądająca lub obsługująca zapytania ofertowe, która nie ma przypisania, nie widzi
 > żadnych produktów, dopóki nie zostanie przypisana. Wyłączenie znosi wszystkie ograniczenia
 > produktów: każda ograniczona rola widzi wszystkie produkty, dopóki moduł jest wyłączony.
 > Konfiguracja zostaje zachowana.
@@ -161,8 +161,8 @@ odrzucane kodem `409 VISIBILITY_CATEGORY_IN_USE` z nazwami ról.
 ### Przypisania ról {#role-mappings}
 
 Przypisz każdą rolę do jednej kategorii, do **bez ograniczeń** albo do niczego. Usunięcie
-przypisania roli obsługującej zapytania ofertowe (z uprawnieniem `rfqs:handle` albo `rfqs:read`) najpierw pyta: „Ta
-rola obsługuje zapytania ofertowe. Dopóki nie zostanie ponownie przypisana, nie będzie widzieć
+przypisania roli oglądającej lub obsługującej zapytania ofertowe (z uprawnieniem `rfqs:handle` albo `rfqs:read`) najpierw pyta: „Ta
+rola ogląda lub obsługuje zapytania ofertowe. Dopóki nie zostanie ponownie przypisana, nie będzie widzieć
 żadnych produktów.” Usunięcie przypisania każdej innej roli działa od razu. Przypisanie działa od
 następnego żądania jej użytkowników; nikt nie musi logować się ponownie.
 

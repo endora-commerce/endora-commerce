@@ -24,8 +24,8 @@ nothing to prepare before the first enable. One refusal that ships beside it is 
 and applies whether it is on or off: a customer context calling the quote request command port is
 refused (see [The customer context on the quote port](#quote-port-customer-context)).
 
-**Configure it right after you first switch it on.** From that moment, every role that handles
-quote requests (holds `rfqs:handle` or the read-only `rfqs:read`), is not mapped and holds none of the
+**Configure it right after you first switch it on.** From that moment, every role that views or
+handles quote requests (holds `rfqs:handle` or the read-only `rfqs:read`), is not mapped and holds none of the
 [self-lifting permissions](#self-lifting-permissions) sees **no products** until it is mapped. The
 administrators who configure the module hold `product_visibility:manage`, so they see everything
 throughout. The configuration screen lists the roles in that state as "No category — sees no
@@ -35,7 +35,7 @@ products".
 
 The activation control is on **Platform → Modules**. Its description says what the switch does:
 
-> Switching it on applies at once: a role that handles quote requests and is not mapped sees no
+> Switching it on applies at once: a role that views or handles quote requests and is not mapped sees no
 > products until it is mapped. Switching it off lifts every product restriction: every restricted
 > role sees all products while it is off. The configuration is kept.
 
@@ -155,7 +155,7 @@ The platform ships no categories. Deleting a category a role is mapped to is ref
 ### Role mappings {#role-mappings}
 
 Map each role to one category, to **unrestricted**, or to nothing. Removing the mapping of a role
-that handles quote requests (holds `rfqs:handle` or `rfqs:read`) asks first: "This role handles quote requests.
+that views or handles quote requests (holds `rfqs:handle` or `rfqs:read`) asks first: "This role views or handles quote requests.
 Until it is mapped again it will see no products." Removing any other role's mapping applies at
 once. A mapping applies from its users' next request; nobody has to sign in again.
 

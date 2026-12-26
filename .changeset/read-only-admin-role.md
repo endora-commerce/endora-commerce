@@ -30,6 +30,8 @@ refuses (#3238).
   either sees no products, on the quote's line data too, and the roles overview says so.
   `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS` lists both codes; the single
   `PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION` stays as it was.
+  The product visibility screens and the module's description now say "views or handles quote
+  requests".
 - The CRM, Projects and Tasks panels and links on a quote request read it with `rfqs:read` or
   `rfqs:handle`. Linking a quote request, the pickers that offer one to link, creating an
   opportunity linked to one and adding a task from its panel stay on `rfqs:handle`.
