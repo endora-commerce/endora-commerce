@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { AppLanguageContext } from '@endora-commerce/admin-kit/i18n';
 import { adminSession, renderWithSession } from '../../helpers/render-with-session';
 
 /**
@@ -66,6 +67,15 @@ beforeEach(() => {
       return { data: [{ id: '00000000-0000-4000-8000-00000000c001', code: 'retail', name: { 'en-US': 'Retail' }, active: true, systemDefault: true }] };
     }
     if (url.startsWith('/api/v1/admin/organizations')) return { data: [], meta: { page: 1, pageSize: 20, total: 0 } };
+    if (url.startsWith('/api/v1/dictionary')) {
+      return {
+        data: {
+          countries: [
+            { code: 'PL', label: 'Poland', alpha3Code: 'POL', numericCode: '616', region: 'europe', subregion: null, dialCode: '+48', isEuMember: true, sortOrder: 1 },
+          ],
+        },
+      };
+    }
     throw new Error(`unexpected request: ${url}`);
   });
 });
@@ -127,10 +137,13 @@ describe('New organization', () => {
 
 describe('Convert to company', () => {
   function renderConvert() {
-    return renderWithSession(<ConvertToCompanyForm organizationId={ORG} defaultCountry="PL" onConverted={vi.fn()} />, {
-      session,
-      bundle,
-    });
+    return renderWithSession(
+      // The app shell provides the language `CountrySelect` labels countries in.
+      <AppLanguageContext.Provider value={{ language: 'en', setLanguage: (): void => {} }}>
+        <ConvertToCompanyForm organizationId={ORG} defaultCountry="PL" onConverted={vi.fn()} />
+      </AppLanguageContext.Provider>,
+      { session, bundle },
+    );
   }
   function fillAll(taxId: string): void {
     fill(en['convertToCompany.field.name']!, 'Acme');

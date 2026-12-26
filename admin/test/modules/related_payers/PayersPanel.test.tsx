@@ -89,6 +89,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       get: async (url: string) => {
         calls.push({ method: 'GET', url });
         if (url.endsWith('/addresses')) return { data: PAYER_ADDRESSES };
+        if (url.endsWith('/sales-channel-options')) return { data: [] };
         return { data: { asBuyer: AS_BUYER, asPayer: AS_PAYER } };
       },
       post: async (url: string, body?: unknown) => {
