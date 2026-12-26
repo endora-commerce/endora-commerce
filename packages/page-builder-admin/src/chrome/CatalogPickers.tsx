@@ -50,7 +50,7 @@ interface AdminCategory {
   parentCategoryId: string | null;
   name: Record<string, string>;
   slug: string;
-  /** The slugs the 0.117.0 upgrade replaced: a stored selection may still name one (issue #3087). */
+  /** The slugs it had before: a stored selection may still name one (issues #3087, #3088). */
   formerSlugs?: string[];
   sortOrder: number;
 }

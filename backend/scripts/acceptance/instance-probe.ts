@@ -28,6 +28,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AssertionResult } from './assertions.js';
+import { acceptancePolishTaxId } from './instance-tax-id.js';
 
 const PACKAGE_NAME = process.env['ACCEPTANCE_PACKAGE_NAME'] ?? '@endora-commerce/mod-acceptance-probe';
 // Overridable so another criterion's package can be installed by this phase
@@ -677,7 +678,7 @@ async function phaseCommandHook(): Promise<AssertionResult[]> {
           { entryPoint: 'cli' },
         );
 
-      const keptTaxId = `PL${stamp}1`;
+      const keptTaxId = acceptancePolishTaxId(`hook-kept-${stamp}`);
       const kept = await app.inject({
         method: 'POST',
         url: '/api/v1/organizations/register',
@@ -685,7 +686,7 @@ async function phaseCommandHook(): Promise<AssertionResult[]> {
       });
       const keptState = await rowsFor(keptTaxId);
 
-      const vetoTaxId = `PL${stamp}2`;
+      const vetoTaxId = acceptancePolishTaxId(`hook-veto-${stamp}`);
       const vetoed = await app.inject({
         method: 'POST',
         url: '/api/v1/organizations/register',

@@ -226,4 +226,25 @@ describe('RuleService.list — the former keys (review of #2755, nit 2)', () => 
     });
     expect(second.data.map((row) => row.source)).toEqual(items.slice(150, 350).map((item) => item.logicalPath));
   });
+
+  it('lists the keys as off while their owner redirects none of them, and filters by it (issue #3207)', async () => {
+    const calls: number[] = [];
+    let redirects = false;
+    const source = { ...formerSource([formerKey(1, ENTITY)], calls), redirectsFormerKeys: () => redirects };
+    const rules = service({
+      registry: { lookup: () => null, list: () => [{ source: source as UrlAddressSource, contributorModuleId: 'catalog' }] } as unknown as RuleServiceDeps['registry'],
+    });
+    const read = async (extra: Partial<UrlRedirectListQuery> = {}) =>
+      (await rules.list(listQuery({ origin: 'product', channelId: CHANNEL, ...extra }), { adminUserId: null })).data.map((row) => [row.enabled, row.health]);
+    const off = [[false, 'kept_by_owner_inactive']];
+    expect(await read()).toEqual(off);
+    expect(await read({ enabled: false })).toEqual(off);
+    expect(await read({ health: 'kept_by_owner_inactive' })).toEqual(off);
+    expect(await read({ enabled: true })).toEqual([]);
+    expect(await read({ health: 'kept_by_owner' })).toEqual([]);
+    redirects = true;
+    expect(await read()).toEqual([[true, 'kept_by_owner']]);
+    expect(await read({ enabled: false })).toEqual([]);
+    expect(await read({ health: 'kept_by_owner_inactive' })).toEqual([]);
+  });
 });

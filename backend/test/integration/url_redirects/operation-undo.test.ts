@@ -19,7 +19,8 @@ import { rulesLockHarness, type RulesLockHarness } from './helpers.js';
  *   own check; the undo is never rolled back and never meets `23505` (S3). Driven, not raced: the
  *   rules' lock is held on a second connection until the undo is seen waiting for it;
  * - two undos of one operation started together restore each rule once (the row lock);
- * - a rule an import created, bulk-deleted and restored is a conflict for that import's revert;
+ * - a rule an import created, bulk-deleted and restored is still that import's to undo, and so is one
+ *   a later import changed whose undo put it back; a rule edited since is a conflict;
  * - the daily maintenance deletes expired operations and clears the pre-state of imports older than
  *   180 days, in batches, with no audit entry; such an import can no longer be reverted.
  */
@@ -152,25 +153,51 @@ describe('url_redirects undo of a bulk delete, with real transactions (213 T118,
     expect(rows[0]?.n).toBe(3);
   });
 
-  it('makes a rule an import created, bulk-deleted and restored a conflict for that import\'s revert (FR-031)', async () => {
-    const tag = randomUUID().slice(0, 8);
-    const applied = await h.app.inject({
-      method: 'POST',
-      url: `${IMPORT}?fileName=undo-${tag}.csv`,
-      headers: { 'content-type': 'text/csv' },
-      cookies: ADMIN,
-      payload: `channel,source,target_type,target\n${channelCode},/imported-${tag},path,/to\n`,
+  describe('an import whose rules another undo put back (FR-031)', () => {
+    const importRule = async (source: string, target: string): Promise<string> => {
+      const applied = await h.app.inject({
+        method: 'POST',
+        url: `${IMPORT}?fileName=undo.csv`,
+        headers: { 'content-type': 'text/csv' },
+        cookies: ADMIN,
+        payload: `channel,source,target_type,target\n${channelCode},${source},path,${target}\n`,
+      });
+      expect(applied.statusCode, applied.body).toBe(200);
+      return (applied.json() as { data: { importId: string } }).data.importId;
+    };
+    const revertImport = async (importId: string) => {
+      const res = await h.app.inject({ method: 'POST', url: `${BASE}/imports/${importId}/revert`, cookies: ADMIN });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: unknown }).data;
+    };
+    const ruleIdOf = async (source: string) =>
+      (await sql<Array<{ id: string }>>(`select id from url_redirect_rules where source_path = ?`, [source]))[0]?.id;
+
+    it('is undone completely after an undone bulk deletion', async () => {
+      const source = `/imported-${randomUUID().slice(0, 8)}`;
+      const importId = await importRule(source, '/to');
+      const operationId = await deleteInBulk([(await ruleIdOf(source)) as string]);
+      expect((await undo(operationId)).statusCode).toBe(200);
+      expect(await revertImport(importId)).toEqual({ reverted: 1, conflicts: [] });
+      expect(await ruleIdOf(source)).toBeUndefined();
     });
-    expect(applied.statusCode, applied.body).toBe(200);
-    const importId = (applied.json() as { data: { importId: string } }).data.importId;
-    const [row] = await sql<Array<{ id: string }>>(`select id from url_redirect_rules where source_path = ?`, [`/imported-${tag}`]);
-    const ruleId = row?.id as string;
-    const operationId = await deleteInBulk([ruleId]);
-    expect((await undo(operationId)).statusCode).toBe(200);
-    const reverted = await h.app.inject({ method: 'POST', url: `${BASE}/imports/${importId}/revert`, cookies: ADMIN });
-    expect(reverted.statusCode, reverted.body).toBe(200);
-    expect(reverted.json().data).toEqual({ reverted: 0, conflicts: [{ ruleId, reason: 'changed_since_operation' }] });
-    expect((await h.app.inject({ method: 'GET', url: `${BASE}/rules/${ruleId}`, cookies: ADMIN })).statusCode).toBe(200);
+
+    it('is undone completely after a later import was undone, and not before', async () => {
+      const source = `/imported-${randomUUID().slice(0, 8)}`;
+      const first = await importRule(source, '/first');
+      const second = await importRule(source, '/second');
+      expect(await revertImport(second)).toEqual({ reverted: 1, conflicts: [] });
+      expect(await revertImport(first)).toEqual({ reverted: 1, conflicts: [] });
+      expect(await ruleIdOf(source)).toBeUndefined();
+
+      const kept = `/imported-${randomUUID().slice(0, 8)}`;
+      const earlier = await importRule(kept, '/first');
+      await importRule(kept, '/second');
+      expect(await revertImport(earlier)).toEqual({
+        reverted: 0,
+        conflicts: [{ ruleId: await ruleIdOf(kept), sourceDisplay: kept, reason: 'changed_since_operation' }],
+      });
+    });
   });
 
   it('deletes expired operations and clears the pre-state of imports older than 180 days, in batches, with no audit entry (T121)', async () => {

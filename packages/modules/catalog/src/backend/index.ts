@@ -109,6 +109,7 @@ import { ProductChannelScope } from './entities/product-channel-scope.entity.js'
 import { ProductContentValue } from './entities/product-content-value.entity.js';
 import { ProductUrlKey } from './entities/product-url-key.entity.js';
 import { CategoryUrlKey } from './entities/category-url-key.entity.js';
+import { CategoryFormerSlug } from './entities/category-former-slug.entity.js';
 import { CategoryUpgradeSlugRename } from './entities/category-upgrade-slug-rename.entity.js';
 import { ProductUrlRedirect } from './entities/product-url-redirect.entity.js';
 import { ProductEditorPreference } from './entities/product-editor-preference.entity.js';
@@ -2023,6 +2024,7 @@ export const entities = [
   BundleSlotOption,
   BundleSlot,
   Category,
+  CategoryFormerSlug,
   CategoryUpgradeSlugRename,
   CategoryUrlKey,
   GalleryItemLabel,

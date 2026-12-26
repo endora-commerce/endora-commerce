@@ -281,6 +281,13 @@ niczego nie zmienia, odblokowanie, przywrócenie i zapis, który nie został zat
 nie ogłaszają. Anonimizacja zachowuje własne `customer_account.anonymized.v1`. `api_keys`
 unieważnia klucze konta na wszystkie trzy.
 
+**Ogłoszenie zweryfikowanego adresu.** Gdy znacznik z `customer_account.email_verified` zostanie ustawiony
+i zatwierdzony, ogłaszane jest `customer_account.email_verified.v1`
+(`CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT`) z tymi samymi czterema polami i bez adresu. Ponowna weryfikacja
+zweryfikowanego adresu niczego nie ogłasza. Moduł, który przechowuje coś według adresu e-mail, pyta
+`customerAccountReadPort.findVerifiedByEmails(emails)` o istniejące konta, które zweryfikowały te adresy;
+konta, które tylko mają dany adres, nie ma w odpowiedzi. Tak `newsletter` wiąże swoich subskrybentów.
+
 **Kto zapisał.** Aktor jest aktorem z bieżącego kontekstu, nigdy parametrem: administrator w
 żądaniu panelu albo w `withSystemScopeActingFor`; aktor **system** w `withSystemScope` w procesie
 w tle, który nie zapisuje administratora — blokada przez system zostawia
@@ -333,7 +340,9 @@ Każde konto może zapisać język, w którym czyta jego właściciel, jako
 jak zapisuje go kanał sprzedaży, który go przechwycił (`pl-PL`, `en-US`), albo
 `null`, dopóki nie jest znany. Wiadomość o zamówieniu jest pisana w
 języku, w którym złożono zamówienie; język konta jest używany dla zamówienia,
-którego nie złożono na stronie sklepu (zob. moduł `orders`). Wewnątrz żądania nic się nie zmienia: język odpowiedzi
+którego nie złożono na stronie sklepu (zob. moduł `orders`), i dla każdej innej wiadomości do konta: o
+zapytaniu ofertowym, koszyku czekającym na zatwierdzenie, prośbie do płatnika, reklamacji bez
+zamówienia albo o samym koncie. Wewnątrz żądania nic się nie zmienia: język odpowiedzi
 nadal wynika z nagłówka `Accept-Language` żądania.
 
 **Skąd się bierze.**

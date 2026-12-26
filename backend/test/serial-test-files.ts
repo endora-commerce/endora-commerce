@@ -121,6 +121,13 @@ export const SERIAL_TEST_FILES: readonly SerialTestEntry[] = [
       'the Redis channel b2b:_i18n:translations-changed; pub/sub ignores the database index, so a ' +
       'reconcile or override write in any other worker reaches it and drops the snapshot.',
   },
+  {
+    pattern: 'test/integration/tenancy/process-start-audit.test.ts',
+    reason:
+      'Issue #120 — asserts that every audit row of a spawned CLI command is the command`s own. The ' +
+      'process subscribes to the cache announcements while it boots, and each one another worker sends ' +
+      'meanwhile is a system scope of its own, so a row of its own.',
+  },
 ];
 
 /** The patterns alone, as vitest takes them. */

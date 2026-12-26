@@ -126,6 +126,7 @@ export const core = defineMessages({
     'quickOrder.preview.addAll': 'Add all to cart',
     'quickOrder.preview.sendAsQuote': 'Send as quote request',
     'quickOrder.preview.noneMatched': 'No rows matched the catalog.',
+    'quickOrder.preview.missingHeader': 'The first row must name the columns sku and quantity, separated the same way as your rows. Add it above your rows and try again.',
     'quickOrder.preview.rejectedHeading': 'Rejected rows',
     'quickOrder.problem.no_input': 'Provide a file or paste CSV.',
     'quickOrder.problem.nothing_to_build': 'Nothing to build.',
@@ -263,6 +264,8 @@ export const core = defineMessages({
       'You will pay on collection / delivery. No further action is needed now.',
     'checkout.success.creditLimitHint':
       'This order draws on your organization’s credit limit and is now being processed.',
+    'checkout.success.payerCreditLimitHint':
+      'This order draws on the credit limit of {payer} and is now being processed.',
     'checkout.success.viewOrder': 'View order details',
     'checkout.success.allOrders': 'All orders',
     'checkout.success.continueShopping': 'Continue shopping',
@@ -361,6 +364,7 @@ export const core = defineMessages({
       'Defaults to your organization. Override for this order if needed.',
     'checkout.address.companyName': 'Company name',
     'checkout.address.taxId': 'Tax ID (NIP)',
+    'checkout.address.taxIdChecksum': 'Check the tax ID: the last digit does not match.',
     'checkout.address.companyInvoice': 'I need a company invoice',
     'checkout.address.companyInvoiceHint': 'Enter the company the invoice is issued to.',
     // `specs/182-related-payers/` — the checkout's *Paid by* choice.
@@ -376,6 +380,8 @@ export const core = defineMessages({
     'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Total to pay',
     'checkout.payer.totalsUnavailable': 'The totals for this payer could not be computed. You can still place the order: the amounts are checked again when you do.',
+    'checkout.payer.creditInsufficient': "The payer's available credit does not cover this order. Choose a different payment method or payer, or reduce the order.",
+    'checkout.payer.creditCurrency': "The payer's credit limit is held in a different currency than this order. Choose a different payment method.",
     'checkout.shipping.title': 'Delivery method',
     'checkout.shipping.empty':
       'No delivery method is available for your account on this sales channel.',
@@ -739,6 +745,7 @@ export const core = defineMessages({
     'quickOrder.preview.addAll': 'Dodaj wszystko do koszyka',
     'quickOrder.preview.sendAsQuote': 'Wyślij jako zapytanie ofertowe',
     'quickOrder.preview.noneMatched': 'Żaden wiersz nie pasuje do katalogu.',
+    'quickOrder.preview.missingHeader': 'Pierwszy wiersz musi zawierać nazwy kolumn sku i quantity, rozdzielone tak samo jak Twoje wiersze. Dodaj go nad wierszami i spróbuj ponownie.',
     'quickOrder.preview.rejectedHeading': 'Odrzucone wiersze',
     'quickOrder.problem.no_input': 'Dodaj plik albo wklej CSV.',
     'quickOrder.problem.nothing_to_build': 'Nie ma z czego utworzyć koszyka ani zapytania.',
@@ -874,6 +881,8 @@ export const core = defineMessages({
       'Płatność przy odbiorze. Żadne dalsze czynności nie są obecnie wymagane.',
     'checkout.success.creditLimitHint':
       'Zamówienie zostało rozliczone z limitu kredytowego Organizacji i jest obecnie przetwarzane.',
+    'checkout.success.payerCreditLimitHint':
+      'Zamówienie zostało rozliczone z limitu kredytowego płatnika {payer} i jest obecnie przetwarzane.',
     'checkout.success.viewOrder': 'Szczegóły zamówienia',
     'checkout.success.allOrders': 'Wszystkie zamówienia',
     'checkout.success.continueShopping': 'Kontynuuj zakupy',
@@ -950,6 +959,7 @@ export const core = defineMessages({
       'Domyślnie dane Twojej organizacji. Możesz je nadpisać dla tego zamówienia.',
     'checkout.address.companyName': 'Nazwa firmy',
     'checkout.address.taxId': 'NIP',
+    'checkout.address.taxIdChecksum': 'Sprawdź numer NIP: ostatnia cyfra się nie zgadza.',
     'checkout.address.companyInvoice': 'Chcę fakturę na firmę',
     'checkout.address.companyInvoiceHint': 'Podaj dane firmy, na którą wystawimy fakturę.',
     // `specs/182-related-payers/` — the checkout's *Paid by* choice.
@@ -965,6 +975,8 @@ export const core = defineMessages({
     'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Do zapłaty',
     'checkout.payer.totalsUnavailable': 'Nie udało się obliczyć kwot dla tego płatnika. Możesz mimo to złożyć zamówienie: kwoty zostaną wtedy sprawdzone ponownie.',
+    'checkout.payer.creditInsufficient': 'Dostępny limit płatnika nie pokrywa wartości tego zamówienia. Wybierz inną metodę płatności albo innego płatnika, lub zmniejsz zamówienie.',
+    'checkout.payer.creditCurrency': 'Limit płatnika jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności.',
     'checkout.shipping.title': 'Metoda dostawy',
     'checkout.shipping.empty':
       'Brak metody dostawy dostępnej dla Twojego konta w tym kanale sprzedaży.',

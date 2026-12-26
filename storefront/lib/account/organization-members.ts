@@ -75,10 +75,12 @@ export function memberErrorKey(code: string | undefined): MessageKey | null {
   return ERROR_KEYS[isMemberErrorCode(code) ? code : FAILED];
 }
 
-/** The sentence for `?status=invited|revoked|removed`, or `null`. */
+/** The sentence for `?status=invited|revoked|removed|role_changed`, or `null`. */
 export function memberStatusKey(status: string | undefined): MessageKey | null {
   if (status === 'invited') return 'account.members.invited';
   if (status === 'removed') return 'account.members.removed';
   if (status === 'revoked') return 'account.members.revoked';
+  // Issue #3384 — a saved role change is confirmed, as an invitation and a removal are.
+  if (status === 'role_changed') return 'account.members.roleChanged';
   return null;
 }
