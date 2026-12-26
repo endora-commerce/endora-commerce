@@ -1,9 +1,9 @@
 import { Migration } from '@mikro-orm/migrations';
 
 /**
- * Draft #2467: denominate positive surcharges; free methods remain unbound.
- * PROVISIONAL policy: use the system-default channel, refuse a missing/invalid
- * default when paid rows exist. Both choices require maintainer review before release.
+ * #2467: positive surcharges use the system-default sales channel's
+ * default_currency; free methods remain unbound. If paid legacy rows exist and
+ * that currency is missing or invalid, migration stops until the operator fixes it.
  *
  * Registration is a regeneration: run
  * `pnpm --filter backend run composer:generate` and commit the result. An
@@ -27,7 +27,7 @@ export class Migration20261214T141221PaymentMethodsSurchargeCurrency extends Mig
         if exists (select 1 from "payment_methods" where "additional_price" > 0) then
           select "default_currency" into denomination from "sales_channels" where "system_default" = true;
           if denomination is null or denomination !~ '^[A-Z]{3}$' then
-            raise exception 'Positive payment surcharges require a valid system-default channel currency';
+            raise exception 'Positive payment surcharges exist, but no valid currency was resolved. Configure the system-default sales channel and set its default_currency to a valid three-letter uppercase currency code, then retry the migration';
           end if;
           update "payment_methods" set "currency" = denomination where "additional_price" > 0;
         end if;

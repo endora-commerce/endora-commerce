@@ -6,14 +6,13 @@ import { PaymentMethod } from '../../helpers/package-entities.js';
 import { setupMigratorTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /**
- * PROVISIONAL policy characterization, not approval of a release policy.
- * Like the price-book conversion test, restore the real legacy schema before
- * inserting existing-installation data. Unlike a SQL-copy test, drive the real
- * registered migrator, including its transaction and migration-history writes.
+ * Approved #2467 policy: positive legacy surcharges use the system-default
+ * sales channel's default_currency, and missing or invalid currency fails when
+ * paid rows exist. Restore the real legacy schema before inserting old data,
+ * then drive the registered migrator including transaction and history writes.
  * This file owns a database clone because its DDL commits outside test rollback.
- * Michał must still confirm default authority and missing-default behavior.
  */
-describe('payment surcharge migration (#2467; PROVISIONAL policy)', () => {
+describe('payment surcharge migration (#2467)', () => {
   let db: TestDb;
   const target = Migration20261214T141221PaymentMethodsSurchargeCurrency.name;
   const ids = [randomUUID(), randomUUID(), randomUUID()];
@@ -84,7 +83,7 @@ describe('payment surcharge migration (#2467; PROVISIONAL policy)', () => {
     await unchangedExceptCurrency(before);
   });
 
-  it('PROVISIONAL: chooses system-default channel EUR over currencies.is_default PLN', async () => {
+  it('chooses system-default channel EUR over currencies.is_default PLN', async () => {
     await legacy(['10.25']);
     await sql('update currencies set is_default = false where is_default = true');
     await sql(`insert into currencies (code, label, symbol, is_default, is_active, sort_order, decimal_places, symbol_position, created_at, updated_at)
@@ -96,20 +95,20 @@ describe('payment surcharge migration (#2467; PROVISIONAL policy)', () => {
     expect((await rows())[0]!.currency).toBe('EUR');
   });
 
-  it('PROVISIONAL: fails actionably with paid rows and no system-default channel; permits repair and retry', async () => {
+  it('fails actionably with paid rows and no system-default channel; permits repair and retry', async () => {
     await legacy();
     await sql('update sales_channels set system_default = false where id = ?', [db.systemDefaultChannelId]);
-    await refused(/Positive payment surcharges require a valid system-default channel currency/);
+    await refused(/Configure the system-default sales channel and set its default_currency to a valid three-letter uppercase currency code, then retry the migration/);
     await sql("update sales_channels set system_default = true, default_currency = 'EUR' where id = ?", [db.systemDefaultChannelId]);
     await up();
     expect(await applied()).toBe(true);
     expect((await rows()).filter((row) => Number(row.additional_price) > 0).map((row) => row.currency)).toEqual(['EUR', 'EUR']);
   });
 
-  it.each(['eur', 'EU', '12!'])('PROVISIONAL: refuses invalid default %s without partial upgrade', async (currency) => {
+  it.each(['eur', 'EU', '12!'])('refuses invalid default %s without partial upgrade', async (currency) => {
     await legacy(['10.25']);
     await sql('update sales_channels set default_currency = ? where id = ?', [currency, db.systemDefaultChannelId]);
-    await refused(/Positive payment surcharges require a valid system-default channel currency/);
+    await refused(/Configure the system-default sales channel and set its default_currency to a valid three-letter uppercase currency code, then retry the migration/);
   });
 
   it.each([false, true])('does not require a default without paid rows (free legacy rows: %s)', async (hasFreeRows) => {
