@@ -11,6 +11,7 @@ import type { CartDroppedLine } from './cart-conversion-service.js';
 export interface AnsweredBasket {
   id: string | null;
   customerAccountId: string | null;
+  organizationId: string | null;
   salesChannelId: string | null;
   approvalStatus: string;
 }
@@ -42,6 +43,9 @@ async function rejectionInForce(em: EntityManager, basket: AnsweredBasket): Prom
     Cart,
     {
       customerAccountId,
+      // Issue #3375 — a rejection by an Organization the buyer has left is no
+      // longer theirs to answer.
+      organizationId: basket.organizationId,
       salesChannelId,
       status: 'rejected',
       rejectedAt: { $ne: null },
@@ -117,7 +121,7 @@ async function restoredInto(
 
 /**
  * Issue #755 (owner ruling 2026-11-05) — the rejected basket whose lines go
- * into `basket`, a basket just opened for its owner, or `null`.
+ * into `basket`, a basket about to be opened for its owner, or `null`.
  *
  * The rejection must still be in force ({@link previousRejectionOf}), and the
  * rejected basket must be the owner's most recent on the channel: no basket of
@@ -129,7 +133,7 @@ async function restoredInto(
  */
 export async function rejectedBasketToRestore(
   em: EntityManager,
-  basket: { id: string; customerAccountId: string; salesChannelId: string },
+  basket: { id: string; customerAccountId: string; organizationId: string | null; salesChannelId: string },
 ): Promise<Cart | null> {
   const rejected = await rejectionInForce(em, { ...basket, approvalStatus: 'not_required' });
   if (!rejected?.rejectedAt) return null;

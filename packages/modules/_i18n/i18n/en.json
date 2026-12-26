@@ -1024,6 +1024,7 @@
   "errors.UNAUTHORIZED": "Authentication is required.",
   "errors.VALIDATION_FAILED": "Request failed validation.",
   "errors.VERSION_CONFLICT": "The resource was changed by another process.",
+  "errors.VERSION_CONFLICT.cart_organization_changed": "Your organization changed while you were ordering. Review your cart and place the order again.",
   "errors.VERSION_CONFLICT.organization_version_mismatch": "The organization was changed by someone else in the meantime. Refresh the page and try again.",
   "errors.VERSION_CONFLICT.settlement_in_progress": "A return of this order is being settled. Try again in a moment.",
   "form.unsavedChanges.confirm": "You have unsaved changes. Leave this page without saving?",

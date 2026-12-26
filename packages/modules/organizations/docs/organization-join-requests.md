@@ -95,7 +95,8 @@ the approval is refused with *The selected branch is no longer available*. The d
 open and reloads the places.
 
 After the approval, the person's next request is already in the company or branch. They do not
-have to sign in again. Their basket in the personal organization stays where it is.
+have to sign in again. The products in their basket come along, with the company's prices and
+availability; one that the company cannot buy is left out and named on the cart page.
 
 ## The operator's queue {#the-operators-queue}
 

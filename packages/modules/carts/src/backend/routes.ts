@@ -49,7 +49,7 @@ import type { CartPricingRecompute, RecomputeRefusal } from './services/cart-pri
 import type { CartBuyingForService } from './services/cart-buying-for.js';
 
 /** What the routes need of *Buying for* (`specs/182-related-payers/`). */
-export interface CartBuyingForRoutes extends Pick<CartBuyingForService, 'set' | 'resetIfUnusable'> {
+export interface CartBuyingForRoutes extends Pick<CartBuyingForService, 'set' | 'resetIfUnusable' | 'stillUsable'> {
   /** Whether a payer can be named now — `related_payers` present. */
   available(): boolean;
   /** The payer's name for the cart's `buyingFor`. */
@@ -58,6 +58,7 @@ export interface CartBuyingForRoutes extends Pick<CartBuyingForService, 'set' | 
 import { agreementOf } from './services/cart-line-pricing.js';
 import { productMetaOf, type ProductMeta } from './services/cart-line-meta.js';
 import { derivePrimaryCta } from './services/cart-state-machine.js';
+import { previousOrganizationOf } from './services/cart-organization-change.js';
 import { previousRejectionOf } from './services/cart-previous-rejection.js';
 import {
   evaluateCartViewMinimums,
@@ -331,7 +332,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
    *
    * Issue #650 — and, for a signed-in buyer, with the rejection of their
    * previous basket on the channel (`previousRejectionOf`), which no state of
-   * this basket can carry.
+   * this basket can carry. Issue #3375 — and with what was carried over from
+   * the basket of an Organization they have left.
    */
   const answer = async (
     actor: {
@@ -347,7 +349,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     const previousRejection = customer
       ? await previousRejectionOf(emFactory(), payload)
       : null;
-    const answered: CartFullPayload = { ...payload, previousRejection };
+    const previousOrganization = customer ? await previousOrganizationOf(emFactory(), payload.id) : null;
+    const answered: CartFullPayload = { ...payload, previousRejection, previousOrganization };
     if (answered.primaryCta !== 'checkout' || answered.approvalStatus !== 'not_required') return { data: answered };
     if (!customer?.organizationId) return { data: answered };
     const requiresApproval = await deps.cartApprovalPolicy({
@@ -477,17 +480,39 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     },
   );
 
-  /** The full cart view (`GET /api/v1/cart`), shared with the *Buying for* and the coupon writes. */
+  /**
+   * The reply of a changed or removed line and of the coupon writes: the basket as its next read shows it,
+   * with the discount and the VAT (issue #3293). Where that read will drop the basket's payer, the
+   * reply is the short form at the stored prices: it asks for none of the payer's any more.
+   */
+  async function basketAfterWrite(request: FastifyRequest, actor: ReturnType<typeof resolveCartActor>, cart: Cart) {
+    if (cart.buyingForOrganizationId && actor.customer?.organizationId && deps.cartBuyingFor) {
+      const usable = await deps.cartBuyingFor.stillUsable(cart, {
+        buyerOrganizationId: actor.customer.organizationId,
+        customerAccountId: actor.customer.customerAccountId,
+        salesChannelId: actor.salesChannelId,
+      });
+      if (!usable) return answer(actor, serializeCart(cart, await cartService.getItems(cart.id)));
+    }
+    return fullCartView(request, actor, cart, { settles: false });
+  }
+
+  /**
+   * The full cart view (`GET /api/v1/cart`), shared with the writes. A read settles the basket: it
+   * drops a coupon that no longer applies and a *Buying for* that stopped being usable, and says so
+   * once. With `settles: false` both are left to the next read, which shows the buyer the notice.
+   */
   async function fullCartView(
     request: FastifyRequest,
     actor: ReturnType<typeof resolveCartActor>,
     cart: Cart,
+    { settles = true }: { settles?: boolean } = {},
   ): Promise<{ data: CartFullPayload }> {
     // `specs/182-related-payers/` FR-116 — a cart whose *Buying for* stopped being usable, or
     // whose link turned to the buyer's terms, returns to the buyer's own context on this read,
     // repriced, and says why.
     let buyingForReset: { reason: CartBuyingForResetReason } | null = null;
-    if (cart.buyingForOrganizationId && actor.customer?.organizationId && deps.cartBuyingFor) {
+    if (settles && cart.buyingForOrganizationId && actor.customer?.organizationId && deps.cartBuyingFor) {
       const reset = await deps.cartBuyingFor.resetIfUnusable({
         cartId: cart.id,
         subject: {
@@ -635,7 +660,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     // on the cart record and surface `couponDroppedThisRead` so the
     // storefront banner can inform the buyer.
     let couponDroppedThisRead: { code: string; reason: CouponDropReason } | null = null;
-    if (cart.appliedPromotionCode && items.length > 0) {
+    if (settles && cart.appliedPromotionCode && items.length > 0) {
       try {
         const result = await deps.cartCouponService.reevaluateOnRead(cart, items, taxRates);
         if (result.dropped) {
@@ -727,6 +752,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         },
         { language },
       );
+      // The short form (issue #3293): what follows an add reads the line count only, so the full
+      // basket here would be a cost no page needs.
       return answer(actor, serializeCart(result.cart, result.items));
     },
   );
@@ -744,7 +771,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         body.quantity,
         { language },
       );
-      return answer(actor, serializeCart(result.cart, result.items));
+      return basketAfterWrite(request, actor, result.cart);
     },
   );
 
@@ -754,7 +781,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     async (request) => {
       const actor = resolveCartActor(request);
       const result = await cartService.removeItem(actor, request.params.itemId);
-      return answer(actor, serializeCart(result.cart, result.items));
+      return basketAfterWrite(request, actor, result.cart);
     },
   );
 
@@ -881,7 +908,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         );
       }
       // Issue #3293 — the basket as its next read shows it, with the discount.
-      return fullCartView(request, actor, cart);
+      return basketAfterWrite(request, actor, cart);
     },
   );
 
@@ -896,7 +923,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     const cart = await basketFor(actor);
     if (!cart) return { data: emptyCart() };
     await deps.cartCouponService.clear(cart);
-    return fullCartView(request, actor, cart);
+    return basketAfterWrite(request, actor, cart);
   });
 
   // ── Feature 027 US3 — three conversions
@@ -1043,6 +1070,7 @@ function emptyCart(): CartFullPayload {
     updatedAt: null,
     lastActivityAt: null,
     previousRejection: null,
+    previousOrganization: null,
     vat: null,
     buyingFor: null,
     buyingForReset: null,
@@ -1099,8 +1127,8 @@ function serializeCartMini(cart: Cart, items: CartItem[]): CartMiniPayload {
  * `lineTotal`. The full view passes `recomputedPrices` — each line priced by
  * the chain placement charges by (`CartPricingRecompute`, issue #168) — and
  * `pricingRefusals`, the lines placement would refuse, which read as
- * unavailable at their stored price; the mutation answers pass neither and
- * return the stored `unitPrice`.
+ * unavailable at their stored price; the short answer (an added line) passes neither
+ * and returns the stored `unitPrice`.
  */
 
 function serializeCart(
@@ -1110,7 +1138,7 @@ function serializeCart(
   couponDroppedThisRead: { code: string; reason: CouponDropReason } | null = null,
   productMeta: Map<string, ProductMeta> = new Map(),
   application: PromotionApplication | null = null,
-  /** Feature 155 — the full view's per-line minimum flags; absent on the mutation answers. */
+  /** Feature 155 — the per-line minimum flags; absent on the answer of an added line. */
   minimumViews: Map<string, CartLineMinimumView> | null = null,
   /**
    * Issue #168 — lines the placement chain gives no orderable price: they read
@@ -1118,8 +1146,8 @@ function serializeCart(
    */
   pricingRefusals: Map<string, RecomputeRefusal> | null = null,
   /**
-   * Issue #436 — each line's VAT rate (a fraction) by cart item id; absent on
-   * the mutation answers, which carry no VAT.
+   * Issue #436 — each line's VAT rate (a fraction) by cart item id; absent
+   * when a rate could not be resolved and on the answer of an added line.
    */
   taxRates: Map<string, number> | null = null,
   /** `specs/182-related-payers/` FR-110 — the cart's *Buying for*, or `null`. */
@@ -1235,6 +1263,7 @@ function serializeCart(
     lastActivityAt: cart.lastActivityAt.toISOString(),
     // Issue #650 — a read of other baskets, made by `answer()`.
     previousRejection: null,
+    previousOrganization: null,
     vat: vat
       ? {
           currency,

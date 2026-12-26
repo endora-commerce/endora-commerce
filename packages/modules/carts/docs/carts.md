@@ -185,6 +185,36 @@ not re-run after the member empties the restored basket, and it does not carry
 the coupon over — the member applies it again. A member whose role no longer
 holds *Create and edit carts* (`carts.create`) gets nothing restored, and is
 still told about the rejection. The rejected basket itself is left as it was.
+The new basket and its lines are written together, so no read shows it empty
+first.
+
+## When the buyer changes organization {#when-the-buyer-changes-organization}
+
+The basket in use always belongs to the buyer's current organization. After an
+approved join request, an assignment by an operator or a detachment, the next
+cart read closes the basket of the organization they left and opens one for the
+current organization. This also happens to a basket that was left in the wrong
+organization before the upgrade; nothing has to be run.
+
+- **What comes along.** Product, variant, packaging unit and quantity, each line
+  added as the buyer would add it now: checked for availability and priced for
+  the new organization. A line that cannot be bought there is left out and named
+  on the cart page.
+- **What does not.** The coupon, the payer, an approval, an agreed price. A
+  basket made from a quote brings nothing, because the quote belongs to the
+  previous organization; the cart page says so.
+- **The old basket** stays with the previous organization as `abandoned`. No
+  notification is sent for it, and no activity brings it back. If it was waiting
+  for approval, the request is withdrawn as soon as the buyer leaves.
+- **Permission.** A member whose role does not hold *Create and edit carts*
+  (`carts.create`) gets an empty basket.
+- **During the checkout.** An order placed from the old basket is refused with
+  `409 VERSION_CONFLICT` (`details.code`: `cart_organization_changed`), and the
+  buyer is sent back to the cart.
+
+`GET /api/v1/cart` answers `previousOrganization` — `{ carriedLineCount,
+skippedLines, quoteLeftBehind }` — until the buyer changes the new basket. An
+organization merge moves its members' baskets itself, and they stay as they are.
 
 Placement enforces the approval: a member's basket that is not `approved` —
 never sent, awaiting an approver, or rejected — is refused when the order is
@@ -234,9 +264,9 @@ Each approval step sends an e-mail, after the step has been saved:
 | Verb + Path | Purpose |
 | --- | --- |
 | `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `vat` (see *Line prices*). Not gated by any permission |
-| `POST /api/v1/cart/items` | Add line item (200-line cap enforced) — `carts.create` for a signed-in member; a guest is not judged |
-| `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete) — as above |
-| `DELETE /api/v1/cart/items/:itemId` | Remove line — as above |
+| `POST /api/v1/cart/items` | Add line item (200-line cap enforced); answers the lines at their stored prices, without the discount and the VAT, which the next `GET /api/v1/cart` shows — `carts.create` for a signed-in member; a guest is not judged |
+| `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete); answers the basket as `GET /api/v1/cart` does, the discount and the VAT included — permission as above |
+| `DELETE /api/v1/cart/items/:itemId` | Remove line; answers the basket, as above — permission as above |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Push line to a Purchase List — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Explicit page-open ping; bumps `last_activity_at` and reactivates an abandoned cart |
 | `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`); each carries `vatRate`, the VAT rate this basket is charged for the product |
@@ -289,8 +319,8 @@ decided by the roles.
   the Command Bus for the writes that run as Commands (submitting for
   approval, approving, rejecting, the administrator's rejection, every line
   added, changed or removed, the guest basket merged in at sign-in, the
-  restore of a rejected basket's lines, and the approval re-arm those line
-  writes cause), and via `AuditPort` for the rest.
+  basket opened with the lines of an earlier one, and the approval re-arm those
+  line writes cause), and via `AuditPort` for the rest.
 
 ## Line prices
 
@@ -429,8 +459,8 @@ the `RfqExpiryWorker` pattern. The sweep:
    spec edge case).
 6. Notification dispatch failures do not roll back the status flip.
 
-Reactivation: any buyer activity (touch, add/remove/qty/coupon) on an
-`abandoned` cart returns it to `active` and clears
+Reactivation: opening the cart page (`touch`) with no active cart returns the
+buyer's latest cart that the sweep marked `abandoned` to `active` and clears
 `abandonment_notified_at` so the next abandonment cycle can re-notify.
 
 The sweep runs on its own: a BullMQ Job Scheduler, `carts.abandonment.sweep`,
@@ -625,8 +655,8 @@ lands in the platform-wide `audit_log_entries` table, in the same
 transaction: the Command Bus writes it for a cart sent for approval,
 approved, rejected by an approver or rejected by a platform administrator,
 for every line added, changed or removed, for the guest basket merged in at
-sign-in and for the restore of a rejected basket's lines — one entry per line
-of a batch — and `CartAuditService` for the other actions. The audit-log entry carries the
+sign-in — one entry per line of a batch — and once for a basket opened with the
+lines of a rejected basket or of the previous organization's, and `CartAuditService` for the other actions. The audit-log entry carries the
 state codes only; the reason and the details stay on the cart's row here. So
 the carts table is the canonical
 denormalised view used by the Org-Admin and platform-admin "Cart history"

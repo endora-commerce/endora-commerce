@@ -139,6 +139,8 @@
   "carts.audit.actionLabel.line_qty_changed": "Quantity changed",
   "carts.audit.actionLabel.cart_merged_from_anon": "Merged from a guest cart",
   "carts.audit.actionLabel.lines_restored_from_rejection": "Lines restored after rejection",
+  "carts.audit.actionLabel.closed_organization_changed": "Closed: the buyer changed organization",
+  "carts.audit.actionLabel.lines_carried_over": "Lines carried over from the previous organization",
   "carts.reject.open": "Reject cart",
   "carts.reject.title": "Reject this cart?",
   "carts.reject.message": "The cart closes for good, and the buyer sees the reason you give.",
