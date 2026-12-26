@@ -808,6 +808,19 @@ describe('importRules — sentences in the request\'s language (213 T081a)', () 
     expect(pick(report, 1)?.warningMessages?.[0]?.message).not.toMatch(/\{\w+\}/);
   });
 
+  it('warns for a language rule whose target repeats the prefix, naming the path to write (issue #3263)', async () => {
+    const shop = '21300000-0000-4000-8000-0000000074ca';
+    const channels: RuleImportChannel[] = [
+      ...CHANNELS,
+      { id: shop, code: 'shop', active: true, anonymousAccess: true, defaultLanguage: 'pl', prefixDefaultLanguage: true, languages: ['pl', 'en'] },
+    ];
+    const row = csvRow({ source: '/old-tools', channel: 'shop', language: 'en', target_type: 'path', target: '/en/c/tools' });
+    const report = await run(world({ rules: [] }, bundleTranslate(), channels), [row], { dryRun: true, language: 'pl' });
+    const message = pick(report, 1)?.warningMessages?.find((w) => w.code === 'TARGET_REPEATS_LANGUAGE_PREFIX')?.message;
+    expect(message).toContain('/c/tools');
+    expect(message).not.toMatch(/\{\w+\}/);
+  });
+
   it('falls back to the English of issues.ts when the bundle has no sentence', async () => {
     const report = await run(world(undefined, async () => null), fixtureRows(), { dryRun: true, language: 'pl' });
     expect(pick(report, 17)?.message).toContain('Regular expressions are not supported.');

@@ -237,6 +237,12 @@ export const account = defineMessages({
     'account.profile.heading': 'Your profile',
     'account.profile.verified': '(verified)',
     'account.profile.unverified': '(unverified)',
+    'account.profile.verification.hint':
+      'Open the link in our verification email to confirm this address. You can use your account in the meantime.',
+    'account.profile.verification.resend': 'Send again',
+    'account.profile.verification.sent':
+      'We are sending a new link to {email}. If it does not arrive, check your spam folder. Only the newest link works. After several requests, wait at least an hour before the next one.',
+    'account.profile.verification.error': 'The message could not be sent. Try again.',
     'account.profile.twoFactor': 'Two-step verification',
     'account.profile.twoFactorEnabled': 'Enabled',
     'account.profile.twoFactorDisabled': 'Disabled',
@@ -578,6 +584,7 @@ export const account = defineMessages({
     'account.order.totals.tax': 'Tax',
     'account.order.totals.discount': 'Discount',
     'account.order.totals.delivery': 'Delivery',
+    'account.order.totals.paymentSurcharge': 'Payment surcharge',
     'account.order.awaitingPayment': 'This order is awaiting payment.',
     'account.order.awaitingTransfer': 'Use the bank-transfer details above to pay.',
     'account.order.completePayment': 'Complete the payment to proceed.',
@@ -1230,6 +1237,12 @@ export const account = defineMessages({
     'account.profile.heading': 'Twój profil',
     'account.profile.verified': '(zweryfikowany)',
     'account.profile.unverified': '(niezweryfikowany)',
+    'account.profile.verification.hint':
+      'Otwórz link z naszej wiadomości weryfikacyjnej, aby potwierdzić ten adres. Do tego czasu możesz korzystać z konta.',
+    'account.profile.verification.resend': 'Wyślij ponownie',
+    'account.profile.verification.sent':
+      'Wysyłamy nowy link na adres {email}. Jeśli nie dotrze, sprawdź folder ze spamem. Działa tylko najnowszy link. Po kilku prośbach odczekaj co najmniej godzinę przed następną.',
+    'account.profile.verification.error': 'Nie udało się wysłać wiadomości. Spróbuj ponownie.',
     'account.profile.twoFactor': 'Weryfikacja dwuetapowa',
     'account.profile.twoFactorEnabled': 'Włączone',
     'account.profile.twoFactorDisabled': 'Wyłączone',
@@ -1557,6 +1570,7 @@ export const account = defineMessages({
     'account.order.totals.tax': 'Podatek',
     'account.order.totals.discount': 'Rabat',
     'account.order.totals.delivery': 'Dostawa',
+    'account.order.totals.paymentSurcharge': 'Dopłata za płatność',
     'account.order.awaitingPayment': 'To zamówienie oczekuje na płatność.',
     'account.order.awaitingTransfer': 'Zapłać przelewem, korzystając z danych podanych powyżej.',
     'account.order.completePayment': 'Dokończ płatność, aby kontynuować.',

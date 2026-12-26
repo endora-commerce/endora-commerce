@@ -160,7 +160,9 @@ oznaczenie konta, zużycie tokenu, przekazanie prośby o dołączenie i ich wpis
 w dzienniku audytu są zatwierdzane razem, a dwa kliknięcia w ten sam link
 oznaczają konto tylko raz. Konto już zweryfikowane zachowuje pierwszą datę
 i nie zapisuje nic w dzienniku; nieznany identyfikator kończy się kodem
-**404 `NOT_FOUND`**.
+**404 `NOT_FOUND`**. Polecenie podrzędne przyjmuje też `expectedEmail`, czyli
+adres, którego potwierdzenie ma wywołujący: jeśli konto ma już inny, kończy się
+kodem **400 `TOKEN_INVALID_OR_EXPIRED`** i nie zostaje oznaczone.
 
 ### Co zawiera dziennik audytu
 

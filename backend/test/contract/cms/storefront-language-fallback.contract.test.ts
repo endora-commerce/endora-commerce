@@ -84,4 +84,51 @@ describe('CMS storefront language fallback (T062)', () => {
       },
     });
   });
+
+  it('chooses among a page\'s other versions by the channel\'s language order, and names only them', async () => {
+    const em = h.em();
+    const three = em.create(SalesChannel, {
+      code: `fallback-order-${Date.now()}`,
+      name: { 'pl-PL': 'Fallback order' },
+      languages: ['pl-PL', 'en-US', 'de-DE'],
+      defaultLanguage: 'pl-PL',
+      currencies: ['PLN'],
+      defaultCurrency: 'PLN',
+      active: true,
+      systemDefault: false,
+      status: 'active',
+    });
+    await em.persist(three).flush();
+    const slug = `fallback-order-${Date.now()}`;
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/cms/pages',
+      cookies: adminCookie,
+      payload: { name: 'Two versions', slug, active: true, salesChannelIds: [three.id], languages: ['de-DE', 'en-US'] },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const page = (created.json() as { data: { id: string; version: number } }).data;
+    let version = page.version;
+    for (const language of ['de-DE', 'en-US']) {
+      const put = await h.app.inject({
+        method: 'PUT',
+        url: `/api/v1/admin/cms/pages/${page.id}/content/${language}`,
+        cookies: adminCookie,
+        payload: { data: { root: { props: {} }, content: [] }, version },
+      });
+      expect(put.statusCode, put.body).toBe(200);
+      version = (put.json() as { data: { version: number } }).data.version;
+    }
+    const publish = await h.app.inject({ method: 'POST', url: `/api/v1/admin/cms/pages/${page.id}/publish`, cookies: adminCookie });
+    expect(publish.statusCode, publish.body).toBe(200);
+
+    const res = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/cms/pages/by-slug?slug=${slug}&language=pl-PL`,
+      headers: { 'x-sales-channel': three.code },
+    });
+    const { data } = res.json() as { data: { language: string; url: string; alternates: { language: string }[] } };
+    expect(data).toMatchObject({ language: 'en-US', url: `/en/${slug}` });
+    expect(data.alternates.map((alternate) => alternate.language).sort()).toEqual(['de-DE', 'en-US']);
+  });
 });

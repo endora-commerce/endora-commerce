@@ -443,6 +443,16 @@ On the storefront:
   and served in the visitor's language. When the address asked for is not the
   page's address in that language — a visitor switched language on the page —
   the storefront answers a permanent (308) redirect to the right one.
+- **A page asked for in a language it does not have leads to the version it
+  has**, with a temporary (307) redirect: `/en/o-nas` to `/pl/o-nas` while there
+  is no English version. The version in the channel's default language comes
+  first, then the channel's other languages in their order. A page that has none
+  of the channel's languages is served as it is, without `hreflang` links. So is
+  one whose existing version is behind a redirect rule that always applies, because
+  the rule may lead straight back.
+- **The language switcher leads to the home page** in a language the page does
+  not have. So it does on a product, a category or a blog entry that is not
+  shown in that language.
 - **Two pages cannot share an address in one channel and one language.** The
   same slug may be one page's in Polish and another page's in English. A save
   that breaks this is refused with `409 CMS_SLUG_CONFLICT` (`details.language`

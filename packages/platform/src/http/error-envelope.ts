@@ -4,6 +4,7 @@ import { CustomerSessionRequiredError, ERROR_CODES, isAmountPrecisionIssue, isLi
 import { ZodError, type core as zodCore } from 'zod';
 import { hasZodFastifySchemaValidationErrors } from '@fastify/type-provider-zod';
 import { OrgWriteOutOfScopeError } from '../tenancy/tenant-context.js';
+import { carriesNul } from './refused-character.js';
 import { localizableMessageRef } from './localizable-detail.js';
 import { installResponseLanguage } from './response-language.js';
 
@@ -415,6 +416,28 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
       return;
     }
 
+    // A character the database does not store: a NUL, which PostgreSQL refuses
+    // ({@link UNSTORABLE_CHARACTER}). Answered as the client's
+    // mistake only when the request carries one ({@link carriesNul}); the same
+    // refusal of a value this server produced or fetched stays a logged 500.
+    // Logged at `warn`, unlike the other 4xx: a route that meets it does not
+    // check its input, and this branch is only the safety net.
+    if (hasSqlState(error, UNSTORABLE_CHARACTER) && carriesNul(request)) {
+      request.log.warn(
+        { err: error, code: ERROR_CODES.VALIDATION_FAILED },
+        'a character the database does not store, sent by the client, answered 400',
+      );
+      const envelope: ErrorEnvelope = {
+        error: {
+          code: ERROR_CODES.VALIDATION_FAILED,
+          message: 'The request contains a character that cannot be used.',
+          requestId,
+        },
+      };
+      reply.status(400).send(envelope);
+      return;
+    }
+
     // A request Fastify itself refused before any route hook ran — an empty
     // body declared as JSON, a malformed one, one over `bodyLimit`, a media type
     // with no parser. Fastify raises these as `FST_*` errors carrying the 4xx
@@ -813,29 +836,53 @@ function isFastifyClientError(error: unknown): error is { statusCode: number; me
   );
 }
 
-/** How many levels of `cause` / `previous` {@link isRetryableTransactionConflict} reads. */
-const TRANSACTION_CONFLICT_MAX_DEPTH = 6;
+/** How many levels of `cause` / `previous` {@link someInChain} reads. */
+const ERROR_CHAIN_MAX_DEPTH = 6;
+
+/** Deadlock and serialization failure. */
+const RETRYABLE_CONFLICT = ['40P01', '40001'];
+
+/**
+ * What PostgreSQL answers to a NUL character: in a text parameter, in a JSON
+ * value, and in the text of the statement itself, where the ORM writes some
+ * values and which the character cuts short (`08P01`, a protocol violation).
+ */
+const UNSTORABLE_CHARACTER = ['22021', '22P05', '08P01'];
 
 /**
  * A Postgres deadlock or serialization failure the client may retry (issue
  * #2225). Recognised by MikroORM's `DeadlockException`, or by the SQLSTATE on
  * the error or anything it wraps (`40P01` / `40001` only — other class-40
- * codes, and `55P03`, stay a logged 500). The walk follows both `cause` and
- * MikroORM's `previous`, like `isWriteContention` in `organizations`; it is
- * capped at {@link TRANSACTION_CONFLICT_MAX_DEPTH} levels and visits each
- * error once, so a cyclic chain terminates.
+ * codes, and `55P03`, stay a logged 500).
  */
 function isRetryableTransactionConflict(error: unknown): boolean {
+  return someInChain(error, (current) => current instanceof DeadlockException) || hasSqlState(error, RETRYABLE_CONFLICT);
+}
+
+/** Whether `error`, or anything it wraps, carries one of these SQLSTATEs. */
+function hasSqlState(error: unknown, codes: readonly string[]): boolean {
+  return someInChain(error, (current) => {
+    const { code } = current as { code?: unknown };
+    return typeof code === 'string' && codes.includes(code);
+  });
+}
+
+/**
+ * The walk follows both `cause` and MikroORM's `previous`, like
+ * `isWriteContention` in `organizations`; it is capped at
+ * {@link ERROR_CHAIN_MAX_DEPTH} levels and visits each error once, so a cyclic
+ * chain terminates.
+ */
+function someInChain(error: unknown, matches: (current: Error) => boolean): boolean {
   const seen = new Set<Error>();
   let level: unknown[] = [error];
-  for (let depth = 0; depth < TRANSACTION_CONFLICT_MAX_DEPTH && level.length > 0; depth += 1) {
+  for (let depth = 0; depth < ERROR_CHAIN_MAX_DEPTH && level.length > 0; depth += 1) {
     const next: unknown[] = [];
     for (const current of level) {
       if (!(current instanceof Error) || seen.has(current)) continue;
       seen.add(current);
-      if (current instanceof DeadlockException) return true;
-      const { code, cause, previous } = current as { code?: unknown; cause?: unknown; previous?: unknown };
-      if (code === '40P01' || code === '40001') return true;
+      if (matches(current)) return true;
+      const { cause, previous } = current as { cause?: unknown; previous?: unknown };
       next.push(cause, previous);
     }
     level = next;

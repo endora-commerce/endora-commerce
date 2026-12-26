@@ -460,6 +460,16 @@ W storefroncie:
   własnym slugu, a wyświetla się w języku odwiedzającego. Gdy żądany adres nie
   jest adresem strony w tym języku — odwiedzający zmienił język na stronie —
   storefront odpowiada trwałym przekierowaniem (308) na właściwy.
+- **Adres strony w języku, którego ona nie ma, prowadzi do istniejącej wersji**
+  tymczasowym przekierowaniem (307): `/en/o-nas` do `/pl/o-nas`, dopóki nie ma
+  wersji angielskiej. Pierwszeństwo ma wersja w języku domyślnym kanału, potem
+  w pozostałych językach kanału, w ich kolejności. Strona bez żadnego z języków
+  kanału jest wyświetlana bez zmian, bez linków `hreflang`. Tak samo strona,
+  której istniejąca wersja jest objęta regułą przekierowania działającą zawsze,
+  bo ta reguła mogłaby prowadzić z powrotem.
+- **Przełącznik języka prowadzi na stronę główną** w języku, którego strona nie
+  ma. Tak samo jest na produkcie, kategorii i wpisie bloga, których w danym
+  języku nie widać.
 - **Dwie strony nie mogą mieć tego samego adresu w jednym kanale i jednym
   języku.** Ten sam slug może należeć do jednej strony po polsku i do innej po
   angielsku. Zapis, który łamie tę zasadę, jest odrzucany kodem

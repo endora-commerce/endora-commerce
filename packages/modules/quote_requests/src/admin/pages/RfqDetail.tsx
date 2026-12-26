@@ -1993,6 +1993,7 @@ function ModifyCard({
   // customer's proposal from the line it is, not from whichever line happens
   // to share its product.
   const originalById = new Map(rfq.items.map((it) => [it.id, it]));
+  const rateByProduct = new Map(rfq.items.map((it) => [it.productId, lineTaxRate(rfq, it)]));
   const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
 
   /** A line's name: its stored product name, else its position (review fix N7). */
@@ -2191,9 +2192,11 @@ function ModifyCard({
                       return {
                         net: view.typedAgreed !== null && view.qtyNum > 0 ? view.typedAgreed * view.qtyNum : null,
                         reference: view.qtyNum > 0 ? referenceTotalOf(view.reference, view.qtyNum) : null,
+                        // A product added here has no rate until the revision is saved.
+                        taxRate: rateByProduct.get(l.productId) ?? null,
                       };
                     }),
-                    rfq.taxRate ?? 0,
+                    null,
                   ),
                   currency,
                 )}
