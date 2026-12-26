@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { ORDER_MINIMUM_MAX, type PackagingUnitDto } from '@endora-commerce/contracts';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
@@ -21,6 +21,13 @@ import { sectionTitle } from './editor/SectionBadge.js';
 import { RowRemoveButton } from './editor/RowRemoveButton.js';
 import { useConfirmRemoval } from './editor/confirm-removal.js';
 
+type CellField = 'baseQuantity' | 'minOrderUnits';
+const cellKey = (unitId: string, field: CellField): string => `${unitId}:${field}`;
+
+function without(all: Readonly<Record<string, string>>, keys: readonly string[]): Readonly<Record<string, string>> {
+  return keys.some((key) => key in all) ? Object.fromEntries(Object.entries(all).filter(([key]) => !keys.includes(key))) : all;
+}
+
 /**
  * Feature 043 — Packaging units editor, rendered inside the product card's
  * Inventory tab. Lets operators define named ordering units (e.g. "Paleta" =
@@ -36,6 +43,11 @@ import { useConfirmRemoval } from './editor/confirm-removal.js';
  * editor's one Save; everything else here (add, remove, reorder, base quantity, minimum,
  * default) runs at once as its own audited Command ("Applies immediately"), at Global only.
  * After each the host re-reads the packaging family (`onChanged`), keeping its staged changes.
+ *
+ * Issue #3426 — the table stays on screen while the units are read again, so focus stays where it
+ * was, and a value that was not saved stays in its cell, marked and with its message, until it is
+ * changed or saved. While a save runs the controls are `aria-disabled` and the fields read-only:
+ * a disabled control would drop the focus.
  */
 export function PackagingUnitsEditor({
   productId,
@@ -65,51 +77,57 @@ export function PackagingUnitsEditor({
   const [newName, setNewName] = useState('');
   const [newQty, setNewQty] = useState('');
   const [newMin, setNewMin] = useState('');
-  /** The unit id (or `'new'`) whose minimum input holds the value the error refers to. */
-  const [invalidMinimum, setInvalidMinimum] = useState<string | null>(null);
+  /** What is typed in a cell and not saved, by {@link cellKey}. A cell without one shows the saved value. */
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  /** Why a cell's value was refused, by {@link cellKey}; `'new'` is the minimum of the unit being added. */
+  const [refused, setRefused] = useState<Readonly<Record<string, string>>>({});
+  const saving = useRef(false);
   const errorId = `${useId()}-error`;
   const structural = canWrite && atGlobal;
   const minimumMessage = (): string =>
     t('packagingUnits.error.invalidMinimum', { max: String(ORDER_MINIMUM_MAX) });
 
+  const refuse = (key: string, message: string): void => setRefused((all) => ({ ...all, [key]: message }));
+  const accept = (key: string): void => setRefused((all) => without(all, [key]));
+
   const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
     try {
       const res = await apiClient.get<{ data: PackagingUnitDto[] }>(base);
       setUnits(res.data);
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('packagingUnits.error.load'));
-    } finally {
-      setLoading(false);
     }
   }, [base, t]);
 
+  // The first read of a product's units; a read after a save leaves the table on screen.
   useEffect(() => {
-    void load();
+    setLoading(true);
+    setError(null);
+    setDrafts({});
+    setRefused({});
+    void load().finally(() => setLoading(false));
   }, [load]);
 
-  const run = useCallback(
-    async (fn: () => Promise<void>) => {
-      setBusy(true);
-      setError(null);
-      // The invalid minimum is not cleared here: the refused value is still in
-      // its (uncontrolled) cell, so its `aria-invalid` and message stay until
-      // that value changes or is saved (round B UI review).
-      try {
-        await fn();
-        await load();
-        await onChanged?.();
-      } catch (err) {
-        setError(err instanceof ApiError ? err.envelope.error.message : t('productEditor.scopeDialog.error'));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [load, onChanged, t],
-  );
+  /** Runs one write at a time. A failure with no `onRefused` of its own is the section's error. */
+  const run = async (fn: () => Promise<void>, onRefused: (message: string) => void = setError): Promise<void> => {
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      await load();
+      await onChanged?.();
+    } catch (err) {
+      onRefused(err instanceof ApiError ? err.envelope.error.message : t('productEditor.scopeDialog.error'));
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  };
 
   const add = (): void => {
+    if (saving.current) return;
     const name = newName.trim();
     const qty = Number(newQty);
     if (name === '' || !Number.isInteger(qty) || qty < 1) {
@@ -118,7 +136,7 @@ export function PackagingUnitsEditor({
     }
     const minimum = parseOrderMinimumInput(newMin);
     if (!minimum.ok) {
-      setInvalidMinimum('new');
+      refuse('new', minimumMessage());
       return;
     }
     void run(async () => {
@@ -134,34 +152,67 @@ export function PackagingUnitsEditor({
     });
   };
 
-  const patch = (id: string, body: Record<string, unknown>): void => {
-    void run(async () => {
-      await apiClient.patch(`${base}/${id}`, body);
-    });
-  };
-
-  const saveMinimum = (unit: PackagingUnitDto, raw: string): void => {
-    const parsed = parseOrderMinimumInput(raw);
-    if (!parsed.ok) {
-      setInvalidMinimum(unit.id);
+  /** Saves what is typed in one cell, when it differs from what is saved. */
+  const saveCell = (unit: PackagingUnitDto, field: CellField): void => {
+    const key = cellKey(unit.id, field);
+    const draft = drafts[key];
+    if (draft === undefined || saving.current) return;
+    const parsed = parseOrderMinimumInput(draft);
+    const pieces = Number(draft);
+    const value = field === 'minOrderUnits' ? (parsed.ok ? parsed.value : undefined) : Number.isInteger(pieces) && pieces >= 1 ? pieces : undefined;
+    if (value === undefined) {
+      refuse(key, field === 'minOrderUnits' ? minimumMessage() : t('packagingUnits.error.invalidQuantity'));
       return;
     }
-    if (invalidMinimum === unit.id) setInvalidMinimum(null);
-    if (parsed.value === (unit.minOrderUnits ?? null)) return;
-    patch(unit.id, { minOrderUnits: parsed.value });
+    if (value === (unit[field] ?? null)) {
+      accept(key);
+      setDrafts((all) => without(all, [key]));
+      return;
+    }
+    void run(
+      async () => {
+        await apiClient.patch(`${base}/${unit.id}`, { [field]: value });
+        accept(key);
+        // What was saved, until the units are read again just below.
+        setUnits((all) => all.map((u) => (u.id === unit.id ? { ...u, [field]: value } : u)));
+        setDrafts((all) => without(all, [key]));
+      },
+      (message) => refuse(key, message),
+    );
   };
 
-  const minimumA11y = (key: string): { 'aria-invalid'?: true; 'aria-describedby'?: string } =>
-    invalidMinimum === key ? { 'aria-invalid': true, 'aria-describedby': errorId } : {};
+  const messages = [...new Set(Object.values(refused))];
+  const refusedA11y = (key: string): { 'aria-invalid'?: true; 'aria-describedby'?: string } => {
+    const message = refused[key];
+    return message === undefined ? {} : { 'aria-invalid': true, 'aria-describedby': `${errorId}-${messages.indexOf(message)}` };
+  };
+  const cellProps = (unit: PackagingUnitDto, field: CellField) => {
+    const key = cellKey(unit.id, field);
+    return {
+      value: drafts[key] ?? String(unit[field] ?? ''),
+      disabled: !structural,
+      readOnly: busy,
+      ...refusedA11y(key),
+      onChange: (e: ChangeEvent<HTMLInputElement>): void => {
+        const typed = e.target.value;
+        setDrafts((all) => ({ ...all, [key]: typed }));
+        accept(key);
+      },
+      onBlur: (): void => saveCell(unit, field),
+    };
+  };
+  const inert = busy || undefined;
 
   // Issue #1489 (CAT-07): removing a unit deletes it at once, so it asks first, in the same
   // dialog as every other structural removal of the editor.
   const remove = async (unit: PackagingUnitDto): Promise<void> => {
-    if (!(await ask(t('packagingUnits.removeConfirm', { name: unit.name })))) return;
+    if (saving.current || !(await ask(t('packagingUnits.removeConfirm', { name: unit.name })))) return;
     const id = unit.id;
-    if (invalidMinimum === id) setInvalidMinimum(null);
     void run(async () => {
       await apiClient.delete(`${base}/${id}`);
+      const keys = [cellKey(id, 'baseQuantity'), cellKey(id, 'minOrderUnits')];
+      setDrafts((all) => without(all, keys));
+      setRefused((all) => without(all, keys));
     });
   };
 
@@ -185,11 +236,11 @@ export function PackagingUnitsEditor({
           used was never defined, so they drew unstyled beside the kit's "Add". */}
       <p className="text-xs text-muted-foreground">{t('packagingUnits.help')}</p>
       {!canWrite ? <p className="text-xs text-muted-foreground">{t('packagingUnits.readOnly')}</p> : null}
-      {invalidMinimum !== null ? (
-        <Alert id={errorId} variant="destructive">
-          <AlertDescription>{minimumMessage()}</AlertDescription>
+      {messages.map((message, i) => (
+        <Alert key={message} id={`${errorId}-${i}`} variant="destructive">
+          <AlertDescription>{message}</AlertDescription>
         </Alert>
-      ) : null}
+      ))}
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -230,15 +281,8 @@ export function PackagingUnitsEditor({
                     type="number"
                     min={1}
                     step={1}
-                    defaultValue={u.baseQuantity}
-                    disabled={busy || !structural}
                     aria-label={t('packagingUnits.col.baseQuantity')}
-                    onBlur={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isInteger(v) && v >= 1 && v !== u.baseQuantity) {
-                        patch(u.id, { baseQuantity: v });
-                      }
-                    }}
+                    {...cellProps(u, 'baseQuantity')}
                   />
                 </TableCell>
                 <TableCell>
@@ -249,14 +293,8 @@ export function PackagingUnitsEditor({
                     min={1}
                     max={ORDER_MINIMUM_MAX}
                     step={1}
-                    defaultValue={u.minOrderUnits ?? ''}
-                    disabled={busy || !structural}
                     aria-label={t('packagingUnits.col.minOrderUnits')}
-                    {...minimumA11y(u.id)}
-                    onChange={() => {
-                      if (invalidMinimum === u.id) setInvalidMinimum(null);
-                    }}
-                    onBlur={(e) => saveMinimum(u, e.target.value)}
+                    {...cellProps(u, 'minOrderUnits')}
                   />
                 </TableCell>
                 <TableCell>
@@ -265,10 +303,11 @@ export function PackagingUnitsEditor({
                     className="size-4 accent-primary"
                     name={`pkg-default-${productId}`}
                     checked={u.isDefault}
-                    disabled={busy || !structural}
+                    disabled={!structural}
+                    aria-disabled={inert}
                     aria-label={t('packagingUnits.col.default')}
                     onChange={() => {
-                      if (!u.isDefault) patch(u.id, { isDefault: true });
+                      if (!u.isDefault) void run(async () => void (await apiClient.patch(`${base}/${u.id}`, { isDefault: true })));
                     }}
                   />
                 </TableCell>
@@ -278,7 +317,8 @@ export function PackagingUnitsEditor({
                     variant="ghost"
                     size="icon"
                     className="max-lg:size-11"
-                    disabled={busy || !structural || i === 0}
+                    disabled={!structural || i === 0}
+                    aria-disabled={inert}
                     aria-label={t('packagingUnits.action.moveUp')}
                     onClick={() => move(i, -1)}
                   >
@@ -289,7 +329,8 @@ export function PackagingUnitsEditor({
                     variant="ghost"
                     size="icon"
                     className="max-lg:size-11"
-                    disabled={busy || !structural || i === units.length - 1}
+                    disabled={!structural || i === units.length - 1}
+                    aria-disabled={inert}
                     aria-label={t('packagingUnits.action.moveDown')}
                     onClick={() => move(i, 1)}
                   >
@@ -300,7 +341,7 @@ export function PackagingUnitsEditor({
                   {structural ? (
                     <RowRemoveButton
                       label={t('packagingUnits.action.removeFor', { name: u.name })}
-                      disabled={busy}
+                      inert={busy}
                       onClick={() => void remove(u)}
                     />
                   ) : null}
@@ -317,7 +358,7 @@ export function PackagingUnitsEditor({
             className="w-auto min-w-48 flex-1"
             placeholder={t('packagingUnits.newName')}
             value={newName}
-            disabled={busy}
+            readOnly={busy}
             aria-label={t('packagingUnits.col.name')}
             onChange={(e) => setNewName(e.target.value)}
           />
@@ -328,7 +369,7 @@ export function PackagingUnitsEditor({
             step={1}
             placeholder={t('packagingUnits.newQuantity')}
             value={newQty}
-            disabled={busy}
+            readOnly={busy}
             aria-label={t('packagingUnits.col.baseQuantity')}
             onChange={(e) => setNewQty(e.target.value)}
           />
@@ -341,16 +382,16 @@ export function PackagingUnitsEditor({
             step={1}
             placeholder={t('packagingUnits.newMinimum')}
             value={newMin}
-            disabled={busy}
+            readOnly={busy}
             aria-label={t('packagingUnits.col.minOrderUnits')}
-            {...minimumA11y('new')}
+            {...refusedA11y('new')}
             onChange={(e) => {
               setNewMin(e.target.value);
-              if (invalidMinimum === 'new') setInvalidMinimum(null);
+              accept('new');
             }}
           />
           {/* Issue #1489 (CAT-07): "Add" adds a row; the page's one Save stays the only filled action. */}
-          <Button type="button" variant="outline" size="sm" className="max-lg:min-h-11" disabled={busy} onClick={add}>
+          <Button type="button" variant="outline" size="sm" className="max-lg:min-h-11" aria-disabled={inert} onClick={add}>
             <Plus aria-hidden="true" />
             {t('packagingUnits.action.add')}
           </Button>
