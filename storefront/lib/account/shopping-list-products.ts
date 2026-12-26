@@ -5,6 +5,7 @@ export interface ShoppingListProductSummary {
   name: string;
   sku: string;
   slug: string;
+  variants: ReadonlyArray<{ id: string; sku: string }>;
 }
 
 /**
@@ -22,7 +23,7 @@ export async function resolveShoppingListProducts(
     unique.map(async (id): Promise<[string, ShoppingListProductSummary | null]> => {
       try {
         const product = await read(id);
-        return [id, { name: product.name, sku: product.sku, slug: product.slug }];
+        return [id, { name: product.name, sku: product.sku, slug: product.slug, variants: product.variants.map(({ id: variantId, sku }) => ({ id: variantId, sku })) }];
       } catch (err) {
         if (err instanceof StorefrontApiError && err.status === 404) return [id, null];
         throw err;

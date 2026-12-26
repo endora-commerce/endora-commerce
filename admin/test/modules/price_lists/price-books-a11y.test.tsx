@@ -57,6 +57,7 @@ function serveEverything(): void {
       const data = [BOOKS.base, BOOKS.L1, BOOK, BOOKS.L3].map(summaryOf);
       return { data, meta: { page: 1, pageSize: 20, totalCount: data.length, creatableAudienceKinds: ['everyone', 'customer_groups', 'organizations'] } };
     }
+    if (path === `${B}/list-views`) return { data: [] };
     if (path === `${B}/targets/currencies`) return { data: { items: [{ code: 'PLN', exposedByChannels: ['b2b_pl'] }] } };
     if (path === `${B}/precedence`) return { data: HY };
     if (path === `${B}/settings/show-list-price`) return { data: { value: false } };

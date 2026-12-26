@@ -41,6 +41,7 @@ function realDispatch(over: Partial<DispatchDeps> = {}): ReturnsNotificationDisp
     customers: { findById: async () => null, findByEmail: async () => null },
     organizations: { findById: async () => null },
     language: async () => 'en-US',
+    filerLanguage: async () => 'en-US',
     timeZone: async () => 'Europe/Warsaw',
     newCaseRecipients: async () => ({ recipients: [], invalid: [] }),
     bell: { announceNewCase: vi.fn(async () => ({ status: 'not_present' as const })) },

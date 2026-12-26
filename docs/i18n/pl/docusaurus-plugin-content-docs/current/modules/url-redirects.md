@@ -135,7 +135,8 @@ Zapis jest odrzucany, gdy nowa reguła przeprowadziłaby odwiedzającego przez d
 `flattenChains`, a reguła wcześniejsza w łańcuchu zostanie w tym samym zapisie skierowana na
 ostateczny cel; status zostaje, gdy każdy krok jest trwały, a w przeciwnym razie zmienia się na
 `302`. Cel, który jest starym adresem produktu lub wpisu na blogu, to łańcuch przez własne
-przekierowanie tej encji: skieruj regułę na encję.
+przekierowanie tej encji, którego nie da się spłaszczyć: odmowa mówi o tym (`details.formerKey:
+true`), a regułę trzeba skierować na encję.
 
 Sprawdzenie śledzi każdy krok w języku, w którym sklep by go pokazał: `/en/old` jest dopasowywany
 zarówno jako ten adres, jak i, po angielsku, jako `/old`. Reguła, której cel zaczyna się od
@@ -548,20 +549,21 @@ Raport można pobrać jako CSV.
 
 | Wynik | Znaczenie |
 | --- | --- |
-| *Zgodny*, *Niezgodny z oczekiwanym* | Wiersz podaje oczekiwany adres, a adres końcowy jest nim albo nie |
+| *Zgodny*, *Niezgodny z oczekiwanym* | Wiersz podaje oczekiwany adres, a adres końcowy jest nim albo nie. Strona końcowa z odpowiedzią `400` lub wyższą, np. `404`, nigdy nie jest tą oczekiwaną |
 | *Przekierowany* | Bez oczekiwanego adresu; wykonano co najmniej jedno przekierowanie |
-| *Usunięty (410)* | Symulacja, bez oczekiwanego adresu: reguła odpowiada kodem `410` |
-| *Brak reguły* | Symulacja, bez oczekiwanego adresu: do adresu nie stosuje się żadna reguła |
-| *Bez przekierowania* | Na żywo, bez oczekiwanego adresu: sklep odpowiedział bez przekierowania; zob. status końcowy |
-| *To nie jest adres* | Wiersz nie zaczyna się od `/` ani od `http://` lub `https://`; test na żywo podaje go jako błąd i nie wysyła żądania |
+| *Usunięty (410)* | Bez oczekiwanego adresu: droga kończy się kodem `410` |
+| *Bez przekierowania* | Bez oczekiwanego adresu: symulacja nie znalazła dla adresu przekierowania; na żywo sklep odpowiedział bez niego, zob. status końcowy |
+| *To nie jest adres* | Wiersz nie zaczyna się od `/` ani od `http://` lub `https://`; test na żywo nie wysyła dla niego żądania |
 
 Jako zgodne i niezgodne liczone są tylko wiersze z oczekiwanym adresem.
 
 - **Symulacja** (`url_redirects:read`) sprawdza listę względem reguł kanału w postaci z ostatniej
   kompilacji, od reguły do reguły, bez żadnego żądania do sklepu i bez zapisu. Adres, z którego
   przekierowani są tylko zalogowani kupujący widzący cel, jest oznaczony jako *Tylko dla części
-  kupujących*; adres, który produkt albo wpis bloga przechowuje jako swój dawny klucz, jest tak
-  opisany.
+  kupujących*. Adres, który produkt albo wpis bloga przechowuje jako swój dawny klucz, jest tak
+  opisany, a symulacja podąża za nim tak jak sklep: kodem `308` pod bieżący adres. Gdy moduł `seo`
+  jest wyłączony albo produkt lub wpis nie ma strony w tym języku, adres jest opisany, ale symulacja
+  za nim nie podąża.
 - **Na żywo** (`url_redirects:write`) wysyła żądanie o każdy adres do sklepu i podąża za jego
   przekierowaniami, najwyżej 10. Test działa w tle, po cztery adresy naraz, i jest przechowywany
   przez 14 dni. Ekran pokazuje jego postęp i pozwala go zatrzymać; sprawdzone już wiersze
@@ -581,7 +583,7 @@ przekierowanie jest względem nich sprawdzane ponownie, zanim tester za nim pod�
 Zmiana którejkolwiek z tych list wymaga `settings:write`. Przekierowanie na inny host kończy wiersz
 jako *Poza dozwolonymi hostami*, bez żądania do niego. Adres widoczny tylko dla części kupujących
 nie jest odpytywany: test na żywo widzi sklep tak jak anonimowy odwiedzający i oznacza taki adres
-jako *Tylko dla części kupujących, niesprawdzony*.
+jako *Tylko dla części kupujących*.
 
 **Co zawiera żądanie i jak daleko sięga.** Każde żądanie to `GET` z agentem użytkownika
 `EndoraRedirectTester/1` i bez ciasteczek. Dane logowania z `url_redirects.tester_basic_auth`, jeśli
@@ -664,8 +666,8 @@ odczytywana w kanale, którym filtrowana jest lista, a w przeciwnym razie w kana
 
 `origin=product` i `origin=blog` wyświetlają dawne klucze, które produkty i blog przechowują same, tylko
 do odczytu: odpowiadają stałym przekierowaniem, gdy klucz nie jest już aktualny, nie można ich tu
-edytować i mają stan `kept_by_owner`. Gdy moduł `seo` jest wyłączony, nie przekierowują, choć nadal
-są wyświetlane, eksportowane i wskazywane przez tester z tym stanem. Po wyłączeniu lub włączeniu `seo`
+edytować i mają stan `kept_by_owner`. Gdy moduł `seo` jest wyłączony, nie przekierowują: nadal są
+wyświetlane i eksportowane, jako wyłączone (`enabled: false`), ze stanem `kept_by_owner_inactive`. Po wyłączeniu lub włączeniu `seo`
 storefront może jeszcze przez nieco ponad minutę zwracać poprzednią odpowiedź dla dawnego klucza
 produktu, bo tyle ją przechowuje.
 
@@ -698,7 +700,7 @@ może widzieć.
 | `URL_REDIRECT_TARGET_OFFSITE` | 422 | Adres względny względem protokołu, ukośnik wsteczny, inny protokół niż `https`, adres, którego ścieżka zaczyna się od `//`, albo niedozwolony host (`details.host`) |
 | `URL_REDIRECT_TARGET_ENTITY_NOT_FOUND` | 422 | Żaden moduł nie rejestruje tego typu encji albo encja nie istnieje |
 | `URL_REDIRECT_LOOP` | 409 | Reguła zamknęłaby pętlę (`details.ruleIds`) |
-| `URL_REDIRECT_CHAIN` | 409 | Reguła utworzyłaby łańcuch (`details.chain`); wyślij ponownie z `flattenChains` |
+| `URL_REDIRECT_CHAIN` | 409 | Reguła utworzyłaby łańcuch (`details.chain`); wyślij ponownie z `flattenChains`, chyba że cel jest dawnym adresem, który jego właściciel sam przekierowuje (`details.formerKey: true`) |
 | `URL_REDIRECT_SHADOWS_LIVE_PAGE` | 409 | Reguła `always` nad działającą stroną; wyślij ponownie z `confirmShadowing` |
 | `URL_REDIRECT_LIMIT_REACHED` | 422 | Osiągnięto limit kanału (`details.limit`: `rules` albo `patterns`) |
 | `URL_REDIRECT_LANGUAGE_NOT_SERVED` | 422 | Kanał nie oferuje tego języka |

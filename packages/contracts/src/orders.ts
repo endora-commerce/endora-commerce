@@ -1300,7 +1300,7 @@ export type CustomerAddOrderCommentRequest = z.infer<typeof customerAddOrderComm
 export const reorderUnavailableItemSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema.nullable().optional(),
-  reason: z.enum(['discontinued', 'out_of_catalog_scope', 'out_of_stock', 'no_price']),
+  reason: z.enum(['discontinued', 'out_of_catalog_scope', 'out_of_stock', 'no_price', 'composite_product']),
 });
 
 export const customerReorderResponseSchema = z.object({
@@ -1390,6 +1390,8 @@ export interface OrderDeliveryPointSnapshot {
 export interface OrderPaymentMethodSnapshot {
   code: string;
   name: string;
+  /** Issue #2556 — its name in every language of the order's channel; absent on older orders. */
+  names?: Record<string, string>;
   kind: 'bank_transfer' | 'pickup' | 'credit_limit' | 'gateway';
   /** Feature 034 — adapter registry key the order was placed with. */
   adapter?: string;
@@ -1494,9 +1496,16 @@ export interface OrderItemRecord {
   orderId: string;
   productId: string;
   productSnapshot: { sku: string; name: string; slug?: string | null };
+  /**
+   * Issue #2556 — the product's name in every language of the order's channel, by language tag, as
+   * it stood at placement, without a packaging unit's name. `null` on a line placed before it was
+   * recorded, whose only name is the snapshot's. Always present on a record of `orders` itself.
+   */
+  productNames?: Record<string, string> | null;
   variantId: string | null;
   variantSnapshot: { sku: string; label: string } | null;
-  packagingUnitSnapshot: { name: string; baseQuantity: number } | null;
+  /** `names`: as `productNames`, for the packaging unit; absent on a line placed before it. */
+  packagingUnitSnapshot: { name: string; names?: Record<string, string>; baseQuantity: number } | null;
   quantity: number;
   unitPrice: string;
   taxRate: string;

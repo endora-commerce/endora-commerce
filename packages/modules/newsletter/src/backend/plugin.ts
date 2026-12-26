@@ -45,10 +45,15 @@ import {
   createCampaignPlanQueue,
   createSendQueue,
   createAutomationStepQueue,
+  createAutomationResumeQueue,
+  requeueAutomationStep,
+  scheduleAutomationRepair,
   createCampaignPlanWorker,
   createSendWorker,
   createAutomationStepWorker,
+  createAutomationResumeWorker,
 } from './services/queues/newsletter-queues.js';
+import type { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterSelfService } from './services/self.service.js';
 import { NewsletterConsentCatalog } from './services/consent-catalog.service.js';
 import { readPrivacyPolicyUrl } from './services/privacy-policy-link.js';
@@ -100,19 +105,16 @@ export interface NewsletterModuleOptions {
   requireCustomer: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
   /** Resolve the signed-in customer's account id (org-less). */
   resolveCustomerAccountId: (req: FastifyRequest) => string;
-  /** Resolve a customer account's email (cross-module lookup). */
-  loadCustomerEmail: (customerAccountId: string) => Promise<string | null>;
   /**
-   * `customerAccountReadPort`, owned by `customer_accounts` — the organisation
-   * a subscriber's account belongs to (feature 087 Group B, D-187).
-   *
-   * Required, like the two settings ports above it and unlike `mailer`:
-   * `newsletter_subscribers_organization_attribution_chk` refuses an owned row
-   * with no organisation, so a composition that cannot answer this question
-   * cannot write the table at all. Typed as the published contract rather than
-   * by naming `customer_accounts`' own service class (Principle I).
+   * `customerAccountReadPort`, owned by `customer_accounts` — which account has
+   * verified an address, and so owns its subscriber, with the organisation the
+   * row has to carry (feature 087 Group B, D-187). Typed as the published
+   * contract rather than by naming `customer_accounts`' own service class
+   * (Principle I).
    */
   customerAccounts: CustomerAccountReadPort;
+  /** Gives a subscriber to the account that has verified its address. */
+  accountLinks: NewsletterAccountLinkService;
   /**
    * `emailMailer`, owned by `email` — the container's registration, contributed
    * here by a root. Typed as the published contract (feature 075, Phase C)
@@ -202,7 +204,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       `${options.publicBaseUrl}/api/v1/newsletter/unsubscribe?token=${encodeURIComponent(t)}`,
   };
 
-  const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus);
+  const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus, options.accountLinks);
   const tags = new NewsletterTagService(options.emFactory, options.commandBus);
   const customFields = new NewsletterCustomFieldService(options.emFactory, options.commandBus);
   const tracking = new NewsletterTrackingService(options.emFactory);
@@ -238,6 +240,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
   const planQueue = options.redis ? createCampaignPlanQueue(options.redis) : undefined;
   const sendQueue = options.redis ? createSendQueue(options.redis) : undefined;
   const automationStepQueue = options.redis ? createAutomationStepQueue(options.redis) : undefined;
+  const automationResumeQueue = options.redis ? createAutomationResumeQueue(options.redis) : undefined;
 
   const automations = new NewsletterAutomationService({
     emFactory: options.emFactory,
@@ -250,6 +253,12 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       if (automationStepQueue) {
         await automationStepQueue.add('step', { runId, stepIndex }, delayMs ? { delay: delayMs } : {});
       }
+    },
+    enqueueResume: async (automationId) => {
+      await automationResumeQueue?.add('resume', { automationId });
+    },
+    requeueStep: async (runId, stepIndex) => {
+      if (automationStepQueue) await requeueAutomationStep(automationStepQueue, runId, stepIndex);
     },
     commandBus: options.commandBus,
     resolveEmbeds: (language) => blocks.resolveEmbeds(language),
@@ -287,7 +296,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     consentCatalog,
   });
 
-  const self = new NewsletterSelfService(options.emFactory, subscribers);
+  const self = new NewsletterSelfService(options.emFactory, subscribers, options.accountLinks, options.customerAccounts);
 
   const consentDefinitions = new NewsletterConsentDefinitionService({
     emFactory: options.emFactory,
@@ -368,6 +377,13 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
           { logger: app.log },
         );
       }
+      if (automationResumeQueue) {
+        options.registerWorker(
+          createAutomationResumeWorker(options.redis, automations),
+          { logger: app.log },
+        );
+        await scheduleAutomationRepair(automationResumeQueue);
+      }
     }
 
     // Encapsulated, not gated. `backend.ts` registers this through `ctx.routes`,
@@ -403,6 +419,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         campaigns,
         subscribers,
         subscriberAdmin,
+        customerAccounts: options.customerAccounts,
         tags,
         customFields,
         automations,
@@ -424,7 +441,6 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         self,
         requireCustomer: options.requireCustomer,
         resolveCustomerAccountId: options.resolveCustomerAccountId,
-        loadCustomerEmail: options.loadCustomerEmail,
       });
     });
   };

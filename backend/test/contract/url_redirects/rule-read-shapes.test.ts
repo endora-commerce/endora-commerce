@@ -4,6 +4,7 @@ import {
   addressClassKey,
   urlRedirectListResponseSchema,
   urlRedirectRuleSchema,
+  urlRedirectSimulateResponseSchema,
   urlRedirectTargetEntityTypeListResponseSchema,
   type AddressClass,
   type UrlAddressSource,
@@ -293,6 +294,60 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
       expect(await list(`origin=blog&channelId=${channelX}&q=${tag}&health=kept_by_owner&targetEntityId=${BLOG_ENTITY}`)).toHaveLength(3);
       // A stored rule is never kept by an owner.
       expect(await list(`channelId=${channelX}&q=-${tag}&health=kept_by_owner`)).toEqual([]);
+    });
+  });
+
+  describe('a product former key follows the seo switch (issues #3207, #3210, #3219)', () => {
+    const old = `/p/old-key-${tag}`;
+    // The channel prefixes its default language, and so does the page the key leads to.
+    const now = `/en/p/now-key-${tag}`;
+    const simulate = async () => {
+      const res = await h.app.inject({ method: 'POST', url: `${BASE}/test-runs/simulate`, cookies: ADMIN, payload: { channelId: channelX, rows: [{ url: old, expected: now }] } });
+      expect(res.statusCode, res.body).toBe(200);
+      return urlRedirectSimulateResponseSchema.parse(res.json()).data.rows[0];
+    };
+    const exported = async () => {
+      const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/export/url-redirects.csv?channelId=${channelX}&origin=product`, cookies: ADMIN });
+      expect(res.statusCode, res.body).toBe(200);
+      const [header, ...lines] = res.body.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+      const cells = lines.find((line) => line.includes(old))?.split(',');
+      return cells?.[header!.split(',').indexOf('enabled')];
+    };
+
+    it('is listed, exported and followed as a redirect while seo is on', async () => {
+      const [row] = await list(`origin=product&channelId=${channelX}&q=old-key-${tag}`);
+      expect(row).toMatchObject({ enabled: true, health: 'kept_by_owner' });
+      expect(await exported()).toBe('true');
+      expect(await simulate()).toMatchObject({
+        firstStatus: 308,
+        hops: 1,
+        finalUrl: now,
+        outcome: 'pass',
+        // The hop names the read-only row of the list.
+        chain: [{ url: old, status: 308, ruleId: row!.id }],
+        formerKey: { entityType: 'product', redirects: true },
+      });
+    });
+
+    it('is listed, exported and tested as not redirecting while seo is off', async () => {
+      await withModuleOff('seo', 'deactivated', async () => {
+        const [row] = await list(`origin=product&channelId=${channelX}&q=old-key-${tag}`);
+        expect(row).toMatchObject({ enabled: false, health: 'kept_by_owner_inactive' });
+        expect(await exported()).toBe('false');
+        expect(await simulate()).toMatchObject({ firstStatus: null, hops: 0, finalUrl: old, outcome: 'fail', formerKey: { entityType: 'product', redirects: false } });
+      });
+    });
+
+    it('refuses it as a target once, saying what it is', async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: `${BASE}/rules/validate`,
+        cookies: ADMIN,
+        payload: { salesChannelId: channelX, languageCode: LANGUAGE, matchType: 'exact', source: `/to-former-${tag}`, target: { kind: 'path', path: old } },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const chains = (res.json() as { data: { refusals: Array<{ code: string; details?: unknown }> } }).data.refusals.filter((r) => r.code === 'URL_REDIRECT_CHAIN');
+      expect(chains).toEqual([{ code: 'URL_REDIRECT_CHAIN', details: { code: 'former_key', formerKey: true, chain: [null] } }]);
     });
   });
 

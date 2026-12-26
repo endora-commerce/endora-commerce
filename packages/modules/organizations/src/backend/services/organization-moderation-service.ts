@@ -6,7 +6,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
 import { ownMailChannelId } from './mail-channel.js';
 import { predefinedRoleIdOn } from './organization-role-store.js';
-import { isUuidShape } from '@endora-commerce/contracts';
+import { accountMessageLanguage, isUuidShape } from '@endora-commerce/contracts';
 import { makeApproveOrganizationCommand } from '../commands/approve-organization.command.js';
 import type { RecordModerationEvaluationResult } from '../commands/record-moderation-evaluation.command.js';
 import { evaluateOrganizationModeration, type ModerationPolicyCollaborators } from './organization-moderation-policy.js';
@@ -124,6 +124,10 @@ export class OrganizationModerationService {
     private readonly connectedChannels?: (
       organizationId: string,
     ) => Promise<ReadonlyArray<{ readonly id: string; readonly active: boolean }>>,
+    /** The channel a notice goes out for, the default one for `null`: which languages it offers. */
+    private readonly channelOf?: (
+      salesChannelId: string | null,
+    ) => Promise<{ readonly languages: readonly string[]; readonly defaultLanguage: string } | null>,
   ) {}
 
   /**
@@ -319,20 +323,24 @@ export class OrganizationModerationService {
      * registration (#652), and the template of the channel the company
      * registered on. Not the request's: this runs after the commit, and the
      * request, where there is one, is the moderating administrator's. An account
-     * without a recorded language reads the channel's default.
+     * without a recorded language, or with one the channel does not offer (issue
+     * #3346), reads the channel's default.
      *
      * `trySend` answers `false` only for a code with no definition, and then
      * the English builders below send. A message that silently fails to go out
      * is worse than one in a language the recipient did not choose.
      */
+    const salesChannelId = await this.noticeChannelOf(org);
     const sentViaTemplate = await this.templateEmail.trySend({
       code: input.code,
       to: recipient,
       messageId,
       variables: input.variables,
       meta,
-      salesChannelId: await this.noticeChannelOf(org),
-      language: administrator.preferredLanguage,
+      salesChannelId,
+      language: this.channelOf
+        ? accountMessageLanguage(await this.channelOf(salesChannelId), administrator.preferredLanguage)
+        : administrator.preferredLanguage,
     });
     if (sentViaTemplate) return;
 

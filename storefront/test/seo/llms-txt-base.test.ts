@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SITEMAP_STATIC_ROUTES } from '../../lib/seo/sitemap-routes';
 // The shared linear-time protocol (issue #953): a test-only module of
 // `@endora-commerce/contracts`, reached through its source path and never published.
-import { GROWTH, LINEAR_BOUND, growthRatio } from '../../../packages/contracts/src/linear-time.cases.js';
+import { GROWTH, LINEAR_BOUND, growthRatio } from './linear-time';
 import {
   LLMS_TXT_CONDITIONAL_PAGES,
   LLMS_TXT_PAGES,

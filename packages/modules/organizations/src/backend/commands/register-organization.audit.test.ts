@@ -30,7 +30,7 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { OrganizationRole } from '../entities/organization-role.entity.js';
 import { ORGANIZATION_AUDIT_KEYS } from '../services/organization-audit-state.js';
-import { RegistrationService, type OrganizationEventBus } from '../services/registration-service.js';
+import { RegistrationService } from '../services/registration-service.js';
 
 // `specs/193-admin-form-extensions/` D-300.10 — `organization.register` is a
 // buyer self-service write, and the bus admits the flag only on an action a
@@ -147,7 +147,6 @@ describe('organization.register — audit state (176 T005, D-288, O-2)', () => {
       buyerSelfServiceGrants,
       emFactory: () => em as unknown as EntityManager,
       commandBus,
-      events: events as unknown as OrganizationEventBus,
       accounts: { read: { findByEmail: async () => null } as never, commands: accounts },
       channelMembership: {
         replaceChannelsForEntity: async () => undefined as never,
