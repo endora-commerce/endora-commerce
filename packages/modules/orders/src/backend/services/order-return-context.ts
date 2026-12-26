@@ -133,6 +133,8 @@ export function returnContextFrom(
       paidLineAmount: Number(roundHalfUp(it.lineTotal)),
       unitNetPrice: it.unitPrice,
       taxRate: it.taxRate,
+      // Issue #3406 — a return refunds the line less its own discount.
+      discountAmount: roundHalfUp(it.discountAmount ?? '0'),
       // Feature 155 (FR-016a) — the stamp placement recorded, reported as
       // it is: `null` only on a line placed before the feature. What `null`
       // means for a return (FR-025) is `returns`' policy, not this port's.

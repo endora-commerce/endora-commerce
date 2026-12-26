@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { moneyDifference, moneySum, unitPriceHalfUp, type CorrectiveInvoicePort, type OrderReturnContextPort } from '@endora-commerce/contracts';
+import { grossFromNetHalfUp, moneyDifference, moneySum, unitPriceHalfUp, type CorrectiveInvoicePort, type OrderReturnContextPort } from '@endora-commerce/contracts';
 import { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { InMemoryMailer } from '../../../../../packages/modules/email/src/backend/services/mailer.js';
@@ -9,6 +9,7 @@ import { PaymentAdapterRegistry } from '../../../../../packages/modules/payment_
 import { EnumOrderStatusRegistry } from '../../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { caseDefaultRefunds } from '../../../../../packages/modules/returns/dist/backend/domain/refund-math.js';
+import { refundOrderOf } from '../../../../../packages/modules/returns/dist/backend/services/default-refund-service.js';
 import { orderPlacementCommandBus, orderServiceNeighbours } from '../../../helpers/orders-neighbour-ports.js';
 import { Invoice, Order, OrderItem, Payment, PaymentMethod, StockLevel } from '../../../helpers/package-entities.js';
 import { seedBasePriceSql } from '../../../helpers/price-book-sql.js';
@@ -109,10 +110,10 @@ interface Vector {
    * credits the grosz between them.
    */
   credited: Array<[string, string, string]>;
-  /** An order-level discount, taken off the gross without VAT. */
+  /** An order-level discount, gross; it lowers the VAT of the goods (issue #926). */
   discount?: string;
-  /** Lines that are not returnable: they come back through a complaint. */
-  complaints?: number[];
+  /** What it takes off each line's net. */
+  discountNets?: string[];
   /**
    * A complaint refunded after invoicing, before the returns (issue #885): a price
    * reduction of `amount` on `quantity` units of line `line`. Its correction is the
@@ -247,23 +248,24 @@ const VECTORS: Vector[] = [
   },
   {
     // DC1 (review of PR #423): a 10.00 order-level discount on 2 × 29.4950 at 23 %.
-    // The products were charged 72.56 − 10.00 = 62.56; each return refunds its
-    // half less the 5.00 of discount it carries, and the correction credits the
-    // goods as invoiced and the 5.00 back on 0 %.
+    // 72.56 − 10.00 = 62.56 is 50.86 net and 11.70 VAT. With the surcharge the row is
+    // 52.89 net, 65.05 (no net gives 65.06), so the products were charged 62.55. One
+    // unit kept is 29.50 − 4.06 = 25.44 net, 31.29; the first return refunds the rest.
     id: 'DC1',
     lines: [{ productId: SEED_PRODUCT_101_ID, quantity: 2 }],
     rates: { simple: 0.23 },
     expectedLines: [['29.4950', '58.99', '72.56']],
     rows: [[0.23, '58.99', '13.57', '72.56']],
-    charged: { rows: [[0.23, '61.02', '14.03', '75.05']], surchargeNet: '2.03' },
+    charged: { rows: [[0.23, '52.89', '12.16', '65.05']], surchargeNet: '2.03' },
     net: '58.99',
-    tax: '14.03',
+    tax: '12.16',
     total: '65.05',
     discount: '10.00',
+    discountNets: ['8.13'],
     returns: [[1], [1]],
     credited: [
-      ['31.27', '24.49', '6.78'],
-      ['31.28', '24.50', '6.78'],
+      ['31.26', '25.42', '5.84'],
+      ['31.29', '25.44', '5.85'],
     ],
   },
   {
@@ -285,14 +287,13 @@ const VECTORS: Vector[] = [
     net: '32.98',
     tax: '8.05',
     total: '43.07',
-    complaints: [1],
     returns: [
       [1, 0],
       [0, 5],
     ],
     credited: [
-      ['36.29', '29.51', '6.78'],
-      ['4.28', '3.48', '0.80'],
+      ['36.28', '29.50', '6.78'],
+      ['4.29', '3.49', '0.80'],
     ],
   },
   // §10.18 — sub-cent unit prices (owner ruling of 2026-10-25).
@@ -369,8 +370,8 @@ const VECTORS: Vector[] = [
     total: '8.65',
     returns: [[111], [222]],
     credited: [
-      ['2.05', '1.67', '0.38'],
-      ['4.10', '3.33', '0.77'],
+      ['2.06', '1.67', '0.39'],
+      ['4.09', '3.33', '0.76'],
     ],
   },
   // Issue #873 — the correction leaves what the invoice keeps: vatByRate of the kept nets.
@@ -395,8 +396,9 @@ const VECTORS: Vector[] = [
     ],
   },
   {
-    // K2: two rates and a 5.00 order discount. 1A + 1B, then 1A, then the rest; each
-    // correction credits the goods per rate from the kept quantities and the discount on 0 %.
+    // K2: two rates and a 5.00 order discount, 3.87 of it on A and 1.13 on B. 1A + 1B,
+    // then 1A, then the rest; each correction leaves the kept goods less their own
+    // discount: 17.92 + 4.47 net after the first, 8.96 + 4.47 after the second.
     id: 'K2',
     resolver: KEPT_STATE,
     lines: [
@@ -412,20 +414,21 @@ const VECTORS: Vector[] = [
       [0.08, '9.99', '0.80', '10.79'],
       [0.23, '30.03', '6.91', '36.94'],
     ],
-    charged: { rows: [[0.08, '10.56', '0.84', '11.40'], [0.23, '31.56', '7.26', '38.82']], surchargeNet: '2.10' },
+    charged: { rows: [[0.08, '9.52', '0.76', '10.28'], [0.23, '28.41', '6.53', '34.94']], surchargeNet: '2.10' },
     net: '40.02',
-    tax: '8.10',
+    tax: '7.29',
     total: '45.22',
     discount: '5.00',
+    discountNets: ['3.14', '1.05'],
     returns: [
       [1, 1],
       [1, 0],
       [1, 1],
     ],
     credited: [
-      ['15.86', '13.16', '2.70'],
-      ['11.02', '8.71', '2.31'],
-      ['15.84', '13.14', '2.70'],
+      ['15.86', '13.44', '2.42'],
+      ['11.02', '8.96', '2.06'],
+      ['15.84', '13.43', '2.41'],
     ],
   },
   {
@@ -630,8 +633,8 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
         expect([invLine.quantity, unitPriceHalfUp(invLine.unitNetPrice), two(invLine.netValue), two(invLine.grossValue)]).toEqual([
           line.quantity,
           v.expectedLines[i]![0],
-          v.expectedLines[i]![1],
-          v.expectedLines[i]![2],
+          moneyDifference(v.expectedLines[i]![1], v.discountNets?.[i] ?? '0'),
+          v.discountNets ? grossFromNetHalfUp(moneyDifference(v.expectedLines[i]![1], v.discountNets[i]!), v.rates[line.productId === SEED_PRODUCT_102_ID ? 'virtual' : 'simple']!, 'fraction') : v.expectedLines[i]![2],
         ]);
       });
       for (const [rate, net, vat, gross] of v.charged.rows) {
@@ -641,7 +644,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
       // Net + the surcharge's net; VAT; gross and the amount recorded as paid
       // are the order total — the amount the payment and the proforma carry.
       expect([inv.netTotal, inv.taxTotal, inv.grossTotal, inv.paidTotal].map(two)).toEqual([
-        two(Number(v.net) + Number(v.charged.surchargeNet) - Number(v.discount ?? 0)),
+        two(Number(v.net) + Number(v.charged.surchargeNet) - (v.discountNets ?? []).reduce((sum, n) => sum + Number(n), 0)),
         v.tax,
         v.total,
         v.total,
@@ -687,20 +690,9 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
         const current = v.lines
           .map((line, i) => ({ orderItemId: context.lines.find((l) => l.productId === line.productId)!.orderItemId, quantity: quantities[i]! }))
           .filter((c) => c.quantity > 0);
-        const complained = new Set((v.complaints ?? []).map((i) => context.lines.find((l) => l.productId === v.lines[i]!.productId)!.orderItemId));
         const refunds = caseDefaultRefunds({
-          // As `DefaultRefundService` reads it: the goods' refunds, whose lines the charges do not change.
-          vatMethod: context.vatMethod,
-          productsPaidTotal: context.productsPaidTotal,
-          discountTotal: context.discountTotal,
-          orderLines: context.lines.map((l) => ({
-            orderItemId: l.orderItemId,
-            unitNetPrice: l.unitNetPrice,
-            taxRate: l.taxRate,
-            purchasedQty: l.purchasedQty,
-            paidLineAmount: l.paidLineAmount.toFixed(2),
-            returnable: !complained.has(l.orderItemId),
-          })),
+          // As a settlement reads it, whether a line comes back by a return or a complaint.
+          ...refundOrderOf(context),
           earlier,
           current,
         });

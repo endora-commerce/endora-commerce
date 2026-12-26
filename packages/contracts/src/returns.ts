@@ -1703,6 +1703,12 @@ export interface OrderReturnContextLine {
   /** The line's VAT rate as a fraction, as stored (`0.2300`). */
   taxRate: string;
   /**
+   * Issue #3406 — what the order's discount took off this line, gross, as
+   * stored (two places). Absent or zero on every line of an order placed before
+   * the discount was on its lines: which lines it came from is not on record.
+   */
+  discountAmount?: string;
+  /**
    * Feature 155 (FR-016a) — the product's returnable flag recorded when the order was placed.
    * `null`: the order was placed before the flag was recorded. `orders` reports the fact; the
    * policy for `null` (returnable, FR-025) is `returns`'.
@@ -1752,11 +1758,15 @@ export interface OrderReturnContext {
   chargeLines: OrderChargeLine[] | null;
   /**
    * What the order charged for its products, as stored (two places): the total
-   * less the delivery and the payment surcharge, which are not products. The
-   * discount is taken off the gross without tax of its own.
+   * less the delivery and the payment surcharge, which are not products, after
+   * the discount.
    */
   productsPaidTotal: string;
-  /** The order-level discount, as stored (two places) — the part of it a return carries is credited back as a discount. */
+  /**
+   * The whole discount, gross, as stored (two places). Where the lines carry it
+   * (`discountAmount`), a return takes back its own lines' part; on an order
+   * placed before, a part of this amount by value.
+   */
   discountTotal: string;
   /**
    * Issue #876 — the order's delivery cost, as stored (two places): a

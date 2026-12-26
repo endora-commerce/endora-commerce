@@ -471,7 +471,12 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   to spadek wartości towarów, które kupujący zatrzymuje: to, co pozostało zapłacone, pomniejszone o
   wartość zatrzymanych towarów po zwrocie (VAT dla każdej stawki od zatrzymanych wartości netto,
   pomniejszony o przypadający na nie rabat), więc może różnić się o grosz od wartości samych
-  zwracanych sztuk, a wszystkie zwroty zamówienia razem nadal zwracają dokładnie to, co zapłacono. Sposoby rozliczenia: zwrot pieniędzy, środki na koncie (zasilają limit
+  zwracanych sztuk, a wszystkie zwroty zamówienia razem nadal zwracają dokładnie to, co zapłacono. Rabat
+  odejmuje się od tej pozycji, na którą go udzielono: za pozycję zapłaconą w całości wraca cała jej
+  cena, za darmową nic, a kupon na całe zamówienie liczy się na każdej pozycji proporcjonalnie do
+  zwracanych sztuk. Przy zamówieniu złożonym, zanim rabaty trafiły na pozycje zamówienia, nie
+  zapisano, z których produktów pochodził rabat, więc zwrot nadal dzieli rabat zamówienia według
+  wartości. Sposoby rozliczenia: zwrot pieniędzy, środki na koncie (zasilają limit
   kredytowy organizacji w `credit_limits`), wymiana albo naprawa; odstąpienie konsumenta od umowy
   rozlicza się zwrotem pieniędzy, chyba że zapisano zgodę konsumenta na inne rozliczenie (zob.
   *Odstąpienie konsumenta od umowy*). Przy rozliczeniu pieniędzmi lub
@@ -494,7 +499,9 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   w tej samej korekcie, a reklamacja nie dostaje własnej korekty dla tej pozycji; jej sprawa pokazuje
   korektę jako wystawioną z tym dokumentem. Na zamówieniu, które
   zostało zafakturowane, korekta zwrotu uznaje zwrócone towary i zostawia na fakturze VAT dla każdej
-  stawki od wartości netto, które kupujący zatrzymał. Zwrócone towary oddają całą swoją część rabatu
+  stawki od wartości netto, które kupujący zatrzymał. Gdy faktura ma rabat na pozycjach, towary są
+  uznawane w wysokości zatwierdzonej kwoty. Gdy ma go w osobnej pozycji ze stawką 0 %, zwrócone
+  towary oddają całą swoją część rabatu
   zamówienia, niezależnie od zatwierdzonej kwoty: korekta uznaje towary w wysokości zatwierdzonej
   kwoty powiększonej o tę część, a tę część w pozycji rabatu, więc zatrzymana opłata zostaje według
   stawki VAT towarów, tak jak na fakturze wystawionej po zwrocie; odszkodowanie jest uznawane razem
