@@ -13,7 +13,11 @@ import type { BackendServerHandle } from './test-server.js';
  * Follows the link of the sign-up that waits at `email`, as its owner would from
  * the confirmation e-mail: what a sign-up form asked is recorded only then.
  */
-export async function followConfirmationLink(h: Pick<BackendServerHandle, 'app' | 'em'>, email: string): Promise<void> {
+export async function followConfirmationLink(
+  h: Pick<BackendServerHandle, 'app' | 'em'>,
+  email: string,
+  cookies: Record<string, string> = {},
+): Promise<void> {
   const [row] = (await h.em().getConnection().execute(
     `select id, pending_signup ->> 'id' as signup from newsletter_subscribers where email = ?`,
     [email],
@@ -21,8 +25,8 @@ export async function followConfirmationLink(h: Pick<BackendServerHandle, 'app' 
   if (!row?.signup) throw new Error('no sign-up waits at this address');
   // The key the test harness pins newsletter links to (`newsletterTokenSecret` in `test-server.ts`).
   const token = new NewsletterTokenHelper('test-newsletter-secret').mint('confirm', { id: row.id, signupId: row.signup }, 3600);
-  const res = await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/confirm?token=${encodeURIComponent(token)}` });
-  if (res.statusCode !== 302 || res.headers.location?.includes('error')) throw new Error(`the link did not confirm: ${res.headers.location}`);
+  const res = await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/confirm?token=${encodeURIComponent(token)}`, cookies });
+  if (res.statusCode !== 302 || !res.headers.location?.includes('status=ok')) throw new Error(`the link did not confirm: ${res.headers.location}`);
 }
 
 /**

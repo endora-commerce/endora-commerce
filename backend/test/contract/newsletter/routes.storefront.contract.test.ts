@@ -103,6 +103,29 @@ describe('Newsletter storefront routes (feature 048)', () => {
     expect(res.headers.location).toBe(destination);
   });
 
+  it("follows an e-mail's links in the browser of a signed-in customer who does not own the subscriber", async () => {
+    const cookies = { b2b_session: 'stub-customer-session' };
+    const email = `signed-in-${Date.now()}@example.test`;
+    await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/newsletter/subscribe',
+      payload: { email, channelCode: 'default', consents: MARKETING },
+    });
+    const row = async () =>
+      (await h.em().getConnection().execute('select id, status, customer_account_id from newsletter_subscribers where email = ?', [
+        email,
+      ])) as Array<{ id: string; status: string; customer_account_id: string | null }>;
+
+    await followConfirmationLink(h, email, cookies);
+    const [confirmed] = await row();
+    expect(confirmed).toMatchObject({ status: 'active', customer_account_id: null });
+
+    const token = new NewsletterTokenHelper(HARNESS_NEWSLETTER_TOKEN_SECRET).mint('unsubscribe', { id: confirmed!.id }, 3600);
+    const res = await h.app.inject({ method: 'POST', url: '/api/v1/newsletter/unsubscribe', cookies, payload: { token } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await row())[0]?.status).toBe('unsubscribed');
+  });
+
   // Issue #470 (D-288) — a subscriber is `@CustomerScoped`; the platform audit
   // log is read without that reach, so its entries name, never the address nor a
   // reason typed in free text.
