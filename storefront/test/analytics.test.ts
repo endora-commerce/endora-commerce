@@ -205,6 +205,13 @@ describe('Enhanced Measurement (server-side replication)', () => {
     );
   });
 
+  it('names the form of an e-mailed link without its token', () => {
+    const h = installWithDom();
+    const target = { tagName: 'FORM', id: 'f', getAttribute: () => null, action: 'https://shop.test/password-reset/confirm?token=tok' };
+    h['submit']!({ target });
+    expect(gtagSpy).toHaveBeenCalledWith('event', 'form_submit', expect.objectContaining({ form_destination: 'https://shop.test/password-reset/confirm' }));
+  });
+
   it('emits view_search_results from a search query', () => {
     configureGa({ ...baseConfig, serverSide: false });
     trackSiteSearch('q=drill&page=2');

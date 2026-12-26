@@ -229,7 +229,9 @@ działa gdzie indziej.
 backend odmawia startu, dopóki jest pusty: `Refusing to start with NODE_ENV=production: no mail
 transport is configured`. Jedyna droga dalej bez serwera pocztowego to `MAIL_DRIVER=console`, przy
 którym e-maile weryfikujące konto, zaproszenia, potwierdzenia zamówień i faktury trafiają do logu
-kontenera i nigdzie indziej. To właściwe dla instancji demo, a niewłaściwe dla sklepu klienta.
+kontenera i nigdzie indziej. Sterownik konsolowy nadaje się do sklepu lokalnego albo demo bez
+prawdziwych danych klientów, bo zapisuje w logu całe wiadomości, razem z linkami; każdy inny sklep
+potrzebuje prawdziwego serwera pocztowego.
 
 **Do zrobienia (inżynier).** Ustaw `SMTP_URL` i `SMTP_FROM` na serwer pocztowy klienta i adres
 nadawcy, w domenie z SPF i DKIM zgodnymi z tym nadawcą. Zostaw `MAIL_DRIVER` pusty.

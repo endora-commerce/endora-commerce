@@ -22,7 +22,7 @@ export interface CatalogSitemapChanges {
   categoryDeleted(): void;
   /** `sales_channels.membership_changed`. */
   membershipChanged(payload: unknown): void;
-  /** A bulk import committed; it announces no event for the rows it wrote. */
+  /** A categories import committed: one report for the file, whatever it announced per category. */
   imported(): void;
 }
 

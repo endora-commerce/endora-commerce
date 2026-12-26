@@ -260,6 +260,7 @@ import { Migration20261210T164537DocumentTemplatesQuoteLineDescriptionDetail } f
 
 // ── email ───────────────────────────────────────────────────────────────────
 import { Migration20260817T070014EmailDeliveryRecord } from '@endora-commerce/mod-email/migrations';
+import { Migration20261225T223301EmailDeliveryLogLinks } from '@endora-commerce/mod-email/migrations';
 
 // ── erp_connector ───────────────────────────────────────────────────────────
 import { Migration20260911T120000ErpConnectorInit } from '@endora-commerce/mod-erp-connector/migrations';
@@ -798,6 +799,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
 
   // ── email ───────────────────────────────────────────────────────────────────
   migration('email', Migration20260817T070014EmailDeliveryRecord),
+  migration('email', Migration20261225T223301EmailDeliveryLogLinks),
 
   // ── erp_connector ───────────────────────────────────────────────────────────
   migration('erp_connector', Migration20260911T120000ErpConnectorInit),

@@ -3,7 +3,7 @@
 // (the `analytics` precedent).
 import type {} from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { ERROR_CODES, cmsPageIndexQuerySchema, contactFormSubmissionSchema, requestScopeLanguage } from '@endora-commerce/contracts';
+import { ERROR_CODES, cmsPageIndexQuerySchema, contactFormSubmissionSchema, hasControlCharacter, requestScopeLanguage } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import type { StorefrontResolver } from './services/storefront-resolver.js';
@@ -127,7 +127,7 @@ export async function registerCmsStorefrontRoutes(
       throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'Missing CMS block code.');
     }
 
-    const block = await deps.storefrontResolver.resolveBlockByCode({
+    const block = hasControlCharacter(code) ? null : await deps.storefrontResolver.resolveBlockByCode({
       code,
       resolvedChannel: resolvedChannel(request),
       language: query['language'] ?? headerLanguage(request),
@@ -145,7 +145,7 @@ export async function registerCmsStorefrontRoutes(
       throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'Missing CMS hook code.');
     }
 
-    const hook = await deps.storefrontResolver.resolveHookByCode({
+    const hook = hasControlCharacter(code) ? null : await deps.storefrontResolver.resolveHookByCode({
       code,
       resolvedChannel: resolvedChannel(request),
       language: query['language'] ?? headerLanguage(request),

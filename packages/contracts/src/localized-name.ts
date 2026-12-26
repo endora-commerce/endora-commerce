@@ -76,6 +76,20 @@ export function pickOperatorText(
   return inLanguage(texts, 'en')?.text ?? '';
 }
 
+/**
+ * A delivery or payment method's `lang → label` name for `language`: the
+ * language itself (`pl` and `pl-PL` count as one), then the record's `default`
+ * key, then English, then any value. Checkout, the buyer's preferences and
+ * placement all read it here, so an order keeps the name its buyer picked
+ * (issue #3287).
+ */
+export function pickMethodName(
+  name: Readonly<Record<string, string>>,
+  language: string | null | undefined,
+): string {
+  return pickOperatorText(name, language ?? '', name['default']) || pickLocalized(name, null);
+}
+
 function inLanguage(
   texts: Readonly<Record<string, string>> | null | undefined,
   language: string,

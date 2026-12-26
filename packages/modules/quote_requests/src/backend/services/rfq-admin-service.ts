@@ -453,7 +453,7 @@ export class RfqAdminService {
       rfqs.flatMap((r) => (r.payerOrganizationId ? [r.payerOrganizationId] : [])),
     );
 
-    // The present rate once per Organization, the ordered quotes' order lines in one read.
+    // The present rates once per Organization, the products and the ordered quotes' order lines in one read each.
     const vatByRfq = await this.deps.rfqService.vatOfQuotes(rfqs, (id) =>
       (itemsByRfq.get(id) ?? []).map((it) => it.productId),
     );

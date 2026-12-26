@@ -24,6 +24,8 @@ import {
   LISTING_DEFAULT_PAGE_SIZE,
   type CategoryKeyResolution,
 } from '@endora-commerce/contracts';
+import { PageLanguagePathsMarker } from '../../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 import { tForLocale } from '../../../../lib/i18n/messages';
@@ -278,33 +280,36 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   const basePath = categoryLogicalPath(resolution.key);
 
   return (
-    <CategoryListing
-      locale={locale}
-      origin={(await pageOrigin()).toString()}
-      urlState={urlState}
-      salesChannelCode={ctx.salesChannelCode}
-      modules={modules}
-      heading={node.name}
-      productCount={node.productCount}
-      // Issue #3213 — every category above this one, then this one.
-      trail={[...categoryAncestorCrumbs(tree, node.id), { href: basePath, label: node.name }]}
-      products={products}
-      ratings={ratings}
-      filters={filters}
-      selected={attributeFilters}
-      chrome={parsed}
-      price={priceQuery}
-      basePath={basePath}
-      filterPath={basePath}
-      landingHref={landingHrefOf(landingPages)}
-      count={countRead}
-      intro={
-        <>
-          <SubcategoryLinks categories={subcategories} locale={locale} />
-          <CategoryContent content={pageContent?.content} language={pageContent?.language} />
-        </>
-      }
-      links={<LandingPageLinks pages={landingPages} locale={locale} />}
-    />
+    <>
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
+      <CategoryListing
+        locale={locale}
+        origin={(await pageOrigin()).toString()}
+        urlState={urlState}
+        salesChannelCode={ctx.salesChannelCode}
+        modules={modules}
+        heading={node.name}
+        productCount={node.productCount}
+        // Issue #3213 — every category above this one, then this one.
+        trail={[...categoryAncestorCrumbs(tree, node.id), { href: basePath, label: node.name }]}
+        products={products}
+        ratings={ratings}
+        filters={filters}
+        selected={attributeFilters}
+        chrome={parsed}
+        price={priceQuery}
+        basePath={basePath}
+        filterPath={basePath}
+        landingHref={landingHrefOf(landingPages)}
+        count={countRead}
+        intro={
+          <>
+            <SubcategoryLinks categories={subcategories} locale={locale} />
+            <CategoryContent content={pageContent?.content} language={pageContent?.language} />
+          </>
+        }
+        links={<LandingPageLinks pages={landingPages} locale={locale} />}
+      />
+    </>
   );
 }

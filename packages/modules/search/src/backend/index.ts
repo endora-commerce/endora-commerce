@@ -325,9 +325,11 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe(SEARCH_CATEGORY_CHANGES_COLLECTED_EVENT as never, async () => {
     await subscriber().handleCollectedCategoryChanges();
   });
-  ctx.subscribe('category.updated.v1', async (payload) => {
-    const { categoryId } = payload as { categoryId: string };
-    await subscriber().onCategoryUpdated(categoryId);
+  // Issue #3312 — collected too: a categories import announces one per category it changed. One
+  // signal per event, so that one lost to a switch-off leaves no change waiting.
+  ctx.subscribe('category.updated.v1', (payload) => {
+    subscriber().collectCategoryUpdate((payload as { categoryId: string }).categoryId);
+    emitCategoryChangesCollected();
   });
   // Issue #1971 — a deleted category's slug leaves its products' documents.
   ctx.subscribe('category.deleted.v1', async (payload) => {

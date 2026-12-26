@@ -257,6 +257,12 @@ are cleared, while the message id, email code, status, reason, sales channel,
 document reference and attempt time stay. Each scrubbed record gets one
 `email_delivery.anonymized` audit entry.
 
+The record keeps neither the message nor its links and tokens: a sender puts ids
+into the envelope, and names a message by a digest where one link means one
+message. The console driver is different: it writes whole messages, links
+included, to the server log, so it fits only a local or demo shop that holds no
+real customer data.
+
 ## Permissions
 
 - `transactional_emails:read` — view emails, blocks, templates, branding, preview.

@@ -569,8 +569,6 @@ export const account = defineMessages({
     'account.order.notFound.body': 'We couldn’t find that order.',
     'account.order.heading': 'Thank you — order placed',
     'account.order.received': 'Order {number} has been received.',
-    'account.order.bankTransfer':
-      'Pay by bank transfer using the reference printed on the proforma invoice we’ll email shortly. We’ll update the order once the payment clears.',
     'account.order.reorderToCart': 'Order again → cart',
     'account.order.reorderToQuote': 'Order again → quote request',
     'account.order.downloadInvoice': 'Download invoice {number}',
@@ -1555,8 +1553,6 @@ export const account = defineMessages({
     'account.order.notFound.body': 'Nie udało się znaleźć tego zamówienia.',
     'account.order.heading': 'Dziękujemy — zamówienie zostało złożone',
     'account.order.received': 'Otrzymaliśmy zamówienie {number}.',
-    'account.order.bankTransfer':
-      'Zapłać przelewem, podając w tytule numer z faktury proforma, którą wkrótce wyślemy e-mailem. Zaktualizujemy zamówienie po zaksięgowaniu wpłaty.',
     'account.order.reorderToCart': 'Zamów ponownie → koszyk',
     'account.order.reorderToQuote': 'Zamów ponownie → zapytanie ofertowe',
     'account.order.downloadInvoice': 'Pobierz fakturę {number}',
