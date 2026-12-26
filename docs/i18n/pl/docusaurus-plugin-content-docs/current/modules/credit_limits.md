@@ -44,6 +44,14 @@ dla zamówienia, którego moduł `orders` nie zwrócił), zarówno w trasie klie
 widokach administracyjnych. Ekran limitów kredytowych w panelu pokazuje ten numer w tabeli
 rezerwacji, z odnośnikiem do zamówienia.
 
+Zamówienie, które powiązany kupujący złożył na limicie tej Organizacji, należy do Organizacji
+kupującego, więc pierwszy odczyt go nie zwraca. Trasa klienta pyta wtedy moduł `orders` o
+zamówienia, za które ta Organizacja płaci, a rezerwacja ma numer zamówienia oraz
+`placedByOrganizationName`, czyli nazwę kupującego. Dla zamówienia złożonego przez samą Organizację
+pole ma wartość `null`. Taką rezerwację widzi tylko członek, którego rola ma
+`orders.view_organization`. Sklep otwiera to zamówienie w *Zamówieniach, za które płacimy* temu,
+kto może je przeglądać, a pozostałym pokazuje numer bez odnośnika.
+
 ## Współbieżność
 
 `CreditLimitService.reserve()` wykonuje `SELECT … FOR UPDATE` na wierszu `credit_limits`, a

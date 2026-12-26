@@ -2345,7 +2345,8 @@ export interface OrderLineReader {
 }
 
 /**
- * Container name: `paidOrderReadPort`. Owner: `orders`. Consumer: `related_payers` only.
+ * Container name: `paidOrderReadPort`. Owner: `orders`. Consumers: `related_payers`, and
+ * `credit_limits` for `numbersByIds` (issue #3383).
  * Implemented under `withSystemScope('orders: orders billed to a related payer', …)` with the predicate `payer_organization_id = payerOrganizationId`. The
  * caller has already checked the reader's `related_payers.view_paid_orders`; the
  * port does not know about that permission.
@@ -2361,4 +2362,13 @@ export interface PaidOrderReadPort {
    * With `reader` the lines carry `productSlug`, for a page that links them.
    */
   find(payerOrganizationId: string, orderId: string, reader?: OrderLineReader): Promise<PaidOrderDetail | null>;
+  /**
+   * Issue #3383 — the number and the buyer of each of `orderIds` that names this payer, for the
+   * payer's credit-limit table; an id naming another payer, or none, is absent. One batched read;
+   * none for no ids.
+   */
+  numbersByIds(
+    payerOrganizationId: string,
+    orderIds: readonly string[],
+  ): Promise<ReadonlyArray<{ id: string; businessId: string; buyerName: string }>>;
 }

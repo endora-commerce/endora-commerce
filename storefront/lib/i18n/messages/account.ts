@@ -970,6 +970,7 @@ export const account = defineMessages({
     'account.creditLimit.col.order': 'Order',
     'account.creditLimit.col.reserved': 'Reserved',
     'account.creditLimit.col.since': 'Since',
+    'account.creditLimit.placedBy': 'Placed by {name}',
     // ── issue #745: what `/quote-requests/:id?error=` and `/orders/:id?error=` say
     // (`lib/quote-requests/quote-request-errors.ts`, `lib/orders/order-errors.ts`).
     'account.quoteRequest.convertFailed': 'Could not turn the quote into an order.',
@@ -1951,6 +1952,7 @@ export const account = defineMessages({
     'account.creditLimit.col.order': 'Zamówienie',
     'account.creditLimit.col.reserved': 'Zarezerwowano',
     'account.creditLimit.col.since': 'Od',
+    'account.creditLimit.placedBy': 'Złożone przez {name}',
     // ── issue #745
     'account.quoteRequest.convertFailed': 'Nie udało się zamienić oferty na zamówienie.',
     'account.quoteRequest.error.RFQ_EXPIRED':

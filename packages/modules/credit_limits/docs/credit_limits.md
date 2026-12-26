@@ -48,6 +48,14 @@ for an order the `orders` module did not return), on the customer's route and on
 views. The admin credit-limit screen shows that number in its reservation table, linked to the
 order.
 
+An order a related buyer placed on this Organization's limit belongs to the buyer's Organization,
+so the first read does not return it. The customer's route then asks `orders` for the orders this
+Organization pays for, and the reservation carries that order's number and
+`placedByOrganizationName`, the buyer's name. The field is `null` for an order the Organization
+placed itself. Such a reservation is listed only to a member whose role holds
+`orders.view_organization`. The storefront opens that order under *Orders we pay for* for a member
+who may read those, and shows its number without a link to anyone else.
+
 ## Concurrency model
 
 `CreditLimitService.reserve()` opens a `SELECT … FOR UPDATE` on the

@@ -15,7 +15,6 @@ const PAID = 'aaaaaaaa-0000-4000-8000-000000000002';
 
 const LIMIT: CreditLimitView = {
   organizationId: 'aaaaaaaa-0000-4000-8000-0000000000aa',
-  organizationName: null,
   grantedAmount: 1000,
   availableAmount: 650,
   currency: 'PLN',

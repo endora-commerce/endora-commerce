@@ -32,6 +32,7 @@ import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { richText } from '../../../lib/account/labels';
 import { isCompanyOrganization, isPersonalOrganization } from '../../../lib/account/organization-area';
 import { TableScroll } from '../../../components/TableScroll';
+import { showsPaidOrders } from '../../../components/account/PaidOrders';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -133,7 +134,7 @@ export default async function AccountProfilePage({
       ) : null}
       {creditLimit ? (
         <div className="mb-[16px]">
-          <CreditLimitWidget limit={creditLimit} locale={locale} showReservations />
+          <CreditLimitWidget limit={creditLimit} locale={locale} showReservations paidOrdersLinked={showsPaidOrders(me, modules)} />
         </div>
       ) : null}
       <TableScroll label={t('account.profile.heading')}>
