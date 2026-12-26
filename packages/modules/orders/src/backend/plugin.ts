@@ -205,6 +205,7 @@ export interface OrdersModuleOptions {
   catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
     'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
+    | 'effectivePackagingUnitNames'
   >;
   customerAccountRead: CustomerAccountReadPort;
   /**

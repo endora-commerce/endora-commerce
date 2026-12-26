@@ -361,6 +361,7 @@ export interface OrderServiceNeighbourPorts {
   readonly catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
     'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
+    | 'effectivePackagingUnitNames'
   >;
   /** `null` ⇒ `payment_methods` is not effectively present. */
   readonly paymentMethodRead: () => PaymentMethodReadPort | null;
@@ -2431,6 +2432,29 @@ export class OrderService {
           orderChannel.id,
           placedLanguage,
         );
+        // Issue #2556 — the same names in the channel's other languages, frozen beside them, and
+        // the packaging units'.
+        const channelLanguages = [...new Set([...orderChannel.languages, orderChannel.defaultLanguage])];
+        const unitIds = [...new Set(items.flatMap((item) => item.packagingUnitId ?? []))];
+        const unitNamesByLanguage = new Map<string, ReadonlyMap<string, string | null>>();
+        const namesByLanguage = new Map<string, ReadonlyMap<string, string>>();
+        for (const language of channelLanguages) {
+          if (unitIds.length > 0) {
+            unitNamesByLanguage.set(
+              language,
+              await this.neighbours.catalogProductAvailability.effectivePackagingUnitNames(unitIds, {
+                channelId: orderChannel.id,
+                languageCode: language,
+              }),
+            );
+          }
+          namesByLanguage.set(
+            language,
+            language === placedLanguage
+              ? namesAtOrder
+              : await this.#namesAt(catalogue.products.map((p) => p.id), orderChannel.id, language),
+          );
+        }
         // Issue #167 — owner ruling of 2026-11-02: a basket priced at a quote
         // whose validity has ended cannot be ordered; a new quote must be issued.
         // Before the minimums, because it is the buyer's real obstacle: a lapsed
@@ -2917,6 +2941,9 @@ export class OrderService {
           paymentMethodSnapshot: {
             code: paymentMethod.code,
             name: pickMethodName(paymentMethod.name, placedLanguage),
+            names: Object.fromEntries(
+              channelLanguages.map((language) => [language, pickMethodName(paymentMethod.name, language)]),
+            ),
             kind: paymentMethod.kind,
             adapter: paymentMethod.adapter,
             additionalPrice: paymentSurcharge,
@@ -3060,10 +3087,21 @@ export class OrderService {
               name: snapshotName,
               primaryAssetUrl: null,
             },
+            productNames: product
+              ? Object.fromEntries(
+                  [...namesByLanguage].map(([language, names]) => [language, names.get(product.id) || product.name]),
+                )
+              : null,
             ...(item.packagingUnitName && item.packagingUnitBaseQuantity != null
               ? {
                   packagingUnitSnapshot: {
                     name: item.packagingUnitName,
+                    names: Object.fromEntries(
+                      [...unitNamesByLanguage].map(([language, names]) => [
+                        language,
+                        (item.packagingUnitId && names.get(item.packagingUnitId)) || item.packagingUnitName!,
+                      ]),
+                    ),
                     baseQuantity: item.packagingUnitBaseQuantity,
                   },
                 }

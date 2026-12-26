@@ -1044,6 +1044,15 @@ komentarzach, płatnościach, przesyłkach i fakturach, e-maile do płatnika ora
 - **Zamówienie złożone, zanim język był zapisywany,** ma `null`. Powyższa zasada działa wtedy przy
   każdej wysyłce, według stanu konta i kanału w tej chwili. Zapisane na nim nazwy się nie zmieniają.
 
+Oprócz jednej nazwy, którą pokazuje pozycja zamówienia, zapisuje ona nazwę produktu w każdym języku
+kanału sprzedaży zamówienia (`order_items.product_names`, `OrderItemRecord.productNames`), taką jak
+przy składaniu zamówienia. Późniejsza zmiana nazwy albo usunięcie produktu jej nie zmienia. Język bez
+tłumaczenia ma nazwę, którą sklep pokazywał zamiast niego, a pozycja złożona wcześniej ma `null`.
+Tak samo zapisywana jest nazwa jednostki opakowania (`packagingUnitSnapshot.names`), której
+`product_names` nie zawiera, i nazwa metody płatności (`paymentMethodSnapshot.names`). Metoda dostawy
+ma nazwę tylko w języku zamówienia. Dla języka, którego kanał nie oferuje, nazwy tu nie ma:
+zamówienie z wyłącznie angielskiego sklepu polskiego sprzedawcy nie ma polskich nazw.
+
 Moduł, który pisze do kupującego o zamówieniu, pyta `orderEmailLanguagePort.languageOf(order)`,
 które stosuje te zasady. Dla wiadomości, która nie dotyczy zamówienia, użyj
 `accountMessageLanguage(channel, preferredLanguage)` z `@endora-commerce/contracts`.

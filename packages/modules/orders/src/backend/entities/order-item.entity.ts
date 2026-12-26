@@ -26,6 +26,7 @@ export class OrderItem {
     | 'variantId'
     | 'variantSnapshot'
     | 'packagingUnitSnapshot'
+    | 'productNames'
     | 'returnableAtPurchase'
     | 'groupId'
     | 'position'
@@ -48,6 +49,15 @@ export class OrderItem {
     primaryAssetUrl: string | null;
   };
 
+  /**
+   * Issue #2556 — the product's name in every language of the order's channel, by language tag, as
+   * it stood at placement; written once. The name a buyer of that language saw, so a language with
+   * no translation holds the name shown in its place. Without the packaging unit's name that
+   * `productSnapshot.name` carries. `null` on a line placed before the column existed.
+   */
+  @Property({ type: 'json', nullable: true })
+  productNames?: Record<string, string> | null;
+
   @Property({ type: 'uuid', nullable: true })
   variantId?: string | null;
 
@@ -60,7 +70,12 @@ export class OrderItem {
    * documents (detail, invoice, CSV, email) show the suffix automatically.
    */
   @Property({ type: 'json', nullable: true })
-  packagingUnitSnapshot?: { name: string; baseQuantity: number } | null;
+  packagingUnitSnapshot?: {
+    name: string;
+    /** Issue #2556 — its name in every language of the channel; absent on older lines. */
+    names?: Record<string, string>;
+    baseQuantity: number;
+  } | null;
 
   /**
    * Feature 155 (FR-016a) — whether the product was returnable when the line
