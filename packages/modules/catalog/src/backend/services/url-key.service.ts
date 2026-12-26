@@ -181,6 +181,40 @@ export function keysInChannel(rows: readonly KeyRowLike[], slug: string, channel
   return keys;
 }
 
+/**
+ * The keys some language of C **uses**: P's effective keys there. Narrower than {@link keysInChannel}:
+ * a Channel key every language overrides is still P's key — it stays taken — but no page answers
+ * at it. Without the channel record (P is not on C) nothing tells which are used, so all count.
+ */
+export function usedKeysInChannel(rows: readonly KeyRowLike[], slug: string, channel: ScopeChannel | undefined, channelId: string): Set<string> {
+  if (!channel) return keysInChannel(rows, slug, channel, channelId);
+  return new Set(channel.languages.map((languageCode) => effectiveKeyAt(rows, slug, channelId, languageCode)));
+}
+
+/**
+ * The (language, key) pairs of C that need a redirect after a write: the keys C used before and no
+ * longer uses. A key of one language leads on in the languages that used it. The Channel key and the
+ * slug name the product in every language, so they lead on in all of them — also in a language
+ * that got its own key by an earlier write, while another still used the shared one (issue #3267).
+ */
+export function formerKeysInChannel(
+  before: { rows: readonly KeyRowLike[]; slug: string },
+  after: { rows: readonly KeyRowLike[]; slug: string },
+  channel: ScopeChannel,
+  channelId: string,
+): Array<{ languageCode: string; key: string }> {
+  const used = usedKeysInChannel(after.rows, after.slug, channel, channelId);
+  const shared = new Set([before.slug, ...before.rows.filter((row) => row.salesChannelId === channelId && row.languageCode == null).map((row) => row.key)]);
+  const out: Array<{ languageCode: string; key: string }> = [];
+  for (const key of usedKeysInChannel(before.rows, before.slug, channel, channelId)) {
+    if (used.has(key)) continue;
+    for (const languageCode of channel.languages) {
+      if (shared.has(key) || effectiveKeyAt(before.rows, before.slug, channelId, languageCode) === key) out.push({ languageCode, key });
+    }
+  }
+  return out;
+}
+
 const display = (product: Pick<Product, 'name' | 'sku'>): string => (product.name?.trim() ? product.name : product.sku);
 
 /** A residual constraint violation is a taken key — never a 500, never the constraint's name. */
@@ -400,25 +434,21 @@ export class UrlKeyService {
       }
     }
 
-    // P's redirects: one per pair whose effective key moved from k0, unless k0 is still one of P's keys in C.
+    // P's redirects: for every key a channel used and no longer uses ({@link formerKeysInChannel}).
     const inserted: UrlRedirectAuditRow[] = [];
     const live = [...ownRedirects];
     for (const [channelId, channel] of channels) {
-      const after = keysInChannel(rows, slug, channel, channelId);
-      for (const languageCode of channel.languages) {
-        const k0 = effectiveKeyAt(beforeRows, slugBefore, channelId, languageCode);
-        const k1 = effectiveKeyAt(rows, slug, channelId, languageCode);
-        if (k0 === k1 || after.has(k0)) continue;
-        if (live.some((row) => row.salesChannelId === channelId && sameLanguage(row.languageCode, languageCode) && row.key === k0)) continue;
-        const row = em.create(ProductUrlRedirect, { id: randomUUID(), productId, salesChannelId: channelId, languageCode, key: k0, createdAt: new Date() });
+      for (const { languageCode, key } of formerKeysInChannel({ rows: beforeRows, slug: slugBefore }, { rows, slug }, channel, channelId)) {
+        if (live.some((row) => row.salesChannelId === channelId && sameLanguage(row.languageCode, languageCode) && row.key === key)) continue;
+        const row = em.create(ProductUrlRedirect, { id: randomUUID(), productId, salesChannelId: channelId, languageCode, key, createdAt: new Date() });
         em.persist(row);
         live.push(row);
-        inserted.push({ id: row.id, productId, channelId, languageCode, key: k0 });
+        inserted.push({ id: row.id, productId, channelId, languageCode, key });
       }
     }
-    // No self-redirect (§2.3): a redirect of P whose key is one of P's keys in its channel goes.
+    // No self-redirect (§2.3): a redirect of P whose key a language of its channel uses goes.
     for (const row of [...live]) {
-      if (!keysInChannel(rows, slug, channels.get(row.salesChannelId), row.salesChannelId).has(row.key)) continue;
+      if (!usedKeysInChannel(rows, slug, channels.get(row.salesChannelId), row.salesChannelId).has(row.key)) continue;
       em.remove(row);
       live.splice(live.indexOf(row), 1);
       const fresh = inserted.findIndex((i) => i.id === row.id);

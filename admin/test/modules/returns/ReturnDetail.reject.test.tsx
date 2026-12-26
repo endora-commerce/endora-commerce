@@ -81,12 +81,17 @@ const BUNDLE = {
   ]),
 };
 
+let statusCode = 'new';
+
 beforeEach(() => {
   getSpy.mockReset();
   postSpy.mockReset();
+  statusCode = 'new';
   getSpy.mockImplementation((path: string) => {
-    if (path === '/api/v1/admin/returns/r1') return Promise.resolve({ data: CASE });
-    if (path === '/api/v1/admin/returns/statuses') return Promise.resolve({ data: { statuses: [], transitions: [] } });
+    if (path === '/api/v1/admin/returns/r1') return Promise.resolve({ data: { ...CASE, statusCode } });
+    if (path === '/api/v1/admin/returns/statuses') {
+      return Promise.resolve({ data: { statuses: [], transitions: [{ fromStatusCode: 'new', toStatusCode: 'rejected' }] } });
+    }
     return Promise.resolve({ data: [] });
   });
 });
@@ -100,7 +105,7 @@ function renderDetail(): void {
           <Route path="/returns/:id" element={<ReturnDetail />} />
         </Routes>
       </MemoryRouter>,
-      { session: adminSession({ permissions: ['returns:read'] }), presence: modulePresence({ present: ['returns'] }) },
+      { session: adminSession({ permissions: ['returns:read', 'returns:write'] }), presence: modulePresence({ present: ['returns'] }) },
     ),
     BUNDLE,
   );
@@ -156,9 +161,12 @@ describe('ReturnDetail — rejecting a return asks for the reason in a dialog (#
   });
 
   it('sends the trimmed reason, closes the dialog and reports the rejection', async () => {
-    postSpy.mockResolvedValue({ data: { ...CASE, statusCode: 'rejected' } });
+    postSpy.mockImplementation(() => {
+      statusCode = 'rejected';
+      return Promise.resolve({ data: { ...CASE, statusCode } });
+    });
     renderDetail();
-    const { opener, dialog } = await openDialog();
+    const { dialog } = await openDialog();
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'reject.reason' }), '  Out of the return window  ');
     await userEvent.click(within(dialog).getByRole('button', { name: 'reject.confirm' }));
     await waitFor(() =>
@@ -166,7 +174,9 @@ describe('ReturnDetail — rejecting a return asks for the reason in a dialog (#
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByText('reject.rejectedInfo')).toBeInTheDocument();
-    await waitFor(() => expect(opener).toHaveFocus());
+    // Issue #3338: a rejected case is not rejected again, so the button goes and the card takes the focus.
+    expect(screen.queryByRole('button', { name: 'reject.action' })).not.toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector('[data-actions-card]')).toHaveFocus());
   });
 
   it('shows an API error inside the dialog and keeps the typed reason', async () => {

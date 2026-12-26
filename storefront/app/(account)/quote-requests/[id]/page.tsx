@@ -40,6 +40,7 @@ import {
   quoteRequestEventLabel,
   quoteRequestStatusLabel,
 } from '../../../../lib/account/labels';
+import { FOLDED_WHEN_NARROW, FoldingTable, SHOWN_WHEN_FOLDED } from '../../../../components/account/FoldingTable';
 import { TableScroll } from '../../../../components/TableScroll';
 
 /**
@@ -48,6 +49,9 @@ import { TableScroll } from '../../../../components/TableScroll';
  * page a search result should ever land a buyer on.
  */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+/** A cell that stays when the table is narrow: less padding, so that the amounts fit on the smallest phone. */
+const CELL = '@max-[600px]:px-2 @max-[600px]:text-[12px]';
 
 /**
  * Customer Quote Request detail (feature 008 / T034). Mode-driven UI:
@@ -256,99 +260,112 @@ export default async function QuoteRequestDetailPage({
           marginBottom: 18,
         }}
       >
-        <TableScroll label={t('account.common.items')}>
-          <table className="industria-orders" style={{ width: '100%' }}>
-            <thead>
-              <tr>
-                <th>{t('account.common.product')}</th>
-                <th>{t('account.quoteRequest.col.quantity')}</th>
-                <th>{amountLabel(t, 'account.quoteRequest.col.requestedPrice', 'net')}</th>
-                <th>{amountLabel(t, 'account.quoteRequest.col.agreedPrice', 'net')}</th>
-                <th>{amountLabel(t, 'account.common.total', 'net')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {/*
-                Feature 159 — the groups the representative arranged, each headed
-                and summarised by this page's own totals rule; a quote with no
-                group renders exactly these rows.
-              */}
-              <GroupedLineRows
-                groups={rfq.itemGroups ?? []}
-                lines={rfq.items}
-                separators={rfq.separators ?? []}
-                columnCount={5}
-                locale={locale}
-                currency={currency}
-                moneyLocale={locale}
-                taxRates={rfq}
-                renderRow={(it) => {
-                  const lineTotal =
-                    it.agreedUnitPrice !== null
-                      ? Number(lineAmountHalfUp(it.agreedUnitPrice, it.quantity))
-                      : it.desiredUnitPrice !== null
-                        ? Number(lineAmountHalfUp(it.desiredUnitPrice, it.quantity))
-                        : null;
-                  return (
-                    <tr key={it.id}>
-                      <td>
-                        <strong>{it.productName}</strong>
-                        {it.lineNote ? <div className="muted" style={{ fontSize: 11 }}>{it.lineNote}</div> : null}
-                        {/* Spec 208 (FR-002) — the representative's description, after the customer's note. */}
-                        {it.lineDescription ? (
-                          <div className="line-description text-xs text-fg-soft whitespace-pre-line [overflow-wrap:anywhere]">
-                            <span className="text-muted">{t('account.quote.lineDescriptionLabel')}</span> {it.lineDescription}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td>{it.quantity}</td>
-                      <td>{it.desiredUnitPrice !== null ? fmtUnit(it.desiredUnitPrice, it.lineCurrency) : '—'}</td>
-                      <td>{it.agreedUnitPrice !== null ? fmtUnit(it.agreedUnitPrice, it.lineCurrency) : '—'}</td>
-                      <td style={{ fontWeight: 600 }}>
-                        {lineTotal !== null ? formatMoney(lineTotal, it.lineCurrency, locale) : '—'}
-                      </td>
-                    </tr>
-                  );
-                }}
-              />
-            </tbody>
-            {total !== null ? (
-              <tfoot>
-                {vatRows.length > 0 ? (
-                  <>
-                    <tr>
-                      <td colSpan={4} style={{ textAlign: 'right' }}>
-                        {t('account.quoteRequest.totals.net')}
-                      </td>
-                      <td>
-                        {fmt(total)}
-                      </td>
-                    </tr>
-                    {vatRows.map((row) => (
-                      <tr key={row.rate}>
-                        <td colSpan={4} style={{ textAlign: 'right' }}>
-                          {format(t('account.quoteRequest.totals.vat'), { rate: (row.rate * 100).toFixed(0) })}
+        <FoldingTable>
+          <TableScroll label={t('account.common.items')}>
+            <table className="industria-orders" style={{ width: '100%' }}>
+              <thead>
+                <tr>
+                  <th className={CELL}>{t('account.common.product')}</th>
+                  <th className={FOLDED_WHEN_NARROW}>{t('account.quoteRequest.col.quantity')}</th>
+                  <th className={FOLDED_WHEN_NARROW}>{amountLabel(t, 'account.quoteRequest.col.requestedPrice', 'net')}</th>
+                  <th className={FOLDED_WHEN_NARROW}>{amountLabel(t, 'account.quoteRequest.col.agreedPrice', 'net')}</th>
+                  <th className={CELL}>{amountLabel(t, 'account.common.total', 'net')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {/*
+                  Feature 159 — the groups the representative arranged, each headed
+                  and summarised by this page's own totals rule; a quote with no
+                  group renders exactly these rows.
+                */}
+                <GroupedLineRows
+                  groups={rfq.itemGroups ?? []}
+                  lines={rfq.items}
+                  separators={rfq.separators ?? []}
+                  columnCount={5}
+                  locale={locale}
+                  currency={currency}
+                  moneyLocale={locale}
+                  taxRates={rfq}
+                  renderRow={(it) => {
+                    const lineTotal =
+                      it.agreedUnitPrice !== null
+                        ? Number(lineAmountHalfUp(it.agreedUnitPrice, it.quantity))
+                        : it.desiredUnitPrice !== null
+                          ? Number(lineAmountHalfUp(it.desiredUnitPrice, it.quantity))
+                          : null;
+                    return (
+                      <tr key={it.id}>
+                        <td className={`${CELL} [overflow-wrap:anywhere]`}>
+                          <strong>{it.productName}</strong>
+                          {/* Issue #3339 — the three middle columns, while the table is too narrow for them. */}
+                          <small aria-hidden="true" className={SHOWN_WHEN_FOLDED}>
+                            {it.agreedUnitPrice !== null
+                              ? `${it.quantity} × ${format(t('commerce.checkout.lineAmountNet'), { amount: fmtUnit(it.agreedUnitPrice, it.lineCurrency) })}`
+                              : `${t('account.quoteRequest.col.quantity')}: ${it.quantity}`}
+                            {it.desiredUnitPrice !== null ? (
+                              <span className="block">
+                                {`${amountLabel(t, 'account.quoteRequest.col.requestedPrice', 'net')}: ${fmtUnit(it.desiredUnitPrice, it.lineCurrency)}`}
+                              </span>
+                            ) : null}
+                          </small>
+                          {it.lineNote ? <div className="muted" style={{ fontSize: 11 }}>{it.lineNote}</div> : null}
+                          {/* Spec 208 (FR-002) — the representative's description, after the customer's note. */}
+                          {it.lineDescription ? (
+                            <div className="line-description text-xs text-fg-soft whitespace-pre-line [overflow-wrap:anywhere]">
+                              <span className="text-muted">{t('account.quote.lineDescriptionLabel')}</span> {it.lineDescription}
+                            </div>
+                          ) : null}
                         </td>
-                        <td>
-                          {fmt(row.vat)}
+                        <td className={FOLDED_WHEN_NARROW}>{it.quantity}</td>
+                        <td className={FOLDED_WHEN_NARROW}>{it.desiredUnitPrice !== null ? fmtUnit(it.desiredUnitPrice, it.lineCurrency) : '—'}</td>
+                        <td className={FOLDED_WHEN_NARROW}>{it.agreedUnitPrice !== null ? fmtUnit(it.agreedUnitPrice, it.lineCurrency) : '—'}</td>
+                        <td className={CELL} style={{ fontWeight: 600 }}>
+                          {lineTotal !== null ? formatMoney(lineTotal, it.lineCurrency, locale) : '—'}
                         </td>
                       </tr>
-                    ))}
-                  </>
-                ) : null}
-                <tr>
-                  <th colSpan={4} style={{ textAlign: 'right' }}>
-                    {t(grossTotal === null ? 'account.quoteRequest.totals.net' : 'account.quoteRequest.totals.gross')}
-                  </th>
-                  {/* A cell, not a heading: a heading is set in capitals, which wrote "219,85 ZŁ". */}
-                  <td style={{ fontWeight: 600 }}>
-                    {fmt(grossTotal ?? total)}
-                  </td>
-                </tr>
-              </tfoot>
-            ) : null}
-          </table>
-        </TableScroll>
+                    );
+                  }}
+                />
+              </tbody>
+              {total !== null ? (
+                <tfoot>
+                  {vatRows.length > 0 ? (
+                    <>
+                      <tr>
+                        <td colSpan={4} className={CELL} style={{ textAlign: 'right' }}>
+                          {t('account.quoteRequest.totals.net')}
+                        </td>
+                        <td className={CELL}>
+                          {fmt(total)}
+                        </td>
+                      </tr>
+                      {vatRows.map((row) => (
+                        <tr key={row.rate}>
+                          <td colSpan={4} className={CELL} style={{ textAlign: 'right' }}>
+                            {format(t('account.quoteRequest.totals.vat'), { rate: (row.rate * 100).toFixed(0) })}
+                          </td>
+                          <td className={CELL}>
+                            {fmt(row.vat)}
+                          </td>
+                        </tr>
+                      ))}
+                    </>
+                  ) : null}
+                  <tr>
+                    <th colSpan={4} className={CELL} style={{ textAlign: 'right' }}>
+                      {t(grossTotal === null ? 'account.quoteRequest.totals.net' : 'account.quoteRequest.totals.gross')}
+                    </th>
+                    {/* A cell, not a heading: a heading is set in capitals, which wrote "219,85 ZŁ". */}
+                    <td className={CELL} style={{ fontWeight: 600 }}>
+                      {fmt(grossTotal ?? total)}
+                    </td>
+                  </tr>
+                </tfoot>
+              ) : null}
+            </table>
+          </TableScroll>
+        </FoldingTable>
       </div>
 
       {/*
