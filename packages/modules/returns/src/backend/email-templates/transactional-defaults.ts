@@ -4,28 +4,36 @@ import { simpleEmailBodyTree } from '@endora-commerce/email-components/defaults/
 
 const LANGS = ['en-US', 'pl-PL'];
 
+/** The wording for a return and for a complaint: the sender fills one of the two variables (#3347). */
+function byKind(forReturn: string, forComplaint: string): string {
+  return `{{if isReturn}}${forReturn}{{/if}}{{if isComplaint}}${forComplaint}{{/if}}`;
+}
+
 export const RETURN_AUTHORIZED_DEFAULT = {
   defaultSubject: {
-    'en-US': 'Your return was approved — RMA {{var rmaNumber}}',
-    'pl-PL': 'Twój zwrot został zaakceptowany — RMA {{var rmaNumber}}',
+    'en-US': byKind('Your return {{var rmaNumber}} was approved', 'Your complaint {{var rmaNumber}} was approved'),
+    'pl-PL': byKind(
+      'Twój zwrot {{var rmaNumber}} został zaakceptowany',
+      'Twoja reklamacja {{var rmaNumber}} została zaakceptowana',
+    ),
   } as Record<string, string>,
   defaultContent: {
     schema_version: 1,
     languages: {
       'en-US': simpleEmailBodyTree({
         idPrefix: 'return-ok',
-        heading: 'Return approved',
+        heading: byKind('Return approved', 'Complaint approved'),
         text: [
-          'Your return request has been approved. Your RMA number is {{var rmaNumber}}.',
+          `${byKind('Your return request', 'Your complaint')} has been approved. Your RMA number is {{var rmaNumber}}.`,
           'Please write this RMA number on the package or the return label before sending the goods back.',
           'You can track the case from your account under Returns.',
         ].join('\n'),
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-ok',
-        heading: 'Zwrot zaakceptowany',
+        heading: byKind('Zwrot zaakceptowany', 'Reklamacja zaakceptowana'),
         text: [
-          'Twój wniosek o zwrot został zaakceptowany. Numer RMA to {{var rmaNumber}}.',
+          `${byKind('Twój wniosek o zwrot został zaakceptowany', 'Twoja reklamacja została zaakceptowana')}. Numer RMA to {{var rmaNumber}}.`,
           'Umieść ten numer RMA na paczce lub etykiecie zwrotnej przed odesłaniem towaru.',
           'Status sprawy możesz śledzić w swoim koncie w sekcji Zwroty.',
         ].join('\n'),
@@ -37,26 +45,29 @@ export const RETURN_AUTHORIZED_DEFAULT = {
 
 export const RETURN_REJECTED_DEFAULT = {
   defaultSubject: {
-    'en-US': 'Your return request was declined',
-    'pl-PL': 'Twój wniosek o zwrot został odrzucony',
+    'en-US': byKind('Your return request was declined', 'Your complaint was declined'),
+    'pl-PL': byKind('Twój wniosek o zwrot został odrzucony', 'Twoja reklamacja została odrzucona'),
   } as Record<string, string>,
   defaultContent: {
     schema_version: 1,
     languages: {
       'en-US': simpleEmailBodyTree({
         idPrefix: 'return-no',
-        heading: 'Return declined',
+        heading: byKind('Return declined', 'Complaint declined'),
         text: [
-          'We have reviewed your return request and are unable to accept it.',
+          `We have reviewed your ${byKind('return request', 'complaint')} and are unable to accept it.`,
           '{{if reason}}Reason: {{var reason}}{{/if}}',
           'If you have questions, you can reply on the case from your account under Returns.',
         ].join('\n'),
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-no',
-        heading: 'Zwrot odrzucony',
+        heading: byKind('Zwrot odrzucony', 'Reklamacja odrzucona'),
         text: [
-          'Rozpatrzyliśmy Twój wniosek o zwrot i nie możemy go zaakceptować.',
+          byKind(
+            'Rozpatrzyliśmy Twój wniosek o zwrot i nie możemy go zaakceptować.',
+            'Rozpatrzyliśmy Twoją reklamację i nie możemy jej zaakceptować.',
+          ),
           '{{if reason}}Powód: {{var reason}}{{/if}}',
           'W razie pytań możesz odpowiedzieć w sprawie ze swojego konta w sekcji Zwroty.',
         ].join('\n'),
@@ -341,8 +352,8 @@ export const RETURN_GUEST_STATUS_ENTERED_DEFAULT = {
 
 export const RETURN_GUEST_AUTHORIZED_DEFAULT = {
   defaultSubject: {
-    'en-US': 'Your complaint was approved — RMA {{var rmaNumber}}',
-    'pl-PL': 'Twoja reklamacja została zaakceptowana — RMA {{var rmaNumber}}',
+    'en-US': 'Your complaint {{var rmaNumber}} was approved',
+    'pl-PL': 'Twoja reklamacja {{var rmaNumber}} została zaakceptowana',
   } as Record<string, string>,
   defaultContent: {
     schema_version: 1,

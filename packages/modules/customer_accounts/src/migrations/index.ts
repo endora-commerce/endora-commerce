@@ -37,6 +37,7 @@ import { Migration20261104T094540CustomerAccountsDropLegacyRoleColumn } from './
 import { Migration20261115T145934CustomerAccountsPreferredLanguage } from './20261115T145934_customer_accounts_preferred_language.js';
 import { Migration20261223T131723CustomerAccountsCommunicationConsents } from './20261223T131723_customer_accounts_communication_consents.js';
 import { Migration20261223T211958CustomerAccountsConsentsPerChannel } from './20261223T211958_customer_accounts_consents_per_channel.js';
+import { Migration20261225T024500CustomerAccountsResetTokenRecipient } from './20261225T024500_customer_accounts_reset_token_recipient.js';
 
 export const migrations = [
   Migration20260425T055041CustomerAccountsPasswordResetTokens,
@@ -54,6 +55,7 @@ export const migrations = [
   Migration20261115T145934CustomerAccountsPreferredLanguage,
   Migration20261223T131723CustomerAccountsCommunicationConsents,
   Migration20261223T211958CustomerAccountsConsentsPerChannel,
+  Migration20261225T024500CustomerAccountsResetTokenRecipient,
 ];
 
 export {
@@ -72,4 +74,5 @@ export {
   Migration20261115T145934CustomerAccountsPreferredLanguage,
   Migration20261223T131723CustomerAccountsCommunicationConsents,
   Migration20261223T211958CustomerAccountsConsentsPerChannel,
+  Migration20261225T024500CustomerAccountsResetTokenRecipient,
 };

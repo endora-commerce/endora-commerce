@@ -172,13 +172,14 @@ describe('EmailVerificationService.verify — one Command (issue #2128)', () => 
     ]);
   });
 
-  it('answers the click that lost the race from the stamp the other one left: no child, no submit', async () => {
+  it('answers the click that lost the race from the stamp the other one left: no entry, no submit', async () => {
     const h = harness('active', { isPersonal: true, consumedUnderLock: true, emailVerifiedAt: STAMP });
 
     await expect(h.service.verify(RAW_TOKEN)).resolves.toEqual(FIRST_ANSWER);
 
+    // The Command locked the account through its child, found the token consumed and failed.
     expect(h.runs).toEqual([]);
-    expect(h.order).toEqual([]);
+    expect(h.order).toEqual(['child:customer_account.email_verified:open']);
     expect(h.submitted).toEqual([]);
   });
 
@@ -286,12 +287,12 @@ describe('EmailVerificationService.verify — the registrant\'s join request (19
     },
   );
 
-  it('claims the token, stamps the account, then submits — all on the Command\'s em', async () => {
+  it('stamps the account, claims the token, then submits — all on the Command\'s em', async () => {
     const h = harness('active', { isPersonal: true });
 
     await h.service.verify(RAW_TOKEN);
 
-    expect(h.order).toEqual(['child:customer_account.email_verified:consumed', 'submit']);
+    expect(h.order).toEqual(['child:customer_account.email_verified:open', 'submit']);
   });
 
   it('submits nothing when the join requests are not composed', async () => {

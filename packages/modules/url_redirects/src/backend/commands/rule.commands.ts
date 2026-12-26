@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
@@ -95,6 +95,15 @@ const RESTORABLE = [
   'note',
   'naturalKeyHash',
 ] as const;
+
+/**
+ * A digest of what a rule says: every restorable column but the import it came from and the derived
+ * natural-key hash, which can move while the rule stays the same.
+ */
+function ruleContent(state: Record<string, unknown>): string {
+  const values = RESTORABLE.filter((key) => key !== 'importId' && key !== 'naturalKeyHash').map((key) => state[key] ?? null);
+  return createHash('sha256').update(JSON.stringify(values)).digest('base64url');
+}
 
 /** The result every rule Command answers with. */
 export interface RuleWriteResult {
@@ -228,7 +237,7 @@ export function revertRecord(id: string, before: Record<string, unknown> | null,
   return {
     recordId: id,
     before: { version: before === null ? null : before['version'], row: before, ...kept },
-    after: { version: after === null ? null : after.version },
+    after: after === null ? { version: null } : { version: after.version, content: ruleContent(ruleAuditState(after)) },
   };
 }
 
@@ -462,7 +471,12 @@ function restorableEqual(current: Record<string, unknown>, before: Record<string
 /** What every rule revert shares but its read: the version comparison and the restore. */
 const RULE_REVERT_HANDLERS: Required<Pick<RevertHandlers, 'equals' | 'matchesBefore' | 'restore'>> = {
   equals(current, expected) {
-    return (current['version'] ?? null) === (expected['version'] ?? null) && current['naturalKeyHeldBy'] === undefined;
+    if (current['naturalKeyHeldBy'] !== undefined) return false;
+    const version = current['version'] ?? null;
+    if (version === (expected['version'] ?? null)) return true;
+    // Another undo writes the values back under a new version: such a rule is what the operation left.
+    // A record kept before `content` was, has the version alone.
+    return version !== null && expected['content'] !== undefined && ruleContent(current) === expected['content'];
   },
   matchesBefore(current, rec) {
     const before = rec.before['row'] as Record<string, unknown> | null;
@@ -507,8 +521,8 @@ const RULE_REVERT_HANDLERS: Required<Pick<RevertHandlers, 'equals' | 'matchesBef
 
 /**
  * The undo of the rule Commands, for the platform's `applyUndo`: a record compares the rule's
- * current `version` with the one the operation wrote, and restores only when it is unchanged
- * since. Create undone removes the rule; update undone writes its values back with a new version;
+ * current `version` with the one the operation wrote, and its content when the version moved, and
+ * restores only when either is unchanged since. Create undone removes the rule; update undone writes its values back with a new version;
  * delete undone re-creates it.
  *
  * `variantHolders` names, by record, a rule committed since that the restore would put a folded

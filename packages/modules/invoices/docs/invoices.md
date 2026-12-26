@@ -45,7 +45,8 @@ manual issuance available. Issuance snapshots the order's lines into
 emits `invoice.corrected.v1`). With `invoices.email.send_on_issue` on (off by
 default) the invoice e-mail goes out, carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
-`attachment`). The PDF is not stored: every download is rendered from the
+`attachment`). The e-mail is written in the language of the order
+(`orderEmailLanguagePort` of `orders`). The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
 ### Unit prices and line values

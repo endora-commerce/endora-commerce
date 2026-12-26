@@ -106,7 +106,7 @@ export interface InvoicesModuleOptions {
   /** US5 — recipient email for an order (customer account email). */
   resolveRecipientEmail: (order: OrderRecord) => Promise<string | null>;
   /** US5 — channel default language (BCP-47). */
-  resolveLanguage: (salesChannelId: string | null) => Promise<string>;
+  resolveLanguage: (order: OrderRecord) => Promise<string>;
   /** Feature 167 (OR-14) — a channel's URL-language facts, for the e-mail's order-page link. */
   channelUrlFactsFor?: (salesChannelId: string | null) => Promise<ChannelUrlFacts | null>;
   /** Feature 059 — emits `invoice.issued.v1` / `invoice.corrected.v1`. */
