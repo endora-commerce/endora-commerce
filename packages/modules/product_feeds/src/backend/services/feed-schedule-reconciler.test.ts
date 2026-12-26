@@ -24,7 +24,9 @@ describe('the stored taxonomy check schedule', () => {
     expect(logWarn).not.toHaveBeenCalled();
   });
 
-  it.each(['every monday', '* * * * * *', '0 0 30 2 *'])(
+  // A repeated value (`0,0`, Sunday as `0,7`) ran on BullMQ 5 and is refused
+  // by BullMQ 6 (issue #2950), so a value stored before the upgrade gives way too.
+  it.each(['every monday', '* * * * * *', '0 0 30 2 *', '0,0 4 * * 1', '0 4 * * 0,7'])(
     'gives way to the default with one warning when it is %s',
     async (stored) => {
       const { reconciler, ensure, logWarn } = setup(stored);

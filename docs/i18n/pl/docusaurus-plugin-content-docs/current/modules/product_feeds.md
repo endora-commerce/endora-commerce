@@ -322,7 +322,11 @@ Feed zapisany, zanim takie harmonogramy zaczęły być odrzucane, może nadal mi
 Wczytuje się i pojawia na liście jak wcześniej, ale nigdy nie uruchamia się według harmonogramu.
 Karta Settings pokazuje harmonogram jako nieprawidłowy, podaje przyczynę i informuje, że feed się
 nie uruchamia; resztę feedu możesz zapisać bez zmiany harmonogramu. Wybierz prawidłowy harmonogram,
-aby feed znów był generowany.
+aby feed znów był generowany. Harmonogram, który wymienia wartość dwa razy w jednym polu, działał do
+przejścia platformy na BullMQ 6 (0.118.0), które go odrzuca: karta Settings wskazuje pole i informuje,
+że feed przestał być generowany według harmonogramu. Zapisz go bez powtórzenia. Ustawienie
+`product_feeds.taxonomy_fetch_cron` jest odczytywane tak samo: zapisana wartość, której harmonogram
+nie przyjmuje, zostaje zastąpiona domyślnym harmonogramem, a log o tym informuje.
 
 - Uruchomienie, które przypada, gdy poprzednie generowanie wciąż trwa, jest **pomijane z podaniem
   powodu** — nigdy nie trafia do kolejki za nim. Pominięte uruchomienia są wyszarzone na liście

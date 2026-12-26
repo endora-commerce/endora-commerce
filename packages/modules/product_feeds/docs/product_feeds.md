@@ -302,7 +302,11 @@ saved, and the message names the field that is wrong, for example "The hour must
 A feed saved before these schedules were refused may still hold one. It loads and lists as before
 and never runs on schedule. Its Settings tab shows the schedule as not valid, with the reason, and
 says that it never runs; you can save the rest of the feed without changing it. Choose a valid
-schedule to make the feed run again.
+schedule to make the feed run again. A schedule that names a value twice in one field ran until the
+platform moved to BullMQ 6 (0.118.0), which refuses it: its Settings tab names the field and says
+that the feed has stopped being generated on schedule. Save it without the repeat. The
+`product_feeds.taxonomy_fetch_cron` setting is read the same way: a stored value the scheduler
+refuses is replaced by the default schedule, and the log says so.
 
 - A tick that arrives while the previous run is still going is **skipped, with a reason** — never
   queued behind it. Skipped ticks appear greyed in the run list.

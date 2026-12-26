@@ -122,6 +122,7 @@
   "feeds.criteria.stock.inStock": "Dostępne",
   "feeds.criteria.stock.outOfStock": "Niedostępne",
   "feeds.schedule.storedInvalid": "Ten zapisany harmonogram nigdy się nie uruchomi, więc feed nie jest generowany automatycznie. Popraw go albo wybierz inny harmonogram.",
+  "feeds.schedule.storedRepeated": "Ten zapisany harmonogram wymienia tę samą wartość dwa razy w jednym polu. Wcześniej się uruchamiał, ale mechanizm planowania zadań nie przyjmuje już powtórzonej wartości, więc feed nie jest generowany automatycznie. Usuń powtórzenie i zapisz harmonogram.",
   "feeds.schedule.preset": "Jak często",
   "feeds.schedule.preset.never": "Nigdy — wygeneruję samodzielnie",
   "feeds.schedule.preset.hourly": "Co godzinę",

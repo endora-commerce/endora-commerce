@@ -122,6 +122,7 @@
   "feeds.criteria.stock.inStock": "In stock",
   "feeds.criteria.stock.outOfStock": "Out of stock",
   "feeds.schedule.storedInvalid": "This saved schedule can never run, so the feed is not generated on schedule. Correct it, or choose another schedule.",
+  "feeds.schedule.storedRepeated": "This saved schedule names the same value twice in one field. It used to run, but the scheduler no longer accepts a repeated value, so the feed is not generated on schedule. Remove the repeat and save the schedule.",
   "feeds.schedule.preset": "How often",
   "feeds.schedule.preset.never": "Never — I'll generate it myself",
   "feeds.schedule.preset.hourly": "Every hour",
