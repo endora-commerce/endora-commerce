@@ -84,6 +84,12 @@ export class RelatedPayerRequestService {
       .emFactory()
       .count(RelatedPayerRequest, { organizationId: sender.organizationId, createdAt: { $gte: since } });
     assertWithinDailyLimit(sentToday, settings.dailyLimit);
+    // Issue #3381 — the sender knows its own number, so this refusal tells it nothing (FR-041).
+    const [own] = await this.deps.organizations.findByIds([sender.organizationId]);
+    const ownTaxId = own ? organizationCompanyTaxId(own) : null;
+    if (ownTaxId && normalizeTaxId(ownTaxId) === body.taxId) {
+      throw new HttpError(422, ERROR_CODES.RELATED_PAYER_OWN_TAX_ID, 'This is the tax ID of your own organization.');
+    }
 
     const decision = await withSystemScope('related_payers: route a payer request', async () => {
       const found = await this.deps.organizations.findByTaxId(body.taxId);

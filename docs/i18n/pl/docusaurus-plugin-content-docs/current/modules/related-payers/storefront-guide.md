@@ -60,6 +60,12 @@ podaje powód.
 - **Płatnicy proponujący opłacanie naszych zamówień** (*Zarządzanie płatnikami*) — zaproszenia od
   płatników, z przyciskami **Przyjmij** i **Odmów**.
 
+Prośba z NIP-em Waszej własnej firmy jest odrzucana od razu.
+
+Gdy płatnik zostanie powiązany z Waszą organizacją, każda inna oczekująca prośba albo zaproszenie
+dla tego samego kupującego i płatnika też przechodzi w stan *Przyjęta*; nie wysyłamy o tym kolejnego
+e-maila.
+
 Przyjęcie prośby albo zaproszenia tworzy powiązanie po Waszych cenach; zamawianie po cenach płatnika
 ustawia operator sklepu.
 

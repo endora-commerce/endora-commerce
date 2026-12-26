@@ -100,6 +100,7 @@ describe('related_payers manifest', () => {
       'RELATED_PAYER_NOT_USABLE',
       'RELATED_PAYER_REQUEST_LIMIT',
       'RELATED_PAYER_REQUEST_DECIDED',
+      'RELATED_PAYER_OWN_TAX_ID',
     ]);
   });
 });

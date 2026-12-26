@@ -1689,6 +1689,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'The request is `related_payers`\' own row. `VERSION_CONFLICT` is not reused: re-reading does ' +
       'not help, the request is closed.',
   },
+  RELATED_PAYER_OWN_TAX_ID: {
+    to: 'related_payers',
+    reason:
+      'Minted for issue #3381: a payer request or an invitation that names the sender\'s own tax ID. ' +
+      'Raised by the request service before the tax ID is looked up; the sender knows its own number, ' +
+      'so the refusal reveals nothing about another company (FR-041). `VALIDATION_FAILED` is not ' +
+      'reused: the number is well formed, and the sentence has to say whose it is.',
+  },
   STAFF_ANNOUNCEMENT_INCOMPLETE: {
     to: 'staff_announcements',
     reason:
