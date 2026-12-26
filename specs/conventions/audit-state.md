@@ -199,6 +199,14 @@ so a removal draws the fields the record had whichever form it recorded.
   ships it. Values already in `audit_log_entries` are not scrubbed or rewritten; a history serves a
   pre-change entry as it is stored.
 
+## Owner ruling (2026-12-26, #3412)
+
+- **O-5 — the document that replaces a corrective invoice is named.** `return.settled` and
+  `return_case.corrective_invoice.record` record the number and date the operator entered
+  (`replacedByNumber`, `replacedByDate`), although another system numbered that document: nothing
+  else shows what stands in for a correction the platform never issued. No other reference of
+  another system follows from it.
+
 ## Open: not ruled
 
 - **An entry's `objectId` that is a tenant anchor.** `return_case.erase_personal_data` records one

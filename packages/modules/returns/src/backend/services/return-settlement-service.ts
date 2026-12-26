@@ -29,6 +29,7 @@ import type {
   SettlementRequest,
   SettlementResult,
   SettlementWitness,
+  CorrectionReplacement,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -40,6 +41,7 @@ import { Refund } from '../entities/refund.entity.js';
 import { RETURN_STATUS_RESOLVED, type ReturnStatusGraph } from '../domain/return-status-graph.js';
 import { ReturnStatusTransition } from '../entities/return-status-transition.entity.js';
 import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
+import { replacementAudit } from '../commands/return-case-corrective-invoice-record.command.js';
 import { buildCorrectionInput, isoDay } from './correction-input.js';
 import { debitNoteInputOf } from './return-debit-note-service.js';
 import { allowedDeductionKinds, withheldAmount } from '../domain/deduction-split.js';
@@ -74,6 +76,7 @@ import {
   refundStatementRefused,
   settlementAlreadyDecided,
   settlementUnfinished,
+  correctionWaiverRefused,
   payoutMismatch,
   withinACent,
   type SettlementDecision,
@@ -195,6 +198,16 @@ export function creditTopupOrganizationId(
   return context?.payerOrganizationId ?? caseOrganizationId;
 }
 
+/** Issue #3412 — a settlement finished without its corrective invoice. */
+interface CorrectionWaiver {
+  /** The code `invoices` refused the correction with. */
+  readonly refusedWith: string;
+  /** What stands in for the correction; `null`: it is still to be issued. */
+  readonly document: CorrectionReplacement | null;
+  /** The operator stated that they paid the refund themselves. */
+  readonly paidByHand: boolean;
+}
+
 /**
  * ReturnSettlementService — feature 046 (US5).
  *
@@ -270,7 +283,7 @@ export class ReturnSettlementService {
     const decision = readSettlementDecision(rc);
     const refundUnconfirmed = rc.resolutionType == null ? await this.#refundUnconfirmed(rc) : null;
     return {
-      ...(decision ? { decision: await this.#decisionView(rc, decision, context) } : {}),
+      ...(decision ? { decision: await this.#decisionView(rc, items, decision, context) } : {}),
       ...(context?.owedOnCreditLimit ? { creditDebt: { owed: await this.#owedNumber(rc) } } : {}),
       ...(decision || rc.resolutionType != null ? {} : await this.#earlierAttemptPrefill(em, rc)),
       ...(refundUnconfirmed ? { refundUnconfirmed } : {}),
@@ -352,6 +365,7 @@ export class ReturnSettlementService {
   /** Issue #2903 — an unfinished settlement, as the case page shows it. */
   async #decisionView(
     rc: ReturnCase,
+    items: readonly ReturnCaseItem[],
     decision: SettlementDecision,
     context: OrderReturnContext | null,
   ): Promise<SettlementDecisionView> {
@@ -376,7 +390,65 @@ export class ReturnSettlementService {
         deduction: l.deduction ? { ...l.deduction, amount: Number(l.deduction.amount) } : null,
       })),
       moneyState: await this.deps.attempts.moneyState(rc.id, decision),
+      ...((await this.#correctionRefusedNow(rc, items, decision)) ? { correctionRefused: true as const } : {}),
     };
+  }
+
+  /** Issue #3412 — for the case page: `invoices` switched off refuses nothing, it may issue the document once on. */
+  async #correctionRefusedNow(rc: ReturnCase, items: readonly ReturnCaseItem[], decision: SettlementDecision): Promise<boolean> {
+    if (this.deps.debitNoteAvailable?.() !== true) return false;
+    const { correctiveInvoiceRequired } = await this.#correctionRule(rc);
+    const plan = { ...decision, createCorrection: decision.createCorrection || correctiveInvoiceRequired };
+    return (await this.#correctionRefusal(rc, items, plan)) !== null;
+  }
+
+  /** Issue #3412 — the code `invoices` refuses the plan's correction with now; `null` when it can be issued, or none is asked for. */
+  async #correctionRefusal(rc: ReturnCase, items: readonly ReturnCaseItem[], plan: SettlementPlan): Promise<string | null> {
+    const { correction } = this.#documents(rc, items, plan);
+    if (!correction) return null;
+    try {
+      await this.deps.correctiveInvoice.validateCorrection(correction);
+      return null;
+    } catch (error) {
+      // Off is not a refusal: switched on, it may issue the document.
+      rethrowIfModuleDisabled(error);
+      if (error instanceof HttpError) return error.code;
+      throw error;
+    }
+  }
+
+  /**
+   * Issue #3412 — whether the started settlement may be finished without its
+   * corrective invoice: `invoices` refuses it now, and the money is known to
+   * have moved, or nothing on the platform would know and the operator states
+   * that they paid it by hand. An unconfirmed gateway refund is stated first
+   * (`refundMade`). Asks for no money, so nothing is paid here.
+   */
+  async #waiveCorrection(
+    rc: ReturnCase,
+    items: readonly ReturnCaseItem[],
+    plan: SettlementPlan,
+    asked: NonNullable<SettlementRequest['withoutCorrectiveInvoice']>,
+  ): Promise<CorrectionWaiver> {
+    if (!isDecision(plan)) throw correctionWaiverRefused(rc, 'not_started');
+    if (asked.document && asked.document.date > isoDay(new Date(), await this.deps.resolveTimeZone(rc.salesChannelId))) {
+      throw correctionWaiverRefused(rc, 'future_date');
+    }
+    const refusedWith = await this.#correctionRefusal(rc, items, plan);
+    if (refusedWith === null) throw correctionWaiverRefused(rc, 'correction_possible');
+    let paidByHand = false;
+    const money = await this.deps.attempts.moneyState(rc.id, plan);
+    if (money !== 'moved') {
+      if (money !== 'not_recorded' || plan.resolutionType !== 'refund') throw correctionWaiverRefused(rc, 'money_not_moved');
+      const split = plan.lowersDebt
+        ? await this.deps.attempts.debtSplit(rc.id, { id: orderIdOf(rc), owed: true }, plan.total, rc.currency)
+        : null;
+      // Nothing is paid out when all of it lowers a debt on a credit limit.
+      paidByHand = !split || compareDecimals(split.rest, 0) > 0;
+      if (paidByHand && !asked.refundPaidByHand) throw correctionWaiverRefused(rc, 'money_not_moved');
+      await this.#validateDocuments({ ...this.#documents(rc, items, plan), correction: null }, rc);
+    }
+    return { refusedWith, document: asked.document ?? null, paidByHand };
   }
 
   /**
@@ -612,16 +684,19 @@ export class ReturnSettlementService {
     // decided: nothing is recomputed, so the amounts, the dates and the way the
     // money goes are the first attempt's.
     const stored = readSettlementDecision(rc);
+    // Issue #3412 — a case nothing was started for is settled with its correction.
+    if (input.withoutCorrectiveInvoice && !stored) throw correctionWaiverRefused(rc, 'not_started');
     const plan = stored
       ? await this.#repeat(rc, items, stored, input)
       : await this.#decide(em, rc, items, context, graph, input, refundStatedNotMade);
+    const waiver = input.withoutCorrectiveInvoice ? await this.#waiveCorrection(rc, items, plan, input.withoutCorrectiveInvoice) : null;
     if (stored) {
-      await this.#validateAgain(rc, items, plan);
+      if (!waiver) await this.#validateAgain(rc, items, plan);
     } else {
       await this.#validateDocuments(this.#documents(rc, items, plan), rc);
       if (isDecision(plan)) await this.#recordDecision(rc, plan);
     }
-    return this.#carryOut(rc, items, context, plan, { adminUserId, decidedNow: !stored, refundStatedMade });
+    return this.#carryOut(rc, items, context, plan, { adminUserId, decidedNow: !stored, refundStatedMade, waiver });
   }
 
   /**
@@ -1200,11 +1275,12 @@ export class ReturnSettlementService {
     items: readonly ReturnCaseItem[],
     context: OrderReturnContext,
     plan: SettlementPlan,
-    attempt: { adminUserId: string; decidedNow: boolean; refundStatedMade: boolean },
+    attempt: { adminUserId: string; decidedNow: boolean; refundStatedMade: boolean; waiver: CorrectionWaiver | null },
   ): Promise<SettlementResult> {
     const id = rc.id;
     const total = Number(plan.total);
     const movesMoney = isDecision(plan);
+    const { waiver } = attempt;
     const documents = this.#documents(rc, items, plan);
     const withdrawalAudit = await this.#withdrawalAudit(rc, plan);
     const lineOf = new Map(plan.lines.map((l) => [l.returnCaseItemId, l]));
@@ -1235,6 +1311,8 @@ export class ReturnSettlementService {
         gatewayOutcome = await this.#asked(rc, plan, attempt.decidedNow, async () => {
           if (plan.lowersDebt) paidPart = await this.#lowerDebt(rc, context, total);
           if (paidPart === 0 && total > 0) return { state: 'issued' };
+          // Issue #3412 — paid by hand, on the operator's word: no gateway is asked for it.
+          if (waiver?.paidByHand) return { state: 'issued', providerDetails: { statedByOperator: true } };
           return this.deps.paymentRefund.refund({
             orderId: orderIdOf(rc),
             amount: paidPart,
@@ -1277,7 +1355,7 @@ export class ReturnSettlementService {
         paidPart = Number(moneyDifference(total, credit.lowered));
       }
 
-      if (documents.correction) correction = await this.deps.correctiveInvoice.createCorrection(documents.correction);
+      if (documents.correction && !waiver) correction = await this.deps.correctiveInvoice.createCorrection(documents.correction);
     }
 
     // Issue #2787 (PR 3) — the note, after the money and the correction it
@@ -1325,6 +1403,8 @@ export class ReturnSettlementService {
           // inside the branch that asked for one.
           correctiveInvoiceOutcome:
             'not_requested' as Refund['correctiveInvoiceOutcome'],
+          correctionReplacedByNumber: waiver?.document?.number ?? null,
+          correctionReplacedByDate: waiver?.document?.date ?? null,
         }
       : null;
 
@@ -1346,6 +1426,12 @@ export class ReturnSettlementService {
         result.refund = { settlementState: refundFields.settlementState };
       }
 
+      if (waiver) {
+        // Issue #3412 — finished without it: still to be issued, unless another document stands in for it.
+        refundFields.correctiveInvoiceOutcome = waiver.document ? 'replaced' : 'failed';
+        result.correctiveInvoiceId = null;
+        result.correctiveInvoice = { issued: false, reason: waiver.document ? 'replaced' : 'refused' };
+      }
       if (correction) {
         // An order that was never invoiced has nothing to correct (#135). The
         // settlement still stands — the refund is recorded on the return case
@@ -1447,6 +1533,13 @@ export class ReturnSettlementService {
       ...(plan.audit.nothingEarlierStatedFor.length > 0 ? { nothingEarlierStatedFor: plan.audit.nothingEarlierStatedFor } : {}),
       ...(plan.audit.refundStatedNotMade ? { refundStatedNotMade: true } : {}),
       ...(attempt.refundStatedMade ? { refundStatedMade: true } : {}),
+      ...(waiver
+        ? {
+            correctionRefusedWith: waiver.refusedWith,
+            ...replacementAudit(waiver.document),
+            ...(waiver.paidByHand ? { refundStatedPaidByHand: true } : {}),
+          }
+        : {}),
       ...chargesAudited,
       // Issue #2787 (PR 3) — the kind of each deduction, by line; never its
       // amount or the operator's reason (#470).

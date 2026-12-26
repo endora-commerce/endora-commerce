@@ -1,0 +1,10 @@
+---
+'@endora-commerce/contracts': minor
+'@endora-commerce/mod-returns': minor
+---
+
+A started return settlement whose corrective invoice can no longer be issued can be finished without it (issue #3412). Before, every attempt to finish was refused, and the case held back the order's other returns and its first VAT invoice for good.
+
+- The case page offers *Finish without the corrective invoice* once the invoice is refused and the money has moved, or the operator states that they paid it by hand. It sends no money.
+- The operator may enter the number and date of the document that replaces the correction; the case page and the audit log hold it. Without one the case stays marked *Correction to issue*, with a filter on the returns list and an entry in the command palette, until the correction is issued or the document is entered.
+- New: `withoutCorrectiveInvoice` on the settlement request, `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement`, the list filter `correction=to_issue`, the outcome `replaced`, and the refusal `409 RETURN_CORRECTION_WAIVER_REFUSED`.

@@ -387,9 +387,21 @@ export type ReturnCaseAuthorizer = z.infer<typeof returnCaseAuthorizerSchema>;
  * a return's `not_due` is final.
  *
  * `issued` is exactly the case where the settlement holds an invoice id.
+ *
+ * Issue #3412 — `replaced`: another document stands in for the correction, and
+ * the operator entered its number and date. Final: no correction follows it.
  */
-export const correctiveInvoiceOutcomeSchema = z.enum(['issued', 'not_due', 'not_requested', 'awaiting_invoice', 'failed']);
+export const correctiveInvoiceOutcomeSchema = z.enum(['issued', 'not_due', 'not_requested', 'awaiting_invoice', 'failed', 'replaced']);
 export type CorrectiveInvoiceOutcome = z.infer<typeof correctiveInvoiceOutcomeSchema>;
+
+/**
+ * Issue #3412 — the document that replaces a case's corrective invoice, issued
+ * outside this case: its number, and the day it was issued.
+ */
+export const correctionReplacementSchema = z
+  .object({ number: z.string().trim().min(1).max(128), date: calendarDateSchema })
+  .strict();
+export type CorrectionReplacement = z.infer<typeof correctionReplacementSchema>;
 
 /**
  * The persisted corrective-invoice answer, as the case detail reports it.
@@ -405,6 +417,8 @@ export const returnCaseCorrectiveInvoiceSchema = z.object({
   outcome: correctiveInvoiceOutcomeSchema,
   /** The correction, when one was issued. Null in the other outcomes. */
   invoiceId: uuidSchema.nullable(),
+  /** Issue #3412 — the document that stands in for the correction, when `replaced`. The operator's view only. */
+  replacedBy: correctionReplacementSchema.optional(),
 });
 export type ReturnCaseCorrectiveInvoice = z.infer<typeof returnCaseCorrectiveInvoiceSchema>;
 
@@ -963,6 +977,8 @@ export const adminReturnRowSchema = returnCaseSummarySchema.extend({
    * ({@link adminReturnsSortSchema} is unchanged).
    */
   authorizedBy: returnCaseAuthorizerSchema.nullable(),
+  /** Issue #3412 — settled with money, and its corrective invoice was refused and is still to be issued or replaced. */
+  correctionToIssue: z.literal(true).optional(),
 });
 export type AdminReturnRow = z.infer<typeof adminReturnRowSchema>;
 
@@ -1026,6 +1042,13 @@ export const settlementDecisionViewSchema = z.object({
   moneyState: settlementMoneyStateSchema,
   /** Issue #3395 — on an order still owed on a credit limit when it was decided. */
   creditDebt: returnCreditDebtSchema.optional(),
+  /**
+   * Issue #3412 — the corrective invoice it decided is refused now, so the
+   * settlement cannot be finished with it. It may be finished without
+   * ({@link settlementRequestSchema}'s `withoutCorrectiveInvoice`) once the money
+   * is known to have moved, or the operator states that they paid it by hand.
+   */
+  correctionRefused: z.literal(true).optional(),
 });
 export type SettlementDecisionView = z.infer<typeof settlementDecisionViewSchema>;
 
@@ -1246,6 +1269,22 @@ export const settlementRequestSchema = z.object({
     .strict()
     .optional(),
   /**
+   * Issue #3412 — finishes a started settlement without its corrective invoice,
+   * which is refused now. No money is asked for. With `document`, the one that
+   * replaces the correction, the correction is `replaced`; without it, it stays
+   * to be issued (`failed`) and the case is listed until it is. Refused `409
+   * RETURN_CORRECTION_WAIVER_REFUSED`, `details.code`: `not_started`,
+   * `correction_possible`, `money_not_moved` or `future_date`.
+   */
+  withoutCorrectiveInvoice: z
+    .object({
+      /** The operator paid the refund by hand, which nothing on the platform records. */
+      refundPaidByHand: z.literal(true).optional(),
+      document: correctionReplacementSchema.optional(),
+    })
+    .strict()
+    .optional(),
+  /**
    * Whether a refund or a credit issues its corrective invoice; `true` when
    * omitted. Issue #2819 — `false` is refused `422 VALIDATION_FAILED`,
    * `details.code` `corrective_invoice_required`, before any money moves, when
@@ -1316,7 +1355,11 @@ export const settlementCorrectiveInvoiceSchema = z.discriminatedUnion('issued', 
   z.object({
     issued: z.literal(false),
     /** `order_not_invoiced` — the order carries no VAT invoice to correct. */
-    reason: z.enum(['order_not_invoiced']),
+    /**
+     * Issue #3412 — `refused`: finished without it, and it is still to be issued;
+     * `replaced`: the operator entered the document that stands in for it.
+     */
+    reason: z.enum(['order_not_invoiced', 'refused', 'replaced']),
   }),
 ]);
 export type SettlementCorrectiveInvoice = z.infer<typeof settlementCorrectiveInvoiceSchema>;
@@ -1414,6 +1457,8 @@ export const adminReturnsListQuerySchema = z.object({
    * customer; `guest` = filed by a guest without an account.
    */
   origin: z.enum(['platform', 'off_platform', 'off_platform_customer', 'guest']).optional(),
+  /** Issue #3412 — `to_issue`: the cases whose corrective invoice was refused and is still to be issued or replaced. */
+  correction: z.enum(['to_issue']).optional(),
   q: z.string().optional(),
   sort: adminReturnsSortSchema.optional(),
   page: z.coerce.number().int().positive().optional(),

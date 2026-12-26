@@ -1552,6 +1552,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
       'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
   },
+  RETURN_CORRECTION_WAIVER_REFUSED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3412 for a return that cannot go without its corrective invoice: finished ' +
+      'without it, or given a document that replaces it (tokens say why not). New with the code: ' +
+      'neither existed before.',
+  },
   RETURN_REFUND_STATEMENT_REFUSED: {
     to: 'returns',
     reason:

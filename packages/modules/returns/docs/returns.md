@@ -49,6 +49,7 @@ settlement form is shown for is resolved by settling it: neither has a *Move to 
 | `POST /api/v1/admin/returns/:id/transition` | admin | Guarded status transition |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | admin | Prefill / execute settlement |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | admin | Mark a return's parcel refused and never delivered, or clear the mark, before settlement (see *A parcel refused and never delivered*) |
+| `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | admin (`returns:write`) | Enter, or correct, the number and date of the document that replaces a corrective invoice still to be issued (see *A settlement started and not finished*) |
 | `POST /api/v1/admin/returns/:id/debit-note` | admin (`returns:write`) | Issue the debit note of a settled case's damages that failed or waited for `invoices` (see *Fee or damages withheld on a return line*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | admin | Record / revoke the consumer's consent to a resolution other than a refund (see *Consumer withdrawal*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | admin | List / add comment (visibility + notify; see *Notifications*) |
@@ -915,6 +916,30 @@ issued, and the day. Closing the case clears it.
   on its case. The page also warns when another refund of the payment was stated
   as made by hand (`otherStatedMade`): the reported amounts then say nothing about
   this one.
+- **When the corrective invoice can no longer be issued** (issue #3412), because the
+  invoice was corrected by another document meanwhile, say, *Finish the settlement*
+  is refused each time for that reason. The page then also offers *Finish without the
+  corrective invoice* (`withoutCorrectiveInvoice`; the settlement read says
+  `correctionRefused`). It repeats the decision, sends no money, issues the debit note
+  of the decision and closes the case, which then holds back neither the order's other
+  returns nor its first VAT invoice.
+  - It needs the money to have moved: by the platform's record, by the operator's
+    statement that an unconfirmed gateway refund was made (`refundMade`), or, where
+    nothing on the platform records the refund, by their statement that they paid it
+    by hand (`refundPaidByHand`).
+  - The operator may enter the number and the date of the **document that replaces the
+    correction**. The case page shows it, the audit log records it, and nothing more
+    is issued for the case (`replaced`). The buyer does not see it.
+  - Without one the correction stays to be issued (`failed`). The case page says so and
+    offers *Issue corrective invoice* and *Enter the replacing document*, both under the
+    permission a settlement needs. The case is marked *Correction to issue* on the
+    returns list until either is done. The list's **Corrective invoice** filter
+    (`correction=to_issue`), and *Corrective invoices to issue* in the command palette,
+    show all such cases, with those whose correction was refused after the order's first
+    VAT invoice.
+  - The audit entry names the code the correction was refused with
+    (`correctionRefusedWith`).
+  - A case an earlier version left behind has no decision, so it is not offered there.
 - **When it is dropped.** If no money can have moved — the gateway definitely refused the
   refund, or `payments` refused it before asking the gateway — the decision is
   dropped and the case is settled afresh. This holds for a repeated attempt too,
@@ -972,6 +997,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_SETTLEMENT_UNFINISHED` | `409` | settling another case of the order, or changing the case or the workflow it needs, while a settlement is open | `reference`, `returnCaseId` |
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | the settlement route — the stored decision cannot be read | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
+| `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | the settlement route with `withoutCorrectiveInvoice`, and the replacement route — the case cannot go without its corrective invoice | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
 | `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route — what the request states about the case's refund (`refundMade`, `refundNotMade`) does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` or `future_date`), `returnCaseId`, and with `partly_reported` `amount`, `reported`, `currency` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
@@ -1357,6 +1383,11 @@ Migration `20261226T082347_returns_settlement_decision.ts` adds
 existing case, and `filed_before_decisions`, `true` for the order cases open at the
 upgrade (see *A settlement started and not finished*). Rolling it back drops the
 three: finish open settlements first.
+
+Migration `20261226T165000_returns_refund_correction_replaced.ts` adds
+`refunds.correction_replaced_by_number` and `correction_replaced_by_date`, `null` for
+every existing refund, and the outcome `replaced`. Rolling it back drops both columns
+and records `not_requested` for the refunds whose correction was replaced.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

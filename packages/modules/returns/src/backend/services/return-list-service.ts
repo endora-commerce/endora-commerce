@@ -8,6 +8,7 @@ import type {
   BulkTransitionResult,
 } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
+import { Refund } from '../entities/refund.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { orgConstraintFor, orgScopeSql } from '@endora-commerce/platform/tenancy';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
@@ -58,6 +59,7 @@ export class ReturnListService {
     const authorizers = await resolveAuthorizers(this.deps.adminUsers, cases);
     // 180 D-3 — the first line's name and the line count, one read for the page.
     const lines = await caseLinesOf(em, cases.map((rc) => rc.id));
+    const toIssue = await correctionsToIssue(em, cases.map((rc) => rc.id));
     const rows: AdminReturnRow[] = cases.map((rc) => ({
       id: rc.id,
       rmaNumber: rc.rmaNumber ?? null,
@@ -78,6 +80,7 @@ export class ReturnListService {
       customerName: rc.customerAccountId == null ? (rc.contact?.name ?? null) : null,
       organizationName: null,
       authorizedBy: authorizers.get(rc.id) ?? null,
+      ...(toIssue.has(rc.id) ? { correctionToIssue: true as const } : {}),
     }));
 
     return { rows, total, counts: await this.statusCounts() };
@@ -135,6 +138,8 @@ export class ReturnListService {
     if (query.origin === 'platform') Object.assign(where, { orderId: { $ne: null } });
     if (query.origin === 'off_platform_customer') Object.assign(where, { orderId: null, customerAccountId: { $ne: null } });
     if (query.origin === 'guest') Object.assign(where, { customerAccountId: null });
+    // Issue #3412 — the ids go back into the tenant-filtered list query, as below.
+    if (query.correction === 'to_issue') Object.assign(where, { id: { $in: [...(await correctionsToIssue(this.deps.emFactory()))] } });
     if (query.rmaNumber) Object.assign(where, { rmaNumber: { $ilike: `%${escapeLikePattern(query.rmaNumber)}%` } });
     if (query.q) {
       const q = query.q.trim();
@@ -212,6 +217,15 @@ export class ReturnListService {
     for (const r of rows) out[r.status_code] = Number(r.count);
     return out;
   }
+}
+
+/** Issue #3412 — the cases whose corrective invoice was refused and is still to be issued or replaced, of `among` or of all. */
+async function correctionsToIssue(em: EntityManager, among?: readonly string[]): Promise<Set<string>> {
+  const refunds = await em.find(Refund, {
+    correctiveInvoiceOutcome: 'failed',
+    ...(among ? { returnCaseId: { $in: [...among] } } : {}),
+  });
+  return new Set(refunds.map((r) => r.returnCaseId));
 }
 
 /** A whole e-mail address, as the search treats one: no spaces, one `@`, a dotted domain. */
