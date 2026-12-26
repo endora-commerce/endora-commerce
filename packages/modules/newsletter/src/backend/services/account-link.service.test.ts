@@ -12,7 +12,7 @@ describe('NewsletterAccountLinkService.runningOf', () => {
       commandBus: {} as never,
       customerAccounts: {
         findById: async () => null,
-        findVerifiedByEmails: async () => (holder ? [{ customerAccountId: holder, email }] : []),
+        findVerifiedByEmails: async () => (holder ? [{ customerAccountId: holder, organizationId: 'org', email }] : []),
       },
     }).runningOf({ id: 'asked', email });
 
