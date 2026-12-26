@@ -475,6 +475,14 @@ Wdrożenie, które już ma kolidującą konfigurację, jest zgłaszane przy star
 kolidującej pary, i **nie jest blokowane**: dającą się naprawić pomyłkę w konfiguracji faktur nie
 można zamieniać w awarię storefrontu.
 
+## Zanim go odinstalujesz {#before-you-uninstall}
+
+Najpierw dokończ każde rozpoczęte rozliczenie zwrotu (zob. *Rozliczenie
+rozpoczęte i niedokończone* w *Zwrotach*). Zwykłe
+`module:uninstall` zachowuje zapis o tym, która faktura korygująca należy do którego zwrotu: zainstaluj wtedy moduł ponownie i dokończ
+rozliczenie. Nigdy nie odinstalowuj go z `--hard`, gdy jakieś rozliczenie jest
+rozpoczęte: zapis o tym, co wystawiono dla zwrotu, zostaje usunięty i nie da się go przywrócić.
+
 ## W dzienniku audytu
 
 Wystawienie faktury i wystawienie korekty to każde jeden wpis w dzienniku audytu całej

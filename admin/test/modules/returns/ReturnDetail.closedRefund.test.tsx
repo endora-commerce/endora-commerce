@@ -94,6 +94,17 @@ describe('the unconfirmed refund of a closed return', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  // Issue #3342 — the provider's word after the statement.
+  it.each([
+    [{}, /but the payment provider has since reported.*Ask the provider, and settle it with the customer outside the system/],
+    [{ open: true }, /but the payment provider has since reported.*Ask the provider before you settle this return/],
+  ])('warns of a refund reported after the statement, beside it, and offers nothing to state (%o)', async (more, says) => {
+    await show({ ...UNCONFIRMED, reported: 100, reportedAfterStatement: true, statement: STATED, ...more });
+    expect(await screen.findByText(says)).toBeTruthy();
+    expect(screen.getByText(/Stated by Ada Admin/)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('still says who stated it and when, once the reason was erased', async () => {
     await show({ ...UNCONFIRMED, outcome: 'not_made', statement: { ...STATED, reason: null } });
     expect((await screen.findByText(/Stated by Ada Admin/)).textContent).toMatch(/The reason was erased/);

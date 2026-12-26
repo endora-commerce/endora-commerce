@@ -816,6 +816,15 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
     ręcznie i oświadcz, że go wykonano), wystawiono fakturę korygującą (`corrected`) albo moduł
     `invoices` jest wyłączony, a może o niej wiedzieć (`invoices_off`). Wtedy go włącz; rozliczenie bez
     faktury korygującej go nie potrzebuje.
+  - **Zwrotu nie wykonano, a sprawy nie chcesz teraz rozliczać** (zgłoszenie #3342).
+    *Zwrotu nie wykonano: wycofaj rozliczenie* przyjmuje oświadczenie z powodem i jest odrzucane w tych
+    samych przypadkach. Rozpoczęte rozliczenie znika, a sprawa pozostaje otwarta: możesz ją rozliczyć
+    później, odrzucić albo anulować, jeśli Twój obieg ma taki krok (domyślny nie ma go dla sprawy
+    odebranej). Pieniądze nie są wysyłane. Kwota, o którą rozliczenie zmniejszyło
+    dług w limicie kredytowym, znów jest do zapłaty, a wszystko dzieje się razem albo wcale. Jeśli
+    pieniądze jednak wyszły, zostaną wypłacone drugi raz, gdy ktoś ponownie rozliczy sprawę. Dziennik
+    audytu zapisuje `payment.refund_stated_not_made` i `return.settlement_decision_dropped`. API to
+    `POST /api/v1/admin/returns/:id/refund-statement`, tak jak dla sprawy zakończonej.
 
   Zwrot, który operator płatności zgłosił od tego czasu w całości, liczy się jako wykonany, jeśli jest
   jedynym zwrotem tej płatności i niczego nie zgłoszono przed nim: *Dokończ rozliczenie* zamyka wtedy
@@ -841,6 +850,22 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   zostaje w sprawie i pokazuje złożone oświadczenie; nie widać jej, gdy moduł `payments` jest wyłączony.
   Zwrot, którego bramka na pewno odmówiła, niczego nie zajmuje i nie pokazuje karty. API to
   `GET` i `POST /api/v1/admin/returns/:id/refund-statement`.
+- **Gdy operator płatności zgłosi zwrot po oświadczeniu, że go nie wykonano** (zgłoszenie #3342),
+  pierwszeństwo ma jego zgłoszenie. Zwrot jest znów niepotwierdzony (`reportedAfterStatement`), a nigdy
+  sam z siebie wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy. Liczy się tylko to, czego nie
+  tłumaczy żaden inny zwrot tej płatności i czego nie zgłoszono jeszcze w chwili oświadczenia.
+  Oświadczenie zostaje w dzienniku audytu.
+  - **W sprawie otwartej** strona ostrzega, a rozliczenie pyta o zwrot tak jak przed oświadczeniem. Jeśli
+    pieniądze wyszły, rozlicz sprawę jako zwrot pieniędzy i oświadcz, że go wykonano: nic nie jest wtedy
+    wysyłane.
+  - **W sprawie zakończonej** strona ostrzega już na stałe i podaje zgłoszoną kwotę. Zapytaj operatora i
+    rozlicz to z klientem poza systemem. Kolejne oświadczenie nie jest przyjmowane.
+  - Sprawa rozliczona ponownie jako zwrot pieniędzy, zanim przyszło zgłoszenie, została wypłacona dwa
+    razy, jak zapowiadał formularz. Płatność pokazuje wtedy wyższą kwotę zwróconą u operatora.
+- **Zanim odinstalujesz `payments`, `invoices` albo `credit_limits`**, dokończ każde rozpoczęte
+  rozliczenie. Po zwykłym odinstalowaniu zainstaluj moduł ponownie i dokończ je. Nigdy nie odinstalowuj
+  żadnego z nich z `--hard`, gdy jakieś rozliczenie jest rozpoczęte: zapis o tym, co wypłacono, zostaje
+  usunięty i nie da się go przywrócić.
 - **Zwrot zgłoszony przy innej płatności.** Gdy zamówienie ma inną opłaconą płatność, przy której operator
   płatności zgłosił zwrot, którego nie tłumaczy żadna sprawa, strona podaje jego kwotę
   (`reportedOnOtherPayments`). Nigdy nie jest liczony jako ten.

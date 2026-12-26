@@ -135,6 +135,10 @@ export class PaymentRefundProvider implements PaymentRefundPort {
     return this.ledger.stateNotMade(idempotencyKey, statement);
   }
 
+  stateNotMadeCommand(idempotencyKey: string, statement?: NotMadeStatement): ReturnType<RefundLedger['stateNotMadeCommand']> {
+    return this.ledger.stateNotMadeCommand(idempotencyKey, statement);
+  }
+
   stateMade(idempotencyKey: string, made: RefundMade): Promise<boolean> {
     return this.ledger.stateMade(idempotencyKey, made);
   }

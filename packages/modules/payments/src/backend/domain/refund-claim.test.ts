@@ -213,6 +213,19 @@ describe('refundStanding', () => {
     expect(standing('100.00', [], { reportedElsewhere: null })).toEqual({ state: 'pending', reported: '100.00' });
   });
 
+  // Issue #3342 — what is reported after an operator stated that it was not made.
+  it.each([
+    ['nothing since', '40.00', [], 'failed', '0.00'],
+    ['some of it since', '60.00', [], 'pending', '20.00'],
+    ['all of it since, and never made by itself', '140.00', [], 'pending', '100.00'],
+    ['explained by a refund issued since', '90.00', [other('issued')], 'failed', '0.00'],
+    ['beside a refund issued since', '100.00', [other('issued')], 'pending', '10.00'],
+    ['no paid payment to report on', null, [], 'failed', '0.00'],
+  ] as const)('after a statement: %s', (_name, refunded, others, state, reported) => {
+    const stated = { ...other('failed', true), amount: '100.00', reportedWhenStated: '40.00' };
+    expect(standing(refunded, [...others], stated)).toEqual({ state, reported, ...(state === 'pending' ? { reportedAfterStatement: true } : {}) });
+  });
+
   it('leaves an answer that is final as it is', () => {
     expect(standing('100.00', [], other('failed', true))).toEqual({ state: 'failed', reported: '0.00' });
     expect(standing('0.00', [], other('issued'))).toEqual({ state: 'issued', reported: '0.00' });

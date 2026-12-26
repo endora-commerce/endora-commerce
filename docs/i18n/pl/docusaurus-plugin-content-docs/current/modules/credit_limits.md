@@ -79,6 +79,14 @@ takiego zamówienia najpierw obniża tę kwotę o zatwierdzoną sumę zwrotu, ra
 Zwroty rozliczone przed wprowadzeniem tej zasady się nie zmieniają. Jeśli podniosły limit organizacji,
 która nie zapłaciła za zamówienie, popraw limit ręcznie.
 
+## Zanim go odinstalujesz {#before-you-uninstall}
+
+Najpierw dokończ każde rozpoczęte rozliczenie zwrotu (zob. *Rozliczenie
+rozpoczęte i niedokończone* w *Zwrotach*). Zwykłe
+`module:uninstall` zachowuje zapis o tym, o ile zwrot zmniejszył dług: zainstaluj wtedy moduł ponownie i dokończ
+rozliczenie. Nigdy nie odinstalowuj go z `--hard`, gdy jakieś rozliczenie jest
+rozpoczęte: zapis o tym, co odjęto od długu, zostaje usunięty i nie da się go przywrócić.
+
 ## Emitowane zdarzenia
 
 `credit_limit.granted.v1`, `credit_limit.adjusted.v1`. Są to zdarzenia działającej w procesie szyny

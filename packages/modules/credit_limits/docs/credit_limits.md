@@ -82,6 +82,13 @@ lowers that first, by the approved total of the return, delivery and surcharge i
 A return settled before this rule is not changed. If it raised the limit of an Organization that had
 not paid for the order, adjust the limit by hand.
 
+## Before you uninstall it {#before-you-uninstall}
+
+Finish every started settlement of a return first (see *A settlement
+started and not finished* in *Returns*). A normal `module:uninstall` keeps what a return took off a debt: install the module
+again and finish the settlement then. Never uninstall it with `--hard` while a
+settlement is started: the record of what was taken off a debt is deleted and cannot be restored.
+
 ## Events emitted
 
 `credit_limit.granted.v1`, `credit_limit.adjusted.v1`. These are events on the

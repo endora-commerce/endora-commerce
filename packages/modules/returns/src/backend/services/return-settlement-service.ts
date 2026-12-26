@@ -1249,17 +1249,55 @@ export class ReturnSettlementService {
     });
   }
 
+  /**
+   * Issue #3342 — takes a started settlement back because the operator states
+   * that its refund was not made, and leaves the case open. The statement, the
+   * debt given back and the decision that goes are one transaction: a failure in
+   * any of them leaves the settlement as it was. The caller holds the order's
+   * settlement lock and has read `rc` under it.
+   */
+  async takeBackUnfinishedRefund(rc: ReturnCase, statement: { reason: string }): Promise<void> {
+    const decision = readSettlementDecision(rc);
+    const unconfirmed = await this.#refundUnconfirmed(rc);
+    if (!unconfirmed) throw refundStatementRefused(rc, 'none_unconfirmed');
+    if (unconfirmed.notMade !== 'allowed') throw refundStatementRefused(rc, unconfirmed.notMade, unconfirmed);
+    // Stated before, by an attempt that stopped with the decision still there: only that is left to take back.
+    const stated = await this.deps.attempts.refundCertainlyNotMade(rc.id);
+    const notMade = stated ? null : await this.deps.paymentRefund.stateNotMadeCommand(rc.id, statement);
+    const debt = decision?.lowersDebt ? await this.#owedAgain(rc) : null;
+    const restored = debt ? this.deps.creditTopup.restoreDebtFromReturnCommand(debt) : null;
+    await this.deps.commandBus.run<void>({
+      action: 'return.settlement_decision_dropped',
+      objectType: 'return_case',
+      objectId: rc.id,
+      run: async (ctx) => {
+        if (!ctx.run) throw new Error('[returns] a settlement is taken back with child Commands, and this context runs none');
+        const target = await ctx.em.findOne(ReturnCase, { id: rc.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+        if (!target || !hasUnfinishedSettlement(target)) throw refundStatementRefused(rc, 'none_unconfirmed');
+        // The provider's report can come at this moment, under no lock of the order: it goes first.
+        if (!stated && !(notMade && (await ctx.run(notMade)))) throw refundStatementRefused(rc, 'none_unconfirmed');
+        if (restored) await ctx.run(restored);
+        target.settlementDecision = null;
+        target.settlementDecidedAt = null;
+        await ctx.em.flush();
+        return { result: undefined, before: null, after: { cause: 'refund_stated_not_made' } };
+      },
+    });
+  }
+
   /** Issue #3395 — the debt a refund lowered is owed again, as the refund is not made after all. */
   async #restoreDebt(rc: ReturnCase): Promise<void> {
+    const debt = await this.#owedAgain(rc);
+    if (debt) await this.deps.creditTopup.restoreDebtFromReturn(debt);
+  }
+
+  /** What `credit_limits` is asked to give back; `null` when the order has no Organization to give it to. */
+  async #owedAgain(rc: ReturnCase): Promise<Parameters<CreditTopupPort['restoreDebtFromReturn']>[0] | null> {
     // Read again: the order may have been paid for while a gateway was asked.
     const context = await this.deps.orderContext.getReturnContext(orderIdOf(rc));
     const organizationId = context && creditTopupOrganizationId(rc.organizationId ?? null, context);
-    if (!context || !organizationId) return;
-    await this.deps.creditTopup.restoreDebtFromReturn({
-      organizationId,
-      returnCaseId: rc.id,
-      owedOrderId: context.owedOnCreditLimit ? orderIdOf(rc) : null,
-    });
+    if (!context || !organizationId) return null;
+    return { organizationId, returnCaseId: rc.id, owedOrderId: context.owedOnCreditLimit ? orderIdOf(rc) : null };
   }
 
   /** Steps 2 to 5 — a plan carried out, the first time or again. */

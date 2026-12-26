@@ -497,7 +497,12 @@ export class CreditLimitService {
       await this.emFactory().transactional((tx) => this.#restoreDebt(tx, input));
       return;
     }
-    await this.commandBus.run<void>({
+    await this.commandBus.run(this.restoreDebtFromReturnCommand(input));
+  }
+
+  /** {@link restoreDebtFromReturn} as a Command, for `returns` to run as a child of its own (issue #3342). */
+  restoreDebtFromReturnCommand(input: { organizationId: string; returnCaseId: string; owedOrderId?: string | null }): Command<void> {
+    return {
       action: 'credit_limit.refund_from_return_undone',
       objectType: 'credit_limit',
       objectId: input.organizationId,
@@ -510,7 +515,7 @@ export class CreditLimitService {
           after: { changedFields: ['reservationAmount'], returnCaseId: input.returnCaseId, reservationId },
         };
       },
-    });
+    };
   }
 
   /** The reservation given back, or `null` when the case lowered none. Locks as `#applyReturn` does. */

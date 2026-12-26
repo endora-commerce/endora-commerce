@@ -67,6 +67,12 @@ export async function readReportedOnOtherPayments(
     .map((p) => ({ amount: Number(p.amount), currency: p.currency }));
 }
 
+/** What the provider had reported of the refund when an operator stated that it was not made; `null`: nobody did. */
+export function reportedWhenStated(record: Pick<PaymentRefundRecord, 'result'>): string | null {
+  const amount = record.result?.providerDetails?.['reportedWhenStated'];
+  return typeof amount === 'string' ? amount : null;
+}
+
 export interface RefundStanding {
   state: RefundRecordState;
   /** Reported by the provider, and explained by no other refund. */
@@ -75,6 +81,8 @@ export interface RefundStanding {
   reference: string | null;
   /** Another refund of the payment is recorded as made on an operator's word alone. */
   otherStatedMade: boolean;
+  /** The report came after an operator stated that the refund was not made (issue #3342). */
+  reportedAfterStatement?: true;
 }
 
 /** What became of a recorded refund, with what the provider has reported on its payment since (issue #2903). */
@@ -88,6 +96,7 @@ export async function readRefundStanding(em: EntityManager, record: PaymentRefun
       state: record.state,
       result: record.result ?? null,
       reportedElsewhere: record.reportedElsewhere ?? null,
+      reportedWhenStated: reportedWhenStated(record),
     },
     refundedAmount: paid?.refundedAmount ?? null,
     others: others.map((r) => ({ amount: r.amount, state: r.state, result: r.result ?? null })),

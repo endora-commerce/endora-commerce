@@ -1,0 +1,14 @@
+---
+'@endora-commerce/contracts': minor
+'@endora-commerce/mod-credit-limits': minor
+'@endora-commerce/mod-invoices': patch
+'@endora-commerce/mod-payments': minor
+'@endora-commerce/mod-returns': minor
+---
+
+A started settlement whose refund nothing confirms can be taken back, and what the provider reports afterwards is not lost (issue #3342).
+
+- `POST /api/v1/admin/returns/:id/refund-statement` with `outcome: 'not_made'` also takes an open return whose settlement was started and not finished. The statement, the debt given back and the decision that goes are one transaction; the return stays open and can be settled, rejected or cancelled. `closedCaseRefundSchema` adds `open`.
+- A refund the provider reports after the statement that none was made is unconfirmed again and shown on the return page, on one settled another way too: `reportedAfterStatement` on `closedCaseRefundSchema` and `PaymentRefundRecordView`. It counts against the payment.
+- `paymentRefundPort.stateNotMadeCommand` and `creditTopupPort.restoreDebtFromReturnCommand` answer a Command (`SettlementChildCommand`) for `returns` to run as a child of its own.
+- The documentation says to finish started settlements before uninstalling `payments`, `invoices` or `credit_limits`, and never to use `--hard` while one is started.

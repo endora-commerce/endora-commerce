@@ -11,7 +11,7 @@ export class PaymentRefundRecordReadService implements PaymentRefundRecordReadPo
     const em = this.emFactory();
     const row = await em.findOne(PaymentRefundRecord, { idempotencyKey });
     if (!row) return null;
-    const { state, reported, otherStatedMade } = await readRefundStanding(em, row);
+    const { state, reported, otherStatedMade, reportedAfterStatement } = await readRefundStanding(em, row);
     const elsewhere = state === 'pending' ? await readReportedOnOtherPayments(em, row) : [];
     const statement = statementOf(row);
     return {
@@ -20,6 +20,7 @@ export class PaymentRefundRecordReadService implements PaymentRefundRecordReadPo
       state,
       reported,
       otherStatedMade,
+      ...(reportedAfterStatement ? { reportedAfterStatement } : {}),
       askedAt: row.createdAt.toISOString(),
       ...(elsewhere.length > 0 ? { reportedOnOtherPayments: elsewhere } : {}),
       ...(statement ? { statement } : {}),

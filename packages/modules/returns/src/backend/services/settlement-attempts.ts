@@ -107,6 +107,11 @@ export class SettlementAttempts {
     };
   }
 
+  /** Whether the refund asked for under the case is known for certain not to have been made (issue #3342). */
+  async refundCertainlyNotMade(returnCaseId: string): Promise<boolean> {
+    return (await this.deps.refundRecords.findByIdempotencyKey(returnCaseId))?.state === 'failed';
+  }
+
   /**
    * Whether the module a decision asks first for its money can be asked now: a
    * refund that lowers a debt asks `credit_limits` before `payments`.

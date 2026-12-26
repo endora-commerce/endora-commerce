@@ -721,9 +721,10 @@ export function ReturnDetail(): ReactNode {
       <AttachmentsCard rc={rc} />
       {(rc.acceptedClauses ?? []).length > 0 && <AcceptedClausesCard rc={rc} />}
 
-      {rc.orderId && (statusIsTerminal || rc.resolutionType != null || rc.statusCode === 'resolved') && (
+      {rc.orderId && (
         <ClosedCaseRefundCard
           caseId={id}
+          revision={rc}
           canWrite={canWrite}
           settledAs={
             rc.resolutionType === 'settled_outside'
@@ -758,6 +759,17 @@ export function ReturnDetail(): ReactNode {
             actionsStatus.show(t('returns.detail.settlement.done'));
           }}
           onRefundNotMade={() => setSettlingAnew(true)}
+          onTakenBack={async () => {
+            setError(null);
+            await refresh();
+            actionsStatus.show(tr('detail.takeBack.done'));
+            // The form that was sent is gone, so focus goes to what can be done now.
+            requestAnimationFrame(() => actionsCardRef.current?.focus());
+          }}
+          onReread={async () => {
+            const reread = await returnsClient.settlementPrefill(id).catch(() => null);
+            if (reread) setPrefill(reread);
+          }}
           onFailed={async (message, err) => {
             // Taken back: the case is settled anew, and the refusal says why.
             const reread = await returnsClient.settlementPrefill(id).catch(() => null);
