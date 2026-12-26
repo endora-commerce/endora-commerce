@@ -54,7 +54,10 @@ podaje powód.
 - **Poproś firmę o opłacanie naszych zamówień** (*Zarządzanie płatnikami*) — wpisz dokładny NIP
   firmy, e-mail kontaktowy w tej firmie i opcjonalny komentarz. Odpowiedź jest zawsze taka sama:
   prośba ma status *Oczekuje*, dopóki nie zostanie przyjęta, odrzucona albo nie wygaśnie. Wasza
-  organizacja może wysłać dziennie ograniczoną liczbę próśb i zaproszeń.
+  organizacja może wysłać dziennie ograniczoną liczbę próśb i zaproszeń. Polski NIP, którego ostatnia
+  cyfra nie zgadza się z dziewięcioma pozostałymi, jest odrzucany, zanim cokolwiek zostanie wysłane,
+  ze zdaniem *Sprawdź numer NIP: ostatnia cyfra się nie zgadza.*; tak samo zaproszenie. Same cyfry
+  liczą się jako polski NIP, gdy Wasza organizacja jest zarejestrowana w Polsce.
 - **Wysłane prośby** — ich stan, powód odrzucenia, jeśli prośbę odrzucono, i **Wycofaj**, dopóki
   prośba oczekuje.
 - **Płatnicy proponujący opłacanie naszych zamówień** (*Zarządzanie płatnikami*) — zaproszenia od

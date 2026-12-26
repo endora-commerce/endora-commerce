@@ -233,7 +233,7 @@ export function RowReportImport({ entity, messages, counts, params = {}, options
 
       {applied !== null ? (
         <div className="space-y-3">
-          <Report report={applied} entity={entity} counts={counts} />
+          <Report report={applied} entity={entity} counts={counts} applied />
           {appliedNote?.(applied)}
         </div>
       ) : null}
@@ -241,7 +241,12 @@ export function RowReportImport({ entity, messages, counts, params = {}, options
   );
 }
 
-function Report({ report, entity, counts }: { readonly report: RowReport } & Pick<RowReportImportProps, 'entity' | 'counts'>): ReactNode {
+function Report({
+  report,
+  entity,
+  counts,
+  applied = false,
+}: { readonly report: RowReport; readonly applied?: boolean } & Pick<RowReportImportProps, 'entity' | 'counts'>): ReactNode {
   const t = useTranslation('import_export');
   const summary = report.summary;
   const rows = report.rows ?? [];
@@ -251,7 +256,7 @@ function Report({ report, entity, counts }: { readonly report: RowReport } & Pic
         <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-3 lg:grid-cols-6">
           {counts.map((count) => (
             <div key={count}>
-              <dt className="text-muted-foreground">{t(`urlRedirects.count.${count}`)}</dt>
+              <dt className="text-muted-foreground">{applied ? t(`urlRedirects.countApplied.${count}`) : t(`urlRedirects.count.${count}`)}</dt>
               <dd className="tabular-nums" data-testid={`${entity}-count-${count}`}>
                 {summary[count]}
               </dd>

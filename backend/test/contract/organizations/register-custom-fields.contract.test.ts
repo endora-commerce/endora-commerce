@@ -9,6 +9,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Feature 175 (`specs/175-buyer-input-custom-fields/` US1, US3, SC-002, SC-003,
@@ -99,7 +100,7 @@ describe('POST /api/v1/organizations/register — custom-field values (feature 1
   /** One registration with a fresh tax ID and e-mail, so each call is its own business. */
   async function register(organization: Group, firstUser: Group, headers: Record<string, string> = {}) {
     const suffix = randomUUID().replace(/-/g, '').slice(0, 10);
-    const taxId = `PL${suffix.replace(/[a-f]/g, '7')}`;
+    const taxId = `PL${uniqueNip()}`;
     const email = `cf175-${suffix}@example.test`;
     const res = await h.app.inject({
       method: 'POST',

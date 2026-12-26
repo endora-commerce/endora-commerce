@@ -926,8 +926,9 @@ runs one `url_redirect.import` Command: bulk insert/update/delete in one transac
 `url_redirect_imports` row holding counts and the pre-state of updated/deleted rules (for undo), each
 created/updated rule stamped with `import_id`; audit state carries the import id and counts, not
 100 000 rows (the import row holds the detail). Undo (`url_redirect.import.revert`) deletes the
-import's created rules and restores its pre-states where the rule's `version` is unchanged; others
-are returned as conflicts.
+import's created rules and restores its pre-states where the rule's `version` is unchanged, or its
+content is what the import wrote (amended 2026-12-26: another undo puts the content back under a new
+version; each record keeps a digest of it); others are returned as conflicts.
 
 **Size**: ≤ 100 000 rows per file fits the existing 10 MB body limit at typical row sizes (≈ 100
 bytes); the plan's perf task measures dry run and apply at 50 000 rows (SC-003). If apply exceeds the
@@ -1115,8 +1116,9 @@ example) — as it did before the delete. Stated in FR-044 and covered by a matc
 log, the hit-count sort keeps its meaning (a zeroed rule would look unused in a cleanup) and the
 precedence among overlapping rules is what it was. The counters and `created_at` are not in PR-1's
 `ruleAuditState`, so the bulk delete stores them beside it in the operation row only
-(`before.telemetry`), never in the audit entry. The bumped `version` makes an import's later revert
-see the rule as changed since (a conflict), as for any edit. `resolved_rule_id` is a derived marker,
+(`before.telemetry`), never in the audit entry. The restored rule has a new
+`version` and the content the import wrote, so a later revert of that import still takes it (amended
+2026-12-26; it was a conflict before). `resolved_rule_id` is a derived marker,
 not a rule value.
 
 **Alternatives rejected**: *a new `created_at`* — the restored rule would silently lose to rules it
