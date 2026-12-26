@@ -16,7 +16,9 @@ describe('returns — configurable workflow (US3)', () => {
     h = await setupBackendServer();
     await resetReturnGraph(h.em());
   });
+  // The suites share one database, and the ones after this read the default graph (issue #3449).
   afterAll(async () => {
+    await resetReturnGraph(h.em());
     await teardownBackendServer(h);
   });
 
