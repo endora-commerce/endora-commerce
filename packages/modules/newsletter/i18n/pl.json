@@ -485,5 +485,6 @@
   "automation.runs.completed": "Ukończyli",
   "automation.runs.cancelled": "Opuścili newsletter",
   "automation.runs.expired": "Zakończeni, krok zbyt późno",
-  "automation.runs.expiredHint": "Krok spóźniony o więcej niż 7 dni nie jest wysyłany, a przebieg subskrybenta kończy się w tym miejscu. Dzieje się tak, gdy przez ten czas worker był wyłączony albo kolejka straciła dane."
+  "automation.runs.expiredHint": "Krok spóźniony o więcej niż 7 dni nie jest wysyłany, a przebieg subskrybenta kończy się w tym miejscu. Dzieje się tak, gdy przez ten czas worker był wyłączony albo kolejka straciła dane.",
+  "email.strayVariables": "Te słowa w podwójnych klamrach nie są zmiennymi i e-mail pokaże je bez zmian: {list}. Zmienna zaczyna się od „var”, na przykład {example}."
 }

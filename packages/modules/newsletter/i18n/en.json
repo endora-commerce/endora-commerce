@@ -485,5 +485,6 @@
   "automation.runs.completed": "Completed",
   "automation.runs.cancelled": "Left the newsletter",
   "automation.runs.expired": "Ended, step too late",
-  "automation.runs.expiredHint": "A step more than 7 days late is not sent, and the subscriber’s run ends there. It happens when the worker was off or the queue lost its data for that long."
+  "automation.runs.expiredHint": "A step more than 7 days late is not sent, and the subscriber’s run ends there. It happens when the worker was off or the queue lost its data for that long.",
+  "email.strayVariables": "These words in double braces are not variables, and the e-mail shows them as they stand: {list}. A variable begins with “var”, for example {example}."
 }
