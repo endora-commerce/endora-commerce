@@ -2,8 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { CreditTopupPort } from '@endora-commerce/contracts';
 import type { CreditLimitService } from '../../../../packages/modules/credit_limits/src/backend/services/credit-limit-service.js';
-import { CreditLimit, CreditLimitReservation, CreditLimitReturnTopup, Order, Refund } from '../../helpers/package-entities.js';
-import { TEST_ORGANIZATION_ID, setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { CreditLimit, CreditLimitReservation, Order, Refund } from '../../helpers/package-entities.js';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { setSellerSettings } from '../invoices/helpers.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 
@@ -18,6 +20,7 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
   beforeAll(async () => {
     h = await setupBackendServer();
     await resetReturnGraph(h.em());
+    await setSellerSettings(h);
   });
   afterEach(() => vi.restoreAllMocks());
   afterAll(async () => {
@@ -29,7 +32,7 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
   beforeEach(() =>
     inScope(async () => {
       const em = h.em().fork();
-      await em.nativeDelete(CreditLimitReturnTopup, {});
+      await em.getConnection().execute('delete from credit_limit_return_topups');
       await em.nativeDelete(CreditLimitReservation, {});
       await em.nativeDelete(CreditLimit, {});
       em.create(CreditLimit, { organizationId: TEST_ORGANIZATION_ID, grantedAmount: '1000.00', currency: 'PLN' });
