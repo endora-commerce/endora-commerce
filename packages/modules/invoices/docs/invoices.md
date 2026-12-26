@@ -168,6 +168,12 @@ delivery and the surcharge less what a consumer's withdrawal refunded of them,
 and the kept goods' share of the discount. It is not refused for an order
 refunded in full.
 
+**An order placed in the shop cannot get a proforma yet**
+([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Checkout
+stores an empty `pending` one with it, without lines or languages. Buyers never see
+it, nothing completes it, and it makes issuing a proforma for that order answer
+`409 VERSION_CONFLICT`.
+
 An **amount withheld on a return** — the operator approved less than the
 default refund — is a fee or damages, as the operator declares it on the
 return line (see *Returns*). A **fee** is part of the goods'

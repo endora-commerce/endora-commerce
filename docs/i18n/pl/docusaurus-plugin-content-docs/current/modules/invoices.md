@@ -156,6 +156,12 @@ rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i do
 co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
 jest odrzucana dla zamówienia zwróconego w całości.
 
+**Do zamówienia złożonego w sklepie nie można jeszcze wystawić faktury proforma**
+([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Razem z zamówieniem
+zapisywana jest pusta proforma w stanie `pending`, bez pozycji i języków. Kupujący nigdy jej nie
+widzi, nic jej nie uzupełnia, a próba wystawienia proformy do tego zamówienia kończy się odpowiedzią
+`409 VERSION_CONFLICT`.
+
 **Kwota zatrzymana przy zwrocie** — operator zatwierdził mniej niż domyślny zwrot — jest opłatą
 albo odszkodowaniem, zależnie od tego, jak operator określi ją na pozycji zwrotu (zob. *Zwroty*).
 **Opłata** jest częścią ceny towarów według ich stawki VAT (decyzja właściciela
