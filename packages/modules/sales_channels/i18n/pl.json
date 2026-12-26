@@ -142,11 +142,11 @@
   "settingLabels.sales_channels.storefront_url.description": "Publiczny adres sklepu tego kanału, używany w mapie witryny i linkach. Pusty: STOREFRONT_BASE_URL.",
   "timeZone.title": "Strefa czasowa",
   "timeZone.label": "Strefa czasowa dat",
-  "timeZone.help": "W tej strefie klienci widzą daty: na stronach sklepu, w e-mailach oraz w plikach PDF ofert i porównań.",
+  "timeZone.help": "W tej strefie klienci widzą daty: na stronach sklepu, w e-mailach oraz w plikach PDF ofert i porównań. Według dnia w tej strefie datowane i numerowane są faktury, korekty i noty księgowe.",
   "timeZone.error.load": "Nie udało się odczytać strefy czasowej.",
   "timeZone.error.save": "Nie zapisano strefy czasowej.",
   "settingLabels.sales_channels.time_zone.name": "Strefa czasowa",
-  "settingLabels.sales_channels.time_zone.description": "Strefa czasowa IANA (np. Europe/Warsaw), w której ten kanał pokazuje klientom daty.",
+  "settingLabels.sales_channels.time_zone.description": "Strefa czasowa IANA (np. Europe/Warsaw), w której ten kanał pokazuje klientom daty i datuje faktury, korekty oraz noty księgowe.",
   "module.name": "Kanały sprzedaży",
   "module.description": "Rozpoznawanie kanału sklepu i rejestr kanałów sprzedaży.",
   "module.nonDeactivatableReason": "Zakres kanału jest częścią struktury: każdy odczyt w kanale rozpoznaje kanał żądania i nie ma ścieżki bez kanału, na którą można by się cofnąć."

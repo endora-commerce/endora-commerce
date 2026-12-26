@@ -71,6 +71,12 @@ function texts(node: unknown, out: string[] = []): string[] {
 }
 
 describe('the debit note PDF (#2787, PR 3)', () => {
+  it('prints the day it is dated, and the UTC one for a note without it (#3424)', async () => {
+    const late = { ...NOTE, issuedAt: '2026-12-31T23:30:00.000Z' };
+    expect(texts(await debitNoteDefinition({ ...late, issuedOn: '2027-01-01' }, { translate })).join('\n')).toContain('2027-01-01');
+    expect(texts(await debitNoteDefinition(late, { translate })).join('\n')).toContain('2026-12-31');
+  });
+
   it('says it is not a VAT invoice, in the accountant’s words, in Polish', async () => {
     const drawn = texts(await debitNoteDefinition(NOTE, { translate }));
     expect(drawn).toContain(

@@ -22,6 +22,7 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { LoadAssetImage } from './pdf-components/embed-logo-images.js';
 import { InvoiceNumberGenerator, createSettingsPatternResolver } from './services/invoice-number-generator.js';
 import { DebitNoteService } from './services/debit-note-service.js';
+import { createDocumentTimeZoneResolver } from './services/document-day.js';
 import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
@@ -170,6 +171,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
   );
   const sellerSettings = new SellerSettingsResolver(options.settingsService);
   const emailOnReadyHolder: { dispatch?: (invoiceId: string) => Promise<void> } = {};
+  const documentTimeZone = createDocumentTimeZoneResolver(options.settingsService);
   const documentLanguages = createInvoiceLanguagesResolver(options.settingsService, options.resolveLanguage);
   const invoiceService = new InvoiceService(
     options.emFactory,
@@ -192,6 +194,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     { translate: options.translate },
     createOrderReturnsLock(options.emFactory),
     documentLanguages,
+    documentTimeZone,
   );
   // T118c — built unconditionally. The three inputs used to be optional bridge
   // members, so a composition that supplied two of the three got no dispatcher
@@ -232,6 +235,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     commandBus: options.commandBus,
     lineProse: { translate: options.translate },
     languages: documentLanguages,
+    timeZone: documentTimeZone,
   });
 
   const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings);

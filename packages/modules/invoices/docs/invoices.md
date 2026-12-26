@@ -49,6 +49,24 @@ link to the customer panel (`invoices.email.delivery_mode`, default
 (`orderEmailLanguagePort` of `orders`). The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
+### The issue date {#the-issue-date}
+
+An invoice, a proforma, a correction and a debit note are dated the day it is in the
+**time zone of the order's sales channel** when they are issued (`sales_channels.time_zone`),
+whatever zone the server runs in. The printed issue date, the sale date when none was given, the
+year and month in the number and the year whose counter gives the number are all that one day. It is
+stored with the document (`issued_on`), so a zone changed later does not change it.
+
+- Every sales channel has its own counter. Around midnight on 31 December two channels in different
+  zones are in different years for some hours, and each document takes the year of its own channel.
+- The API answers the day as `issuedOn` (`YYYY-MM-DD`) beside the moment `issuedAt`, and so does
+  `invoiceReadPort`. Read `issuedOn`, or `documentDayOf(document)` from `@endora-commerce/contracts`:
+  the date part of `issuedAt` is the day in UTC, which may be another one.
+- A document issued before 0.118.0 keeps the date it has printed, which is the day in UTC. So does an
+  imported one.
+- `filter[issuedFrom]` and `filter[issuedTo]` of the invoice list compare this day when they are given
+  as `YYYY-MM-DD`, and the moment of issue when they are given as a moment.
+
 ### The languages of an invoice {#the-languages-of-an-invoice}
 
 An invoice, a proforma and a correction are one document in up to two languages:
@@ -530,8 +548,8 @@ invoices keep their historical shape.
 | `{seq}` | the drawn sequence number |
 | `{seq:N}` | the same, zero-padded to width `N` |
 | `{channel}` | the sales channel's `code`, uppercased |
-| `{YYYY}` / `{YY}` | the issue year, 4 or 2 digits |
-| `{MM}` | the issue month |
+| `{YYYY}` / `{YY}` | the year of the issue date, 4 or 2 digits |
+| `{MM}` | the month of the issue date |
 
 Everything else is literal text. The channel `code` is immutable and unique, so
 a number already rendered through `{channel}` can never be invalidated by a

@@ -217,3 +217,17 @@ describe('invoice PDF — a correction that lowers the amount', () => {
     expect(interpolate('{{var invoice.amountDue}}', correction)).toBe(money(0));
   });
 });
+
+/** Issue #3424 — the date printed is the stored day, and the UTC one on a document without it. */
+describe('invoice PDF — the issue date', () => {
+  const at = '2026-12-31T23:30:00.000Z';
+  const drawn = (over: Partial<InvoiceDetail>): string =>
+    JSON.stringify(headerSection({ ...sampleInvoiceDetail(), issuedAt: at, saleDate: null, ...over }));
+
+  it('is the day of the document, for the sale as well when none is stored', () => {
+    expect(drawn({ issuedOn: '2027-01-01' })).toContain('Issue date: 2027-01-01');
+    expect(drawn({ issuedOn: '2027-01-01' })).not.toContain('2026-12-31');
+    expect(drawn({})).toContain('Issue date: 2026-12-31');
+    expect(interpolate('{{ var invoice.issuedAt }}', { ...sampleInvoiceDetail(), issuedAt: at, issuedOn: '2027-01-01' })).toBe('2027-01-01');
+  });
+});

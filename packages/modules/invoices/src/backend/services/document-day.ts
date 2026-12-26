@@ -1,0 +1,39 @@
+import { z } from 'zod';
+import { DEFAULT_SALES_CHANNEL_TIME_ZONE, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor } from '@endora-commerce/contracts';
+import type { SettingsReader } from './seller-settings.js';
+
+/** The time zone of a sales channel. */
+export type DocumentTimeZoneResolver = (salesChannelId: string | null) => Promise<string>;
+
+/** The zone the customer reads the channel's dates in, `sales_channels.time_zone` (issue #2991). */
+export function createDocumentTimeZoneResolver(settings: SettingsReader): DocumentTimeZoneResolver {
+  return (salesChannelId) =>
+    salesChannelTimeZoneFor((id) => settings.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()), salesChannelId);
+}
+
+/** When a document is issued: the moment, and the day it is dated. */
+export interface MomentOfIssue {
+  readonly issuedAt: Date;
+  /** `YYYY-MM-DD`. The printed issue date, the default sale date and the number all take this day. */
+  readonly issuedOn: string;
+}
+
+/** The day `issuedAt` falls on in `timeZone`, as `YYYY-MM-DD`. */
+export function documentDay(issuedAt: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(issuedAt);
+  const part = (type: string): string => parts.find((p) => p.type === type)!.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+/**
+ * Issue #3424 — reads the clock and the channel's zone once for one document. Nothing else in this
+ * module derives a day from a moment of issue.
+ */
+export async function momentOfIssue(
+  timeZoneOf: DocumentTimeZoneResolver | undefined,
+  salesChannelId: string | null,
+): Promise<MomentOfIssue> {
+  const timeZone = (await timeZoneOf?.(salesChannelId)) ?? DEFAULT_SALES_CHANNEL_TIME_ZONE;
+  const issuedAt = new Date();
+  return { issuedAt, issuedOn: documentDay(issuedAt, timeZone) };
+}

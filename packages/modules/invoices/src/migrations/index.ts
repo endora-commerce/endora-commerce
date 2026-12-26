@@ -37,6 +37,7 @@ import { Migration20261222T073820InvoicesCorrectionReason } from './20261222T073
 import { Migration20261225T205321InvoicesCorrectionWording } from './20261225T205321_invoices_correction_wording.js';
 import { Migration20261226T120551InvoicesTwoLanguages } from './20261226T120551_invoices_two_languages.js';
 import { Migration20261226T132415InvoicesDebitNoteTwoLanguages } from './20261226T132415_invoices_debit_note_two_languages.js';
+import { Migration20261226T201500InvoicesDocumentDay } from './20261226T201500_invoices_document_day.js';
 
 export const migrations = [
   Migration20260629T125121InvoicesModule,
@@ -54,6 +55,7 @@ export const migrations = [
   Migration20261225T205321InvoicesCorrectionWording,
   Migration20261226T120551InvoicesTwoLanguages,
   Migration20261226T132415InvoicesDebitNoteTwoLanguages,
+  Migration20261226T201500InvoicesDocumentDay,
 ];
 
 export {
@@ -72,4 +74,5 @@ export {
   Migration20261225T205321InvoicesCorrectionWording,
   Migration20261226T120551InvoicesTwoLanguages,
   Migration20261226T132415InvoicesDebitNoteTwoLanguages,
+  Migration20261226T201500InvoicesDocumentDay,
 };

@@ -46,6 +46,24 @@ jest e-mail z fakturą, z plikiem PDF w załączniku albo z linkiem do panelu kl
 (`orderEmailLanguagePort` modułu `orders`). Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).
 
+### Data wystawienia {#the-issue-date}
+
+Faktura, faktura proforma, korekta i nota księgowa mają datę dnia, który w chwili wystawienia trwa
+w **strefie czasowej kanału sprzedaży zamówienia** (`sales_channels.time_zone`), niezależnie od
+strefy serwera. Drukowana data wystawienia, data sprzedaży, jeśli jej nie podano, rok i miesiąc
+w numerze oraz rok, z którego licznika pochodzi numer, to jeden i ten sam dzień. Jest zapisywany
+z dokumentem (`issued_on`), więc późniejsza zmiana strefy go nie zmienia.
+
+- Każdy kanał sprzedaży ma własny licznik. Około północy 31 grudnia dwa kanały w różnych strefach są
+  przez kilka godzin w różnych latach i każdy dokument bierze rok swojego kanału.
+- API podaje ten dzień jako `issuedOn` (`RRRR-MM-DD`) obok chwili `issuedAt`, tak samo
+  `invoiceReadPort`. Czytaj `issuedOn` albo użyj `documentDayOf(document)`
+  z `@endora-commerce/contracts`: sama data z `issuedAt` to dzień w UTC, który może być inny.
+- Dokument wystawiony przed wersją 0.118.0 zachowuje datę, którą ma na wydruku, czyli dzień w UTC.
+  Tak samo dokument zaimportowany.
+- `filter[issuedFrom]` i `filter[issuedTo]` listy faktur porównują ten dzień, gdy są podane jako
+  `RRRR-MM-DD`, a chwilę wystawienia, gdy są podane jako chwila.
+
 ### Języki faktury {#the-languages-of-an-invoice}
 
 Faktura, faktura proforma i korekta to jeden dokument w najwyżej dwóch językach:
@@ -473,8 +491,8 @@ zachowują swój dotychczasowy kształt.
 | `{seq}` | pobrany kolejny numer |
 | `{seq:N}` | to samo, uzupełnione zerami do szerokości `N` |
 | `{channel}` | `code` kanału sprzedaży, wielkimi literami |
-| `{YYYY}` / `{YY}` | rok wystawienia, 4 lub 2 cyfry |
-| `{MM}` | miesiąc wystawienia |
+| `{YYYY}` / `{YY}` | rok daty wystawienia, 4 lub 2 cyfry |
+| `{MM}` | miesiąc daty wystawienia |
 
 Reszta to stały tekst. `code` kanału jest niezmienny i unikalny, więc numeru już wygenerowanego z
 `{channel}` nie unieważni zmiana nazwy kanału; po obu stronach znacznika zostaw separator, bo

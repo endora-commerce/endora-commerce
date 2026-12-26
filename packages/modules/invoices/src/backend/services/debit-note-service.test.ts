@@ -139,7 +139,7 @@ describe('DebitNoteService (#2787, PR 3)', () => {
     });
     const issued = await service.issueForReturn(input());
     expect(issued).toEqual({ id: expect.any(String), number: 'NK 1/DEFAULT/2026' });
-    expect(next).toHaveBeenCalledWith(expect.anything(), 'debit_note', CHANNEL_ID, expect.any(Date));
+    expect(next).toHaveBeenCalledWith(expect.anything(), 'debit_note', CHANNEL_ID, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
 
     const [note] = tables.get(DebitNote)!;
     expect(note).toMatchObject({

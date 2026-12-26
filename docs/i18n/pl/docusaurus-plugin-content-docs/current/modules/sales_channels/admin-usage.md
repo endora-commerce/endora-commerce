@@ -79,8 +79,9 @@ czasowych, na przykład `Europe/Warsaw`, która jest też wartością domyślną
   kanałów; strefa ustawiona na stronie kanału dotyczy tylko tego kanału.
 - W tej strefie liczone są też terminy zwrotu i odstąpienia od umowy, chyba że `returns.time_zone`
   wskazuje inną.
-- Nie zmienia dat wystawienia i sprzedaży na fakturach, korektach i notach obciążeniowych ani dat
-  w panelu administracyjnym.
+- Faktury, faktury proforma, korekty i noty księgowe mają datę i numer według dnia w tej strefie.
+  Wystawiony już dokument zachowuje swoją datę.
+- Nie zmienia pozostałych dat w panelu administracyjnym.
 
 ## Otwieranie i zamykanie sklepu dla niezalogowanych odwiedzających {#anonymous-access}
 

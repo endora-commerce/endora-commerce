@@ -15,6 +15,7 @@ import {
   type OrganizationPermissionPort,
   type OrderRecord,
   isUuidShape,
+  documentDayOf,
 } from '@endora-commerce/contracts';
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { Invoice } from './entities/invoice.entity.js';
@@ -127,6 +128,7 @@ export async function registerInvoicesCustomerRoutes(
           kind: i.kind,
           number: i.number,
           issuedAt: i.issuedAt.toISOString(),
+          issuedOn: documentDayOf(i),
           currency: i.currency,
           total: Number(i.total),
           downloadHref: `/api/v1/orders/${request.params.id}/invoices/${i.id}/pdf`,
@@ -209,6 +211,7 @@ export async function registerInvoicesCustomerRoutes(
           number: row.number,
           documentKind: row.externalDocumentRef?.documentKind ?? 'invoice',
           issuedAt: row.issuedAt.toISOString(),
+          issuedOn: documentDayOf(row),
           currency: row.currency,
           total: Number(row.total),
           orderId: row.orderId ?? null,

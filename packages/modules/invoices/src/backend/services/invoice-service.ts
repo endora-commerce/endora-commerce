@@ -23,11 +23,13 @@ import {
   type SupportedLanguage,
   type TranslationLanguage,
   isUuidShape,
+  documentDayOf,
 } from '@endora-commerce/contracts';
 import { Invoice } from '../entities/invoice.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
 import { orgInScope } from '@endora-commerce/platform/tenancy';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { momentOfIssue, type DocumentTimeZoneResolver } from './document-day.js';
 import { refuseDuplicateInvoiceNumber } from './duplicate-number-refusal.js';
 import { isProformaPlaceholder, proformaAlreadyIssued } from './proforma.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
@@ -197,6 +199,8 @@ export class InvoiceService {
      * always supplies it; without it (a unit test) the document is in Polish.
      */
     private readonly languages?: InvoiceLanguagesResolver,
+    /** Issue #3424 — the zone the document's day is read in. Without it, the shipped default. */
+    private readonly timeZone?: DocumentTimeZoneResolver,
   ) {}
 
   /** Issue an invoice/proforma for an order. Idempotent per (order, kind). */
@@ -451,7 +455,7 @@ export class InvoiceService {
     }
     const built = buildInvoiceLines(raw);
 
-    const issuedAt = new Date();
+    const { issuedAt, issuedOn } = await momentOfIssue(this.timeZone, order.salesChannelId);
     // What was actually paid for the order — never the invoice gross (issue
     // #417, review of PR #423). An order placed before 0.108.0 charged its own
     // total (40.80), and its invoice, issued now under the per-rate method, may
@@ -532,14 +536,15 @@ export class InvoiceService {
       const number =
         open && !isProformaPlaceholder(open)
           ? open.number
-          : await this.numbers.next(tx, kind, order.salesChannelId, issuedAt);
+          : await this.numbers.next(tx, kind, order.salesChannelId, issuedOn);
       drawnNumber = number;
       if (open) await tx.nativeDelete(InvoiceLine, { invoiceId: open.id });
       const document = {
         salesChannelId: order.salesChannelId,
         number,
         issuedAt,
-        saleDate: opts.saleDate ?? issuedAt.toISOString().slice(0, 10),
+        issuedOn,
+        saleDate: opts.saleDate ?? issuedOn,
         paymentDueDate: opts.paymentDueDate ?? null,
         paymentMethod: paymentMethod?.primary.slice(0, 64) ?? null,
         secondaryPaymentMethod: paymentMethod?.secondary?.slice(0, 64) ?? null,
@@ -779,6 +784,7 @@ export class InvoiceService {
       status: inv.status,
       currency: inv.currency,
       issuedAt: inv.issuedAt.toISOString(),
+      issuedOn: documentDayOf(inv),
       saleDate: inv.saleDate ?? null,
       paymentDueDate: inv.paymentDueDate ?? null,
       paymentMethod: inv.paymentMethod ?? null,
@@ -806,6 +812,7 @@ export class InvoiceService {
             id: corrected.id,
             number: corrected.number,
             issuedAt: corrected.issuedAt.toISOString(),
+            issuedOn: documentDayOf(corrected),
             ksefReferenceNumber: corrected.ksefReferenceNumber ?? null,
           }
         : null,
