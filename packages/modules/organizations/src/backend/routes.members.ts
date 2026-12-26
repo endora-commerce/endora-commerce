@@ -51,13 +51,14 @@ import { subjectOf } from './routes.roles.js';
  */
 
 /**
- * Issue #3411 — the invitation inspection's per-address ceiling: 20 per 10 minutes, keyed by
- * `request.ip` (the buyer's only where the deployment trusts the storefront as a proxy, as for the
- * registry lookup). An invitee opens their link a handful of times; a caller trying tokens is held
- * to the pace of the accept form.
+ * Issue #3411 — the invitation inspection's per-visitor ceiling: 60 per 10 minutes, keyed by
+ * `request.ip`. That is the visitor's address where the deployment trusts the storefront as a proxy
+ * (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`), which forwards it as `x-forwarded-for`, as for
+ * the registry lookup. 60 leaves room for colleagues accepting from one office address. A refusal
+ * blocks nobody: the storefront then shows the form, and accept decides.
  */
 export const INVITATION_INSPECT_ROUTE_RATE_LIMIT = {
-  max: 20,
+  max: 60,
   timeWindow: '10 minutes',
   keyGenerator: (request: FastifyRequest): string => `org-invitation-inspect:${request.ip}`,
 };
