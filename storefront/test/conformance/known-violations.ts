@@ -102,6 +102,11 @@ import type { KnownViolation } from './assertions';
  * `#6e6e77` in the light scope. The entries it held — price captions, price
  * suffixes, facet counts and the result count — are gone, so what is left here
  * is the breadcrumb links' `target-size`.
+ *
+ * ## The filter landing page came with the same trail (issue #2977)
+ *
+ * `/c/[slug]/[landing]` is measured since the demo shop has such a page. It draws the breadcrumb trail
+ * of `/c/[slug]`, so it has that page's finding and no other.
  */
 export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
   {
@@ -124,6 +129,30 @@ export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
     route: '/c/[slug]',
     rule: 'target-size',
     target: 'a#2',
+    impact: 'serious',
+    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
+    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
+  },
+  {
+    route: '/c/[slug]/[landing]',
+    rule: 'target-size',
+    target: 'a',
+    impact: 'serious',
+    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
+    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
+  },
+  {
+    route: '/c/[slug]/[landing]',
+    rule: 'target-size',
+    target: 'a#2',
+    impact: 'serious',
+    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
+    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
+  },
+  {
+    route: '/c/[slug]/[landing]',
+    rule: 'target-size',
+    target: 'a#3',
     impact: 'serious',
     reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
     repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
