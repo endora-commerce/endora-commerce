@@ -477,7 +477,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     },
   );
 
-  /** The full cart view (`GET /api/v1/cart`), shared with the *Buying for* write. */
+  /** The full cart view (`GET /api/v1/cart`), shared with the *Buying for* and the coupon writes. */
   async function fullCartView(
     request: FastifyRequest,
     actor: ReturnType<typeof resolveCartActor>,
@@ -880,8 +880,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
           detailsBody,
         );
       }
-      const freshItems = await cartService.getItems(cart.id);
-      return answer(actor, serializeCart(cart, freshItems));
+      // Issue #3293 — the basket as its next read shows it, with the discount.
+      return fullCartView(request, actor, cart);
     },
   );
 
@@ -896,8 +896,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     const cart = await basketFor(actor);
     if (!cart) return { data: emptyCart() };
     await deps.cartCouponService.clear(cart);
-    const items = await cartService.getItems(cart.id);
-    return answer(actor, serializeCart(cart, items));
+    return fullCartView(request, actor, cart);
   });
 
   // ── Feature 027 US3 — three conversions
