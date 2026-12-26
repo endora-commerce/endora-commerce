@@ -15,6 +15,7 @@ import type {
   MfaLoginPort,
 } from '@endora-commerce/contracts';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { createStorefrontAddressResolver } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ChallengeStore } from './services/challenge-store.js';
 import { createFactorWithdrawal } from './services/factor-withdrawal.js';
@@ -35,7 +36,6 @@ import { SocialLinkService } from './services/social-link-service.js';
 import type { CustomerChannelAccess } from './services/customer-channel-access.js';
 import type { OAuthProviderPort } from './services/oauth-provider-service.js';
 import { SecretCipher } from './services/secret-cipher.js';
-import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { registerMfaPublicRoutes } from './routes.public.js';
 import { registerMfaSelfServiceRoutes, registerMfaSocialLinkTicketRoute } from './routes.self-service.js';
 import { registerMfaAdminOrgPolicyRoutes, registerMfaAdminRoutes } from './routes.admin.js';
@@ -345,7 +345,7 @@ export function mfaModule(options: MfaModuleOptions): {
         sessionService: options.sessionService,
         backendBaseUrl: options.backendBaseUrl ?? 'http://localhost:8080',
         storefrontBaseUrl,
-        storefrontOriginFor: createStorefrontOriginResolver(
+        storefrontOriginFor: createStorefrontAddressResolver(
           options.readChannelStorefrontUrl ?? (async () => null),
           storefrontBaseUrl,
         ),

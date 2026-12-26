@@ -36,7 +36,7 @@ describe('a categories import announces what it changes', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    for (const name of ['category.updated.v1', 'category.url_keys.updated.v1']) {
+    for (const name of ['category.created.v1', 'category.updated.v1', 'category.url_keys.updated.v1']) {
       offs.push(
         h.eventBus.on(name as never, (payload: unknown) => {
           const { categoryId } = payload as { categoryId: string };
@@ -88,16 +88,42 @@ describe('a categories import announces what it changes', () => {
     expect(announced()).toEqual([]);
   });
 
+  it('announces each category it creates once, after the commit, whatever its later rows change', async () => {
+    await importCsv(`${s('new')},,3,New,true`, `${s('new-child')},${s('new')},0,New child,true`, `${s('new')},,4,New again,true`);
+    expect(announced()).toEqual([
+      ['category.created.v1', await idOf('new')],
+      ['category.created.v1', await idOf('new-child')],
+    ]);
+    expect(await seen[0]!.committed).toBe('New again');
+  });
+
   it('is answered with one pass of each consumer, whatever the number of categories', async () => {
     const cradle = h.container.cradle as unknown as {
       priceLists: { handle: { pricingGeneration: { bump(change: unknown): Promise<void> } } };
       search: { handle: { subscriber: { onCategoriesUpdated(ids: readonly string[]): Promise<void> } } };
       megamenuServices: { invalidator: { invalidateAll(): Promise<void> } };
+      urlRedirectReconcileScheduler: { changed(type: string, ids: readonly string[]): Promise<void> };
       urlRedirectCompileScheduler: { schedule(ids: readonly string[] | null): Promise<void> };
       catalogCategoryRevalidator: { revalidate(tags: string[]): Promise<void> };
     };
     const rows = (name: string): string[] => Array.from({ length: 30 }, (_, i) => `${s(`many-${i}`)},${s('root')},${i},${name} ${i},true`);
-    await importCsv(...rows('Many'));
+    // The created categories: each announces its creation and its sales channel (issue #3319).
+    const createdPasses = {
+      menus: vi.spyOn(cradle.megamenuServices.invalidator, 'invalidateAll'),
+      compiles: vi.spyOn(cradle.urlRedirectCompileScheduler, 'schedule'),
+      reconciles: vi.spyOn(cradle.urlRedirectReconcileScheduler, 'changed'),
+      storefront: vi.spyOn(cradle.catalogCategoryRevalidator, 'revalidate'),
+    };
+    try {
+      await importCsv(...rows('Many'));
+      expect(seen.map(({ name }) => name)).toEqual(Array.from({ length: 30 }, () => 'category.created.v1'));
+      expect(createdPasses.menus).toHaveBeenCalledTimes(1);
+      expect(createdPasses.compiles.mock.calls).toEqual([[null]]);
+      expect(createdPasses.reconciles.mock.calls.filter(([type]) => type === 'category')).toEqual([['category', ['*']]]);
+      expect(createdPasses.storefront.mock.calls).toEqual([[['catalog:categories']]]);
+    } finally {
+      vi.restoreAllMocks();
+    }
     const ids = (await sql<Array<{ id: string }>>(`select "id"::text as "id" from "categories" where "slug" like ?`, [`${s('many-')}%`])).map((row) => row.id).sort();
     // Spies that call through: the work is done, and counted.
     const prices = vi.spyOn(cradle.priceLists.handle.pricingGeneration, 'bump');

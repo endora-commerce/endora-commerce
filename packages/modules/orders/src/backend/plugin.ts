@@ -55,6 +55,7 @@ import type {
   InventoryStockReadPort,
   InvoicePdfPort,
   InvoiceReadPort,
+  OrderTransferDetailsPort,
   LinePricePort,
   LinePricesPort,
   OrderStatusRegistry,
@@ -248,6 +249,8 @@ export interface OrdersModuleOptions {
    * with invoicing off placement opens no document and changes nothing else.
    */
   invoicePlacementApply: () => InvoicePlacementApplyPort | null;
+  /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
+  orderTransferDetails: () => OrderTransferDetailsPort | null;
   /**
    * `quote_requests`' row read model, for the one question placement has of it:
    * may this order name the request its basket was seeded from
@@ -564,6 +567,7 @@ export function commerceModule(options: OrdersModuleOptions) {
           cartPlacementApply: options.cartPlacementApply,
           cartRead: options.cartRead,
           invoicePlacementApply: options.invoicePlacementApply,
+          orderTransferDetails: options.orderTransferDetails,
           quoteRequestRead: options.quoteRequestRead,
           customFieldCarry: options.customFieldCarry,
           paymentPlacementApply: options.paymentPlacementApply,

@@ -324,10 +324,14 @@ export class SearchEventSubscriber {
   /**
    * Take in a `category.updated.v1` without handling it (issue #3312): a categories import
    * announces one per category it changed, and {@link handleCollectedCategoryChanges} marks the
-   * products of all of them in one read.
+   * products of all of them in one read. A payload that names no category is skipped: it would
+   * fail the read for all of them. Returns whether it was taken in.
    */
-  collectCategoryUpdate(categoryId: string): void {
+  collectCategoryUpdate(payload: unknown): boolean {
+    const categoryId = (payload as { categoryId?: unknown } | null)?.categoryId;
+    if (typeof categoryId !== 'string' || categoryId === '') return false;
     this.collectedCategoryUpdates.add(categoryId);
+    return true;
   }
 
   private collectedCategoryChanges = new Map<string, { categoryIds: Set<string>; eventName: string }>();

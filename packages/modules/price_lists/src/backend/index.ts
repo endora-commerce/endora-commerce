@@ -58,6 +58,7 @@ import type {
   PricingGenerationPublisher,
   PricingGenerationSubscriber,
 } from './services/pricing-generation.js';
+import { CategoryUpdateBatch } from './services/category-update-batch.js';
 import type { SurfaceChange } from './services/surface-change.js';
 import { PriceListReadService } from './services/price-list-read-port.js';
 import { createPriceBookWritePort } from './services/price-book-write-port.js';
@@ -547,22 +548,16 @@ export function registerModule(ctx: ModuleContext): void {
    * dispatches the signal after the commit's own events, so it bumps once for all of them. One
    * signal per event, so that one lost to a switch-off leaves no change waiting.
    */
-  const updatedCategories = new Set<string | null>();
+  const updatedCategories = new CategoryUpdateBatch((change) =>
+    ctx.cradle<PriceListsCradle>().priceLists.handle.pricingGeneration.bump(change),
+  );
   ctx.subscribe('category.updated.v1', (payload) => {
-    updatedCategories.add(text((payload as unknown as Payload)['categoryId']));
+    updatedCategories.collect(text((payload as unknown as Payload)['categoryId']));
     ctx
       .cradle<PriceListsCradle>()
       .eventBus.emit(CATEGORY_UPDATES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
   });
-  ctx.subscribe(CATEGORY_UPDATES_COLLECTED_EVENT, async () => {
-    if (updatedCategories.size === 0) return;
-    const ids = [...updatedCategories];
-    updatedCategories.clear();
-    const categoryIds = ids.filter((id) => id !== null);
-    // A payload that names no category marks every profile, as above.
-    const change: SurfaceChange = categoryIds.length < ids.length ? { kind: 'all' } : { kind: 'categories', categoryIds };
-    await ctx.cradle<PriceListsCradle>().priceLists.handle.pricingGeneration.bump(change);
-  });
+  ctx.subscribe(CATEGORY_UPDATES_COLLECTED_EVENT, () => updatedCategories.markCollected());
 
   /**
    * Feature 161 (G15) — a catalogue variant delete cascades its price rows

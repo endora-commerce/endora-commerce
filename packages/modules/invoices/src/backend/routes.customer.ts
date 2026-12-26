@@ -9,7 +9,9 @@ import {
   type InvoiceAttachmentFetchPort,
   type OrderInvoiceListResponse,
   type OrderReadPort,
+  type OrderTransferDetailsPort,
   type OrderTransferDetailsResponse,
+  orderAwaitsTransfer,
   type OrganizationPermissionPort,
   type OrderRecord,
   isUuidShape,
@@ -17,7 +19,6 @@ import {
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { Invoice } from './entities/invoice.entity.js';
 import type { InvoiceService } from './services/invoice-service.js';
-import type { SellerSettingsResolver } from './services/seller-settings.js';
 import { renderInvoicePdf } from './document/render-invoice.js';
 
 export interface InvoicesCustomerDeps {
@@ -40,7 +41,7 @@ export interface InvoicesCustomerDeps {
    */
   organizationPermissions: OrganizationPermissionPort;
   invoiceService: InvoiceService;
-  sellerSettings: Pick<SellerSettingsResolver, 'resolveBankAccount'>;
+  transferDetails: OrderTransferDetailsPort;
   /** `document_templates`' render port (`specs/152-compare-pdf-template/`). */
   documents: Pick<DocumentRenderPort, 'render'>;
 }
@@ -70,7 +71,7 @@ export async function registerInvoicesCustomerRoutes(
     resolveCustomerContext,
     organizationPermissions,
     invoiceService,
-    sellerSettings,
+    transferDetails,
     documents,
   } = deps;
 
@@ -147,20 +148,11 @@ export async function registerInvoicesCustomerRoutes(
       const order = await ownedOrderOr404(request, request.params.id);
       if (
         order.placedByCustomerAccountId !== resolveCustomerContext(request).customerAccountId ||
-        order.paymentMethodSnapshot.kind !== 'bank_transfer' ||
-        order.paymentStatus !== 'awaiting_payment' ||
-        order.status === 'cancelled'
+        !orderAwaitsTransfer(order)
       ) {
         return { data: null };
       }
-      const proforma = await emFactory().findOne(
-        Invoice,
-        { orderId: order.id, kind: 'proforma', status: 'ready' },
-        { orderBy: { issuedAt: 'desc' } },
-      );
-      if (proforma) return { data: { kind: 'proforma', number: proforma.number } };
-      const account = await sellerSettings.resolveBankAccount(order.salesChannelId);
-      return { data: account ? { kind: 'account', ...account, title: order.businessId } : { kind: 'sent_by_shop' } };
+      return { data: await transferDetails.forOrder(order) };
     },
   );
 
