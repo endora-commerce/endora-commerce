@@ -36,6 +36,7 @@ import {
   type RequireAdminFactory,
   type SalesChannelResolutionPort,
   type SettingsReadPort,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { RelatedPayerLink } from './entities/related-payer-link.entity.js';
@@ -66,7 +67,6 @@ import { registerRelatedPayersRequestRoutes } from './routes.requests.js';
 import { RelatedPayerRequestService } from './services/request-service.js';
 import { createRelatedPayersTimeZoneValidator, storeTimeZoneOf } from './services/store-time-zone.js';
 import { RelatedPayerInvitationDelivery } from './services/invitation-delivery.js';
-import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import {
   RELATED_PAYER_INVITATION_RECEIVED_DEFAULT,
   RELATED_PAYER_INVITATION_RECEIVED_EMAIL_CODE,
@@ -242,7 +242,7 @@ export function registerModule(ctx: ModuleContext): void {
               (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId))
                 ?.defaultLanguage ?? 'en-US',
             storefrontOrigin: (salesChannelId) =>
-              createStorefrontOriginResolver(
+              createStorefrontAddressResolver(
                 (channelId) => settings.get('sales_channels.storefront_url', channelId, z.string()),
                 ctx.cradle<RelatedPayersCradle>().storefrontBaseUrl,
               )(salesChannelId),

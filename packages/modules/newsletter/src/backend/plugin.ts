@@ -88,7 +88,8 @@ export interface NewsletterModuleOptions {
   resolveDefaultChannelId: () => Promise<string | null>;
   resolveChannelIdByCode: (code: string) => Promise<string | null>;
   publicBaseUrl: string;
-  storefrontBaseUrl: string;
+  /** Where links to a channel's shop start; `null` is the deployment's storefront (issue #3206). */
+  storefrontAddressFor: (salesChannelId: string | null) => Promise<string>;
   /** Feature 167 — a channel's URL-language facts, for the prefixed storefront redirects. */
   resolveChannelUrlFacts?: (salesChannelId: string) => Promise<ChannelUrlFacts | null>;
   requireAdmin: (permission?: string) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -381,14 +382,19 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         consentCatalog,
         resolveChannelIdByCode: options.resolveChannelIdByCode,
         resolveDefaultChannelId: options.resolveDefaultChannelId,
-        storefrontBaseUrl: options.storefrontBaseUrl,
-        // Feature 167 (FR-034) — under the subscriber's channel language prefix.
-        subscriberPagePath: async (subscriberId, path, language) => {
-          if (subscriberId === null || !options.resolveChannelUrlFacts) return path;
+        // Issue #3206, feature 167 (FR-034) — the host and the language prefix are one channel's.
+        subscriberPageUrl: async (subscriberId, path, language) => {
+          if (subscriberId === null) return `${await options.storefrontAddressFor(null)}${path}`;
           const subscriber = await options.emFactory().findOne(NewsletterSubscriber, { id: subscriberId });
-          const channelId = subscriber?.salesChannelId ?? (await options.resolveDefaultChannelId());
-          const channel = channelId ? await options.resolveChannelUrlFacts(channelId) : null;
-          return storefrontPagePathFor({ path, channel, requestedLanguage: language });
+          const factsOf = async (id: string | null) => (id ? ((await options.resolveChannelUrlFacts?.(id)) ?? null) : null);
+          let channelId = subscriber?.salesChannelId ?? null;
+          let channel = await factsOf(channelId);
+          if (!channel) {
+            // No channel, or one deleted since: the default channel's shop.
+            channelId = await options.resolveDefaultChannelId();
+            channel = await factsOf(channelId);
+          }
+          return `${await options.storefrontAddressFor(channelId)}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}`;
         },
       });
       await registerNewsletterAdminRoutes(scoped, {

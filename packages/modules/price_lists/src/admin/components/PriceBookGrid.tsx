@@ -53,7 +53,7 @@ import {
 } from '../lib/book-edit-state.js';
 import { bulkText, type BulkAction } from '../lib/bulk.js';
 import { errorCode, errorMessage } from '../lib/api-errors.js';
-import { LINE_KINDS, inactiveText, kindLabel, lineLabel, priceKindText, refusalText } from '../lib/grid-labels.js';
+import { LINE_KINDS, kindLabel, lineLabel, lineNotice, priceKindText, refusalText } from '../lib/grid-labels.js';
 import { formatPriceCell, type PriceCellLanguage } from '../lib/price-cell.js';
 import { usePriceBooksApi } from '../lib/use-price-books-api.js';
 import { AddLineDialog, type AddLineMode } from './AddLineDialog.js';
@@ -233,6 +233,7 @@ export function PriceBookGrid(props: {
       orderedKeys.map((key) => {
         const line = state.lines.get(key)!;
         const { label, detail } = lineLabel(t, line);
+        const notice = lineNotice(t, line);
         return {
           key,
           label,
@@ -245,9 +246,7 @@ export function PriceBookGrid(props: {
                 </Badge>
               ) : null}
               <span className="block text-xs text-muted-foreground">{detail}</span>
-              {line.inactiveReason ? (
-                <span className="block text-xs text-amber-800">{t('grid.line.inactive', { reason: inactiveText(t, line.inactiveReason) })}</span>
-              ) : null}
+              {notice ? <span className="block text-xs text-amber-800">{notice}</span> : null}
             </span>
           ),
         };

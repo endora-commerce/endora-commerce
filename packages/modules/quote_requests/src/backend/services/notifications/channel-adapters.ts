@@ -246,7 +246,7 @@ export interface ChannelAdapterDeps {
   channels: Pick<SalesChannelResolutionPort, 'getById' | 'getSystemDefault'>;
   /**
    * A channel's storefront address: `sales_channels.storefront_url`, then
-   * `STOREFRONT_BASE_URL` (`resolveCustomerStorefrontUrl`); `null` when neither
+   * `STOREFRONT_BASE_URL` (`storefrontAddressFor`); `null` when neither
    * is configured, and the customer e-mail then carries no link.
    */
   storefrontUrl: (salesChannelId: string) => Promise<string | null>;

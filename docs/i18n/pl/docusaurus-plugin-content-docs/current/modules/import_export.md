@@ -158,8 +158,8 @@ ponownie za chwilę.
 Import jest jedną zmianą zapisaną w dzienniku audytu (`catalog.categories.import`); jej wpis liczy
 zapisane i odrzucone klucze. Każda istniejąca kategoria, której zmieniły się klucze, nazwa, kategoria
 nadrzędna, kolejność lub widoczność, jest ogłaszana raz, tak jak po zapisie w edytorze kategorii, więc
-sklep, menu, indeks wyszukiwarki i mapy witryny przejmują zmianę. Wiersz, który powtarza to, co
-kategoria już ma, niczego nie ogłasza.
+sklep, menu, indeks wyszukiwarki i mapy witryny przejmują zmianę. Każda kategoria utworzona z pliku
+jest też ogłaszana raz. Wiersz, który powtarza to, co kategoria już ma, niczego nie ogłasza.
 
 ## Import przekierowań URL
 

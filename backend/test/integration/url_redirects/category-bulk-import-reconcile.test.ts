@@ -12,7 +12,7 @@ import { confineReconcile } from './helpers.js';
  * Every category the import creates under a parent takes the parent's channels
  * (`copyMemberships`), so each emits a category `sales_channels.membership_changed`, for which the
  * category source's `changedIds` answers `'*'`. The module collects them and asks once per commit
- * for the type's drain and for the channel's compile (issue #3196); every drain job carries the
+ * for the type's drain and for a compile (issue #3196); every drain job carries the
  * type's one de-duplication id, so the queue holds one job (and at most one more queued behind a
  * running one, `keepLastIfActive`). The test records the jobs and runs each distinct one the way the
  * worker would, then counts the whole-type passes: the category source's `listAddresses` asked for a
@@ -77,7 +77,7 @@ describe('213 T041c — a categories bulk import ends in one whole-type category
     await teardownBackendServer(h);
   });
 
-  it(`${ROWS} categories: the import asks once for the whole type and once for the channel's compile, and the drain runs one pass`, async () => {
+  it(`${ROWS} categories: the import asks once for the whole type and once for a compile, and the drain runs one pass`, async () => {
     const cradle = h.container.cradle as unknown as Record<string, unknown>;
     const scheduler = cradle['urlRedirectReconcileScheduler'] as { changed(entityType: string, ids?: readonly string[]): Promise<void> };
     const reconcile = cradle['urlRedirectReconcileService'] as { drain(entityType: string): Promise<unknown> };
@@ -124,7 +124,9 @@ describe('213 T041c — a categories bulk import ends in one whole-type category
       // Every created category announces its membership change; the commit asks once for all of them.
       await vi.waitFor(() => expect(compileAsks.length).toBeGreaterThan(0), { timeout: 10_000 });
       expect(wholeTypeAsks).toBe(1);
-      expect(compileAsks).toEqual([[channel.id]]);
+      // Every channel, as for a category created in the admin panel (issue #3319): a channel that no
+      // category is assigned to shows all of them, so a new one concerns it too.
+      expect(compileAsks).toEqual([null]);
       const pending = await h.redis.smembers(`${prefix}reconcile-pending:category`);
       expect(pending.filter((member) => member === '*')).toHaveLength(1);
       const drainJobs = jobs.filter((job) => job.name === 'drain' && job.data.entityType === 'category');

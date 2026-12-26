@@ -27,6 +27,7 @@ import {
 import type { Metadata } from 'next';
 import { localeRedirect, localizedPath } from '../../../lib/i18n/navigation';
 import { SECURITY_ERRORS, isTwoStepNotSetUp } from '../../../lib/auth/mfa-errors';
+import { assertCookieSecretUsable, reportedCookieSecretRefusal } from '../../../lib/cookie-secret';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { format } from '../../../lib/i18n/format';
 import { formatCount } from '../../../lib/orderMinimum';
@@ -242,9 +243,12 @@ async function startAction(): Promise<void> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/account/security');
   try {
+    // Issue #3248 — before the backend is asked: what it answers has to be sealed into a cookie.
+    assertCookieSecretUsable();
     const { secret, otpauthUri } = await startMfaSetup(session);
     await setMfaSetupCookie({ secret, otpauthUri });
   } catch (err) {
+    if (reportedCookieSecretRefusal(err)) return await localeRedirect('/account/security?error=MFA_UNAVAILABLE');
     return await localeRedirect(`/account/security?error=${SECURITY_ERRORS.failureCode(err, 'FAILED')}`);
   }
   return await localeRedirect('/account/security?step=confirm');
@@ -256,10 +260,15 @@ async function confirmAction(formData: FormData): Promise<void> {
   if (!session) return await localeRedirect('/login?next=/account/security');
   const code = ((formData.get('code') as string) ?? '').trim();
   try {
+    // Issue #3248 — not switched on when its recovery codes could not be shown.
+    assertCookieSecretUsable();
     const { recoveryCodes } = await activateMfa(session, code);
     await clearMfaSetupCookie();
     await setMfaRecoveryFlash(recoveryCodes);
   } catch (err) {
+    if (reportedCookieSecretRefusal(err)) {
+      return await localeRedirect('/account/security?step=confirm&error=MFA_UNAVAILABLE');
+    }
     return await localeRedirect(`/account/security?step=confirm&error=${SECURITY_ERRORS.failureCode(err, 'FAILED')}`);
   }
   return await localeRedirect('/account/security');
@@ -284,9 +293,12 @@ async function regenerateAction(formData: FormData): Promise<void> {
   if (!session) return await localeRedirect('/login?next=/account/security');
   const code = ((formData.get('code') as string) ?? '').trim();
   try {
+    // Issue #3248 — new codes replace the old ones, so none are issued that could not be shown.
+    assertCookieSecretUsable();
     const { recoveryCodes } = await regenerateMfaRecoveryCodes(session, code);
     await setMfaRecoveryFlash(recoveryCodes);
   } catch (err) {
+    if (reportedCookieSecretRefusal(err)) return await localeRedirect('/account/security?error=MFA_UNAVAILABLE');
     return await localeRedirect(`/account/security?error=${SECURITY_ERRORS.failureCode(err, 'FAILED')}`);
   }
   return await localeRedirect('/account/security');

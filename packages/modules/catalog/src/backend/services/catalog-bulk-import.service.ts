@@ -650,9 +650,13 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
           }
         }
 
-        // Feature 214 (`contracts/ports-and-events.md` §5) — once per category whose keys changed,
-        // buffered by the bus to the commit; `category.updated.v1` too beside a Global key change.
         const payloadOf = (categoryId: string) => ({ eventId: randomUUID(), occurredAt: new Date().toISOString(), categoryId });
+        // Issue #3319 — `category.created.v1` once per category the file created, as
+        // `category.create` announces it. Later rows on it are part of the creation. Like every
+        // event here it is buffered by the bus to the commit.
+        for (const categoryId of createdIds) this.scoped?.eventBus?.emit('category.created.v1', payloadOf(categoryId));
+        // Feature 214 (`contracts/ports-and-events.md` §5) — once per category whose keys changed;
+        // `category.updated.v1` too beside a Global key change.
         for (const [categoryId, slugChanged] of touched) {
           this.scoped?.eventBus?.emit('category.url_keys.updated.v1', payloadOf(categoryId));
           if (slugChanged) this.scoped?.eventBus?.emit('category.updated.v1', payloadOf(categoryId));

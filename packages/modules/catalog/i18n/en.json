@@ -186,7 +186,7 @@
   "categories.success.create": "Category created.",
   "categories.success.save": "Saved.",
   "categories.success.delete": "Deleted.",
-  "categories.deleteConfirm": "Delete category \"{name}\"?",
+  "categories.deleteConfirm": "Delete category \"{name}\"? Its products stay in the catalog. If a price list has prices for this category, they still apply to those products; to stop that, remove the category's lines from the price list.",
   "categories.loading": "Loading…",
   "categories.empty": "No categories yet.",
   "categories.column.category": "Category",

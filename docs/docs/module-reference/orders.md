@@ -57,6 +57,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `invoices` | no | degrades-without `invoicePdfPort` — an order’s invoice PDF is no longer offered; nothing else about an order changes |
 | `invoices` | no | degrades-without `invoicePlacementApplyPort` — an order is placed without a proforma document; nothing else about the order changes |
 | `invoices` | no | degrades-without `invoiceReadPort` — an order’s invoice PDF is no longer offered; nothing else about an order changes |
+| `invoices` | no | degrades-without `orderTransferDetailsPort` — the confirmation e-mail of an order paid by bank transfer says that the shop sends the transfer details, instead of naming the proforma or the account |
 | `payment_methods` | no | degrades-without `paymentAdapterRegistry` — checkout offers no payment method to choose from |
 | `payment_methods` | no | degrades-without `paymentMethodReadPort` — the admin create-order preview quotes no payment surcharge, because there is no method catalogue to quote one from |
 | `payment_methods` | no | degrades-without `paymentOrderStatusRegistry` — checkout offers no payment method to choose from |
