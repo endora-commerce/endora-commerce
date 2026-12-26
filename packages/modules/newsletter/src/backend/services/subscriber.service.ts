@@ -33,6 +33,12 @@ export interface NewsletterLinkBuilder {
   unsubscribe(token: string): string;
 }
 
+export function newsletterLinkBuilder(publicBaseUrl: string): NewsletterLinkBuilder {
+  const to = (path: string) => (token: string) =>
+    `${publicBaseUrl}/api/v1/newsletter/${path}?token=${encodeURIComponent(token)}`;
+  return { confirm: to('confirm'), unsubscribe: to('unsubscribe') };
+}
+
 /**
  * Feature 196 — what a submission says about consent, and whether the required
  * set is enforced on it. Required on every subscribe, so no path can subscribe

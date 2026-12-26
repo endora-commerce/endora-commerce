@@ -219,6 +219,11 @@ utrzymywanej przez ten moduł czy panel administracyjny, a odrzucone przełącze
 `409 TRANSACTIONAL_EMAIL_NOT_DEACTIVATABLE` z powodem podanym przez ten moduł — w tej samej postaci,
 jakiej używa odmowa na poziomie modułu.
 
+E-mail, który pojawia się w nowej wersji, może po aktualizacji być na początku wyłączony, żeby klienci nie
+dostawali nowej wiadomości, zanim zdecyduje o tym operator. Jego wpis w manifeście ma wtedy
+`offAfterUpgrade: true`. W nowej instalacji jest od początku włączony. Ustawienie jest czytane raz, gdy
+e-mail pojawia się po raz pierwszy; później o przełączniku decyduje operator.
+
 ## Zapis dostarczenia
 
 Każda wysyłka pozostawia jeden wiersz w `email_deliveries` — tabeli należącej do modułu `email`:

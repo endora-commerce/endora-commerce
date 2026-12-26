@@ -228,6 +228,12 @@ cannot be completed. The declaration lives on the owning module's registry entry
 Admin UI, and a refused flip answers `409 TRANSACTIONAL_EMAIL_NOT_DEACTIVATABLE`
 carrying that module's own reason — the same shape the module-level refusal uses.
 
+An email that is new in a release may start switched off in a shop that upgrades
+to it, so that customers get no new message until an operator decides so. Its
+manifest entry says `offAfterUpgrade: true`. In a new installation it starts
+switched on. This is read once, when the email first appears; from then on the
+switch is the operator's.
+
 ## Delivery record
 
 Every send leaves one row in `email_deliveries`, a table owned by the `email`

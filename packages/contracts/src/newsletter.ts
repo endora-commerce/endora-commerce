@@ -823,3 +823,30 @@ export const subscriberConsentCsvEntrySchema = z
   })
   .strict();
 export type SubscriberConsentCsvEntry = z.infer<typeof subscriberConsentCsvEntrySchema>;
+
+/** The running newsletter subscription of a customer account. */
+export interface RunningNewsletterSubscription {
+  /** The address the newsletter goes to: not always the account's current one. */
+  readonly email: string;
+  /** Ends this subscription and nothing else, without signing in. */
+  readonly unsubscribeUrl: string;
+}
+
+/**
+ * `newsletterAccountSubscriptionPort`, published by `newsletter` (issue #3115): for a message to
+ * the owner of an account that has to say whether the newsletter goes on.
+ *
+ * **Owner off:** the seam fails closed. Resolving this port throws `ModuleDisabledError`, so a
+ * consumer asks `effectiveState.isPresent('newsletter')` first and leaves its sentence out.
+ */
+export interface NewsletterAccountSubscriptionPort {
+  /**
+   * The active or pending subscription the account owns, the one of its current address first;
+   * `null`: none. One that has only the account's address is not the account's, so it is not
+   * answered. `language` is the one of the message: the unsubscribe page opens in it.
+   */
+  runningSubscriptionOf(
+    account: { readonly id: string; readonly email: string },
+    language: string,
+  ): Promise<RunningNewsletterSubscription | null>;
+}
