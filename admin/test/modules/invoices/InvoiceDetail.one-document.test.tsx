@@ -115,6 +115,9 @@ const KEYS = [
   'invoiceDetail.totals.tax',
   'invoiceDetail.totals.gross',
   'invoiceDetail.totals.due',
+  'invoiceDetail.totals.paid',
+  'invoiceDetail.totals.reduction',
+  'invoiceDetail.field.correctedInvoice',
   'invoiceDetail.action.downloadPdf',
   'invoiceDetail.action.regeneratePdf',
   'invoiceDetail.action.resendEmail',
@@ -235,5 +238,41 @@ describe('InvoiceDetail — one primary action in the header (DS-07)', () => {
     expect(primaryActions()).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'invoiceDetail.action.downloadPdf' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'common.action.more' })).toBeNull();
+  });
+});
+
+/** Issue #3282 — a correction that lowers the amount asks for no payment. */
+describe('InvoiceDetail — a correction states a reduction', () => {
+  const CORRECTION = {
+    ...INVOICE,
+    kind: 'correction',
+    number: 'KOR 1/2026',
+    amountDue: 0,
+    reductionAmount: 123,
+    correctionWording: 'reduction',
+    originalInvoiceId: '00000000-0000-4000-8000-0000000000bb',
+    correctedInvoice: {
+      id: '00000000-0000-4000-8000-0000000000bb',
+      number: 'FV 7/2026',
+      issuedAt: '2026-09-20T10:00:00.000Z',
+      ksefReferenceNumber: null,
+    },
+  };
+
+  it('replaces the paid and due rows with the reduction, and links the corrected invoice', async () => {
+    await renderDetail(CORRECTION);
+    expect(screen.getByRole('rowheader', { name: 'invoiceDetail.totals.reduction' })).toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: 'invoiceDetail.totals.due' })).toBeNull();
+    expect(screen.queryByRole('rowheader', { name: 'invoiceDetail.totals.paid' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'FV 7/2026' })).toHaveAttribute(
+      'href',
+      '/invoices/00000000-0000-4000-8000-0000000000bb',
+    );
+  });
+
+  it('keeps the amount due on a correction that raises the amount', async () => {
+    await renderDetail({ ...CORRECTION, amountDue: 123, reductionAmount: null, correctionWording: null });
+    expect(screen.getByRole('rowheader', { name: 'invoiceDetail.totals.due' })).toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: 'invoiceDetail.totals.reduction' })).toBeNull();
   });
 });

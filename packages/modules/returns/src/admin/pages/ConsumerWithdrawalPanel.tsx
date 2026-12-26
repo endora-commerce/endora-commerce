@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { ApiError, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
@@ -82,7 +82,7 @@ function joinIds(...ids: Array<string | false>): string | undefined {
  * Rendered only for a case classified as a consumer withdrawal. A settled
  * case's consent is frozen, and a case in a terminal status is closed (PO
  * ruling on #945): either way the actions go and the consent on record stays
- * readable.
+ * readable, as it does for an operator without `returns:write` (#3338).
  */
 export function ConsumerWithdrawalPanel(props: {
   rc: ReturnCaseDetail;
@@ -97,6 +97,7 @@ export function ConsumerWithdrawalPanel(props: {
   const tc = useTranslation('core');
   const [dialog, setDialog] = useState<'record' | 'revoke' | null>(null);
   const status = useInlineStatus();
+  const { hasPermission } = useAuth();
   const consent = rc.alternativeResolutionConsent;
   const settled = rc.resolutionType !== null;
   const resolutionLabel = (resolution: string): string => tc(`returns.detail.resolution.${resolution}`);
@@ -129,7 +130,7 @@ export function ConsumerWithdrawalPanel(props: {
           <p className="text-muted-foreground">{t('consent.frozen')}</p>
         ) : closed ? (
           <p className="text-muted-foreground">{t('consent.closed')}</p>
-        ) : (
+        ) : !hasPermission('returns:write') ? null : (
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" onClick={() => setDialog('record')}>
               {consent ? t('consent.change') : t('consent.record')}
