@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { renderDirectives } from '@endora-commerce/email-components/directives/directive-engine';
+import { buildReturnAuthorizedEmail } from './return-authorized.js';
+import { buildReturnRejectedEmail } from './return-rejected.js';
 import {
+  RETURN_AUTHORIZED_DEFAULT,
   RETURN_COMMENT_ADDED_DEFAULT,
   RETURN_GUEST_VERIFICATION_DEFAULT,
   RETURN_NEW_CASE_DEFAULT,
+  RETURN_REJECTED_DEFAULT,
   RETURN_STATUS_ENTERED_DEFAULT,
   RETURN_SUBMITTED_DEFAULT,
 } from './transactional-defaults.js';
@@ -97,5 +102,47 @@ describe('return_guest_verification', () => {
     const text = JSON.stringify(defaults);
     expect(text).not.toMatch(/\b(within|in)\s+\d+\s*(business\s+)?(days?|hours?|working)/i);
     expect(text).not.toMatch(/w ciągu\s+\d+|w terminie\s+\d+|\d+\s+dni/i);
+  });
+});
+
+/**
+ * Issue #3347 — the accepted and declined e-mails name what the customer filed, a return
+ * or a complaint, and give the RMA number once.
+ */
+describe('the accepted and declined e-mails name the kind of the case (#3347)', () => {
+  const RETURN = { isReturn: 'yes', isComplaint: '' };
+  const COMPLAINT = { isReturn: '', isComplaint: 'yes' };
+  const render = (defaults: typeof RETURN_AUTHORIZED_DEFAULT, language: string, kind: typeof RETURN) => {
+    const context = { ...kind, rmaNumber: 'RMA-7', reason: 'Used' };
+    const { languages } = defaults.defaultContent as { languages: Record<string, unknown> };
+    return {
+      subject: renderDirectives(defaults.defaultSubject[language]!, context),
+      body: renderDirectives(JSON.stringify(languages[language]), context),
+    };
+  };
+
+  it.each([
+    ['en-US', RETURN, 'Your return RMA-7 was approved', 'Your return request was declined'],
+    ['en-US', COMPLAINT, 'Your complaint RMA-7 was approved', 'Your complaint was declined'],
+    ['pl-PL', RETURN, 'Twój zwrot RMA-7 został zaakceptowany', 'Twój wniosek o zwrot został odrzucony'],
+    ['pl-PL', COMPLAINT, 'Twoja reklamacja RMA-7 została zaakceptowana', 'Twoja reklamacja została odrzucona'],
+  ])('%s, %o', (language, kind, approved, declined) => {
+    const other = kind === COMPLAINT ? /Your return|Return (approved|declined)|return request|[Zz]wrot (?!RMA|lub)/ : /[Cc]omplaint|[Rr]eklamacj/;
+    const accepted = render(RETURN_AUTHORIZED_DEFAULT, language, kind);
+    const rejected = render(RETURN_REJECTED_DEFAULT, language, kind);
+    expect(accepted.subject).toBe(approved);
+    expect(rejected.subject).toBe(declined);
+    expect(accepted.body).not.toMatch(other);
+    expect(rejected.body).not.toMatch(other);
+  });
+
+  it('says the same in the built-in texts used without a template sender', () => {
+    const base = { to: 'a@example.com', returnCaseId: 'r1' };
+    const accepted = buildReturnAuthorizedEmail({ ...base, rmaNumber: 'RMA-7', kind: 'complaint' });
+    const rejected = buildReturnRejectedEmail({ ...base, reason: '', kind: 'complaint' });
+    expect(accepted.subject).toBe('Your complaint RMA-7 was approved');
+    expect(rejected.subject).toBe('Your complaint was declined');
+    expect(`${accepted.text}${rejected.text}`).not.toContain('return request');
+    expect(buildReturnAuthorizedEmail({ ...base, rmaNumber: 'RMA-7', kind: 'return' }).subject).toBe('Your return RMA-7 was approved');
   });
 });

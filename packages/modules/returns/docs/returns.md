@@ -17,6 +17,8 @@ Admin routes are gated by `returns:read` (read) / `returns:write` (mutations). T
 case page offers *Authorize*, *Reject* and *Move to …* only where the status graph
 allows the move, and without `returns:write` it is read-only. It links the order for
 a holder of `orders:read` and the corrective invoice for a holder of `invoices:read`.
+A case is rejected with *Reject* only, which asks for the reason, and a case the
+settlement form is shown for is resolved by settling it: neither has a *Move to …* button.
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
@@ -187,6 +189,10 @@ page, and the admin search finds a case by it, with or without the `#`.
   Marking a status sends nothing for the cases already in it. *Authorized* and
   *Rejected* cannot be marked: they send their own e-mail, so a customer gets one
   e-mail per transition.
+- **Return or complaint** — *Return or complaint authorized* and *Return or complaint
+  rejected* name what the customer filed. Their texts choose the wording with
+  `{{if isReturn}}…{{/if}}` and `{{if isComplaint}}…{{/if}}`; a text you saved yourself
+  stays as you wrote it.
 - **Language of the values** — the e-mails are sent in the case's sales channel's
   default language. The kind (*Return* / *Complaint*) is read from this module's
   translations in that language's primary language while it is enabled on the

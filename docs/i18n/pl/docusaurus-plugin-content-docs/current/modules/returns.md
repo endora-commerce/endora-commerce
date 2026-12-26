@@ -16,6 +16,8 @@ Trasy administracyjne są chronione przez `returns:read` (odczyt) i `returns:wri
 sprawy pokazuje *Autoryzuj i nadaj numer RMA*, *Odrzuć* i *Przenieś do …* tylko tam, gdzie pozwala na to graf statusów,
 a bez `returns:write` służy tylko do odczytu. Zamówienie jest linkiem dla osoby z uprawnieniem
 `orders:read`, a faktura korygująca dla osoby z `invoices:read`.
+Zgłoszenie odrzuca tylko przycisk *Odrzuć*, który pyta o powód, a sprawę z widocznym formularzem
+rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do …*.
 
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
@@ -170,6 +172,10 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   statusu początkowego działa tylko przy późniejszym przejściu w niego. Oznaczenie statusu niczego nie
   wysyła do spraw, które już go mają. *Authorized* i *Rejected* nie można oznaczyć: wysyłają własną
   wiadomość, więc klient dostaje jedną wiadomość na przejście.
+- **Zwrot czy reklamacja** — *Akceptacja zwrotu lub reklamacji* i *Odrzucenie zwrotu lub
+  reklamacji* nazywają to, co zgłosił klient. Ich teksty wybierają słowa przez
+  `{{if isReturn}}…{{/if}}` i `{{if isComplaint}}…{{/if}}`; tekst zapisany przez Ciebie
+  zostaje bez zmian.
 - **Język wartości** — wiadomości są wysyłane w domyślnym języku kanału sprzedaży sprawy. Rodzaj
   (*Zwrot* / *Reklamacja*) jest odczytywany z tłumaczeń tego modułu w głównym języku tego języka,
   o ile jest on włączony na ekranie Języki, więc stosowane jest Twoje tłumaczenie z ekranu
