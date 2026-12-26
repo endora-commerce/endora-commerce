@@ -91,8 +91,9 @@ export function bookStanding(book: BookTiming, now: number): 'on' | 'off' | 'uns
  *   the members of its audience: a profile stands for a set of books, not for a buyer, and a buyer
  *   who now gets another set asks for another profile.
  *
- * Anything else, and anything uncertain, is marked whole. Call it **after the commit**: a start that
- * passed while the write was open is then seen as passed.
+ * Anything else, and anything uncertain, is marked whole. Both states and `now`, the database's clock,
+ * are read under the book's lock. A start or an end that comes while the write is still open is then
+ * the sweep's: it waits for the same lock, and marks what the write has left.
  */
 export function marksOf(input: {
   before: BookTiming;

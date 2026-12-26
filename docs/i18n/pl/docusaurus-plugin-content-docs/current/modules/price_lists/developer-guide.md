@@ -367,9 +367,11 @@ wstępnie wyliczoną **powierzchnię cen**.
   jego wiersze, daty, priorytet, odbiorcy i kanały czekają na aktualizację statusów, która go
   uruchomi. Gdy cennik obowiązuje przez cały czas, nowe daty i nowi odbiorcy też niczego nie
   oznaczają, a nowy zestaw kanałów oznacza tylko profile kanałów dodanych albo usuniętych. O tym, czy
-  cennik obowiązuje, decyduje jego stan odczytany pod blokadą wiersza, a nie same daty, a decyzja
-  zapada po zatwierdzeniu. Cennik, którego początek albo koniec już minął, ale aktualizacja statusów
+  cennik obowiązuje, decyduje jego stan odczytany pod blokadą wiersza, a nie same daty, według zegara
+  bazy danych. Cennik, którego początek albo koniec już minął, ale aktualizacja statusów
   jeszcze go nie objęła, albo wypada w ciągu minuty, jest niepewny i zostaje oznaczony w całości.
+  Zapis cennika oznacza powierzchnię we własnej transakcji (`PriceSurface.markWithin`), bo późniejsza
+  edycja nie naprawi utraconego znacznika.
   `SurfaceChange` jest zawsze pełny, więc `price_lists.catalogue_prices_changed` jest ogłaszane jak
   dotąd.
 - **Worker** obsługuje kolejkę BullMQ `price_lists.surface` (jedno scalone zadanie, trzy próby z
@@ -427,7 +429,9 @@ obowiązywanie jest sprawdzane w chwili żądania. Aktualizacja, która zmienia 
 generację cen. To ona oznacza powierzchnię cen w chwili początku i końca cennika, więc zapisuje
 znaczniki w tej samej transakcji, w której zmienia stan: przerwana zostawia jedno i drugie następnej,
 a początek albo koniec, który minął, gdy serwer nie działał, oznacza pierwsza aktualizacja po jego
-starcie. Moduł, który sam zapisuje stan cennika, musi też sam oznaczyć powierzchnię. Punktem wywołania dla testów jest `POST /api/v1/admin/price-books/internal/sweep`.
+starcie. Kieruje się zegarem bazy danych, tak jak ceny. Przy każdym uruchomieniu prosi też workera o
+znaczniki, które wciąż czekają, na wypadek procesu, który zakończył się tuż po zatwierdzeniu, albo
+kolejki, która odrzuciła prośbę. Moduł, który sam zapisuje stan cennika, musi też sam oznaczyć powierzchnię. Punktem wywołania dla testów jest `POST /api/v1/admin/price-books/internal/sweep`.
 `PATCH`, który przesuwa daty cennika w stanie `active` albo `scheduled`, ustala jego stan od nowa tak
 jak aktywacja (`expired` po końcu, `scheduled` przed początkiem, `active` w pozostałych przypadkach),
 więc cennik przesunięty na przyszły początek jest `scheduled`, a aktualizacja statusów uruchamia go — i

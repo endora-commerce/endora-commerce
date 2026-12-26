@@ -255,13 +255,26 @@ export class PriceSurface {
         throw err;
       }
     }
+    await this.requestRefresh();
+  }
+
+  /** Ask the worker to do what is marked; best effort. */
+  async requestRefresh(): Promise<void> {
     await this.deps.requestRebuild?.().catch(() => undefined);
   }
 
   /**
+   * Ask again for marks that wait (issue #3366). The request follows the commit that wrote them, so
+   * a process that ends in between, or a queue that refuses it, leaves them with no job.
+   */
+  async requestPending(): Promise<void> {
+    if (await this.hasPendingWork()) await this.requestRefresh();
+  }
+
+  /**
    * The marks of a change inside the caller's transaction, so that both are kept or neither is
-   * (issue #3366: the status sweep, which is the only thing that marks a book at its start and its
-   * end). The caller asks for the refresh once it has committed.
+   * (issue #3366: nothing later repairs a book whose marks were lost, because a change that moves no
+   * price marks nothing). The caller asks for the refresh once it has committed.
    */
   async markWithin(em: EntityManager, change: SurfaceChange): Promise<void> {
     if (change.kind === 'none') return;

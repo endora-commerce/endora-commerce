@@ -356,8 +356,9 @@ too slow, so price sorting and price-range filtering read a precomputed **price 
   channels wait for the sweep that starts it. While a book stays in force, new dates and new audience
   members mark nothing either, and a new channel set marks only the profiles of the channels it
   joined or left. Whether a book is in force is read from its status under the row's lock, not from
-  its dates alone, and decided after the commit; a book whose start or end has come but has not been
-  swept yet, or is within a minute, counts as uncertain and is marked whole. The `SurfaceChange`
+  its dates alone, by the database's clock; a book whose start or end has come but has not been
+  swept yet, or is within a minute, counts as uncertain and is marked whole. A price-book write marks
+  in its own transaction (`PriceSurface.markWithin`), because no later edit repairs a lost mark. The `SurfaceChange`
   stays complete in every case, so `price_lists.catalogue_prices_changed` is announced as before.
 - The **worker** consumes the BullMQ queue `price_lists.surface` (one coalesced job id, three
   attempts with exponential backoff), attached with `ctx.worker` so it stops with the module, and
@@ -408,7 +409,9 @@ start, `active → expired` at its end — for the admin's display. It decides n
 is evaluated at request time. A sweep that flips a book bumps the pricing generation. It is what
 marks the price surface at a book's start and end, so it writes the marks in the transaction that
 flips the status: a sweep cut short leaves both to the next one, and a start or end that passed while
-the server was down is marked by the first sweep after it. A module that writes the status of a book
+the server was down is marked by the first sweep after it. It goes by the database's clock, as the
+prices do. Every tick also asks the worker for marks that still wait, for a process that ended after
+its commit or a queue that refused the request. A module that writes the status of a book
 itself has to mark the surface itself too. The test-only
 hook is `POST /api/v1/admin/price-books/internal/sweep`. A `PATCH` that moves an `active` or
 `scheduled` book's dates re-decides its status as activation does (`expired` once ended, `scheduled`

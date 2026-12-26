@@ -106,8 +106,11 @@ before and after, with the same rows, priority and audience kind: only the profi
 joined or left. Everything else, and every case that is not certain, is marked as the table says. The
 standing of a book is read from its status under the row's lock, because the sweep marks exactly when
 it moves the status: a start or end that has passed and has not been swept is uncertain, and so is one
-within a minute. The sweep writes its marks in the transaction that moves the status. The
-`SurfaceChange` stays whole, so the announcement built from it does too.
+within a minute. The clock is the database's, as for the prices, also where a status is set from the
+dates. The sweep and every price-book command write their marks in the transaction of the write
+(`PriceSurface.markWithin`), because a change that marks nothing repairs nothing either; the bump
+after the commit then only clears the caches, announces and asks for the refresh. The sweep's timer
+asks again on every tick while marks wait. The `SurfaceChange` stays whole, so the announcement built from it does too.
 
 **Whole-profile marks.** A change whose selection is an attribute-only or an all-products row (it
 may select any product), a change concerning more than 10 000 products, a channel event and the

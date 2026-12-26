@@ -1,5 +1,6 @@
 import { LockMode, type EntityManager } from '@mikro-orm/postgresql';
 import { PriceList } from '../entities/price-list.entity.js';
+import { databaseClock } from './database-clock.js';
 import { anyRowExists } from './scheduled-work-probe.js';
 import type { SurfaceBookChange, SurfaceChange } from './surface-change.js';
 
@@ -35,7 +36,7 @@ export class PriceListStatusWorker {
      * invisible for up to a further cache TTL after the sweep that started it.
      * Production hands in `PricingGeneration`, which reaches every process.
      */
-    private readonly pricingCache?: { invalidateAll: (change?: SurfaceChange) => void | Promise<void> },
+    private readonly pricingCache?: { invalidateAll: (change?: SurfaceChange, options?: { marked?: boolean }) => void | Promise<void> },
     /**
      * Issue #3366 — marks the price surface inside the sweep's own transaction. A write to a list
      * that is not in force leaves the marking to this sweep, so a flip without its marks (the
@@ -64,26 +65,32 @@ export class PriceListStatusWorker {
    * which only that branch makes the tick do its work
    * (`backend/test/integration/tenancy/idle-worker-ticks-audit.test.ts`).
    */
-  async hasDueTransitions(now: Date = new Date()): Promise<boolean> {
+  async hasDueTransitions(now?: Date): Promise<boolean> {
     return anyRowExists(this.emFactory(), [
       {
-        from: `from "price_lists" where "status" = 'scheduled' and "starts_at" is not null and "starts_at" <= ?`,
-        params: [now],
+        from: `from "price_lists" where "status" = 'scheduled' and "starts_at" is not null and "starts_at" <= coalesce(?::timestamptz, now())`,
+        params: [now ?? null],
       },
       {
-        from: `from "price_lists" where "status" = 'active' and "ends_at" is not null and "ends_at" < ?`,
-        params: [now],
+        from: `from "price_lists" where "status" = 'active' and "ends_at" is not null and "ends_at" < coalesce(?::timestamptz, now())`,
+        params: [now ?? null],
       },
     ]);
   }
 
-  async sweep(now: Date = new Date()): Promise<SweepResult> {
+  /**
+   * `now` is the database's clock unless a test gives one: a price goes by that clock, so a sweep
+   * that ran ahead of it would mark a list whose price is still the old one, and never mark it again
+   * (issue #3366).
+   */
+  async sweep(at?: Date): Promise<SweepResult> {
     // command-coverage-ignore: automatic date-driven status transitions
     // (scheduled→active / active→expired) by the background sweeper — a system
     // operation on a schedule, not an admin action; the manual admin transitions
     // (activate/draftify) are audited via their Commands.
     const em = this.emFactory();
     const swept = await em.transactional(async (tx) => {
+      const now = at ?? (await databaseClock(tx));
       // Locked, and the condition asked again under the lock: a write that has just moved the dates
       // of one of these lists is not overwritten with a status its dates no longer give it.
       const toActivate = await tx.find(
@@ -122,10 +129,7 @@ export class PriceListStatusWorker {
 
     // After the commit, and only when something flipped: an idle tick clears nothing.
     if (swept.books.length > 0) {
-      await this.pricingCache?.invalidateAll({
-        kind: 'books',
-        books: this.markWithin ? swept.books.map((book) => ({ ...book, marks: 'none' as const })) : swept.books,
-      });
+      await this.pricingCache?.invalidateAll({ kind: 'books', books: swept.books }, { marked: this.markWithin !== undefined });
     }
 
     return {

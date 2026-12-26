@@ -29,7 +29,7 @@ describe('price surface — a changed price list', () => {
     resolve<{
       handle: {
         pricingGeneration: { bump(change: unknown): Promise<void>; invalidateAll(change: unknown): Promise<void> };
-        statusWorker: { sweep(): Promise<Swept> };
+        statusWorker: { sweep(): Promise<Swept>; hasDueTransitions(): Promise<boolean> };
         pricingEngine: { priceSurface: { markWithin(...args: unknown[]): Promise<void> } };
       };
     }>('priceLists').handle;
@@ -352,7 +352,7 @@ describe('price surface — a changed price list', () => {
       const { id } = await sale({ startsAt: from(1), endsAt: from(20) });
       await settle();
       await pass(2);
-      vi.spyOn(handle().pricingGeneration, 'invalidateAll').mockRejectedValue(new Error('gone'));
+      vi.spyOn(handle().pricingGeneration, 'bump').mockRejectedValue(new Error('gone'));
       await expect(sweep()).rejects.toThrow('gone');
       vi.restoreAllMocks();
       expect(await statusOf(id)).toBe('active');
@@ -385,6 +385,97 @@ describe('price surface — a changed price list', () => {
       expect(await sql(`select 1 from "price_profiles" where not "stale"`)).toEqual([]);
       await expectMarksWereEnough();
     });
+  });
+
+  describe('two clocks: this server is ahead of the database, whose clock the prices go by', () => {
+    const ahead = async <T>(work: () => Promise<T>): Promise<T> => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 10 * 60_000 });
+      try {
+        return await work();
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    const soon = 5 / (24 * 60);
+
+    it('the sweep starts and ends a list when the database does', async () => {
+      const starting = await sale({ startsAt: from(soon), endsAt: from(20) });
+      const ending = await sale({ startsAt: from(-3), endsAt: from(soon) });
+      await settle();
+      expect(await ahead(sweep)).toEqual({ scheduledToActive: 0, activeToExpired: 0 });
+      expect(await ahead(() => handle().statusWorker.hasDueTransitions())).toBe(false);
+      expect([await statusOf(starting.id), await statusOf(ending.id)]).toEqual(['scheduled', 'active']);
+      await pass(2 * soon);
+      expect(await handle().statusWorker.hasDueTransitions()).toBe(true);
+      expect(await sweep()).toEqual({ scheduledToActive: 1, activeToExpired: 1 });
+      await expectMarksWereEnough();
+    });
+
+    it.each<[string, (id: string) => Promise<unknown>]>([
+      ['switched on', (id) => f.system(() => f.books.activate(id))],
+      ['its dates changed', (id) => patch(id, { endsAt: iso(9) })],
+    ])('a list that starts soon is scheduled, so that its start marks it: %s', async (_what, change) => {
+      const { id } = await sale({ startsAt: from(soon), endsAt: from(20) });
+      await settle();
+      await ahead(() => change(id));
+      expect(await statusOf(id)).toBe('scheduled');
+      await settle();
+      await pass(2 * soon);
+      expect(await sweep()).toMatchObject({ scheduledToActive: 1 });
+      await expectMarksWereEnough();
+    });
+  });
+
+  describe('a write whose process ends right after its commit', () => {
+    it.each<[string, (id: string) => Promise<unknown>]>([
+      ['switched on', (id) => f.system(() => f.books.activate(id))],
+      ['moved back to draft', (id) => f.system(() => f.books.draftify(id))],
+      ['its rows', (id) => setRow(id, f.products.P3.id, '3')],
+      ['its channels', (id) => f.system(() => f.books.replaceChannels(id, [f.channels.CH2.id]))],
+      ['its channels, in the header', (id) => patch(id, { channelIds: [f.channels.CH1.id, f.channels.CH2.id] })],
+      ['deleted', (id) => f.system(() => f.books.deleteBook(id))],
+      ['a base price', () => f.setBase(f.products.P4, { product: [{ minQuantity: 1, maxQuantity: null, amount: '2' }], variants: {} })],
+    ])('has its marks already: %s', async (what, change) => {
+      const { id } = await sale({ activate: what !== 'switched on' });
+      await settle();
+      // Nothing after the commit happens: no cache is cleared, nothing is marked or asked for.
+      vi.spyOn(handle().pricingGeneration, 'bump').mockResolvedValue(undefined);
+      await change(id);
+      vi.restoreAllMocks();
+      expect(await marked()).not.toEqual([]);
+      await expectMarksWereEnough();
+      await f.resetBase();
+    });
+
+    it('keeps neither the write nor its marks when the marks cannot be written', async () => {
+      const { id } = await sale({ activate: false });
+      await settle();
+      vi.spyOn(handle().pricingEngine.priceSurface, 'markWithin').mockRejectedValue(new Error('no marks'));
+      await expect(f.system(() => f.books.activate(id))).rejects.toThrow('no marks');
+      vi.restoreAllMocks();
+      expect(await statusOf(id)).toBe('draft');
+      expect(await marked()).toEqual([]);
+    });
+  });
+
+  it('a list drafted and deleted at the same time leaves the order', async () => {
+    const { id } = await sale();
+    await settle();
+    // The draft has not committed, and its marks are lost with it: the delete reads "active" and waits.
+    let deleted: Promise<void> | undefined;
+    await h.em().transactional(async (tx) => {
+      await tx.execute(`update "price_lists" set "status" = 'draft' where "id" = ?`, [id]);
+      deleted = f.system(() => f.books.deleteBook(id));
+      await vi.waitFor(async () => {
+        const [row] = await sql<{ n: number }>(
+          `select count(*)::int as "n" from pg_stat_activity where "wait_event_type" = 'Lock' and "datname" = current_database()`,
+        );
+        expect(row!.n).toBeGreaterThan(0);
+      });
+    });
+    await deleted;
+    expect(await marked()).toEqual(['CH1/PLN']);
+    await expectMarksWereEnough();
   });
 
   it('gives what a full rebuild gives after every step, for random changes and a moving clock', async () => {

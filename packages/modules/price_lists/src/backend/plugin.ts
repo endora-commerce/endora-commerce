@@ -242,7 +242,8 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     // surface after its commit (`contracts/price-surface.md` §4).
     async (change, bumpOptions) => {
       try {
-        await pricingEngine?.priceSurface.markChanged(change);
+        if (bumpOptions.marked) await pricingEngine?.priceSurface.requestRefresh();
+        else await pricingEngine?.priceSurface.markChanged(change);
       } finally {
         // Spec 202 (R-6) — and announces it, names only, whatever the marking did — unless
         // the writer said the bump publishes nothing (an Organization merge step, spec 192 R-13).
@@ -294,8 +295,13 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     catalogAttributeRead: options.targetReads.catalogAttributeRead,
     ...(options.productVisibility ? { productVisibility: options.productVisibility } : {}),
   });
+  // Issue #3366 — the engine has a price surface only over the channel sets of the books.
+  const markWithin = options.salesChannelMembership
+    ? (em: EntityManager, change: SurfaceChange) => pricingEngine!.priceSurface.markWithin(em, change)
+    : undefined;
   const priceBookService = new PriceBookService({
     emFactory: options.emFactory,
+    ...(markWithin ? { markWithin } : {}),
     ...(options.commandBus ? { commandBus: options.commandBus } : {}),
     pricingGeneration,
     ...(options.salesChannelMembership ? { channelMembership: options.salesChannelMembership } : {}),
@@ -309,12 +315,7 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     reads: priceBookReads,
     adminUsers: options.adminUserRead,
   });
-  const statusWorker = new PriceListStatusWorker(
-    options.emFactory,
-    pricingGeneration,
-    // The engine has a price surface only over the channel sets of the books.
-    options.salesChannelMembership ? (em, change) => pricingEngine!.priceSurface.markWithin(em, change) : undefined,
-  );
+  const statusWorker = new PriceListStatusWorker(options.emFactory, pricingGeneration, markWithin);
   // One engine instance behind the probe and the port alike: a quote's "price
   // at request" and its "current price" must be the same question.
   const buyerLinePriceService = new BuyerLinePriceService({
@@ -408,6 +409,12 @@ export function priceListsModule(options: PriceListsModuleOptions): {
             })
             .catch((err: unknown) => {
               app.log.error({ err }, 'price-list status sweep failed');
+            })
+            // Whatever the sweep did: marks whose request was lost (the process ended after the
+            // commit, the queue refused it) wait for nothing else.
+            .then(() => (markWithin ? pricingEngine!.priceSurface.requestPending() : undefined))
+            .catch((err: unknown) => {
+              app.log.error({ err }, 'price surface: the check for waiting marks failed');
             });
         }, STATUS_SWEEP_INTERVAL_MS);
         // Don't keep the Node process alive purely for the sweeper.
