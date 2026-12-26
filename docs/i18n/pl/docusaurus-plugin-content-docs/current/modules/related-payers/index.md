@@ -102,8 +102,8 @@ Każde ustawienie poza przełącznikiem aktywacji i strefą czasową można nadp
 - **Podatek idzie za płatnikiem.** VAT jest liczony według statusu VAT płatnika i kraju jego adresu
   rozliczeniowego, tak samo w podglądzie i przy składaniu zamówienia.
 - **Metody płatności idą za płatnikiem.** Checkout oferuje metody płatności dozwolone płatnikowi;
-  metoda w ramach limitu kredytowego jest oferowana, gdy dostępny kredyt płatnika pokrywa kwotę, a
-  zamówienie rezerwuje kredyt płatnika (albo właściciela jego kredytu, gdy płatnik korzysta ze
+  metoda w ramach limitu kredytowego jest oferowana, gdy płatnik ma limit. Checkout zatrzymuje
+  zamówienie, którego nie pokrywa dostępny kredyt płatnika, a złożone zamówienie rezerwuje kredyt płatnika (albo właściciela jego kredytu, gdy płatnik korzysta ze
   wspólnej puli organizacji nadrzędnej). Kredyt kupującego pozostaje nietknięty.
 - **Dostawa zostaje przy kupującym.** Adres i metody dostawy są kupującego.
 - **Zamówienie zostaje przy kupującym.** Należy do organizacji kupującej i ma blok *payer*
@@ -142,8 +142,10 @@ Powiązanie na **warunkach kupującego** nie zmienia żadnej ceny: płatnik tylk
 
 ## Powiadomienia
 
-E-maile są szablonami ekranu *E-maile transakcyjne* (grupa *related_payers*), wysyłanymi w domyślnym
-języku sklepu, z wyjątkiem dwóch o zamówieniu, które są w języku, w którym je złożono; wpisy w koncie pojawiają się w centrum powiadomień storefrontu, a dla operatorów w
+E-maile są szablonami ekranu *E-maile transakcyjne* (grupa *related_payers*), wysyłanymi w języku
+odbiorcy, o ile sklep go oferuje, a w przeciwnym razie w domyślnym języku sklepu. Dwa o zamówieniu są w
+języku, w którym je złożono, a zaproszenie dla firmy, która nie ma jeszcze konta, jest w domyślnym
+języku sklepu; wpisy w koncie pojawiają się w centrum powiadomień storefrontu, a dla operatorów w
 dzwonku panelu, jeśli te moduły są obecne.
 
 | Szablon | Do kogo | Kiedy |
@@ -156,6 +158,11 @@ dzwonku panelu, jeśli te moduły są obecne.
 | `related_payer_request_expired` | Członek, który ją wysłał | Prośba albo zaproszenie wygasło. Wycofanie nie powiadamia nikogo. |
 | `related_payer_invitation_to_register` | E-mail kontaktowy | Prośba wskazuje NIP bez konta, w trybie `invite` albo gdy operator wybierze *Wyślij zaproszenie*. |
 | `related_payer_link_revoked` | Druga strona (obie, gdy odwołał operator albo integracja) | Odwołano powiązanie. |
+
+E-mail `invoice_issued` modułu *Faktury*, z fakturą albo fakturą korygującą do zamówienia opłacanego
+przez płatnika, dostają kupujący oraz członkowie płatnika z *Podglądem zamówień, za które płacimy*,
+każdy raz. Nie zależy to od e-maili do płatnika ustawionych w powiązaniu, tylko od tego, czy sklep
+wysyła faktury e-mailem.
 
 Gdy prośba trafia do kolejki, operatorzy dostają wpis w dzwonku.
 
@@ -197,6 +204,10 @@ zakresie systemowym. `quote_requests` czyta go, ustalając kandydatów na płatn
 (`specs/199-quote-request-parties/`): jedno takie powiązanie ustawia płatnika oferty, kilka
 zostawia wybór operatorowi. `salesChannelId: null` jest oceniany w kanale domyślnym. Gdy moduł jest
 wyłączony, `quote_requests` nie używa powiązanych płatników, a kandydatami są centrala i oddział.
+
+`paidOrderRecipientsPort` (`PaidOrderRecipientsPort.recipientsOf(payerOrganizationId)`) zwraca
+aktywnych członków płatnika, których rola ma *Podgląd zamówień, za które płacimy*. `invoices` czyta
+go przy wysyłce e-maila z fakturą; gdy moduł jest wyłączony, ten e-mail dostaje tylko kupujący.
 
 **Akcje z hookami.** `related_payers.request.create`, `.request.accept`, `.request.reject`,
 `.request.expire`, `.request.route` i `related_payers.link.revoke` są publiczne, tylko z fazą

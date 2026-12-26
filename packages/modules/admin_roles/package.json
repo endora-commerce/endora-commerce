@@ -69,7 +69,7 @@
     "@mikro-orm/core": "^7.2.13",
     "@mikro-orm/decorators": "^7.2.13",
     "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }

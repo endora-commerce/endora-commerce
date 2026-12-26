@@ -147,6 +147,46 @@ not found; write no `x-default` link then. The sitemap leaves it out in the same
 the product detail, grouped and bundle children and product-link tiles is the effective key at the
 request's channel and language.
 
+### Blocks keep the product {#blocks-keep-the-product}
+
+Page Builder pages and e-mail templates store a product by its Global key. When that key changes —
+in the editor, through the API, by an import or by an integration — the catalog records the earlier
+one, in the same transaction, whether `seo` is on or off. The product blocks and the editors'
+product pickers keep finding the product by it.
+
+- An earlier key is **not an address** by itself: what `/p/<earlier key>` answers is described above
+  and does not change.
+- A key that a product has now always wins. When another product takes an earlier key, or the product
+  takes its own back, the record goes, and the key means the product that has it.
+- Deleting a product removes its earlier keys; a block that names one then shows what it shows for a
+  missing product.
+- Only the Global key is recorded. Blocks never store a Channel or Channel × language key.
+- Changes made before the upgrade to 0.118.0 are covered where the audit log holds them; see
+  [Keys changed before the upgrade](#keys-changed-before-the-upgrade).
+
+For a slug a document stored, `GET /api/v1/catalog/products/:idOrSlug?formerSlug=accept` also finds
+the product by an earlier key when no product has that key now. The answer is the product as it is
+now, or the refusal its present key gives: `404` for a product the caller may not see, `410` for an
+archived one. `accept` is the only value; without
+the parameter the read answers as before. `GET /api/v1/admin/catalog/products?slugs=a,b` lists exactly
+the products of at most 50 stored slugs, by the key they have or an earlier one; each row that has
+earlier keys then carries them in `formerSlugs`.
+
+### Keys changed before the upgrade {#keys-changed-before-the-upgrade}
+
+The upgrade to 0.118.0 fills the records of products and categories once, from the audit log, which
+holds the Global key before and after a change made in the editor, through the API or by an
+integration, and for products also by an import. Where several products, or several categories, had
+one key, the last of them counts. The upgrade prints how many keys it took for each. It cannot know:
+
+- category keys changed by a **categories file**: the audit log holds only a count of its rows;
+- changes whose entries were removed from the audit log.
+
+In the Page Builder, the field of such a block shows the bare old key where the name should be.
+Choose the product or the category again there; or, if many blocks name the same old key and nothing
+else has it, set the Global key back to it, save, and then set the new key again. The second change
+records the old key, and all of those blocks find it.
+
 ## Errors
 
 | Code | Status | When |
@@ -209,7 +249,7 @@ before, one per parent — and equals no other category's Channel or Channel × 
 Channel or Channel × language key belongs to at most one category per sales channel, across all
 the channel's languages, and never equals another category's Global key. A key is lower-case kebab
 case, at most 160 characters; it is normalised (Unicode NFC, then lower case) before it is checked.
-A deleted category releases all of its keys.
+A deleted category releases all of its keys, its earlier Global keys included.
 
 **Upgrading.** The upgrade that introduced these rules renamed any live category whose slug broke
 them: a duplicate that the storefront could not reach became `<parent slug>-<slug>` (or `-2`, `-3`
@@ -382,8 +422,8 @@ sales channel and in every language, because the slug was served everywhere befo
   category by its old spelling, and are not rewritten. The category tree lists a category's former
   spellings as `formerSlugs`, and the category blocks, `filter[category]` and the editors' category
   pickers accept them, exactly spelled. **Disable** below does not change that: it stops the old
-  address, not the choice an editor made. A category whose Global key you change yourself is a
-  different case: a block that chose it by the earlier key loses it.
+  address, not the choice an editor made. A Global key you change yourself is kept in the same way;
+  see [When a category key changes](#when-a-category-key-changes).
 
 The editor lists them under **Former spellings (upgrade)**, each with the address it leads to on
 every channel. With `catalog:write`, **Disable** switches one off at once, without Save, after a
@@ -414,6 +454,22 @@ before keep working. A sales channel that stops showing the category, or shows i
 
 Such a rule is a rule at the old address like any other: giving that address to another category
 asks first, as the next section describes, and the new category is then served there.
+
+**Blocks keep the category.** Page Builder pages and e-mails store a category by its Global key.
+When that key changes — in the editor, through the API, by an import or by an integration — the
+catalog records the earlier one, in the same transaction, whether URL redirects is on or off. The
+category tree lists it in `formerSlugs`, and the category blocks, `filter[category]` and the
+editors' category pickers keep finding the category by it.
+
+- An earlier key is **not an address**: what `/c/<earlier key>` answers is described above and does
+  not change.
+- A key that a category has now always wins. When another category takes an earlier key, or the
+  category takes its own back, the record goes, and the key means the category that has it.
+- Deleting a category removes its earlier keys; a block that names one then shows what it shows for
+  a missing category.
+- Only the Global key is recorded. Blocks never store a Channel or Channel × language key.
+- Changes made before the upgrade to 0.118.0 are covered where the audit log holds them, which leaves
+  out a categories file; see [Keys changed before the upgrade](#keys-changed-before-the-upgrade).
 
 ### A new key at a redirect rule's address {#a-new-key-at-a-redirect-rules-address}
 

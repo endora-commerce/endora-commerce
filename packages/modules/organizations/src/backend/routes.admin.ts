@@ -82,10 +82,6 @@ import {
 import type { RequireAdminAnyFactory } from '@endora-commerce/platform/kernel';
 import type { InvitationService } from './services/invitation-service.js';
 import {
-  emitCustomerAccountCreated,
-  type OrganizationEventBus,
-} from './services/registration-service.js';
-import {
   SalesChannel,
   type AuditPort,
   type SalesChannelMembershipPort,
@@ -178,12 +174,6 @@ export interface AdminOrgsDeps {
   auditLogService: AuditPort;
   /** Issue #3174 — asks a member whose address changed to prove the new one. */
   emailVerification: CustomerEmailVerificationPort;
-  /**
-   * Optional — when provided, the admin direct-member-create endpoint emits
-   * `customer_account.created.v1` so downstream modules (shopping_lists) can
-   * provision per-customer defaults.
-   */
-  eventBus?: OrganizationEventBus;
   /** Optional — when provided, mounts the approve / reject / block / unblock endpoints. */
   moderationService?: OrganizationModerationService;
   /** Optional — when provided, mounts the restrictions admin endpoints (US4). */
@@ -1223,9 +1213,6 @@ export async function registerOrganizationsAdminRoutes(
         },
         body.extensions ? { extensions: body.extensions } : {},
       );
-      if (deps.eventBus) {
-        emitCustomerAccountCreated(deps.eventBus, customer.id, org.id);
-      }
       // Issue #2470 — the Command's one entry, `customer_account.create`, names
       // the fields and the custom-field keys the member was created with
       // (feature 175, FR-021) and commits with the write; the route records no
