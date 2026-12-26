@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, SalesChannel } from '@endora-commerce/platform/kernel';
 import { ComparisonService } from './comparison-service.js';
 import { ComparableAttributeProjection } from './comparable-attribute-projection.js';
 import { ComparisonProduct } from '../entities/comparison-product.entity.js';
@@ -39,7 +39,7 @@ type OffInChannel = { visibility: 'public' | 'organization_restricted'; allowedO
 
 function service(
   offInChannel: OffInChannel = { visibility: 'public', allowedOrganizationIds: [] },
-  options: { ids?: string[]; missing?: string[]; hidden?: string[]; names?: Record<string, string> } = {},
+  options: { rates?: () => Promise<Map<string, number>>; ids?: string[]; missing?: string[]; hidden?: string[]; names?: Record<string, string> } = {},
 ) {
   const ids = options.ids ?? [ON, OFF];
   const em = {
@@ -74,8 +74,8 @@ function service(
   };
   const attributes = { listByFlag: async () => [{ key: 'color', label: { en: 'Colour' }, valueType: 'string' }] };
   const prices = {
-    resolveListingPrices: async ({ products }: { products: Array<{ id: string }> }) =>
-      new Map(products.map((p) => [p.id, { amount: '10.00', currency: 'PLN' }])),
+    resolveListingPriceDetails: async ({ products }: { products: Array<{ id: string }> }) =>
+      new Map(products.map((p) => [p.id, { price: { source: 'price_list', amount: '10.00', currency: 'PLN' }, displayMode: 'gross_only' }])),
   };
   return new ComparisonService(
     () => em as unknown as EntityManager,
@@ -88,6 +88,9 @@ function service(
     attributes as never,
     prices as never,
     { findById: async () => null } as never,
+    undefined,
+    undefined,
+    options.rates as never,
   );
 }
 
@@ -212,5 +215,39 @@ describe('ComparisonService.buildOwnerView — the owner and an audience refusal
   it('keeps the column on the operator’s audit view, which reads as the owner keeps it', async () => {
     const view = await service(restrictedToOther).buildOwnerView(comparison, CHANNEL, { kind: 'administrator' }, 'owner');
     expect(view.products[1]).toMatchObject({ id: OFF, sku: 'OFF-SKU', available: false });
+  });
+});
+
+/** Issue #3195 — a column says how the store shows its price and at which VAT rate. */
+describe('ComparisonService.buildOwnerView — price display mode and VAT rate', () => {
+  const columns = async (rates?: () => Promise<Map<string, number>>) =>
+    (await service(undefined, rates ? { rates } : {}).buildOwnerView(comparison, CHANNEL, OWNER_BUYER, 'owner')).products;
+
+  it('answers the display mode, the rate of the product type and the net price', async () => {
+    const rates = vi.fn(async () => new Map([['simple', 0.08]]));
+    expect((await columns(rates))[0]).toMatchObject({
+      price: { amount: 10, currency: 'PLN' },
+      priceDisplayMode: 'gross_only',
+      vatRate: 0.08,
+    });
+    expect(rates).toHaveBeenCalledTimes(1);
+    expect(rates).toHaveBeenCalledWith({ organizationId: ORG, productTypes: ['simple', 'simple'] });
+  });
+
+  it('answers no rate where it could not be read, and the comparison still opens', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const [column] = await columns(async () => {
+      throw new Error('no connection');
+    });
+    expect(column).toMatchObject({ price: { amount: 10, currency: 'PLN' }, vatRate: null });
+    warn.mockRestore();
+  });
+
+  it('does not hide that the owner of the rates is switched off', async () => {
+    await expect(
+      columns(async () => {
+        throw new ModuleDisabledError('taxes');
+      }),
+    ).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 });

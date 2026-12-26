@@ -90,11 +90,16 @@ describe('GET /api/v1/cart/upsells', () => {
       cookies: { b2b_cart_anon: anonToken },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { data: Array<{ productId: string; matchCount: number; vatRate?: number | null }> };
+    const body = res.json() as { data: Array<{ productId: string; matchCount: number; vatRate?: number | null; unitPrice: { amount: number; currency: string } | null }> };
     expect(body.data.find((d) => d.productId === SEED_PRODUCT_103_ID)).toBeDefined();
     expect(body.data.find((d) => d.productId === SEED_PRODUCT_103_ID)?.matchCount).toBe(1);
     // Issue #3164 — the rate the basket is charged for this product's type.
     expect(body.data.find((d) => d.productId === SEED_PRODUCT_103_ID)?.vatRate).toBe(UPSELL_RATE);
+    // Issue #3195 — the price the catalogue shows for it, which is what the basket would charge.
+    const page = await h.app.inject({ method: 'GET', url: `/api/v1/catalog/products/${SEED_PRODUCT_103_ID}` });
+    const price = (page.json() as { data: { price: { amount: number; currency: string } | null } }).data.price;
+    expect(price).not.toBeNull();
+    expect(body.data.find((d) => d.productId === SEED_PRODUCT_103_ID)?.unitPrice).toEqual(price);
     // The reply is the published shape and nothing beside it (issue #599 §3).
     expect(disagreements(deepStrict(upsellsResponseSchema), body)).toEqual([]);
   });

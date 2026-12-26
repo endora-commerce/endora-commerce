@@ -23,6 +23,7 @@ import type {
   CustomerSignInStepRegistryPort,
   EmailDefaultsRegistryPort,
   LinePricesPort,
+  ListingPricePort,
   OrderQuoteSourcePort,
   ProductDisplayModePort,
   OrganizationDetailsPort,
@@ -463,8 +464,16 @@ export function registerModule(ctx: ModuleContext): void {
       lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
       cradle.cartApprovalService,
     );
+    // One chain names the buyer for the basket's lines and for its up-sells (issue #3195).
+    const cartLinePricing = new CartLinePricing(
+      lazyPort<LinePricesPort>(ctx, 'pricingService'),
+      lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
+      lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+    );
     await registerCartRoutes(app, {
       emFactory,
+      cartLinePricing,
+      listingPrices: lazyPort<ListingPricePort>(ctx, 'pricingService'),
       resolveCartActor,
       requireCustomer,
       organizationPermissions,
@@ -491,11 +500,7 @@ export function registerModule(ctx: ModuleContext): void {
       // Issue #168 — the read prices through the chain placement charges by.
       cartPricingRecompute: new CartPricingRecompute(
         emFactory,
-        new CartLinePricing(
-          lazyPort<LinePricesPort>(ctx, 'pricingService'),
-          lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
-          lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
-        ),
+        cartLinePricing,
         cradle.cartRecomputeCache,
         lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
       ),

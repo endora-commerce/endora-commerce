@@ -8,7 +8,7 @@ import {
   CATALOG_WEBHOOK_EVENT_TYPES,
   ERROR_CODES,
   SEARCH_INDEX_PRODUCTS_SYNCED_EVENT,
-  createProductTaxRateResolver,
+  createBuyerTaxRateReader,
   type ListingPriceOrderPort,
   type ListingPricePort,
   type ListingPriceDetailPort,
@@ -964,7 +964,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #852 — the buyer's VAT rate per product, by the rule the
             // cart uses: `organizations`' tax profile and `taxes`' rules, both
             // owners non-deactivatable.
-            productTaxRates: createProductTaxRateResolver({
+            productTaxRates: createBuyerTaxRateReader({
               taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
               taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
             }),

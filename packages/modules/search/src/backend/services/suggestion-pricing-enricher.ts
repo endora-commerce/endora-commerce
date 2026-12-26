@@ -3,6 +3,7 @@ import type {
   ListingPriceDetailPort,
   OrganizationDetailsPort,
   ProductSummary,
+  ProductTaxRateResolver,
   SearchSuggestItem,
 } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
@@ -44,8 +45,28 @@ export function createSuggestionPricingEnricher(deps: {
   catalogProducts: CatalogProductReadPort;
   organizations: OrganizationDetailsPort;
   pricingService: SuggestionPriceResolverPort;
+  /**
+   * Issue #3195 — the buyer's VAT rate per product type, by the rule the listing,
+   * the cart and the order use, so a suggestion can show the gross its card shows.
+   */
+  productTaxRates: ProductTaxRateResolver;
 }): SuggestionPricingEnricher {
-  const { catalogProducts, organizations, pricingService } = deps;
+  const { catalogProducts, organizations, pricingService, productTaxRates } = deps;
+
+  /** `null` on every item where the rates could not be read: the net is shown, never an assumed gross. */
+  const withVatRates = async (
+    items: SearchSuggestItem[],
+    organizationId: string | null,
+  ): Promise<SearchSuggestItem[]> => {
+    let rates: Awaited<ReturnType<ProductTaxRateResolver>> | null;
+    try {
+      rates = await productTaxRates({ organizationId, productTypes: items.map((item) => item.type) });
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      rates = null;
+    }
+    return items.map((item) => ({ ...item, vatRate: rates === null ? null : (rates.get(item.type) ?? 0) }));
+  };
 
   return async (items: ProductSummary[], ctx): Promise<SearchSuggestItem[]> => {
     if (items.length === 0) return [];
@@ -83,7 +104,7 @@ export function createSuggestionPricingEnricher(deps: {
       return items.map((item) => ({ ...item }));
     }
 
-    return items.map((item): SearchSuggestItem => {
+    const priced = items.map((item): SearchSuggestItem => {
       const detail = details.get(item.id);
       if (!detail) return { ...item };
       return {
@@ -95,5 +116,6 @@ export function createSuggestionPricingEnricher(deps: {
         ...(detail.listPrice ? { listPrice: { amount: detail.listPrice.amount, currency: detail.listPrice.currency } } : {}),
       };
     });
+    return withVatRates(priced, payer ?? ctx.organizationId ?? null);
   };
 }

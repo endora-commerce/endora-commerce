@@ -56,6 +56,12 @@ export const BUILT_IN_TEXTS: Readonly<Record<'en-US' | 'pl-PL', LayoutTexts>> = 
   },
 };
 
+/** The word printed beside a price (issue #3195) — in the PDF's language, so not a text of the template. */
+export const PRICE_KIND_TEXTS: Readonly<Record<'net' | 'gross', Readonly<Record<string, string>>>> = {
+  net: { 'en-US': 'net', 'pl-PL': 'netto' },
+  gross: { 'en-US': 'gross', 'pl-PL': 'brutto' },
+};
+
 function treeFor(texts: LayoutTexts) {
   return {
     root: { props: {} },

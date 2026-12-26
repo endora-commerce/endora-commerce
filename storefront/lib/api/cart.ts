@@ -482,6 +482,7 @@ export interface CartUpsellLine {
   productName: string;
   productSlug: string;
   unitPrice: { amount: number; currency: string } | null;
+  priceVariesByVariant?: boolean;
   /** The VAT rate this basket is charged for the product, a fraction. */
   vatRate?: number | null | undefined;
 }

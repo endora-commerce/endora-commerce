@@ -28,6 +28,7 @@ import { OrganizationModerationBanner } from '../../../components/OrganizationMo
 import { CartLine, type CartLineViewModel } from '../../../components/CartLine';
 import { CartTotals } from '../../../components/CartTotals';
 import { UpsellStrip } from '../../../components/UpsellStrip';
+import { linkedPriceLabels } from '../../../lib/linked-price';
 import { CartCouponInput } from '../../../components/CartCouponInput';
 import { CartConvertButtons } from '../../../components/CartConvertButtons';
 import { CartDroppedLinesBanner } from '../../../components/CartDroppedLinesBanner';
@@ -206,10 +207,10 @@ export default async function CartPage({
 
   // Issue #3164 — an up-sell shows its gross in a basket that shows gross prices, at its own rate; where
   // it shows the net in a basket that shows gross prices too, it says so.
-  const upsellLabels = {
-    netLabel: displayMode === 'gross_only' || displayMode === 'both' ? tForLocale(locale)('commerce.common.net') : undefined,
-    grossLabel: displayMode === 'gross_only' ? tForLocale(locale)('commerce.common.gross') : undefined,
-  };
+  const upsellLabels = linkedPriceLabels(displayMode, {
+    net: tForLocale(locale)('commerce.common.net'),
+    gross: tForLocale(locale)('commerce.common.gross'),
+  });
 
   // Issue #790 — `?listAdded=` names a list by id; the banner reads the name of the buyer's own
   // list, so a crafted link cannot put text on the page. An id that is not one shows nothing.
@@ -899,6 +900,7 @@ function STRINGS(locale: string): {
     upsells: {
       heading: t('commerce.cart.upsells.heading'),
       noPriceLabel: t('commerce.common.priceOnRequest'),
+      fromVariantsLabel: t('product.priceFromVariants'),
     },
     banner: {
       qrCreated: t('commerce.cart.banner.qrCreated'),

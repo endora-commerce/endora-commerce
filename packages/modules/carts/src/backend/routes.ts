@@ -21,6 +21,8 @@ import {
   OrganizationCannotTransactError,
   organizationPermissionPreHandler,
   type OrganizationPermissionPort,
+  listingPriceMoney,
+  type ListingPricePort,
   type ProductTaxRateResolver,
   type ProductType,
   type CatalogProductAvailabilityPort,
@@ -42,7 +44,7 @@ import {
   withBasketOrderRules,
 } from './services/cart-availability.js';
 import { cartAudience, type CartActor, type CartService } from './services/cart-service.js';
-import type { CartUpsellService } from './services/cart-upsell-service.js';
+import type { CartUpsellService, UpsellPrice } from './services/cart-upsell-service.js';
 import type { CartCouponService } from './services/cart-coupon-service.js';
 import type { CartConversionService } from './services/cart-conversion-service.js';
 import type { CartPricingRecompute, RecomputeRefusal } from './services/cart-pricing-recompute.js';
@@ -55,7 +57,7 @@ export interface CartBuyingForRoutes extends Pick<CartBuyingForService, 'set' | 
   /** The payer's name for the cart's `buyingFor`. */
   payerName(organizationId: string): Promise<string>;
 }
-import { agreementOf } from './services/cart-line-pricing.js';
+import { agreementOf, type CartLinePricing } from './services/cart-line-pricing.js';
 import { productMetaOf, type ProductMeta } from './services/cart-line-meta.js';
 import { derivePrimaryCta } from './services/cart-state-machine.js';
 import { previousOrganizationOf } from './services/cart-organization-change.js';
@@ -101,6 +103,10 @@ export interface CartsDeps {
    * production composition (commerceModule) provides it.
    */
   cartUpsellService?: CartUpsellService;
+  /** Issue #3195 — names the basket's buyer to the pricing engine, as for the basket's own lines. */
+  cartLinePricing: Pick<CartLinePricing, 'contextFor'>;
+  /** Issue #3195 — prices an up-sell as the catalogue's cards are priced. */
+  listingPrices: ListingPricePort;
   /**
    * Feature 027 — pushes a cart line into the buyer's named Purchase
    * List. Cross-module call to ShoppingListService.addItem, through
@@ -1014,7 +1020,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     const candidates = await deps.cartUpsellService.forCart(cart.id, limit, productAudienceOf(request), {
       channelId: actor.salesChannelId,
       languageCode: basketScopeLanguage(actor.salesChannelId, actor.languageTag),
-    }, (productTypes) => basketTaxRates(deps, request, cart, productTypes));
+    }, (productTypes) => basketTaxRates(deps, request, cart, productTypes), (products) => basketUnitPrices(deps, actor.salesChannelId, cart, products));
     return { data: candidates };
   });
 }
@@ -1283,6 +1289,46 @@ async function lineTaxRates(
   const lineTypes = new Map(items.map((it) => [it.id, typeOf.get(it.productId) ?? ('simple' as const)]));
   const byType = await basketTaxRates(deps, request, cart, [...lineTypes.values()]);
   return byType === null ? null : new Map([...lineTypes].map(([itemId, type]) => [itemId, byType.get(type) ?? 0]));
+}
+
+/**
+ * The price of each product as a catalogue card shows it to this basket's buyer
+ * (issue #3195), on the payer's terms where the basket is bought on them. A
+ * product with variants, which has no price of its own, answers its lowest one. A
+ * product sold on request only, or that no price list prices, answers `null`.
+ */
+async function basketUnitPrices(
+  deps: Pick<CartsDeps, 'emFactory' | 'cartLinePricing' | 'listingPrices'>,
+  salesChannelId: string,
+  cart: Cart,
+  products: readonly CatalogProductRecord[],
+): Promise<Map<string, UpsellPrice>> {
+  const buyer = await deps.cartLinePricing.contextFor(deps.emFactory(), {
+    organizationId: cart.organizationId ?? null,
+    signedIn: Boolean(cart.organizationId),
+    salesChannelId,
+    customerAccountId: cart.customerAccountId ?? null,
+    pricingOrganizationId: cart.buyingForTerms === 'payer' ? (cart.buyingForOrganizationId ?? null) : null,
+  });
+  if (!buyer.channel || products.length === 0) return new Map();
+  const prices = await deps.listingPrices.resolveListingPrices({
+    products,
+    context: {
+      salesChannel: buyer.channel,
+      organization: buyer.organization,
+      ...(buyer.organization && buyer.customerAccountId ? { customerAccountId: buyer.customerAccountId } : {}),
+      ...(buyer.displayModeOrganizationId ? { displayModeOrganization: { id: buyer.displayModeOrganizationId } } : {}),
+    },
+  });
+  return new Map(
+    [...prices].map(([id, price]) => [
+      id,
+      {
+        unitPrice: listingPriceMoney(price),
+        ...(price.source === 'price_list' && price.variesByVariant ? { priceVariesByVariant: true } : {}),
+      },
+    ]),
+  );
 }
 
 /**
