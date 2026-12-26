@@ -11,7 +11,7 @@ import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type { CartLinePriceDrift, CartPlacementApplyPort } from '../../ports/index.js';
 import { toCartItemRecord, toCartRecord } from './cart-read-port.js';
-import { agreementOf, storedPriceDiffers, type CartLineAgreement, type CartLinePricing } from './cart-line-pricing.js';
+import { agreementOf, storedPriceDiffers, storeLinePrices, type CartLineAgreement, type CartLinePricing } from './cart-line-pricing.js';
 import { discardWorkingBasketOn } from './working-basket.js';
 import { basketAwaitsApproval, type CartApprovalPolicyReads } from './cart-approval-policy.js';
 import { approvedContentsFingerprint } from './cart-approval-contents.js';
@@ -53,11 +53,11 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     /** Issue #648 — the reads the cart-approval policy is judged from. */
     private readonly approvalPolicy: CartApprovalPolicyReads,
     /**
-     * The approval re-arm a stored price brought up to date stages beside the
-     * price ({@link refreshLinePrices}): the price is part of what an approval
+     * Writes a stored price brought up to date together with the approval
+     * re-arm it causes ({@link refreshLinePrices}): the price is part of what an approval
      * covers.
      */
-    private readonly approval?: Pick<CartApprovalService, 'reArmWithin'>,
+    private readonly approval?: Pick<CartApprovalService, 'writeContents'>,
   ) {}
 
   async awaitsApproval(
@@ -198,27 +198,40 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     // line; no order exists and no domain decision is recorded.
     const em = this.emFactory();
     const lines = await this.#currentPrices(em, input);
-    let changed = false;
-    for (const { item, differs, drift } of lines) {
-      if (!differs || drift.currentUnitPrice === null || drift.currentCurrency === null) continue;
-      item.unitPrice = drift.currentUnitPrice;
-      item.currency = drift.currentCurrency;
-      item.priceSource = drift.currentPriceSource ?? null;
-      changed = true;
-    }
-    if (!changed) return;
+    const prices = new Map(
+      lines.flatMap(({ item, differs, drift }) =>
+        !differs || drift.currentUnitPrice === null || drift.currentCurrency === null
+          ? []
+          : [
+              [
+                item.id,
+                {
+                  unitPrice: drift.currentUnitPrice,
+                  currency: drift.currentCurrency,
+                  priceSource: drift.currentPriceSource ?? null,
+                },
+              ] as const,
+            ],
+      ),
+    );
+    if (prices.size === 0) return;
+    const write = async (target: EntityManager): Promise<void> =>
+      storeLinePrices(
+        target === em ? lines.map(({ item }) => item) : await target.find(CartItem, { cartId: input.cartId }),
+        prices,
+      );
     // The approval covered the old prices: an approved basket goes back to its
-    // approver, a submitted one to its buyer, in the flush that writes the new
-    // prices. The basket is read whole here — `#currentPrices` loads a few
+    // approver, a submitted one to its buyer, in the transaction that writes
+    // the new prices. The basket is read whole here — `#currentPrices` loads a few
     // columns only — so the approval columns are written from a full row.
     if (this.approval) {
       const cart = await em.findOne(Cart, { id: input.cartId }, { refresh: true });
       if (cart) {
-        this.approval.reArmWithin(em, cart, {
-          ...(cart.customerAccountId ? { customerAccountId: cart.customerAccountId } : {}),
-        });
+        await this.approval.writeContents(em, cart, cart.customerAccountId, write);
+        return;
       }
     }
+    await write(em);
     await em.flush();
   }
 
