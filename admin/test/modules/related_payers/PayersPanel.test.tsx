@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { RelatedPayerLink } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
@@ -78,6 +79,7 @@ const PAYER_ADDRESSES = [address(A1, 'billing', 'Billing 1'), address(D1, 'deliv
 
 const calls: Array<{ method: string; url: string; body?: unknown; headers?: Record<string, string> | undefined }> = [];
 let permissions = new Set<string>();
+let postRefusal: unknown = null;
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
@@ -94,6 +96,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       },
       post: async (url: string, body?: unknown) => {
         calls.push({ method: 'POST', url, body });
+        if (postRefusal) throw postRefusal;
         return { data: link({ state: 'revoked' }) };
       },
       patch: async (url: string, body?: unknown, options?: { headers?: Record<string, string> }) => {
@@ -134,6 +137,7 @@ function renderPanel() {
 
 describe('PayersPanel', () => {
   beforeEach(() => {
+    postRefusal = null;
     calls.length = 0;
     permissions = new Set(['related_payers:read']);
   });
@@ -300,6 +304,26 @@ describe('PayersPanel', () => {
     expect(taxId).not.toHaveAttribute('aria-invalid');
     fireEvent.submit(form);
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+  });
+
+  // Review of #3335 — the server's refusal lands on the same field, not only above the form.
+  it('says the server’s ORGANIZATION_TAX_ID_INVALID at the tax ID field', async () => {
+    permissions.add('related_payers:manage');
+    permissions.add('customers:manage');
+    postRefusal = new ApiError(422, {
+      error: { code: 'ORGANIZATION_TAX_ID_INVALID', message: 'Check the tax ID: the last digit does not match.', details: { field: 'taxId', problem: 'tax_id_checksum' } },
+    } as never);
+    renderPanel();
+    await screen.findByText('Payer Y');
+    fireEvent.click(screen.getByRole('button', { name: 'related_payers.panel.actions.create' }));
+    const form = screen.getByRole('form', { name: 'related_payers.panel.create.title' });
+    const taxId = within(form).getByLabelText('related_payers.panel.field.taxId');
+    fireEvent.change(taxId, { target: { value: 'PL5260000005' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(taxId).toHaveAccessibleDescription('related_payers.panel.field.taxIdChecksum'));
+    expect(taxId).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(taxId, { target: { value: 'PL5260000011' } });
+    expect(taxId).not.toHaveAttribute('aria-invalid');
   });
 
   // Issue #1881 — the validity window is read in the admin UI language, whatever the
