@@ -48,7 +48,13 @@ function harness() {
   const modes: string[] = [];
   const linkReads: Array<{ audience: string | null; mode: string }> = [];
   const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
-    Object.entries(where).every(([k, v]) => (typeof v === 'object' && v !== null ? true : row[k] === v));
+    Object.entries(where).every(([k, v]) =>
+      typeof v === 'object' && v !== null
+        ? '$in' in v
+          ? (v as { $in: unknown[] }).$in.includes(row[k])
+          : true
+        : row[k] === v,
+    );
   const em = {
     find: async (entity: { name: string }, where: Record<string, unknown>) => {
       modes.push(getTenantContext()?.mode ?? 'none');
@@ -171,3 +177,20 @@ describe('PaidOrderReadService (paidOrderReadPort)', () => {
     expect(second.items.map((o) => o.id)).toEqual([ORDERS[0]!.id]);
   });
 });
+
+// Issue #3383 — the payer's credit-limit table shows each paid order's number and its buyer.
+describe('PaidOrderReadService.numbersByIds', () => {
+  it('answers the number and the buyer of each asked order that names the payer, under a system scope', async () => {
+    const { service, modes } = harness();
+    const rows = await service.numbersByIds(Y, [ORDERS[0]!.id, ORDERS[2]!.id, ORDERS[3]!.id]);
+    expect(rows).toEqual([{ id: ORDERS[0]!.id, businessId: 'B-e1', buyerName: 'Org b1' }]);
+    expect(new Set(modes)).toEqual(new Set(['system']));
+  });
+
+  it('answers nothing, and reads nothing, for no ids', async () => {
+    const { service, modes } = harness();
+    expect(await service.numbersByIds(Y, [])).toEqual([]);
+    expect(modes).toEqual([]);
+  });
+});
+
