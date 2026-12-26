@@ -223,3 +223,23 @@ describe('the action redirects with a code, never a sentence', () => {
     expect(sessionCalls).toEqual([]);
   });
 });
+
+// Issue #3384 (6) — opened again after it was used, the invitation showed the full form; the
+// refusal of the first submit now says that it is no longer valid, with a sign-in link, and
+// offers no form.
+describe('an invitation that is no longer valid', () => {
+  it.each([
+    ['en-US', 'This invitation is no longer valid. If you already have an account, sign in.'],
+    ['pl-PL', 'To zaproszenie jest już nieważne. Jeśli masz już konto, zaloguj się.'],
+  ])('says so and offers no form (%s)', async (l, said) => {
+    locale = l;
+    const html = renderToString(<>{(await tree({ error: 'TOKEN_INVALID_OR_EXPIRED' })) as React.ReactNode}</>);
+    expect(visibleText(html)).toContain(said);
+    expect(html).not.toContain('name="password"');
+  });
+
+  it('keeps the form for any other refusal', async () => {
+    const html = renderToString(<>{(await tree({ error: 'VALIDATION_FAILED' })) as React.ReactNode}</>);
+    expect(html).toContain('name="password"');
+  });
+});

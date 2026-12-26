@@ -290,3 +290,18 @@ describe('revoking a pending invitation asks first (issue #1214)', () => {
     expect(out).toMatch(/>Cofnij zaproszenie<\/button>/);
   });
 });
+
+// Issue #3384 (7) — saving a member's new role showed no confirmation.
+describe('a changed role is confirmed on the page', () => {
+  it('redirects with ?status=role_changed', async () => {
+    expect(await redirectOf(changeRoleAction, form([['memberId', 'acc-2'], ['roleId', R_MEMBER]]))).toBe(
+      '/organization/members?status=role_changed',
+    );
+  });
+
+  it('reads ?status=role_changed in English and Polish', async () => {
+    expect(await text({ status: 'role_changed' })).toContain('Role changed.');
+    locale = 'pl-PL';
+    expect(await text({ status: 'role_changed' })).toContain('Rola została zmieniona.');
+  });
+});
