@@ -1300,6 +1300,14 @@ metody `findBySku`, `findBySkus` i `findVariantsBySkus` zwracają aktywny produk
 taki istnieje, a w przeciwnym razie ostatnio usunięty z tym SKU — najwyżej jeden na SKU. Przekaż
 `{ liveOnly: true }` do `findBySku` i `findBySkus`, aby całkowicie pominąć usunięte produkty.
 
+Te wyszukiwania porównują SKU dokładnie: SKU jest unikalne z uwzględnieniem wielkości liter, więc
+`DEMO-X` i `demo-x` mogą istnieć jednocześnie, a każde wywołanie bez opcji dostaje dokładną
+odpowiedź. `findBySkus` i `findVariantsBySkus` przyjmują też `{ matchCase: 'insensitive' }`, które
+zwraca każdy aktywny produkt lub wariant, którego SKU jest równe żądanemu bez względu na wielkość
+liter, każdy z zapisanym SKU i nie tylko jeden na SKU, więc wywołujący odróżnia jedno dopasowanie od
+kilku. `liveOnly` jest wtedy domyślne; `activeOnly` i `include` działają jak bez tej opcji. Import
+szybkiego zamówienia używa jej dla SKU, których nie znalazł w dokładnym brzmieniu.
+
 ### Zmiana zestawu atrybutów
 
 Gdy operator przypisze produktowi inny zestaw atrybutów, formularz w panelu wyświetla się ponownie
