@@ -40,11 +40,17 @@ export interface PricingGenerationSubscriber extends HandshakeAwareSubscriber {
  */
 export interface PricingBumpOptions {
   readonly announceCataloguePrices?: boolean;
+  /**
+   * The writer has marked the price surface already, in the transaction of the write (issue #3366):
+   * what is left is to ask for the refresh.
+   */
+  readonly marked?: boolean;
 }
 
 /** {@link PricingBumpOptions} with every default applied, as the after-commit step receives them. */
 export interface ResolvedPricingBumpOptions {
   readonly announceCataloguePrices: boolean;
+  readonly marked: boolean;
 }
 
 /**
@@ -104,7 +110,10 @@ export class PricingGeneration {
     this.local.invalidateAll();
     if (this.afterBump) {
       try {
-        await this.afterBump(change, { announceCataloguePrices: options.announceCataloguePrices !== false });
+        await this.afterBump(change, {
+          announceCataloguePrices: options.announceCataloguePrices !== false,
+          marked: options.marked === true,
+        });
       } catch {
         // Degraded: the surface stays as it is until the next bump or rebuild.
       }
@@ -125,8 +134,8 @@ export class PricingGeneration {
    * than a property so a writer's `{ invalidateAll }` seam takes this object
    * as it is.
    */
-  invalidateAll(change?: SurfaceChange): Promise<void> {
-    return this.bump(change);
+  invalidateAll(...args: Parameters<PricingGeneration['bump']>): Promise<void> {
+    return this.bump(...args);
   }
 
   /** Arm the cross-process subscriber. Idempotent. */

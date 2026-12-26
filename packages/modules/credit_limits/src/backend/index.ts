@@ -10,6 +10,7 @@ import {
   type CreditLimitReadPort,
   type CreditTopupReadPort,
   type OrderReadPort,
+  type PaidOrderReadPort,
   type OrganizationDetailsPort,
   type OrganizationPermissionPort,
   type OrganizationInheritancePort,
@@ -201,6 +202,9 @@ export function registerModule(ctx: ModuleContext): void {
       // so neither adds an edge or an off-state consequence.
       organizationPermissionPort: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
       orderReadPort: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+      // Issue #3383 — `orders`' read of the orders this Organization pays for, for an order a
+      // related buyer placed on this limit. Same owner as `orderReadPort`, so no new edge.
+      paidOrderReadPort: lazyPort<PaidOrderReadPort>(ctx, 'paidOrderReadPort'),
       requireCustomer,
       requireAdmin,
       resolveCustomerContext: customerContextResolver,

@@ -185,6 +185,8 @@ export const account = defineMessages({
     'account.payers.scope.one': 'One billing address',
     'account.payers.terms.buyer': 'Our prices',
     'account.payers.terms.payer': 'The payer’s prices',
+    'account.payers.payeeTerms.buyer': 'The buyer’s prices',
+    'account.payers.payeeTerms.payer': 'Our prices',
     'account.payers.requestState.pending': 'Pending',
     'account.payers.requestState.active': 'Accepted',
     'account.payers.requestState.rejected': 'Rejected',
@@ -971,6 +973,7 @@ export const account = defineMessages({
     'account.creditLimit.col.order': 'Order',
     'account.creditLimit.col.reserved': 'Reserved',
     'account.creditLimit.col.since': 'Since',
+    'account.creditLimit.placedBy': 'Placed by {name}',
     // ── issue #745: what `/quote-requests/:id?error=` and `/orders/:id?error=` say
     // (`lib/quote-requests/quote-request-errors.ts`, `lib/orders/order-errors.ts`).
     'account.quoteRequest.convertFailed': 'Could not turn the quote into an order.',
@@ -1190,6 +1193,8 @@ export const account = defineMessages({
     'account.payers.scope.one': 'Jeden adres rozliczeniowy',
     'account.payers.terms.buyer': 'Nasze ceny',
     'account.payers.terms.payer': 'Ceny płatnika',
+    'account.payers.payeeTerms.buyer': 'Ceny kupującego',
+    'account.payers.payeeTerms.payer': 'Nasze ceny',
     'account.payers.requestState.pending': 'Oczekuje',
     'account.payers.requestState.active': 'Przyjęta',
     'account.payers.requestState.rejected': 'Odrzucona',
@@ -1953,6 +1958,7 @@ export const account = defineMessages({
     'account.creditLimit.col.order': 'Zamówienie',
     'account.creditLimit.col.reserved': 'Zarezerwowano',
     'account.creditLimit.col.since': 'Od',
+    'account.creditLimit.placedBy': 'Złożone przez {name}',
     // ── issue #745
     'account.quoteRequest.convertFailed': 'Nie udało się zamienić oferty na zamówienie.',
     'account.quoteRequest.error.RFQ_EXPIRED':
