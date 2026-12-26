@@ -124,7 +124,8 @@ describe('storefront public sales-channel read', () => {
     };
     const stored = await put('America/New_York');
     expect(stored.statusCode, stored.body).toBe(200);
-    for (const unknown of ['Mars/Base', '', 5]) expect((await put(unknown)).statusCode, String(unknown)).toBe(422);
+    for (const unknown of ['Mars/Base', '']) expect((await put(unknown)).statusCode, unknown).toBe(422);
+    expect((await put(5)).statusCode, 'not a text').toBe(400);
     expect(await zoneOf('zone-a-channel')).toBe('America/New_York');
     expect(await zoneOf('zone-b-channel')).toBe('Europe/Warsaw');
   });
