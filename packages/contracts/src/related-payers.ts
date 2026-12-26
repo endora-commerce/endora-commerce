@@ -627,6 +627,21 @@ export interface RelatedPayerLinkReadPort {
   ): Promise<readonly LinkedPayer[]>;
 }
 
+/**
+ * Container name: `paidOrderRecipientsPort`. Owner: `related_payers`. Consumer: `invoices`
+ * (`degrades-without`), for the invoice e-mail of an order another Organization pays for.
+ *
+ * **Owner off:** resolving throws `ModuleDisabledError`. The consumer asks
+ * `effectiveState.isPresent('related_payers')` first and, when it is absent, writes to nobody at
+ * the payer.
+ */
+export interface PaidOrderRecipientsPort {
+  /** The payer's active members whose role holds *View orders we pay for*; read under a system scope. */
+  recipientsOf(payerOrganizationId: string): Promise<ReadonlyArray<{ customerAccountId: string; email: string }>>;
+  /** The storefront page a payer reads such an order on, as a logical path (no language prefix). */
+  orderPagePath(orderId: string): string;
+}
+
 /** `RelatedPayerWritePort.addPayer`'s input, validated by the port (FR-030, FR-031). */
 export const addPayerInputSchema = z
   .object({

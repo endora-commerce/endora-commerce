@@ -159,6 +159,11 @@ dzwonku panelu, jeśli te moduły są obecne.
 | `related_payer_invitation_to_register` | E-mail kontaktowy | Prośba wskazuje NIP bez konta, w trybie `invite` albo gdy operator wybierze *Wyślij zaproszenie*. |
 | `related_payer_link_revoked` | Druga strona (obie, gdy odwołał operator albo integracja) | Odwołano powiązanie. |
 
+E-mail `invoice_issued` modułu *Faktury*, z fakturą albo fakturą korygującą do zamówienia opłacanego
+przez płatnika, dostają kupujący oraz członkowie płatnika z *Podglądem zamówień, za które płacimy*,
+każdy raz. Nie zależy to od e-maili do płatnika ustawionych w powiązaniu, tylko od tego, czy sklep
+wysyła faktury e-mailem.
+
 Gdy prośba trafia do kolejki, operatorzy dostają wpis w dzwonku.
 
 ## Dla programistów: port automatyzacji
@@ -199,6 +204,10 @@ zakresie systemowym. `quote_requests` czyta go, ustalając kandydatów na płatn
 (`specs/199-quote-request-parties/`): jedno takie powiązanie ustawia płatnika oferty, kilka
 zostawia wybór operatorowi. `salesChannelId: null` jest oceniany w kanale domyślnym. Gdy moduł jest
 wyłączony, `quote_requests` nie używa powiązanych płatników, a kandydatami są centrala i oddział.
+
+`paidOrderRecipientsPort` (`PaidOrderRecipientsPort.recipientsOf(payerOrganizationId)`) zwraca
+aktywnych członków płatnika, których rola ma *Podgląd zamówień, za które płacimy*. `invoices` czyta
+go przy wysyłce e-maila z fakturą; gdy moduł jest wyłączony, ten e-mail dostaje tylko kupujący.
 
 **Akcje z hookami.** `related_payers.request.create`, `.request.accept`, `.request.reject`,
 `.request.expire`, `.request.route` i `related_payers.link.revoke` są publiczne, tylko z fazą

@@ -1844,6 +1844,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'tell it from a malformed request and the buyer read an identifier. The noun is the cart ' +
       'line and the one raise site is `carts`\' `CartService.addItem`.',
   },
+  CART_PRODUCT_COMPOSITE: {
+    to: 'carts',
+    reason:
+      'Minted by issue #3376 for a cart line that names a bundle or a grouped set without the ' +
+      'products it consists of. Such a line used to be stored at the price of the set, and the ' +
+      'order did not say what to ship. The noun is the cart line and the one raise site is ' +
+      '`carts`\' `CartService`.',
+  },
   CART_QUANTITY_INVALID: {
     to: 'carts',
     reason:
