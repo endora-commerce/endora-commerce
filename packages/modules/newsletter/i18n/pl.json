@@ -354,6 +354,7 @@
   "emailBlocks.field.language": "Język szablonu",
   "emailBlocks.field.active": "Aktywny",
   "emailBlocks.saveChanges": "Zapisz zmiany",
+  "emailBlocks.action.view": "Wyświetl",
   "emailBlocks.create": "Utwórz blok",
   "emailBlocks.column.active": "Aktywny",
   "emailBlocks.column.system": "Systemowy",

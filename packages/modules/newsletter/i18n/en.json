@@ -354,6 +354,7 @@
   "emailBlocks.field.language": "Template language",
   "emailBlocks.field.active": "Active",
   "emailBlocks.saveChanges": "Save changes",
+  "emailBlocks.action.view": "View",
   "emailBlocks.create": "Create block",
   "emailBlocks.column.active": "Active",
   "emailBlocks.column.system": "System",
