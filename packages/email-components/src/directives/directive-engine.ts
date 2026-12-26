@@ -27,6 +27,34 @@ type Node =
 
 const TOKEN = /\{\{\s*(\/?)(var|if|for)\b([^}]*?)\s*\}\}/g;
 
+/** What is written in double braces but is none of the directives, and so is sent as it stands. */
+function strayIn(input: string): string[] {
+  return input.replace(TOKEN, '').match(/\{\{[^{}]*\}\}/g) ?? [];
+}
+
+/**
+ * The double braces of an e-mail's subject or content that hold no directive,
+ * such as `{{subscriber.email}}` without `var`, each once (issue #3179).
+ */
+export function strayDirectives(content: unknown): string[] {
+  const found = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') {
+      for (const stray of strayIn(value)) found.add(stray);
+    } else if (Array.isArray(value)) {
+      value.forEach(visit);
+    } else if (value !== null && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value)) {
+        // A rich-text block keeps the editor's own document beside the HTML that is sent.
+        if (key === 'content' && typeof (value as { html?: unknown }).html === 'string') continue;
+        visit(child);
+      }
+    }
+  };
+  visit(content);
+  return [...found];
+}
+
 interface Token {
   index: number;
   length: number;

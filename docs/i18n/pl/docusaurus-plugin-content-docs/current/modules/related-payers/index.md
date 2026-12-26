@@ -148,6 +148,11 @@ języku, w którym je złożono, a zaproszenie dla firmy, która nie ma jeszcze 
 języku sklepu; wpisy w koncie pojawiają się w centrum powiadomień storefrontu, a dla operatorów w
 dzwonku panelu, jeśli te moduły są obecne.
 
+Każdy e-mail poza ostatnim ma przycisk do miejsca, w którym odbiorca działa, w sklepie, do którego
+należy prośba albo zamówienie: do *Płatników* na koncie (zmienna szablonu `payers.url`), do zamówienia
+wśród *Zamówień, za które płacimy* (`order.url`) albo do formularza rejestracji (`registration.url`).
+Treść, którą zapisano samodzielnie, pozostaje bez zmian.
+
 | Szablon | Do kogo | Kiedy |
 | --- | --- | --- |
 | `related_payer_order_placed` | Członkowie płatnika z *Podglądem zamówień, za które płacimy* | Złożono zamówienie na płatnika, jeśli powiązanie ma włączone e-maile do płatnika. |

@@ -138,6 +138,9 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
 - **Variables** — newsletter catalogue includes `subscriber.email`,
   `customFields.*`, `unsubscribeUrl`, `channel.id`, plus branding
   keys; the admin **Insert variable** picker works on subject and content.
+  Double braces without `var`, such as `{{subscriber.email}}`, are sent as they
+  stand; the campaign and automation editors name them before you send or
+  activate.
 - **Branding** — the logo and accent colour come from the campaign's or
   automation's sales channel. One created without a sales channel is previewed
   and sent with the **default** sales channel's branding.

@@ -610,9 +610,10 @@ describe('the reference storefront starts under pnpm, on the port its `.env` nam
     expect(command).toContain('scripts/start-standalone.mjs');
   });
 
-  it.each(['dev', 'start'])('`%s` loads `.env` before Next binds, so `PORT` there is the port', (script) => {
+  it.each(['dev', 'start'])('`%s` loads `.env` and `.env.local` before Next binds, so `PORT` there is the port', (script) => {
     // Next reads `process.env.PORT` before it loads `.env*`, so a `PORT=` line
     // in the file is ignored unless something puts it in the environment first.
-    expect(manifest.scripts[script]).toContain('node --env-file-if-exists=.env ');
+    // `.env.local` comes second, so its value wins, as in `next build` (#3220).
+    expect(manifest.scripts[script]).toContain('node --env-file-if-exists=.env --env-file-if-exists=.env.local ');
   });
 });

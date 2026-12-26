@@ -121,6 +121,8 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   ],
   /** Issue #3206 — where links to a channel's shop start; eight modules build such links. */
   'storefront-address.js': ['createStorefrontAddressResolver', 'storefrontAddressFor'],
+  /** Issue #3121 — the shop's office copies of an e-mail to a customer; two modules send them. */
+  'office-email-copies.js': ['OfficeEmailCopies', 'sendOfficeEmailCopies'],
   /**
    * Issue #185 — the Admin UI's base address, the platform's input every module
    * that mails an administrator links into the admin through. The boot-time

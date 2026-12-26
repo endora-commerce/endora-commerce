@@ -130,7 +130,9 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   kanał subskrybenta.
 - **Zmienne** — katalog zmiennych newslettera obejmuje `subscriber.email`, `customFields.*`,
   `unsubscribeUrl`, `channel.id` oraz klucze identyfikacji wizualnej; **Insert
-  variable** w panelu działa w temacie i w treści.
+  variable** w panelu działa w temacie i w treści. Podwójne klamry bez `var`, na przykład
+  `{{subscriber.email}}`, są wysyłane bez zmian; edytor kampanii i automatyzacji wymienia je przed
+  wysyłką lub aktywacją.
 - **Identyfikacja wizualna** — logo i kolor akcentu pochodzą z kanału sprzedaży kampanii lub
   automatyzacji. Kampania albo automatyzacja utworzona bez kanału sprzedaży jest podglądana
   i wysyłana z identyfikacją wizualną **domyślnego** kanału sprzedaży.

@@ -7,12 +7,12 @@
     "node": ">=22.22.2"
   },
   "scripts": {
-    "dev": "pnpm run themes:generate && pnpm run blocks:generate && node --env-file-if-exists=.env node_modules/next/dist/bin/next dev",
+    "dev": "pnpm run themes:generate && pnpm run blocks:generate && node --env-file-if-exists=.env --env-file-if-exists=.env.local node_modules/next/dist/bin/next dev",
     "build": "pnpm run themes:generate && pnpm run blocks:generate && next build && pnpm run check:themes",
     "themes:generate": "node scripts/generate-themes.mjs",
     "blocks:generate": "node scripts/generate-blocks.mjs",
     "check:themes": "node scripts/check-themes.mjs",
-    "start": "node --env-file-if-exists=.env scripts/start-standalone.mjs",
+    "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/start-standalone.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint app components lib scripts test",
     "test": "vitest run",

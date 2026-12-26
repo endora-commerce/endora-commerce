@@ -144,6 +144,11 @@ an order are in the language the order was placed in, and the invitation to a co
 account yet is in the store's default language; in-account entries appear in the storefront notification centre and, for
 operators, in the admin bell, when those modules are present.
 
+Each e-mail except the last has a button to where its reader acts, in the store the request or the
+order belongs to: *Payers* in the account (template variable `payers.url`), the order among *Orders we
+pay for* (`order.url`), or the registration form (`registration.url`). A text you saved yourself stays
+as you wrote it.
+
 | Template | Sent to | When |
 | --- | --- | --- |
 | `related_payer_order_placed` | Payer members with *View orders we pay for* | An order is placed on the payer, if the link's payer e-mails are on. |

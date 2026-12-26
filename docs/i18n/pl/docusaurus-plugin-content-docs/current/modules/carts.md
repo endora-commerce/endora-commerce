@@ -245,9 +245,11 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
   sprzedaży), do którego należy koszyk, go oferuje, a w przeciwnym razie w domyślnym języku sklepu.
   Dwie osoby zatwierdzające ten sam koszyk mogą dostać ją w różnych językach.
 - Temat i treść każdej wiadomości są dostarczane po angielsku i po polsku; można je edytować dla
-  każdego języka i sklepu albo wyłączyć na ekranie szablonów e-maili (grupa *carts*). Wiadomości nie
-  zawierają linku: odbiorca loguje się na swoje konto, aby działać — akceptujący w sekcji
-  **Koszyki do akceptacji** (`/organization/carts`), kupujący na stronie swojego koszyka.
+  każdego języka i sklepu albo wyłączyć na ekranie szablonów e-maili (grupa *carts*).
+- Każda wiadomość ma przycisk do strony, na której odbiorca działa (zmienna szablonu `cart.url`):
+  akceptującemu otwiera ten koszyk wśród koszyków organizacji, a kupującemu stronę jego koszyka.
+  Strona otwiera się w sklepie, do którego należy koszyk, i w języku wiadomości. Treść, którą
+  zapisano samodzielnie, pozostaje bez zmian; aby miała przycisk, trzeba dodać do niej tę zmienną.
 - Wiadomość, której nie da się wysłać — brak serwera poczty, wyłączony szablon, serwer poczty odbiorcy
   ją odrzuca — nigdy nie cofa ani nie przerywa kroku akceptacji. Trafia do logu serwera jako
   *„the cart approval e-mail was not sent”*, z koszykiem, kodem szablonu i powodem.
