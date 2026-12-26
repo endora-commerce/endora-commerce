@@ -103,7 +103,7 @@ import {
   isUuidShape,
   type ScopeLevel,
 } from '@endora-commerce/contracts';
-import { escapeLikePattern } from '@endora-commerce/contracts';
+import { SEO_DESCRIPTION_DISPLAY_LENGTH, escapeLikePattern, shortenAtWord } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { categoriesShownInChannel } from './category-channel-scope.js';
 import { currentCategorySlug, formerCategorySlugs } from './category-former-slugs.js';
@@ -2496,9 +2496,9 @@ export class CatalogQueryService {
         .find((g) => g.asset && g.labels.includes(label))?.asset ?? null;
     const derivedSeo: SeoProductMetaValues = {
       title: nameText,
-      description: descriptionText.slice(0, 160),
+      description: shortenAtWord(descriptionText, SEO_DESCRIPTION_DISPLAY_LENGTH),
       ogTitle: nameText,
-      ogDescription: descriptionText.slice(0, 240),
+      ogDescription: shortenAtWord(descriptionText, 240),
       ogImageUrl:
         labelled('base_image')?.storageUrl ?? labelled('thumbnail')?.storageUrl ?? summary.primaryAssetUrl,
     };
