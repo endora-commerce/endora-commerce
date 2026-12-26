@@ -287,12 +287,12 @@ describe('price surface — a changed category', () => {
     }
     const all = [...parentOf.keys()];
     const ids: string[] = [];
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 40; i += 1) {
       const own = new Set<string>();
       for (let n = 1 + below(4); n > 0; n -= 1) own.add(pick(all));
       ids.push(await product(20 + i * 3, [...own]));
     }
-    const modes: DisplayMode[] = ['none', 'gross_only', 'none', 'net_only', 'both', 'none', 'gross_only'];
+    const modes: DisplayMode[] = ['none', 'gross_only', 'none', 'net_only', 'none', 'both', 'none', 'gross_only', 'none', 'net_only'];
     const free = [...all];
     for (const mode of modes) await setMode(free.splice(below(free.length), 1)[0]!, mode);
     await f.book({ audience: 'everyone', rows: [{ category: pick(all), percent: '-10' }, { category: pick(all), fixed: '33' }] });
