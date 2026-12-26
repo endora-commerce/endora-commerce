@@ -2,10 +2,10 @@
  * Re-pin documentation translations to the current English bodies (issue #671).
  *
  * A pin (`docs/translation-cache/<locale>/<key>.json`) records which English body
- * a translation was made from; `check:docs-translations` reports
+ * a translation was made from, line by line; `check:docs-translations` reports
  * `stale-translation` when the English body has moved since. Running this after
  * translating — or after resolving a merge conflict in a pin, by taking either
- * side and re-running it — recomputes the hash instead of hand-editing it.
+ * side and re-running it — recomputes the pin instead of hand-editing it.
  *
  * Pinning is the author's claim that the translation is up to date with the
  * English body; the command can only refuse the claims it can disprove:
@@ -17,8 +17,8 @@
  * Any refusal writes nothing, so a run is all or nothing. Name pages to pin only
  * those (by source key, e.g. `generated:module-reference/catalog`, or by the
  * English file's repo-relative path); with no names every source is considered.
- * A fresh, well-formed pin is never rewritten, so its date stays as it was; a
- * well-formed-but-legacy entry is rewritten to the pin shape with its hash kept.
+ * A fresh, well-formed pin is never rewritten, also one in the form with a single
+ * hash for the page: it takes the new form when its page is next out of date.
  *
  * Usage: `pnpm --filter backend run docs:translations:pin [<page>...]`
  *
@@ -36,8 +36,10 @@ import {
   docIdFromSourcePath,
   hashSourceBody,
   materializedDocPath,
+  pinMatches,
   readCacheEntryResult,
   serializeCacheEntry,
+  sourceBodyLines,
   type TranslationCacheEntry,
   type TranslationCacheLayout,
 } from './lib/docs-translation-cache.js';
@@ -64,7 +66,6 @@ export interface DocsTranslationPinInput {
   readonly layout: TranslationCacheLayout;
   /** Pages to pin, by source key or English repo-relative path; all when absent. */
   readonly only?: readonly string[];
-  readonly now: () => string;
   readonly readSource?: (absolutePath: string) => string;
 }
 
@@ -106,7 +107,6 @@ export function planDocsTranslationPins(input: DocsTranslationPinInput): DocsTra
   for (const locale of input.translateLocales) {
     for (const source of targets) {
       const english = readSource(source.absolutePath);
-      const currentHash = hashSourceBody(english);
       const page = materializedDocPath(
         locale,
         docIdFromSourcePath(source.sourcePath),
@@ -119,7 +119,7 @@ export function planDocsTranslationPins(input: DocsTranslationPinInput): DocsTra
         });
         continue;
       }
-      if (hashSourceBody(readFileSync(page, 'utf8')) === currentHash) {
+      if (hashSourceBody(readFileSync(page, 'utf8')) === hashSourceBody(english)) {
         refused.push({
           reason: 'untranslated-copy',
           detail: `untranslated-copy:${locale}:${source.sourcePath}`,
@@ -128,48 +128,19 @@ export function planDocsTranslationPins(input: DocsTranslationPinInput): DocsTra
       }
 
       const existing = readCacheEntryResult(locale, source.sourcePath, input.layout);
-      if (existing.kind === 'pin' && existing.entry.sourceHash === currentHash) {
+      if (existing.kind === 'pin' && pinMatches(existing.entry, english)) {
         unchanged += 1;
         continue;
       }
-      const legacy =
-        existing.kind === 'malformed' ? legacyPinOf(locale, source, input.layout) : null;
-      const keepDate = legacy !== null && legacy.sourceHash === currentHash;
       writes.push({
         sourcePath: source.sourcePath,
-        sourceHash: currentHash,
         locale,
-        meta: { provider: 'manual', updatedAt: keepDate ? legacy.updatedAt : input.now() },
+        sourceLines: sourceBodyLines(english),
       });
     }
   }
 
   return { writes, unchanged, refused };
-}
-
-/**
- * The hash and date of a malformed entry that is otherwise a pin — the pre-#671
- * shape with `content` beside them — so that normalising one keeps its date.
- */
-function legacyPinOf(
-  locale: string,
-  source: DocsTranslationSource,
-  layout: TranslationCacheLayout,
-): { sourceHash: string; updatedAt: string } | null {
-  try {
-    const value = JSON.parse(
-      readFileSync(cacheEntryPath(locale, source.sourcePath, layout), 'utf8'),
-    ) as {
-      sourceHash?: unknown;
-      meta?: { updatedAt?: unknown };
-    };
-    if (typeof value.sourceHash === 'string' && typeof value.meta?.updatedAt === 'string') {
-      return { sourceHash: value.sourceHash, updatedAt: value.meta.updatedAt };
-    }
-  } catch {
-    // Unparseable (an unresolved conflict, say): nothing to keep.
-  }
-  return null;
 }
 
 /** Write a plan; refuses — writing nothing — when the plan refused anything. */
@@ -212,7 +183,6 @@ async function main(): Promise<void> {
     skipPaths: loadTranslationSkipPaths(layoutContext.repoRoot),
     layout,
     ...(only.length > 0 ? { only } : {}),
-    now: () => new Date().toISOString(),
   });
 
   if (plan.refused.length > 0) {

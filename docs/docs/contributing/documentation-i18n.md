@@ -105,7 +105,7 @@ Steps 1–2 are file edits; step 3 is the local guard.
    pnpm --filter backend run check:docs-translations
    ```
 
-   The pin command records the hash of the English body the Polish page now
+   The pin command records the lines of the English body the Polish page now
    matches (*Translation pins* below). Name the pages you translated, by their
    English path or their pin key; with no names it re-pins every page whose
    English body has moved. Pinning tells the check that the translation is up
@@ -141,33 +141,42 @@ made from, and nothing else:
 ```json
 {
   "sourcePath": "docs/docs/intro.md",
-  "sourceHash": "<sha256 of English body>",
   "locale": "pl",
-  "meta": {
-    "provider": "manual",
-    "updatedAt": "2026-09-17T12:00:00.000Z"
-  }
+  "sourceLines": [
+    "<digest of the first line>",
+    "",
+    "<digest of the third line>",
+    "end"
+  ]
 }
 ```
 
-`sourceHash` is the sha256 of the normalised English **body**, with the YAML
-front matter stripped (`hashSourceBody()` in
-`backend/scripts/lib/docs-translation-cache.ts`). So a change to the English
+`sourceLines` holds one digest for each line of the normalised English **body**,
+with the YAML front matter stripped (`sourceBodyLines()` in
+`backend/scripts/lib/docs-translation-cache.ts`), and an empty string for an
+empty line. A line that is changed, added, removed or moved makes the
+translation stale. A change to the English
 front matter alone does not make the translation stale. Let
 `docs:translations:pin` write pins rather than editing them by hand. It
 refuses, and writes nothing, when a page it would pin has no Polish page, when
 the Polish page's body is the English body, or when a name you passed is not a
 documentation source. A pin that is already fresh is left untouched.
 
+Pins written before release 0.118.0 hold one `sourceHash` for the whole page and
+a date. The check still reads them, and the page's next pin replaces them.
+
 The check reports a pin holding anything else as `malformed-pin`. That covers
 an unresolved conflict marker, and the `content` copy of the whole page that
 entries carried before issue #671.
 
-**Resolving a conflict in a pin.** Two branches that both change the same
-English page conflict on its `sourceHash`. Take either side, make sure the
+**Merging and conflicts.** Two branches that change different parts of the same
+English page merge by themselves, and so do their pins. A pin conflicts where
+the page itself does: when both branches change the same or touching lines. It
+also conflicts once when one branch still has the pin with a single hash. Take
+either side, make sure the
 Polish page is right for the merged English page, and run
-`pnpm --filter backend run docs:translations:pin <page>`. The hash is derived,
-so it is regenerated rather than merged.
+`pnpm --filter backend run docs:translations:pin <page>`. The pin is derived,
+so regenerate it rather than edit it.
 
 Preserve code fences, inline code, URLs, file paths, CLI commands, JSON/YAML
 literals, HTTP methods/paths and module ids unchanged in Polish prose.

@@ -12,6 +12,7 @@ import {
   hashSourceBody,
   materializedDocPath,
   readCacheEntry,
+  sourceBodyLines,
   writeCacheEntry,
 } from '../../../scripts/lib/docs-translation-cache.js';
 import type { DocsTranslationSource } from '../../../scripts/lib/docs-translation-sources.js';
@@ -21,7 +22,7 @@ import {
   type DocsTranslationPinInput,
 } from '../../../scripts/pin-docs-translations.js';
 
-const NOW = '2026-11-03T10:00:00.000Z';
+/** The date a pin in the old form carries. */
 const EARLIER = '2026-09-17T08:00:00.000Z';
 
 function writeFile(path: string, content: string): void {
@@ -43,16 +44,25 @@ function polish(root: string, source: DocsTranslationSource, body: string, local
   );
 }
 
-function pinAt(root: string, source: DocsTranslationSource, hash: string, locale = 'pl'): void {
+function pinAt(root: string, source: DocsTranslationSource, madeFrom: string, locale = 'pl'): void {
   writeCacheEntry(
-    {
-      sourcePath: source.sourcePath,
-      sourceHash: hash,
-      locale,
-      meta: { provider: 'manual', updatedAt: EARLIER },
-    },
+    { sourcePath: source.sourcePath, locale, sourceLines: sourceBodyLines(madeFrom) },
     defaultTranslationCacheLayout(root),
   );
+}
+
+/** A pin in the form before the digest per line. */
+function wholePagePinAt(root: string, source: DocsTranslationSource, madeFrom: string, extra: object = {}): string {
+  const pinFile = cacheEntryPath('pl', source.sourcePath, defaultTranslationCacheLayout(root));
+  const pin = {
+    sourcePath: source.sourcePath,
+    sourceHash: hashSourceBody(madeFrom),
+    locale: 'pl',
+    meta: { provider: 'manual', updatedAt: EARLIER },
+    ...extra,
+  };
+  writeFile(pinFile, `${JSON.stringify(pin, null, 2)}\n`);
+  return pinFile;
 }
 
 function input(
@@ -65,7 +75,6 @@ function input(
     sources,
     skipPaths: new Set(),
     layout: defaultTranslationCacheLayout(root),
-    now: () => NOW,
     ...overrides,
   };
 }
@@ -84,7 +93,7 @@ describe('pin-docs-translations (issue #671)', () => {
     withRoot((root) => {
       const source = english(root, 'docs/docs/intro.md', 'Welcome, edited.');
       polish(root, source, 'Witamy, po zmianie.');
-      pinAt(root, source, hashSourceBody('---\ntitle: Sample\n---\n\nWelcome.\n'));
+      pinAt(root, source, '---\ntitle: Sample\n---\n\nWelcome.\n');
 
       const checkInput = {
         repoRoot: root,
@@ -107,9 +116,8 @@ describe('pin-docs-translations (issue #671)', () => {
       expect(plan.writes).toEqual([
         {
           sourcePath: 'docs/docs/intro.md',
-          sourceHash: hashSourceBody(readFileSync(source.absolutePath, 'utf8')),
           locale: 'pl',
-          meta: { provider: 'manual', updatedAt: NOW },
+          sourceLines: sourceBodyLines(readFileSync(source.absolutePath, 'utf8')),
         },
       ]);
       applyDocsTranslationPins(plan, defaultTranslationCacheLayout(root));
@@ -128,11 +136,11 @@ describe('pin-docs-translations (issue #671)', () => {
     });
   });
 
-  it('leaves a fresh pin byte-for-byte alone, its date included', () => {
+  it('leaves a fresh pin byte-for-byte alone', () => {
     withRoot((root) => {
       const source = english(root, 'docs/docs/intro.md', 'Welcome.');
       polish(root, source, 'Witamy.');
-      pinAt(root, source, hashSourceBody(readFileSync(source.absolutePath, 'utf8')));
+      pinAt(root, source, readFileSync(source.absolutePath, 'utf8'));
       const pinFile = cacheEntryPath('pl', source.sourcePath, defaultTranslationCacheLayout(root));
       const before = readFileSync(pinFile, 'utf8');
 
@@ -144,31 +152,29 @@ describe('pin-docs-translations (issue #671)', () => {
     });
   });
 
-  it('rewrites a pin that still duplicates the page, keeping its hash and date', () => {
+  it('leaves a fresh pin in the old form alone, and converts it once its page has moved', () => {
     withRoot((root) => {
       const source = english(root, 'docs/docs/intro.md', 'Welcome.');
       polish(root, source, 'Witamy.');
-      const hash = hashSourceBody(readFileSync(source.absolutePath, 'utf8'));
-      const pinFile = cacheEntryPath('pl', source.sourcePath, defaultTranslationCacheLayout(root));
-      writeFile(
-        pinFile,
-        JSON.stringify({
-          sourcePath: source.sourcePath,
-          sourceHash: hash,
-          locale: 'pl',
-          content: 'the whole page',
-          meta: { provider: 'manual', updatedAt: EARLIER },
-        }),
-      );
+      const layout = defaultTranslationCacheLayout(root);
+      const pinFile = wholePagePinAt(root, source, readFileSync(source.absolutePath, 'utf8'));
+      expect(planDocsTranslationPins(input(root, [source]))).toEqual({ writes: [], unchanged: 1, refused: [] });
 
-      const plan = planDocsTranslationPins(input(root, [source]));
-      expect(plan.writes).toEqual([
-        {
-          sourcePath: source.sourcePath,
-          sourceHash: hash,
-          locale: 'pl',
-          meta: { provider: 'manual', updatedAt: EARLIER },
-        },
+      english(root, 'docs/docs/intro.md', 'Welcome, edited.');
+      applyDocsTranslationPins(planDocsTranslationPins(input(root, [source])), layout);
+      expect(Object.keys(JSON.parse(readFileSync(pinFile, 'utf8')) as object)).toEqual(['sourcePath', 'locale', 'sourceLines']);
+      expect(planDocsTranslationPins(input(root, [source])).unchanged).toBe(1);
+    });
+  });
+
+  it('rewrites a pin that still duplicates the page', () => {
+    withRoot((root) => {
+      const source = english(root, 'docs/docs/intro.md', 'Welcome.');
+      polish(root, source, 'Witamy.');
+      const text = readFileSync(source.absolutePath, 'utf8');
+      wholePagePinAt(root, source, text, { content: 'the whole page' });
+      expect(planDocsTranslationPins(input(root, [source])).writes).toEqual([
+        { sourcePath: source.sourcePath, locale: 'pl', sourceLines: sourceBodyLines(text) },
       ]);
     });
   });
@@ -177,7 +183,7 @@ describe('pin-docs-translations (issue #671)', () => {
     withRoot((root) => {
       const translated = english(root, 'docs/docs/a.md', 'A, edited.');
       polish(root, translated, 'A po polsku.');
-      pinAt(root, translated, hashSourceBody('---\ntitle: Sample\n---\n\nA.\n'));
+      pinAt(root, translated, '---\ntitle: Sample\n---\n\nA.\n');
       const untranslated = english(root, 'docs/docs/b.md', 'B.');
 
       const plan = planDocsTranslationPins(input(root, [translated, untranslated]));
@@ -189,9 +195,8 @@ describe('pin-docs-translations (issue #671)', () => {
       );
       // Atomic: the translated page's stale pin was not rewritten either.
       expect(
-        readCacheEntry('pl', translated.sourcePath, defaultTranslationCacheLayout(root))
-          ?.sourceHash,
-      ).toBe(hashSourceBody('---\ntitle: Sample\n---\n\nA.\n'));
+        readCacheEntry('pl', translated.sourcePath, defaultTranslationCacheLayout(root)),
+      ).toMatchObject({ sourceLines: sourceBodyLines('---\ntitle: Sample\n---\n\nA.\n') });
       expect(() =>
         readFileSync(
           cacheEntryPath('pl', untranslated.sourcePath, defaultTranslationCacheLayout(root)),

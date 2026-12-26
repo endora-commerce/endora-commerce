@@ -100,7 +100,7 @@ plików, krok 3 to lokalna kontrola.
    pnpm --filter backend run check:docs-translations
    ```
 
-   Polecenie przypinające zapisuje skrót tej treści strony angielskiej, z którą polska strona jest
+   Polecenie przypinające zapisuje linie tej treści strony angielskiej, z którą polska strona jest
    teraz zgodna (sekcja *Przypięcia tłumaczeń* poniżej). Podaj strony, które przetłumaczyłeś —
    ścieżką strony angielskiej albo kluczem przypięcia. Bez argumentów polecenie przypina na nowo
    każdą stronę, której angielska treść się zmieniła. Przypięcie mówi kontroli, że tłumaczenie jest
@@ -134,31 +134,39 @@ Plik mówi, z której treści strony angielskiej powstało tłumaczenie, i nic p
 ```json
 {
   "sourcePath": "docs/docs/intro.md",
-  "sourceHash": "<sha256 of English body>",
   "locale": "pl",
-  "meta": {
-    "provider": "manual",
-    "updatedAt": "2026-09-17T12:00:00.000Z"
-  }
+  "sourceLines": [
+    "<digest of the first line>",
+    "",
+    "<digest of the third line>",
+    "end"
+  ]
 }
 ```
 
-`sourceHash` to sha256 znormalizowanej **treści** strony angielskiej, bez front mattera YAML
-(`hashSourceBody()` w `backend/scripts/lib/docs-translation-cache.ts`). Sama zmiana front mattera
-strony angielskiej nie sprawia więc, że tłumaczenie staje się nieaktualne. Przypięcia zapisuj
+`sourceLines` zawiera po jednym skrócie na każdą linię znormalizowanej **treści** strony
+angielskiej, bez front mattera YAML (`sourceBodyLines()` w
+`backend/scripts/lib/docs-translation-cache.ts`), a dla pustej linii pusty tekst. Linia zmieniona,
+dodana, usunięta albo przeniesiona sprawia, że tłumaczenie staje się nieaktualne. Sama zmiana front mattera
+strony angielskiej tego nie powoduje. Przypięcia zapisuj
 poleceniem `docs:translations:pin`, a nie ręcznie. Polecenie odmawia i niczego nie zapisuje, gdy
 strona do przypięcia nie ma polskiej wersji, gdy treść polskiej strony jest treścią angielską albo
 gdy podana nazwa nie jest źródłem dokumentacji. Aktualnego przypięcia nie zmienia.
+
+Przypięcia zapisane przed wydaniem 0.118.0 mają jeden `sourceHash` dla całej strony i datę.
+Kontrola nadal je czyta, a zastępuje je następne przypięcie danej strony.
 
 Przypięcie zawierające cokolwiek innego kontrola zgłasza jako `malformed-pin`. Dotyczy to
 nierozwiązanego znacznika konfliktu oraz kopii całej strony w polu `content`, którą wpisy
 zawierały przed zgłoszeniem #671.
 
-**Rozwiązywanie konfliktu w przypięciu.** Dwie gałęzie, które zmieniają tę samą stronę angielską,
-są w konflikcie na jej `sourceHash`. Weź którąkolwiek stronę konfliktu, upewnij się, że polska
+**Scalanie i konflikty.** Dwie gałęzie, które zmieniają różne części tej samej strony angielskiej,
+scalają się same, a ich przypięcia razem z nimi. Przypięcie jest w konflikcie tam, gdzie sama
+strona: gdy obie gałęzie zmieniają tę samą linię albo linie, które się stykają. Konflikt pojawia
+się też jeden raz, gdy jedna z gałęzi ma jeszcze przypięcie z jednym skrótem. Weź którąkolwiek stronę konfliktu, upewnij się, że polska
 strona odpowiada scalonej stronie angielskiej, i uruchom
-`pnpm --filter backend run docs:translations:pin <page>`. Skrót jest wyliczany, więc generuje się
-go na nowo, a nie scala.
+`pnpm --filter backend run docs:translations:pin <page>`. Przypięcie jest wyliczane, więc
+generuje się je na nowo, a nie poprawia ręcznie.
 
 W polskim tekście zostaw bez zmian bloki kodu, kod w treści, adresy URL, ścieżki plików, polecenia
 CLI, literały JSON/YAML, metody i ścieżki HTTP oraz identyfikatory modułów.
