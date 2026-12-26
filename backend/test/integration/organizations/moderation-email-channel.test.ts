@@ -3,6 +3,7 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
 
 import { EmailDelivery, Organization } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Issue #3107 — the approval and the rejection e-mail of a company are written
@@ -65,7 +66,7 @@ describe('organizations — the approval and rejection e-mails follow the regist
       payload: {
         organization: {
           name,
-          taxId: `PL8${stamp}${n}0`.slice(0, 12),
+          taxId: `PL${uniqueNip()}`,
           registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
         },
         firstUser: { email, password: 'a-very-strong-password-mail!', firstName: 'Ola', lastName: 'Testowa' },

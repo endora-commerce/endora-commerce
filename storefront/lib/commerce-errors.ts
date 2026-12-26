@@ -51,6 +51,8 @@ const COMMERCE_API_ERROR_KEYS = {
   CREDIT_LIMIT_NOT_GRANTED: 'commerce.error.CREDIT_LIMIT_NOT_GRANTED',
   CURRENCY_MISMATCH: 'commerce.error.CURRENCY_MISMATCH',
   ADDRESS_NOT_OWNED: 'commerce.error.ADDRESS_NOT_OWNED',
+  // Issue #3292 — a Polish billing tax id whose last digit does not match.
+  ORDER_BILLING_TAX_ID_INVALID: 'commerce.error.ORDER_BILLING_TAX_ID_INVALID',
   ORGANIZATION_SUSPENDED: 'commerce.error.ORGANIZATION_SUSPENDED',
   QUOTE_VALIDITY_ENDED: 'commerce.error.QUOTE_VALIDITY_ENDED',
   'QUOTE_VALIDITY_ENDED.lapsed': 'commerce.error.QUOTE_VALIDITY_ENDED.lapsed',

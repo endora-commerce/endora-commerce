@@ -30,47 +30,52 @@ export class CmsBlockSeedService implements CmsBlockSeedPort {
   constructor(private readonly emFactory: () => EntityManager) {}
 
   async ensureSeededBlock(block: CmsSeededBlock): Promise<void> {
-    const em = this.emFactory();
+    // command-coverage-ignore: idempotent boot seed of a predefined block, not an operator write.
+    await this.emFactory().transactional(async (em) => {
+      // The server and the worker seed the same block at boot, and `cms_blocks.code` has no unique
+      // key (issue #3200): the later one waits here, then finds the block and its bindings.
+      await em.execute("select pg_advisory_xact_lock(hashtext('cms_blocks.code'))");
 
-    await em.execute(
-      `insert into cms_blocks (id, name, code, active, description, content, languages, version, created_at, updated_at)
-       select ?, ?, ?, true, null, ?::jsonb, ?::jsonb, 1, now(), now()
-       where not exists (select 1 from cms_blocks where code = ?)`,
-      [
-        randomUUID(),
-        block.name,
+      await em.execute(
+        `insert into cms_blocks (id, name, code, active, description, content, languages, version, created_at, updated_at)
+         select ?, ?, ?, true, null, ?::jsonb, ?::jsonb, 1, now(), now()
+         where not exists (select 1 from cms_blocks where code = ?)`,
+        [
+          randomUUID(),
+          block.name,
+          block.code,
+          JSON.stringify(block.content),
+          JSON.stringify([...block.languages]),
+          block.code,
+        ],
+      );
+
+      const rows = (await em.execute(`select id from cms_blocks where code = ? limit 1`, [
         block.code,
-        JSON.stringify(block.content),
-        JSON.stringify([...block.languages]),
-        block.code,
-      ],
-    );
+      ])) as Array<{ id: string }>;
+      const blockId = rows[0]?.id;
+      if (blockId === undefined) return;
 
-    const rows = (await em.execute(`select id from cms_blocks where code = ? limit 1`, [
-      block.code,
-    ])) as Array<{ id: string }>;
-    const blockId = rows[0]?.id;
-    if (blockId === undefined) return;
+      /**
+       * The channel ids come from the kernel's own entity, not from
+       * `select … from sales_channels sc` (feature 075, D-87). `sales_channels`
+       * is the kernel's table since feature 072 moved the resolution machinery
+       * there, and a module relating into the kernel by ORM is the sanctioned
+       * access. The binding insert stays one `not exists`-guarded statement, with
+       * one ordinary binding per channel id, so a re-run binds nothing new.
+       */
+      const channelIds = (await em.find(SalesChannel, {}, { fields: ['id'] })).map((c) => c.id);
+      if (channelIds.length === 0) return;
+      const channelValues = channelIds.map(() => '(?::uuid)').join(', ');
 
-    /**
-     * The channel ids come from the kernel's own entity, not from
-     * `select … from sales_channels sc` (feature 075, D-87). `sales_channels`
-     * is the kernel's table since feature 072 moved the resolution machinery
-     * there, and a module relating into the kernel by ORM is the sanctioned
-     * access. The binding insert stays one `not exists`-guarded statement, with
-     * one ordinary binding per channel id, so a re-run binds nothing new.
-     */
-    const channelIds = (await em.find(SalesChannel, {}, { fields: ['id'] })).map((c) => c.id);
-    if (channelIds.length === 0) return;
-    const channelValues = channelIds.map(() => '(?::uuid)').join(', ');
-
-    await em.execute(
-      `insert into cms_block_sales_channels (block_id, sales_channel_id, code)
-       select ?, sc.id, ? from (values ${channelValues}) as sc(id)
-       where not exists (
-         select 1 from cms_block_sales_channels c where c.sales_channel_id = sc.id and c.code = ?
-       )`,
-      [blockId, block.code, ...channelIds, block.code],
-    );
+      await em.execute(
+        `insert into cms_block_sales_channels (block_id, sales_channel_id, code)
+         select ?, sc.id, ? from (values ${channelValues}) as sc(id)
+         where not exists (
+           select 1 from cms_block_sales_channels c where c.sales_channel_id = sc.id and c.code = ?
+         )`,
+        [blockId, block.code, ...channelIds, block.code],
+      );
+    });
   }
 }
