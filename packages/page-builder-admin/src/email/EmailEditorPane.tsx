@@ -45,7 +45,8 @@ import { useBlockContributions } from '@endora-commerce/admin-kit/zones';
 import {
   hasInvalidColumnPlacement,
   PUCK_LEGACY_DND,
-  PUCK_LEGACY_VIEWPORTS,
+  EMAIL_INITIAL_UI,
+  EMAIL_VIEWPORTS,
   shouldRevertPuckAction,
   toPuckItemArray,
   withPuckLegacySideBar,
@@ -775,7 +776,7 @@ export function EmailEditorPane({
   const tChrome = useTranslation('core');
   const chrome = usePuckChrome('email');
   const plugins = useMemo(() => withPuckLegacySideBar([emailBuilderPlugin], chrome.sideBarLabel), [chrome.sideBarLabel]);
-  const viewports = useMemo(() => chrome.nameViewports(PUCK_LEGACY_VIEWPORTS), [chrome]);
+  const viewports = useMemo(() => chrome.nameViewports(EMAIL_VIEWPORTS), [chrome]);
   const [embeds, setEmbeds] = useState<EmailEmbeds>(embedsProp ?? { blocks: {}, templates: {} });
   const [embedTrees, setEmbedTrees] = useState<EmailRenderEmbeds>(
     embedTreesProp ?? { blocks: {}, templates: {} },
@@ -1158,6 +1159,7 @@ export function EmailEditorPane({
                   dictionary={chrome.dictionary}
                   plugins={plugins}
                   viewports={viewports}
+                  ui={EMAIL_INITIAL_UI}
                   dnd={PUCK_LEGACY_DND}
                   overrides={{
                     drawerItem: ({

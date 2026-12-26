@@ -36,6 +36,7 @@ import { ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { automationReentryHintKeys, automationReentryLabels, automationTriggerLabels } from '../lib/labels.js';
+import { StrayVariables } from '../components/StrayVariables.js';
 import { TagChoice } from '../components/TagChoice.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
@@ -259,6 +260,7 @@ export function AutomationBuilder(): React.ReactElement {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
+      {canWrite ? <StrayVariables content={steps.map((step) => (step.type === 'send' ? [step.subject, step.content] : null))} /> : null}
 
       <EditorSection chrome="card" title={t('automation.trigger.title')} contentClassName="space-y-4">
         <FormField label={t('automation.field.name')} className="max-w-md">
