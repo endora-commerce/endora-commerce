@@ -6,6 +6,7 @@ import { seedRoleGranting } from '../../helpers/cart-approval-roles.js';
 import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN, placePaidOrder } from './fixtures.js';
 
 /**
@@ -138,5 +139,35 @@ describe('related_payer_order_placed (FR-074)', () => {
     await cancel(orderId);
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(toOrder(orderId, 'related_payer_order_cancelled')).toEqual([]);
+  });
+
+  it('issue #3387: the invoice e-mail reaches the same people and the buyer, with the order e-mails off', async () => {
+    let people: { admin: string; viewer: string; member: string } | null = null;
+    const { orderId } = await placePaidOrder(h, {
+      notifyPayerOnOrders: false,
+      beforePlacement: async (payerId) => {
+        people = await payerPeople(payerId, 'invoice');
+      },
+    });
+    await setSellerSettings(h);
+    const issued = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/orders/${orderId}/invoices`,
+      payload: { kind: 'invoice' },
+      cookies: ADMIN,
+    });
+    expect(issued.statusCode, issued.body).toBe(201);
+    mailer.sent.length = 0;
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/invoices/${issued.json().data.id}/send-email`,
+      payload: {},
+      cookies: ADMIN,
+    });
+    expect(res.json(), res.body).toEqual({ data: { ok: true } });
+    const to = toOrder(orderId, 'invoice_issued').map((m) => m.to);
+    expect(to).toHaveLength(3);
+    expect(to).toEqual(expect.arrayContaining([people!.admin, people!.viewer]));
+    expect(to).not.toContain(people!.member);
   });
 });
