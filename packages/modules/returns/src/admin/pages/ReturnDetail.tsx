@@ -8,6 +8,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
+import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
 import {
@@ -636,8 +637,31 @@ export function ReturnDetail(): ReactNode {
       <AttachmentsCard rc={rc} />
       {(rc.acceptedClauses ?? []).length > 0 && <AcceptedClausesCard rc={rc} />}
 
-      {/* Settlement (when received) */}
-      {prefill && (
+      {/* Settlement (when received); one that was started is only finished (issue #2903). */}
+      {prefill?.decision && (
+        <UnfinishedSettlementCard
+          caseId={id}
+          prefill={prefill}
+          decision={prefill.decision}
+          methodLabel={(methodId) =>
+            refundMethodChoices({
+              methods: paymentMethods ?? [],
+              orderMethodId: null,
+              chosenId: methodId,
+              language,
+              orderMethodLabel: (name) => name,
+              orderMethodUnnamedLabel: '',
+            }).find((choice) => choice.id === methodId)!.label
+          }
+          onFinished={async (settled) => {
+            setError(null);
+            setSettlement(settled);
+            await refresh();
+            actionsStatus.show(t('returns.detail.settlement.done'));
+          }}
+        />
+      )}
+      {prefill && !prefill.decision && (
         <Card>
           <CardHeader>
             <CardTitle>{t('returns.detail.settlement.title')}</CardTitle>
@@ -956,6 +980,10 @@ export function ReturnDetail(): ReactNode {
                         ? err.envelope.error.message
                         : t('returns.detail.actionFailed')),
                     );
+                    // Issue #2903 — an attempt that got as far as the money is
+                    // finished as it was decided, not settled anew.
+                    const reread = await returnsClient.settlementPrefill(id).catch(() => null);
+                    if (reread?.decision) setPrefill(reread);
                     // A refusal that names a line marks that line's field.
                     const target = deductionRefusalTarget(err);
                     if (target && reducedIds.has(target.itemId)) setDeductionMissing(target);

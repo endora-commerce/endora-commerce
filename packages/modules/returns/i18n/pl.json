@@ -469,5 +469,17 @@
   "transactionalEmails.return_guest_authorized.name": "Akceptacja reklamacji (do gościa)",
   "transactionalEmails.return_guest_rejected.name": "Odrzucenie reklamacji (do gościa)",
   "transactionalEmails.return_guest_link_reissued.name": "Nowy link do śledzenia reklamacji (do gościa)",
-  "module.description": "Obsługa zwrotów i reklamacji (RMA), rozliczenia i zwroty pieniędzy."
+  "module.description": "Obsługa zwrotów i reklamacji (RMA), rozliczenia i zwroty pieniędzy.",
+  "detail.unfinishedSettlement.unknown.refund": "To rozliczenie rozpoczęto i nie dokończono. Odpowiedź bramki płatniczej nie jest znana: zwrot pieniędzy mógł już zostać wysłany. Dokończ rozliczenie; pieniądze nie zostaną zwrócone drugi raz.",
+  "detail.unfinishedSettlement.unknown.credit": "To rozliczenie rozpoczęto i nie dokończono i nie wiadomo, czy środki przyznano: mogło to już nastąpić. Dokończ rozliczenie; środki nie zostaną przyznane drugi raz.",
+  "detail.unfinishedSettlement.moved.refund": "To rozliczenie rozpoczęto i nie dokończono. Zwrot pieniędzy został już wysłany. Dokończ rozliczenie; pieniądze nie zostaną zwrócone drugi raz.",
+  "detail.unfinishedSettlement.moved.credit": "To rozliczenie rozpoczęto i nie dokończono. Środki zostały już przyznane. Dokończ rozliczenie; środki nie zostaną przyznane drugi raz.",
+  "detail.unfinishedSettlement.not_recorded.refund": "To rozliczenie rozpoczęto i nie dokończono. Nie ma zapisu o zwrocie przez bramkę płatniczą. Jeśli pieniądze wypłacono ręcznie, nie wypłacaj ich ponownie.",
+  "detail.unfinishedSettlement.not_recorded.credit": "To rozliczenie rozpoczęto i nie dokończono. Środków jeszcze nie przyznano; dokończenie rozliczenia je przyzna.",
+  "detail.unfinishedSettlement.decidedAt": "Rozpoczęto",
+  "detail.unfinishedSettlement.total": "Razem",
+  "detail.unfinishedSettlement.correction.yes": "Wystawiana z rozliczeniem",
+  "detail.unfinishedSettlement.correction.no": "Bez faktury korygującej",
+  "detail.unfinishedSettlement.blocks": "Dopóki nie zostanie dokończone, w tej sprawie nie można nic zmienić, innych zwrotów tego zamówienia nie można rozliczyć, a jego pierwsza faktura VAT czeka.",
+  "detail.unfinishedSettlement.finish": "Dokończ rozliczenie"
 }

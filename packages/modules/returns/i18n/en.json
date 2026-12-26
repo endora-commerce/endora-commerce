@@ -469,5 +469,17 @@
   "transactionalEmails.return_guest_authorized.name": "Complaint authorized (to a guest)",
   "transactionalEmails.return_guest_rejected.name": "Complaint rejected (to a guest)",
   "transactionalEmails.return_guest_link_reissued.name": "New tracking link for a complaint (to a guest)",
-  "module.description": "Return/complaint (RMA) case management, settlement, and refunds."
+  "module.description": "Return/complaint (RMA) case management, settlement, and refunds.",
+  "detail.unfinishedSettlement.unknown.refund": "This settlement was started and not finished. The payment gateway's answer is not known: the refund may already have gone out. Finish the settlement; it does not refund a second time.",
+  "detail.unfinishedSettlement.unknown.credit": "This settlement was started and not finished, and it is not known whether the credit was given: it may already have been. Finish the settlement; it does not give the credit a second time.",
+  "detail.unfinishedSettlement.moved.refund": "This settlement was started and not finished. The refund has already gone out. Finish the settlement; it does not refund a second time.",
+  "detail.unfinishedSettlement.moved.credit": "This settlement was started and not finished. The credit has already been given. Finish the settlement; it does not give the credit a second time.",
+  "detail.unfinishedSettlement.not_recorded.refund": "This settlement was started and not finished. No refund by the payment gateway is recorded. If the money was paid by hand, do not pay it again.",
+  "detail.unfinishedSettlement.not_recorded.credit": "This settlement was started and not finished. The credit has not been given yet; finishing the settlement gives it.",
+  "detail.unfinishedSettlement.decidedAt": "Started",
+  "detail.unfinishedSettlement.total": "Total",
+  "detail.unfinishedSettlement.correction.yes": "Issued with the settlement",
+  "detail.unfinishedSettlement.correction.no": "Not issued",
+  "detail.unfinishedSettlement.blocks": "Until it is finished, nothing on this case can be changed, the order's other returns cannot be settled, and its first VAT invoice waits.",
+  "detail.unfinishedSettlement.finish": "Finish the settlement"
 }
