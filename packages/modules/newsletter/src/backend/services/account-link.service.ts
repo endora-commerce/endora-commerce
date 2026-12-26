@@ -70,11 +70,13 @@ export class NewsletterAccountLinkService {
     subscribers: ReadonlyArray<{ readonly id: string; readonly email: string }>,
   ): Promise<ReadonlySet<string>> {
     if (subscribers.length === 0) return new Set();
-    const holders = await inSystemScope(NEWSLETTER_HELD_REASON, () =>
-      this.deps.customerAccounts.findVerifiedByEmails(subscribers.map((row) => row.email)),
-    );
+    const holders = await this.holders(subscribers.map((row) => row.email));
     const others = new Set(holders.filter((holder) => holder.customerAccountId !== customerAccountId).map((holder) => holder.email));
     return new Set(subscribers.filter((row) => others.has(row.email)).map((row) => row.id));
+  }
+
+  private holders(emails: readonly string[]): Promise<readonly VerifiedCustomerAddress[]> {
+    return inSystemScope(NEWSLETTER_HELD_REASON, () => this.deps.customerAccounts.findVerifiedByEmails(emails));
   }
 
   /**
@@ -99,9 +101,9 @@ export class NewsletterAccountLinkService {
     const lost = await this.heldByAnother(account.id, own);
     // At most one row: a subscriber's address is unique.
     const other = rows.find((row) => row.customerAccountId && row.customerAccountId !== account.id);
-    const gained = other ? await this.heldByAnother(other.customerAccountId!, [other]) : new Set<string>();
+    const gained = other && (await this.holders([other.email])).some((holder) => holder.customerAccountId === account.id) ? other : null;
     return {
-      owned: rows.filter((row) => (row.customerAccountId === account.id ? !lost.has(row.id) : gained.has(row.id))),
+      owned: rows.filter((row) => (row.customerAccountId === account.id ? !lost.has(row.id) : row === gained)),
       sameAddress: rows.find((row) => !row.customerAccountId) ?? null,
     };
   }

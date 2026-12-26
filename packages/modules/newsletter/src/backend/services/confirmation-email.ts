@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { EmailMailerPort, TemplateEmailPort } from '@endora-commerce/contracts';
+import { describeEmailFailure, type EmailMailerPort, type TemplateEmailPort } from '@endora-commerce/contracts';
 
 import { NEWSLETTER_CONFIRMATION_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
@@ -47,6 +47,19 @@ export interface ConfirmationEmailDeps {
   templateEmail?: TemplateEmailPort;
 }
 
+/** Why an attempt sent nothing, without the address: the queue and the log keep this error, not the one it stands for. */
+export class ConfirmationEmailNotSentError extends Error {
+  override readonly name = 'ConfirmationEmailNotSentError';
+  /** The mail server refused the e-mail for good; another attempt is refused too. */
+  readonly permanent: boolean;
+
+  constructor(error: unknown) {
+    const { text, permanent } = describeEmailFailure(error);
+    super(`the confirmation e-mail was not sent: ${text}`);
+    this.permanent = permanent;
+  }
+}
+
 /** Whether the sign-up `signupId` names is the one the subscriber's link has to confirm. */
 export function signupWaits(subscriber: Pick<NewsletterSubscriber, 'status' | 'pendingSignup'>, signupId: string | null): boolean {
   return (
@@ -59,11 +72,22 @@ export class NewsletterConfirmationEmail {
   constructor(private readonly deps: ConfirmationEmailDeps) {}
 
   /**
-   * One run of one job. A failure before the mail server takes the e-mail
-   * throws, and the queue tries again. Runs in the system scope: the subscriber
-   * is read by id, whoever owns it.
+   * One run of one job. A failure throws {@link ConfirmationEmailNotSentError},
+   * and the queue tries again. Runs in the system scope: the subscriber is read
+   * by id, whoever owns it.
+   *
+   * The queue learns that the e-mail went out right after the mail server took
+   * it. A worker that stops between the two sends it again.
    */
   async deliver(job: ConfirmationEmailJob, attempt?: ConfirmationEmailAttempt): Promise<ConfirmationEmailOutcome> {
+    try {
+      return await this.#attempt(job, attempt);
+    } catch (err) {
+      throw new ConfirmationEmailNotSentError(err);
+    }
+  }
+
+  async #attempt(job: ConfirmationEmailJob, attempt?: ConfirmationEmailAttempt): Promise<ConfirmationEmailOutcome> {
     if (attempt?.alreadySent) return { status: 'already_sent' };
     if (!this.deps.mailer || job.expiresAt * 1000 <= Date.now()) return { status: 'not_due' };
     const em = this.deps.emFactory();

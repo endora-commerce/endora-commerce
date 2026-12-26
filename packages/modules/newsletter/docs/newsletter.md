@@ -273,7 +273,8 @@ unsubscribe or after an operator deactivated it, unless it bounced or complained
 
 When the mail server does not take the e-mail, the worker tries again for about
 half an hour, each time with the same link; the attempts count once against the
-limit. It sends nothing for a signup that was confirmed, ended or replaced in the
+limit. An e-mail the server refuses for good (an SMTP status of 5xx) is not tried
+again. It sends nothing for a signup that was confirmed, ended or replaced in the
 meantime. A buyer who still does not get the e-mail signs up again. Without Redis
 the e-mail is tried once, by the API.
 
@@ -429,7 +430,9 @@ Dispatch is queue-backed on Redis/BullMQ:
   queues the steps of everybody waiting in that automation. A repeatable job, every
   ten minutes, queues the steps of active automations whose job was lost.
 - `newsletter.confirmation` — sends the confirmation e-mail of a signup, tried up
-  to eight times. The job carries ids, never the address or the link.
+  to eight times. The job carries ids, never the address or the link, and a
+  failed one keeps the error's code and SMTP status only. The full answer of the
+  mail server is in the delivery log.
 
 Workers run under the separable `worker.ts` entrypoint and pause when the module
 is disabled. Producers only enqueue — never inline-execute — so N≥2 workers

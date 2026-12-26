@@ -1,8 +1,8 @@
-import { Queue, Worker, type Processor, type QueueOptions, type WorkerOptions } from 'bullmq';
+import { Queue, UnrecoverableError, Worker, type Processor, type QueueOptions, type WorkerOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
-import type { ConfirmationEmailAttempt, ConfirmationEmailJob } from '../confirmation-email.js';
+import { ConfirmationEmailNotSentError, type ConfirmationEmailAttempt, type ConfirmationEmailJob } from '../confirmation-email.js';
 
 /**
  * BullMQ queues for newsletter dispatch (feature 048, Principle X). Durable,
@@ -166,7 +166,8 @@ export function createAutomationResumeWorker(
 
 /**
  * The confirmation e-mails (issue #3155). A job's progress records that its
- * e-mail went out, so one that is taken again after that sends nothing.
+ * e-mail went out, so one that is taken again after that sends nothing. One the
+ * mail server refused for good is not tried again.
  */
 export function createConfirmationWorker(
   redis: Redis,
@@ -174,10 +175,15 @@ export function createConfirmationWorker(
   overrides?: Partial<WorkerOptions>,
 ): Worker<ConfirmationEmailJob> {
   return new Worker<ConfirmationEmailJob>(CONFIRMATION_QUEUE, (job) => enterSystemScope('newsletter confirmation', async () => {
-    await email.deliver(job.data, {
-      alreadySent: (job.progress as { sent?: unknown } | null)?.sent === true,
-      recordSent: () => job.updateProgress({ sent: true }),
-    });
+    try {
+      await email.deliver(job.data, {
+        alreadySent: (job.progress as { sent?: unknown } | null)?.sent === true,
+        recordSent: () => job.updateProgress({ sent: true }),
+      });
+    } catch (err) {
+      if (err instanceof ConfirmationEmailNotSentError && err.permanent) throw new UnrecoverableError(err.message);
+      throw err;
+    }
   }), {
     connection: redis,
     concurrency: 4,

@@ -249,7 +249,8 @@ Przy pojedynczym potwierdzeniu zapis od razu uaktywnia adres, także po wypisani
 przez operatora, chyba że wiadomość z niego wróciła albo zgłosił skargę.
 
 Gdy serwer poczty nie przyjmie e-maila, worker ponawia próby przez około pół godziny, za każdym razem
-z tym samym linkiem; wszystkie próby liczą się do limitu jako jeden e-mail. Nie wysyła nic, jeśli zapis
+z tym samym linkiem; wszystkie próby liczą się do limitu jako jeden e-mail. Nie ponawia e-maila, który
+serwer odrzucił na stałe (status SMTP 5xx). Nie wysyła nic, jeśli zapis
 w tym czasie potwierdzono, zakończono albo zastąpiono nowym. Kupujący, do którego e-mail mimo to nie
 dotarł, zapisuje się ponownie. Bez Redisa e-mail próbuje wysłać API, jeden raz.
 
@@ -384,7 +385,8 @@ Wysyłka działa na kolejkach Redis/BullMQ:
   wszystkich, którzy czekają w tej automatyzacji. Zadanie cykliczne co dziesięć minut umieszcza w kolejce
   kroki aktywnych automatyzacji, których zadania przepadły.
 - `newsletter.confirmation` — wysyła e-mail z potwierdzeniem zapisu, w najwyżej ośmiu próbach. Zadanie
-  zawiera identyfikatory, nigdy adres ani link.
+  zawiera identyfikatory, nigdy adres ani link, a nieudane zachowuje tylko kod błędu i status SMTP. Pełna
+  odpowiedź serwera poczty jest w dzienniku wysyłki.
 
 Workery działają w osobnym punkcie wejścia `worker.ts` i wstrzymują się, gdy moduł jest wyłączony.
 Producenci tylko dodają zadania do kolejki — nigdy nie wykonują ich od razu — więc przy dwóch lub

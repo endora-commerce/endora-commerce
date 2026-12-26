@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ConfirmationEmailNotSentError } from '../../../../packages/modules/newsletter/dist/backend/services/confirmation-email.js';
 import {
   createConfirmationQueue,
   createConfirmationWorker,
@@ -48,6 +49,24 @@ describe('newsletter — the queue of confirmation e-mails', () => {
       await vi.waitFor(async () => expect(await job.isCompleted()).toBe(true), { timeout: 20_000 });
       expect(deliver.mock.calls.map(([sent]) => sent)).toEqual([data, data, data]);
       expect(deliver.mock.calls.map(([, attempt]) => attempt.alreadySent)).toEqual([false, false, true]);
+    } finally {
+      await worker.close();
+      await queue.close();
+    }
+  });
+
+  it('does not try an e-mail again that the mail server refused for good', async () => {
+    const queue = createConfirmationQueue(redis, { prefix: `${prefix}-refused` });
+    const refusal = Object.assign(new Error('550 <someone@example.test> no such user'), { code: 'EENVELOPE', responseCode: 550 });
+    const deliver = vi.fn().mockRejectedValue(new ConfirmationEmailNotSentError(refusal));
+    const worker = createConfirmationWorker(redis, { deliver }, { prefix: `${prefix}-refused` });
+    try {
+      const { id } = await queue.add('send', data);
+      await vi.waitFor(async () => expect(await queue.getFailedCount()).toBe(1), { timeout: 20_000 });
+      expect(deliver).toHaveBeenCalledTimes(1);
+      const kept = (await queue.getJob(id!))!;
+      expect(kept.failedReason).toBe('the confirmation e-mail was not sent: Error, code EENVELOPE, SMTP status 550');
+      expect(JSON.stringify(kept)).not.toContain('someone@example.test');
     } finally {
       await worker.close();
       await queue.close();

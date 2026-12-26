@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 // `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
@@ -193,7 +194,7 @@ describe('newsletter subscribe/confirm (US1)', () => {
       expect(Object.keys(job).sort()).toEqual(['expiresAt', 'language', 'salesChannelId', 'signupId', 'subscriberId']);
 
       const send = vi.spyOn(mailer, 'send').mockRejectedValueOnce(new Error('mail server down'));
-      await expect(email.deliver(job)).rejects.toThrow('mail server down');
+      await expect(email.deliver(job)).rejects.toThrow('the confirmation e-mail was not sent: Error');
       const recordSent = vi.fn(async () => undefined);
       vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
       try {
@@ -232,6 +233,26 @@ describe('newsletter subscribe/confirm (US1)', () => {
       expect(await email.deliver({ ...newer, expiresAt: Math.floor(Date.now() / 1000) - 1 })).toEqual({ status: 'not_due' });
       expect(await email.deliver(newer)).toEqual({ status: 'sent' });
       expect(mailer.sent).toHaveLength(1);
+    });
+
+    it('names a refused e-mail by its code and status, never by its address, to the queue and in the log', async () => {
+      const job = await signUp('queue-secret@example.com');
+      const refusal = Object.assign(new Error('all recipients were rejected: 550 <queue-secret@example.com>'), { code: 'EENVELOPE', responseCode: 550 });
+      vi.spyOn(mailer, 'send').mockRejectedValue(refusal);
+      const kept = await email.deliver(job).catch((err: unknown) => err as Error);
+      expect(kept).toMatchObject({ message: 'the confirmation e-mail was not sent: Error, code EENVELOPE, SMTP status 550', permanent: true });
+      // Its message, stack and cause.
+      expect(inspect(kept)).not.toContain('queue-secret');
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        enqueue = async () => { throw new Error('queue refused'); };
+        await queued.signUp({ email: 'queue-secret-2@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+        await vi.waitFor(() => expect(inspect(warn.mock.calls)).toContain('SMTP status 550'));
+        expect(inspect(warn.mock.calls, { depth: null })).not.toContain('queue-secret');
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('sends the e-mail in place when the queue refuses the job, and waits for no queue', async () => {
