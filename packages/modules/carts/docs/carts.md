@@ -317,6 +317,8 @@ price for the line's **current** quantity:
   price × the quantity — is rounded to two places, half-up, once: 10 000 of them are 125.00. A line
   added before release 0.108.0 carries a two-place price and is repriced before placement when the
   current price has more places.
+- The cart and the order are in the sales channel's **default currency**, whatever currency the buyer
+  chose in the header. When the two differ, the product page and the cart say so.
 - Each line records **where its price came from** in `price_source`: `agreed`
   (a quote's agreed price), `base`, `catalogue`, `buyer` or `sale` (the price-book
   step that priced it); it is `null` on a line priced before price books existed.

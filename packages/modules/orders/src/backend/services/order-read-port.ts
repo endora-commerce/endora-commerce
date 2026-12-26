@@ -274,6 +274,7 @@ export function toOrderRecord(order: Order): OrderRecord {
     placedByCustomerAccountId: order.placedByCustomerAccountId,
     placedOnBehalfByAdminUserId: order.placedOnBehalfByAdminUserId ?? null,
     salesChannelId: order.salesChannelId,
+    language: order.language ?? null,
     status: order.status,
     paymentStatus: order.paymentStatus,
     deliveryAddress: order.deliveryAddress,

@@ -1099,6 +1099,29 @@ details. `invoices` answers which over `orderTransferDetailsPort`; with that mod
 says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds
 the *Payment method* block or that variable shows it too. Every copy of the e-mail carries it.
 
+## The language of an order {#order-language}
+
+An order records the language it was placed in (`orders.language`, `OrderRecord.language`): the
+language of the storefront pages at checkout. The names of its products and of its delivery and
+payment method are stored in that language, and every message about the order is written in it —
+the confirmation, the e-mails about its comments, payments, shipments and invoices, the payer's
+e-mails and the push notifications.
+
+- **An order that no storefront page places** — an operator's, an integration's, a job's — gets
+  the language of the buyer's account (`preferredLanguage`, see `customer_accounts`) when the
+  order's sales channel offers it, otherwise the channel's default language.
+- **An order from the external API** gets the language its request asks for in `Accept-Language`
+  when the key's channel offers it. Without the header, with `*`, or with languages the channel does not offer,
+  the rule above applies to the account the key is bound to. The language changes no refusal: the
+  lines are still checked at the channel's default language.
+- **An order placed before this was recorded** has `null`. The rule above then applies each time
+  a message is sent, with the account and the channel as they are at that moment. The names stored
+  on it stay as they were.
+
+A module that writes to the buyer about an order asks `orderEmailLanguagePort.languageOf(order)`,
+which applies all of this. For a message that is not about an order, use `accountMessageLanguage(channel,
+preferredLanguage)` of `@endora-commerce/contracts`.
+
 ## Billing company data
 
 An order's billing snapshot carries a company name and a tax ID only when there
@@ -1274,7 +1297,8 @@ placed on the system default channel. The record it answers carries
   it: your code vouches that the customer account belongs to that Organization
   and may order for it.
 - `options` takes `language` (the language a refusal names a product in),
-  `languageTag` and `workingBasketId` beside the options below.
+  `languageTag` (the storefront request's language, recorded as [the order's](#order-language))
+  and `workingBasketId` beside the options below.
 
 `orderPlacementPort.placeOrder` is deprecated since 0.114.0 and runs `place`;
 move to `orderCommandPort.place(ctx, request, options)` (see the upgrade notes

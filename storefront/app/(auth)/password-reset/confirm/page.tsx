@@ -61,6 +61,11 @@ export default async function PasswordResetConfirmPage({
       <h1>{t('auth.passwordReset.confirm.heading')}</h1>
       {/* Issue #745 — `?error=` is a code; one this page does not know reads as its own failure. */}
       {error ? <div className="b2b-auth__error">{t(RESET_CONFIRM_ERRORS.errorKey(error)!)}</div> : null}
+      {error === 'TOKEN_INVALID_OR_EXPIRED' ? (
+        <p>
+          <LocalizedLink href="/password-reset/request">{t('auth.passwordReset.confirm.askNew')}</LocalizedLink>
+        </p>
+      ) : null}
       <form action={confirmAction} className="b2b-auth__form">
         <input type="hidden" name="token" value={token} />
         <div className="b2b-auth__field">

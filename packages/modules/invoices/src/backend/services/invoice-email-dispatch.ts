@@ -60,7 +60,7 @@ export interface InvoiceEmailDispatchDeps {
   settingsService: SettingsReader;
   getSender: () => TransactionalEmailSender | undefined;
   resolveRecipientEmail: (order: OrderRecord) => Promise<string | null>;
-  resolveLanguage: (salesChannelId: string | null) => Promise<string>;
+  resolveLanguage: (order: OrderRecord) => Promise<string>;
   /**
    * Feature 167 (OR-14) — the channel's URL-language facts, so the e-mail links the
    * storefront order page under the e-mail language's prefix. Absent, or no channel:
@@ -109,7 +109,7 @@ export class InvoiceEmailDispatcher {
       if (!to) return this.notSent(invoiceId, 'no_recipient');
 
       const channelId = detail.salesChannelId;
-      const language = await this.deps.resolveLanguage(channelId);
+      const language = await this.deps.resolveLanguage(order);
       const mode = opts.mode ?? (await this.resolveMode(channelId));
       const baseUrl = await this.resolveBaseUrl(channelId);
       // Owner ruling OR-14 (feature 167) — the storefront order page, which lists
