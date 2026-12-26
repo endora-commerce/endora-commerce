@@ -1149,6 +1149,9 @@ export class ReturnSettlementService {
     try {
       await this.#takeBackDecision(rc, decision, cause);
     } catch (error) {
+      // `credit_limits` switched off in between: nothing gives the debt back
+      // until it is on, and the answer says so (issue #3395).
+      rethrowIfModuleDisabled(error);
       console.warn('[returns] the settlement decision was not taken back; the case offers only to finish it', {
         returnCaseId: rc.id,
         error: error instanceof Error ? error.message : error,
