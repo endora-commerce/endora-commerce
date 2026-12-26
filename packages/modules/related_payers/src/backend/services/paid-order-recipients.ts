@@ -1,11 +1,12 @@
-import {
-  RELATED_PAYERS_ORGANIZATION_PERMISSIONS,
-  type CustomerAccountReadPort,
-  type CustomerAccountRecord,
-  type OrganizationPermissionPort,
-  type PaidOrderRecipientsPort,
+import type {
+  CustomerAccountReadPort,
+  CustomerAccountRecord,
+  OrganizationPermissionPort,
+  PaidOrderRecipientsPort,
 } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+
+const VIEW_PAID_ORDERS = 'related_payers.view_paid_orders';
 
 export interface PaidOrderRecipientsDeps {
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'listByOrganization'>;
@@ -22,7 +23,7 @@ export async function paidOrderRecipients(
 ): Promise<CustomerAccountRecord[]> {
   const [members, roles] = await Promise.all([
     deps.customerAccounts.listByOrganization(payerOrganizationId, { activeOnly: true }),
-    deps.permissions.rolesHolding(payerOrganizationId, RELATED_PAYERS_ORGANIZATION_PERMISSIONS.VIEW_PAID_ORDERS),
+    deps.permissions.rolesHolding(payerOrganizationId, VIEW_PAID_ORDERS),
   ]);
   return members.filter(
     (m) => roles.includes(m.organizationRoleId) && m.blockedAt === null && m.anonymizedAt === null && m.email !== '',
