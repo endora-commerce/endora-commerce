@@ -222,7 +222,7 @@ export type SubscriberListResponse = z.infer<typeof subscriberListResponseSchema
  * what still receives, or waits to receive, the newsletter for one customer account.
  */
 export const customerNewsletterSubscriptionsSchema = z.object({
-  /** The subscribers the account owns. */
+  /** The subscribers the account owns, with the one of an address it has verified that is still to be given to it. */
   owned: z.array(subscriberSummarySchema),
   /**
    * A subscriber with the account's e-mail address that no account owns, as the

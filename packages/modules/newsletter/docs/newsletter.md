@@ -392,8 +392,8 @@ For an integration, `GET /api/v1/admin/newsletter/subscribers` takes
 `customerAccountId` and answers the subscriptions that account owns.
 `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` answers
 what the dialog asks about: the active and pending ones the account owns
-(`owned`), without one whose address another account has verified since, and the
-one with its address that belongs to nobody (`sameAddress`).
+(`owned`), and the one with its address that belongs to nobody (`sameAddress`). A subscription
+whose address another account has verified since is in the `owned` of that account.
 
 The newsletter hears an anonymisation as it happens. One that happens while the
 newsletter is switched off is caught by a daily check, which also deletes the

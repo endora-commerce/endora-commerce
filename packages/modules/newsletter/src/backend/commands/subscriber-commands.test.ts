@@ -707,7 +707,7 @@ describe('the services run every subscriber write on the bus (issue #1381)', () 
       consentCatalog: { resolveSubmission },
       emitEvent: (name) => events.push(name),
     });
-    const admin = new NewsletterSubscriberAdminService(() => h.em, h.bus, { heldByAnother: async () => new Set() });
+    const admin = new NewsletterSubscriberAdminService(() => h.em, h.bus, { runningOf: async () => ({ owned: [], sameAddress: null }) });
     return { subscribers, admin };
   }
 

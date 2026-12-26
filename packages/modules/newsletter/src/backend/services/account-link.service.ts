@@ -78,6 +78,35 @@ export class NewsletterAccountLinkService {
   }
 
   /**
+   * The active and waiting subscribers of one account, the newest first, and the
+   * one that has only its address. The account that has verified an address has
+   * its subscriber from that moment, also until the row is given to it; the
+   * account the row still names has it no longer.
+   */
+  async runningOf(account: {
+    readonly id: string;
+    readonly email: string;
+  }): Promise<{ readonly owned: NewsletterSubscriber[]; readonly sameAddress: NewsletterSubscriber | null }> {
+    const rows = await this.deps.emFactory().find(
+      NewsletterSubscriber,
+      {
+        status: { $in: ['active', 'pending'] },
+        $or: [{ customerAccountId: account.id }, { email: account.email.toLowerCase() }],
+      },
+      { orderBy: { createdAt: 'desc', id: 'desc' } },
+    );
+    const own = rows.filter((row) => row.customerAccountId === account.id);
+    const lost = await this.heldByAnother(account.id, own);
+    // At most one row: a subscriber's address is unique.
+    const other = rows.find((row) => row.customerAccountId && row.customerAccountId !== account.id);
+    const gained = other ? await this.heldByAnother(other.customerAccountId!, [other]) : new Set<string>();
+    return {
+      owned: rows.filter((row) => (row.customerAccountId === account.id ? !lost.has(row.id) : gained.has(row.id))),
+      sameAddress: rows.find((row) => !row.customerAccountId) ?? null,
+    };
+  }
+
+  /**
    * Before an account's subscribers are erased: gives those that another account
    * holds to it. Answers the ones that are not to be erased, also where giving
    * them was refused, in the system scope the caller entered.
