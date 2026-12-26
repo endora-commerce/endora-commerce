@@ -2,21 +2,21 @@
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
-import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import { CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT } from '@endora-commerce/contracts';
 import { CustomerAccount, NewsletterSubscriber } from '../../helpers/package-entities.js';
-import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
-import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
-import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
-import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
-import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
+import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
+import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { mergeFreezeState } from '../../../../packages/platform/dist/tenancy/merge-freeze.js';
+import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
+import type { NewsletterAccountLinkService } from '../../../../packages/modules/newsletter/dist/backend/services/account-link.service.js';
 
 /**
  * A newsletter subscriber written through the customer's own route carries the
@@ -45,12 +45,8 @@ import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/d
  * request's ambient organisation, would refuse the storefront sign-up outright,
  * which is a customer-facing regression the `CHECK` alone cannot report.
  *
- * There is a second reason to assert the ownerless half here rather than to
- * assume it: `newsletter_subscribers.email` is globally unique and
- * `customer_accounts` has an `email` too, so an implementation that "helpfully"
- * matched the two would attribute this row. It must not — that is R-6 answer
- * (2) guessed rather than decided — and the assertion below is what says so in
- * a form that fails.
+ * The owner is the account that has **verified** the address, whoever signs it
+ * up; an account that merely has the address owns nothing.
  */
 describe('a newsletter subscriber carries the organisation of the account that owns it', () => {
   let h: BackendServerHandle;
@@ -108,62 +104,94 @@ describe('a newsletter subscriber carries the organisation of the account that o
     expect(row.organizationId ?? null).toBeNull();
   });
 
-  it('stamps the organisation when an ownerless subscriber is later adopted', async () => {
-    // The module's **second** write site, and the one a create-only stamp would
-    // miss: `subscriber.service.ts` fills in the account when a subscriber who
-    // signed up anonymously later signs in. The account and the organisation
-    // move together there, from the same `ownerColumns` value.
-    //
-    // **This one enters one layer in, and the reason is a live defect rather
-    // than a preference.** The self route runs in a `single-org` tenant
-    // context, so `customerFilterCond` narrows this service's
-    // `findOne(NewsletterSubscriber, { email })` to
-    // `customer_account_id = <the caller>` — and the row the adoption exists to
-    // find has none. It is therefore invisible, the service takes its `em.create`
-    // branch, and `newsletter_subscribers_email_unique` refuses the insert.
-    // `[M]` Measured against the harness on 2026-08-30 — an ownerless row on the
-    // signed-in customer's own address, then `POST /api/v1/me/newsletter/subscribe`:
-    // **409 `VERSION_CONFLICT`**, "The resource was changed by another process",
-    // and the row unchanged (`customer_account_id` and `organization_id` both
-    // still null). Loud, and describing something that did not happen. That is
-    // the class defect `pwa` and `inventory` were both found to carry — a "does
-    // this already exist" read that passes through the tenant filter — and it is
-    // deliberately **not** repaired by this merge request, which is about the
-    // column. It is reported for the defect register.
-    //
-    // So the adoption is exercised where it is reachable: on the service, in
-    // the harness's default `system` context, built from the container's own
-    // `customerAccountReadPort` so it resolves the same gated port the composed
-    // module does.
+  it('stamps both when an ownerless subscriber is linked to the account that verifies its address', async () => {
     h.em().clear();
     const account = await h.em().findOneOrFail(CustomerAccount, { id: TEST_CUSTOMER_ID });
-    const cradle = h.container.cradle as never as {
-      customerAccountReadPort: CustomerAccountReadPort;
-      settingsReadPort: SettingsReadPort;
-      commandBus: CommandBus;
+    const verifiedAt = account.emailVerifiedAt!;
+    const { newsletterAccountLinkService } = h.container.cradle as never as {
+      newsletterAccountLinkService: NewsletterAccountLinkService;
     };
-    const service = new NewsletterSubscriberService({
-      emFactory: h.em,
-      optIn: new NewsletterOptInService(
-        cradle.settingsReadPort,
-        new NewsletterTokenHelper('attribution-probe-secret'),
-      ),
-      ...newsletterConsentDeps(h.em),
-      customerAccounts: cradle.customerAccountReadPort,
-      links: { confirm: (t) => `confirm?${t}`, unsubscribe: (t) => `unsubscribe?${t}` },
-      commandBus: cradle.commandBus,
-    });
+    const setVerified = (emailVerifiedAt: Date | null) =>
+      h.em().nativeUpdate(CustomerAccount, { id: TEST_CUSTOMER_ID }, { emailVerifiedAt });
+    await h.em().nativeDelete(NewsletterSubscriber, { email: account.email });
 
-    const email = `attribution-adopted-${Date.now()}@example.com`;
-    await service.subscribe({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
-    const before = await rowFor(email);
+    await setVerified(null);
+    const signedUp = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/newsletter/subscribe',
+      payload: { email: account.email, channelCode: 'default', consents: ['newsletter_marketing'] },
+    });
+    expect(signedUp.statusCode, signedUp.body).toBe(200);
+    const before = await rowFor(account.email);
     expect(before.customerAccountId ?? null).toBeNull();
     expect(before.organizationId ?? null).toBeNull();
 
-    await service.subscribe({ email, salesChannelId: null, customerAccountId: TEST_CUSTOMER_ID, consents: GIVES_MARKETING_CONSENT });
+    // As the module's subscriber of the event does: a caller with no tenant scope of its own.
+    await setVerified(verifiedAt);
+    h.eventBus.emit(CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT as never, {
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      customerAccountId: TEST_CUSTOMER_ID,
+      organizationId: account.organizationId,
+    } as never);
+    await vi.waitFor(async () => {
+      expect(await rowFor(account.email)).toMatchObject({
+        customerAccountId: TEST_CUSTOMER_ID,
+        organizationId: account.organizationId,
+      });
+    });
+    expect(await newsletterAccountLinkService.linkForAccount(TEST_CUSTOMER_ID)).toBe(false);
+  });
 
-    const adopted = await rowFor(email);
-    expect(adopted.customerAccountId).toBe(TEST_CUSTOMER_ID);
-    expect(adopted.organizationId).toBe(account.organizationId);
+  describe('while the organization of an account is being merged', () => {
+    const cradle = () =>
+      h.container.cradle as never as { newsletterAccountLinkService: NewsletterAccountLinkService };
+    const pass = () => withSystemScope('test: the daily link pass', () => cradle().newsletterAccountLinkService.linkOwnerless(null));
+    const accountIn = async (organizationId: string): Promise<{ id: string; email: string }> => {
+      const em = h.em().fork();
+      const account = em.create(CustomerAccount, {
+        organizationId,
+        organizationRoleId: await predefinedRoleIdOf(em, organizationId, 'member'),
+        email: `merging-${randomUUID()}@example.test`,
+        emailVerifiedAt: new Date(),
+        passwordHash: 'x'.repeat(60),
+        firstName: 'Mer',
+        lastName: 'Ging',
+      });
+      await em.persist(account).flush();
+      return { id: account.id, email: account.email };
+    };
+    const signUp = async (email: string): Promise<void> => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/newsletter/subscribe',
+        payload: { email, channelCode: 'default', consents: ['newsletter_marketing'] },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toEqual({ data: { status: 'pending' } });
+    };
+
+    afterEach(() => mergeFreezeState.clear());
+
+    it('a public sign-up succeeds, and the daily pass links it afterwards without stopping at one that is refused', async () => {
+      const merging = await seedAdHocOrganization(h.em().fork(), `Merging ${randomUUID().slice(0, 8)}`);
+      const held = await accountIn(merging.id);
+      const free = await accountIn(TEST_ORGANIZATION_ID);
+      mergeFreezeState.freeze('organization', merging.id, randomUUID());
+
+      await signUp(held.email);
+      expect((await rowFor(held.email)).customerAccountId ?? null).toBeNull();
+      // The refused one comes first in the pass, which goes in id order.
+      await h.em().getConnection().execute(`update newsletter_subscribers set id = '00000000-0000-4000-8000-000000000001' where email = ?`, [held.email]);
+      await h.em().getConnection().execute(`insert into newsletter_subscribers (id, email, status, created_at, updated_at) values (?, ?, 'active', now(), now())`, [randomUUID(), free.email]);
+
+      expect((await pass()).next).toBeNull();
+      expect((await rowFor(held.email)).customerAccountId ?? null).toBeNull();
+      expect((await rowFor(free.email)).customerAccountId).toBe(free.id);
+
+      mergeFreezeState.clear();
+      await pass();
+      expect(await rowFor(held.email)).toMatchObject({ customerAccountId: held.id, organizationId: merging.id });
+    });
   });
 });

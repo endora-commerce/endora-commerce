@@ -243,10 +243,10 @@ Each approval step sends an e-mail, after the step has been saved:
 | Cart approved (`cart_approved`) | An approver approves the basket | The member who owns the basket, naming who approved it |
 | Cart rejected (`cart_rejected`) | An approver rejects the basket | The member who owns the basket, with the reason the approver gave |
 
-- The messages are written in the default language of the store (sales channel)
-  the basket belongs to, and in English when the store has none. A customer
-  account does not record a language of its own, so the store's language is
-  the one the platform knows for its reader.
+- Each message is written in its reader's own language, the one on their
+  account, when the store (sales channel) the basket belongs to offers it, and
+  in the store's default language otherwise. Two approvers of one basket can
+  each get it in a different language.
 - The subject and body of each message ship in English and Polish and can be
   edited per language and per store, or switched off, on the e-mail templates
   screen (group *carts*). The messages carry no link: the reader signs in to
@@ -264,9 +264,9 @@ Each approval step sends an e-mail, after the step has been saved:
 | Verb + Path | Purpose |
 | --- | --- |
 | `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `vat` (see *Line prices*). Not gated by any permission |
-| `POST /api/v1/cart/items` | Add line item (200-line cap enforced) — `carts.create` for a signed-in member; a guest is not judged |
-| `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete) — as above |
-| `DELETE /api/v1/cart/items/:itemId` | Remove line — as above |
+| `POST /api/v1/cart/items` | Add line item (200-line cap enforced); answers the lines at their stored prices, without the discount and the VAT, which the next `GET /api/v1/cart` shows — `carts.create` for a signed-in member; a guest is not judged |
+| `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete); answers the basket as `GET /api/v1/cart` does, the discount and the VAT included — permission as above |
+| `DELETE /api/v1/cart/items/:itemId` | Remove line; answers the basket, as above — permission as above |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Push line to a Purchase List — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Explicit page-open ping; bumps `last_activity_at` and reactivates an abandoned cart |
 | `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`); each carries `vatRate`, the VAT rate this basket is charged for the product |

@@ -527,6 +527,8 @@ export const checkoutPayerSchema = z.object({
    * method for the payer by the rule it applies to the buyer's own credit.
    */
   creditAvailable: z.number().finite().nullable(),
+  /** The currency `creditAvailable` is held in; `null` with it. An order in another cannot draw on it. */
+  creditCurrency: z.string().nullable().default(null),
 });
 export type CheckoutPayer = z.infer<typeof checkoutPayerSchema>;
 
