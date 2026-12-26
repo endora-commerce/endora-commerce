@@ -84,7 +84,7 @@ export function PayersPanel({ organizationId }: PayersPanelProps): ReactNode {
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
   const run = useCallback(
-    async (key: string, action: () => Promise<unknown>, done: string): Promise<boolean> => {
+    async (key: string, action: () => Promise<unknown>, done: string, saidAtField?: (err: unknown) => boolean): Promise<boolean> => {
       setBusy(key);
       setError(null);
       setStatus(null);
@@ -94,7 +94,8 @@ export function PayersPanel({ organizationId }: PayersPanelProps): ReactNode {
         reload();
         return true;
       } catch (err) {
-        setError(errorMessage(err, t('panel.error.write')));
+        // A refusal a field already says is not repeated above the form.
+        if (!saidAtField?.(err)) setError(errorMessage(err, t('panel.error.write')));
         return false;
       } finally {
         setBusy(null);
@@ -595,7 +596,7 @@ function AddPayerForm(props: {
 function CreatePayerForm(props: {
   organizationId: string;
   busy: boolean;
-  run: (key: string, action: () => Promise<unknown>, done: string) => Promise<boolean>;
+  run: (key: string, action: () => Promise<unknown>, done: string, saidAtField?: (err: unknown) => boolean) => Promise<boolean>;
   onDone: () => void;
 }): ReactNode {
   const t = useTranslation('related_payers');
@@ -622,6 +623,7 @@ function CreatePayerForm(props: {
           }
         },
         t('panel.status.created'),
+        organization.taxIdRefused,
       )
       .then((ok) => ok && props.onDone());
   };

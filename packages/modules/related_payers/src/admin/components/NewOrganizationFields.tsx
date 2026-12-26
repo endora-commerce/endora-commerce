@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  ERROR_CODES,
   taxIdProblem,
   type AdminCreateRequestOrganizationRequest,
   type OrganizationSalesChannelOptionsResponse,
 } from '@endora-commerce/contracts';
-import { apiClient } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { Button, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { relatedPayersClient } from '../api.js';
@@ -34,6 +35,11 @@ export interface NewOrganizationState {
   readonly taxIdError: string | null;
   /** Checks the tax ID before a submit: `false`, with the refusal shown at the field, when it fails. */
   readonly checkTaxId: () => boolean;
+  /**
+   * Review of #3335 — whether `error` is the server's `ORGANIZATION_TAX_ID_INVALID`; when it is, the
+   * refusal is shown at the field until the tax ID is changed.
+   */
+  readonly taxIdRefused: (error: unknown) => boolean;
 }
 
 /**
@@ -60,6 +66,7 @@ export function useNewOrganizationFields(initial: Partial<NewOrganizationValues>
   });
   const [lookupNote, setLookupNote] = useState<string | null>(null);
   const [taxIdChecked, setTaxIdChecked] = useState(false);
+  const [refusedTaxId, setRefusedTaxId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,9 +114,17 @@ export function useNewOrganizationFields(initial: Partial<NewOrganizationValues>
     setTaxIdChecked(true);
     return !taxIdFails(fields);
   };
-  const taxIdError = taxIdChecked && taxIdFails(fields) ? t('panel.field.taxIdChecksum') : null;
+  const taxIdRefused = (error: unknown): boolean => {
+    if (!(error instanceof ApiError) || error.envelope.error.code !== ERROR_CODES.ORGANIZATION_TAX_ID_INVALID) return false;
+    setRefusedTaxId(fields.taxId);
+    return true;
+  };
+  const taxIdError =
+    (taxIdChecked && taxIdFails(fields)) || (refusedTaxId !== null && refusedTaxId === fields.taxId)
+      ? t('panel.field.taxIdChecksum')
+      : null;
 
-  return { fields, channels, lookupNote, set, lookup, taxIdError, checkTaxId };
+  return { fields, channels, lookupNote, set, lookup, taxIdError, checkTaxId, taxIdRefused };
 }
 
 /** The Organization the create routes take, from the fields. */

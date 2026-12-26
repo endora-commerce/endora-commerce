@@ -124,7 +124,12 @@ export function RequestsQueue(): ReactNode {
   const clearFilters = (): void => changeFilters(DEFAULT_QUEUE_FILTERS);
 
   /** Runs a decision on one request; answers the refusal's message, or `null` once it is done. */
-  async function decide(request: AdminRelatedPayerRequest, action: () => Promise<unknown>, success: string): Promise<string | null> {
+  async function decide(
+    request: AdminRelatedPayerRequest,
+    action: () => Promise<unknown>,
+    success: string,
+    saidAtField?: (e: unknown) => boolean,
+  ): Promise<string | null | false> {
     setBusy(request.id);
     try {
       await action();
@@ -132,6 +137,8 @@ export function RequestsQueue(): ReactNode {
       void refresh(true);
       return null;
     } catch (e) {
+      // `false`: a field of the open dialog says the refusal, so nothing is said above it.
+      if (saidAtField?.(e)) return false;
       return errorMessage(e, t('queue.error'));
     } finally {
       setBusy(null);
@@ -146,9 +153,15 @@ export function RequestsQueue(): ReactNode {
   }
 
   /** A dialog's action: its refusal stays in the dialog, beside the answer the operator gave. */
-  async function decideInDialog(request: AdminRelatedPayerRequest, action: () => Promise<unknown>, success: string): Promise<void> {
+  async function decideInDialog(
+    request: AdminRelatedPayerRequest,
+    action: () => Promise<unknown>,
+    success: string,
+    saidAtField?: (e: unknown) => boolean,
+  ): Promise<void> {
     setDialogError(null);
-    const refused = await decide(request, action, success);
+    const refused = await decide(request, action, success, saidAtField);
+    if (refused === false) return;
     if (refused) setDialogError(refused);
     else setDialog(null);
   }
@@ -349,11 +362,12 @@ export function RequestsQueue(): ReactNode {
           busy={busy !== null}
           error={dialogError}
           onClose={() => setDialog(null)}
-          onSubmit={(organization) =>
+          onSubmit={(organization, taxIdRefused) =>
             void decideInDialog(
               dialog.request,
               () => relatedPayersClient.createRequestOrganization(dialog.request.id, { organization }),
               t('queue.status.created', { sender: dialog.request.senderName }),
+              taxIdRefused,
             )
           }
         />
@@ -469,7 +483,7 @@ function CreateRequestOrganizationDialog(props: {
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onSubmit: (organization: ReturnType<typeof newOrganizationBody>) => void;
+  onSubmit: (organization: ReturnType<typeof newOrganizationBody>, taxIdRefused: (error: unknown) => boolean) => void;
 }): ReactNode {
   const t = useTranslation('related_payers');
   const id = useId();
@@ -497,7 +511,7 @@ function CreateRequestOrganizationDialog(props: {
         onSubmit={(event) => {
           event.preventDefault();
           if (!organization.checkTaxId()) return;
-          props.onSubmit(newOrganizationBody(organization.fields));
+          props.onSubmit(newOrganizationBody(organization.fields), organization.taxIdRefused);
         }}
       >
         <DialogError error={props.error} />
