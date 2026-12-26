@@ -263,6 +263,8 @@ export const core = defineMessages({
       'You will pay on collection / delivery. No further action is needed now.',
     'checkout.success.creditLimitHint':
       'This order draws on your organization’s credit limit and is now being processed.',
+    'checkout.success.payerCreditLimitHint':
+      'This order draws on the credit limit of {payer} and is now being processed.',
     'checkout.success.viewOrder': 'View order details',
     'checkout.success.allOrders': 'All orders',
     'checkout.success.continueShopping': 'Continue shopping',
@@ -874,6 +876,8 @@ export const core = defineMessages({
       'Płatność przy odbiorze. Żadne dalsze czynności nie są obecnie wymagane.',
     'checkout.success.creditLimitHint':
       'Zamówienie zostało rozliczone z limitu kredytowego Organizacji i jest obecnie przetwarzane.',
+    'checkout.success.payerCreditLimitHint':
+      'Zamówienie zostało rozliczone z limitu kredytowego płatnika {payer} i jest obecnie przetwarzane.',
     'checkout.success.viewOrder': 'Szczegóły zamówienia',
     'checkout.success.allOrders': 'Wszystkie zamówienia',
     'checkout.success.continueShopping': 'Kontynuuj zakupy',
