@@ -417,7 +417,12 @@ export async function registerCatalogPublicRoutes(
       markPersonalisedPricing(reply, ctx.audience);
       // Issue #3164 — its links and the lines of a set carry their rates too.
       const vatRates = vatRatesFor(ctx, request.log);
-      const found = await queryService.getProductByIdOrSlug(request.params.idOrSlug, { ...ctx, vatRates });
+      const found = await queryService.getProductByIdOrSlug(
+        request.params.idOrSlug,
+        { ...ctx, vatRates },
+        // Issue #3088 — a slug a document stored may be one the product had before.
+        { formerSlug: query.formerSlug === 'accept' },
+      );
       const product = (await withVatRates([found], vatRates))[0] ?? found;
       // Issue #3160 — with the rate known, the offer states the price the page shows.
       product.structuredDataJsonLd = withProductOfferJsonLd(product);

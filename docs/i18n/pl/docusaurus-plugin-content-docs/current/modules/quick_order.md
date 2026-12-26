@@ -25,9 +25,10 @@ sprawdzane względem katalogu:
   wtedy, gdy pasuje dokładnie jeden wariant dostępny do zakupu.
 - Komórki mogą być rozdzielone przecinkami, średnikami albo tabulatorami: import używa separatora,
   z którym wiersz nagłówka zawiera obie wymagane kolumny, więc arkusz zapisany jako CSV ze
-  średnikami jest czytany tak samo jak zapisany z przecinkami.
+  średnikami jest czytany tak samo jak zapisany z przecinkami. Puste wiersze, znacznik BOM i pierwszy
+  wiersz `sep=;` z Excela są pomijane.
 - Plik bez użytecznego wiersza nagłówka dostaje w odpowiedzi `summary.missingHeader: true`, a każdy
-  jego wiersz jest odrzucany jako `malformed_row`. Podgląd kupującego i operatora prosi wtedy
+  jego wiersz, także pierwszy, jest odrzucany jako `malformed_row`. Podgląd kupującego i operatora prosi wtedy
   o pierwszy wiersz z nazwami kolumn `sku` i `quantity`, rozdzielonymi tak samo jak wiersze.
 - Odpowiedź dzieli wiersze na `recognized` i `rejected` (każdy odrzucony z powodem: `sku_missing`,
   `quantity_invalid`, `product_not_found`, `product_archived`, `malformed_row`,
