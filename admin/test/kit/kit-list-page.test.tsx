@@ -97,6 +97,8 @@ describe('ListPage', () => {
   it('mounts the count live region before it has text, and announces loading through it', () => {
     const { rerender } = renderWithI18n(wrap(<Harness load={{ kind: 'loading' }} total={0} />), en);
     const status = screen.getByRole('status');
+    // On a phone the count has a row of its own: beside it, the filters had no room (#3277).
+    expect(status).toHaveClass('max-sm:w-full');
     expect(status).toHaveTextContent(core['common.state.loading']!);
     expect(screen.getByTestId('list-page-skeleton')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.getByTestId('list-page-skeleton').closest('[aria-busy="true"]')).not.toBeNull();

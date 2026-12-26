@@ -125,7 +125,8 @@ export function Deletions(): ReactNode {
     },
     {
       id: 'undo',
-      header: <span className="sr-only">{t('deletions.column.undo')}</span>,
+      header: t('deletions.column.undo'),
+      headerHidden: true,
       className: 'text-right',
       render: (row) =>
         canWrite && row.undoStatus !== 'reverted' ? (

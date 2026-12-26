@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { richText } from '../../../../lib/account/labels';
 import { tForLocale } from '../../../../lib/i18n/messages';
-import { LocalizedLink } from '../../../../lib/i18n/localized-link';
+import { LocalizedForm, LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { GUEST_RESEND_AFTER_MS, RETURNS_GUEST_PENDING_COOKIE, decodeGuestPending } from '../../../../lib/returns/guest';
 import { getServerContext } from '../../../../lib/server-context';
 import { ResendButton } from '../../../../components/returns/ResendButton';
@@ -50,7 +50,7 @@ export default async function GuestSentPage({
       )}
       <p className="b2b-auth__hint">{t('returns.guest.sent.hint')}</p>
       {sent ? (
-        <form method="post" action="/returns/guest/request" className="b2b-auth__form">
+        <LocalizedForm method="post" action="/returns/guest/request" className="b2b-auth__form">
           <input type="hidden" name="origin" value="sent" />
           <input type="hidden" name="email" value={sent.email} />
           {params.wait === '1' ? (
@@ -65,7 +65,7 @@ export default async function GuestSentPage({
             countdown={t('returns.guest.sent.countdown')}
             ready={t('returns.guest.sent.ready')}
           />
-        </form>
+        </LocalizedForm>
       ) : null}
       <p className="b2b-auth__hint">
         <LocalizedLink href="/returns/guest">{t(sent ? 'returns.guest.sent.other' : 'returns.guest.sent.enterAgain')}</LocalizedLink>

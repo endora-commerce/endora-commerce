@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { MessageKey } from '../../lib/i18n/messages';
+import { LocalizedForm } from '../../lib/i18n/localized-link';
 import { CartSubmitButton } from '../CartSubmitButton';
 
 /**
@@ -30,7 +31,7 @@ export function GuestLinkRequestForm({
   submit: MessageKey;
 }): ReactNode {
   return (
-    <form method="post" action="/returns/guest/request" className="b2b-auth__form" noValidate>
+    <LocalizedForm method="post" action="/returns/guest/request" className="b2b-auth__form" noValidate>
       <input type="hidden" name="origin" value={origin} />
       {from ? <input type="hidden" name="from" value={from} /> : null}
       <div className="b2b-auth__field">
@@ -66,6 +67,6 @@ export function GuestLinkRequestForm({
         label={t(submit)}
         pendingLabel={t('returns.guest.entry.sending')}
       />
-    </form>
+    </LocalizedForm>
   );
 }
