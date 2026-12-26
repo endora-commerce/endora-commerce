@@ -315,6 +315,7 @@ export const manifest = defineModuleManifest({
         { key: 'buyer.email', label: 'Buyer e-mail', sampleValue: 'anna.kowalska@example.com' },
         { key: 'organization.name', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'cart.id', label: 'Cart ID', sampleValue: '…' },
+        { key: 'cart.url', label: 'Link to the cart in the store', sampleValue: 'https://shop.example.com/organization/carts/…' },
       ],
     },
     {
@@ -328,6 +329,7 @@ export const manifest = defineModuleManifest({
         { key: 'buyer.email', label: 'Buyer e-mail', sampleValue: 'anna.kowalska@example.com' },
         { key: 'organization.name', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'cart.id', label: 'Cart ID', sampleValue: '…' },
+        { key: 'cart.url', label: 'Link to the cart in the store', sampleValue: 'https://shop.example.com/cart' },
       ],
     },
     {
@@ -343,6 +345,7 @@ export const manifest = defineModuleManifest({
         { key: 'buyer.email', label: 'Buyer e-mail', sampleValue: 'anna.kowalska@example.com' },
         { key: 'organization.name', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'cart.id', label: 'Cart ID', sampleValue: '…' },
+        { key: 'cart.url', label: 'Link to the cart in the store', sampleValue: 'https://shop.example.com/cart' },
       ],
     },
   ],

@@ -31,6 +31,8 @@ export interface PayerOrderEmailDeps {
   readonly permissions: Pick<OrganizationPermissionPort, 'rolesHolding'>;
   /** The language of the messages about an order, the buyer's as the payer's (issue #3346). */
   readonly emailLanguage: OrderEmailLanguagePort;
+  /** The absolute address of a storefront page of a store, in a language (issue #3372). */
+  readonly storefrontPage: (salesChannelId: string, path: string, language: string) => Promise<string>;
   readonly log: (message: string, context: Record<string, unknown>) => void;
 }
 
@@ -67,7 +69,11 @@ export async function sendPayerOrderEmails(
   const variables = {
     buyer: { name: buyer?.name ?? '' },
     payer: { name: payer?.name ?? '' },
-    order: { number: order.businessId, total: `${order.total} ${order.currency}` },
+    order: {
+      number: order.businessId,
+      total: `${order.total} ${order.currency}`,
+      url: await deps.storefrontPage(order.salesChannelId, `/paid-orders/${encodeURIComponent(order.id)}`, language),
+    },
   };
 
   for (const recipient of recipients) {

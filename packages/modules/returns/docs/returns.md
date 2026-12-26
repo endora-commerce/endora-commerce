@@ -212,7 +212,9 @@ The shop's own copy (*New return or complaint*) is always in the channel's defau
 - **Links** — a link in an e-mail to a customer or a guest opens the shop of the case's own
   sales channel: its **Storefront URL** (`sales_channels.storefront_url`), or
   `STOREFRONT_BASE_URL` when the channel has none or the value is not an http(s) address. The page opens in the
-  language of the e-mail.
+  language of the e-mail. The e-mails about a customer's case have a button to the
+  case, and the shop's own copy has one to the case in the admin panel while
+  `ADMIN_BASE_URL` is set. A text you saved yourself stays as you wrote it.
 - **Admin bell** — every active administrator who may view returns
   (`returns:read`) gets one bell entry per new case, naming its kind, reference and
   filing date and linking to it. The entry names no customer or organization.

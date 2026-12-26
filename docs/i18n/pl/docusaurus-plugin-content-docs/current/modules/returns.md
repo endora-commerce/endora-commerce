@@ -195,7 +195,9 @@ Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku ka
 - **Odnośniki** — odnośnik w wiadomości do klienta albo gościa otwiera sklep kanału sprzedaży tej
   sprawy: jego **Storefront URL** (`sales_channels.storefront_url`), a gdy kanał go nie ma albo
   wartość nie jest adresem http(s), `STOREFRONT_BASE_URL`. Strona otwiera się w języku
-  wiadomości.
+  wiadomości. E-maile o sprawie klienta mają przycisk do tej sprawy, a kopia dla sklepu przycisk do
+  sprawy w panelu administracyjnym, gdy ustawiony jest `ADMIN_BASE_URL`. Treść, którą zapisano
+  samodzielnie, pozostaje bez zmian.
 - **Dzwonek w panelu** — każdy aktywny administrator, który może przeglądać zwroty (`returns:read`),
   dostaje jeden wpis na nową sprawę z jej rodzajem, oznaczeniem i datą złożenia oraz odnośnikiem do
   niej. Wpis nie podaje klienta ani organizacji. Gdy moduł **Admin notifications** (`admin_notifications`) jest

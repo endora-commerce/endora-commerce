@@ -147,6 +147,8 @@ describe('related_payers — payer requests (US4)', () => {
     await drainOutbox(h);
     const received = mailsOf(id, 'related_payer_request_received');
     expect(received.map((m) => m.to)).toEqual([y.email]);
+    // Issue #3372 — the button opens *Payers* in the account.
+    expect(received[0]!.html).toMatch(/href="http[^"]*\/payers"/);
     expect(mailer.sent.filter((m) => m.to === 'payer-contact@example.com')).toHaveLength(0);
     const entries = await customerNotificationsOf(h.em(), y.customerAccountId);
     expect(entries.find((e) => e.subject_id === id)).toMatchObject({ kind: 'related_payers.request_received' });

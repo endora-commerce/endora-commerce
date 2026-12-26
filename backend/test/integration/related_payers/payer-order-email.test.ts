@@ -96,7 +96,11 @@ describe('related_payer_order_placed (FR-074)', () => {
     expect(sent.map((m) => m.to).sort()).toEqual([people!.admin, people!.viewer].sort());
     const language = await channelLanguage(orderId);
     const expected = language.startsWith('pl') ? /Zamówienie/ : /Order/;
-    for (const message of sent) expect(message.subject).toMatch(expected);
+    for (const message of sent) {
+      expect(message.subject).toMatch(expected);
+      // Issue #3372 — the button opens the order among *Orders we pay for*.
+      expect(message.html).toMatch(new RegExp(`href="http[^"]*/paid-orders/${orderId}"`));
+    }
   });
 
   it('off: nobody in the payer is written to', async () => {

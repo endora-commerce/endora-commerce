@@ -8,6 +8,7 @@ import {
   relatedPayerDailyRequestLimitSchema,
   relatedPayerRequestTtlDaysSchema,
   relatedPayerUnregisteredModeSchema,
+  storefrontPagePathFor,
   type AddressReadPort,
   type AdminNotificationRecordPort,
   type CustomerNotificationRecordPort,
@@ -191,6 +192,20 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   });
 
+  const storefrontOrigin = (salesChannelId: string): Promise<string> =>
+    createStorefrontAddressResolver(
+      (channelId) => settings.get('sales_channels.storefront_url', channelId, z.string()),
+      ctx.cradle<RelatedPayersCradle>().storefrontBaseUrl,
+    )(salesChannelId);
+  // Issue #3372 — where an e-mail's button leads: the store's own storefront, in the message's language.
+  const storefrontPage = async (salesChannelId: string, path: string, language: string): Promise<string> => {
+    const [origin, channel] = await Promise.all([
+      storefrontOrigin(salesChannelId),
+      lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId),
+    ]);
+    return `${origin}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}`;
+  };
+
   // FR-045, FR-102 — the expiry sweep's pass; FR-025, FR-042, FR-045, FR-050 — what the
   // outbox rows of the request and revoke Commands deliver.
   ctx.di.register({
@@ -210,6 +225,7 @@ export function registerModule(ctx: ModuleContext): void {
               const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
               return salesChannelId ? channels.getById(salesChannelId) : channels.getSystemDefault();
             },
+            storefrontPage,
             // Both owners are switchable and only degrade this module: presence is asked in front
             // of each port, never caught behind it (D-60).
             centre: () =>
@@ -241,11 +257,7 @@ export function registerModule(ctx: ModuleContext): void {
             language: async (salesChannelId) =>
               (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId))
                 ?.defaultLanguage ?? 'en-US',
-            storefrontOrigin: (salesChannelId) =>
-              createStorefrontAddressResolver(
-                (channelId) => settings.get('sales_channels.storefront_url', channelId, z.string()),
-                ctx.cradle<RelatedPayersCradle>().storefrontBaseUrl,
-              )(salesChannelId),
+            storefrontOrigin,
             channelEnabled,
             log: (message, context) => ctx.log.warn(context, message),
           }),
@@ -461,6 +473,7 @@ export function registerModule(ctx: ModuleContext): void {
           organizations,
           permissions,
           emailLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
+          storefrontPage,
           log: (message, context) => ctx.log.warn(context, message),
         },
         orderId,

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderDirectives } from '@endora-commerce/email-components/directives/directive-engine';
+import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
+import { renderEmailHtml } from '@endora-commerce/email-components/render/render-email-html';
+import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
 import { buildReturnAuthorizedEmail } from './return-authorized.js';
 import { buildReturnRejectedEmail } from './return-rejected.js';
 import {
@@ -31,6 +34,13 @@ const DECLARED: Record<string, { defaults: typeof RETURN_NEW_CASE_DEFAULT; varia
 };
 
 const LANGUAGES = ['en-US', 'pl-PL'];
+const LINK = 'https://shop.example.com/page-1';
+
+/** Both parts of a default body as they are sent, the shared header and footer left out. */
+function renderBody(defaults: { defaultContent: Record<string, unknown> }, language: string, context: Record<string, unknown>) {
+  const tree = (defaults.defaultContent as { languages: Record<string, PuckDataTree> }).languages[language]!;
+  return { html: renderDirectives(renderEmailHtml(tree), context), text: renderDirectives(renderEmailText(tree), context) };
+}
 
 /** Every `{{var x}}` and `{{if x}}` a text names. */
 function namedVariables(text: string): Set<string> {
@@ -144,5 +154,30 @@ describe('the accepted and declined e-mails name the kind of the case (#3347)', 
     expect(rejected.subject).toBe('Your complaint was declined');
     expect(`${accepted.text}${rejected.text}`).not.toContain('return request');
     expect(buildReturnAuthorizedEmail({ ...base, rmaNumber: 'RMA-7', kind: 'return' }).subject).toBe('Your return RMA-7 was approved');
+  });
+});
+
+/** Issue #3372 — the address is behind a button; only the plain text part spells it out. */
+describe('the link to the case is a button (#3372)', () => {
+  const EMAILS = [
+    ['return_new_case', RETURN_NEW_CASE_DEFAULT, 'adminCaseUrl'],
+    ['return_submitted', RETURN_SUBMITTED_DEFAULT, 'caseUrl'],
+    ['return_comment_added', RETURN_COMMENT_ADDED_DEFAULT, 'caseUrl'],
+    ['return_status_entered', RETURN_STATUS_ENTERED_DEFAULT, 'caseUrl'],
+  ] as const;
+
+  it.each(EMAILS)('%s', (_code, defaults, variable) => {
+    for (const language of LANGUAGES) {
+      const { html, text } = renderBody(defaults, language, { [variable]: LINK });
+      const links = [...html.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/g)];
+      expect(links.map((link) => link[1])).toEqual([LINK]);
+      expect(links[0]![2]).toMatch(/^\p{L}[\p{L} ]+$/u);
+      expect(html.replace(/<[^>]+>/g, '')).not.toContain(LINK);
+      expect(text).toContain(LINK);
+    }
+  });
+
+  it.each(EMAILS)('%s has no button while its address is empty', (_code, defaults, variable) => {
+    for (const language of LANGUAGES) expect(renderBody(defaults, language, { [variable]: '' }).html).not.toContain('<a ');
   });
 });

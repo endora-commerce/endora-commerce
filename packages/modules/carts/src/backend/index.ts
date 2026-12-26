@@ -6,6 +6,7 @@ import {
   CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT,
   CUSTOMER_ACCOUNT_ORGANIZATION_ROLE_CHANGED_EVENT,
   createProductTaxRateResolver,
+  storefrontPagePathFor,
   type CustomerAccountOrganizationChangedEvent,
   type CustomerAccountOrganizationRoleChangedEventV1,
   type OrganizationPermissionPort,
@@ -37,7 +38,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CartPlacementApplyPort } from '../ports/index.js';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { currentSalesChannel, effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
+import { createStorefrontAddressResolver, currentSalesChannel, effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import { providePricingSubjectResolver } from '@endora-commerce/platform/http';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory, RequireCustomerGuard } from '@endora-commerce/platform/kernel';
@@ -82,6 +83,7 @@ import { CartAuditEntry } from './entities/cart-audit-entry.entity.js';
 import { CartItem } from './entities/cart-item.entity.js';
 import { Cart } from './entities/cart.entity.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { z } from 'zod';
 import {
   CARTS_MERGE_PARTICIPATION_KEY,
   CartOrganizationMergeParticipant,
@@ -149,6 +151,8 @@ export interface CartsCradle {
   /** A port `auth` provides — read per request, never captured. */
   readonly requireCustomer: RequireCustomerGuard;
   readonly settingsReadPort: SettingsReadPort;
+  /** The deployment's storefront, for a channel without its own **Storefront URL**. */
+  readonly storefrontBaseUrl: string;
   /**
    * Feature 075, Phase C — the six ports every service here used to reach by
    * importing another module's class or entity. Each is a contract type from
@@ -278,6 +282,20 @@ export function registerModule(ctx: ModuleContext): void {
               permissions: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
               channelById: (salesChannelId) =>
                 lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId),
+              // Issue #3372 — the button's address: the store's own storefront, in the message's language.
+              storefrontPage: async (salesChannelId, path, language) => {
+                const cradle = ctx.cradle<CartsCradle>();
+                const [base, channel] = await Promise.all([
+                  createStorefrontAddressResolver(
+                    (channelId) => cradle.settingsReadPort.get('sales_channels.storefront_url', channelId, z.string()),
+                    cradle.storefrontBaseUrl,
+                  )(salesChannelId),
+                  salesChannelId
+                    ? lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId)
+                    : null,
+                ]);
+                return `${base}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}`;
+              },
               log: (message, context) => ctx.log.warn(context, message),
             }),
           ),
