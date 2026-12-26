@@ -64,20 +64,35 @@ describe('GET /api/v1/admin/newsletter/subscribers?customerAccountId', () => {
   it("tells the dialog what the account owns and, apart from it, what has only its address", async () => {
     const subscriptions = async (id: string) =>
       h.app.inject({ method: 'GET', url: `/api/v1/admin/newsletter/accounts/${id}/subscriptions`, cookies: ADMIN });
+    // An account of this test's own: the shared one's address may have a subscriber of another file.
+    const em = h.em();
+    const shared = await em.findOneOrFail(CustomerAccount, { id: TEST_CUSTOMER_ID });
+    const email = `${marker}-customer@example.com`;
+    const account = em.create(CustomerAccount, {
+      organizationId: shared.organizationId,
+      organizationRoleId: shared.organizationRoleId,
+      email,
+      passwordHash: 'x'.repeat(60),
+      firstName: 'Same',
+      lastName: 'Address',
+    });
+    await em.persist(account).flush();
+    const setOwner = (id: string) =>
+      h.em().getConnection().execute('update newsletter_subscribers set customer_account_id = ? where id = ?', [id, owned]);
     const read = async () => {
-      const res = await subscriptions(TEST_CUSTOMER_ID);
+      const res = await subscriptions(account.id);
       expect(res.statusCode, res.body).toBe(200);
       return customerNewsletterSubscriptionsSchema.parse((res.json() as { data: unknown }).data);
     };
-    const { email } = await h.em().findOneOrFail(CustomerAccount, { id: TEST_CUSTOMER_ID });
-    const before = await read();
-    expect(before.owned.map((item) => item.id)).toContain(owned);
-    expect(before.sameAddress).toBeNull();
-
     const setAddress = (from: string, to: string) =>
       h.em().getConnection().execute('update newsletter_subscribers set email = ? where email = ?', [to, from]);
-    await setAddress(`${marker}-ownerless@example.com`, email);
     try {
+      await setOwner(account.id);
+      const before = await read();
+      expect(before.owned.map((item) => item.id)).toEqual([owned]);
+      expect(before.sameAddress).toBeNull();
+
+      await setAddress(`${marker}-ownerless@example.com`, email);
       const after = await read();
       expect(after.sameAddress?.id).toBe(ownerless);
       expect(after.owned.map((item) => item.id)).not.toContain(ownerless);
@@ -89,6 +104,8 @@ describe('GET /api/v1/admin/newsletter/subscribers?customerAccountId', () => {
     } finally {
       await h.em().getConnection().execute(`update newsletter_subscribers set status = 'active' where id in (?, ?)`, [owned, ownerless]);
       await setAddress(email, `${marker}-ownerless@example.com`);
+      await setOwner(TEST_CUSTOMER_ID);
+      await h.em().getConnection().execute('delete from customer_accounts where id = ?', [account.id]);
     }
     expect((await subscriptions(randomUUID())).statusCode).toBe(404);
     expect((await subscriptions('nobody')).statusCode).toBeGreaterThanOrEqual(400);
