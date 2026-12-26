@@ -88,7 +88,7 @@ const defaultOrderEmailLog: OrderEmailLog = (message, context): void => {
 export async function sendOrderTransactionalEmail(
   em: EntityManager,
   sender: TransactionalEmailSender,
-  order: Pick<Order, 'salesChannelId'>,
+  order: Pick<Order, 'salesChannelId' | 'language'>,
   input: {
     orderId: string;
     code: string;
@@ -101,12 +101,14 @@ export async function sendOrderTransactionalEmail(
      * Absent, `orderEmailLanguage` decides.
      */
     language?: string;
+    /** The `preferredLanguage` of the account that placed the order, for that decision. */
+    buyerLanguage: string | null | undefined;
   },
   log?: OrderEmailLog,
 ): Promise<OrderEmailResult> {
   const context: OrderEmailContext = { orderId: input.orderId, code: input.code };
   try {
-    const language = input.language ?? (await orderEmailLanguage(em, order));
+    const language = input.language ?? (await orderEmailLanguage(em, order, input.buyerLanguage));
     const outcome = await sender.send({
       code: input.code,
       salesChannelId: order.salesChannelId,

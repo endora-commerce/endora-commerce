@@ -8,6 +8,7 @@ import {
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
 import { assignOrganizationChannels } from '../../helpers/sales-channel-access.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Feature 154, US4 (T053) — a business registered on a storefront gets exactly
@@ -29,7 +30,7 @@ function registration(): Record<string, unknown> {
   return {
     organization: {
       name: `Registration channel ${stamp}`,
-      taxId: `PL${stamp}`,
+      taxId: `PL${uniqueNip()}`,
       registeredAddress: {
         street: 'ul. Testowa 1',
         city: 'Warszawa',

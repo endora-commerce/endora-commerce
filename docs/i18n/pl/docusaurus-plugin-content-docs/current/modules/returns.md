@@ -16,6 +16,8 @@ Trasy administracyjne są chronione przez `returns:read` (odczyt) i `returns:wri
 sprawy pokazuje *Autoryzuj i nadaj numer RMA*, *Odrzuć* i *Przenieś do …* tylko tam, gdzie pozwala na to graf statusów,
 a bez `returns:write` służy tylko do odczytu. Zamówienie jest linkiem dla osoby z uprawnieniem
 `orders:read`, a faktura korygująca dla osoby z `invoices:read`.
+Zgłoszenie odrzuca tylko przycisk *Odrzuć*, który pyta o powód, a sprawę z widocznym formularzem
+rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do …*.
 
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
@@ -170,6 +172,10 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   statusu początkowego działa tylko przy późniejszym przejściu w niego. Oznaczenie statusu niczego nie
   wysyła do spraw, które już go mają. *Authorized* i *Rejected* nie można oznaczyć: wysyłają własną
   wiadomość, więc klient dostaje jedną wiadomość na przejście.
+- **Zwrot czy reklamacja** — *Akceptacja zwrotu lub reklamacji* i *Odrzucenie zwrotu lub
+  reklamacji* nazywają to, co zgłosił klient. Ich teksty wybierają słowa przez
+  `{{if isReturn}}…{{/if}}` i `{{if isComplaint}}…{{/if}}`; tekst zapisany przez Ciebie
+  zostaje bez zmian.
 - **Język wartości** — wiadomości są wysyłane w domyślnym języku kanału sprzedaży sprawy. Rodzaj
   (*Zwrot* / *Reklamacja*) jest odczytywany z tłumaczeń tego modułu w głównym języku tego języka,
   o ile jest on włączony na ekranie Języki, więc stosowane jest Twoje tłumaczenie z ekranu
@@ -417,33 +423,35 @@ reguła ich nie przepuści.
 
 ## Reset danych demo {#demo-reset}
 
-`demo reset` usuwa sprawy zwrotów organizacji demo razem z wierszami ich załączników, a także
+`demo reset` usuwa sprawy zwrotów organizacji demo razem z ich załącznikami, a także
 nieprzypisane przesłane pliki organizacji demo (pliki wysłane, ale nigdy niedołączone do sprawy).
-**Pliki, na które wskazują te wiersze, zostają w magazynie obiektów: reset nie usuwa żadnego z
-nich.** Zanim wiersze zostaną usunięte, reset liczy te pliki, a jego raport podaje je w wierszu
-dotyczącym spraw zwrotów: backend magazynu, prefiks klucza i liczbę plików, wraz z tym, ile z nich
-to nieprzypisane przesłane pliki. Na przykład:
+Wiersze są usuwane w transakcji resetu. Pliki, na które wskazują, są usuwane z magazynu obiektów
+po zatwierdzeniu resetu, więc reset, który został odrzucony, nie usuwa żadnego pliku.
+
+Raport podaje te pliki w wierszu dotyczącym spraw zwrotów, a na końcu mówi, co się z nimi stało.
+Na przykład:
 
 ```text
-return cases of the demo organisation; 3 attachment files left in storage, not deleted: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+return cases of the demo organisation; 3 attachment files to remove from storage: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+
+Files in storage:
+  returns — 2 removed, 1 left
+      left: local returns/guest/<attachmentId> — <reason>
 ```
 
-Plik klienta jest zapisany jako `returns/<organizationId>/<attachmentId>`, plik gościa jako
-`returns/guest/<attachmentId>`. Wiersze bez zapisanego pliku oraz stare wiersze wskazujące na zasób
-biblioteki mediów nie są liczone. Gdy demo nie zostawiło żadnego pliku, wiersz raportu zawiera samą
-nazwę sekcji.
+Plik zostaje, gdy magazyn jest nieosiągalny albo gdy moduł zwrotów lub biblioteka mediów są
+wyłączone. Sam reset i tak się powiódł. Jego raport jest wtedy jedynym śladem po pliku: ponowny
+reset go nie znajdzie, bo wiersza już nie ma. Usuń go ręcznie, w backendzie i pod kluczem, które
+podaje ta linia:
 
-Pliki usuń ręcznie po zakończeniu resetu, w backendzie i pod prefiksem klucza, które podaje wiersz
-raportu:
+- `local` — w katalogu bazowym biblioteki mediów (ustawienie `assets.local.base_dir`).
+- `s3` — w buckecie ustawionym w `assets.s3.bucket`.
+- `gcs` — w buckecie ustawionym w `assets.gcs.bucket`.
 
-- `local` — katalog `returns/` w katalogu bazowym biblioteki mediów (ustawienie
-  `assets.local.base_dir`).
-- `s3` — obiekty pod prefiksem klucza `returns/` w buckecie ustawionym w `assets.s3.bucket`.
-- `gcs` — obiekty pod prefiksem klucza `returns/` w buckecie ustawionym w `assets.gcs.bucket`.
-
-Ustawienia `assets.s3.prefix` i `assets.gcs.prefix` nie dotyczą tych kluczy. Usuwaj tylko prefiksy
-podane w raporcie: pod `returns/guest/` są też pliki spraw prawdziwych gości, więc usuń stamtąd
-tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
+Ustawienia `assets.s3.prefix` i `assets.gcs.prefix` nie dotyczą tych kluczy. Pliki pozostawione
+przez resety z wcześniejszych wydań zostają na miejscu; ich prefiksy podają raporty tamtych
+resetów. Pod `returns/guest/` są też pliki spraw prawdziwych gości, więc usuń stamtąd tylko pliki,
+których nie wskazuje już żaden wiersz `return_case_attachments`.
 
 ## Najważniejsze zachowania
 

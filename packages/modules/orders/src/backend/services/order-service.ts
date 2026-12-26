@@ -3,12 +3,15 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   ORDER_PAYMENT_STATUS_CHANGED_EVENT,
+  accountMessageLanguage,
   compareDecimals,
   lineAmountHalfUp,
   moneySum,
   orderAwaitsTransfer,
   organizationCompanyTaxId,
   resolveScopeLanguage,
+  sameTaxId,
+  taxIdProblem,
   roundHalfUp,
   type CartSnapshot,
   type CustomFieldCarryPort,
@@ -578,6 +581,31 @@ export function billingCompanyData(
   };
 }
 
+/**
+ * Issue #3292 — `422 ORDER_BILLING_TAX_ID_INVALID` when the buyer typed a Polish tax id at checkout
+ * whose check digit does not match (`taxIdProblem`, the rule the checkout form runs too), before
+ * anything is written. Never checked: an empty field (the Organization's default applies), the
+ * Organization's stored id re-sent as that default however it is written, and the id of a named
+ * payer, which is the payer's stored one. The country is the billing address's.
+ */
+export function assertBillingTaxId(
+  org: Pick<OrganizationRecord, 'isPersonal' | 'taxId'>,
+  req: Pick<PlaceOrderRequest, 'billingTaxId'>,
+  payerNamed: boolean,
+  billingCountry: string,
+): void {
+  if (payerNamed) return;
+  const typed = req.billingTaxId?.trim();
+  if (!typed) return;
+  if (sameTaxId(organizationCompanyTaxId(org) ?? null, typed)) return;
+  const problem = taxIdProblem({ taxId: typed, country: billingCountry });
+  if (problem === null) return;
+  throw new HttpError(422, ERROR_CODES.ORDER_BILLING_TAX_ID_INVALID, 'Check the tax ID: the last digit does not match.', {
+    field: 'billingTaxId',
+    problem,
+  });
+}
+
 /** A basket with no claim, or a claim nothing can vouch for: no source, no exemption. */
 const NO_QUOTE_REQUEST_SOURCE: QuoteRequestSourceAssessment = Object.freeze({
   sourceQuoteRequestId: null,
@@ -765,7 +793,7 @@ export class OrderService {
       translate?: OrdersTranslate;
       /**
        * The `core` bundle (`_i18n`'s `adminI18nService`), from which the order
-       * e-mail takes its totals and address labels in the channel's language
+       * e-mail takes its totals and address labels in the order's language
        * (issue #2457). Absent, `email-components`' English or Polish.
        */
       translateCore?: OrdersTranslate;
@@ -922,8 +950,8 @@ export class OrderService {
     // admin-editable template; otherwise fall through to the legacy builder.
     const sender = this.getTransactionalEmailSender?.();
     if (sender) {
-      const language = await orderEmailLanguage(em, order);
-      // Issue #2457 — the totals and address labels in the channel's language
+      const language = await orderEmailLanguage(em, order, customer.preferredLanguage);
+      // Issue #2457 — the totals and address labels in the order's language
       // and wording, as the in-code builder's sentences are below.
       const labels = await resolveOrderTotalsLabels(this.translateCore, language, order.salesChannelId);
       const transfer = await this.confirmationTransferDetails(order);
@@ -972,7 +1000,7 @@ export class OrderService {
       );
       const messageId = `order_confirmation:${order.id}`;
       const meta = { kind: 'order_confirmation', orderId: order.id };
-      // The channel language is already resolved above for the variables, so it
+      // The order's language is already resolved above for the variables, so it
       // is handed to the helper rather than read a second time.
       const result = await sendOrderTransactionalEmail(em, sender, order, {
         orderId: order.id,
@@ -982,6 +1010,7 @@ export class OrderService {
         variables,
         meta,
         language,
+        buyerLanguage: customer.preferredLanguage,
       });
       if (this.confirmationRecipients) {
         let extra: string[] = [];
@@ -1006,6 +1035,7 @@ export class OrderService {
             variables,
             meta,
             language,
+            buyerLanguage: customer.preferredLanguage,
           });
         }
       }
@@ -1020,7 +1050,7 @@ export class OrderService {
       (await this.neighbours.deliveryMethodRead()?.findById(order.deliveryMethodId)) ?? null;
     const shippingRendererKey =
       this.shippingAdapters?.get(deliveryMethod?.adapter ?? '')?.renderers?.email ?? null;
-    const language = await orderEmailLanguage(em, order);
+    const language = await orderEmailLanguage(em, order, customer.preferredLanguage);
     // Spec 206 (FR-008 c) — the buyer's e-mail about an order on a channel:
     // that channel's wording, whatever request (or none) this runs in.
     const prose = await resolveOrderConfirmationProse(this.translate, language, order.salesChannelId);
@@ -2105,6 +2135,12 @@ export class OrderService {
        */
       atChannelDefaultLanguage?: boolean | undefined;
       /**
+       * Issue #3346 — the channel language an API request asked for: the one the order
+       * records and names its lines and methods in, without judging the lines in it (the
+       * API intake judges them at the channel's default). `languageTag` wins over it.
+       */
+      askedLanguage?: string | undefined;
+      /**
        * `specs/202-product-visibility-rules/` FR-091 (Q3 a) — admit every basket line whose
        * product only the channel's website rule leaves out, judged as if it were on the channel
        * (`ProductAvailabilityScope.admitRuleExcluded`). This module's own admin create path only.
@@ -2372,6 +2408,18 @@ export class OrderService {
           },
           options?.languageTag ?? (options?.atChannelDefaultLanguage ? undefined : options?.language),
         );
+        // Issue #3346 — the language the order is placed in: recorded on it, and the one its
+        // products' and methods' names are stored in. The storefront request's; without one (an
+        // operator, an API key that asks for none, a job) the buyer's account language when the
+        // channel offers it, else the channel's default. Not always the language above, which the
+        // lines are judged in: an operator's order is judged at the channel's default (N2).
+        const placedLanguage = options?.languageTag
+          ? orderLanguage
+          : (options?.askedLanguage ??
+            accountMessageLanguage(
+              orderChannel,
+              (await this.neighbours.customerAccountRead.findById(ctx.customerAccountId))?.preferredLanguage,
+            ));
         //
         // `specs/202-product-visibility-rules/` FR-090 — the quote source is vouched **before** the
         // catalogue read, because the vouched quote decides which lines that read admits: a product
@@ -2408,7 +2456,7 @@ export class OrderService {
         const namesAtOrder = await this.#namesAt(
           catalogue.products.map((p) => p.id),
           orderChannel.id,
-          orderLanguage,
+          placedLanguage,
         );
         // Issue #167 — owner ruling of 2026-11-02: a basket priced at a quote
         // whose validity has ended cannot be ordered; a new quote must be issued.
@@ -2445,6 +2493,7 @@ export class OrderService {
         if (!delivery || !billing) {
           throw new HttpError(403, ERROR_CODES.ADDRESS_NOT_OWNED, 'Address does not belong to the caller organization.');
         }
+        assertBillingTaxId(org, req, payer !== null, billing.country);
 
         // The Organization's method allow-lists. The storefront catalogues list
         // only the allowed methods; this is the refusal behind that listing, for
@@ -2823,6 +2872,7 @@ export class OrderService {
           organizationId: ctx.organizationId,
           placedByCustomerAccountId: ctx.customerAccountId,
           salesChannelId: channel.id,
+          language: placedLanguage,
           // In the row the transaction commits, so every subscriber of
           // `order.created.v1` that re-reads the Order after the commit — the
           // quote desk's completion and CRM's linking both do — sees it at the
@@ -2888,13 +2938,13 @@ export class OrderService {
           deliveryMethodId: deliveryMethod.id,
           deliveryMethodSnapshot: {
             code: deliveryMethod.code,
-            name: pickMethodName(deliveryMethod.name, orderLanguage),
+            name: pickMethodName(deliveryMethod.name, placedLanguage),
             cost: Number(deliveryMethod.cost),
           },
           paymentMethodId: paymentMethod.id,
           paymentMethodSnapshot: {
             code: paymentMethod.code,
-            name: pickMethodName(paymentMethod.name, orderLanguage),
+            name: pickMethodName(paymentMethod.name, placedLanguage),
             kind: paymentMethod.kind,
             adapter: paymentMethod.adapter,
             additionalPrice: paymentSurcharge,

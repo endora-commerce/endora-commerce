@@ -12,6 +12,7 @@ import {
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { manifest as organizationsManifest } from '../../../../packages/modules/organizations/src/manifest.js';
 import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/188-policy-points/` — the organization moderation policy, measured
@@ -86,7 +87,7 @@ async function register(
     payload: {
       organization: {
         name: `Moderation 188 ${label} ${stamp}`,
-        taxId: options.taxId ?? `PL7${stamp}`,
+        taxId: options.taxId ?? `PL${uniqueNip()}`,
         registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
       },
       firstUser: { email, password: 'a-very-strong-password-123!', firstName: 'Anna', lastName: 'Nowak' },

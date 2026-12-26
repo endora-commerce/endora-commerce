@@ -18,6 +18,7 @@ import {
   type CreditAvailabilityReadPort,
   type CustomerAccountReadPort,
   type EmailDefaultsRegistryPort,
+  type OrderEmailLanguagePort,
   type OrderReadPort,
   type TransactionalEmailSender,
   type InvoicePdfPort,
@@ -460,9 +461,7 @@ export function registerModule(ctx: ModuleContext): void {
           customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           organizations,
           permissions,
-          channelLanguage: async (salesChannelId) =>
-            (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(salesChannelId))
-              ?.defaultLanguage ?? null,
+          emailLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
           log: (message, context) => ctx.log.warn(context, message),
         },
         orderId,

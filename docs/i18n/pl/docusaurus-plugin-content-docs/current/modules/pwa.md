@@ -47,8 +47,10 @@ workera oraz opcjonalne powiadomienia push za warstwą niezależną od dostawcy.
   Powiadomienie o zamówieniu trafia do klienta, który złożył zamówienie. Powiadomienie o zapytaniu
   ofertowym trafia do osoby, która je złożyła, i do członków jej organizacji, którzy mogą to
   zapytanie otworzyć — tych samych osób, do których moduł zapytań ofertowych wysyła e-maile. Każde
-  jest wysyłane na urządzenia zasubskrybowane w danym kanale sprzedaży i pisane w języku kanału
-  sprzedaży, jeśli jest on włączony na ekranie Języki, a w przeciwnym razie po angielsku.
+  jest wysyłane na urządzenia zasubskrybowane w danym kanale sprzedaży. Powiadomienie o
+  zamówieniu jest pisane w języku, w którym złożono zamówienie, a powiadomienie o zapytaniu
+  ofertowym w domyślnym języku kanału sprzedaży; jeśli ten język nie jest włączony na ekranie Języki,
+  oba są po angielsku.
 - **Wybór zmian statusu, o których wysyłamy powiadomienia** — w **Settings → PWA**, pod
   przełącznikiem powiadomień push, opcje *Powiadamiaj o zmianach statusu zamówienia* i
   *Powiadamiaj o zmianach statusu zapytań ofertowych* włączają lub wyłączają każdą kategorię,
@@ -91,7 +93,8 @@ Wewnętrzny moduł składający (`status-push-composer.ts`) obsługuje `order.st
 kanał (domyślny kanał systemu dla zamówienia bez kanału) → `pwa.push_enabled` i
 `pwa.push_order_status_enabled` dla tego kanału → konto (konta nieistniejące, usunięte lub
 zanonimizowane są pomijane) → wybór klienta. Treść `notification.orderStatus.*` z pakietu
-tłumaczeń modułu jest renderowana przez `_i18n` w domyślnym języku kanału — numer zamówienia i
+tłumaczeń modułu jest renderowana przez `_i18n` w języku zamówienia
+(`orderEmailLanguagePort` modułu `orders`) — numer zamówienia i
 nazwa statusu z `orderReadPort.findStatusDefinition(to)` (nazwa w języku → nazwa w tym samym
 języku głównym → nazwa domyślna → nazwa angielska → kod),
 z otwarciem `/orders/<id>` — a dla każdego zdarzenia trafia do kolejki jedna wiadomość z

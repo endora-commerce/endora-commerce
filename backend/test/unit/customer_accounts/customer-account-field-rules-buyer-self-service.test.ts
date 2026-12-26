@@ -96,6 +96,10 @@ class FakeEm {
   async findOne(_entity: unknown, where: Row): Promise<Row | null> {
     return this.rows.find((row) => Object.entries(where).every(([key, value]) => (row[key] ?? null) === value)) ?? null;
   }
+  /** The account's open reset links: none here. */
+  async find(): Promise<never[]> {
+    return [];
+  }
   async flush(): Promise<void> {}
   /** The scrub deletes the account's communication consents; this fixture has none. */
   async nativeDelete(): Promise<number> {

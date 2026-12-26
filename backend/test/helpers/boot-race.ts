@@ -82,3 +82,39 @@ export function gatedEntityManager(
     },
   });
 }
+
+/**
+ * Two boot seeds, the second started while the first has written its rows and not committed them:
+ * the window in which a seed that only looks for its rows finds none. For a seed that waits for the
+ * other one, where {@link readBarrier} would hold both. The first commits once the second waits for
+ * a lock, or after `timeoutMs` for one that does not wait. A failure of either is this call's.
+ */
+export async function secondWhileFirstIsOpen(
+  em: EntityManager,
+  seed: (em: EntityManager) => Promise<unknown>,
+  timeoutMs = 2000,
+): Promise<void> {
+  const first = em.fork();
+  await first.begin();
+  let second: Promise<unknown> = Promise.resolve();
+  try {
+    await seed(first);
+    let settled = false;
+    second = seed(em.fork()).finally(() => (settled = true));
+    second.catch(() => undefined);
+    const until = Date.now() + timeoutMs;
+    const watch = em.fork();
+    while (!settled && Date.now() < until) {
+      const waiting = await watch.execute(
+        `select 1 from pg_stat_activity where "datname" = current_database() and "wait_event_type" = 'Lock' limit 1`,
+      );
+      if (waiting.length > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await first.commit();
+  } catch (err) {
+    await first.rollback();
+    throw err;
+  }
+  await second;
+}
