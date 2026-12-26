@@ -442,6 +442,7 @@ Jeden wiersz to jedna reguła.
 `target` jest wymagany, chyba że status to `410`. `target_type` można pominąć, także całą kolumnę:
 cel zaczynający się od `/` jest wtedy ścieżką, a zaczynający się od `http://` lub `https://` pełnym
 adresem, więc dwukolumnowa lista starych i nowych adresów z innego sklepu importuje się bez zmian.
+Stary adres z parametrami, na przykład `/old.php?id=7`, wymaga `match` w kolumnie `query`.
 Każdy inny cel wymaga `target_type`, a wiersz bez niego jest odrzucany. Podany `target_type` zawsze
 ma pierwszeństwo. Cel będący encją można podać jej
 identyfikatorem albo kluczem biznesowym: SKU produktu, ścieżką slugów kategorii, np. `tools/drills`,
