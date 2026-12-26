@@ -19,7 +19,7 @@ import {
   defaultTranslationCacheLayout,
   docIdFromSourcePath,
   cacheEntryPath,
-  hashSourceBody,
+  sourceBodyLines,
   materializedDocPath,
   writeCacheEntry,
   type TranslationCacheEntry,
@@ -129,9 +129,8 @@ function seedTranslation(
   const english = readFileSync(source.absolutePath, 'utf8');
   const entry: TranslationCacheEntry = {
     sourcePath: source.sourcePath,
-    sourceHash: hashSourceBody(english),
+    sourceLines: sourceBodyLines(english),
     locale,
-    meta: { provider: 'manual', updatedAt: '2026-09-17T08:00:00.000Z' },
   };
   writeCacheEntry(entry, layout(root));
   writeMaterialized(root, locale, source.sourcePath, `---\ntitle: Sample\n---\n\n${polishBody}\n`);
@@ -148,9 +147,8 @@ function seedTranslationVerbatim(
   const english = readFileSync(source.absolutePath, 'utf8');
   const entry: TranslationCacheEntry = {
     sourcePath: source.sourcePath,
-    sourceHash: hashSourceBody(english),
+    sourceLines: sourceBodyLines(english),
     locale,
-    meta: { provider: 'manual', updatedAt: '2026-09-17T08:00:00.000Z' },
   };
   writeCacheEntry(entry, layout(root));
   writeMaterialized(root, locale, source.sourcePath, polish);
@@ -170,16 +168,15 @@ describe('check-docs-translations', () => {
     }
   });
 
-  it('reports stale-translation when the cache hash no longer matches English', () => {
+  it('reports stale-translation when the pinned lines no longer match English', () => {
     const root = mkdtempSync(join(tmpdir(), 'docs-check-'));
     try {
       const source = writeEnglish(root, 'docs/docs/intro.md', 'Welcome.');
       const english = readFileSync(source.absolutePath, 'utf8');
       const entry: TranslationCacheEntry = {
         sourcePath: source.sourcePath,
-        sourceHash: hashSourceBody(`${english}\nChanged.`),
+        sourceLines: sourceBodyLines(`${english}\nChanged.`),
         locale: 'pl',
-        meta: { provider: 'manual', updatedAt: '2026-09-17T08:00:00.000Z' },
       };
       writeCacheEntry(entry, layout(root));
       writeMaterialized(root, 'pl', source.sourcePath, '---\ntitle: Sample\n---\n\nWitamy.\n');
@@ -199,9 +196,8 @@ describe('check-docs-translations', () => {
       writeCacheEntry(
         {
           sourcePath: source.sourcePath,
-          sourceHash: hashSourceBody(readFileSync(source.absolutePath, 'utf8')),
+          sourceLines: sourceBodyLines(readFileSync(source.absolutePath, 'utf8')),
           locale: 'pl',
-          meta: { provider: 'manual', updatedAt: '2026-09-17T08:00:00.000Z' },
         },
         layout(root),
       );
