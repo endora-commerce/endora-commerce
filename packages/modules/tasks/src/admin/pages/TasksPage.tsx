@@ -237,7 +237,7 @@ export function TasksPage(): ReactNode {
               <Select
                 id="tasks-sort"
                 aria-label={t('list.sort.label')}
-                className="w-auto"
+                className="w-auto max-w-full"
                 value={`${sort.sort}:${sort.dir}`}
                 onChange={(event): void => {
                   const [field, dir] = event.target.value.split(':');
