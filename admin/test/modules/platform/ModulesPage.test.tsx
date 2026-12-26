@@ -32,6 +32,8 @@ let presenceLoading = false;
 let refreshCalls = 0;
 let registry: AdminRegistryEntry[] = [];
 let visibility: { moduleId: string; visible: boolean }[] | null = null;
+/** The codes the signed-in admin holds. */
+let granted: ReadonlySet<string> = new Set(['platform.modules.read', 'platform.modules.activate']);
 
 vi.mock('@endora-commerce/admin-kit/lib', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@endora-commerce/admin-kit/lib')>()),
@@ -48,6 +50,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async (importOriginal) => ({
   }),
   setModuleActivation: vi.fn(),
   getModulePresence: vi.fn(),
+  useAuth: () => ({ hasPermission: (code: string) => granted.has('*') || granted.has(code) }),
 }));
 
 vi.mock('../../../../packages/admin-shell/src/modules/platform/api', () => ({
@@ -184,6 +187,7 @@ beforeEach(() => {
   refreshCalls = 0;
   registry = [];
   visibility = null;
+  granted = new Set(['platform.modules.read', 'platform.modules.activate']);
 });
 
 describe('ModulesPage — the four states read differently (FR-034)', () => {
