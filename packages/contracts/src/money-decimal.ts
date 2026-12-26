@@ -800,13 +800,16 @@ export function discountNetsByLine(lines: readonly DiscountedNetAtRate[], unit: 
  * What the goods of each rate come to after the discount, as the buyer was
  * shown it: the rate's gross less the discounts there. The charges start from
  * it ({@link chargesByRate}), so a grosz the goods' own net cannot reach is not
- * added to one the charge's cannot.
+ * added to one the charge's cannot. A rate whose goods are all free comes to
+ * 0.00: a grosz the discounts leave there is on no line, and no charge pays it.
  */
 export function goodsGrossAfterDiscount(
   lines: readonly DiscountedNetAtRate[],
   unit: 'fraction' | 'percent',
 ): Array<{ rate: string; gross: string }> {
+  const nets = discountNetsByLine(lines, unit);
   return linesByRate(lines, unit).map((own) => {
+    if (own.lines.every((l) => compareDecimals(l.net, nets[l.index]!) === 0)) return { rate: own.rate, gross: '0.00' };
     const discount = moneySum(own.lines.map((l) => roundHalfUp(lines[l.index]!.discount)));
     const gross = moneyDifference(vatByRate(own.lines, 'fraction').gross, discount);
     return { rate: own.rate, gross: compareDecimals(gross, 0) > 0 ? gross : '0.00' };

@@ -216,6 +216,48 @@ describe('orderTotalsMoney — the discount', () => {
     expect([t.taxTotal, t.total, t.lines[1]!.discountNet]).toEqual(['23.00', '123.00', '50.00']);
   });
 
+  // Issue #926 — a grosz the discounts left of free goods was sought in the charges, a grosz at a time.
+  it.each([
+    {
+      name: 'free goods with 0.01 left, a delivery and a surcharge',
+      lines: [{ unitPrice: '1641.23', quantity: 3, taxRate: 0.05 }, { unitPrice: '0.0189', quantity: 3, taxRate: 0.05 }],
+      lineDiscounts: ['5169.87', '0.06'],
+      charges: ['24.17', '3.19'],
+      paid: ['24.17', '3.19', '27.36'],
+    },
+    {
+      name: 'one free line with 0.01 left and a surcharge',
+      lines: [{ unitPrice: '0.04', quantity: 5, taxRate: 0.08 }],
+      lineDiscounts: ['0.21'],
+      charges: ['0.00', '1.40'],
+      paid: ['0.00', '1.40', '1.40'],
+    },
+    {
+      name: '1.00 off goods of 1.01',
+      lines: [{ unitPrice: '0.76', quantity: 1, taxRate: 0.23 }, { unitPrice: '0.0123', quantity: 5, taxRate: 0.23 }],
+      lineDiscounts: ['0.93', '0.07'],
+      charges: ['15.80', '5.39'],
+      paid: ['15.80', '5.39', '21.19'],
+    },
+  ])('charges what was asked beside $name', ({ lines, lineDiscounts, charges, paid }) => {
+    const t = totals(lines, { discountTotal: moneySum(lineDiscounts), lineDiscounts, deliveryTotal: charges[0], paymentSurcharge: charges[1] });
+    expect([t.deliveryTotal, t.paymentSurcharge, t.total]).toEqual(paid);
+  });
+
+  it('takes at most a grosz off the charges, whatever a discount leaves of the goods', () => {
+    for (let net = 1; net <= 60; net += 1) {
+      for (const taxRate of [0.23, 0.08, 0.05]) {
+        const lines = [{ unitPrice: (net / 100).toFixed(2), quantity: 1, taxRate }];
+        const goods = Number(totals(lines).total);
+        for (let left = 0; left <= 3; left += 1) {
+          const discountTotal = Math.max(0, goods - left / 100).toFixed(2);
+          const t = totals(lines, { discountTotal, lineDiscounts: [discountTotal], deliveryTotal: '15.80', paymentSurcharge: '5.39' });
+          expect(Math.round((21.19 - Number(t.deliveryTotal) - Number(t.paymentSurcharge)) * 100), JSON.stringify({ lines, left })).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  });
+
   it('splits the delivery by the goods’ net after the discount', () => {
     const t = totals(GOODS, { discountTotal: '52.50', lineDiscounts: [0, 52.5], deliveryTotal: '15.99' });
     expect(t.chargeLines.map((c) => [Number(c.rate), c.gross])).toEqual([[0.23, '15.99']]);
