@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ABSENT_SEGMENT,
   buildConformancePlan,
+  expectedAlternatesOf,
   fillRoute,
   planRefusal,
   readSeoDeclaration,
@@ -331,7 +332,7 @@ describe('the subjectless-route ledger', () => {
     // Asserted rather than assumed, because "no entry" and "the entries were not read"
     // look identical from a passing loop — which is why the three proofs above
     // supply their own `LEDGER` instead of resting on this one.
-    expect(Object.keys(ROUTE_TYPES_WITHOUT_A_SUBJECT)).toEqual(['/c/[slug]/[landing]']);
+    expect(Object.keys(ROUTE_TYPES_WITHOUT_A_SUBJECT)).toEqual([]);
   });
 
   it('every entry names a route the subject table knows and carries a retiring condition', () => {
@@ -412,5 +413,40 @@ describe('the address a page is served at', () => {
   it('refuses when the channel default is not the language the fixtures were seeded in', () => {
     expect(servingLanguage([en, pl], 'en-US')).toMatchObject({ refusal: expect.stringContaining('pl-PL') });
     expect(servingLanguage([], 'pl-PL')).toMatchObject({ refusal: expect.stringContaining('no default') });
+  });
+});
+
+describe('the hreflang links a page owes', () => {
+  const pl = { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: true };
+  const en = { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false };
+  const subject: FixtureSubject = {
+    kind: 'filterLandingPage',
+    segments: ['drills', 'czerwone'],
+    name: 'Czerwone wiertła',
+    languages: [
+      { languageCode: 'en-US', segments: ['drills', 'red'] },
+      { languageCode: 'pl-PL', segments: ['drills', 'czerwone'] },
+    ],
+  };
+
+  it('names each language at its own address, and the default one without a prefix', () => {
+    expect(expectedAlternatesOf('/c/[slug]/[landing]', subject, [pl, en])).toEqual({
+      'pl-PL': '/pl/c/drills/czerwone',
+      'en-US': '/en/c/drills/red',
+      'x-default': '/c/drills/czerwone',
+    });
+  });
+
+  it('leaves out a language the channel does not offer', () => {
+    expect(expectedAlternatesOf('/c/[slug]/[landing]', subject, [pl])).toEqual({
+      'pl-PL': '/pl/c/drills/czerwone',
+      'x-default': '/c/drills/czerwone',
+    });
+  });
+
+  it('expects nothing of a subject that names no languages', () => {
+    const plain = { kind: 'category', segments: ['drills'], name: 'Wiertła' } as const;
+    expect(expectedAlternatesOf('/c/[slug]', plain, [pl, en])).toBeNull();
+    expect(expectedAlternatesOf('/catalog', null, [pl, en])).toBeNull();
   });
 });

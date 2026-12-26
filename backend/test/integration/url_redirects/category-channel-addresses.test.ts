@@ -82,7 +82,11 @@ describe('213 T041c — the category address source follows the channel category
     return names.filter((name) => classes.get(addressClassKey('en-US', path(name))) === 'live').sort();
   };
 
-  const pending = () => h.redis.smembers(`${prefix}reconcile-pending:category`);
+  /** The pending ids, `'*'` for the whole type, and the channels asked for as `channel:<id>` (issue #2966). */
+  const pending = async () => [
+    ...(await h.redis.smembers(`${prefix}reconcile-pending:category`)),
+    ...(await h.redis.smembers(`${prefix}reconcile-pending-channels:category`)).map((id) => `channel:${id}`),
+  ];
   /** Waits for the change event's drain to be asked for, then runs it as the worker would. */
   const drained = async (): Promise<string[]> => {
     await vi.waitFor(() => expect(jobs.some((job) => job.data.entityType === 'category')).toBe(true), { timeout: 5_000 });
@@ -165,8 +169,7 @@ describe('213 T041c — the category address source follows the channel category
 
   beforeEach(async () => {
     jobs.length = 0;
-    const left = await pending();
-    if (left.length > 0) await h.redis.del(`${prefix}reconcile-pending:category`);
+    await h.redis.del(`${prefix}reconcile-pending:category`, `${prefix}reconcile-pending-channels:category`);
   });
 
   afterAll(async () => {
@@ -188,12 +191,12 @@ describe('213 T041c — the category address source follows the channel category
     await teardownBackendServer(h);
   });
 
-  it('declares the membership event, and reads the whole type for a category membership change or deletion', () => {
+  it('declares the membership event, and reads the channel for a category membership change, the whole type for a deletion', () => {
     expect(source.changeEvents).toContain('sales_channels.membership_changed');
     const changedIds = source.changedIds!;
     const membershipEvent = (entityType: string) => ({ eventId: randomUUID(), channelId: web.id, entityType, entityId: ids.parent, op: 'add' });
     // A category's membership can flip the channel's category scope, which moves every category there.
-    expect(changedIds('sales_channels.membership_changed', membershipEvent('category'))).toBe('*');
+    expect(changedIds('sales_channels.membership_changed', membershipEvent('category'))).toEqual({ channelId: web.id });
     expect(changedIds('category.deleted.v1', { eventId: randomUUID(), categoryId: ids.parent })).toBe('*');
     // Another member type's membership moves no category address.
     expect(changedIds('sales_channels.membership_changed', membershipEvent('product'))).toEqual([]);
@@ -211,10 +214,10 @@ describe('213 T041c — the category address source follows the channel category
     }
   });
 
-  it('(a, c, d) the first assignment narrows the channel to assigned categories under assigned parents; the whole type is read; no rule', async () => {
+  it('(a, c, d) the first assignment narrows the channel to assigned categories under assigned parents; that channel alone is read; no rule', async () => {
     await assign('parent', 'nested');
     const asked = await drained();
-    expect(asked).toContain('*');
+    expect(asked).toEqual([`channel:${web.id}`]);
     // nested is assigned but its parent `other` is not; child is not assigned; loner never was.
     expect(await addressed(web.id)).toEqual(['parent']);
     expect(await listed(web.id)).toEqual(['parent']);
@@ -277,7 +280,7 @@ describe('213 T041c — the category address source follows the channel category
     expect(await livePaths(open.id)).toContain('loner');
   });
 
-  it('(c, d) the last assignment removed shows every category again, and the whole type is read; no rule', async () => {
+  it('(c, d) the last assignment removed shows every category again, and that channel alone is read; no rule', async () => {
     // A category `web` has never shown, so the reconcile has never observed it there.
     expect(await knownOnWeb('other')).toEqual([path('other')]);
     await unassign('parent', 'child');
@@ -287,7 +290,7 @@ describe('213 T041c — the category address source follows the channel category
     jobs.length = 0;
     await unassign('nested');
     const asked = await drained();
-    expect(asked).toContain('*');
+    expect(asked).toEqual([`channel:${web.id}`]);
     expect(await addressed(web.id)).toEqual(['child', 'doomed', 'loner', 'nested', 'other', 'parent']);
     expect(await livePaths(web.id)).toEqual(['child', 'doomed', 'loner', 'nested', 'other', 'parent']);
     // The drain re-read the channel, not only the category the event named.

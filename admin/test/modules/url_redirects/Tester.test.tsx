@@ -69,7 +69,7 @@ const SIMULATED: UrlRedirectSimulateResponse['data'] = {
       finalStatus: null,
       outcome: 'not_an_address',
       chain: [],
-      formerKey: { entityType: 'product' },
+      formerKey: { entityType: 'product', redirects: false },
     },
     {
       rowNumber: 3,
@@ -217,7 +217,7 @@ describe('Tester (T106)', () => {
     expect(rows).toHaveLength(4);
     expect(within(rows[1]!).getByText('/old')).toBeInTheDocument();
     expect(within(rows[1]!).getByText(k('tester.outcome.pass'))).toBeInTheDocument();
-    expect(within(rows[2]!).getByText(k('tester.formerKey'))).toBeInTheDocument();
+    expect(within(rows[2]!).getByText(k('tester.formerKey.inactive'))).toBeInTheDocument();
     expect(within(rows[2]!).getByText(k('tester.outcome.not_an_address'))).toBeInTheDocument();
     expect(within(rows[3]!).getByText(k('tester.outcome.loop'))).toBeInTheDocument();
     expect(screen.getByText(k('tester.summary'))).toBeInTheDocument();
