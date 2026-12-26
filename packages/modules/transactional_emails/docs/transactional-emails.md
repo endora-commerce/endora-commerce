@@ -104,6 +104,13 @@ The transactional (and newsletter) editors share `EmailEditorPane`:
   (today: **Order confirmation** only). Order confirmation also exposes labeled
   detail blocks: Order ID, Billing/Shipping address, Summary, Applied discounts,
   Delivery method, Payment method (each gated on its template variable).
+- **Links to products and categories.** `EmailProductCard`, `EmailProductGrid` and
+  `EmailCategoryGrid` store the product or the category. The link is built when the e-mail
+  is sent, for its sales channel and its language: the channel's *Storefront URL*, the
+  language prefix and the channel's URL key. An e-mail or a campaign with no sales channel
+  links to the shop of the default one. A product or a category with no page in that shop is
+  shown without a link. To send readers of a product card somewhere else, type the full
+  address in **Link (override)**; leave it empty for the product's own page.
 - Content blocks include layout (`EmailSection`, `EmailRow`/`EmailColumn`, table,
   spacer, divider),
   copy (`EmailText`, `EmailRichText`, headings, callout, footer/legal), media

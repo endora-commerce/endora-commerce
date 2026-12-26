@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ChannelMemberEntityType, ChannelUrlFacts } from '@endora-commerce/contracts';
+import type { CatalogStorefrontLinkPort, ChannelMemberEntityType, ChannelUrlFacts } from '@endora-commerce/contracts';
 import type { EmailBlockRendererRegistryPort } from '@endora-commerce/contracts';
 import type { EmailBlockRenderer } from '@endora-commerce/email-components/render/block-renderers';
 import { randomUUID } from 'node:crypto';
@@ -342,6 +342,10 @@ export function registerModule(ctx: ModuleContext): void {
                 { block, owner, err: error },
                 'a contributed e-mail block failed to render; the message was rendered without it',
               ),
+            // Issue #3269 — `catalog` is non-deactivatable and reached through
+            // `transactional_emails`, so it needs no manifest line.
+            catalogLinks: (input) =>
+              lazyPort<CatalogStorefrontLinkPort>(ctx, 'catalogStorefrontLinkPort').links(input),
           },
           // Read per call, so a root may contribute branding at any point in
           // its own ordering.

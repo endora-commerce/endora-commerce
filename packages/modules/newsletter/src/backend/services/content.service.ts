@@ -6,6 +6,7 @@ import {
 import { renderEmailHtml } from '@endora-commerce/email-components/render/render-email-html';
 import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
 import { isPolishLocale } from '@endora-commerce/email-components/render/order-labels';
+import { resolveCatalogLinks, type EmailCatalogLinkResolver } from '@endora-commerce/email-components/tree/catalog-links';
 import { renderDirectives } from '@endora-commerce/email-components/directives/directive-engine';
 import { DEFAULT_FOOTER_TEXT } from '@endora-commerce/email-components/defaults/layout-texts';
 
@@ -36,6 +37,8 @@ export interface RenderInput {
   accentColor?: string;
   /** The language of the campaign or automation: the document declares it, and the line below is in it. */
   language?: string;
+  /** The channel whose shop the product and category links open; `null` or absent, the default channel's. */
+  salesChannelId?: string | null;
   context: RenderContext;
 }
 
@@ -52,6 +55,8 @@ export interface NewsletterBlockRendering {
   readonly blockRenderers?: () => EmailBlockRenderers;
   /** Told about a contributed block that threw; the message still renders. */
   readonly onBlockFailure?: EmailBlockFailureReporter;
+  /** The product and category links of a message, for its channel and language (issue #3269). */
+  readonly catalogLinks?: EmailCatalogLinkResolver;
 }
 
 export interface RenderedNewsletterEmail {
@@ -173,7 +178,12 @@ export class NewsletterContentService {
   constructor(private readonly rendering: NewsletterBlockRendering = {}) {}
 
   /** Render a campaign/automation email for one recipient. */
-  render(input: RenderInput): RenderedNewsletterEmail {
-    return renderNewsletterEmail(input, this.rendering);
+  async render(input: RenderInput): Promise<RenderedNewsletterEmail> {
+    const parts = await resolveCatalogLinks(
+      { content: input.content, embeds: input.embeds ?? EMPTY_EMBEDS },
+      { salesChannelId: input.salesChannelId ?? null, language: input.language ?? null },
+      this.rendering.catalogLinks,
+    );
+    return renderNewsletterEmail({ ...input, ...parts }, this.rendering);
   }
 }

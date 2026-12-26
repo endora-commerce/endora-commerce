@@ -24,6 +24,10 @@ import {
   type TransactionalSendOutcome,
 } from '@endora-commerce/contracts';
 import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
+import {
+  resolveCatalogLinks,
+  type EmailCatalogLinkResolver,
+} from '@endora-commerce/email-components/tree/catalog-links';
 import { LAYOUT_TEXT_KEYS, type EmailLayoutTexts } from '@endora-commerce/email-components/defaults/layout-texts';
 import {
   ORDER_LABEL_KEYS,
@@ -141,6 +145,8 @@ export interface TransactionalEmailServiceDeps {
   salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>;
   /** Issue #3076 — the shop's public name on a channel, which stands for the logo in plain text. */
   shopName?: (salesChannelId: string | null) => Promise<string>;
+  /** The product and category links of a message, for its channel and language (issue #3269). */
+  catalogLinks?: EmailCatalogLinkResolver;
 }
 
 export class TransactionalEmailService implements TransactionalEmailSender {
@@ -159,6 +165,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
   private readonly assets: EmailAssetVisibility | undefined;
   private readonly salesChannels: (() => Promise<ReadonlyArray<ChannelContentLanguages>>) | undefined;
   private readonly shopName: ((salesChannelId: string | null) => Promise<string>) | undefined;
+  private readonly catalogLinks: EmailCatalogLinkResolver | undefined;
 
   constructor(deps: TransactionalEmailServiceDeps) {
     this.emFactory = deps.emFactory;
@@ -176,6 +183,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     this.assets = deps.assets;
     this.salesChannels = deps.salesChannels;
     this.shopName = deps.shopName;
+    this.catalogLinks = deps.catalogLinks;
   }
 
   // --- Sending (port) -----------------------------------------------------
@@ -298,11 +306,15 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     variables: Record<string, unknown>,
     scope: { salesChannelId: string | null; language: string; fallbackLanguage?: string },
   ): Promise<RenderResult> {
-    const embeds = await this.embeds.resolve(em, resolved.content, scope);
+    const { content, embeds } = await resolveCatalogLinks(
+      { content: resolved.content, embeds: await this.embeds.resolve(em, resolved.content, scope) },
+      { salesChannelId: scope.salesChannelId, language: scope.language },
+      this.catalogLinks,
+    );
     const summaryColumns = await this.orderSummaryColumns(scope);
     return renderTransactionalEmail({
       subject: resolved.subject,
-      content: resolved.content,
+      content,
       embeds,
       branding,
       variables,

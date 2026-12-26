@@ -185,6 +185,7 @@ export class NewsletterCampaignService {
       content: campaign.content,
       ...(branded.accentColor !== undefined ? { accentColor: branded.accentColor } : {}),
       language: campaign.language,
+      salesChannelId: campaign.salesChannelId,
       ...(this.deps.resolveEmbeds ? { embeds: await this.deps.resolveEmbeds(campaign.language) } : {}),
       context: {
         variables: branded.variables,

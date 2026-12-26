@@ -3,6 +3,7 @@ import type {
   EmailBlockFailureReporter,
   EmailBlockRenderers,
 } from '@endora-commerce/email-components/render/block-renderers';
+import type { EmailCatalogLinkResolver } from '@endora-commerce/email-components/tree/catalog-links';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AdminI18nTranslatePort, AssetReadPort, ModuleManifest } from '@endora-commerce/contracts';
@@ -72,6 +73,8 @@ export interface TransactionalEmailsModuleOptions {
    * an e-mail's own languages, the tags it may be edited and stored under.
    */
   salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>;
+  /** The product and category links of a message, for its channel and language (issue #3269). */
+  catalogLinks?: EmailCatalogLinkResolver;
   /** Exposes the sender back to composition so owning modules can send. */
   exposeSender?: (sender: TransactionalEmailService) => void;
   /** Exposes branding so newsletter (and others) can inject logoUrl/accent. */
@@ -114,6 +117,7 @@ export function transactionalEmailsModule(
       ...(options.translator ? { translator: options.translator } : {}),
       ...(options.assets ? { assets: options.assets } : {}),
       ...(options.salesChannels ? { salesChannels: options.salesChannels } : {}),
+      ...(options.catalogLinks ? { catalogLinks: options.catalogLinks } : {}),
       shopName: (salesChannelId) => branding.shopName(salesChannelId),
     });
 

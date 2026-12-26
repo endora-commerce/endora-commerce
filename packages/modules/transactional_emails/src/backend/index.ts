@@ -4,6 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import type {
   AdminI18nTranslatePort,
   AssetReadPort,
+  CatalogStorefrontLinkPort,
   EmailBlockRendererRegistryPort,
   SettingWriteValidatorRegistryPort,
   TemplateEmailPort,
@@ -180,6 +181,10 @@ export function registerModule(ctx: ModuleContext): void {
             // not only the active ones: switching a channel off does not take
             // away the bodies an operator wrote for it.
             salesChannels: () => cradle().salesChannelResolutionPort.listAll(),
+            // Issue #3269 — the pages of the products and categories an e-mail shows, on
+            // the message's channel. `catalog` is non-deactivatable and a declared dependency.
+            catalogLinks: (input) =>
+              lazyPort<CatalogStorefrontLinkPort>(ctx, 'catalogStorefrontLinkPort').links(input),
             requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             resolveAdminUserId: (req: FastifyRequest) =>
               cradle().adminContextResolver(req).adminUserId,

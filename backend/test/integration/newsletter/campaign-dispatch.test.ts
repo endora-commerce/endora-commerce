@@ -171,6 +171,39 @@ describe('newsletter campaign dispatch (US2)', () => {
     expect(message?.text).toContain('/api/v1/newsletter/unsubscribe?token=');
   });
 
+  it('asks for the product links of the campaign\'s channel and language, and counts their clicks (issue #3269)', async () => {
+    const page = 'https://shop.test/pl/p/wiertarka';
+    const asked: unknown[] = [];
+    service = new NewsletterCampaignDispatchService({
+      ...(service as unknown as { deps: ConstructorParameters<typeof NewsletterCampaignDispatchService>[0] }).deps,
+      content: new NewsletterContentService({
+        catalogLinks: async (input) => {
+          asked.push(input);
+          return { products: new Map([['p1', page]]), categories: new Map() };
+        },
+      }),
+    });
+    const em = db.em();
+    em.create(NewsletterSubscriber, { email: 'a@x.test', status: 'active' });
+    const campaign = em.create(NewsletterCampaign, {
+      name: 'C',
+      subject: 'S',
+      content: { root: { props: {} }, content: [{ type: 'catalog.EmailProductCard', props: { id: 'p', productId: 'p1', productSlug: 'drill', href: '', ctaLabel: 'View' } }], zones: {} },
+      language: 'pl-PL',
+      salesChannelId: db.systemDefaultChannelId,
+      targetType: 'all',
+    });
+    await em.flush();
+
+    await service.dispatchCampaign(campaign.id);
+
+    expect(asked[0]).toEqual({ productIds: ['p1'], categoryIds: [], salesChannelId: db.systemDefaultChannelId, language: 'pl-PL' });
+    const [message] = provider.sent;
+    expect(message?.text).toContain(page);
+    expect(message?.html).toContain('View');
+    expect(message?.html).not.toContain(`href="${page}"`); // it goes through the click link
+  });
+
   it('is idempotent — a second dispatch claims and sends nothing new', async () => {
     const em = db.em();
     const tag = em.create(NewsletterTag, { code: 'promo', name: 'Promo' });
