@@ -376,6 +376,8 @@ export const core = defineMessages({
     'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Total to pay',
     'checkout.payer.totalsUnavailable': 'The totals for this payer could not be computed. You can still place the order: the amounts are checked again when you do.',
+    'checkout.payer.creditInsufficient': "The payer's available credit does not cover this order. Choose a different payment method or payer, or reduce the order.",
+    'checkout.payer.creditCurrency': "The payer's credit limit is held in a different currency than this order. Choose a different payment method.",
     'checkout.shipping.title': 'Delivery method',
     'checkout.shipping.empty':
       'No delivery method is available for your account on this sales channel.',
@@ -965,6 +967,8 @@ export const core = defineMessages({
     'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Do zapłaty',
     'checkout.payer.totalsUnavailable': 'Nie udało się obliczyć kwot dla tego płatnika. Możesz mimo to złożyć zamówienie: kwoty zostaną wtedy sprawdzone ponownie.',
+    'checkout.payer.creditInsufficient': 'Dostępny limit płatnika nie pokrywa wartości tego zamówienia. Wybierz inną metodę płatności albo innego płatnika, lub zmniejsz zamówienie.',
+    'checkout.payer.creditCurrency': 'Limit płatnika jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności.',
     'checkout.shipping.title': 'Metoda dostawy',
     'checkout.shipping.empty':
       'Brak metody dostawy dostępnej dla Twojego konta w tym kanale sprzedaży.',

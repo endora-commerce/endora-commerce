@@ -101,9 +101,9 @@ Every setting except the activation switch and the time zone can be overridden p
 - **Tax follows the payer.** VAT is computed from the payer's VAT status and its billing
   country, in the preview and at placement alike.
 - **Payment methods follow the payer.** The checkout offers the payment methods the payer is
-  allowed; the credit-limit method is offered when the payer's available credit covers the total,
-  and the order reserves the payer's credit (or its credit owner's, when the payer shares a
-  parent's pool). The buyer's credit is untouched.
+  allowed. The credit-limit method is offered when the payer has a credit limit; the checkout
+  stops an order the payer's available credit does not cover, and a placed order reserves the
+  payer's credit (or its credit owner's, when the payer shares a parent's pool). The buyer's credit is untouched.
 - **Delivery stays the buyer's.** Delivery address and delivery methods are the buyer's own.
 - **The order stays the buyer's.** It belongs to the buyer Organization and carries a *payer*
   block (Organization, name, tax ID, terms). The buyer's account shows *Paid by*; the operator's
