@@ -44,7 +44,9 @@ afterEach(() => {
   container.remove();
 });
 
-function mount(props: { organizationTaxId?: string | null; deliveryCountry?: string } = {}): HTMLFormElement {
+function mount(
+  props: { organizationTaxId?: string | null; deliveryCountry?: string; billingAddresses?: AddressSummary[] } = {},
+): HTMLFormElement {
   const form = document.createElement('form');
   container.appendChild(form);
   root = createRoot(form);
@@ -52,7 +54,7 @@ function mount(props: { organizationTaxId?: string | null; deliveryCountry?: str
     root.render(
       <AddressSection
         deliveryAddresses={[address('d1', 'delivery', props.deliveryCountry ?? 'PL')]}
-        billingAddresses={[]}
+        billingAddresses={props.billingAddresses ?? []}
         locale="en-US"
         countries={[
           { code: 'PL', label: 'Poland' },
@@ -116,6 +118,40 @@ describe('the checkout billing tax id and its check digit (#3292)', () => {
     expect(input.validity.customError).toBe(false);
     type(input, 'PL1234567890');
     expect(input.validity.customError).toBe(true);
+  });
+
+  // Review of #3335 — the billing address's inputs appear only once "same as shipping" is cleared,
+  // without an input event of their own; the check follows them as they appear.
+  it('checks again when the billing address appears after the tax id was typed', () => {
+    // As on the page: React's root is above the form, so the form's own listeners run before React
+    // renders what a change brings.
+    act(() =>
+      root.render(
+        <form>
+          <AddressSection
+            deliveryAddresses={[address('d1', 'delivery', 'DE')]}
+            billingAddresses={[address('b1', 'billing', 'PL')]}
+            locale="en-US"
+            countries={[{ code: 'PL', label: 'Poland' }]}
+            organizationName="Acme"
+            organizationTaxId={null}
+          />
+        </form>,
+      ),
+    );
+    const form = container.querySelector('form')!;
+    const input = taxInput(form);
+    type(input, '1234567890');
+    expect(input.validity.customError).toBe(false);
+
+    const same = form.querySelector('input[name="billingSameAsShipping"]') as HTMLInputElement;
+    act(() => same.click());
+    expect(form.querySelector('select[name="billingAddressId"]')).not.toBeNull();
+    expect(input.validity.customError).toBe(true);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+
+    act(() => same.click());
+    expect(input.validity.customError).toBe(false);
   });
 
   it('has a sentence of its own on the failure page, in both languages', () => {
