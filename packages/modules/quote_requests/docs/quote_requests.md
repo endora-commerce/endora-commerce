@@ -1176,9 +1176,11 @@ automatically**: a read-only role made before this code existed still cannot ope
 and opening one by a direct link shows *Page not found*. To give such a role read access, open
 **Access → Roles**, edit the role and tick **View quote requests**.
 
-On the API, every admin `GET` route of this module accepts either code, except
-`GET /api/v1/admin/quote-requests/:id/pdf`, which stays on `rfqs:handle`: it hands out the quote as
-a file and remembers the template it was asked for. Every route that changes something stays on
+On the API, every admin `GET` route of this module accepts either code, except four that stay on
+`rfqs:handle`: `GET /api/v1/admin/quote-requests/:id/pdf`, which hands out the quote as a file and
+remembers the template it was asked for, and the three that serve only the **New quote request**
+screen — `GET /api/v1/admin/quote-requests/create-defaults`, `…/party-candidates` and
+`…/branch-search`. Every route that changes something stays on
 `rfqs:handle`. A route that also names another module's code (`catalog:read` on the line catalogue
 for unsaved lines and on accessory suggestions) still needs that code.
 

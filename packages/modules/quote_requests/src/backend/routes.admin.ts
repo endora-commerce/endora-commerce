@@ -81,10 +81,10 @@ export async function registerQuoteRequestsAdminRoutes(
   deps: QuoteRequestsAdminDeps,
 ): Promise<void> {
   const { adminService, requireAdmin, requireAdminAny, resolveAdminContext, listViewService, statusName, lineCatalog, accessorySuggestions } = deps;
-  /** Every write. */
+  /** Every write, and the three `GET`s that serve only the create screen. */
   const guard = requireAdmin('rfqs:handle');
   /**
-   * Issue #3238 — every `GET` here writes nothing and hands out nothing usable without a
+   * Issue #3238 — every other `GET` here writes nothing and hands out nothing usable without a
    * session, so a read-only role holding `rfqs:read` is answered as a handler is. The writes
    * below stay on {@link guard}.
    */
@@ -161,21 +161,23 @@ export async function registerQuoteRequestsAdminRoutes(
 
   // `specs/192-quote-request-draft-share/` (contracts/admin-api.md §2) — what
   // the create screen pre-fills. Declared before `/:id`, so the segment is
-  // never read as an id; the module's own codes, not `settings:read` (research R-12).
-  app.get('/api/v1/admin/quote-requests/create-defaults', { preHandler: read }, async () => ({
+  // never read as an id; `rfqs:handle`, not `settings:read` (research R-12). It serves the create
+  // screen alone, whose only purpose is a write, so a read-only role is not answered (issue #3238).
+  app.get('/api/v1/admin/quote-requests/create-defaults', { preHandler: guard }, async () => ({
     data: adminQuoteRequestCreateDefaultsSchema.parse(await adminService.createDefaults()),
   }));
 
   // `specs/199-quote-request-parties/` T021 (contracts/admin-api.md §2, §2a) — the payer
   // candidates and contacts of a branch, and the branch search of the create screen. Declared
-  // before `/:id`, so neither segment is read as an id.
-  app.get('/api/v1/admin/quote-requests/party-candidates', { preHandler: read }, async (request) => {
+  // before `/:id`, so neither segment is read as an id. Both serve the create screen and stay on
+  // `rfqs:handle` (issue #3238).
+  app.get('/api/v1/admin/quote-requests/party-candidates', { preHandler: guard }, async (request) => {
     const ctx = await resolveAdminContext(request);
     const query = adminQuoteRequestPartyCandidatesQuerySchema.parse(request.query ?? {});
     return { data: adminQuoteRequestPartyCandidatesResponseSchema.parse(await adminService.partyCandidates(ctx, query)) };
   });
 
-  app.get('/api/v1/admin/quote-requests/branch-search', { preHandler: read }, async (request) => {
+  app.get('/api/v1/admin/quote-requests/branch-search', { preHandler: guard }, async (request) => {
     const ctx = await resolveAdminContext(request);
     const query = adminQuoteRequestBranchSearchQuerySchema.parse(request.query ?? {});
     return { data: adminQuoteRequestBranchSearchResponseSchema.parse(await adminService.branchSearch(ctx, query)) };

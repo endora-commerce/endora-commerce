@@ -1122,9 +1122,11 @@ ofertowych, a otwarcie zapytania z bezpośredniego linku pokazuje *Nie znalezion
 takiej roli dostęp do odczytu, otwórz **Dostęp → Role**, edytuj rolę i zaznacz
 **Podgląd zapytań ofertowych**.
 
-W API każda trasa `GET` tego modułu w panelu przyjmuje dowolny z tych kodów, poza
-`GET /api/v1/admin/quote-requests/:id/pdf`, która zostaje przy `rfqs:handle`: wydaje ofertę jako
-plik i zapamiętuje szablon, o który ją poproszono. Każda trasa, która coś zmienia, zostaje przy
+W API każda trasa `GET` tego modułu w panelu przyjmuje dowolny z tych kodów, poza czterema, które
+zostają przy `rfqs:handle`: `GET /api/v1/admin/quote-requests/:id/pdf`, która wydaje ofertę jako
+plik i zapamiętuje szablon, o który ją poproszono, oraz trzema, które obsługują wyłącznie ekran
+**Nowe zapytanie ofertowe** — `GET /api/v1/admin/quote-requests/create-defaults`,
+`…/party-candidates` i `…/branch-search`. Każda trasa, która coś zmienia, zostaje przy
 `rfqs:handle`. Trasa, która wymaga też kodu innego modułu (`catalog:read` w katalogu pozycji dla
 pozycji niezapisanych i w podpowiedziach akcesoriów), nadal go wymaga.
 
