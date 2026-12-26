@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  accountMessageLanguage,
   storefrontPagePathFor,
   type ChannelUrlFacts,
   type CustomerAccountReadPort,
@@ -78,7 +79,7 @@ export class EmailVerificationDelivery {
 
     const salesChannelId = job.salesChannelId ?? (await this.deps.accountChannelId(account.organizationId));
     const channel = await this.deps.channelById(salesChannelId);
-    const language = job.language ?? account.preferredLanguage ?? null;
+    const language = accountMessageLanguage(channel, job.language ?? account.preferredLanguage);
     const storefrontBaseUrl = await this.deps.originFor(salesChannelId);
 
     const em = this.deps.emFactory();

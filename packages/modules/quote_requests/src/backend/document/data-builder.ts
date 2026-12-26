@@ -15,6 +15,7 @@ import type {
   QuoteRequestSeparator,
 } from '@endora-commerce/contracts';
 import {
+  accountMessageLanguage,
   arrangeLineGroups,
   flattenSections,
   interleaveSeparators,
@@ -164,10 +165,16 @@ export class QuoteDocumentDataBuilder {
     this.now = deps.now ?? (() => new Date());
   }
 
-  /** The default language of the quote's channel — the system default channel's for a quote with none. */
-  async suggestedLanguage(salesChannelId: string | null | undefined): Promise<string> {
+  /**
+   * The requester's language while the quote's channel offers it, else that channel's default, as
+   * its e-mails (issue #3346) — the system default channel's for a quote with none.
+   */
+  async suggestedLanguage(
+    salesChannelId: string | null | undefined,
+    requesterLanguage: string | null | undefined,
+  ): Promise<string> {
     const channel = salesChannelId ? await this.deps.salesChannels.getById(salesChannelId) : null;
-    return (channel ?? (await this.deps.salesChannels.getSystemDefault())).defaultLanguage;
+    return accountMessageLanguage(channel ?? (await this.deps.salesChannels.getSystemDefault()), requesterLanguage);
   }
 
   async build(input: {

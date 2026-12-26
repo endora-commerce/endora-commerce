@@ -360,6 +360,18 @@ describe('customer_email (FR-020 – FR-022, FR-024, T042)', () => {
     });
   });
 
+  it.each([
+    ['their own language while the request’s channel offers it', 'en-US', 'en-US', '/en/'],
+    ['the channel’s default language while it does not', 'de-DE', 'pl-PL', '/pl/'],
+  ])('writes to the recipient in %s (issue #3346)', async (_case, preferredLanguage, language, prefix) => {
+    const d = deps({ customerAccounts: { findById: vi.fn(async () => account({ preferredLanguage })) } });
+    await createChannelAdapters(d.value).customer_email.deliver(context('approved', 'customer_email'));
+    expect(d.sent[0]).toMatchObject({
+      language,
+      variables: { quote: { url: `https://shop.example.com${prefix}quote-requests/${RFQ_ID}` } },
+    });
+  });
+
   it('links in the e-mail language through the channel’s URL prefixes (issue #2003)', async () => {
     const channel = (overrides: Record<string, unknown>) => ({
       getById: vi.fn(async (id: string) =>
@@ -886,6 +898,12 @@ describe('customer_push — the buyer’s devices, through customerPushPort (FR-
         sourceKey: ctx.record.id,
       },
     ]);
+  });
+
+  it('pushes in the recipient’s language while the request’s channel offers it (issue #3346)', async () => {
+    const d = deps({ customerAccounts: { findById: vi.fn(async () => account({ preferredLanguage: 'en-US' })) } });
+    await createChannelAdapters(d.value).customer_push.deliver(context('approved', 'customer_push'));
+    expect(d.pushInputs[0]!.title).toBe('[en] customerPush.title {}');
   });
 
   it('owned by pwa', () => {

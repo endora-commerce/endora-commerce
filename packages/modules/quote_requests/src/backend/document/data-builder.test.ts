@@ -557,11 +557,13 @@ describe('QuoteDocumentDataBuilder', () => {
     });
   });
 
-  it('suggests the channel’s default language, or the system default channel’s for a quote with none', async () => {
+  it('suggests the requester’s language while the channel offers it, else the default of the channel or of the system default one', async () => {
     const builder = new QuoteDocumentDataBuilder(deps());
-    expect(await builder.suggestedLanguage('ch-a')).toBe('pl-PL');
-    expect(await builder.suggestedLanguage(null)).toBe('en-US');
-    expect(await builder.suggestedLanguage('ch-gone')).toBe('en-US');
+    expect(await builder.suggestedLanguage('ch-a', null)).toBe('pl-PL');
+    expect(await builder.suggestedLanguage('ch-a', 'en-US')).toBe('en-US');
+    expect(await builder.suggestedLanguage('ch-a', 'fr-FR')).toBe('pl-PL');
+    expect(await builder.suggestedLanguage(null, null)).toBe('en-US');
+    expect(await builder.suggestedLanguage('ch-gone', null)).toBe('en-US');
   });
 
   it('issue #2582 — a German document prints yes and no from the bundle', async () => {
