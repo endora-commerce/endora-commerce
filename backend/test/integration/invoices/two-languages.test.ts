@@ -7,6 +7,7 @@ import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
+import { invoiceRenderInput } from '../../../../packages/modules/invoices/src/backend/document/render-invoice.js';
 import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
 
 /**
@@ -235,5 +236,89 @@ describe('invoices — two languages (#2556)', () => {
     expect(correction).toMatchObject({ primaryLanguage: null, secondaryLanguage: null, secondaryCorrectionReason: null });
     expect(correction.lines[0]!.name).toMatch(/^Zwrot towaru .*: Cordless drill$/);
     expect(correction.lines[0]!.secondaryName).toBeNull();
+  });
+
+  describe('an issued document keeps its labels', () => {
+    const connection = () => h.em().fork().getConnection();
+    const refreshLanguages = () => (h.container.resolve('translationLanguages') as { refresh(): Promise<boolean> }).refresh();
+    async function germanActive(active: boolean): Promise<void> {
+      await connection().execute(
+        `insert into "languages" ("code", "label", "is_default", "is_active", "sort_order", "created_at", "updated_at")
+         values ('de-DE', 'Deutsch', false, ?, 2, now(), now()) on conflict ("code") do update set "is_active" = excluded."is_active"`,
+        [active],
+      );
+      await refreshLanguages();
+    }
+    const clearOverrides = () => connection().execute(`delete from "translation_overrides" where "namespace" = 'invoices'`);
+    async function override(language: string, key: string, text: string): Promise<void> {
+      const res = await h.app.inject({
+        method: 'PUT',
+        url: '/api/v1/admin/i18n/translations/override',
+        cookies: ADMIN_COOKIE,
+        payload: { surface: 'platform', namespace: 'invoices', key, language, salesChannelId: null, forms: { other: text } },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    function textsOf(node: unknown): string[] {
+      if (typeof node === 'string') return [node];
+      if (Array.isArray(node)) return node.flatMap(textsOf);
+      return node && typeof node === 'object' ? Object.values(node).flatMap(textsOf) : [];
+    }
+    /** What a download of the PDF prints now. */
+    async function printed(id: string): Promise<string[]> {
+      const renderer = h.container.resolve('documentRenderer') as {
+        buildDefinition(input: unknown): Promise<{ definition: { content: unknown } }>;
+      };
+      return textsOf((await renderer.buildDefinition(invoiceRenderInput(await detailOf(id)))).definition.content);
+    }
+
+    afterAll(async () => {
+      await clearOverrides();
+      await connection().execute(`delete from "languages" where "code" = 'de-DE'`);
+      await refreshLanguages();
+    });
+
+    it('when German labels are added, the Polish ones change, and German is switched off', async () => {
+      const early = await seedOrder({ language: 'de-DE' });
+      const invoice = await issue(early.orderId);
+      const before = await printed(invoice.id);
+      expect(before.some((t) => t.startsWith('Data wystawienia / Issue date: '))).toBe(true);
+
+      await germanActive(true);
+      await override('de', 'pdf.label.issuedAt', 'Ausstellungsdatum');
+      await override('pl', 'pdf.label.saleDate', 'Dzień sprzedaży');
+      expect(await printed(invoice.id)).toEqual(before);
+
+      const later = await issue((await seedOrder({ language: 'de-DE' })).orderId, 'proforma');
+      const german = await printed(later.id);
+      expect(german.some((t) => t.startsWith('Data wystawienia / Ausstellungsdatum: '))).toBe(true);
+      expect(german.some((t) => t.startsWith('Dzień sprzedaży / '))).toBe(true);
+
+      // A correction is issued today, in the languages of its invoice.
+      const correction = await correct(early.orderId, early.itemId);
+      const corrected = await printed(correction.id);
+      expect(corrected.some((t) => t.startsWith('Data wystawienia / Ausstellungsdatum: '))).toBe(true);
+
+      await germanActive(false);
+      await clearOverrides();
+      await refreshLanguages();
+      expect(await printed(later.id)).toEqual(german);
+      expect(await printed(correction.id)).toEqual(corrected);
+      expect(await printed(invoice.id)).toEqual(before);
+
+      const [size] = await connection().execute<{ bytes: number }[]>(
+        `select pg_column_size("issued_labels") as bytes from "invoices" where "id" = ?`,
+        [later.id],
+      );
+      expect(Number(size!.bytes)).toBeLessThan(4096);
+    });
+
+    it('and one without them reads the labels of today', async () => {
+      const { orderId } = await seedOrder();
+      const invoice = await issue(orderId);
+      await sql(`update "invoices" set "issued_labels" = null where "id" = ?`, [invoice.id]);
+      await override('pl', 'pdf.label.saleDate', 'Dzień sprzedaży');
+      expect((await printed(invoice.id)).some((t) => t.startsWith('Dzień sprzedaży / Sale date: '))).toBe(true);
+    });
   });
 });

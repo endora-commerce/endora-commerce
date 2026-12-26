@@ -7,6 +7,7 @@ import { fetchAssetDetail } from '@endora-commerce/admin-kit/components';
 import { useTranslationIn } from '@endora-commerce/admin-kit/i18n';
 import { toAbsoluteAssetUrl } from '@endora-commerce/admin-kit/lib';
 import { unitPriceFractionDigits } from '@endora-commerce/contracts';
+import { DefaultLabelField } from './DefaultLabelField.js';
 import { SecondaryTextField } from './SecondaryTextField.js';
 
 /**
@@ -156,6 +157,19 @@ const ALIGN_OPTIONS = [
 
 type Align = 'left' | 'center' | 'right';
 
+/**
+ * A label of the PDF. A new block leaves it empty and prints the invoice's own label, in each of its
+ * languages (issue #2556): a stored text is printed as typed, in every one of them.
+ */
+function labelField(label: string, defaultKey: string) {
+  return {
+    type: 'custom' as const,
+    render: ({ value, onChange, readOnly }: { value: unknown; onChange: (next: string) => void; readOnly?: boolean }) => (
+      <DefaultLabelField label={label} defaultKey={defaultKey} value={value} onChange={onChange} readOnly={readOnly === true} />
+    ),
+  };
+}
+
 function radio(label: string) {
   return { type: 'radio' as const, label, options: YES_NO };
 }
@@ -267,11 +281,11 @@ const InvoiceHeader = invoiceSection({
     showSaleDate: radio('Show sale date'),
     showPaymentDue: radio('Show payment due'),
     showPaymentMethod: radio('Show payment method'),
-    labelIssuedAt: { type: 'text', label: 'Issue date label' },
-    labelSaleDate: { type: 'text', label: 'Sale date label' },
-    labelPaymentDue: { type: 'text', label: 'Payment due label' },
-    labelPaymentMethod: { type: 'text', label: 'Payment method label' },
-    labelKsefNumber: { type: 'text', label: 'KSeF number label' },
+    labelIssuedAt: labelField('Issue date label', 'pdf.label.issuedAt'),
+    labelSaleDate: labelField('Sale date label', 'pdf.label.saleDate'),
+    labelPaymentDue: labelField('Payment due label', 'pdf.label.paymentDue'),
+    labelPaymentMethod: labelField('Payment method label', 'pdf.label.paymentMethod'),
+    labelKsefNumber: labelField('KSeF number label', 'pdf.label.ksefNumber'),
     marginTop: { type: 'number', label: 'Margin top (px)' },
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
@@ -284,10 +298,10 @@ const InvoiceHeader = invoiceSection({
     showSaleDate: true,
     showPaymentDue: true,
     showPaymentMethod: true,
-    labelIssuedAt: 'Issue date',
-    labelSaleDate: 'Sale date',
-    labelPaymentDue: 'Payment due',
-    labelPaymentMethod: 'Payment method',
+    labelIssuedAt: '',
+    labelSaleDate: '',
+    labelPaymentDue: '',
+    labelPaymentMethod: '',
     marginTop: 0,
     marginBottom: 12,
   },
@@ -359,8 +373,8 @@ type PartiesProps = {
 const InvoiceParties = invoiceSection({
   label: 'Seller & buyer',
   fields: {
-    sellerLabel: { type: 'text', label: 'Seller label' },
-    buyerLabel: { type: 'text', label: 'Buyer label' },
+    sellerLabel: labelField('Seller label', 'pdf.label.seller'),
+    buyerLabel: labelField('Buyer label', 'pdf.label.buyer'),
     showSellerBank: radio('Show seller bank'),
     showSellerSwift: radio('Show seller SWIFT'),
     showBuyerTaxId: radio('Show buyer tax ID'),
@@ -372,8 +386,8 @@ const InvoiceParties = invoiceSection({
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
   defaultProps: {
-    sellerLabel: 'Seller',
-    buyerLabel: 'Buyer',
+    sellerLabel: '',
+    buyerLabel: '',
     showSellerBank: true,
     showSellerSwift: true,
     showBuyerTaxId: true,
@@ -606,7 +620,7 @@ const InvoiceVatSummary = invoiceSection({
     headerColor: createColorField({ label: 'Header text color' }),
     borderColor: createColorField({ label: 'Border color' }),
     showTotalRow: radio('Show total row'),
-    totalLabel: { type: 'text', label: 'Total row label' },
+    totalLabel: labelField('Total row label', 'pdf.label.total'),
     marginTop: { type: 'number', label: 'Margin top (px)' },
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
@@ -617,7 +631,7 @@ const InvoiceVatSummary = invoiceSection({
     headerColor: '',
     borderColor: '#cbd5e1',
     showTotalRow: true,
-    totalLabel: 'Total',
+    totalLabel: '',
     marginTop: 0,
     marginBottom: 12,
   },
@@ -730,11 +744,11 @@ const InvoiceTotals = invoiceSection({
     showOverpayment: radio('Show overpayment'),
     showGross: radio('Show gross'),
     showAmountInWords: radio('Show amount in words'),
-    labelPaid: { type: 'text', label: 'Paid label' },
-    labelAmountDue: { type: 'text', label: 'Amount due label' },
-    labelOverpayment: { type: 'text', label: 'Overpayment label' },
-    labelGross: { type: 'text', label: 'Gross label' },
-    labelInWords: { type: 'text', label: 'In words label' },
+    labelPaid: labelField('Paid label', 'pdf.label.paid'),
+    labelAmountDue: labelField('Amount due label', 'pdf.label.amountDue'),
+    labelOverpayment: labelField('Overpayment label', 'pdf.label.overpayment'),
+    labelGross: labelField('Gross label', 'pdf.label.total'),
+    labelInWords: labelField('In words label', 'pdf.label.inWords'),
     marginTop: { type: 'number', label: 'Margin top (px)' },
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
@@ -750,12 +764,11 @@ const InvoiceTotals = invoiceSection({
     showOverpayment: true,
     showGross: true,
     showAmountInWords: true,
-    labelPaid: 'Paid',
-    labelAmountDue: 'Amount due',
-    // No default (issue #428): an empty label prints the document language's own.
+    labelPaid: '',
+    labelAmountDue: '',
     labelOverpayment: '',
-    labelGross: 'Total',
-    labelInWords: 'In words',
+    labelGross: '',
+    labelInWords: '',
     marginTop: 0,
     marginBottom: 16,
   },
@@ -1108,9 +1121,6 @@ const InvoiceLogo = invoiceSection({
 /* InvoiceFooter                                                              */
 /* -------------------------------------------------------------------------- */
 
-const DEFAULT_FOOTER_TEXT =
-  'Thank you for your business.\n{{var seller.legalName}} · Tax ID {{var seller.taxId}}';
-
 const InvoiceFooter = invoiceSection({
   label: 'Footer / legal',
   fields: {
@@ -1126,7 +1136,8 @@ const InvoiceFooter = invoiceSection({
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
   defaultProps: {
-    text: DEFAULT_FOOTER_TEXT,
+    // Empty prints the default footer, in each of the invoice's languages (issue #2556).
+    text: '',
     textSecondary: '',
     align: 'center' as Align,
     fontSize: 9,

@@ -37,6 +37,7 @@ import type {
   SupportedLanguage,
   TranslationLanguage,
 } from '@endora-commerce/contracts';
+import { labelsAtIssue } from '../document/issued-labels.js';
 import { proseLanguages, secondText, storedLanguages } from './invoice-languages.js';
 import { invoicesProse, type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
 import { NEW_CORRECTION_WORDING } from './correction-direction.js';
@@ -1044,6 +1045,12 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
 
     const issuedAt = new Date();
     const holdForVendor = await shouldHoldForVendorNumber(this.ledgerRouting, salesChannelId);
+    // Issue #2556 — its own labels, in the languages of the invoice, as they read today.
+    const prose = proseLanguages(storedLanguages(original));
+    const issuedLabels = await labelsAtIssue(this.lineProse.translate, {
+      ...prose,
+      primary: this.lineProse.language ?? prose.primary,
+    });
     // Captured out of the transaction: see the same note in `InvoiceService`.
     let drawnNumber: string | null = null;
     const invoiceId = randomUUID();
@@ -1084,6 +1091,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         primaryLanguage: original.primaryLanguage ?? null,
         secondaryLanguage: original.secondaryLanguage ?? null,
         secondaryCorrectionReason,
+        issuedLabels,
         // Issue #3282 — names the corrected invoice and states a reduction.
         correctionWording: NEW_CORRECTION_WORDING,
         ...(input.idempotencyKey ? { correctionIdempotencyKey: input.idempotencyKey } : {}),

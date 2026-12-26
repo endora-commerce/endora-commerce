@@ -534,6 +534,11 @@ zaczynających się od `pdf.` i `lines.`. **Do tego czasu jego etykiety są druk
 sprzedający po niemiecku wystawia faktury z etykietami polskimi i angielskimi obok niemieckich nazw
 pozycji.
 
+**Wystawiony dokument zachowuje swoje etykiety.** Są zapisywane razem z nim w obu językach,
+w brzmieniu ustawionym przez sklep, w chwili wystawienia. Etykieta przetłumaczona lub zmieniona
+później albo wyłączenie języka zmienia dokumenty wystawiane od tej pory, ale nie ponowny wydruk
+wcześniejszego. Dokument wystawiony, zanim etykiety były zapisywane, drukuje dzisiejsze.
+
 Blok logo drukuje obraz wybrany z biblioteki zasobów. PDF nie wczytuje niczego z adresu
 internetowego: szablon, który wskazuje logo adresem URL, jest odrzucany przy zapisie, a szablon
 zapisany wcześniej drukuje się bez logo, dopóki obraz nie zostanie wybrany z biblioteki.

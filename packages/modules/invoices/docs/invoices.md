@@ -599,6 +599,11 @@ module `invoices`, the keys that begin with `pdf.` and `lines.`. **Until then it
 printed in English**: a shop that sells in German issues invoices with Polish and English labels
 beside German item names.
 
+**An issued document keeps its labels.** They are stored with it in both languages, with the shop's
+own wording, when it is issued. A label translated or changed later, or a language switched off,
+changes the documents issued from then on and no reprint of an earlier one. A document issued before
+labels were stored prints those of today.
+
 The logo block prints an image picked from the assets library. A PDF loads
 nothing from a web address: a template that names its logo by URL is refused
 when it is saved, and one stored before that prints without a logo until the

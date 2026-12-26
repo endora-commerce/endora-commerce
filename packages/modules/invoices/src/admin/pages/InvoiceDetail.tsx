@@ -299,7 +299,10 @@ export function InvoiceDetail(): ReactNode {
                           {l.name}
                           {l.secondaryName ? <span className="block text-muted-foreground">{l.secondaryName}</span> : null}
                         </TableCell>
-                        <TableCell>{l.unit}</TableCell>
+                        <TableCell>
+                          {l.unit}
+                          {l.secondaryUnit ? <span className="block text-muted-foreground">{l.secondaryUnit}</span> : null}
+                        </TableCell>
                         <TableCell className="text-right tabular-nums">{l.quantity}</TableCell>
                         <TableCell className="text-right tabular-nums">{unitMoney(l.unitNetPrice)}</TableCell>
                         <TableCell className="text-right tabular-nums">{percent(l.taxRate)}</TableCell>
