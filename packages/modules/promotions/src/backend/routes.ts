@@ -23,9 +23,10 @@ import type { PromotionStatsService, StatsQuery } from './services/promotion-sta
  * List ports feeding the Rule Builder pickers (feature 045, US1/T033).
  *
  * Declared here rather than in a module factory since feature 072 (T115): the
- * factory is gone, and these are the routes' own option shape. Every member is
- * optional because a composition may know how to list some target kinds and not
- * others — an absent one yields an empty picker rather than a broken screen.
+ * factory is gone, and these are the routes' own option shape. The module fills
+ * every member itself (`services/rule-targets.ts`). Each is optional because a
+ * composition that contributes its own may know how to list some target kinds and
+ * not others — an absent one yields an empty picker rather than a broken screen.
  */
 export interface PromotionRuleTargetPorts {
   salesChannels?: () => Promise<Array<{ id: string; code: string; name: string }>>;

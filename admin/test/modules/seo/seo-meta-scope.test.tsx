@@ -267,6 +267,68 @@ describe('SeoMetaScopeEditor — a category override per language', () => {
       await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: seoEn['metaScope.useInherited'] }));
       await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(`${PATH}?locale=en-US`));
     });
+
+    // Issue #3181 — the free-text field of earlier releases stored what was typed.
+    describe('a language stored in another letter case than the channels have', () => {
+      let held: string[];
+      const serveHeld = (): void => {
+        getSpy.mockImplementation((path: string) => {
+          if (path.startsWith('/api/v1/admin/seo/meta/')) {
+            const locale = new URLSearchParams(path.split('?')[1]).get('locale') ?? '';
+            const answer = metaAnswer(held.includes(locale) ? { title: `Title ${locale}` } : null);
+            return Promise.resolve({ data: { ...answer.data, overrideLanguages: held } });
+          }
+          if (path.startsWith('/api/v1/admin/sales-channels/retail')) return Promise.resolve({ ...CHANNEL, languages: ['en-US', 'pl-PL'] });
+          return Promise.resolve({ items: [CHANNEL], page: 1, pageSize: 100, total: 1 });
+        });
+      };
+      const language = (): HTMLElement => screen.getByRole('combobox', { name: seoEn['metaScope.language'] });
+
+      it.each([undefined, 'en-us', 'en-US'])('opens the stored row, and shows and saves its spelling (link: %s)', async (linked) => {
+        held = ['en-us'];
+        serveHeld();
+        const user = userEvent.setup();
+        render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} linkedLanguage={linked} />));
+        await waitFor(() => expect(screen.getByLabelText(coreEn['seo.meta.field.title'])).toHaveValue('Title en-us'));
+        await waitFor(() => expect(within(language()).getAllByRole('option')).toHaveLength(2));
+        expect(language()).toHaveValue('en-us');
+        await user.type(screen.getByLabelText(coreEn['seo.meta.field.title']), '!');
+        await user.click(screen.getByRole('button', { name: coreEn['seo.meta.saveOverride'] }));
+        await waitFor(() => expect(putSpy).toHaveBeenCalledWith(PATH, { locale: 'en-us', title: 'Title en-us!' }));
+      });
+
+      it("goes on in the channels' spelling once the row is removed", async () => {
+        held = ['en-us'];
+        serveHeld();
+        deleteSpy.mockImplementation(() => {
+          held = [];
+          return Promise.resolve(undefined);
+        });
+        const user = userEvent.setup();
+        render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
+        await waitFor(() => expect(language()).toHaveValue('en-us'));
+        await waitFor(() => expect(screen.getByRole('button', { name: seoEn['metaScope.useInherited'] })).toBeEnabled());
+        await user.click(screen.getByRole('button', { name: seoEn['metaScope.useInherited'] }));
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: seoEn['metaScope.useInherited'] }));
+        await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(`${PATH}?locale=en-us`));
+        await waitFor(() => expect(language()).toHaveValue('en-US'));
+        expect(within(language()).getAllByRole('option')).toHaveLength(2);
+      });
+
+      it('offers both rows, told apart by their codes, where both spellings are stored', async () => {
+        held = ['en-US', 'en-us'];
+        serveHeld();
+        const user = userEvent.setup();
+        render(wrap(<SeoMetaScopeEditor entityType="category" entityId={CATEGORY_ID} />));
+        const old = await screen.findByRole('option', { name: 'English (United States) (en-us)' });
+        expect(screen.getByRole('option', { name: 'English (United States) (en-US)' })).toBeInTheDocument();
+        await waitFor(() => expect(language()).toBeEnabled());
+        expect(language()).toHaveValue('en-US');
+        await user.selectOptions(language(), old);
+        await waitFor(() => expect(screen.getByLabelText(coreEn['seo.meta.field.title'])).toHaveValue('Title en-us'));
+        expect(language()).toHaveValue('en-us');
+      });
+    });
   });
 
   // Issue #2951 — an empty derived value (a category has no description) reads as "—", as a value

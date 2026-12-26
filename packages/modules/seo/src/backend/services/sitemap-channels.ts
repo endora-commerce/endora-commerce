@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   LOCAL_DEVELOPMENT_STOREFRONT,
   channelUrlLanguages,
+  configuredStorefrontOrigin,
   storefrontOriginOf,
   type SitemapAdvertised,
   type SitemapSourceChannel,
@@ -69,7 +70,11 @@ export class SitemapChannels {
 
   async describe(channel: SalesChannel): Promise<SitemapChannelContext> {
     const address = await this.deps.address.resolve(channel.id);
-    const configured = address.source === 'fallback' ? null : storefrontOriginOf(address.url);
+    // `configuredStorefrontOrigin` is the rule `sales_channels` serves the storefront as
+    // `storefrontOrigin`, which a page's canonical resolves against, so a page and its sitemap entry
+    // name one host. `address` already names the rung that answered, so its value is passed alone.
+    const configured =
+      address.source === 'fallback' ? null : configuredStorefrontOrigin({ setting: address.url, env: null });
     const languages = channelUrlLanguages(channel).map((language) => ({
       languageCode: language.languageCode,
       prefix: language.prefixed ? language.prefix : null,

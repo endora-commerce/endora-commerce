@@ -168,6 +168,16 @@ export interface SeoMetaScopeEditorProps {
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
+/**
+ * Issue #3181 — the spelling a page's override is stored under: the language as named, or the stored
+ * one that differs from it only in letter case. Rows are matched by exact spelling, so a row typed as
+ * `en-us` in an earlier release is read, saved and removed only under that spelling.
+ */
+function storedSpelling(stored: readonly string[], language: string): string {
+  if (stored.includes(language)) return language;
+  return stored.find((code) => code.toLowerCase() === language.toLowerCase()) ?? language;
+}
+
 /** The scope's query string: `channelId` and `locale` as selected; neither = the `en-US` language row. */
 function scopeQuery({ channelId, locale }: Scope): string {
   const params = new URLSearchParams();
@@ -261,6 +271,12 @@ export function SeoMetaScopeEditor({
   const tCoreRef = useRef(tCore);
   tCoreRef.current = tCore;
 
+  /** The same language in another letter case: loaded again, with no message or draft of its own to drop. */
+  const respell = useCallback((locale: string): void => {
+    setScope((current) => ({ ...current, locale }));
+    setLocaleText(locale);
+  }, []);
+
   const load = useCallback(
     async (target: Scope): Promise<void> => {
       const seq = ++loadSeq.current;
@@ -269,8 +285,15 @@ export function SeoMetaScopeEditor({
       try {
         const res = await apiClient.get<MetaEnvelope>(`${metaPath}?${scopeQuery(target)}`);
         if (seq !== loadSeq.current) return;
+        const held = res.data.overrideLanguages ?? [];
+        setStoredLanguages(held);
+        const spelled = storedSpelling(held, target.locale);
+        if (spelled !== target.locale) {
+          // The row of this language is stored in another letter case: that row is the one to edit.
+          respell(spelled);
+          return;
+        }
         setMeta(res.data);
-        setStoredLanguages(res.data.overrideLanguages ?? []);
         setDraft(draftOf(res.data.override));
         setDirectivesDraft(directivesDraftOf(res.data.directives));
         setCanonicalRefusal(null);
@@ -285,7 +308,7 @@ export function SeoMetaScopeEditor({
         if (seq === loadSeq.current) setBusy(false);
       }
     },
-    [metaPath],
+    [metaPath, respell],
   );
 
   // A scope loads as soon as it is selected (D5).
@@ -318,7 +341,8 @@ export function SeoMetaScopeEditor({
   };
 
   /** Every scope change passes here: an unsaved draft is discarded only when the operator says so. */
-  const requestScope = (next: Scope): void => {
+  const requestScope = (named: Scope): void => {
+    const next = { ...named, locale: storedSpelling(storedLanguages, named.locale) };
     if (next.channelId === scope.channelId && next.locale === scope.locale) return;
     if (dirty) {
       setPendingScope(next);
@@ -341,8 +365,11 @@ export function SeoMetaScopeEditor({
 
   /** The typed locale of the language row: a new one is a scope change, the same one a refresh. */
   const commitLocaleText = (): boolean => {
-    const typed = localeText.trim();
-    if (typed === scope.locale) return false;
+    const typed = storedSpelling(storedLanguages, localeText.trim());
+    if (typed === scope.locale) {
+      setLocaleText(typed);
+      return false;
+    }
     requestScope({ channelId: '', locale: typed });
     return true;
   };
@@ -509,6 +536,7 @@ export function SeoMetaScopeEditor({
                   disabled={busy}
                   onPick={(locale): void => requestScope({ channelId: '', locale })}
                   onUnserved={linkedLanguage === undefined ? openServed : undefined}
+                  onRespell={meta !== null && !busy && !dirty ? respell : undefined}
                   stored={storedLanguages}
                   typed={typedLanguage}
                 />
@@ -687,6 +715,8 @@ interface LanguageSelectProps {
   onPick(locale: string): void;
   /** The channels were read and none has {@link FALLBACK_LOCALE}, which is shown: their first language. */
   onUnserved?: ((first: string) => void) | undefined;
+  /** The shown language is not stored and the channels spell it in another letter case: their spelling. */
+  onRespell?: ((spelling: string) => void) | undefined;
   /** The languages the page holds an override in. */
   stored: readonly string[];
   /** The free-text field, where the channels' list cannot be read. */
@@ -694,12 +724,13 @@ interface LanguageSelectProps {
 }
 
 /** The sales channels' languages, and the one shown even where no channel has it. */
-function LanguageSelect({ id, value, disabled, onPick, onUnserved, stored, typed }: LanguageSelectProps): ReactNode {
+function LanguageSelect({ id, value, disabled, onPick, onUnserved, onRespell, stored, typed }: LanguageSelectProps): ReactNode {
   const t = useTranslation('seo') as Translate;
   const { language } = useTranslationContext();
   const { languages, status } = useChannelLanguages();
   const first = languages[0];
-  const unserved = status === 'ready' && value === FALLBACK_LOCALE && !languages.includes(value) ? first : undefined;
+  const served = new Set(languages.map((code) => code.toLowerCase()));
+  const unserved = status === 'ready' && value === FALLBACK_LOCALE && !served.has(value.toLowerCase()) ? first : undefined;
   const onUnservedRef = useRef(onUnserved);
   onUnservedRef.current = onUnserved;
   // Once, when the languages are first known: afterwards the fallback language is the operator's choice.
@@ -710,20 +741,43 @@ function LanguageSelect({ id, value, disabled, onPick, onUnserved, stored, typed
     if (unserved !== undefined) onUnservedRef.current?.(unserved);
   }, [status, unserved]);
 
+  const channelSpelling =
+    status === 'ready' && !stored.includes(value) && !languages.includes(value)
+      ? languages.find((code) => code.toLowerCase() === value.toLowerCase())
+      : undefined;
+  useEffect(() => {
+    if (channelSpelling !== undefined) onRespell?.(channelSpelling);
+  }, [channelSpelling, onRespell]);
+
   if (status === 'failed') return typed;
+  // A stored override is offered under its own spelling, and so is the language shown: the select
+  // always names the row that is read, saved and removed.
+  const held = [...new Set([...stored, value])].filter((code) => code !== '');
+  const offered = [
+    ...new Set(
+      languages.flatMap((code) => {
+        const spellings = held.filter((own) => own.toLowerCase() === code.toLowerCase());
+        return spellings.length > 0 ? spellings : [code];
+      }),
+    ),
+  ];
+  const nameOf = (code: string): string => {
+    const name = contentLanguageName(code, language);
+    const twice = [...offered, ...held].some((other) => other !== code && other.toLowerCase() === code.toLowerCase());
+    return twice ? `${name} (${code})` : name;
+  };
   // A language no channel uses is offered where an override is stored in it, so it can be removed.
-  const served = new Set(languages.map((code) => code.toLowerCase()));
-  const outside = [...new Set([...stored, value])].filter((code) => code !== '' && !served.has(code.toLowerCase())).sort();
+  const outside = held.filter((code) => !served.has(code.toLowerCase())).sort();
   return (
     <Select id={id} value={value} disabled={disabled || status === 'loading'} onChange={(e): void => onPick(e.target.value)}>
-      {languages.map((code) => (
+      {offered.map((code) => (
         <option key={code} value={code}>
-          {contentLanguageName(code, language)}
+          {nameOf(code)}
         </option>
       ))}
       {outside.map((code) => (
         <option key={code} value={code}>
-          {status === 'ready' ? t('metaScope.language.unused', { language: contentLanguageName(code, language) }) : contentLanguageName(code, language)}
+          {status === 'ready' ? t('metaScope.language.unused', { language: nameOf(code) }) : nameOf(code)}
         </option>
       ))}
     </Select>

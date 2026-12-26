@@ -578,6 +578,19 @@ describe('importRules — apply (213 T075)', () => {
     expect(rowOf(S_SAME)).toBeUndefined();
   });
 
+  it('finds one rule in the two spellings of an accented source, in the file and in the store (issue #3147)', async () => {
+    const w = world();
+    const row = (source: string, target: string) => csvRow({ source, target_type: 'path', target });
+    const first = await run(w, [row('/cafe\u0301', '/one')], { dryRun: false });
+    expect(first).toMatchObject({ created: 1, refused: 0 });
+    const again = await run(w, [row('/caf\u00e9', '/two')], { dryRun: false });
+    expect(again).toMatchObject({ created: 0, updated: 1, refused: 0 });
+    const twice = await run(w, [row('/ko\u0301', '/one'), row('/k\u00f3', '/two')], { dryRun: true });
+    expect(twice).toMatchObject({ created: 1, refused: 1 });
+    const removed = await run(w, [csvRow({ source: '/cafe%CC%81', action: 'delete' })], { dryRun: false });
+    expect(removed).toMatchObject({ deleted: 1, refused: 0 });
+  });
+
   it('upserts by natural key and deletes with action=delete', async () => {
     const w = world();
     const report = await run(w, fixtureRows(), { dryRun: false });
@@ -793,6 +806,19 @@ describe('importRules — sentences in the request\'s language (213 T081a)', () 
       },
     ]);
     expect(pick(report, 1)?.warningMessages?.[0]?.message).not.toMatch(/\{\w+\}/);
+  });
+
+  it('warns for a language rule whose target repeats the prefix, naming the path to write (issue #3263)', async () => {
+    const shop = '21300000-0000-4000-8000-0000000074ca';
+    const channels: RuleImportChannel[] = [
+      ...CHANNELS,
+      { id: shop, code: 'shop', active: true, anonymousAccess: true, defaultLanguage: 'pl', prefixDefaultLanguage: true, languages: ['pl', 'en'] },
+    ];
+    const row = csvRow({ source: '/old-tools', channel: 'shop', language: 'en', target_type: 'path', target: '/en/c/tools' });
+    const report = await run(world({ rules: [] }, bundleTranslate(), channels), [row], { dryRun: true, language: 'pl' });
+    const message = pick(report, 1)?.warningMessages?.find((w) => w.code === 'TARGET_REPEATS_LANGUAGE_PREFIX')?.message;
+    expect(message).toContain('/c/tools');
+    expect(message).not.toMatch(/\{\w+\}/);
   });
 
   it('falls back to the English of issues.ts when the bundle has no sentence', async () => {

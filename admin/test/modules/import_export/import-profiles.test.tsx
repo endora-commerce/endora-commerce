@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
 import { adminSession, renderWithSession } from '../../helpers/render-with-session';
 
@@ -120,7 +121,7 @@ function keyBundle(): Bundle {
 }
 
 function renderPage(permissions: string[]): void {
-  renderWithSession(<ImportExportPage />, {
+  renderWithSession(<MemoryRouter><ImportExportPage /></MemoryRouter>, {
     session: adminSession({ permissions }),
     bundle: keyBundle(),
   });
@@ -481,7 +482,7 @@ describe('Products import: required profile, dry run, then Apply', () => {
       },
     }));
     const bundle = keyBundle();
-    renderWithSession(<ImportExportPage />, {
+    renderWithSession(<MemoryRouter><ImportExportPage /></MemoryRouter>, {
       session: adminSession({ permissions: ['catalog:write'] }),
       bundle: {
         ...bundle,

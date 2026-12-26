@@ -138,12 +138,12 @@ describe('account orders — the shop language (issue #85)', () => {
     locale = 'en-US';
     const en = await render(Page());
     // Issue #662 — the order number comes first.
-    expect(en).toContain('Order Placed Status Payment Total');
+    expect(en).toContain('Order Placed Status Payment Total gross');
     expect(en).toContain('Awaiting payment');
     expect(en).not.toContain('awaiting_payment');
     locale = 'pl-PL';
     const pl = await render(Page());
-    expect(pl).toContain('Zamówienie Data złożenia Status Płatność Razem');
+    expect(pl).toContain('Zamówienie Data złożenia Status Płatność Razem brutto');
     expect(pl).toContain('Oczekuje na płatność');
   });
 
@@ -170,14 +170,15 @@ describe('account orders — the shop language (issue #85)', () => {
     const { default: Page } = await import('../../../app/(account)/orders/[id]/page');
     locale = 'en-US';
     const text = await render(Page({ params: Promise.resolve({ id: order.id }), searchParams: Promise.resolve({}) }));
-    expect(text).toContain('Thank you — order placed');
-    expect(text).toContain('Order ORD-2001-2026 has been received.');
+    // Issue #3286 — an order opened later is headed by its number; the thank-you has tests of its own.
+    expect(text).toContain('Order ORD-2001-2026');
+    expect(text).not.toContain('Thank you');
     expect(text).toContain('Pay by bank transfer using the reference printed on the proforma invoice');
     expect(text).toContain('Order again → cart');
     expect(text).toContain('Download invoice FV/1/2026');
     expect(text).toContain('Order status');
     expect(text).toContain('Payment status Awaiting payment');
-    expect(text).toContain('Product Qty Unit price Line total');
+    expect(text).toContain('Product Qty Unit price net Line total gross');
     expect(text).toContain('SKU: SKU-1');
     expect(text).toContain('Subtotal');
     expect(text).toContain('This order is awaiting payment. Use the bank-transfer details above to pay.');
@@ -190,12 +191,12 @@ describe('account orders — the shop language (issue #85)', () => {
     const { default: Page } = await import('../../../app/(account)/orders/[id]/page');
     locale = 'pl-PL';
     const text = await render(Page({ params: Promise.resolve({ id: order.id }), searchParams: Promise.resolve({}) }));
-    expect(text).toContain('Dziękujemy — zamówienie zostało złożone');
-    expect(text).toContain('Otrzymaliśmy zamówienie ORD-2001-2026.');
+    expect(text).toContain('Zamówienie ORD-2001-2026');
+    expect(text).not.toContain('Dziękujemy');
     expect(text).toContain('Zamów ponownie → koszyk');
     expect(text).toContain('Pobierz fakturę FV/1/2026');
     expect(text).toContain('Status płatności Oczekuje na płatność');
-    expect(text).toContain('Produkt Ilość Cena jednostkowa Wartość');
+    expect(text).toContain('Produkt Ilość Cena jednostkowa netto Wartość brutto');
     expect(text).toContain('Suma częściowa');
     expect(text).toContain('To zamówienie oczekuje na płatność.');
     expect(text).toContain('Nie ma jeszcze komentarzy.');

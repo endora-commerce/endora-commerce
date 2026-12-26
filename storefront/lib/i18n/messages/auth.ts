@@ -36,6 +36,8 @@ export const auth = defineMessages({
     'auth.login.registerLink': 'Create an account',
     'auth.login.failed': 'Sign-in failed. Please try again.',
     'auth.login.setupStartFailed': 'Could not start two-step verification setup. Please try again.',
+    'auth.login.twoStepNotSetUp':
+      'This store does not offer two-step verification. Sign in with your email and password.',
     // Business (Organization) registration.
     'auth.register.submitted.heading': 'Check your e-mail',
     'auth.register.submitted.body':
@@ -137,10 +139,12 @@ export const auth = defineMessages({
     'auth.verify.missing.heading': 'Verification link missing',
     'auth.verify.missing.after': 'query parameter from your verification email.',
     'auth.verify.heading': 'Email verification',
+    'auth.verify.body': 'Confirm that this email address is yours.',
+    'auth.verify.submit': 'Confirm address',
     'auth.verify.success': 'Your email is verified.',
     'auth.verify.continue': 'Sign in to continue',
     'auth.verify.toAccount': 'Go to your account',
-    'auth.verify.failed': 'Verification failed.',
+    'auth.verify.failed': 'Verification failed. Try again.',
     'auth.verify.newLinkPrompt': 'Need a new link?',
     'auth.verify.sendAgain': 'Send it again from your account',
     'auth.verify.contactSupport': ' or contact support.',
@@ -159,6 +163,8 @@ export const auth = defineMessages({
     'auth.mfaSetup.failed': 'Setup failed. Please try again.',
     // The account security page.
     'auth.security.heading': 'Account security',
+    // Issue #3221 — instead of the forms, where the store has no encryption key.
+    'auth.security.notSetUp': 'This store does not offer two-step verification.',
     'auth.security.start.heading': 'Two-step verification',
     'auth.security.start.intro': 'Add a second step to your sign-in using an authenticator app.',
     'auth.security.start.submit': 'Turn on two-step verification',
@@ -260,6 +266,7 @@ export const auth = defineMessages({
     'auth.login.failed': 'Logowanie nie powiodło się. Spróbuj ponownie.',
     'auth.login.setupStartFailed':
       'Nie udało się rozpocząć konfiguracji weryfikacji dwuetapowej. Spróbuj ponownie.',
+    'auth.login.twoStepNotSetUp': 'Ten sklep nie oferuje weryfikacji dwuetapowej. Zaloguj się e-mailem i hasłem.',
     'auth.register.submitted.heading': 'Sprawdź skrzynkę e-mail',
     'auth.register.submitted.body':
       'Wysłaliśmy wiadomość na podany adres. Znajdziesz w niej informację, co dalej z Twoją rejestracją.',
@@ -348,10 +355,12 @@ export const auth = defineMessages({
     'auth.verify.missing.heading': 'Brak linku weryfikacyjnego',
     'auth.verify.missing.after': 'z linku w wiadomości weryfikacyjnej.',
     'auth.verify.heading': 'Weryfikacja adresu e-mail',
+    'auth.verify.body': 'Potwierdź, że ten adres e-mail należy do Ciebie.',
+    'auth.verify.submit': 'Potwierdź adres',
     'auth.verify.success': 'Twój adres e-mail został zweryfikowany.',
     'auth.verify.continue': 'Zaloguj się, aby kontynuować',
     'auth.verify.toAccount': 'Przejdź do swojego konta',
-    'auth.verify.failed': 'Weryfikacja nie powiodła się.',
+    'auth.verify.failed': 'Weryfikacja nie powiodła się. Spróbuj ponownie.',
     'auth.verify.newLinkPrompt': 'Potrzebujesz nowego linku?',
     'auth.verify.sendAgain': 'Wyślij go ponownie ze swojego konta',
     'auth.verify.contactSupport': ' lub skontaktuj się z obsługą klienta.',
@@ -368,6 +377,7 @@ export const auth = defineMessages({
     'auth.mfaSetup.submit': 'Potwierdź i kontynuuj',
     'auth.mfaSetup.failed': 'Konfiguracja nie powiodła się. Spróbuj ponownie.',
     'auth.security.heading': 'Bezpieczeństwo konta',
+    'auth.security.notSetUp': 'Ten sklep nie oferuje weryfikacji dwuetapowej.',
     'auth.security.start.heading': 'Weryfikacja dwuetapowa',
     'auth.security.start.intro':
       'Dodaj drugi krok logowania za pomocą aplikacji uwierzytelniającej.',

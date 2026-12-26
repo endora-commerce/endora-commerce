@@ -5,6 +5,8 @@ import { renderToString } from 'react-dom/server';
 import { Render, type Config, type Data } from '@puckeditor/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultPageBuilderConfig } from '../index.js';
+import { blockDataKey, newsletterConsentsDataRequest } from '../utils/block-data.js';
+import { CatalogPreviewProvider } from './catalog-preview-context.js';
 import { CmsRenderProvider } from './render-context.js';
 
 /**
@@ -71,7 +73,10 @@ function props(type: BlockType, id: string | undefined): Record<string, unknown>
 function tree(content: Data['content'], serverShape: boolean): ReactNode {
   const rendered = (
     <CmsRenderProvider embeds={{ blocks: {}, templates: {} }} mediaBaseUrl="https://api.example.com">
-      <Render config={config} data={{ root: { props: {} }, content }} />
+      {/* The sign-up shows its form only with the consents read, here none. */}
+      <CatalogPreviewProvider data={{ [blockDataKey(newsletterConsentsDataRequest())]: { items: [] } }}>
+        <Render config={config} data={{ root: { props: {} }, content }} />
+      </CatalogPreviewProvider>
     </CmsRenderProvider>
   );
   // The same DOM, one list level deeper on the server: what an ancestor rendered differently does.

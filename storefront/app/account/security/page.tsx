@@ -8,6 +8,7 @@ import {
   requestMfaSocialLinkTicket,
   startMfaSetup,
   unlinkMfaSocialIdentity,
+  type MfaStatus,
 } from '../../../lib/api/mfa';
 import { getFederatedSignInProviders } from '../../../lib/api/federated-sign-in';
 import { FEDERATED_SIGN_IN_START_PATH } from '../../../lib/auth/federated-sign-in-start-path';
@@ -25,7 +26,7 @@ import {
 } from '../../../lib/session';
 import type { Metadata } from 'next';
 import { localeRedirect, localizedPath } from '../../../lib/i18n/navigation';
-import { SECURITY_ERRORS } from '../../../lib/auth/mfa-errors';
+import { SECURITY_ERRORS, isTwoStepNotSetUp } from '../../../lib/auth/mfa-errors';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { format } from '../../../lib/i18n/format';
 import { formatCount } from '../../../lib/orderMinimum';
@@ -64,7 +65,19 @@ export default async function SecurityPage({
 
   const params = await searchParams;
 
-  const status = await getMfaStatus(session);
+  let status: MfaStatus;
+  try {
+    status = await getMfaStatus(session);
+  } catch (err) {
+    if (!isTwoStepNotSetUp(err)) throw err;
+    // Issue #3221 — present, but without its encryption key: nothing on this page can work.
+    return (
+      <div className="b2b-auth">
+        <h1>{t('auth.security.heading')}</h1>
+        <p className="b2b-auth__notice">{t('auth.security.notSetUp')}</p>
+      </div>
+    );
+  }
   const recoveryFlash = await readMfaRecoveryFlash();
   const availableProviders = await getFederatedSignInProviders(ctx);
   // `?linked=` is a provider name the page knows, or nothing.
@@ -120,7 +133,9 @@ function StartPanel({ t }: { t: Translate }): ReactNode {
       <h2>{t('auth.security.start.heading')}</h2>
       <p>{t('auth.security.start.intro')}</p>
       <form action={startAction}>
-        <button type="submit">{t('auth.security.start.submit')}</button>
+        <div className="b2b-auth__actions">
+          <button type="submit">{t('auth.security.start.submit')}</button>
+        </div>
       </form>
     </section>
   );
@@ -192,7 +207,7 @@ function ActivePanel({
       ) : (
         <p className="b2b-auth__notice">{t('auth.security.active.disableBlocked')}</p>
       )}
-      <form action={regenerateAction} className="b2b-auth__form">
+      <form action={regenerateAction} className="b2b-auth__form mt-6">
         <div className="b2b-auth__field">
           <label htmlFor="regen-code">{t('auth.security.active.regenerateLabel')}</label>
           <input id="regen-code" name="code" inputMode="numeric" required placeholder="123456" />

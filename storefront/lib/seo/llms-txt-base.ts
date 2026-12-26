@@ -1,5 +1,5 @@
 import { SITEMAP_STATIC_ROUTES } from './sitemap-routes';
-import { absoluteUrl, siteUrl } from './site-url';
+import { siteUrl } from './site-url';
 
 /**
  * The part of `llms.txt` this storefront generates
@@ -49,11 +49,12 @@ import { absoluteUrl, siteUrl } from './site-url';
  * Nothing is computed from the route tree, and nothing is taken from a
  * request.
  *
- * **One origin, for every sales channel.** The addresses are built from
- * `siteUrl()`, the deployment's public origin, which the build fixes
- * (`NEXT_PUBLIC_SITE_URL`). A storefront that serves several channels names
- * that one origin in every channel's file, exactly as its sitemap does; what
- * differs per channel is the shop's name and which pages are there.
+ * **The channel's origin.** The addresses are built on `origin`: the channel's
+ * storefront origin, the one its sitemap lists, which the route reads from the
+ * channel identity, else `siteUrl()` (`NEXT_PUBLIC_SITE_URL`, fixed by the
+ * build). So each channel's file names the host its pages and its sitemap are
+ * on; what else differs per channel is the shop's name and which pages are
+ * there.
  */
 
 /**
@@ -110,6 +111,19 @@ export interface LlmsTxtBaseInput {
    * `/sitemap.xml` when `undefined` — a backend older than that member.
    */
   readonly sitemapUrl?: string | null | undefined;
+  /**
+   * The origin the pages are linked on: the channel's storefront origin, else
+   * `siteUrl()`, which is also what an absent value means.
+   */
+  readonly origin?: URL | undefined;
+  /**
+   * Issue #3213 — the path prefix of the channel's default language when that
+   * language carries one (`pl`), else `null` or absent. A page linked at its
+   * route is linked under it, so the link answers without the storefront's 307
+   * to the prefixed address; a page in {@link servedAt} is linked where it is
+   * served, which already carries its prefix.
+   */
+  readonly languagePrefix?: string | null | undefined;
 }
 
 /**
@@ -130,26 +144,36 @@ const NOT_NAME_CHARACTERS = /[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u202A-\u20
  * `split` on a single-character class and a filter, rather than a pattern
  * with a quantifier: its cost is the length of the name whatever the name is.
  */
-function headingText(shopName: string): string {
+function headingText(shopName: string, origin: URL): string {
   const words = shopName
     .replace(NOT_NAME_CHARACTERS, '')
     .split(/\s/)
     .filter((word) => word.length > 0);
-  return words.length > 0 ? words.join(' ') : siteUrl().host;
+  return words.length > 0 ? words.join(' ') : origin.host;
 }
 
 /** The generated part, ending in exactly one line break. */
-export function renderLlmsTxtBase({ shopName, unservedPaths, servedAt, sitemapUrl }: LlmsTxtBaseInput): string {
-  const sitemap = sitemapUrl === undefined ? absoluteUrl('/sitemap.xml') : sitemapUrl;
+export function renderLlmsTxtBase({
+  shopName,
+  unservedPaths,
+  servedAt,
+  sitemapUrl,
+  origin = siteUrl(),
+  languagePrefix,
+}: LlmsTxtBaseInput): string {
+  const at = (path: string): string => new URL(path, origin).toString();
+  const prefixed = (path: string): string =>
+    languagePrefix ? `/${languagePrefix}${path === '/' ? '' : path}` : path;
+  const sitemap = sitemapUrl === undefined ? at('/sitemap.xml') : sitemapUrl;
   const pages = LLMS_TXT_PAGES.filter(
     (path) => !(Object.hasOwn(LLMS_TXT_CONDITIONAL_PAGES, path) && unservedPaths.includes(path)),
   );
   return [
-    `# ${headingText(shopName)}`,
+    `# ${headingText(shopName, origin)}`,
     '',
     '## Pages',
     '',
-    ...pages.map((path) => `- [${LLMS_TXT_PAGE_TITLES[path] ?? path}](${absoluteUrl(servedAt?.[path] ?? path)})`),
+    ...pages.map((path) => `- [${LLMS_TXT_PAGE_TITLES[path] ?? path}](${at(servedAt?.[path] ?? prefixed(path))})`),
     '',
     ...(sitemap === null ? [] : ['## Sitemap', '', `- [Sitemap](${sitemap})`, '']),
   ].join('\n');
@@ -165,7 +189,7 @@ export function renderLlmsTxtBase({ shopName, unservedPaths, servedAt, sitemapUr
  */
 export function renderClosedStoreLlmsTxt(shopName: string): string {
   return [
-    `# ${headingText(shopName)}`,
+    `# ${headingText(shopName, siteUrl())}`,
     '',
     '> The content of this store is available to signed-in customers only.',
     '',

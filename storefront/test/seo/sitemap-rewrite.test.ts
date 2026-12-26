@@ -37,7 +37,7 @@ beforeEach(() => {
   // Every language prefixed: a document without a prefix would be redirected to one.
   state.identity = {
     kind: 'value',
-    value: { code: 'retail', anonymousAccess: true, prefixDefaultLanguage: true, urlLanguages: plEn, urlLanguageAliases: [] },
+    value: { code: 'retail', anonymousAccess: true, prefixDefaultLanguage: true, urlLanguages: plEn, urlLanguageAliases: [], storefrontOrigin: null },
   };
 });
 

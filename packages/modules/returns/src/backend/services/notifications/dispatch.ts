@@ -120,7 +120,8 @@ export interface DispatchDeps {
    */
   readonly bundle?: ReturnsBundle;
   readonly now?: () => Date;
-  readonly storefrontBaseUrl: string | undefined;
+  /** The address of the case's channel, without a trailing slash; `''` when there is none. */
+  readonly storefrontOrigin: (salesChannelId: string) => Promise<string>;
   readonly adminBaseUrl: string | null;
   readonly log: (message: string, context: Record<string, unknown>) => void;
 }
@@ -222,9 +223,10 @@ export class ReturnsNotificationDispatch {
     const rc = await this.deps.store.loadCase(returnCaseId);
     if (!rc) return { skipped: 'gone', messages: [] };
     const run = new Run(this.deps.log, { returnCaseId: rc.id }, attempt?.done ?? []);
-    const [language, timeZone] = await Promise.all([
+    const [language, timeZone, storefront] = await Promise.all([
       this.deps.language(rc.salesChannelId),
       this.deps.timeZone(rc.salesChannelId),
+      this.deps.storefrontOrigin(rc.salesChannelId),
     ]);
     const common = {
       caseReference: caseReference(rc),
@@ -277,7 +279,7 @@ export class ReturnsNotificationDispatch {
       {
         code: 'return_submitted',
         messageId: `return_submitted:${rc.id}`,
-        variables: { ...common, caseUrl: caseLink(this.deps.storefrontBaseUrl, rc.id) },
+        variables: { ...common, caseUrl: caseLink(storefront, rc.id) },
       },
       {
         messageId: `return_guest_submitted:${rc.id}`,
@@ -328,7 +330,7 @@ export class ReturnsNotificationDispatch {
         variables: {
           caseReference: caseReference(rc),
           commentBody: comment.body,
-          caseUrl: caseLink(this.deps.storefrontBaseUrl, rc.id),
+          caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId), rc.id),
         },
       },
       {
@@ -358,7 +360,7 @@ export class ReturnsNotificationDispatch {
         variables: {
           caseReference: caseReference(rc),
           statusName: statusNameIn(status, language),
-          caseUrl: caseLink(this.deps.storefrontBaseUrl, rc.id),
+          caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId), rc.id),
         },
       },
       {
@@ -385,7 +387,7 @@ export class ReturnsNotificationDispatch {
     }
     const run = new Run(this.deps.log, { verificationId: row.id }, attempt?.done ?? []);
     if (run.done.has(GUEST_KEY)) return this.finish(run, attempt);
-    const base = (this.deps.storefrontBaseUrl ?? '').trim().replace(/\/+$/, '');
+    const base = await this.deps.storefrontOrigin(row.salesChannelId);
     if (base === '') {
       run.outcome('return_guest_verification', 'guest', 'no_recipient');
       return this.finish(run, attempt);
@@ -423,7 +425,7 @@ export class ReturnsNotificationDispatch {
     const run = new Run(this.deps.log, { returnCaseId: rc.id }, attempt?.done ?? []);
     if (run.done.has(GUEST_KEY)) return this.finish(run, attempt);
     const to = rc.personalDataErasedAt ? '' : (rc.contact?.email ?? '').trim();
-    const trackingUrl = this.trackingUrl(rc);
+    const trackingUrl = await this.trackingUrl(rc);
     if (to === '' || trackingUrl === '') {
       run.outcome('return_guest_link_reissued', 'guest', 'no_recipient');
       return this.finish(run, attempt);
@@ -441,9 +443,12 @@ export class ReturnsNotificationDispatch {
   }
 
   /** The case's current tracking link, re-derived at send time (181 FR-044); `''` without one. */
-  private trackingUrl(rc: NotificationCase): string {
+  private async trackingUrl(rc: NotificationCase): Promise<string> {
     if (rc.customerAccountId != null || rc.trackingVersion == null) return '';
-    return trackingUrlOf(this.deps.storefrontBaseUrl, this.deps.guestLinks.trackingToken(rc.id, rc.trackingVersion));
+    return trackingUrlOf(
+      await this.deps.storefrontOrigin(rc.salesChannelId),
+      this.deps.guestLinks.trackingToken(rc.id, rc.trackingVersion),
+    );
   }
 
   /** "{name} (guest)" in the e-mail's language, for the shop (181 FR-050); `''` once erased. */
@@ -489,7 +494,7 @@ export class ReturnsNotificationDispatch {
       return;
     }
     if (message.audience === 'guest') {
-      const trackingUrl = this.trackingUrl(rc);
+      const trackingUrl = await this.trackingUrl(rc);
       if (trackingUrl === '') {
         run.outcome(message.code, 'guest', 'no_recipient');
         return;

@@ -344,7 +344,7 @@ export const core = defineMessages({
     'checkout.address.street': 'Street and number',
     'checkout.address.postalCode': 'Postal code',
     'checkout.address.city': 'City',
-    'checkout.address.country': 'Country (e.g. PL)',
+    'checkout.address.country': 'Choose a country',
     'checkout.address.phone': 'Phone (optional)',
     'checkout.address.billingCompanyTitle': 'Billing company details',
     'checkout.address.billingCompanyHint':
@@ -586,6 +586,7 @@ export const core = defineMessages({
     /** Feature 196 (FR-018): the newsletter's consents changed since the page was rendered. */
     'newsletter.signup.consentReload': 'The consents have changed. Please reload the page and try again.',
     'newsletter.signup.required': 'required',
+    'newsletter.signup.topicsLegend': 'Topics',
     'newsletter.signup.pending': 'Almost done: check your inbox and confirm your subscription.',
     'newsletter.signup.active': 'Thank you, you are subscribed.',
     'newsletter.signup.consent': 'Please accept the consent to subscribe.',
@@ -922,7 +923,7 @@ export const core = defineMessages({
     'checkout.address.street': 'Ulica i numer',
     'checkout.address.postalCode': 'Kod pocztowy',
     'checkout.address.city': 'Miasto',
-    'checkout.address.country': 'Kraj (np. PL)',
+    'checkout.address.country': 'Wybierz kraj',
     'checkout.address.phone': 'Telefon (opcjonalnie)',
     'checkout.address.billingCompanyTitle': 'Dane firmy do rozliczenia',
     'checkout.address.billingCompanyHint':
@@ -1114,6 +1115,7 @@ export const core = defineMessages({
     'newsletter.signup.fields': 'Uzupełnij wymagane pola.',
     'newsletter.signup.consentReload': 'Zgody się zmieniły. Odśwież stronę i spróbuj ponownie.',
     'newsletter.signup.required': 'wymagane',
+    'newsletter.signup.topicsLegend': 'Tematy',
     'newsletter.signup.pending': 'Prawie gotowe: sprawdź skrzynkę i potwierdź zapis.',
     'newsletter.signup.active': 'Dziękujemy, zapis jest aktywny.',
     'newsletter.signup.consent': 'Zaznacz zgodę, aby się zapisać.',

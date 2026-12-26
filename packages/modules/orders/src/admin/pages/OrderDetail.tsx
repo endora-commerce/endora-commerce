@@ -113,6 +113,8 @@ interface OrderDetail {
   discountTotal: number;
   appliedPromotions?: Array<{ promotionId: string; couponId: string | null; amount: number; currency: string }>;
   deliveryTotal: number;
+  /** The payment method's surcharge, part of `total`; absent from an older server. */
+  paymentSurcharge?: number;
   total: number;
   currency: string;
   customerNote: string | null;
@@ -808,6 +810,16 @@ export function OrderDetail(): ReactNode {
                           {formatMoney(order.deliveryTotal, order.currency)}
                         </td>
                       </tr>
+                      {(order.paymentSurcharge ?? 0) > 0 ? (
+                        <tr>
+                          <th colSpan={4} className="text-right font-medium text-muted-foreground">
+                            {t('orderDetail.totals.paymentSurcharge')}
+                          </th>
+                          <td className="tabular-nums text-right">
+                            {formatMoney(order.paymentSurcharge ?? 0, order.currency)}
+                          </td>
+                        </tr>
+                      ) : null}
                       <tr>
                         <th colSpan={4} className="text-right font-semibold">
                           {t('orderDetail.totals.total')}

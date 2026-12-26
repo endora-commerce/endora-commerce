@@ -24,6 +24,7 @@ export function Pagination({ basePath, page, totalPages, locale }: PaginationPro
     <nav
       aria-label={t('content.blog.pagination.label')}
       className="mt-8 flex items-center justify-center gap-2 text-sm"
+      data-own-pages-per-language=""
     >
       {page > 1 ? (
         <LocalizedLink

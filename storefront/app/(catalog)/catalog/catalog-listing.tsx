@@ -21,6 +21,7 @@ import { moduleActionPresence } from '../../../lib/module-action-presence';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { readProductRatings } from '../../../lib/reviews/product-reviews-read';
 import { getServerContext } from '../../../lib/server-context';
+import { pageOrigin } from '../../../lib/seo/page-origin';
 
 /**
  * The whole catalogue's listing, as `/catalog` and `/search` render it — SSR, with a hidden-form
@@ -62,7 +63,7 @@ export async function catalogListing(
   ]);
   // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
   // never from the count, and before the count's boundary is returned, so the status is 404.
-  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect({ onlyPageNumber: true });
   // An older backend ignores `page` and sends no `pageInfo`: today's page, cursor and all.
   const pageInfo = numbered ? products.pageInfo : undefined;
   // FR-023 — the server's answer, never the storefront's guess.
@@ -87,7 +88,7 @@ export async function catalogListing(
 
   return (
     <div className="mx-auto max-w-[1360px] px-[24px]">
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={(await pageOrigin()).toString()}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/catalog', label: t('catalog.heading') },

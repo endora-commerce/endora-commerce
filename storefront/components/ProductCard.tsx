@@ -10,18 +10,10 @@ import { QuoteRequestCta } from './pricing/QuoteRequestCta';
 import { ProductCardActions } from './ProductCardActions';
 import type { PriceDisplay } from '../lib/api/pricing';
 import { toAbsoluteAssetUrl } from '../lib/asset-url';
-import { publicApiBaseUrl } from '../lib/env.mjs';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 import type { ModuleActionPresence } from '../lib/module-action-presence';
 import type { ProductRatings } from '../lib/reviews/product-reviews-read';
 import { ProductRating } from './reviews/RatingSummary';
-
-// Handed to the client `<ProductCardActions>` (shopping-list heart + add to
-// cart), which fetches from the browser — so it must be the public,
-// build-time-baked `NEXT_PUBLIC_API_BASE_URL`, never the server-only
-// `BACKEND_BASE_URL` (internal `http://backend:3001`) that triggers a Mixed
-// Content block over HTTPS.
-const CARD_API_BASE = publicApiBaseUrl();
 
 /**
  * Industria-themed product card. Renders the brand/SKU strip, name,
@@ -139,8 +131,6 @@ export function ProductCard(props: {
           {stockNode}
         </div>
         <ProductCardActions
-          apiBase={CARD_API_BASE}
-          salesChannelCode={props.salesChannelCode}
           productId={product.id}
           productSlug={product.slug}
           productName={product.name}

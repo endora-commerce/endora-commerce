@@ -2,10 +2,13 @@ import Module, { createRequire } from 'node:module';
 import type { Metadata } from 'next';
 import { tForLocale } from '../../lib/i18n/messages';
 
+type ResolvedUrl = { url: URL | string } | URL | string | null | undefined;
+
 type Accumulate = (route: string, items: unknown, pathname: Promise<string>, context: unknown) => Promise<{
   description: string | null;
-  openGraph: { description?: string } | null;
+  openGraph: { description?: string; url?: URL | string | null } | null;
   twitter: { description?: string | null } | null;
+  alternates: { canonical?: ResolvedUrl; languages?: Record<string, ResolvedUrl[] | null> | null } | null;
 }>;
 
 /** Next's resolver imports the marker `server-only`, which only Next's bundler resolves: to its empty file. */
@@ -49,3 +52,35 @@ export async function resolvedDescriptions(
 }
 
 export const NO_DESCRIPTION = { description: null, openGraph: null, twitter: null };
+
+function urlText(value: ResolvedUrl): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string' || value instanceof URL) return value.toString();
+  return value.url.toString();
+}
+
+/**
+ * The absolute addresses a page declares, as Next resolves them against the root layout's
+ * `metadataBase`: the canonical, every `hreflang` alternate and `og:url`.
+ */
+export async function resolvedAddresses(
+  page: Metadata,
+  metadataBase: URL,
+): Promise<{ canonical: string | null; languages: Record<string, string>; ogUrl: string | null }> {
+  const layout: Metadata = { metadataBase };
+  const head = await nextAccumulateMetadata()('/', [[layout, null], [page, null]], Promise.resolve('/'), {
+    trailingSlash: false,
+    isStaticMetadataRouteFile: false,
+  });
+  const languages: Record<string, string> = {};
+  for (const [language, entries] of Object.entries(head.alternates?.languages ?? {})) {
+    const first = entries?.[0];
+    const text = urlText(first);
+    if (text !== null) languages[language] = text;
+  }
+  return {
+    canonical: urlText(head.alternates?.canonical),
+    languages,
+    ogUrl: urlText(head.openGraph?.url ?? null),
+  };
+}

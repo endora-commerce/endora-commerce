@@ -76,6 +76,7 @@ export class Organization {
     | 'taxId'
     | 'personalAccountId'
     | 'convertedToCompanyAt'
+    | 'registeredSalesChannelId'
     | 'mergedIntoOrganizationId'
     | 'mergedAt'
     | 'mergeId'
@@ -116,6 +117,16 @@ export class Organization {
    */
   @Property({ type: 'datetime', nullable: true })
   convertedToCompanyAt?: Date | null;
+
+  /**
+   * Issue #3107 — the sales channel the company registered on: whose template
+   * its approval and rejection e-mails use. `null` when it did not register in a
+   * shop, or did so before the column existed. Not a grant: which channels the
+   * company may use is the channel membership's to say, and the channel may have
+   * been deleted since.
+   */
+  @Property({ type: 'uuid', nullable: true })
+  registeredSalesChannelId?: string | null;
 
   @Property({ type: 'string', length: 32 })
   @Index()

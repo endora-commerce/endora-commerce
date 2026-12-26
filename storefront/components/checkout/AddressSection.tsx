@@ -107,7 +107,7 @@ function NewAddressFields({
         name={`${prefix}_country`}
         required={required}
         defaultValue=""
-        aria-label={t('checkout.address.country')}
+        aria-label={t('account.addresses.add.country')}
         className={SELECT_CLASS}
       >
         <option value="" disabled>

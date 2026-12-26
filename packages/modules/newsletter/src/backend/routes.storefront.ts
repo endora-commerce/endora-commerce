@@ -120,6 +120,7 @@ export async function registerNewsletterStorefrontRoutes(
     const path = await pagePath(
       claims?.id ?? null,
       `/newsletter/unsubscribe?token=${encodeURIComponent(token ?? '')}&valid=${valid}`,
+      claims?.language,
     );
     return reply.redirect(`${deps.storefrontBaseUrl}${path}`);
   });

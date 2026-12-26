@@ -42,7 +42,7 @@ vi.mock('../../lib/blog/blog-routing', async (importActual) => ({
   readBlogRouting,
 }));
 
-const { pageLanguagePaths } = await import('../../lib/i18n/page-languages');
+const { pageHasOwnPages, pageLanguagePaths } = await import('../../lib/i18n/page-languages');
 const { landingAddress } = await import('../../app/(catalog)/c/[slug]/[landing]/resolution');
 const { productById, productIdForKey } = await import('../../app/(catalog)/p/[slug]/resolution');
 
@@ -64,6 +64,28 @@ beforeEach(() => {
   readBlogRouting.mockResolvedValue(null);
   context.urlState.languages = languages;
   landingPagesOn = true;
+});
+
+describe('pageHasOwnPages', () => {
+  it.each([
+    ['/news', true],
+    ['/news/tools', true],
+    ['/news/tag/offers', true],
+    ['/c/drill-drivers', false],
+    ['/search', false],
+    ['/', false],
+  ])('tells the blog, under the operator\'s own prefix, from the other lists: %s', async (path, expected) => {
+    readBlogRouting.mockResolvedValue(routing);
+    requestHeaders.set('x-pathname', path);
+    expect(await pageHasOwnPages()).toBe(expected);
+  });
+
+  it('is false when it cannot be told', async () => {
+    expect(await pageHasOwnPages()).toBe(false);
+    readBlogRouting.mockRejectedValue(new Error('down'));
+    requestHeaders.set('x-pathname', '/news');
+    expect(await pageHasOwnPages()).toBe(false);
+  });
 });
 
 describe('pageLanguagePaths', () => {

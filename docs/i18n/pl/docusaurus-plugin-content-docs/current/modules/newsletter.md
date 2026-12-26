@@ -113,9 +113,10 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   `newsletter_default_header` i `newsletter_default_footer`.
 - **Link do wypisania** — e-mail, którego treść nie zawiera linku do wypisania, dostaje na końcu wiersz
   z takim linkiem: po polsku, gdy kampania lub automatyzacja jest po polsku, w przeciwnym razie po
-  angielsku. Widać go w podglądzie.
+  angielsku. Widać go w podglądzie. Strona, którą otwiera link, jest w języku e-maila, jeśli ma go
+  kanał subskrybenta.
 - **Zmienne** — katalog zmiennych newslettera obejmuje `subscriber.email`, `customFields.*`,
-  `unsubscribeUrl`, `webviewUrl`, `channel.id` oraz klucze identyfikacji wizualnej; **Insert
+  `unsubscribeUrl`, `channel.id` oraz klucze identyfikacji wizualnej; **Insert
   variable** w panelu działa w temacie i w treści.
 - **Identyfikacja wizualna** — logo i kolor akcentu pochodzą z kanału sprzedaży kampanii lub
   automatyzacji. Kampania albo automatyzacja utworzona bez kanału sprzedaży jest podglądana
@@ -129,9 +130,10 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   odczytywana konfiguracja zawiera pole `configured`, czyli informację, czy kampanię można teraz
   wysłać. Działająca konfiguracja to taka, którą da się odczytać i która jest w wariancie SMTP; konfiguracja
   Amazon SES nie jest jeszcze obsługiwana. Bez niej instancja produkcyjna (`NODE_ENV=production`)
-  odrzuca wysyłkę kampanii kodem `NEWSLETTER_PROVIDER_NOT_CONFIGURED`, test połączenia kończy się
-  błędem, a kampania już zaplanowana oznacza każdego odbiorcę jako nieudanego z podaniem przyczyny.
-  Instancja deweloperska lub testowa zapisuje wtedy e-maile w logu serwera (konsolowe ujście).
+  odrzuca wysyłkę kampanii kodem `NEWSLETTER_PROVIDER_NOT_CONFIGURED`, a kampania już zaplanowana
+  oznacza każdego odbiorcę jako nieudanego z podaniem przyczyny. Instancja deweloperska lub testowa
+  zapisuje wtedy e-maile w logu serwera (konsolowe ujście). Na każdej z nich test połączenia mówi, że
+  nie wybrano danych dostępowych.
 
 ## Zgody
 
@@ -159,7 +161,10 @@ Dwie plakietki na liście mówią, co wymaga uwagi:
 - **Jeszcze nie sprawdzona** — przy instalacji i aktualizacji platforma tworzy jedną zgodę:
   `newsletter_marketing`, wymaganą, marketingową, dla wszystkich kanałów, z brzmieniem platformy po
   angielsku i po polsku oraz linkiem do `/privacy-policy`. Plakietka znika, gdy operator ją zapisze,
-  ze zmianami lub bez. Istniejąca zgoda o tym kodzie nigdy nie jest nadpisywana.
+  ze zmianami lub bez. Istniejąca zgoda o tym kodzie nigdy nie jest nadpisywana. Dopóki zgoda ma tę
+  plakietkę, sklep pokazuje ten link z adresem ustawionym dla kanału w
+  `customer_accounts.consent_privacy_policy_url`, a gdy kanał go nie ma, pokazuje te słowa bez linku.
+  Po zapisaniu zgoda jest pokazywana tak, jak ją napisano.
 - **Bez tłumaczenia: `<języki>`** — aktywne języki sklepu, w których zgoda nie ma treści.
 
 Strzałki przy każdym wierszu zmieniają kolejność. Zgodę, której nikt jeszcze nie wyraził, można
@@ -361,7 +366,9 @@ E-maile automatyzacji nie są śledzone.
 
 Liczniki wysłanych / dostarczonych / nieudanych / otwartych / klikniętych dla każdej kampanii
 (oraz kliknięcia poszczególnych linków) są sumowane z `newsletter_send_records` i
-`newsletter_engagement_events`. Liczba otwarć jest przybliżona: program pocztowy blokujący obrazki
+`newsletter_engagement_events`. E-mail liczy się jako otwarty, gdy został wysłany, a potem otwarto go lub
+kliknięto w nim link, zawsze raz, niezależnie od liczby otwarć; wskaźniki dzielą przez liczbę wysłanych
+e-maili. Liczba otwarć jest przybliżona: program pocztowy blokujący obrazki
 nie zgłasza żadnego otwarcia, a program, który wczytuje obrazki za czytelnika, zgłasza otwarcie,
 które mogło nie nastąpić.
 

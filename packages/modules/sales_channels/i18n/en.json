@@ -97,7 +97,7 @@
   "identity.prefixDefaultLanguage.label": "Prefix the default language in URLs",
   "identity.prefixDefaultLanguage.hint": "When off, default-language addresses carry no prefix: /p/drill.",
   "identity.prefixDefaultLanguage.prefixesHeading": "Language prefixes in storefront URLs",
-  "identity.prefixDefaultLanguage.urlChangeWarning": "Saving changes the storefront's URLs. Old addresses redirect; browsers may cache a redirect for up to an hour.",
+  "identity.prefixDefaultLanguage.urlChangeWarning": "Saving changes the storefront's URLs. Old addresses redirect to the new ones.",
   "list.badge.signInRequired": "Sign-in required",
   "actions.openSalesChannels.keywords": "channel, channels, sales",
   "actions.newSalesChannel.keywords": "channel, sales",

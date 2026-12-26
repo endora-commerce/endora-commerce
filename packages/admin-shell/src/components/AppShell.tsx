@@ -38,6 +38,7 @@ import {
   type PermissionRequirement,
   resolveIcon,
   useAdminPreference,
+  confirmLeaveScreen,
 } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
@@ -50,6 +51,8 @@ import { RoleRequiredNotice } from './RoleRequiredNotice.js';
 import { NotificationBell } from './notifications/index.js';
 import { useAdminActions } from '../lib/admin-actions/useAdminActions.js';
 import { matchesSearchTerms, searchTerms } from '../lib/palette-match.js';
+import { NotFoundPathContext } from '../lib/not-found-context.js';
+import { roleLabel } from '../lib/role-label.js';
 import { usePlatformVersion } from '../lib/platform-info/usePlatformVersion.js';
 import { getPromptCapability, listUnseenPromptRequests } from '../lib/prompt-actions/api.js';
 import { PromptModePanel } from './prompt-actions/PromptModePanel.js';
@@ -1142,7 +1145,16 @@ export function AppShell(): ReactNode {
   const [storedRailMode, setStoredRailMode] = useAdminPreference('sidebarRailMode');
   const platformVersion = usePlatformVersion();
   const feedbackOffered = isModulePresent('admin_feedback');
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteOpen, setPaletteOpenState] = useState(false);
+  // Issue #3152 — where focus was before the palette opened: a question about unsaved changes
+  // asked after a row is chosen hands it back there when the operator stays.
+  const paletteOpenerRef = useRef<HTMLElement | null>(null);
+  const setPaletteOpen = useCallback((next: boolean): void => {
+    if (next && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      paletteOpenerRef.current = document.activeElement;
+    }
+    setPaletteOpenState(next);
+  }, []);
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
   const topbarRef = useRef<HTMLDivElement | null>(null);
@@ -1196,7 +1208,7 @@ export function AppShell(): ReactNode {
   );
 
   const fullName = me ? `${me.adminUser.firstName} ${me.adminUser.lastName}`.trim() : '';
-  const role = me?.role?.name ?? 'Admin';
+  const role = me?.role ? roleLabel(t, me.role) : 'Admin';
 
   const toggleSection = useCallback(
     (key: string): void => {
@@ -1230,7 +1242,7 @@ export function AppShell(): ReactNode {
     };
     window.addEventListener('keydown', onKey);
     return (): void => window.removeEventListener('keydown', onKey);
-  }, [toggleRailMode, isMobile, navDrawerOpen]);
+  }, [toggleRailMode, isMobile, navDrawerOpen, setPaletteOpen]);
 
   useEffect(() => {
     setNavDrawerOpen(false);
@@ -1240,9 +1252,14 @@ export function AppShell(): ReactNode {
 
   // Issue #2629 — the crumbs the routed screen sets through `useBreadcrumbTrail`.
   const [pageTrail, setPageTrail] = useState<PageCrumbTrail | null>(null);
+  // Issue #3214 — where the routed content answered "not found", no derived trail applies.
+  const [notFoundPath, setNotFoundPath] = useState<string | null>(null);
   const crumbs = useMemo(
-    () => buildCrumbs(location.pathname, composedNav, pageTrail),
-    [location.pathname, composedNav, pageTrail],
+    (): Crumb[] =>
+      notFoundPath === location.pathname
+        ? [{ labelKey: 'appShell.crumb.notFound', href: null }]
+        : buildCrumbs(location.pathname, composedNav, pageTrail),
+    [location.pathname, composedNav, pageTrail, notFoundPath],
   );
   const isCmsRoute = location.pathname.startsWith('/cms');
 
@@ -1628,9 +1645,11 @@ export function AppShell(): ReactNode {
             {/* Issue #140 — a session whose role is null reaches no gated
                 surface, so the shell says why instead of showing an empty panel. */}
             {me !== null && me.role === null ? <RoleRequiredNotice /> : null}
-            <BreadcrumbTrailContext.Provider value={setPageTrail}>
-              <Outlet />
-            </BreadcrumbTrailContext.Provider>
+            <NotFoundPathContext.Provider value={setNotFoundPath}>
+              <BreadcrumbTrailContext.Provider value={setPageTrail}>
+                <Outlet />
+              </BreadcrumbTrailContext.Provider>
+            </NotFoundPathContext.Provider>
           </main>
         </div>
       </div>
@@ -1640,8 +1659,15 @@ export function AppShell(): ReactNode {
         open={paletteOpen}
         onClose={(): void => setPaletteOpen(false)}
         onNavigate={(to): void => {
-          navigate(to);
           setPaletteOpen(false);
+          const opener = paletteOpenerRef.current;
+          paletteOpenerRef.current = null;
+          // Before the question opens, so its dialog returns focus there on Stay.
+          if (opener?.isConnected) opener.focus();
+          // Issue #3152 — the same question about unsaved changes a sidebar link gets; a row
+          // that leads to the screen already open leaves nothing behind.
+          if (to === location.pathname + location.search) navigate(to);
+          else confirmLeaveScreen(() => void navigate(to));
         }}
       />
     </div>

@@ -51,3 +51,31 @@ describe('GET /api/v1/catalog/products/:slug — price visibility by Sales Chann
     expect(body.data.price === null || body.data.price === undefined).toBe(true);
   });
 });
+
+describe('a product address with a character no key can hold', () => {
+  let h: BackendServerHandle;
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+  });
+
+  afterAll(async () => {
+    await teardownBackendServer(h);
+  });
+
+  const KEYS = ['%00', 'a%00b', 'example-simple-product%00', '%01', 'a%0Ab', '%7F', 'a%2Fb'];
+
+  it.each(KEYS)('%s: every public product route answers 404 PRODUCT_NOT_FOUND', async (key) => {
+    const requests = [
+      { method: 'GET', url: `/api/v1/catalog/products/resolve/${key}` },
+      { method: 'GET', url: `/api/v1/catalog/products/${key}` },
+      { method: 'GET', url: `/api/v1/catalog/products/${key}/links` },
+      { method: 'POST', url: `/api/v1/catalog/products/${key}/bundle-configuration/validate`, payload: { selections: [] } },
+    ] as const;
+    for (const request of requests) {
+      const res = await h.app.inject({ ...request, headers: { 'x-sales-channel': 'pl_retail' } });
+      expect(res.statusCode, `${request.url} ${res.body}`).toBe(404);
+      expect(res.json()).toMatchObject({ error: { code: 'PRODUCT_NOT_FOUND' } });
+    }
+  });
+});

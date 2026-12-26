@@ -94,7 +94,8 @@ tak jak dotąd.
 Kilka tras pozostaje dostępnych w każdym aktywnym kanale, bo wywołujący nie jest kupującym w tym
 sklepie albo musi do nich dotrzeć, żeby nim zostać: logowanie, wylogowanie, reset hasła, weryfikacja
 adresu e-mail, rejestracja firmy, zaproszenia, odczyty tożsamości kanału, konfiguracja języków,
-adres bloga, polityka robotów, feedy produktowe i linki newslettera w wiadomościach e-mail. Nie należy do nich
+adres bloga, polityka robotów, ustawienia manifestu aplikacji webowej wraz z jej ikonami, informacja,
+czy linki są ładowane z wyprzedzeniem, feedy produktowe i linki newslettera w wiadomościach e-mail. Nie należy do nich
 samodzielna rejestracja klienta indywidualnego (B2C): od razu loguje nowe konto, więc w sklepie
 zamkniętym dla niezalogowanych odwiedzających jest odrzucana.
 

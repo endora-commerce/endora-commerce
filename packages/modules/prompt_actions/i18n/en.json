@@ -15,7 +15,7 @@
   "panel.back": "Back",
   "panel.close": "Close",
   "panel.planHeading": "The assistant proposes:",
-  "panel.affectedCount": "{count} record(s) will be affected",
+  "panel.affectedCount": "Records affected: {count}",
   "panel.sampleHeading": "Sample of matched records:",
   "panel.currentValue": "Current value:",
   "panel.expiresHint": "This plan must be confirmed within 10 minutes.",

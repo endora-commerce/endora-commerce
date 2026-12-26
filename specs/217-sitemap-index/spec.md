@@ -512,8 +512,10 @@ answering "not found" loses the merchant's Search Console history.
   request was last seen — and the screen MUST show the state "Host header does not match" with the
   configured host, the host seen, the time and the fix (the proxy in front of the storefront must
   forward the original `Host`); the server MUST log a named warning event. The state clears once
-  requests on the configured host are seen again and none on another host for 24 hours. Recording it
-  MUST never change what any request is answered *(ruling OQ-11)*.
+  requests on the configured host are seen again and none on another host for one hour; with no
+  later request on the configured host it stands for 24 hours. Recording it MUST never change what
+  any request is answered *(ruling OQ-11; the one-hour clearance is the coordinator's ruling of
+  2026-12-25, after a correctly fixed proxy kept showing the mismatch for a day)*.
 - **FR-066**: A failed rebuild MUST be shown per channel with its reason code; when the reason is a
   missing source (FR-048), the screen MUST name the content type and the contributing module, and it
   MUST show the age of the sitemap still being served. The failure MUST be logged at error level as a

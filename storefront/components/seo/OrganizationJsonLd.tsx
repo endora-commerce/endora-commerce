@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { getShopInfo } from '../../lib/api/shop';
 import type { RequestContext } from '../../lib/api/client';
 import { JsonLd } from '../../lib/seo/JsonLd';
-import { absoluteUrl } from '../../lib/seo/site-url';
+import { pageAbsoluteUrl } from '../../lib/seo/page-origin';
 
 /**
  * `Organization` structured data for the home page and, since
@@ -17,12 +17,15 @@ import { absoluteUrl } from '../../lib/seo/site-url';
  * landing page — and a crawler that fetched `/` on the wrong day would have
  * received the structured data from one of them and not the other.
  *
+ * `url` is the home page on the page's origin (`pageOrigin()`): the channel's
+ * storefront origin, else `siteUrl()`.
+ *
  * `getShopInfo` swallows a switched-off `settings` and an unreachable backend
  * into empty strings, so the fields are checked before they are emitted:
  * `Organization` with an empty `name` is worse than no `Organization` at all.
  */
 export async function OrganizationJsonLd(props: { ctx: RequestContext }): Promise<ReactNode> {
-  const shop = await getShopInfo(props.ctx);
+  const [shop, url] = await Promise.all([getShopInfo(props.ctx), pageAbsoluteUrl('/')]);
   if (shop.name.length === 0) return null;
   // `?? …` covers a shop-info answer cached before feature 163 added the fields.
   const logoUrl = shop.logoUrl ?? null;
@@ -34,7 +37,7 @@ export async function OrganizationJsonLd(props: { ctx: RequestContext }): Promis
         '@context': 'https://schema.org',
         '@type': 'Organization',
         name: shop.name,
-        url: absoluteUrl('/'),
+        url,
         ...(logoUrl ? { logo: logoUrl } : {}),
         ...(socialProfiles.length > 0 ? { sameAs: socialProfiles } : {}),
         ...(shop.address.length > 0 ? { address: shop.address } : {}),

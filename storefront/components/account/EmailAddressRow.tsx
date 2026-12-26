@@ -31,7 +31,8 @@ export function EmailAddressRow(props: EmailAddressRowProps): ReactElement {
   return (
     <tr>
       <th scope="row">{t('account.common.email')}</th>
-      <td>
+      {/* A long address wraps: it stands twice here, and would widen the table past a phone. */}
+      <td className="[overflow-wrap:anywhere]">
         {props.email}{' '}
         <span className="muted">{t(props.verified ? 'account.profile.verified' : 'account.profile.unverified')}</span>
         {props.verified || props.onBehalf ? null : (

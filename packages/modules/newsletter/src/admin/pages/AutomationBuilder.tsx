@@ -32,6 +32,7 @@ import {
   loadEmailTemplateCanvas,
   saveCanvasAsEmailTemplate,
 } from '@endora-commerce/page-builder-admin/email';
+import { ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { automationReentryHintKeys, automationReentryLabels, automationTriggerLabels } from '../lib/labels.js';
@@ -398,6 +399,8 @@ export function AutomationBuilder(): React.ReactElement {
                       </FormField>
                       <EmailEditorPane
                         editorKey={`automation:${id ?? 'new'}:step:${step.id}:${language}`}
+                        // Issue #3034 — what the canvas completes while it loads is no edit.
+                        onLoadNormalized={ignoreLoadCompletion}
                         data={step.content}
                         onChange={(content) =>
                           setSteps((p) => p.map((s, i) => (i === idx && s.type === 'send' ? { ...s, content } : s)))

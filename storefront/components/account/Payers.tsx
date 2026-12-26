@@ -5,6 +5,7 @@ import { codeLabel } from '../../lib/account/labels';
 import { defineUrlErrors } from '../../lib/url-errors';
 import { can, isAdministrator, type OrganizationPermissionSession } from '../../lib/organization-permissions';
 import { RejectPayerRequestButton } from './RejectPayerRequestButton';
+import { TableScroll } from '../TableScroll';
 
 /**
  * `specs/182-related-payers/` US4 + US7 — the account's **Payers** page (FR-040, FR-047, FR-050):
@@ -94,43 +95,45 @@ export function PayerLinksTable({
   const t = tForLocale(locale);
   if (links.length === 0) return <p>{t('account.payers.links.empty')}</p>;
   return (
-    <table className="b2b-account__table">
-      <thead>
-        <tr>
-          <th>{t('account.payers.col.payer')}</th>
-          <th>{t('account.payers.col.taxId')}</th>
-          <th>{t('account.common.status')}</th>
-          <th>{t('account.payers.col.addresses')}</th>
-          <th>{t('account.payers.col.window')}</th>
-          <th>{t('account.payers.col.terms')}</th>
-          {canRevoke ? <th>{t('account.payers.col.actions')}</th> : null}
-        </tr>
-      </thead>
-      <tbody>
-        {links.map((link) => (
-          <tr key={link.id}>
-            <td>{link.name}</td>
-            <td>{link.taxId ?? '—'}</td>
-            <td>{codeLabel(t, 'account.payers.linkState', link.state)}</td>
-            <td>{codeLabel(t, 'account.payers.scope', link.addressScope)}</td>
-            <td>{windowOf(link, locale)}</td>
-            <td>{codeLabel(t, 'account.payers.terms', link.commercialTerms)}</td>
-            {canRevoke ? (
-              <td>
-                {link.state !== 'revoked' ? (
-                  <form action={revokeAction}>
-                    <input type="hidden" name="linkId" value={link.id} />
-                    <button type="submit" className={ROW_DESTRUCTIVE_CLASS}>
-                      {t('account.payers.revoke')}
-                    </button>
-                  </form>
-                ) : null}
-              </td>
-            ) : null}
+    <TableScroll label={t('account.payers.links.heading')}>
+      <table className="b2b-account__table">
+        <thead>
+          <tr>
+            <th>{t('account.payers.col.payer')}</th>
+            <th>{t('account.payers.col.taxId')}</th>
+            <th>{t('account.common.status')}</th>
+            <th>{t('account.payers.col.addresses')}</th>
+            <th>{t('account.payers.col.window')}</th>
+            <th>{t('account.payers.col.terms')}</th>
+            {canRevoke ? <th>{t('account.payers.col.actions')}</th> : null}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {links.map((link) => (
+            <tr key={link.id}>
+              <td>{link.name}</td>
+              <td>{link.taxId ?? '—'}</td>
+              <td>{codeLabel(t, 'account.payers.linkState', link.state)}</td>
+              <td>{codeLabel(t, 'account.payers.scope', link.addressScope)}</td>
+              <td>{windowOf(link, locale)}</td>
+              <td>{codeLabel(t, 'account.payers.terms', link.commercialTerms)}</td>
+              {canRevoke ? (
+                <td>
+                  {link.state !== 'revoked' ? (
+                    <form action={revokeAction}>
+                      <input type="hidden" name="linkId" value={link.id} />
+                      <button type="submit" className={ROW_DESTRUCTIVE_CLASS}>
+                        {t('account.payers.revoke')}
+                      </button>
+                    </form>
+                  ) : null}
+                </td>
+              ) : null}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   );
 }
 
@@ -138,46 +141,51 @@ export function PayerLinksTable({
 export function SentRequestsTable({
   requests,
   locale,
+  label,
   withdrawAction,
 }: {
   requests: readonly RelatedPayerSentRequest[];
   locale: string;
+  /** What the table lists, for a screen reader: the heading over it. */
+  label: string;
   withdrawAction: FormAction;
 }): ReactNode {
   const t = tForLocale(locale);
   if (requests.length === 0) return <p>{t('account.payers.requests.empty')}</p>;
   return (
-    <table className="b2b-account__table">
-      <thead>
-        <tr>
-          <th>{t('account.payers.col.taxId')}</th>
-          <th>{t('account.payers.col.sent')}</th>
-          <th>{t('account.common.status')}</th>
-          <th>{t('account.payers.col.reason')}</th>
-          <th>{t('account.payers.col.actions')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {requests.map((request) => (
-          <tr key={request.id}>
-            <td>{request.taxId}</td>
-            <td>{date(request.createdAt, locale)}</td>
-            <td>{codeLabel(t, 'account.payers.requestState', request.state)}</td>
-            <td>{request.rejectionReason ?? '—'}</td>
-            <td>
-              {request.state === 'pending' ? (
-                <form action={withdrawAction}>
-                  <input type="hidden" name="requestId" value={request.id} />
-                  <button type="submit" className={ROW_ACTION_CLASS}>
-                    {t('account.payers.withdraw')}
-                  </button>
-                </form>
-              ) : null}
-            </td>
+    <TableScroll label={label}>
+      <table className="b2b-account__table">
+        <thead>
+          <tr>
+            <th>{t('account.payers.col.taxId')}</th>
+            <th>{t('account.payers.col.sent')}</th>
+            <th>{t('account.common.status')}</th>
+            <th>{t('account.payers.col.reason')}</th>
+            <th>{t('account.payers.col.actions')}</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {requests.map((request) => (
+            <tr key={request.id}>
+              <td>{request.taxId}</td>
+              <td>{date(request.createdAt, locale)}</td>
+              <td>{codeLabel(t, 'account.payers.requestState', request.state)}</td>
+              <td>{request.rejectionReason ?? '—'}</td>
+              <td>
+                {request.state === 'pending' ? (
+                  <form action={withdrawAction}>
+                    <input type="hidden" name="requestId" value={request.id} />
+                    <button type="submit" className={ROW_ACTION_CLASS}>
+                      {t('account.payers.withdraw')}
+                    </button>
+                  </form>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   );
 }
 
@@ -274,45 +282,47 @@ export function IncomingRequestsTable({
     return <p>{t(kind === 'invitations' ? 'account.payers.incomingInvitations.empty' : 'account.payers.incoming.empty')}</p>;
   }
   return (
-    <table className="b2b-account__table">
-      <thead>
-        <tr>
-          <th>{t(kind === 'invitations' ? 'account.payers.col.payer' : 'account.payers.col.buyer')}</th>
-          <th>{t('account.payers.col.taxId')}</th>
-          <th>{t('account.payers.col.comment')}</th>
-          <th>{t('account.payers.col.sent')}</th>
-          <th>{t('account.payers.col.actions')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {requests.map((request) => (
-          <tr key={request.id}>
-            <td>{request.senderName}</td>
-            <td>{request.senderTaxId ?? '—'}</td>
-            <td>{request.comment ?? '—'}</td>
-            <td>{date(request.createdAt, locale)}</td>
-            <td>
-              <div className="flex flex-wrap items-center gap-2">
-                <form action={acceptAction}>
-                  <input type="hidden" name="requestId" value={request.id} />
-                  <button type="submit" className={ROW_ACTION_CLASS}>
-                    {t('account.payers.accept')}
-                  </button>
-                </form>
-                <RejectPayerRequestButton
-                  requestId={request.id}
-                  senderName={request.senderName}
-                  kind={kind}
-                  locale={locale}
-                  triggerClassName={ROW_DESTRUCTIVE_CLASS}
-                  rejectAction={rejectAction}
-                />
-              </div>
-            </td>
+    <TableScroll label={t(kind === 'invitations' ? 'account.payers.incomingInvitations.heading' : 'account.payers.incoming.heading')}>
+      <table className="b2b-account__table">
+        <thead>
+          <tr>
+            <th>{t(kind === 'invitations' ? 'account.payers.col.payer' : 'account.payers.col.buyer')}</th>
+            <th>{t('account.payers.col.taxId')}</th>
+            <th>{t('account.payers.col.comment')}</th>
+            <th>{t('account.payers.col.sent')}</th>
+            <th>{t('account.payers.col.actions')}</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {requests.map((request) => (
+            <tr key={request.id}>
+              <td>{request.senderName}</td>
+              <td>{request.senderTaxId ?? '—'}</td>
+              <td>{request.comment ?? '—'}</td>
+              <td>{date(request.createdAt, locale)}</td>
+              <td>
+                <div className="flex flex-wrap items-center gap-2">
+                  <form action={acceptAction}>
+                    <input type="hidden" name="requestId" value={request.id} />
+                    <button type="submit" className={ROW_ACTION_CLASS}>
+                      {t('account.payers.accept')}
+                    </button>
+                  </form>
+                  <RejectPayerRequestButton
+                    requestId={request.id}
+                    senderName={request.senderName}
+                    kind={kind}
+                    locale={locale}
+                    triggerClassName={ROW_DESTRUCTIVE_CLASS}
+                    rejectAction={rejectAction}
+                  />
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   );
 }
 
@@ -329,38 +339,40 @@ export function PayeesTable({
   const t = tForLocale(locale);
   if (links.length === 0) return <p>{t('account.payers.payees.empty')}</p>;
   return (
-    <table className="b2b-account__table">
-      <thead>
-        <tr>
-          <th>{t('account.payers.col.buyer')}</th>
-          <th>{t('account.payers.col.taxId')}</th>
-          <th>{t('account.common.status')}</th>
-          <th>{t('account.payers.col.window')}</th>
-          <th>{t('account.payers.col.terms')}</th>
-          <th>{t('account.payers.col.actions')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {links.map((link) => (
-          <tr key={link.id}>
-            <td>{link.name}</td>
-            <td>{link.taxId ?? '—'}</td>
-            <td>{codeLabel(t, 'account.payers.linkState', link.state)}</td>
-            <td>{windowOf(link, locale)}</td>
-            <td>{codeLabel(t, 'account.payers.terms', link.commercialTerms)}</td>
-            <td>
-              {link.state !== 'revoked' ? (
-                <form action={revokeAction}>
-                  <input type="hidden" name="linkId" value={link.id} />
-                  <button type="submit" className={ROW_DESTRUCTIVE_CLASS}>
-                    {t('account.payers.revoke')}
-                  </button>
-                </form>
-              ) : null}
-            </td>
+    <TableScroll label={t('account.payers.payees.heading')}>
+      <table className="b2b-account__table">
+        <thead>
+          <tr>
+            <th>{t('account.payers.col.buyer')}</th>
+            <th>{t('account.payers.col.taxId')}</th>
+            <th>{t('account.common.status')}</th>
+            <th>{t('account.payers.col.window')}</th>
+            <th>{t('account.payers.col.terms')}</th>
+            <th>{t('account.payers.col.actions')}</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {links.map((link) => (
+            <tr key={link.id}>
+              <td>{link.name}</td>
+              <td>{link.taxId ?? '—'}</td>
+              <td>{codeLabel(t, 'account.payers.linkState', link.state)}</td>
+              <td>{windowOf(link, locale)}</td>
+              <td>{codeLabel(t, 'account.payers.terms', link.commercialTerms)}</td>
+              <td>
+                {link.state !== 'revoked' ? (
+                  <form action={revokeAction}>
+                    <input type="hidden" name="linkId" value={link.id} />
+                    <button type="submit" className={ROW_DESTRUCTIVE_CLASS}>
+                      {t('account.payers.revoke')}
+                    </button>
+                  </form>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   );
 }

@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-url-redirects",
-  "version": "0.115.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "URL redirects per sales channel: migration maps, automatic address moves, a not-found log and a map tester.",

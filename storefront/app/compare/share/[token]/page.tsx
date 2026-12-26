@@ -4,6 +4,7 @@ import { Breadcrumbs } from '../../../../components/Breadcrumbs';
 import { SharedComparisonTable } from '../../../../components/SharedComparisonTable';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { getServerContext } from '../../../../lib/server-context';
+import { pageOrigin } from '../../../../lib/seo/page-origin';
 
 /**
  * `/compare/share/[token]` — feature 007 / US2 / T043.
@@ -27,7 +28,7 @@ export default async function SharedComparePage(props: {
   const t = tForLocale(locale);
   return (
     <div className="mx-auto max-w-[1360px] px-[24px]" style={{ paddingTop: 24, paddingBottom: 56 }}>
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={(await pageOrigin()).toString()}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/compare', label: t('commerce.compare.title') },

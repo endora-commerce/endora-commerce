@@ -8,6 +8,7 @@ import {
   outlineStepReorder,
   type OutlineDropPayload,
 } from './outline-dnd.js';
+import { useFieldText } from '../fields/field-text.js';
 import { usePageBuilderPuck } from './use-page-builder-puck.js';
 
 const DRAG_MIME = 'application/x-pb-outline-item';
@@ -26,6 +27,7 @@ function OutlineItem({ item, depth }: { item: PuckItem; depth: number }): ReactE
   const getSelectorForId = usePageBuilderPuck((s) => s.getSelectorForId);
   const data = usePageBuilderPuck((s) => s.appState.data);
   const selectedId = usePageBuilderPuck((s) => s.selectedItem?.props.id as string | undefined);
+  const text = useFieldText();
   const [isDragging, setIsDragging] = useState(false);
   const [dropBefore, setDropBefore] = useState(false);
 
@@ -150,7 +152,7 @@ function OutlineItem({ item, depth }: { item: PuckItem; depth: number }): ReactE
           <button
             type="button"
             className="pb-outline-item__action"
-            aria-label="Move up"
+            aria-label={text('outline.moveUp')}
             onClick={(): void => moveWithinZone(-1)}
           >
             ↑
@@ -158,7 +160,7 @@ function OutlineItem({ item, depth }: { item: PuckItem; depth: number }): ReactE
           <button
             type="button"
             className="pb-outline-item__action"
-            aria-label="Move down"
+            aria-label={text('outline.moveDown')}
             onClick={(): void => moveWithinZone(1)}
           >
             ↓
@@ -179,11 +181,12 @@ function OutlineItem({ item, depth }: { item: PuckItem; depth: number }): ReactE
 }
 
 function CustomOutlineTree({ items }: { items: PuckItem[] }): ReactElement {
+  const text = useFieldText();
   const list = Array.isArray(items) ? items : [];
 
   return (
     <ul className="pb-outline-list pb-outline-list--root">
-      {list.length === 0 ? <li className="pb-outline-empty">No items</li> : null}
+      {list.length === 0 ? <li className="pb-outline-empty">{text('outline.empty')}</li> : null}
       {list.map((item) => {
         const itemId = item.props.id;
         if (typeof itemId !== 'string') return null;

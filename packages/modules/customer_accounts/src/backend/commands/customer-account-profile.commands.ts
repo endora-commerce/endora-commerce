@@ -127,7 +127,7 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
     objectId: input.customerAccountId,
     run: async ({ em }) => {
       const account = isUuidShape(input.customerAccountId)
-        ? await em.findOne(CustomerAccount, { id: input.customerAccountId }, { lockMode: LockMode.PESSIMISTIC_WRITE })
+        ? await em.findOne(CustomerAccount, { id: input.customerAccountId }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true })
         : null;
       if (!account) throw accountNotFound();
       if (input.expectedEmail !== undefined && account.email !== input.expectedEmail) {

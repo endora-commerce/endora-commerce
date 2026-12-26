@@ -20,6 +20,7 @@ import { useCheckoutCoupon } from './CouponField';
 import { PlaceOrderButton } from './PlaceOrderButton';
 import { PAYMENT_OPTIONS_CHANGED } from './PaymentMethods';
 import { QuoteValidityNotice } from './QuoteValidityNotice';
+import { TableScroll } from '../TableScroll';
 
 export interface PreviewSelection {
   deliveryMethodId: string;
@@ -240,35 +241,39 @@ export function CheckoutReview({
       ) : null}
 
       <h3>{t('commerce.checkout.review')}</h3>
-      <table className="b2b-account__table">
-        <tbody>
-          {cart.items.map((item) => (
-            <tr key={item.id}>
-              <td style={{ fontFamily: 'var(--font-sans)' }}>
-                <div>{item.displayName || item.productName || item.productId}</div>
-                {item.productSku ? <div className="font-mono text-[11px] uppercase text-muted">{item.productSku}</div> : null}
-              </td>
-              <td className="text-right">{format(t('commerce.checkout.quantity'), { count: formatCount(item.quantity, locale) })}</td>
-              {previewLineAmountsMatch || (snapshot && !checking) ? <td className="text-right">{lineMoney(item)}</td> : null}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <TableScroll label={t('commerce.checkout.review')}>
+        <table className="b2b-account__table">
+          <tbody>
+            {cart.items.map((item) => (
+              <tr key={item.id}>
+                <td style={{ fontFamily: 'var(--font-sans)' }}>
+                  <div>{item.displayName || item.productName || item.productId}</div>
+                  {item.productSku ? <div className="font-mono text-[11px] uppercase text-muted">{item.productSku}</div> : null}
+                </td>
+                <td className="text-right">{format(t('commerce.checkout.quantity'), { count: formatCount(item.quantity, locale) })}</td>
+                {previewLineAmountsMatch || (snapshot && !checking) ? <td className="text-right">{lineMoney(item)}</td> : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
       {currency && subtotal !== undefined ? (
         <section data-testid={isPayer ? 'payer-totals' : undefined} aria-live="polite">
           {isPayer ? <h3>{t('checkout.payer.totalsTitle')}</h3> : null}
-          <table className="b2b-account__table">
-            <tbody>
-              <tr><th scope="row">{t('commerce.common.subtotal')}</th><td className="text-right">{money(subtotal, currency)}</td></tr>
-              {discount > 0 ? <tr><th scope="row">{cart.discount?.code ? format(t('commerce.common.discountWithCode'), { code: cart.discount.code }) : t('commerce.common.discount')}</th><td className="text-right">−{money(discount, currency)}</td></tr> : null}
-              {net !== undefined ? <tr><th scope="row"><strong>{t('commerce.checkout.netTotal')}</strong></th><td className="text-right">{money(net, currency)}</td></tr> : null}
-              {totals ? <>
-                <tr><th scope="row">{t('checkout.payer.delivery')}</th><td className="text-right">{money(Number(decimalSum(totals.deliveryTotal, totals.paymentSurcharge)), currency)}</td></tr>
-                <tr><th scope="row">{t('checkout.payer.vat')}</th><td className="text-right">{money(totals.taxTotal, currency)}</td></tr>
-                <tr><th scope="row"><strong>{t(estimate ? 'commerce.checkout.estimatedTotal' : 'checkout.payer.gross')}</strong></th><td className="text-right"><strong>{money(totals.total, currency)}</strong></td></tr>
-              </> : null}
-            </tbody>
-          </table>
+          <TableScroll label={t(isPayer ? 'checkout.payer.totalsTitle' : 'commerce.checkout.review')}>
+            <table className="b2b-account__table">
+              <tbody>
+                <tr><th scope="row">{t('commerce.common.subtotal')}</th><td className="text-right">{money(subtotal, currency)}</td></tr>
+                {discount > 0 ? <tr><th scope="row">{cart.discount?.code ? format(t('commerce.common.discountWithCode'), { code: cart.discount.code }) : t('commerce.common.discount')}</th><td className="text-right">−{money(discount, currency)}</td></tr> : null}
+                {net !== undefined ? <tr><th scope="row"><strong>{t('commerce.checkout.netTotal')}</strong></th><td className="text-right">{money(net, currency)}</td></tr> : null}
+                {totals ? <>
+                  <tr><th scope="row">{t('checkout.payer.delivery')}</th><td className="text-right">{money(Number(decimalSum(totals.deliveryTotal, totals.paymentSurcharge)), currency)}</td></tr>
+                  <tr><th scope="row">{t('checkout.payer.vat')}</th><td className="text-right">{money(totals.taxTotal, currency)}</td></tr>
+                  <tr><th scope="row"><strong>{t(estimate ? 'commerce.checkout.estimatedTotal' : 'checkout.payer.gross')}</strong></th><td className="text-right"><strong>{money(totals.total, currency)}</strong></td></tr>
+                </> : null}
+              </tbody>
+            </table>
+          </TableScroll>
           {totals && estimate ? <p className="b2b-auth__hint">{t('commerce.checkout.estimatedTotalTax')}</p> : null}
         </section>
       ) : isPayer && !checking && result.kind === 'unavailable' ? (

@@ -15,6 +15,7 @@ import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { getServerContext } from '../../../lib/server-context';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { shoppingListDisplayName } from '../../../lib/shopping-list-name';
+import { TableScroll } from '../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -82,57 +83,59 @@ export default async function ShoppingListsPage({
       {lists.length === 0 ? (
         <p className="muted">{t('account.shoppingLists.empty')}</p>
       ) : (
-        <table className="b2b-account__table">
-          <thead>
-            <tr>
-              {/* Issue #751 — the list's name; `account.common.name` is a person's. */}
-              <th>{t('account.shoppingLists.col.name')}</th>
-              <th>{t('account.common.items')}</th>
-              <th>{t('account.shoppingLists.col.updated')}</th>
-              <th>{t('account.shoppingLists.col.default')}</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {lists.map((l) => (
-              <tr key={l.id}>
-                <td>
-                  <LocalizedLink href={`/shopping-lists/${l.id}`} className="b2b-account__link">{shoppingListDisplayName(l, t)}</LocalizedLink>
-                </td>
-                <td>{l.items.length}</td>
-                <td>{new Date(l.updatedAt).toLocaleString(locale)}</td>
-                <td>
-                  {l.isDefault ? (
-                    <span className="industria-status industria-status--paid">{t('account.shoppingLists.isDefault')}</span>
-                  ) : !canEdit ? (
-                    <span className="text-subtle">—</span>
-                  ) : (
-                    <form action={setDefaultAction} style={{ display: 'inline' }}>
-                      <input type="hidden" name="id" value={l.id} />
-                      <button type="submit" className="btn btn--outline btn--sm">
-                        {t('account.shoppingLists.setDefault')}
-                      </button>
-                    </form>
-                  )}
-                </td>
-                <td>
-                  {l.isDefault || !canEdit ? (
-                    // The default list can't be deleted — only cleared (from the
-                    // list detail page). Keep it as the customer's permanent anchor.
-                    <span className="text-subtle">—</span>
-                  ) : (
-                    <DeleteShoppingListButton
-                      listId={l.id}
-                      listName={shoppingListDisplayName(l, t)}
-                      locale={locale}
-                      deleteAction={deleteAction}
-                    />
-                  )}
-                </td>
+        <TableScroll label={t('account.shoppingLists.heading')}>
+          <table className="b2b-account__table">
+            <thead>
+              <tr>
+                {/* Issue #751 — the list's name; `account.common.name` is a person's. */}
+                <th>{t('account.shoppingLists.col.name')}</th>
+                <th>{t('account.common.items')}</th>
+                <th>{t('account.shoppingLists.col.updated')}</th>
+                <th>{t('account.shoppingLists.col.default')}</th>
+                <th></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {lists.map((l) => (
+                <tr key={l.id}>
+                  <td>
+                    <LocalizedLink href={`/shopping-lists/${l.id}`} className="b2b-account__link">{shoppingListDisplayName(l, t)}</LocalizedLink>
+                  </td>
+                  <td>{l.items.length}</td>
+                  <td>{new Date(l.updatedAt).toLocaleString(locale)}</td>
+                  <td>
+                    {l.isDefault ? (
+                      <span className="industria-status industria-status--paid">{t('account.shoppingLists.isDefault')}</span>
+                    ) : !canEdit ? (
+                      <span className="text-subtle">—</span>
+                    ) : (
+                      <form action={setDefaultAction} style={{ display: 'inline' }}>
+                        <input type="hidden" name="id" value={l.id} />
+                        <button type="submit" className="btn btn--outline btn--sm">
+                          {t('account.shoppingLists.setDefault')}
+                        </button>
+                      </form>
+                    )}
+                  </td>
+                  <td>
+                    {l.isDefault || !canEdit ? (
+                      // The default list can't be deleted — only cleared (from the
+                      // list detail page). Keep it as the customer's permanent anchor.
+                      <span className="text-subtle">—</span>
+                    ) : (
+                      <DeleteShoppingListButton
+                        listId={l.id}
+                        listName={shoppingListDisplayName(l, t)}
+                        locale={locale}
+                        deleteAction={deleteAction}
+                      />
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </>
   );

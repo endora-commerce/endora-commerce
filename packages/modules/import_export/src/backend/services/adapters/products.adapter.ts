@@ -318,7 +318,10 @@ export function productsAdapter(ports: ImportExportPorts, adapterOptions: Produc
       const profile = options?.profile;
       if (profile === undefined) throw new Error('A products import runs with a profile.');
       if (records.length > PRODUCTS_CSV_ROWS_MAX) {
-        throw new ProductsFileError([`The file has ${records.length} rows; at most ${PRODUCTS_CSV_ROWS_MAX} are accepted.`]);
+        throw new ProductsFileError(
+          [`The file has ${records.length} rows; at most ${PRODUCTS_CSV_ROWS_MAX} are accepted.`],
+          [{ code: 'too_many_rows', rows: records.length, max: PRODUCTS_CSV_ROWS_MAX }],
+        );
       }
       const allChannels = await channels();
       const header = options?.header ?? Object.keys(records[0] ?? {});
