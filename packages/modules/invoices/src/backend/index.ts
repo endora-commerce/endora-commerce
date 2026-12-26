@@ -21,6 +21,7 @@ import type {
   InvoicePdfPort,
   OrderTransferDetailsPort,
   InvoiceReadPort,
+  IssuedCorrectionReadPort,
   OrderReadPort,
   OrganizationPermissionPort,
   PaymentAttemptStatus,
@@ -56,6 +57,7 @@ import { InvoicePdfBlockRegistry } from './services/invoice-pdf-block-registry.j
 import { InvoiceAttachmentFetchRegistry } from './services/invoice-attachment-fetch-registry.js';
 import { InvoicePlacementApplyService } from './services/invoice-placement-apply-port.js';
 import { InvoiceCopyHostService } from './services/invoice-copy-host.service.js';
+import { IssuedCorrectionReadService } from './services/issued-correction-read-port.js';
 import { InvoiceReadService, createInvoicePdfPort } from './services/invoice-read-port.js';
 import type { InvoiceNumberGenerator } from './services/invoice-number-generator.js';
 import { NumberingConfigurationService } from './services/numbering-configuration.js';
@@ -379,6 +381,12 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<InvoiceReadPort>(
     'invoiceReadPort',
     ctx.asFunction(({ emFactory }: InvoicesCradle) => new InvoiceReadService(emFactory)).singleton(),
+  );
+
+  // Issue #2903 — what the correction issued under a key credits, line by line.
+  ctx.di.providePort<IssuedCorrectionReadPort>(
+    'issuedCorrectionReadPort',
+    ctx.asFunction(({ emFactory }: InvoicesCradle) => new IssuedCorrectionReadService(emFactory)).singleton(),
   );
 
   ctx.di.providePort<ErpSaleDocumentWritePort>(
