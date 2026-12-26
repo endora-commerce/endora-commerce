@@ -5,6 +5,7 @@ import {
   type AddressClass,
   type AdminViewerContext,
   type CatalogAttributeView,
+  type ChangedAddresses,
   type CompiledEntityAddresses,
   type TrackedAddress,
   type UrlAddressSource,
@@ -91,15 +92,16 @@ export interface LandingAddressSourceDeps {
  *   category change caused it (`[]` when it names none);
  * - the same event with a payload that does not parse — `'*'`, every landing page: which pages it
  *   meant cannot be told, and the whole type is reconciled rather than waiting for the periodic pass;
- * - `sales_channels.membership_changed` of a category, or one that names no entity type — `'*'`; of
- *   any other entity type — `[]`. As in catalog's category source, the whole type is read again: the
- *   contract has no "every id on this channel" answer, and one drain takes a burst of them together;
+ * - `sales_channels.membership_changed` of a category, or one that names no entity type — the channel
+ *   it names, every landing page on it (`'*'` when it names none); of any other entity type — `[]`.
+ *   As in catalog's category source: the change can decide which categories the channel shows;
  * - any other event — `[]`: no landing address moves on it.
  */
-export function changedLandingPageIds(event: string, payload: unknown): readonly string[] | '*' {
+export function changedLandingPageIds(event: string, payload: unknown): ChangedAddresses {
   if (event === MEMBERSHIP_CHANGED_EVENT) {
-    const entityType = typeof payload === 'object' && payload !== null ? (payload as { readonly entityType?: unknown }).entityType : undefined;
-    return typeof entityType === 'string' && entityType !== 'category' ? [] : '*';
+    const { entityType, channelId } = (typeof payload === 'object' && payload !== null ? payload : {}) as { readonly entityType?: unknown; readonly channelId?: unknown };
+    if (typeof entityType === 'string' && entityType !== 'category') return [];
+    return typeof channelId === 'string' && channelId !== '' ? { channelId } : '*';
   }
   if (event !== FILTER_LANDING_PAGES_CHANGED_EVENT) return [];
   const parsed = filterLandingPagesChangedEventSchema.safeParse(payload);

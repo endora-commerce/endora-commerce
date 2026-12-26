@@ -4,14 +4,13 @@ import {
   addressClassKey,
   blogDefaultPath,
   permissionsNotHeld,
-  type AddressClass,
   type AdminViewerContext,
   type CompiledEntityAddresses,
   type FormerAddress,
   type PermissionReadPort,
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
-import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { BlogUrlKeyEntityKind } from '@endora-commerce/contracts';
 import type { BlogSettingsResolver } from './blog-settings-resolver.js';
 import { prefixFor } from './blog-storefront-resolver.js';
@@ -53,6 +52,8 @@ export interface BlogAddressSourceDeps {
   readonly settings: Pick<BlogSettingsResolver, 'getResolved'>;
   /** `admin_roles`' `permissionService`, resolved per call. */
   readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
+  /** Whether `seo` is present: only then does the blog redirect its former keys. Default: the effective state. */
+  readonly seoPresent?: () => boolean;
 }
 
 const KIND = {
@@ -140,6 +141,41 @@ function createBlogAddressSource(kind: BlogUrlKeyEntityKind, deps: BlogAddressSo
     return new Set(rows.map((row) => row.id));
   };
 
+  /** Per item an entity of the kind holds: as its live key, or as a former key of the entity named. */
+  const heldAt = async (
+    channelId: string,
+    items: readonly { readonly languageCode: string; readonly logicalPath: string }[],
+  ): Promise<Map<string, { class: 'live' } | { class: 'former'; entityId: string }>> => {
+    const out = new Map<string, { class: 'live' } | { class: 'former'; entityId: string }>();
+    if (items.length === 0) return out;
+    const found = await served(channelId, null);
+    if (found === null) return out;
+    const live = new Set(found.rows.map((row) => addressClassKey(row.language.toLowerCase(), row.key.toLowerCase())));
+    const servedIds = [...new Set(found.rows.map((row) => row.id))];
+    const former = new Map<string, string>();
+    if (servedIds.length > 0) {
+      const rows = await deps
+        .emFactory()
+        .execute<Array<{ entity_id: string; language_code: string; key: string }>>(
+          `select entity_id::text as entity_id, language_code, key from blog_url_redirects where entity_kind = ? and entity_id::text = any(array[?]::text[])`,
+          [kind, servedIds],
+        );
+      for (const row of rows) former.set(addressClassKey(row.language_code.toLowerCase(), row.key.toLowerCase()), row.entity_id);
+    }
+    for (const item of items) {
+      const language = [...found.prefixes.keys()].find((code) => code.toLowerCase() === item.languageCode.toLowerCase());
+      if (language === undefined) continue;
+      const key = keyAfterPrefix(item.logicalPath, found.prefixes.get(language) ?? '');
+      if (key === null) continue;
+      const probe = addressClassKey(language.toLowerCase(), key.toLowerCase());
+      const at = addressClassKey(item.languageCode, item.logicalPath);
+      const entityId = former.get(probe);
+      if (live.has(probe)) out.set(at, { class: 'live' });
+      else if (entityId !== undefined) out.set(at, { class: 'former', entityId });
+    }
+    return out;
+  };
+
   const pathOf = (prefix: string, key: string) => blogDefaultPath({ view: 'entry', key, prefix });
 
   return {
@@ -165,33 +201,13 @@ function createBlogAddressSource(kind: BlogUrlKeyEntityKind, deps: BlogAddressSo
       return found === null || row === undefined ? null : pathOf(found.prefixes.get(row.language) ?? '', row.key);
     },
 
-    async classifyPaths(channelId, items) {
-      const out = new Map<string, AddressClass>();
-      if (items.length === 0) return out;
-      const found = await served(channelId, null);
-      if (found === null) return out;
-      const live = new Set(found.rows.map((row) => addressClassKey(row.language.toLowerCase(), row.key.toLowerCase())));
-      const servedIds = [...new Set(found.rows.map((row) => row.id))];
-      const former = new Set<string>();
-      if (servedIds.length > 0) {
-        const rows = await deps
-          .emFactory()
-          .execute<Array<{ language_code: string; key: string }>>(
-            `select language_code, key from blog_url_redirects where entity_kind = ? and entity_id::text = any(array[?]::text[])`,
-            [kind, servedIds],
-          );
-        for (const row of rows) former.add(addressClassKey(row.language_code.toLowerCase(), row.key.toLowerCase()));
-      }
-      for (const item of items) {
-        const language = [...found.prefixes.keys()].find((code) => code.toLowerCase() === item.languageCode.toLowerCase());
-        if (language === undefined) continue;
-        const key = keyAfterPrefix(item.logicalPath, found.prefixes.get(language) ?? '');
-        if (key === null) continue;
-        const probe = addressClassKey(language.toLowerCase(), key.toLowerCase());
-        const at = addressClassKey(item.languageCode, item.logicalPath);
-        if (live.has(probe)) out.set(at, 'live');
-        else if (former.has(probe)) out.set(at, 'former');
-      }
+    classifyPaths: async (channelId, items) => new Map([...(await heldAt(channelId, items))].map(([key, held]) => [key, held.class])),
+
+    redirectsFormerKeys: deps.seoPresent ?? (() => effectiveState.isPresent('seo')),
+
+    async formerKeyTargets(channelId, items) {
+      const out = new Map<string, string>();
+      for (const [key, held] of await heldAt(channelId, items)) if (held.class === 'former') out.set(key, held.entityId);
       return out;
     },
 

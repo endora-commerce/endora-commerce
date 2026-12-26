@@ -131,6 +131,51 @@ describe('price_lists status sweeper is gated on effective presence [real DB]', 
     expect(await statusOf(db, seeded.scheduledId)).toBe('scheduled');
     expect(await statusOf(db, seeded.activeId)).toBe('active');
   });
+
+  describe('marks that wait with no request (issue #3366)', () => {
+    /** A profile that is marked, as a write leaves it whose process ended before it asked for the refresh. */
+    const mark = async (): Promise<void> => {
+      const em = db.em();
+      await em.execute(
+        `insert into "price_profiles" ("id", "sales_channel_id", "currency_code", "precedence_version", "book_vector", "key_hash", "state", "stale")
+         select gen_random_uuid(), "id", 'PLN', 1, '[]'::jsonb, 'waiting', 'ready', true from "sales_channels" limit 1`,
+      );
+      expect(await em.execute(`select 1 from "price_profiles" where "stale"`)).toHaveLength(1);
+    };
+    const mounted = async () => {
+      const requestSurfaceRebuild = vi.fn(async () => undefined);
+      const run = await mountSweeper(() => db.em(), {
+        requestSurfaceRebuild,
+        salesChannelMembership: refusingPort('salesChannelMembership') as never,
+      });
+      return { requestSurfaceRebuild, run };
+    };
+
+    it('are asked for again by every tick while they wait, with nothing to sweep', async () => {
+      const { requestSurfaceRebuild, run } = await mounted();
+      run();
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+      expect(requestSurfaceRebuild).not.toHaveBeenCalled();
+      await mark();
+      run();
+      await vi.waitFor(() => expect(requestSurfaceRebuild).toHaveBeenCalledTimes(1));
+      // The queue refuses it: the next tick asks once more.
+      requestSurfaceRebuild.mockRejectedValueOnce(new Error('no queue'));
+      run();
+      await vi.waitFor(() => expect(requestSurfaceRebuild).toHaveBeenCalledTimes(2));
+      run();
+      await vi.waitFor(() => expect(requestSurfaceRebuild).toHaveBeenCalledTimes(3));
+    });
+
+    it('are left alone while the module is off', async () => {
+      const { requestSurfaceRebuild, run } = await mounted();
+      await mark();
+      registryCache.__setEnabledForTesting(ALL_IDS, { deactivated: ['price_lists'] });
+      run();
+      await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+      expect(requestSurfaceRebuild).not.toHaveBeenCalled();
+    });
+  });
 });
 
 /**
@@ -142,7 +187,10 @@ describe('price_lists status sweeper is gated on effective presence [real DB]', 
  * ambiguous, and silently testing the wrong callback is the failure mode this
  * whole file exists to rule out.
  */
-async function mountSweeper(emFactory: () => ReturnType<TestDb['em']>): Promise<() => void> {
+async function mountSweeper(
+  emFactory: () => ReturnType<TestDb['em']>,
+  options: Partial<PriceListsModuleOptions> = {},
+): Promise<() => void> {
   const scheduled: Array<() => void> = [];
   const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((
     handler: () => void,
@@ -160,6 +208,7 @@ async function mountSweeper(emFactory: () => ReturnType<TestDb['em']>): Promise<
       enableStatusSweeper: true,
       pricingCacheTtlMs: 0,
       ...NEIGHBOUR_READS,
+      ...options,
     });
     await plugin(Fastify());
   } finally {
