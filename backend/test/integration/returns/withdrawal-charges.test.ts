@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { moneyDifference, moneySum } from '@endora-commerce/contracts';
+import { lineAmountHalfUp, moneyDifference, moneySum, vatByRate } from '@endora-commerce/contracts';
 import { Invoice, InvoiceLine, Order, OrderItem, Organization, Refund } from '../../helpers/package-entities.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -98,13 +98,18 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
       completedDaysAgo?: number;
       nonReturnableLine?: boolean;
       /** Issue #904 — the delivery's parts per rate, as placement stores them now. Absent: charged without VAT. */
-      chargeLines?: Array<{ kind: 'delivery'; rate: string; gross: string; net: string }>;
+      chargeLines?: Array<{ kind: 'delivery' | 'payment_surcharge'; rate: string; gross: string; net: string }>;
+      /** The kettle's unit net, two of them at 23 %; 50.00 by default. */
+      unitPrice?: string;
     } = {},
   ): Promise<{ orderId: string; item: string; other?: string }> {
     const business = opts.buyer === 'business';
     const delivery = opts.delivery ?? '15.99';
     const surcharge = opts.surcharge ?? 0;
     const extra = opts.nonReturnableLine ? 12.3 : 0;
+    const unitPrice = opts.unitPrice ?? '50.00';
+    const goodsNet = lineAmountHalfUp(unitPrice, 2);
+    const goods = vatByRate([{ net: goodsNet, rate: '0.23' }], 'fraction');
     const em = h.em().fork();
     const order = em.create(Order, {
       organizationId: business ? TEST_ORGANIZATION_ID : consumer.organizationId,
@@ -125,15 +130,15 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
         kind: 'bank_transfer',
         ...(surcharge > 0 ? { additionalPrice: surcharge } : {}),
       },
-      subtotal: opts.nonReturnableLine ? '110.00' : '100.00',
+      subtotal: opts.nonReturnableLine ? '110.00' : goodsNet,
       taxTotal: opts.chargeLines
-        ? moneySum(['23.00', ...opts.chargeLines.map((c) => moneyDifference(c.gross, c.net))])
+        ? moneySum([goods.vat, ...opts.chargeLines.map((c) => moneyDifference(c.gross, c.net))])
         : opts.nonReturnableLine
           ? '25.30'
           : '23.00',
       deliveryTotal: delivery,
       discountTotal: '0.00',
-      total: (123 + extra + Number(delivery) + surcharge).toFixed(2),
+      total: (Number(goods.gross) + extra + Number(delivery) + surcharge).toFixed(2),
       currency: 'PLN',
       placedAt: new Date(),
     });
@@ -144,9 +149,9 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
       productSnapshot: { sku: 'WD-1', name: 'Kettle', primaryAssetUrl: null },
       quantity: 2,
       position: 0,
-      unitPrice: '50.00',
+      unitPrice,
       taxRate: '0.2300',
-      lineTotal: '123.00',
+      lineTotal: goods.gross,
       returnableAtPurchase: true,
     });
     const other = opts.nonReturnableLine
@@ -378,6 +383,27 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
     expect(lines).toEqual([
       ['0.2300', '100.00', '123.00', 'goods'],
       ['0.2300', '13.00', '15.99', 'delivery'],
+    ]);
+  });
+
+  it('#904 — a surcharge whose line rounds to another gross is still credited whole', async () => {
+    // Goods 29.50 net and 2.50 of surcharge: its net 2.04 alone rounds to 2.51,
+    // while the buyer was charged 2.50 and is refunded 2.50.
+    const { orderId, item } = await seedOrder({
+      delivery: '0.00',
+      surcharge: 2.5,
+      unitPrice: '14.75',
+      chargeLines: [{ kind: 'payment_surcharge', rate: '0.23', gross: '2.50', net: '2.04' }],
+    });
+    expect((await issueInvoice(orderId)).statusCode).toBe(201);
+    const rc = await openCase(orderId, [{ orderItemId: item, quantity: 2 }]);
+    expect((await settle(rc.id)).totalRefundAmount).toBe(38.79);
+    const { original, correction, lines } = await documentsOf(orderId);
+    expect([original.netTotal, original.taxTotal, original.total]).toEqual(['31.54', '7.25', '38.79']);
+    expect([correction.netTotal, correction.taxTotal, correction.total]).toEqual(['31.54', '7.25', '38.79']);
+    expect(lines).toEqual([
+      ['0.2300', '29.50', '36.29', 'goods'],
+      ['0.2300', '2.04', '2.50', 'payment_surcharge'],
     ]);
   });
 

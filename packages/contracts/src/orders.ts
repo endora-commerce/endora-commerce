@@ -1481,6 +1481,13 @@ export interface OrderRecord {
    * VAT, as every order did before the charges took the goods' rates.
    */
   chargeLines?: OrderChargeLine[] | null;
+  /**
+   * Issue #904 — the VAT rule the order was placed under. `per_rate_charges`:
+   * `taxTotal` holds the VAT of the delivery and the surcharge too, and a
+   * delivery discount is in `deliveryTotal`. `per_rate`, `null` or absent: both
+   * were charged without VAT.
+   */
+  vatMethod?: string | null;
   total: string;
   currency: string;
   promotionCode: string | null;

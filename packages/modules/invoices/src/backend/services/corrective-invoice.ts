@@ -31,6 +31,8 @@ import { refuseDuplicateInvoiceNumber } from './duplicate-number-refusal.js';
 // it. Naming it from `@endora-commerce/contracts` keeps that direction while removing the
 // import: the implementor no longer depends on the declarer's directory.
 import type {
+  OrderChargeLine,
+  OrderReadPort,
   CorrectionLineBasis,
   CorrectiveInvoiceInput,
   CorrectiveInvoicePort,
@@ -613,6 +615,22 @@ export function chargeLinesOf<
   return { delivery: legacy.slice(0, 1), payment_surcharge: legacy.slice(1, 2) };
 }
 
+/**
+ * What the buyer was charged on an invoice's delivery or surcharge line: the
+ * gross the order stored for the part the line prints (issue #904). The line's
+ * own gross is `round(net × (1 + rate))`, which can be a grosz off it (2.04 net
+ * at 23 % rounds to 2.51 where 2.50 was charged). A line of an order placed
+ * before #904, or one that prints less than the order charged, has its own.
+ */
+function chargedGross(
+  line: { taxRate: string; netValue: string; grossValue: string },
+  kind: CorrectionChargeKind,
+  orderCharges: readonly OrderChargeLine[],
+): string {
+  const part = orderCharges.find((c) => c.kind === kind && compareDecimals(c.rate, line.taxRate) === 0);
+  return part && compareDecimals(part.net, line.netValue) === 0 ? part.gross : line.grossValue;
+}
+
 /** The refusal of a credit above what the invoice still charges of a charge. */
 function chargeExceeded(kind: CorrectionChargeKind, remaining: string, currency: string): HttpError {
   return new HttpError(
@@ -713,6 +731,12 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       readonly translate?: InvoicesTranslate | undefined;
       readonly language?: SupportedLanguage;
     } = {},
+    /**
+     * `orders`' read model, for what the order charged of each delivery and
+     * surcharge part (issue #904): an invoice line stores its own rounding of
+     * the net, which can be a grosz off the price the buyer paid.
+     */
+    private readonly orders?: Pick<OrderReadPort, 'findById'>,
   ) {}
 
   /**
@@ -837,6 +861,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     // withdrawal credits, each at its own rate and never above what it still
     // charges after earlier corrections.
     const chargeLineOf = chargeLinesOf(originalLines);
+    const chargesAsked = [input.charges?.delivery, input.charges?.surcharge].some((a) => a !== undefined && compareDecimals(a, 0) > 0);
+    const orderCharges = (chargesAsked ? (await this.orders?.findById(input.orderId))?.chargeLines : null) ?? [];
     const charges = (
       [
         ['delivery', input.charges?.delivery],
@@ -861,7 +887,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         );
         return {
           line,
-          remaining: moneyDifference(line.grossValue, moneySum(credited.map((l) => l.grossValue))),
+          remaining: moneyDifference(chargedGross(line, kind, orderCharges), moneySum(credited.map((l) => l.grossValue))),
           remainingNet: moneyDifference(line.netValue, moneySum(credited.map((l) => l.netValue))),
         };
       });

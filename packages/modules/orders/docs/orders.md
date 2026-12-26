@@ -980,10 +980,17 @@ makes the delivery free, or cheaper, lowers the delivery itself, so there is no 
 not charged; the order's discount is then only what was taken off the goods.
 
 VAT is rounded once per rate, on the whole of it. Now and then no net amount gives the exact gross
-of a rate, and the total is then a grosz more or less than the sum of the displayed prices. That
-grosz is in the products row, never in the delivery or the payment surcharge. The basket and the
-checkout before a delivery is chosen show the products alone, so their amount there can be a grosz
-away from the products row of the summary; the rows of a summary always add up to its total.
+of a rate. The total is then away from the sum of the displayed prices by a grosz for each such
+rate, more or less: 0.02 at most with two taxed rates. The difference is in the products row, not in
+the delivery or the payment surcharge. The basket and the checkout before a delivery is chosen show
+the products alone, so their amount there can differ from the products row of the summary by as much;
+the rows of a summary always add up to its total.
+
+The products row never goes below 0.00. When the products are free, or cost too little to take the
+difference, the payment surcharge is lowered instead, or the delivery when there is no surcharge.
+For example, free products with a surcharge of 5.27 at 23 % are charged 5.26, because no net amount
+gives 5.27. The checkout shows the lowered amount before the order is placed, and the order stores
+it. A charge is never raised.
 
 An order placed before this rule charged both without VAT. It is never recomputed: its pages,
 invoices, corrections and returns keep them so.

@@ -60,15 +60,15 @@ describe('orders — delivery and surcharge at the goods’ VAT rates (#904) [in
     return (res.json() as { data: T }).data;
   }
 
-  async function product(type: 'simple' | 'virtual', price: string): Promise<string> {
+  async function product(type: 'simple' | 'virtual', price: string, name: string = type): Promise<string> {
     const { id } = await call<{ id: string }>(
       'POST',
       '/api/v1/admin/catalog/products',
       { b2b_session: 'stub-admin-session' },
       {
-        sku: `CHARGES-${type}-${stamp}`,
+        sku: `CHARGES-${name}-${stamp}`,
         type,
-        name: `Charges ${type} ${stamp}`,
+        name: `Charges ${name} ${stamp}`,
         description: '',
         categoryIds: [],
         attributeValues: {},
@@ -90,9 +90,9 @@ describe('orders — delivery and surcharge at the goods’ VAT rates (#904) [in
   const emptyBasket = () =>
     sql(`update "carts" set "status" = 'completed' where "customer_account_id" = ? and "status" = 'active'`, [TEST_CUSTOMER_ID]);
 
-  /** Fills the basket with both goods, previews, places, and answers both sets of figures. */
-  async function previewAndPlace(): Promise<{ preview: Amounts; order: Amounts }> {
-    for (const productId of [goods23, goods5]) {
+  /** Fills the basket (with both goods unless told), previews, places, and answers both sets of figures. */
+  async function previewAndPlace(products = [goods23, goods5]): Promise<{ preview: Amounts; order: Amounts }> {
+    for (const productId of products) {
       const added = await h.app.inject({ method: 'POST', url: '/api/v1/cart/items', cookies: STUB, payload: { productId, quantity: 1 } });
       expect(added.statusCode, added.body).toBeLessThan(300);
     }
@@ -130,13 +130,16 @@ describe('orders — delivery and surcharge at the goods’ VAT rates (#904) [in
   }
 
   async function expectDocumentsAgree(order: Amounts): Promise<Document[]> {
-    // Placement opens a proforma that states the total alone; a full one is issued in its place.
-    const opened = await sql<{ total: string }>(`delete from "invoices" where "order_id" = ? and "kind" = 'proforma' returning "total"`, [order.id]);
-    expect(opened.map((row) => Number(row.total))).toEqual([order.total]);
-    const documents: Document[] = [];
+    // The proforma the placement opened, then one issued from the panel in its place, then the invoice.
+    const opened = await sql<{ id: string }>(`select "id" from "invoices" where "order_id" = ? and "kind" = 'proforma'`, [order.id]);
+    expect(opened).toHaveLength(1);
+    const placed = await call<Document>('GET', `/api/v1/admin/invoices/${opened[0]!.id}`, ADMIN_COOKIE);
+    await sql(`delete from "invoices" where "id" = ?`, [opened[0]!.id]);
+    const documents: Document[] = [placed];
     for (const kind of ['proforma', 'invoice']) {
       documents.push(await call<Document>('POST', `/api/v1/admin/orders/${order.id}/invoices`, ADMIN_COOKIE, { kind }, 201));
     }
+    expect(placed.lines).toEqual(documents[1]!.lines);
     for (const document of documents) {
       expect([document.grossTotal, document.taxTotal]).toEqual([order.total, order.taxTotal]);
       expect(document.lines.every((line) => line.lineKind !== null)).toBe(true);
@@ -214,6 +217,14 @@ describe('orders — delivery and surcharge at the goods’ VAT rates (#904) [in
     expectRowsAddUp(order);
     const [, invoice] = await expectDocumentsAgree(order);
     expect(chargeLines(invoice!).map(([kind]) => kind)).toEqual(['delivery', 'delivery', 'payment_surcharge', 'payment_surcharge']);
+  });
+
+  it('lowers a surcharge the VAT method cannot charge on free goods, before the order is placed', async () => {
+    await setCharges('0.00', '5.27');
+    const { preview, order } = await previewAndPlace([await product('simple', '0.00', 'free')]);
+    expect(figures(preview)).toEqual(figures(order));
+    expect(order).toMatchObject({ subtotalGross: 0, paymentSurcharge: 5.26, paymentSurchargeNet: 4.28, taxTotal: 0.98, total: 5.26 });
+    await expectDocumentsAgree(order);
   });
 
   it('charges a free delivery nothing and taxes nothing for it', async () => {

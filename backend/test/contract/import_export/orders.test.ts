@@ -46,7 +46,7 @@ describe('Import/Export — orders', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.body.split('\n')[0]).toBe(
-      'id,placed_at,organization_id,placed_by_customer_account_id,status,payment_status,currency,subtotal,tax_total,discount_total,delivery_total,total',
+      'id,placed_at,organization_id,placed_by_customer_account_id,status,payment_status,currency,subtotal,tax_total,discount_total,delivery_total,total,vat_method',
     );
   });
 });

@@ -573,8 +573,11 @@ Every invoice, proforma and correction line records its kind (`goods`, `delivery
 3. When every goods line is priced at 0.00, the whole charge goes to the highest goods rate.
 4. A part's net is set by the **row target**: the net that makes the rate's row gross equal the
    goods' row gross plus the charges placed there so far, `netForGrossAtRate`, less the row's net so
-   far. Where no net produces that gross, the row is 1 grosz off and so is the total (owner ruling
-   E-904-6 of 2026-11-08).
+   far. Where no net produces that gross, the row is 1 grosz off, and the total 1 grosz off for each
+   such rate (owner ruling E-904-6 of 2026-11-08).
+5. The goods' gross never goes below 0.00, and free goods stay at 0.00: what they cannot take comes
+   off the surcharge, then off the delivery, always downwards and never below 0.00
+   (`orderTotalsMoney`). Free goods with a surcharge of 5.27 at 23 %: charged 5.26, 4.28 net.
 
 The VAT is then `vatByRate` over the goods and the parts together; the money rule is unchanged.
 

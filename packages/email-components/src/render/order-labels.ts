@@ -139,8 +139,8 @@ export function sampleOrderSummaryText(
   return [
     `  ${L.subtotal}: 100.00 PLN`,
     `  ${L.delivery} ${L.net}: 13.00 PLN`,
-    `  ${L.paymentSurcharge} ${L.net}: 2.04 PLN`,
-    `  ${L.tax} 23%: 26.45 PLN`,
+    `  ${L.paymentSurcharge} ${L.net}: 2.03 PLN`,
+    `  ${L.tax} 23%: 26.46 PLN`,
     `  ${L.total}: 141.49 PLN`,
   ].join('\n');
 }

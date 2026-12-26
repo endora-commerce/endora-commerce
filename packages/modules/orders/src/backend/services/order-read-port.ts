@@ -290,6 +290,7 @@ export function toOrderRecord(order: Order): OrderRecord {
     discountTotal: order.discountTotal,
     deliveryTotal: order.deliveryTotal,
     chargeLines: order.chargeLines ?? null,
+    vatMethod: order.vatMethod ?? null,
     total: order.total,
     currency: order.currency,
     promotionCode: order.promotionCode ?? null,

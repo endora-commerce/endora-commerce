@@ -135,7 +135,10 @@ only what the buyer kept: each order line at its ordered quantity less what the
 order's settled returns took back, a line returned in full left off, the
 delivery and the surcharge less what a consumer's withdrawal refunded of them,
 and the kept goods' share of the discount. It is not refused for an order
-refunded in full.
+refunded in full. An order has one proforma. The one opened when the order is
+placed lists all its lines, as the invoice does: the goods with their part of the
+discount, and the delivery and the surcharge at each rate. One opened before #904 states the
+total alone and stays as it is.
 
 **The delivery and the payment surcharge carry the VAT of the goods** they go
 with (issue #904). The order stores how each splits over the goods' VAT rates

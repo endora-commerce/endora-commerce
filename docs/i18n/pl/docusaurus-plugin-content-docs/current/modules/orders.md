@@ -917,10 +917,16 @@ dostawę, obniża samą dostawę, więc od tego, czego nie naliczono, nie ma VAT
 wtedy tylko to, co odjęto od towarów.
 
 VAT zaokrągla się raz na stawkę, od całości. Czasem żadna kwota netto nie daje dokładnie kwoty
-brutto stawki i suma różni się wtedy o grosz od sumy pokazanych cen. Ten grosz jest w wierszu
-produktów, nigdy w dostawie ani w dopłacie. Koszyk i checkout przed wyborem dostawy pokazują same
-produkty, więc ich kwota może się tam różnić o grosz od wiersza produktów w podsumowaniu; wiersze
-podsumowania zawsze dają jego sumę.
+brutto stawki. Suma różni się wtedy od sumy pokazanych cen o grosz na każdą taką stawkę, w górę albo
+w dół: przy dwóch stawkach najwyżej o 0,02. Różnica jest w wierszu produktów, a nie w dostawie ani
+w dopłacie. Koszyk i checkout przed wyborem dostawy pokazują same produkty, więc ich kwota może się
+tam o tyle samo różnić od wiersza produktów w podsumowaniu; wiersze podsumowania zawsze dają jego
+sumę.
+
+Wiersz produktów nigdy nie spada poniżej 0,00. Gdy produkty są darmowe albo za tanie, żeby przyjąć
+różnicę, obniżana jest dopłata za płatność, a gdy jej nie ma, dostawa. Przykład: przy darmowych
+produktach dopłata 5,27 z 23 % wynosi 5,26, bo żadna kwota netto nie daje 5,27. Checkout pokazuje
+obniżoną kwotę przed złożeniem zamówienia i taką zapisuje zamówienie. Opłata nigdy nie rośnie.
 
 Zamówienie złożone przed tą zmianą ma dostawę i dopłatę bez VAT. Nigdy nie jest przeliczane:
 jego strony, faktury, korekty i zwroty pokazują je tak dalej.

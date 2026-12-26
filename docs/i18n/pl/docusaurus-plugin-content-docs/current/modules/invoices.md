@@ -125,7 +125,9 @@ każdy zwrot, z nazwą wskazującą odmowę (*Faktury korygujące*, poniżej).
 kupujący zatrzymał: każdą pozycję zamówienia w zamówionej ilości pomniejszonej o to, co zabrały
 rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i dopłatę pomniejszone o to,
 co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
-jest odrzucana dla zamówienia zwróconego w całości.
+jest odrzucana dla zamówienia zwróconego w całości. Zamówienie ma jedną fakturę proforma. Ta, która
+powstaje przy złożeniu zamówienia, ma wszystkie pozycje, tak jak faktura: towary z ich częścią rabatu
+oraz dostawę i dopłatę w każdej stawce. Proforma otwarta przed zgłoszeniem #904 podaje tylko sumę i taka zostaje.
 
 **Dostawa i dopłata za płatność mają VAT towarów**, z którymi idą (zgłoszenie #904). Zamówienie
 zapisuje, jak każda z nich dzieli się między stawki VAT towarów (zob. *VAT od dostawy i dopłaty za
