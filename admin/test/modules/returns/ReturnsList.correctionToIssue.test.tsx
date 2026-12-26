@@ -109,14 +109,16 @@ describe('ReturnsList — corrective invoices to issue (#3412)', () => {
     expect(listRequests().at(-1)!.has('correction')).toBe(false);
     await user.selectOptions(filter(), 'to_issue');
     await waitFor(() => expect(listRequests().at(-1)!.get('correction')).toBe('to_issue'));
+    expect(listRequests().at(-1)!.get('sort')).toBe('submittedAt:asc');
     await user.selectOptions(filter(), '');
     await waitFor(() => expect(listRequests().at(-1)!.has('correction')).toBe(false));
+    expect(listRequests().at(-1)!.get('sort')).toBe('submittedAt:desc');
   });
 
   it('opens on the filter from the palette, asking for nothing else first', async () => {
     await renderList('/returns?correction=to_issue');
     expect(filter().value).toBe('to_issue');
-    expect(listRequests().every((p) => p.get('correction') === 'to_issue')).toBe(true);
+    expect(listRequests().every((p) => p.get('correction') === 'to_issue' && p.get('sort') === 'submittedAt:asc')).toBe(true);
   });
 
   it('takes the palette entry while the list is open, dropping the other filters', async () => {

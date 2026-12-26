@@ -47,6 +47,7 @@ const ORIGINS = ['platform', 'off_platform', 'off_platform_customer', 'guest'] a
 
 /** Issue #3412 — the one value of the correction filter. */
 const TO_ISSUE = 'to_issue';
+const OLDEST_FIRST = 'submittedAt:asc';
 
 /** Returns / RMA admin list (feature 046, US8). */
 export function ReturnsList(): ReactNode {
@@ -89,7 +90,7 @@ export function ReturnsList(): ReactNode {
   // whole contact e-mail (`q`), not an RMA-number field: a guest case is found by its e-mail.
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [sort, setSort] = useState<string>(DEFAULT_SORT);
+  const [sort, setSort] = useState<string>(asked ? OLDEST_FIRST : DEFAULT_SORT);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -101,11 +102,18 @@ export function ReturnsList(): ReactNode {
     setSearch('');
     setDebouncedSearch('');
     setCorrectionFilter(TO_ISSUE);
+    setSort(OLDEST_FIRST);
     setSearchParams((params) => {
       params.delete('correction');
       return params;
     }, { replace: true });
   }, [asked, setSearchParams]);
+
+  /** The corrections to issue wait longest first; without the filter the newest case leads again. */
+  const filterByCorrection = (value: string): void => {
+    setCorrectionFilter(value);
+    setSort(value ? OLDEST_FIRST : DEFAULT_SORT);
+  };
 
   // Debounce the free-text search.
   useEffect(() => {
@@ -235,7 +243,7 @@ export function ReturnsList(): ReactNode {
         ]
       : []),
     ...(correctionFilter
-      ? [{ key: 'correction', label: tr('list.correctionToIssue'), onRemove: (): void => setCorrectionFilter('') }]
+      ? [{ key: 'correction', label: tr('list.correctionToIssue'), onRemove: (): void => filterByCorrection('') }]
       : []),
   ];
   const filtersActive = filterChips.length > 0 || search.trim() !== '';
@@ -521,7 +529,7 @@ export function ReturnsList(): ReactNode {
                 id="correction"
                 aria-label={tr('list.filter.correction')}
                 value={correctionFilter}
-                onChange={(e): void => setCorrectionFilter(e.target.value)}
+                onChange={(e): void => filterByCorrection(e.target.value)}
                 className="w-auto"
               >
                 <option value="">{tr('list.filter.correction')}</option>

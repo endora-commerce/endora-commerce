@@ -935,11 +935,14 @@ issued, and the day. Closing the case clears it.
     permission a settlement needs. The case is marked *Correction to issue* on the
     returns list until either is done. The list's **Corrective invoice** filter
     (`correction=to_issue`), and *Corrective invoices to issue* in the command palette,
-    show all such cases, with those whose correction was refused after the order's first
-    VAT invoice.
+    show all such cases, oldest first, with those whose correction was refused after the
+    order's first VAT invoice and those settled before this list existed.
   - The audit entry names the code the correction was refused with
     (`correctionRefusedWith`).
-  - A case an earlier version left behind has no decision, so it is not offered there.
+  - A case an earlier version left behind has no decision, so it is not offered there at
+    first. Settle it again on the form: when the platform holds a record of its refund or
+    credit, the decision is stored although the correction is refused, no money is sent, and
+    the action is then offered.
 - **When it is dropped.** If no money can have moved — the gateway definitely refused the
   refund, or `payments` refused it before asking the gateway — the decision is
   dropped and the case is settled afresh. This holds for a repeated attempt too,

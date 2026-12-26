@@ -10,7 +10,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
-import { Order, Payment } from '../../helpers/package-entities.js';
+import { Order, Payment, ReturnCase } from '../../helpers/package-entities.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -213,6 +213,53 @@ describe('returns — a settlement finished without its corrective invoice (#341
     const settled = await received(await invoicedOrder(true));
     expect((await settle(settled)).statusCode).toBe(200);
     expect(errorOf(await replace(settled.id, DOCUMENT))).toMatchObject(refusedAs('not_to_issue'));
+  });
+
+  /** The case as an attempt of an older version left it: its money asked for, no decision stored. */
+  const asOldAttempt = (id: string) =>
+    withSystemScope('test: an attempt that stored no decision', () =>
+      h.em().fork().nativeUpdate(ReturnCase, { id }, { settlementDecision: null, settlementDecidedAt: null, filedBeforeDecisions: true }),
+    );
+
+  it('finishes an attempt that stored no decision, whose money moved, once it is settled again', async () => {
+    const rc = await stuck();
+    await asOldAttempt(rc.id);
+    expect(errorOf(await settle(rc, without()))).toMatchObject(refusedAs('not_started'));
+    // The correction is refused again, but the money it follows has moved: the decision is stored.
+    expect(errorOf(await settle(rc))).toMatchObject({ code: REFUSAL });
+    expect((await prefillOf(rc.id)).decision).toMatchObject({ moneyState: 'moved', correctionRefused: true });
+    expect((await settle(rc, without())).statusCode).toBe(200);
+    expect(asked).toHaveLength(1);
+    expect((await detailOf(rc.id)).statusCode).toBe('resolved');
+  });
+
+  it('does the same when nothing confirms the refund of such an attempt, on the word that it was made', async () => {
+    const rc = await received(await invoicedOrder(true));
+    answers = { state: 'failed', failureReason: 'timeout' };
+    expect((await settle(rc)).statusCode).toBe(502);
+    await asOldAttempt(rc.id);
+    correctionRefused(true);
+    expect(errorOf(await settle(rc))).toMatchObject({ code: REFUSAL });
+    expect((await prefillOf(rc.id)).decision).toMatchObject({ moneyState: 'unknown', correctionRefused: true });
+    expect((await settle(rc, { refundMade: { reference: 're_9', date: DOCUMENT.date }, ...without() })).statusCode).toBe(200);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('stores no decision for a refused correction when no earlier attempt moved money', async () => {
+    const rc = await received(await invoicedOrder(true));
+    correctionRefused(true);
+    expect(errorOf(await settle(rc))).toMatchObject({ code: REFUSAL });
+    expect((await prefillOf(rc.id)).decision).toBeUndefined();
+    expect(asked).toHaveLength(0);
+  });
+
+  it('lists the oldest case first', async () => {
+    const older = await stuck();
+    vi.restoreAllMocks();
+    const newer = await stuck();
+    for (const rc of [newer, older]) expect((await settle(rc, without())).statusCode).toBe(200);
+    const ids = (await toIssue()).map((r) => r.id);
+    expect(ids.indexOf(older.id)).toBeLessThan(ids.indexOf(newer.id));
   });
 
   it('still issues the debit note of the decision', async () => {

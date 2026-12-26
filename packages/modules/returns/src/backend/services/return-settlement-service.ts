@@ -693,7 +693,7 @@ export class ReturnSettlementService {
     if (stored) {
       if (!waiver) await this.#validateAgain(rc, items, plan);
     } else {
-      await this.#validateDocuments(this.#documents(rc, items, plan), rc);
+      await this.#validateFirst(rc, items, plan);
       if (isDecision(plan)) await this.#recordDecision(rc, plan);
     }
     return this.#carryOut(rc, items, context, plan, { adminUserId, decidedNow: !stored, refundStatedMade, waiver });
@@ -1136,6 +1136,27 @@ export class ReturnSettlementService {
     if (!debitNotes) return;
     if (documents.debitNote) await debitNotes.validateForReturn(documents.debitNote);
     else await debitNotes.validateNoNoteForReturn(rc.id);
+  }
+
+  /**
+   * The same for a settlement decided now. Issue #3412 — when an attempt that
+   * stored no decision asked for the money already, and only the correction is
+   * refused, the decision is stored before the refusal is answered: the case can
+   * then be finished without its corrective invoice, and the money is not sent
+   * again.
+   */
+  async #validateFirst(rc: ReturnCase, items: readonly ReturnCaseItem[], plan: SettlementPlan): Promise<void> {
+    const documents = this.#documents(rc, items, plan);
+    try {
+      await this.#validateDocuments(documents, rc);
+    } catch (error) {
+      const moneyAsked = plan.audit.earlierAttempt && !plan.audit.resolutionStatedByOperator;
+      if (moneyAsked && isDecision(plan) && (await this.#correctionRefusal(rc, items, plan)) !== null) {
+        await this.#validateDocuments({ ...documents, correction: null }, rc);
+        await this.#recordDecision(rc, plan);
+      }
+      throw error;
+    }
   }
 
   /**

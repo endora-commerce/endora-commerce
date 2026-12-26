@@ -821,10 +821,12 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
     *Wystaw fakturę korygującą* oraz *Wpisz dokument zastępczy*, oba z uprawnieniem potrzebnym do
     rozliczenia. Do tego czasu sprawa ma na liście zwrotów oznaczenie *Korekta do wystawienia*. Filtr
     listy **Faktura korygująca** (`correction=to_issue`) oraz *Faktury korygujące do wystawienia* w
-    palecie poleceń pokazują wszystkie takie sprawy, także te, których korekty odmówiono po pierwszej
-    fakturze VAT zamówienia.
+    palecie poleceń pokazują wszystkie takie sprawy, od najstarszej, także te, których korekty odmówiono
+    po pierwszej fakturze VAT zamówienia, oraz te rozliczone, zanim powstała ta lista.
   - Wpis w dzienniku audytu podaje kod, z jakim odmówiono korekty (`correctionRefusedWith`).
-  - Sprawa pozostawiona przez wcześniejszą wersję nie ma decyzji, więc tam tej akcji nie ma.
+  - Sprawa pozostawiona przez wcześniejszą wersję nie ma decyzji, więc początkowo tej akcji tam nie ma.
+    Rozlicz ją ponownie w formularzu: jeśli platforma ma zapis o jej zwrocie pieniędzy lub kredycie,
+    decyzja zostanie zapisana mimo odmowy korekty, pieniądze nie zostaną wysłane, a akcja się pojawi.
 - **Kiedy decyzja jest usuwana.** Jeśli pieniądze na pewno nie zostały wysłane — bramka na pewno odrzuciła zwrot
   albo moduł `payments` odrzucił go przed zapytaniem bramki — decyzja jest usuwana i sprawę rozlicza
   się od nowa. Dotyczy to także ponowionej próby, gdy moduł `payments` albo `credit_limits`

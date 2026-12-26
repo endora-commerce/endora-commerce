@@ -201,11 +201,9 @@ so a removal draws the fields the record had whichever form it recorded.
 
 ## Owner ruling (2026-12-26, #3412)
 
-- **O-5 — the document that replaces a corrective invoice is named.** `return.settled` and
-  `return_case.corrective_invoice.record` record the number and date the operator entered
-  (`replacedByNumber`, `replacedByDate`), although another system numbered that document: nothing
-  else shows what stands in for a correction the platform never issued. No other reference of
-  another system follows from it.
+- **O-5 — the document that replaces a corrective invoice.** Where the operator enters it, the
+  entry records its number and date (`replacedByNumber`, `replacedByDate`), and nothing else of it:
+  <https://github.com/endora-commerce/endora-commerce/issues/3412#issuecomment-8093979957>.
 
 ## Open: not ruled
 
