@@ -226,3 +226,18 @@ describe('Payers page (T076)', () => {
     expect(html).toContain('Odrzucona');
   });
 });
+
+describe('the payer reads the prices column from its own side (issue #3382)', () => {
+  it.each([
+    ['en-US', 'buyer', 'The buyer’s prices'],
+    ['en-US', 'payer', 'Our prices'],
+    ['pl-PL', 'buyer', 'Ceny kupującego'],
+    ['pl-PL', 'payer', 'Nasze ceny'],
+  ] as const)('%s, priced on the %s’s terms', (locale, commercialTerms, label) => {
+    const html = renderToString(
+      <PayeesTable links={[{ ...LINK, name: 'Buyer X', commercialTerms }]} locale={locale} revokeAction={noop} />,
+    );
+    expect(html).toContain(`<td>${label}</td>`);
+  });
+});
+
