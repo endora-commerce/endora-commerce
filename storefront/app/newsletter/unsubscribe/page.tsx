@@ -15,7 +15,8 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 /**
  * Unsubscribe landing (feature 048, US1/US9). The email link points at the
  * backend unsubscribe route, which redirects here with `?token=&valid=`. This
- * page renders an optional-reason form that POSTs the unsubscribe.
+ * page renders an optional-reason form that POSTs the unsubscribe. A link that
+ * ended nothing is answered as an invalid one: the latest e-mail has the right one.
  */
 export default async function NewsletterUnsubscribePage({
   searchParams,
@@ -47,8 +48,8 @@ export default async function NewsletterUnsubscribePage({
   async function action(formData: FormData): Promise<void> {
     'use server';
     const reason = String(formData.get('reason') ?? '').trim();
-    await publicUnsubscribe(token!, reason || undefined);
-    return await localeRedirect('/newsletter/unsubscribe?done=1');
+    const ended = await publicUnsubscribe(token!, reason || undefined);
+    return await localeRedirect(`/newsletter/unsubscribe?${ended ? 'done=1' : 'valid=false'}`);
   }
 
   return (

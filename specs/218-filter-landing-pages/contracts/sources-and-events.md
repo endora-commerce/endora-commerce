@@ -140,10 +140,11 @@ named (research R-9).
 (spec 213 T089a; it replaced the `entityIdsFrom` proposed in issue #2682's amendment):
 
 ```ts
-changedIds?(event: string, payload: unknown): readonly string[] | '*'
+changedIds?(event: string, payload: unknown): readonly string[] | { channelId: string } | '*'
 // 'filter_landing_pages.changed.v1' ⇒ filterLandingPagesChangedEventSchema.safeParse(payload)
 //   success ⇒ data.landingPageIds; failure ⇒ '*' (every landing page)
-// 'sales_channels.membership_changed' ⇒ [] when payload.entityType names anything but 'category', else '*'
+// 'sales_channels.membership_changed' ⇒ [] when payload.entityType names anything but 'category', else
+//   { channelId: payload.channelId }, every landing page on that channel ('*' without one, issue #2966)
 //   (a channel's category assignments decide which categories it shows, issue #2680)
 // another name ⇒ []
 ```

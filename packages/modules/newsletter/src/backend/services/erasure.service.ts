@@ -3,6 +3,7 @@ import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { makeEraseSubscribersForAccountCommand } from '../commands/erase-subscribers-for-account.command.js';
+import type { NewsletterAccountLinkService } from './account-link.service.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 
 /** How many distinct account ids one reconciliation read pages over. */
@@ -14,6 +15,7 @@ export interface NewsletterErasureServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: CommandBus;
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds'>;
+  readonly links: Pick<NewsletterAccountLinkService, 'releaseHeldByAnother'>;
   /**
    * The erasure grant of `newsletter_subscriber.erase_for_account`
    * (`specs/189-command-middleware/` D-296.13), which this module's
@@ -42,7 +44,9 @@ export interface NewsletterErasureServiceDeps {
  *   and, on upgrade, so are the accounts anonymised before this feature.
  *
  * Subscribers are matched by owner only, never by address: an anonymous
- * subscriber with the same address is not the account's.
+ * subscriber with the same address is not the account's. One whose address
+ * another account has verified since goes to that account and is not erased
+ * (issue #3413).
  */
 export class NewsletterErasureService {
   constructor(private readonly deps: NewsletterErasureServiceDeps) {}
@@ -84,8 +88,9 @@ export class NewsletterErasureService {
   }
 
   async #erase(customerAccountId: string): Promise<number> {
+    const keep = await this.deps.links.releaseHeldByAnother(customerAccountId);
     const result = await this.deps.commandBus.run(
-      makeEraseSubscribersForAccountCommand({ customerAccountId, erasure: this.deps.erasure }),
+      makeEraseSubscribersForAccountCommand({ customerAccountId, keep, erasure: this.deps.erasure }),
     );
     return result.deletedSubscribers;
   }

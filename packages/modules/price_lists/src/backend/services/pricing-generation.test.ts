@@ -125,8 +125,8 @@ describe('PricingGeneration — cross-replica pricing cache invalidation', () =>
     await generation.bump({ kind: 'all' });
     await generation.bump({ kind: 'none' }, { announceCataloguePrices: false });
     expect(afterBump.mock.calls).toEqual([
-      [{ kind: 'all' }, { announceCataloguePrices: true }],
-      [{ kind: 'none' }, { announceCataloguePrices: false }],
+      [{ kind: 'all' }, { announceCataloguePrices: true, marked: false }],
+      [{ kind: 'none' }, { announceCataloguePrices: false, marked: false }],
     ]);
     // A quiet bump still clears every other process's layer.
     expect(bus.published).toHaveLength(2);

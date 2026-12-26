@@ -362,10 +362,15 @@ describe('the immediate actions under a label override (193 T062)', () => {
 
     fireEvent.click(within(region).getByRole('button', { name: en['productEditor.gallery.action.pickOrUpload']! }));
     fireEvent.click(await screen.findByRole('button', { name: 'pick stub' }));
-    fireEvent.click(within(region).getByRole('button', { name: en['productEditor.gallery.action.add']! }));
+    const add = within(region).getByRole('button', { name: en['productEditor.gallery.action.add']! });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(`${BASE}/gallery`, { assetId: NEW_ASSET, labels: [] }));
 
-    fireEvent.click(within(region).getByRole('button', { name: /Remove Image 2/ }));
+    // Each action holds the others until the gallery is read again.
+    const remove = within(region).getByRole('button', { name: /Remove Image 2/ });
+    await waitFor(() => expect(remove).toBeEnabled());
+    fireEvent.click(remove);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en['productEditor.gallery.removeConfirm']! }));
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith(`${BASE}/gallery/${IMG_B}`));
     // None of them staged anything for the one Save.

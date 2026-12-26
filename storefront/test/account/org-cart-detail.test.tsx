@@ -261,7 +261,8 @@ describe('organization cart detail — issue #751', () => {
   ])('labels the total and the line prices as net (%s)', async (l, net) => {
     locale = l;
     const html = await render();
-    const labelled = html.match(new RegExp(`zł<span[^>]*>${net}</span>`, 'g')) ?? [];
+    // The amount ends in the currency (pl-PL "30,00 zł") or in its digits (en-US "PLN 30.00").
+    const labelled = html.match(new RegExp(`(?:zł|\\d)<span[^>]*>${net}</span>`, 'g')) ?? [];
     // The total, the line's unit price and its line total.
     expect(labelled).toHaveLength(3);
   });
@@ -345,5 +346,20 @@ describe('organization cart detail — its links look like links (issue #1214)',
     expect(await render()).toMatch(
       /<a class="b2b-account__link b2b-account__link--standalone" href="\/orders\/00000000-0000-4000-8000-000000000751">View order<\/a>/,
     );
+  });
+});
+
+describe('organization cart detail — amounts in the page language (issue #3385)', () => {
+  it.each([
+    ['en-US', 'PLN 149.49', '149,49'],
+    ['pl-PL', '149,49 zł', 'PLN 149.49'],
+  ])('formats the unit price, the line total and the cart total in %s', async (l, shown, absent) => {
+    locale = l;
+    const cart = pendingCart();
+    const money = { amount: 149.49, currency: 'PLN' };
+    detail = { ...cart, total: money, items: cart.items.map((item) => ({ ...item, unitPrice: money, lineTotal: money })) };
+    const html = (await render()).replaceAll('\u00a0', ' ');
+    expect(html.split(shown).length - 1).toBe(3);
+    expect(html).not.toContain(absent);
   });
 });

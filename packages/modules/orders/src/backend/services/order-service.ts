@@ -363,6 +363,7 @@ export interface OrderServiceNeighbourPorts {
   readonly catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
     'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
+    | 'effectivePackagingUnitNames'
   >;
   /** `null` ⇒ `payment_methods` is not effectively present. */
   readonly paymentMethodRead: () => PaymentMethodReadPort | null;
@@ -537,6 +538,26 @@ function cartApprovalRequired(cart: { id: string; approvalStatus: CartApprovalSt
     ERROR_CODES.ORDER_CART_APPROVAL_REQUIRED,
     'This basket must be approved by your organization before the order can be placed.',
     { code: token, cartId: cart.id, approvalStatus: cart.approvalStatus },
+  );
+}
+
+/**
+ * Issue #3375 — a basket of an Organization the buyer has left is ordered by
+ * nobody. The buyer was moved while the checkout was open: the next cart read
+ * closes that basket and opens one of the current Organization, so the refusal
+ * sends them back to the cart. A basket with no Organization recorded is the
+ * customer account's own.
+ */
+function assertCartOfOrganization(
+  cart: Pick<CartRecord, 'id' | 'organizationId'>,
+  organizationId: string | null | undefined,
+): void {
+  if (!cart.organizationId || !organizationId || cart.organizationId === organizationId) return;
+  throw new HttpError(
+    409,
+    ERROR_CODES.VERSION_CONFLICT,
+    'Your organization changed while you were ordering. Review your cart and place the order again.',
+    { code: 'cart_organization_changed', cartId: cart.id },
   );
 }
 
@@ -1673,8 +1694,9 @@ export class OrderService {
     // customer account and the status alone; `Cart` is `@CustomerScoped`, so
     // the tenant guard is on the customer and not on the organisation, and
     // `carts.organization_id` is nullable for a customer account that has none.
-    // Narrowing it would be a real change of behaviour for those rows and is
-    // not this conversion's to make.
+    // A basket of another Organization than the buyer's is not left out by the
+    // query but refused below by name (`assertCartOfOrganization`, issue #3375):
+    // left out, it would read as an empty cart.
     //
     // The basket previewed is the one of the channel previewed
     // (`specs/154-sales-channel-access/`), resolved the way placement resolves
@@ -1696,6 +1718,7 @@ export class OrderService {
     if (!cart || items.length === 0) {
       throw new HttpError(409, ERROR_CODES.CART_EMPTY, 'Cart is empty.');
     }
+    assertCartOfOrganization(cart, ctx.organizationId);
     // `specs/182-related-payers/` — the payer, vouched for as placement will (FR-064).
     const payer = req.payerOrganizationId
       ? await this.#vouchPayer(ctx, req.payerOrganizationId, req.billingAddressId, basketChannelId, cart)
@@ -2334,6 +2357,7 @@ export class OrderService {
         if (!cart || items.length === 0) {
           throw new HttpError(409, ERROR_CODES.CART_EMPTY, 'Cart is empty.');
         }
+        assertCartOfOrganization(cart, ctx.organizationId);
         // Defence in depth: by construction the read above answers this channel's
         // basket, so this refuses only a basket handed over from elsewhere. Its
         // assortment, its line prices and its promotions were all answered for
@@ -2458,6 +2482,29 @@ export class OrderService {
           orderChannel.id,
           placedLanguage,
         );
+        // Issue #2556 — the same names in the channel's other languages, frozen beside them, and
+        // the packaging units'.
+        const channelLanguages = [...new Set([...orderChannel.languages, orderChannel.defaultLanguage])];
+        const unitIds = [...new Set(items.flatMap((item) => item.packagingUnitId ?? []))];
+        const unitNamesByLanguage = new Map<string, ReadonlyMap<string, string | null>>();
+        const namesByLanguage = new Map<string, ReadonlyMap<string, string>>();
+        for (const language of channelLanguages) {
+          if (unitIds.length > 0) {
+            unitNamesByLanguage.set(
+              language,
+              await this.neighbours.catalogProductAvailability.effectivePackagingUnitNames(unitIds, {
+                channelId: orderChannel.id,
+                languageCode: language,
+              }),
+            );
+          }
+          namesByLanguage.set(
+            language,
+            language === placedLanguage
+              ? namesAtOrder
+              : await this.#namesAt(catalogue.products.map((p) => p.id), orderChannel.id, language),
+          );
+        }
         // Issue #167 — owner ruling of 2026-11-02: a basket priced at a quote
         // whose validity has ended cannot be ordered; a new quote must be issued.
         // Before the minimums, because it is the buyer's real obstacle: a lapsed
@@ -2945,6 +2992,9 @@ export class OrderService {
           paymentMethodSnapshot: {
             code: paymentMethod.code,
             name: pickMethodName(paymentMethod.name, placedLanguage),
+            names: Object.fromEntries(
+              channelLanguages.map((language) => [language, pickMethodName(paymentMethod.name, language)]),
+            ),
             kind: paymentMethod.kind,
             adapter: paymentMethod.adapter,
             additionalPrice: paymentSurcharge,
@@ -3088,10 +3138,21 @@ export class OrderService {
               name: snapshotName,
               primaryAssetUrl: null,
             },
+            productNames: product
+              ? Object.fromEntries(
+                  [...namesByLanguage].map(([language, names]) => [language, names.get(product.id) || product.name]),
+                )
+              : null,
             ...(item.packagingUnitName && item.packagingUnitBaseQuantity != null
               ? {
                   packagingUnitSnapshot: {
                     name: item.packagingUnitName,
+                    names: Object.fromEntries(
+                      [...unitNamesByLanguage].map(([language, names]) => [
+                        language,
+                        (item.packagingUnitId && names.get(item.packagingUnitId)) || item.packagingUnitName!,
+                      ]),
+                    ),
                     baseQuantity: item.packagingUnitBaseQuantity,
                   },
                 }

@@ -198,7 +198,7 @@ describe('changedIds — the landing pages a change event names', () => {
     expect(changedLandingPageIds('cms.content_changed.v1', event('write', [BOSCH]))).toEqual([]);
   });
 
-  it("answers '*' for a channel's category membership change: it can change which categories the channel shows, so every page's address", () => {
+  it("answers the channel for its category membership change: it can change which categories the channel shows, so every page's address there", () => {
     const membership = (entityType: string) => ({
       eventId: 'sales_channels.membership_changed:x',
       occurredAt: '2026-12-23T10:00:00.000Z',
@@ -207,7 +207,7 @@ describe('changedIds — the landing pages a change event names', () => {
       entityId: DRILLS,
       op: 'add',
     });
-    expect(changedLandingPageIds('sales_channels.membership_changed', membership('category'))).toBe('*');
+    expect(changedLandingPageIds('sales_channels.membership_changed', membership('category'))).toEqual({ channelId: WEB });
     expect(changedLandingPageIds('sales_channels.membership_changed', membership('product'))).toEqual([]);
     expect(changedLandingPageIds('sales_channels.membership_changed', membership('cms_page'))).toEqual([]);
     // One that does not say what joined or left cannot be ruled out.

@@ -2881,7 +2881,7 @@ export class CatalogQueryService {
       'channel',
     );
 
-    // Issue #3087 — what a Page Builder document stored before the 0.117.0 upgrade.
+    // Issues #3087, #3088 — what a Page Builder document stored before the slug was replaced.
     const formerSlugs = await formerCategorySlugs(em);
 
     const build = (parentId: string | null): CategoryNode[] => {

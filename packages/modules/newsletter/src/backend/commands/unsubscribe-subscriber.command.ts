@@ -28,6 +28,8 @@ export interface UnsubscribeSubscriberResult {
 export function makeUnsubscribeSubscriberCommand(input: {
   subscriberId: string;
   reason?: string | undefined;
+  /** Only while this account owns the subscriber, checked under the lock; otherwise nothing changes. */
+  ownedBy?: string | undefined;
 }): Command<UnsubscribeSubscriberResult> {
   return {
     action: 'newsletter_subscriber.unsubscribe',
@@ -41,7 +43,9 @@ export function makeUnsubscribeSubscriberCommand(input: {
         // Locked, so a confirmation link followed at the same moment waits for this write, or this for it.
         { lockMode: LockMode.PESSIMISTIC_WRITE },
       );
-      if (!subscriber) return { result: { ok: false, unsubscribed: null }, skipAudit: true };
+      if (!subscriber || (input.ownedBy !== undefined && subscriber.customerAccountId !== input.ownedBy)) {
+        return { result: { ok: false, unsubscribed: null }, skipAudit: true };
+      }
       if (subscriber.status === 'unsubscribed') return { result: { ok: true, unsubscribed: null }, skipAudit: true };
       const unsubscribedAt = new Date();
       subscriber.status = 'unsubscribed';
