@@ -139,6 +139,7 @@ przez liczbę klientów.
 - **Podpowiedź zawiera `vatRate`** — stawkę VAT, którą oglądający płaci za ten produkt, według tej samej
   reguły co lista w katalogu. W sklepie pokazującym tylko ceny brutto ceny pod polem wyszukiwania są
   cenami brutto. Gdy stawki nie udało się odczytać (`null`), pozostają cenami netto z oznaczeniem „netto”.
+  Gdy żadna podpowiedź w odpowiedzi nie pokazuje ceny brutto, stawka nie jest odczytywana, a pola nie ma.
 - Produkt z wariantami pokazuje najniższą cenę wariantu jako cenę **„od”**, a naliczona cena
   promocyjna niesie własną cenę kupującego jako cenę przekreśloną.
 - Przy włączonym ustawieniu cenników `pricing.show_list_price` wynik niesie `listPrice` obok niższej

@@ -1,16 +1,21 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { upsellsResponseSchema } from '@endora-commerce/contracts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PRICING_SETTING_CODES, upsellsResponseSchema, type DisplayMode } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { Product, ProductLink, Tax } from '../../helpers/package-entities.js';
+import { SalesChannel, Setting, SettingValue } from '@endora-commerce/platform/kernel';
+import { PriceDisplayModeOverride, Product, ProductLink, Tax } from '../../helpers/package-entities.js';
 import {
   SEED_PRODUCT_101_ID,
   SEED_PRODUCT_102_ID,
   SEED_PRODUCT_103_ID,
 } from '../../helpers/seed-catalog.js';
+import { emptyCustomerBasket } from '../../helpers/customer-basket.js';
+import { seedPriceBookSql } from '../../helpers/price-book-sql.js';
+import { CUSTOMER_COOKIES, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { ADMIN, makeAddress, makeOrganization } from '../../integration/related_payers/fixtures.js';
 import { deepStrict, disagreements } from '../../helpers/strict-schema.js';
 
 /**
@@ -206,5 +211,126 @@ describe('GET /api/v1/cart/upsells', () => {
     });
     const body = res.json() as { data: unknown[] };
     expect(body.data).toHaveLength(1);
+  });
+
+  /** Issue #3195 — whose price it is and who may see it, through the route and the price engine. */
+  describe('the price of an up-sell', () => {
+    const BUYER = { b2b_session: 'stub-customer-session' };
+    let channelId: string;
+
+    beforeAll(async () => {
+      channelId = (await h.em().findOneOrFail(SalesChannel, { systemDefault: true })).id;
+    });
+
+    async function reset(): Promise<void> {
+      vi.restoreAllMocks();
+      await h.em().nativeDelete(PriceDisplayModeOverride, { targetId: SEED_PRODUCT_103_ID });
+      await setGuestMode(null);
+      await emptyCustomerBasket(h, { ...CUSTOMER_COOKIES[BUYER.b2b_session]!, salesChannelId: channelId });
+    }
+    beforeEach(async () => {
+      await reset();
+      await seedUpsell(SEED_PRODUCT_101_ID, SEED_PRODUCT_103_ID);
+    });
+    afterEach(reset);
+
+    async function setGuestMode(mode: DisplayMode | null): Promise<void> {
+      const em = h.em().fork();
+      const setting = await em.findOneOrFail(Setting, { code: PRICING_SETTING_CODES.UNAUTHENTICATED_DISPLAY_MODE });
+      await em.nativeDelete(SettingValue, { setting: setting.id, salesChannel: channelId });
+      if (mode !== null) em.create(SettingValue, { setting, salesChannel: em.getReference(SalesChannel, channelId), value: mode });
+      await em.flush();
+    }
+
+    /** A basket holding product 101, whose up-sell is product 103. */
+    async function basketWithUpsell(cookies: Record<string, string>): Promise<void> {
+      const added = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/cart/items',
+        payload: { productId: SEED_PRODUCT_101_ID, quantity: 1 },
+        cookies,
+      });
+      expect(added.statusCode, added.body).toBe(200);
+    }
+
+    async function upsellPrice(cookies: Record<string, string>): Promise<{ amount: number; currency: string } | null> {
+      const res = await h.app.inject({ method: 'GET', url: '/api/v1/cart/upsells', cookies });
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as { data: Array<{ productId: string; unitPrice: { amount: number; currency: string } | null }> };
+      expect(disagreements(deepStrict(upsellsResponseSchema), body)).toEqual([]);
+      const hit = body.data.find((d) => d.productId === SEED_PRODUCT_103_ID);
+      expect(hit, 'the up-sell is offered').toBeDefined();
+      return hit!.unitPrice;
+    }
+
+    it('is withheld from a guest where prices are hidden until sign-in, and shown to a buyer', async () => {
+      const guest = { b2b_cart_anon: `anon-upsell-hidden-${Date.now()}` };
+      await basketWithUpsell(guest);
+      expect(await upsellPrice(guest)).not.toBeNull();
+      await setGuestMode('none');
+      expect(await upsellPrice(guest)).toBeNull();
+
+      await basketWithUpsell(BUYER);
+      expect(await upsellPrice(BUYER)).not.toBeNull();
+    });
+
+    it('is withheld from everyone for a product sold on request only', async () => {
+      const guest = { b2b_cart_anon: `anon-upsell-request-${Date.now()}` };
+      await basketWithUpsell(guest);
+      await basketWithUpsell(BUYER);
+      expect(await upsellPrice(BUYER)).not.toBeNull();
+      const em = h.em().fork();
+      em.create(PriceDisplayModeOverride, { scope: 'product', targetId: SEED_PRODUCT_103_ID, mode: 'none' });
+      await em.flush();
+      expect(await upsellPrice(guest)).toBeNull();
+      expect(await upsellPrice(BUYER)).toBeNull();
+    });
+
+    it('is the payer\'s price in a basket bought on the payer\'s terms', async () => {
+      const em = h.em();
+      const enabled = await h.app.inject({
+        method: 'PUT',
+        url: '/api/v1/admin/settings/related_payers.enabled/value',
+        cookies: ADMIN,
+        payload: { scope: 'all', value: true },
+      });
+      expect(enabled.statusCode, enabled.body).toBe(200);
+      const payer = await makeOrganization(em, 'Up-sell payer');
+      await makeAddress(em, payer, 'billing');
+      await seedPriceBookSql(em, {
+        name: 'Up-sells — payer',
+        audience: { organizations: [payer] },
+        channelIds: [channelId],
+        rows: [{ productId: SEED_PRODUCT_103_ID, fixed: '7.77' }],
+      });
+      const link = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${TEST_ORGANIZATION_ID}/related-payers`,
+        cookies: ADMIN,
+        payload: { payerOrganizationId: payer, commercialTerms: 'payer' },
+      });
+      expect(link.statusCode, link.body).toBe(201);
+      const linkId = (link.json() as { data: { id: string } }).data.id;
+      const buyFor = (payerOrganizationId: string | null) =>
+        h.app.inject({ method: 'PUT', url: '/api/v1/cart/buying-for', cookies: BUYER, payload: { payerOrganizationId } });
+      try {
+        await basketWithUpsell(BUYER);
+        expect((await upsellPrice(BUYER))?.amount).not.toBe(7.77);
+        const set = await buyFor(payer);
+        expect(set.statusCode, set.body).toBe(200);
+        expect((await upsellPrice(BUYER))?.amount).toBe(7.77);
+      } finally {
+        await buyFor(null);
+        await h.app.inject({ method: 'POST', url: `/api/v1/admin/related-payers/links/${linkId}/revoke`, cookies: ADMIN, payload: {} });
+      }
+    });
+
+    it('is null when the price engine fails, and the strip stays', async () => {
+      const guest = { b2b_cart_anon: `anon-upsell-engine-${Date.now()}` };
+      await basketWithUpsell(guest);
+      const engine = vi.spyOn(h.pricingService, 'resolveListingPrices').mockRejectedValue(new Error('no connection'));
+      expect(await upsellPrice(guest)).toBeNull();
+      expect(engine).toHaveBeenCalled();
+    });
   });
 });

@@ -96,6 +96,17 @@ describe('suggestion pricing enricher', () => {
       expect(rates).toHaveBeenCalledWith({ organizationId: 'payer', productTypes: ['simple'] });
     });
 
+    it('is not read when no suggestion shows a gross price', async () => {
+      const rates = vi.fn<ProductTaxRateResolver>(async () => new Map([['simple', 0.08]]));
+      const net: typeof priced = async () =>
+        new Map([['p1', { basePrice: { amount: '10.00', currency: 'PLN' }, salePrice: null, displayMode: 'net_only' }]]) as never;
+      const withheld: typeof priced = async () =>
+        new Map([['p1', { basePrice: null, salePrice: null, displayMode: 'none' }]]) as never;
+      expect((await enricherWith(net, rates)(ITEMS, CTX))[0]?.vatRate).toBeUndefined();
+      expect((await enricherWith(withheld, rates)(ITEMS, CTX))[0]?.vatRate).toBeUndefined();
+      expect(rates).not.toHaveBeenCalled();
+    });
+
     it('is null where it could not be read, and the price stays', async () => {
       const [item] = await enricherWith(priced, async () => {
         throw new Error('no connection');

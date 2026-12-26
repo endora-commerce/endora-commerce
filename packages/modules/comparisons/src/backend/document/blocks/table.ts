@@ -4,7 +4,6 @@ import {
   type ComparisonAttributeRow,
   type ComparisonProductSummary,
 } from '@endora-commerce/contracts';
-import { PRICE_KIND_TEXTS } from '../built-in-layout.js';
 import { filterRowsByMode, localisedIn, printedPrice } from '../../services/comparison-pdf-shared.js';
 import { bool, color, num, str } from '../props.js';
 import type { ComparisonBlockRenderer } from '../types.js';
@@ -70,7 +69,7 @@ export const comparisonTableBlock: ComparisonBlockRenderer = {
       if (bool(props, 'showSku', false)) stack.push({ text: product.sku, color: '#475569' });
       if (bool(props, 'showPrice', true)) {
         const price = printedPrice(product);
-        const word = price?.kind ? ` ${localisedIn(PRICE_KIND_TEXTS[price.kind], language)}` : '';
+        const word = price?.kind && prepared ? ` ${prepared.priceWords[price.kind]}` : '';
         stack.push({ text: price ? `${money(price.amount, price.currency, language)}${word}` : emptyValue });
       }
       if (bool(props, 'showAvailability', false)) {

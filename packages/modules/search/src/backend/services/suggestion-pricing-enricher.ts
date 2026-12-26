@@ -34,6 +34,10 @@ import type { SuggestionPricingEnricher } from '../routes.public.js';
 /** The slice of `pricingService` the popup resolves. */
 export type SuggestionPriceResolverPort = ListingPriceDetailPort;
 
+const showsGross = (item: SearchSuggestItem): boolean =>
+  Boolean(item.basePrice ?? item.salePrice) &&
+  (item.priceDisplayMode === 'gross_only' || item.priceDisplayMode === 'both');
+
 export function createSuggestionPricingEnricher(deps: {
   /**
    * Feature 075, Phase C — the two rows a priced suggestion needs, each read
@@ -53,11 +57,15 @@ export function createSuggestionPricingEnricher(deps: {
 }): SuggestionPricingEnricher {
   const { catalogProducts, organizations, pricingService, productTaxRates } = deps;
 
-  /** `null` on every item where the rates could not be read: the net is shown, never an assumed gross. */
+  /**
+   * Read only where an item shows a gross: this runs on every key, and a net price needs no rate.
+   * `null` on every item where the rates could not be read: the net is shown, never an assumed gross.
+   */
   const withVatRates = async (
     items: SearchSuggestItem[],
     organizationId: string | null,
   ): Promise<SearchSuggestItem[]> => {
+    if (!items.some(showsGross)) return items;
     let rates: Awaited<ReturnType<ProductTaxRateResolver>> | null;
     try {
       rates = await productTaxRates({ organizationId, productTypes: items.map((item) => item.type) });
