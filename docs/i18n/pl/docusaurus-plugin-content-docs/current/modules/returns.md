@@ -687,16 +687,6 @@ Czego wymagają ekran i API:
   z tymi kwotami (zgłoszenie #2903). Gdy moduł `invoices` jest wyłączony, nie można o nic zapytać:
   rozliczenie z odszkodowaniem zapisuje notę jako *Nie wystawiono*, jak wyżej, a rozliczenie bez
   odszkodowania przechodzi jak dotąd, nawet jeśli wcześniejsza próba wystawiła notę.
-- **Ponowienie zachowuje kwoty korekty.** To samo dotyczy faktury korygującej wystawionej przez
-  nieudaną próbę. Rozliczona ponownie tak, że korekta obejmuje te same ilości i kwoty brutto na każdej
-  pozycji, tę samą dostawę i dopłatę oraz ten sam rabat zamówienia, sprawa przyjmuje ten dokument. Z
-  inną zatwierdzoną kwotą, z opłatą zmienioną na odszkodowanie (odszkodowanie wchodzi do korekty,
-  opłata nie) albo jako wymiana lub naprawa, które nie mają korekty, rozliczenie jest odrzucane z
-  `422 INVOICE_CORRECTION_AMOUNT_CHANGED`, zanim cokolwiek zostanie wystawione lub zwrócone. Strona
-  sprawy podaje wystawiony dokument, jego sumę i kwotę każdej pozycji: rozlicz sprawę z tymi kwotami
-  (zgłoszenie #2903). Gdy nie zgadzają się oba dokumenty, pokazywana jest odmowa noty. Wystawiony
-  dokument nigdy się nie zmienia. Gdy moduł `invoices` jest wyłączony, wymiana i naprawa przechodzą
-  bez tego pytania.
 - **Wystawienie później.** Na sprawie, której nota się nie udała albo czekała na moduł `invoices`,
   operator z `returns:write` wybiera na stronie sprawy *Wystaw notę księgową*
   (`POST /api/v1/admin/returns/:id/debit-note`). Odpowiedź podaje identyfikator i numer noty. Dopóki

@@ -234,14 +234,6 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'nothing: the invoices boundary refuses it, whoever asks, so no empty corrective invoice ' +
       'is issued. Before it, such a correction was issued empty. New with the code; no earlier answer.',
   },
-  INVOICE_CORRECTION_AMOUNT_CHANGED: {
-    to: 'invoices',
-    reason:
-      'Minted by issue #2903 for a correction asked again for a return case with other amounts than ' +
-      'the corrective invoice already issued for it credits: a settlement retried after a failed ' +
-      'commit is refused before any document is issued or money moves, and the sentence names the ' +
-      'issued document. Before it, the issued one was answered and disagreed with the stored lines.',
-  },
   DEBIT_NOTE_EMPTY: {
     to: 'invoices',
     reason:

@@ -363,9 +363,6 @@ export const manifest = defineModuleManifest({
       tokens: ['delivery', 'payment_surcharge'],
     },
     { code: 'INVOICE_CORRECTION_EMPTY' },
-    // Issue #2903 — `corrective-invoice.ts` refuses a correction asked again
-    // under the same key with other amounts than the issued one. No token.
-    { code: 'INVOICE_CORRECTION_AMOUNT_CHANGED' },
     // Issue #2787 (PR 3) — `debit-note-service.ts` refuses a debit note with
     // no line or no amount. Its `details` carry `returnCaseId`, no token.
     { code: 'DEBIT_NOTE_EMPTY' },

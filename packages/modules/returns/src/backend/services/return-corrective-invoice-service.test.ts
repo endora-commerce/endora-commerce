@@ -116,7 +116,6 @@ function service(options: {
       return { issued: true, invoiceId: `inv-${input.idempotencyKey}`, number: `KOR/${input.idempotencyKey}`, status: 'ready' };
     },
     validateCorrection: async () => undefined,
-    validateNoCorrection: async () => undefined,
   } as CorrectiveInvoicePort;
   const commands: Array<Command<unknown>> = [];
   const recorded: Array<{ objectId: string; after: unknown }> = [];

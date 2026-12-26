@@ -663,6 +663,7 @@ export class ReturnSettlementService {
       agreedAt: resolvedAt,
       timeZone,
     });
+    if (wantsCorrection) await this.deps.correctiveInvoice.validateCorrection(correctionInput);
     // Issue #2787 (PR 3) — the debit note the damages are documented by,
     // validated before any money moves as the correction is: damages are
     // never withheld without their note. With `invoices` off the settlement
@@ -683,15 +684,6 @@ export class ReturnSettlementService {
     else if (!debitNoteInput && rc.orderId != null && this.deps.debitNote && this.deps.debitNoteAvailable?.() === true) {
       await this.deps.debitNote.validateNoNoteForReturn(rc.id);
     }
-    // Asked after the note, whose refusal says more when both documents of a
-    // failed attempt disagree: the correction this settlement will issue. A
-    // retry finds the one that attempt issued: other amounts — or no correction
-    // at all, as for a replacement — are refused here with
-    // `INVOICE_CORRECTION_AMOUNT_CHANGED` (issue #2903). `debitNoteAvailable`
-    // is whether `invoices` is present; while it is off, a settlement that
-    // asks for no correction asks nothing.
-    if (wantsCorrection) await this.deps.correctiveInvoice.validateCorrection(correctionInput);
-    else if (this.deps.debitNoteAvailable?.() === true) await this.deps.correctiveInvoice.validateNoCorrection(rc.id);
 
     // Step 2 — every external effect, money first, then the document. A refusal
     // from any of them propagates with the case still in `received` and nothing

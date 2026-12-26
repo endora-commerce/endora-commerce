@@ -634,16 +634,6 @@ export const ERROR_CODES = {
    */
   INVOICE_CORRECTION_EMPTY: 'INVOICE_CORRECTION_EMPTY',
   /**
-   * 422 — issue #2903: a corrective invoice is already issued under the
-   * caller's key (a return case) and credits other amounts than asked for now
-   * — or the settlement asks for no correction at all (`requestedTotal`
-   * `0.00`) — so nothing is issued. `details` name the issued document
-   * (`correctionId`, `number`, `currency`, `total`, `lines`, and `lineAmounts`
-   * for the sentence) beside what was asked (`requestedTotal`,
-   * `requestedLines`), with `idempotencyKey`.
-   */
-  INVOICE_CORRECTION_AMOUNT_CHANGED: 'INVOICE_CORRECTION_AMOUNT_CHANGED',
-  /**
    * 422 — issue #2787 (PR 3): a return's debit note has no line with an amount
    * above 0, so nothing is issued (`details.returnCaseId`).
    */
