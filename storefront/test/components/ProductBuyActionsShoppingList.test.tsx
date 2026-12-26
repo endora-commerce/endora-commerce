@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -62,9 +60,8 @@ function mount(): void {
         locale="en-US"
         addToCartAction={() => ({ status: 'idle' })}
         addToCartLabel="Add to cart"
-        leadingAction={({ quantity }) => (
-          <AddToShoppingListButton apiBase="" productId="p1" quantity={quantity} label="Add to shopping list" showLabel locale="en-US" />
-        )}
+        // As the product page passes it: an element rendered on the server, with no quantity of its own.
+        leadingAction={<AddToShoppingListButton apiBase="" productId="p1" label="Add to shopping list" showLabel locale="en-US" />}
       />,
     ),
   );
@@ -101,8 +98,9 @@ describe('Add to shopping list on the product page (#3379)', () => {
     expect(calls).toEqual([expect.objectContaining({ productId: 'p1', quantity: 20 })]);
   });
 
-  it('the product page hands the buy row’s quantity to the shopping-list button', () => {
-    const page = readFileSync(resolve(__dirname, '../../app/(catalog)/p/[slug]/page.tsx'), 'utf8');
-    expect(page).toMatch(/leadingAction=\{[\s\S]*?\(\{ quantity \}\)[\s\S]*?<AddToShoppingListButton[\s\S]*?quantity=\{quantity\}/);
+  it('outside the buy row the button still adds one piece', async () => {
+    act(() => root.render(<AddToShoppingListButton apiBase="" productId="p1" label="Add to shopping list" locale="en-US" />));
+    await clickAdd();
+    expect(calls).toEqual([expect.objectContaining({ productId: 'p1', quantity: 1 })]);
   });
 });
