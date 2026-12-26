@@ -7,7 +7,8 @@ import { Migration } from '@mikro-orm/migrations';
  *
  * Every existing case has none, which is the truth: a settlement an older
  * version left unfinished stored nothing, and is recognised by the correction,
- * refund or credit it made. The partial index answers "does this order have an
+ * refund or credit it made. `filed_before_decisions` marks the unsettled cases
+ * that can have such an attempt; a case filed later cannot. The partial index answers "does this order have an
  * unfinished settlement", which is rare, so it stays near empty.
  *
  * `down()` drops the columns; a settlement unfinished then is again known only
@@ -18,7 +19,12 @@ export class Migration20261226T082347ReturnsSettlementDecision extends Migration
     this.addSql(`
       alter table "return_cases"
         add column if not exists "settlement_decision" jsonb null,
-        add column if not exists "settlement_decided_at" timestamptz null;
+        add column if not exists "settlement_decided_at" timestamptz null,
+        add column if not exists "filed_before_decisions" boolean not null default false;
+    `);
+    this.addSql(`
+      update "return_cases" set "filed_before_decisions" = true
+        where "resolution_type" is null and "order_id" is not null;
     `);
     this.addSql(`
       create index if not exists "return_cases_unfinished_settlement_idx"
@@ -30,6 +36,7 @@ export class Migration20261226T082347ReturnsSettlementDecision extends Migration
     this.addSql(`drop index if exists "return_cases_unfinished_settlement_idx";`);
     this.addSql(`
       alter table "return_cases"
+        drop column if exists "filed_before_decisions",
         drop column if exists "settlement_decided_at",
         drop column if exists "settlement_decision";
     `);

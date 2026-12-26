@@ -24,8 +24,8 @@ export interface RefundRecordView {
 export interface RefundClaimInput {
   /** What this refund asks for. */
   requested: number | string;
-  /** The paid payment, read under its row lock. */
-  payment: { amount: string; refundedAmount: string };
+  /** The paid payment, read under its row lock; `null` when the order has none to cap against. */
+  payment: { amount: string; refundedAmount: string } | null;
   /** This key's record, if the key was seen before. */
   record: RefundRecordView | null;
   /** The payment's records under every other key. */
@@ -79,6 +79,7 @@ export function decideRefundClaim(input: RefundClaimInput): RefundClaimDecision 
   }
   // No record, or a failed one: no money moved for this key, so it is capped
   // like a first request, at whatever amount it now asks for.
+  if (!input.payment) return { kind: 'claim' };
   const maximum = refundableRemainder(input.payment, input.others);
   if (compareDecimals(input.requested, maximum) > 0) return { kind: 'exceeds', maximum };
   return { kind: 'claim' };

@@ -3,9 +3,10 @@ import { SettlementAttempts, type SettlementAttemptsDeps } from './settlement-at
 
 const correction = { invoiceId: 'inv', number: 'KOR/1', total: '50.00', lines: [] };
 
-function attempts(over: { refund?: unknown; credit?: unknown; correction?: unknown; present?: boolean } = {}) {
+function attempts(over: { refund?: unknown; credit?: unknown; correction?: unknown; present?: boolean; off?: string[] } = {}) {
   const deps = {
     isPresent: () => over.present ?? true,
+    isOff: (moduleId: string) => over.off?.includes(moduleId) ?? false,
     refundRecords: { findByIdempotencyKey: vi.fn(async () => over.refund ?? null) },
     creditTopups: { findForReturnCase: vi.fn(async () => over.credit ?? null) },
     issuedCorrections: { findByIdempotencyKey: vi.fn(async () => over.correction ?? null) },
@@ -53,5 +54,21 @@ describe('what an unfinished settlement left behind (#2903)', () => {
     expect(await attempts({ credit: { amount: '1.00' } }).service.moneyState('c', 'credit')).toBe('moved');
     expect(await attempts().service.moneyState('c', 'credit')).toBe('not_recorded');
     expect(await attempts().service.moneyState('c', 'refund')).toBe('not_recorded');
+  });
+
+  it('names the switched-off modules that would know, and none that was never installed', () => {
+    expect(attempts({ off: ['invoices', 'payments'] }).service.unanswered()).toEqual(['payments', 'invoices']);
+    expect(attempts({ present: false }).service.unanswered()).toEqual([]);
+  });
+
+  it('knows that no money was asked for only from an owner that answers so', async () => {
+    expect(await attempts().service.noMoneyAsked('c', 'refund')).toBe(true);
+    expect(await attempts({ refund: refund('failed') }).service.noMoneyAsked('c', 'refund')).toBe(true);
+    // On the books for a person to pay, who may have.
+    expect(await attempts({ refund: refund('pending_manual') }).service.noMoneyAsked('c', 'refund')).toBe(false);
+    expect(await attempts({ refund: refund('pending') }).service.noMoneyAsked('c', 'refund')).toBe(false);
+    expect(await attempts().service.noMoneyAsked('c', 'credit')).toBe(true);
+    expect(await attempts({ credit: { amount: '1.00' } }).service.noMoneyAsked('c', 'credit')).toBe(false);
+    for (const type of ['refund', 'credit'] as const) expect(await attempts({ present: false }).service.noMoneyAsked('c', type)).toBe(false);
   });
 });

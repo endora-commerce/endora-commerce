@@ -33,7 +33,7 @@ const decision: SettlementDecision = {
   delivery: { default: '10.00', approved: '10.00', stated: false },
   surcharge: { default: '0.00', approved: '0.00', stated: false },
   total: '78.00',
-  audit: { recomputedDefaultItemIds: ['b'], ceilingBoundItemIds: [], earlierAttempt: false, resolutionStatedByOperator: false },
+  audit: { recomputedDefaultItemIds: ['b'], ceilingBoundItemIds: [], earlierAttempt: false, resolutionStatedByOperator: false, nothingEarlierStatedFor: [] },
 };
 const rc = { id: 'case-1', rmaNumber: 'RMA-7', settlementDecision: decision as unknown, settlementDecidedAt: new Date() };
 

@@ -328,6 +328,10 @@ export function registerModule(ctx: ModuleContext): void {
           // owner asked only while it is present (`degrades-without`).
           attempts: new SettlementAttempts({
             isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+            isOff: (moduleId) => {
+              const state = effectiveState.presence(moduleId);
+              return state !== undefined && state.platformState !== 'not-installed' && !effectiveState.isPresent(moduleId);
+            },
             refundRecords: lazyPort<PaymentRefundRecordReadPort>(ctx, 'paymentRefundRecordReadPort'),
             creditTopups: lazyPort<CreditTopupReadPort>(ctx, 'creditTopupReadPort'),
             issuedCorrections: lazyPort<IssuedCorrectionReadPort>(ctx, 'issuedCorrectionReadPort'),
@@ -633,7 +637,15 @@ export function registerModule(ctx: ModuleContext): void {
   /** Issue #2903 — whether a settlement of an order was started and not finished; `invoices` asks before the first VAT invoice. */
   ctx.di.providePort<UnfinishedSettlementReadPort>(
     'unfinishedSettlementReadPort',
-    ctx.asFunction(({ emFactory }: ReturnsCradle) => new UnfinishedSettlementReadService(emFactory)).singleton(),
+    ctx
+      .asFunction(
+        ({ emFactory }: ReturnsCradle) =>
+          new UnfinishedSettlementReadService(
+            emFactory,
+            createReturnsTimeZoneResolver(lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort')),
+          ),
+      )
+      .singleton(),
   );
 
   /**

@@ -233,5 +233,7 @@
   "module.nonDeactivatableReason": "The order is the transaction this platform exists to record.",
   "deferredInvoice.waits": "The VAT invoice waits: the settlement of return {reference} was started and not finished. Finish that return, and the invoice is issued by itself.",
   "deferredInvoice.waitsUnnamed": "The VAT invoice waits: a return of this order was being settled when it was due. It is issued by itself once that is finished.",
-  "deferredInvoice.openReturn": "Open return {reference}"
+  "deferredInvoice.openReturn": "Open return {reference}",
+  "deferredInvoice.refused.INVOICE_SELLER_DATA_MISSING": "The VAT invoice was not issued by itself: the seller's data is not complete. Fill it in the invoice settings, and the invoice is issued within 15 minutes, or issue it by hand.",
+  "deferredInvoice.refused.other": "The VAT invoice was not issued by itself ({code}). It is tried again every 15 minutes. Issue it by hand to see what stops it."
 }

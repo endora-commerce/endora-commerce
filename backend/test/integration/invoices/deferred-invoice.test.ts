@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
 import { Invoice, Refund, ReturnCase } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
@@ -119,7 +120,7 @@ describe('invoices — the first VAT invoice waits for a return being settled (#
     await due(orderId);
     await due(orderId);
     expect(await documentsOf(orderId)).toEqual([]);
-    expect(await waitingOf(orderId)).toEqual({ returnCaseId: caseId, returnReference: reference, since: expect.any(String) });
+    expect(await waitingOf(orderId)).toEqual({ returnCaseId: caseId, returnReference: reference, refusalCode: null, since: expect.any(String) });
     // Still open: a pass issues nothing and keeps the wait.
     await withSystemScope('test: the sweep', () => reactor().resumeAll());
     expect(await documentsOf(orderId)).toEqual([]);
@@ -148,6 +149,78 @@ describe('invoices — the first VAT invoice waits for a return being settled (#
     // A second pass issues nothing more.
     await withSystemScope('test: the sweep', () => reactor().resumeAll());
     expect(await documentsOf(orderId)).toHaveLength(1);
+  });
+
+  const dropDecision = (caseId: string) =>
+    withSystemScope('test: the decision is dropped', () =>
+      h.em().fork().nativeUpdate(ReturnCase, { id: caseId }, { settlementDecision: null, settlementDecidedAt: null }),
+    );
+  const dueAt = (orderId: string, at: string) =>
+    h.em().getConnection().execute('update invoice_deferred_issues set created_at = ? where order_id = ?', [at, orderId]);
+  const saleDateOf = async (orderId: string) =>
+    (await withSystemScope('test: read the invoice', () => h.em().fork().findOneOrFail(Invoice, { orderId, kind: 'invoice' }))).saleDate;
+
+  it('states the day it was due as the day of the sale, in the shop\'s time zone, past the end of a month', async () => {
+    const swept = await unfinishedCase();
+    await due(swept.orderId);
+    // 1 December in Warsaw, still 30 November in UTC.
+    await dueAt(swept.orderId, '2026-11-30T23:30:00Z');
+    await dropDecision(swept.caseId);
+    await withSystemScope('test: the sweep', () => reactor().resumeAll());
+    expect(await saleDateOf(swept.orderId)).toBe('2026-12-01');
+
+    // The same when an operator issues it by hand.
+    const byHand = await unfinishedCase();
+    await due(byHand.orderId);
+    await dueAt(byHand.orderId, '2026-11-30T12:00:00Z');
+    await dropDecision(byHand.caseId);
+    expect((await admin('POST', `/api/v1/admin/orders/${byHand.orderId}/invoices`, { kind: 'invoice' })).statusCode).toBe(201);
+    expect(await saleDateOf(byHand.orderId)).toBe('2026-11-30');
+  });
+
+  it('shows why it is still not issued once no return is in the way, and holds back no other order', async () => {
+    const [first, second] = [await unfinishedCase(), await unfinishedCase()];
+    for (const { orderId, caseId } of [first, second]) {
+      await due(orderId);
+      await dropDecision(caseId);
+    }
+    // The longest waiting comes first, whatever its id.
+    await dueAt(second.orderId, '2026-11-01T12:00:00Z');
+    const service = h.container.resolve<{ handle: { invoiceService: { issue: (...args: unknown[]) => Promise<unknown> } } }>('invoices').handle
+      .invoiceService;
+    const issue = service.issue.bind(service);
+    const asked: unknown[] = [];
+    vi.spyOn(service, 'issue').mockImplementation(async (orderId, ...rest) => {
+      asked.push(orderId);
+      if (orderId === second.orderId) throw new HttpError(422, 'INVOICE_SELLER_DATA_MISSING', 'Seller data missing.');
+      return issue(orderId, ...rest);
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const sweep = () => withSystemScope('test: the sweep', () => reactor().resumeAll());
+    await sweep();
+    await sweep();
+    expect(asked).toEqual([second.orderId, first.orderId, second.orderId]);
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('not auto-invoiced'))).toHaveLength(1);
+    expect(await documentsOf(first.orderId)).toHaveLength(1);
+    expect(await waitingOf(second.orderId)).toMatchObject({ returnCaseId: null, refusalCode: 'INVOICE_SELLER_DATA_MISSING' });
+
+    vi.restoreAllMocks();
+    await sweep();
+    expect(await documentsOf(second.orderId)).toHaveLength(1);
+    expect(await waitingOf(second.orderId)).toBeNull();
+  });
+
+  it('issues at once when the return was finished while the wait was being written', async () => {
+    const { orderId, caseId } = await unfinishedCase();
+    const bus = h.container.resolve<CommandBus>('commandBus');
+    const run = bus.run.bind(bus);
+    vi.spyOn(bus, 'run').mockImplementation(async (command) => {
+      if (command.action === 'invoice.auto_issue_deferred') await dropDecision(caseId);
+      return run(command);
+    });
+    await due(orderId);
+    expect((await documentsOf(orderId)).map(([kind]) => kind)).toEqual(['invoice']);
+    expect(await waitingOf(orderId)).toBeNull();
   });
 
   it('ends the wait when an operator issues the invoice first, and answers 404 for an unknown order', async () => {

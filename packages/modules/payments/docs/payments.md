@@ -177,7 +177,8 @@ audit log as `payment.refund_claim` and `payment.refund_record`, with the
 record's id, the key and the state, and no amount.
 
 A gateway order with no paid payment row has nothing to cap against: its
-refund is sent to the gateway as before, and nothing is recorded.
+refund is sent to the gateway without the cap. It is recorded all the same, so
+a retry with the same key is recognised.
 
 ## Events emitted
 

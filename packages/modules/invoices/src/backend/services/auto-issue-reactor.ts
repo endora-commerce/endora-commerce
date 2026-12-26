@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { z } from 'zod';
 import { Invoice } from '../entities/invoice.entity.js';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import {
   SettingNotRegistered,
   SettingOutOfScopeForChannel,
@@ -18,7 +18,7 @@ export interface AutoIssueReactorDeps {
   emFactory: () => EntityManager;
   invoiceService: InvoiceService;
   /** Issue #2903 — the invoices that wait for a return to be settled. */
-  deferred: Pick<DeferredInvoices, 'defer' | 'withdraw' | 'find' | 'forEachWaiting'>;
+  deferred: Pick<DeferredInvoices, 'defer' | 'refused' | 'withdraw' | 'find' | 'forEachWaiting'>;
   settingsService: SettingsReader;
   /** Absent when this composition wired no transactional-email sender. */
   emailDispatcher?: InvoiceEmailDispatcher | undefined;
@@ -71,7 +71,9 @@ const NOT_EMAILED = '[invoices] the auto-issued invoice was not e-mailed';
  * the same way — e-mail included — once the return is finished. `resumeAll` is
  * the scheduled pass behind it, for a return that ended without an event and
  * for an event that was lost. What was due once stays due: neither asks the
- * trigger status again.
+ * trigger status again. A waiting invoice refused for another reason keeps
+ * waiting with that reason, which is logged once, and never holds back the
+ * other orders' — nor does its e-mail, which is a step of its own.
  */
 export function createAutoIssueReactor(deps: AutoIssueReactorDeps): {
   onOrderStatusChanged: (payload: unknown) => Promise<void>;
@@ -103,31 +105,41 @@ export function createAutoIssueReactor(deps: AutoIssueReactorDeps): {
     }
   }
 
-  /** Issue the order's VAT invoice and send it, or record why neither happened. */
-  async function issueFor(orderId: string): Promise<void> {
+  /**
+   * Issue the order's VAT invoice and answer it, or record why it was not
+   * issued. `waiting`: the order already waits, and keeps the reason.
+   */
+  async function issueFor(orderId: string, waiting: boolean): Promise<InvoiceDetail | null> {
     const em = deps.emFactory();
     const existing = await em.findOne(Invoice, { orderId, kind: 'invoice' });
     if (existing) {
       // Idempotent. A document imported while the order waited ends the wait.
       await deps.deferred.withdraw(orderId, 'invoiced');
-      return;
+      return null;
     }
 
-    let detail: InvoiceDetail;
     try {
-      detail = await deps.invoiceService.issue(orderId, 'invoice', {
-        issuedBy: 'system',
-      });
+      return await deps.invoiceService.issue(orderId, 'invoice', { issuedBy: 'system' });
     } catch (error) {
       // Narrow and after the fact: the order has already moved status and
       // manual issuance stays available, so a failed automatic attempt must
       // not take the subscriber down. A switched-off module is not that — it
-      // is a presence answer about the whole operation and is re-thrown.
-      rethrowIfModuleDisabled(error);
+      // is a presence answer about the whole operation and is re-thrown; for an
+      // order that waits, one that is not this module's is a reason it waits.
+      if (error instanceof ModuleDisabledError && (!waiting || isThisModuleOff(error))) throw error;
       const waitsFor = unfinishedReturnOf(error);
       if (waitsFor) {
-        await deps.deferred.defer({ orderId, ...waitsFor });
-        return;
+        // The settlement can finish between the refusal and the record of the
+        // wait, and its event then finds none: asked once more after writing.
+        return (await deps.deferred.defer({ orderId, ...waitsFor })) ? issueFor(orderId, true) : null;
+      }
+      // Another attempt issued it in the meantime: nothing was lost.
+      if (
+        error instanceof HttpError &&
+        error.code === ERROR_CODES.VERSION_CONFLICT &&
+        (await deps.emFactory().findOne(Invoice, { orderId, kind: 'invoice' }))
+      ) {
+        return null;
       }
       // An order refunded in full before it was invoiced is not invoiced at
       // all (owner ruling of 2026-10-24), nor is one returned in full
@@ -141,15 +153,20 @@ export function createAutoIssueReactor(deps: AutoIssueReactorDeps): {
           reason: ERROR_CODES.INVOICE_ORDER_REFUNDED,
           ...(typeof cause === 'string' ? { cause } : {}),
         });
-        return;
+        return null;
       }
+      const code = error instanceof HttpError ? error.code : ERROR_CODES.INTERNAL;
+      if (waiting && !(await deps.deferred.refused(orderId, code))) return null;
       log('[invoices] the order was not auto-invoiced', {
         orderId,
         error: error instanceof Error ? error.message : error,
       });
-      return;
+      return null;
     }
+  }
 
+  /** E-mail the issued invoice, or record why it was not sent. */
+  async function send(detail: InvoiceDetail, orderId: string): Promise<void> {
     const dispatcher = deps.emailDispatcher;
     if (!dispatcher) {
       // Same situation the dispatcher names `no_sender`, one layer earlier:
@@ -179,7 +196,33 @@ export function createAutoIssueReactor(deps: AutoIssueReactorDeps): {
   }
 
   async function resume(orderId: string): Promise<void> {
-    if (await deps.deferred.find(orderId)) await issueFor(orderId);
+    if (!(await deps.deferred.find(orderId))) return;
+    const detail = await issueFor(orderId, true);
+    if (!detail) return;
+    try {
+      await send(detail, orderId);
+    } catch (error) {
+      if (isThisModuleOff(error)) throw error;
+      log(NOT_EMAILED, {
+        invoiceId: detail.id,
+        orderId,
+        number: detail.number,
+        error: error instanceof Error ? error.message : error,
+      });
+    }
+  }
+
+  /** One order that fails is logged and tried again on the next pass; the others are not held back. */
+  async function resumeOne(orderId: string): Promise<void> {
+    try {
+      await resume(orderId);
+    } catch (error) {
+      if (isThisModuleOff(error)) throw error;
+      log('[invoices] the waiting invoice was not looked at', {
+        orderId,
+        error: error instanceof Error ? error.message : error,
+      });
+    }
   }
 
   return {
@@ -188,12 +231,17 @@ export function createAutoIssueReactor(deps: AutoIssueReactorDeps): {
       if (!p.orderId || !p.salesChannelId || !p.to) return;
       const trigger = await readTrigger(p.salesChannelId);
       if (!trigger || trigger !== p.to) return;
-      await issueFor(p.orderId);
+      const detail = await issueFor(p.orderId, false);
+      if (detail) await send(detail, p.orderId);
     },
     resume,
-    resumeAll: () => deps.deferred.forEachWaiting(resume),
+    resumeAll: () => deps.deferred.forEachWaiting(resumeOne),
   };
 }
+
+/** `invoices` itself is off, which ends the work; any other module's absence is one order's reason. */
+const isThisModuleOff = (error: unknown): boolean =>
+  error instanceof ModuleDisabledError && error.moduleId === 'invoices';
 
 /** The return the refusal says the invoice waits for, or `null` when it was refused for another reason. */
 function unfinishedReturnOf(error: unknown): { returnCaseId: string | null; returnReference: string | null } | null {

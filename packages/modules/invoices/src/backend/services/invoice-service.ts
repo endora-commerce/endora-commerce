@@ -100,6 +100,8 @@ export interface ReturnRefundsLookup {
    * finished; `null` when there is none, or when `returns` is absent.
    */
   unfinishedSettlementFor(orderId: string): Promise<UnfinishedSettlement | null>;
+  /** The zone the channel's returns count calendar days in; `UTC` when `returns` is absent. */
+  returnsTimeZoneFor(salesChannelId: string): Promise<string>;
 }
 
 /** An issued invoice, and the corrections issued straight after it (issue #2754). */
@@ -476,6 +478,10 @@ export class InvoiceService {
       );
     }
     const paidTotal = position.paid;
+    const saleDate =
+      opts.saleDate ??
+      (kind === 'invoice' ? await this.#dayDue(em, orderId, order.salesChannelId) : null) ??
+      issuedAt.toISOString().slice(0, 10);
     const buyer = {
       name: order.billingAddress.companyName ?? order.billingAddress.recipientName,
       taxId: order.billingAddress.taxId ?? '',
@@ -505,7 +511,7 @@ export class InvoiceService {
         kind,
         number,
         issuedAt,
-        saleDate: opts.saleDate ?? issuedAt.toISOString().slice(0, 10),
+        saleDate,
         paymentDueDate: opts.paymentDueDate ?? null,
         paymentMethod: order.paymentMethodSnapshot?.name ?? null,
         currency: order.currency,
@@ -564,6 +570,19 @@ export class InvoiceService {
     });
 
     return this.buildDetail(invoice.id);
+  }
+
+  /**
+   * Issue #2903 — the day an invoice that waited for a return was due, which
+   * is the day of the sale it documents: a wait past the end of a month does
+   * not move the sale into the next. `null` when it did not wait.
+   */
+  async #dayDue(em: EntityManager, orderId: string, salesChannelId: string | null): Promise<string | null> {
+    const waiting = await em.findOne(InvoiceDeferredIssue, { orderId });
+    if (!waiting) return null;
+    const timeZone = salesChannelId ? ((await this.returnRefunds?.returnsTimeZoneFor(salesChannelId)) ?? 'UTC') : 'UTC';
+    // `en-CA` writes a date as `YYYY-MM-DD`.
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(waiting.createdAt);
   }
 
   /**

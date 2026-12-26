@@ -261,6 +261,7 @@ export async function registerInvoicesAdminRoutes(
           ? {
               returnCaseId: waiting.returnCaseId ?? null,
               returnReference: waiting.returnReference ?? null,
+              refusalCode: waiting.refusalCode ?? null,
               since: waiting.createdAt.toISOString(),
             }
           : null,

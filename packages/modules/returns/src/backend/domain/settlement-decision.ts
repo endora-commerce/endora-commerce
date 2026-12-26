@@ -5,7 +5,9 @@ import {
   deductionKindSchema,
   moneyDifference,
   roundHalfUp,
+  settlementWitnessSchema,
   type SettlementRequest,
+  type SettlementWitness,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { caseReference } from './case-reference.js';
@@ -63,6 +65,8 @@ export const settlementDecisionSchema = z.strictObject({
     ceilingBoundItemIds: z.array(z.string()),
     earlierAttempt: z.boolean(),
     resolutionStatedByOperator: z.boolean(),
+    /** The switched-off modules the operator answered for: nothing was paid or issued earlier. Empty when none was asked. */
+    nothingEarlierStatedFor: z.array(settlementWitnessSchema),
   }),
 });
 export type SettlementDecision = z.infer<typeof settlementDecisionSchema>;
@@ -114,6 +118,16 @@ export function settlementUnfinished(rc: DecidedCase): HttpError {
     ERROR_CODES.RETURN_SETTLEMENT_UNFINISHED,
     `The settlement of return ${reference} was started and not finished. Finish it first.`,
     { reference, returnCaseId: rc.id },
+  );
+}
+
+/** The refusal of a case an earlier attempt may have paid or issued for, while nobody can say. */
+export function earlierAttemptUnknown(rc: DecidedCase, modules: readonly SettlementWitness[]): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.RETURN_EARLIER_ATTEMPT_UNKNOWN,
+    `An earlier attempt may have settled a return of this order, and ${modules.join(', ')} cannot say: it is switched off. Switch it on, or confirm that nothing was paid or issued.`,
+    { code: modules[0]!, modules: [...modules], returnCaseId: rc.id },
   );
 }
 

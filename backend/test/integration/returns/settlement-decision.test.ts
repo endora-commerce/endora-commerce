@@ -8,6 +8,7 @@ import { AuditLogEntry, ModuleDisabledError } from '@endora-commerce/platform/ke
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { AdminUser, Invoice, InvoiceLine, OrderItem, Refund, ReturnCase, ReturnCaseItem, TranslationBundle } from '../../helpers/package-entities.js';
 import { TEST_ADMIN_ID, TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
@@ -364,6 +365,8 @@ describe('returns — a settlement finished after its commit failed (#2903)', ()
     expect((await settle(caseId, itemId, 50)).statusCode).toBe(500);
     expect((await decisionOf(caseId)).decision).not.toBeNull();
     // Refused before the gateway this time, but the first attempt may have paid.
+    const records = h.container.resolve<{ findByIdempotencyKey: (key: string) => Promise<unknown> }>('paymentRefundRecordReadPort');
+    vi.spyOn(records, 'findByIdempotencyKey').mockResolvedValue({ amount: '50.00', currency: 'PLN', state: 'pending' });
     refund.mockRejectedValueOnce(new ModuleDisabledError('payments'));
     expect((await settle(caseId, itemId, 50)).statusCode).toBe(503);
     expect((await decisionOf(caseId)).decision).not.toBeNull();
@@ -429,6 +432,125 @@ describe('returns — a settlement finished after its commit failed (#2903)', ()
     expect(credit).not.toHaveBeenCalled();
     expect((await settle(caseId, itemId, 50)).statusCode).toBe(200);
     expect((await auditOf(caseId)).at(-1)!.after).not.toHaveProperty('resolutionStatedByOperator');
+  });
+
+  const filedEarlier = (caseId: string) =>
+    withSystemScope('test: a case filed before decisions were stored', () =>
+      h.em().fork().nativeUpdate(ReturnCase, { id: caseId }, { filedBeforeDecisions: true }),
+    );
+
+  it('settles no other case of the order before one an older version left unfinished', async () => {
+    const { caseId, itemId, orderId } = await oldAttempt();
+    await filedEarlier(caseId);
+    const other = await returnOf(orderId, (await itemsOf(orderId))[1]!);
+    for (const body of [
+      { resolutionType: 'replacement', lines: [] },
+      { resolutionType: 'refund', refundPaymentMethodId: METHOD, lines: [] },
+    ]) {
+      const res = await post(other.caseId, body);
+      expect(res.statusCode, res.body).toBe(409);
+      expect(errorOf(res).code).toBe('RETURN_SETTLEMENT_UNFINISHED');
+      expect(errorOf(res).details).toMatchObject({ returnCaseId: caseId });
+    }
+    // Two such cases do not wait for each other: each is finished first of its own.
+    await filedEarlier(other.caseId);
+    expect((await settle(caseId, itemId, 50)).statusCode).toBe(200);
+    expect((await post(other.caseId, { resolutionType: 'replacement', lines: [] })).statusCode).toBe(200);
+  });
+
+  it.each(['payments', 'credit_limits', 'invoices'] as const)(
+    'settles an older case only on the operator\'s word while %s is off and cannot say what was done',
+    async (moduleId) => {
+      const { caseId, orderId } = await receivedCase();
+      const later = await returnOf(orderId, (await itemsOf(orderId))[1]!);
+      await filedEarlier(caseId);
+      const prefillOf = async (id: string) =>
+        ((await admin('GET', `/api/v1/admin/returns/${id}/settlement`)).json() as { data: { earlierAttemptUnknownTo?: string[] } }).data
+          .earlierAttemptUnknownTo;
+      expect(await prefillOf(caseId)).toBeUndefined();
+
+      await withModuleOff(moduleId, 'deactivated', async () => {
+        expect(await prefillOf(caseId)).toEqual([moduleId]);
+        const refused = await post(caseId, { resolutionType: 'replacement', lines: [] });
+        expect(refused.statusCode, refused.body).toBe(409);
+        expect(errorOf(refused).code).toBe('RETURN_EARLIER_ATTEMPT_UNKNOWN');
+        expect(errorOf(refused).details).toMatchObject({ code: moduleId, modules: [moduleId], returnCaseId: caseId });
+
+        const stated = await post(caseId, { resolutionType: 'replacement', lines: [], nothingDoneEarlier: true });
+        expect(stated.statusCode, stated.body).toBe(200);
+        expect((await auditOf(caseId)).at(-1)).toMatchObject({
+          action: 'return.settled',
+          after: { resolutionType: 'replacement', nothingEarlierStatedFor: [moduleId] },
+        });
+        // A case filed later, on an order with no older one left to settle, needs nothing.
+        expect(await prefillOf(later.caseId)).toBeUndefined();
+        expect((await post(later.caseId, { resolutionType: 'replacement', lines: [] })).statusCode).toBe(200);
+      });
+    },
+  );
+
+  it('takes the decision back on a repeat too, when the first attempt is known to have asked for no money', async () => {
+    const { caseId, itemId } = await receivedCase();
+    const refundPort = h.container.resolve<{ refund: (...args: unknown[]) => Promise<unknown> }>('paymentRefundPort');
+    const refund = vi.spyOn(refundPort, 'refund');
+    // The process ended right after deciding: no refund is recorded.
+    refund.mockRejectedValueOnce(new Error('test: the process ended'));
+    expect((await settle(caseId, itemId, 50)).statusCode).toBe(500);
+    expect((await decisionOf(caseId)).decision).not.toBeNull();
+
+    // Meanwhile the payment was refunded another way: the case is not stuck.
+    refund.mockRejectedValueOnce(new HttpError(422, 'PAYMENT_REFUND_EXCEEDS_REMAINING', 'too much'));
+    expect((await settle(caseId, itemId, 50)).statusCode).toBe(422);
+    expect((await decisionOf(caseId)).decision).toBeNull();
+    expect((await post(caseId, { resolutionType: 'replacement', lines: [] })).statusCode).toBe(200);
+  });
+
+  it('checks the correction again on a repeat before money that has not moved', async () => {
+    const { caseId, itemId } = await receivedCase();
+    const credit = creditSpy();
+    credit.mockRejectedValueOnce(new Error('test: the process ended'));
+    const body = { resolutionType: 'credit', lines: [line(itemId, 50)] };
+    expect((await post(caseId, body)).statusCode).toBe(500);
+    expect((await decisionOf(caseId)).decision).not.toBeNull();
+    credit.mockClear();
+
+    const corrections = h.container.resolve<{ validateCorrection: (...args: unknown[]) => Promise<void> }>('correctiveInvoicePort');
+    vi.spyOn(corrections, 'validateCorrection').mockRejectedValueOnce(
+      new HttpError(422, 'INVOICE_CORRECTION_EXCEEDS_ORIGINAL', 'corrected meanwhile'),
+    );
+    expect((await post(caseId, body)).statusCode).toBe(422);
+    expect(credit).not.toHaveBeenCalled();
+    expect((await decisionOf(caseId)).decision).toBeNull();
+  });
+
+  it('never decides a settlement whose way to its end is being taken away', async () => {
+    const { caseId, itemId } = await receivedCase();
+    const refundPort = h.container.resolve<{ refund: (...args: unknown[]) => Promise<unknown> }>('paymentRefundPort');
+    const refund = vi.spyOn(refundPort, 'refund');
+    const connection = h.em().fork().getConnection();
+    let settling!: ReturnType<typeof settle>;
+    try {
+      await connection.transactional(async (tx) => {
+        // A change of the workflow under way: it holds the lock, and its write is not committed.
+        await connection.execute(`select pg_advisory_xact_lock(hashtext('returns.workflow'))`, [], 'all', tx);
+        await connection.execute(
+          `delete from "return_status_transitions" where "from_status_code" = 'received' and "to_status_code" = 'resolved'`,
+          [],
+          'run',
+          tx,
+        );
+        settling = settle(caseId, itemId, 50);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect((await decisionOf(caseId)).decision).toBeNull();
+      });
+      const res = await settling;
+      expect(res.statusCode, res.body).toBe(409);
+      expect(errorOf(res).code).toBe('INVALID_TRANSITION');
+      expect((await decisionOf(caseId)).decision).toBeNull();
+      expect(refund).not.toHaveBeenCalled();
+    } finally {
+      await resetReturnGraph(h.em());
+    }
   });
 
   it('settles a replacement on a case with no correction as before', async () => {

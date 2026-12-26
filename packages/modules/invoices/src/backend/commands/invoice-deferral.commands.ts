@@ -14,6 +14,8 @@ export interface DeferInvoiceCommandInput {
   readonly orderId: string;
   readonly returnCaseId: string | null;
   readonly returnReference: string | null;
+  /** Why it was refused, when no return is in the way. */
+  readonly refusalCode?: string;
 }
 
 export function makeDeferInvoiceCommand(input: DeferInvoiceCommandInput): Command<void> {
@@ -25,10 +27,18 @@ export function makeDeferInvoiceCommand(input: DeferInvoiceCommandInput): Comman
       // Two status changes at a time defer once; the first moment due is kept.
       await em.upsert(
         InvoiceDeferredIssue,
-        { ...input, createdAt: new Date() },
-        { onConflictFields: ['orderId'], onConflictMergeFields: ['returnCaseId', 'returnReference'] },
+        { ...input, refusalCode: input.refusalCode ?? null, createdAt: new Date() },
+        { onConflictFields: ['orderId'], onConflictMergeFields: ['returnCaseId', 'returnReference', 'refusalCode'] },
       );
-      return { result: undefined, before: null, after: { orderId: input.orderId, returnCaseId: input.returnCaseId } };
+      return {
+        result: undefined,
+        before: null,
+        after: {
+          orderId: input.orderId,
+          returnCaseId: input.returnCaseId,
+          ...(input.refusalCode ? { reason: input.refusalCode } : {}),
+        },
+      };
     },
   };
 }

@@ -711,6 +711,13 @@ export const ERROR_CODES = {
    */
   RETURN_SETTLEMENT_DECISION_UNREADABLE: 'RETURN_SETTLEMENT_DECISION_UNREADABLE',
   /**
+   * 409 — issue #2903: a case filed before the platform stored what a
+   * settlement decided, while a module that would know what an earlier attempt
+   * paid or issued is switched off (`details.modules`; the token names the
+   * first of them). Switch it on, or settle with `nothingDoneEarlier`.
+   */
+  RETURN_EARLIER_ATTEMPT_UNKNOWN: 'RETURN_EARLIER_ATTEMPT_UNKNOWN',
+  /**
    * 409 — issue #2787: the case's correction cannot be issued by the platform,
    * because the order's VAT invoice was issued before 0.117.0 without the line
    * it would correct; it needs a manual correction (`details.returnCaseId`,

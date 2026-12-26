@@ -93,7 +93,7 @@ const ledgerAnswering = (answer: () => Promise<RefundLedgerClaim>): FakeLedger =
       claims.push(input.idempotencyKey);
       return answer();
     },
-    record: async (recordId, result) => {
+    record: async (recordId, _input, result) => {
       recorded.push({ recordId, state: result.state });
     },
   };
@@ -257,19 +257,6 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
     try {
       await expect(providerFor(ADAPTER, ledger).refund(input)).rejects.toBe(refusal);
       expect(handler.calls()).toBe(0);
-    } finally {
-      gatewayRefundRegistry.unregister(ADAPTER);
-    }
-  });
-
-  it('dispatches uncapped and records nothing when the order has no paid payment', async () => {
-    const handler = registerHandler(async () => ({ state: 'issued', externalReference: 're_3' }));
-    const ledger = ledgerAnswering(async () => ({ kind: 'uncapped' }));
-    try {
-      const result = await providerFor(ADAPTER, ledger).refund(input);
-      expect(result).toEqual({ state: 'issued', externalReference: 're_3' });
-      expect(handler.calls()).toBe(1);
-      expect(ledger.recorded).toEqual([]);
     } finally {
       gatewayRefundRegistry.unregister(ADAPTER);
     }

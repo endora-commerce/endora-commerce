@@ -16,6 +16,7 @@ export class Migration20261226T085709InvoicesDeferredIssues extends Migration {
         "order_id" uuid not null,
         "return_case_id" uuid null,
         "return_reference" varchar(64) null,
+        "refusal_code" varchar(64) null,
         "created_at" timestamptz not null,
         constraint "invoice_deferred_issues_pkey" primary key ("order_id")
       );

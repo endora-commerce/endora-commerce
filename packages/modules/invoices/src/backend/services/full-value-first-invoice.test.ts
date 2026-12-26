@@ -119,6 +119,7 @@ const allBack = (refunds: OrderReturnRefund[]): ReturnRefundsLookup => ({
   refundedChargesFor: async () => ({ delivery: '10.00', surcharge: '2.00' }),
   priceReductionsFor: async () => [{ orderItemId: 'oi-1', gross: '3.00' }],
   unfinishedSettlementFor: async () => null,
+  returnsTimeZoneFor: async () => 'UTC',
   issuePendingCorrections: async () => ({ issued: [], failed: [] }),
 });
 
@@ -215,6 +216,7 @@ describe('invoices — a refused parcel stays off the first VAT invoice (#2787)'
     }),
     priceReductionsFor: async () => [],
     unfinishedSettlementFor: async () => null,
+    returnsTimeZoneFor: async () => 'UTC',
     issuePendingCorrections: async () => ({ issued: [], failed: [] }),
     ...over,
   });
@@ -276,6 +278,7 @@ describe('invoices — nothing withheld on a refused parcel is charged on the VA
       }),
       priceReductionsFor: async () => [],
       unfinishedSettlementFor: async () => null,
+      returnsTimeZoneFor: async () => 'UTC',
       issuePendingCorrections: async () => ({ issued: [], failed: [] }),
     };
     const { lines } = await issued('invoice', withheld);

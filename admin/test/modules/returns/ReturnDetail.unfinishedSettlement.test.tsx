@@ -50,6 +50,8 @@ const BUNDLE = {
     'detail.unfinishedSettlement.moved.refund',
     'detail.unfinishedSettlement.not_recorded.refund',
     'detail.deduction.damages',
+    'detail.earlierAttempt.unknown',
+    'detail.earlierAttempt.confirm',
   ]),
 };
 
@@ -185,5 +187,25 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     await userEvent.click(await screen.findByRole('button', { name: SETTLE }));
     expect(await screen.findByRole('button', { name: FINISH })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: SETTLE })).toBeNull();
+  });
+
+  it('offers the form again, with the reason, when the refusal took the started settlement back', async () => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION }, PREFILL);
+    api.post.mockRejectedValue(new ApiError(422, { error: { code: 'X', message: 'The payment cannot refund that much.', requestId: 'r' } } as never));
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: FINISH }));
+    expect(await screen.findByRole('button', { name: SETTLE })).toBeInTheDocument();
+    expect(screen.getByText('The payment cannot refund that much.')).toBeInTheDocument();
+  });
+
+  it('asks whether an earlier attempt paid when nobody can say, and sends the answer', async () => {
+    stub(RECEIVED, { ...PREFILL, defaultRefundPaymentMethodId: DECISION.refundPaymentMethodId, earlierAttemptUnknownTo: ['payments', 'invoices'] });
+    api.post.mockResolvedValue({ data: { totalRefundAmount: 12.3 } });
+    render();
+    expect(await screen.findByText(/detail\.earlierAttempt\.unknown/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'detail.earlierAttempt.confirm' }));
+    await userEvent.click(screen.getByRole('button', { name: SETTLE }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0]![1]).toMatchObject({ nothingDoneEarlier: true });
   });
 });

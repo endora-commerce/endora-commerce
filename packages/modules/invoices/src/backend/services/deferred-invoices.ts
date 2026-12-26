@@ -4,7 +4,6 @@ import { InvoiceDeferredIssue } from '../entities/invoice-deferred-issue.entity.
 import {
   makeDeferInvoiceCommand,
   makeWithdrawDeferredInvoiceCommand,
-  type DeferInvoiceCommandInput,
 } from '../commands/invoice-deferral.commands.js';
 import { anyRowExists } from './scheduled-work-probe.js';
 
@@ -25,13 +24,22 @@ export class DeferredInvoices {
     return this.deps.emFactory().findOne(InvoiceDeferredIssue, { orderId });
   }
 
-  /** Records that the order's invoice waits; says nothing twice about the same return. */
-  async defer(input: DeferInvoiceCommandInput): Promise<void> {
+  /** Records that the order's invoice waits for a return. Answers whether that was news. */
+  async defer(input: { orderId: string; returnCaseId: string | null; returnReference: string | null }): Promise<boolean> {
     const waiting = await this.find(input.orderId);
-    if (waiting && (waiting.returnCaseId ?? null) === input.returnCaseId) return;
+    const forAReturn = waiting !== null && !waiting.refusalCode;
     // A settlement that is running names no return, and does not replace one that is known.
-    if (waiting && input.returnCaseId === null) return;
+    if (forAReturn && ((waiting.returnCaseId ?? null) === input.returnCaseId || input.returnCaseId === null)) return false;
     await this.deps.commandBus.run(makeDeferInvoiceCommand(input));
+    return true;
+  }
+
+  /** Records why the waiting invoice is still not issued. Answers whether that was news. */
+  async refused(orderId: string, refusalCode: string): Promise<boolean> {
+    const waiting = await this.find(orderId);
+    if (!waiting || waiting.refusalCode === refusalCode) return false;
+    await this.deps.commandBus.run(makeDeferInvoiceCommand({ orderId, returnCaseId: null, returnReference: null, refusalCode }));
+    return true;
   }
 
   /** Ends the wait of an order that will not be invoiced. */
@@ -44,18 +52,20 @@ export class DeferredInvoices {
     return anyRowExists(this.deps.emFactory(), [{ from: `from "invoice_deferred_issues"`, params: [] }]);
   }
 
-  /** Every waiting order, once, in batches: one that keeps waiting does not hold back the others. */
+  /** Every waiting order, once, the longest waiting first, in batches: one that keeps waiting does not hold back the others. */
   async forEachWaiting(visit: (orderId: string) => Promise<void>): Promise<void> {
-    let after: string | null = null;
+    let after: InvoiceDeferredIssue | null = null;
     for (;;) {
       const rows: InvoiceDeferredIssue[] = await this.deps.emFactory().find(
         InvoiceDeferredIssue,
-        after === null ? {} : { orderId: { $gt: after } },
-        { orderBy: { orderId: 'asc' }, limit: BATCH },
+        after === null
+          ? {}
+          : { $or: [{ createdAt: { $gt: after.createdAt } }, { createdAt: after.createdAt, orderId: { $gt: after.orderId } }] },
+        { orderBy: [{ createdAt: 'asc' }, { orderId: 'asc' }], limit: BATCH },
       );
       for (const row of rows) await visit(row.orderId);
       if (rows.length < BATCH) return;
-      after = rows[rows.length - 1]!.orderId;
+      after = rows[rows.length - 1]!;
     }
   }
 }

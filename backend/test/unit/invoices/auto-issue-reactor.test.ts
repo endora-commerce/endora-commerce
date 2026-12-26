@@ -48,7 +48,9 @@ function fakes(opts: {
   trigger?: () => Promise<string>;
   withDispatcher?: boolean;
   waiting?: boolean;
+  issuedMeanwhile?: boolean;
 }): Fakes {
+  let probes = 0;
   const logged: Recorded[] = [];
   const dispatched: string[] = [];
   const waits: Array<[string, unknown]> = [];
@@ -66,8 +68,9 @@ function fakes(opts: {
   const deps: AutoIssueReactorDeps = {
     emFactory: () =>
       ({
-        // No invoice yet for this order — the idempotency probe passes through.
-        findOne: async () => null,
+        // No invoice yet for this order — the idempotency probe passes through —
+        // unless another attempt issues one while this one is refused.
+        findOne: async () => (opts.issuedMeanwhile && (probes += 1) > 1 ? { id: INVOICE_ID } : null),
       }) as unknown as ReturnType<AutoIssueReactorDeps['emFactory']>,
     invoiceService: {
       issue:
@@ -81,7 +84,17 @@ function fakes(opts: {
     } as unknown as AutoIssueReactorDeps['invoiceService'],
     deferred: {
       find: async () => (opts.waiting ? ({ orderId: ORDER_ID } as never) : null),
-      defer: async (input) => void waits.push(['defer', input]),
+      // News the first time, as the real one answers.
+      defer: async (input) => {
+        const news = !waits.some(([what, said]) => what === 'defer' && JSON.stringify(said) === JSON.stringify(input));
+        if (news) waits.push(['defer', input]);
+        return news;
+      },
+      refused: async (_orderId, code) => {
+        const news = !waits.some(([what, said]) => what === 'refused' && said === code);
+        if (news) waits.push(['refused', code]);
+        return news;
+      },
       withdraw: async (_orderId, reason) => void waits.push(['withdraw', reason]),
       forEachWaiting: async (visit) => visit(ORDER_ID),
     },
@@ -288,6 +301,71 @@ describe('invoices — an automatic invoice waits for a return being settled (#2
     const { deps, dispatched } = fakes({});
     await createAutoIssueReactor(deps).resume(ORDER_ID);
     expect(dispatched).toEqual([]);
+  });
+
+  it('asks once more after recording the wait, so a return finished in between is not missed', async () => {
+    let asked = 0;
+    const { deps, dispatched } = fakes({
+      waiting: true,
+      issue: async () => {
+        asked += 1;
+        if (asked === 1) return refusing('INVOICE_RETURN_UNFINISHED', { reference: 'RMA-7', returnCaseId: 'case-7' })();
+        return { id: INVOICE_ID, orderId: ORDER_ID, number: 'FV 7/2026', salesChannelId: CHANNEL_ID } as never;
+      },
+    });
+    await createAutoIssueReactor(deps).onOrderStatusChanged(PAID);
+    expect(asked).toBe(2);
+    expect(dispatched).toEqual([INVOICE_ID]);
+  });
+
+  it('keeps the reason a waiting invoice is refused for, and logs it once', async () => {
+    const { deps, waits, logged } = fakes({ waiting: true, issue: refusing('INVOICE_SELLER_DATA_MISSING', {}) });
+    const reactor = createAutoIssueReactor(deps);
+    await reactor.resumeAll();
+    await reactor.resumeAll();
+    expect(waits).toEqual([['refused', 'INVOICE_SELLER_DATA_MISSING']]);
+    expect(logged).toHaveLength(1);
+  });
+
+  it('is ended by this module being off, and by no other', async () => {
+    const off = (moduleId: string) => async (): Promise<never> => {
+      throw new ModuleDisabledError(moduleId);
+    };
+    await expect(createAutoIssueReactor(fakes({ waiting: true, issue: off('invoices') }).deps).resumeAll()).rejects.toBeInstanceOf(
+      ModuleDisabledError,
+    );
+    const other = fakes({ waiting: true, issue: off('orders') });
+    await createAutoIssueReactor(other.deps).resumeAll();
+    expect(other.waits).toEqual([['refused', 'MODULE_DISABLED']]);
+
+    // The invoice is issued: its e-mail is another matter, and no refusal of it.
+    const email = fakes({ waiting: true, dispatch: off('transactional_emails') });
+    await createAutoIssueReactor(email.deps).resumeAll();
+    expect(email.waits).toEqual([]);
+    expect(email.logged.map((l) => l.message)).toEqual(['[invoices] the auto-issued invoice was not e-mailed']);
+  });
+
+  it('goes on to the next order when one cannot be looked at', async () => {
+    const visited: string[] = [];
+    const { deps, logged } = fakes({ waiting: true });
+    deps.deferred.forEachWaiting = async (visit) => {
+      for (const id of ['a', 'b']) {
+        await visit(id);
+        visited.push(id);
+      }
+    };
+    deps.deferred.find = async () => {
+      throw new Error('connection lost');
+    };
+    await createAutoIssueReactor(deps).resumeAll();
+    expect(visited).toEqual(['a', 'b']);
+    expect(logged).toHaveLength(2);
+  });
+
+  it('says nothing when another attempt issued the invoice first', async () => {
+    const { deps, logged } = fakes({ issuedMeanwhile: true, issue: refusing('VERSION_CONFLICT', undefined) });
+    await createAutoIssueReactor(deps).onOrderStatusChanged(PAID);
+    expect(logged).toEqual([]);
   });
 
   it('ends the wait of an order the return refunded in full', async () => {

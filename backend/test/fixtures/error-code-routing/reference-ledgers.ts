@@ -1539,6 +1539,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #2903 for a stored settlement decision of an unknown version or shape, ' +
       'refused rather than recomputed. New with the code; no earlier answer.',
   },
+  RETURN_EARLIER_ATTEMPT_UNKNOWN: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for settling a case filed before decisions were stored while a module ' +
+      'that would know of an earlier attempt is switched off (tokens name it). New with the code: ' +
+      'such a case was settled as if nothing had been paid or issued.',
+  },
   RETURN_CORRECTION_MANUAL_REQUIRED: {
     to: 'returns',
     reason:

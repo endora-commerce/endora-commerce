@@ -865,8 +865,8 @@ issued, and the day. Closing the case clears it.
   another payment method, another amount, no corrective invoice — is refused with
   `409 RETURN_SETTLEMENT_DECIDED`. The reason of a deduction is not compared; the
   stored one is used.
-- **What the page says of the money.** That it went out, that nothing is
-  recorded, or, when the gateway's answer is not known, that the refund may
+- **What the page says of the money.** That it went out; that no refund is
+  recorded, so finishing may send it through the gateway; or, when the gateway's answer is not known, that the refund may
   already have gone out.
 - **What waits.** While the settlement is open, `409 RETURN_SETTLEMENT_UNFINISHED`
   refuses settling another case of the order, moving the case to another status,
@@ -876,7 +876,11 @@ issued, and the day. Closing the case clears it.
   automatically (see *Invoices*).
 - **When it is dropped.** If no money can have moved — the gateway refused the
   refund, or `payments` refused it before asking the gateway — the decision is
-  dropped and the case is settled afresh. Two attempts made at the same time do
+  dropped and the case is settled afresh. This holds for a repeated attempt too,
+  when `payments` or `credit_limits` confirms that none was asked for before. While
+  no money is recorded, a repeated attempt also checks the corrective invoice again
+  before it moves any; a store credit whose correction can no longer be issued is
+  dropped. A started refund is kept then, because it may have been paid by hand. Two attempts made at the same time do
   not pay twice: the second waits for the first and then reads its decision.
 - **A decision that cannot be read** — written by a newer version, say — is
   refused with `409 RETURN_SETTLEMENT_DECISION_UNREADABLE`, never worked out
@@ -888,7 +892,17 @@ issued, and the day. Closing the case clears it.
   recorded refund or credit decides the resolution. A refund paid by hand left no
   record; there the operator says how the case is settled, and the audit log
   records that they did. Money moved by such an attempt that left neither a
-  record nor a corrective invoice cannot be known.
+  record nor a corrective invoice cannot be known. While such a case is open and may
+  hold an old attempt, the order's other cases are refused with
+  `409 RETURN_SETTLEMENT_UNFINISHED` until it is finished.
+- **When a module that would know is switched off.** Such an old attempt is looked
+  for in `payments`, `credit_limits` and `invoices`. If one of them is switched off,
+  settling an order with an open case filed before the upgrade is refused with
+  `409 RETURN_EARLIER_ATTEMPT_UNKNOWN`, which names the module. Switch it on, or
+  confirm on the case page that nothing was paid, credited or issued
+  (`nothingDoneEarlier: true` in the request); the audit log records the statement
+  and the modules (`nothingEarlierStatedFor`). Orders whose open cases were all filed
+  after the upgrade need nothing, nor does a module that was never installed.
 
 Erasing the customer's personal data removes the reasons from an open decision;
 the settlement still finishes.
@@ -914,6 +928,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_SETTLEMENT_DECIDED` | `409` | the same route — the settlement was started with other choices, shown in `details`; finish it with those | `code` (`refund`, `credit`, or `correction` for a case an earlier version left behind), `resolutionType`, `total`, `currency`, and the decision's `lines`, charges, `refundPaymentMethodId` and `createCorrectiveInvoice`, or the correction's `number`, `correctionId` and `lineAmounts` |
 | `RETURN_SETTLEMENT_UNFINISHED` | `409` | settling another case of the order, or changing the case or the workflow it needs, while a settlement is open | `reference`, `returnCaseId` |
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | the settlement route — the stored decision cannot be read | `reference`, `returnCaseId` |
+| `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled | `settlementState`, `failureReason` (the gateway's words), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — another status has the code | `statusCode` |
@@ -1294,8 +1309,9 @@ kinds, reasons and outcomes recorded; the debit notes stay in `invoices`.
 
 Migration `20261226T082347_returns_settlement_decision.ts` adds
 `return_cases.settlement_decision` and `settlement_decided_at`, `null` for every
-existing case (see *A settlement started and not finished*). Rolling it back drops
-both: finish open settlements first.
+existing case, and `filed_before_decisions`, `true` for the order cases open at the
+upgrade (see *A settlement started and not finished*). Rolling it back drops the
+three: finish open settlements first.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

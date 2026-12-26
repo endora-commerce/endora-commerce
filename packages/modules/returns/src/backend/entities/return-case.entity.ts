@@ -56,6 +56,7 @@ export class ReturnCase {
     | 'resolvedAt'
     | 'settlementDecision'
     | 'settlementDecidedAt'
+    | 'filedBeforeDecisions'
     | 'closedAt'
     | 'consumerWithdrawal'
     | 'deliveryRefused'
@@ -195,6 +196,14 @@ export class ReturnCase {
   /** When the decision was made; set exactly while one is open. */
   @Property({ type: 'datetime', nullable: true })
   settlementDecidedAt?: Date | null;
+
+  /**
+   * Issue #2903 — unsettled when decisions began to be stored, so an earlier
+   * attempt at settling it can have left money and documents behind and no
+   * decision. Set by the migration alone.
+   */
+  @Property({ type: 'boolean', default: false })
+  filedBeforeDecisions: boolean = false;
 
   /**
    * When the case entered a terminal status (`specs/181-guest-complaints/` research

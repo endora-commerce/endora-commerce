@@ -8,7 +8,8 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 /**
  * The order's automatic VAT invoice waits for a return to be settled (issue
  * #2903): the operator is told which return to finish, and that the invoice
- * then follows by itself. Asked only while the order has no VAT invoice, and
+ * then follows by itself; once no return is in the way, why it was still not
+ * issued. Asked only while the order has no VAT invoice, and
  * only where invoices are present and may be read.
  */
 export function DeferredInvoiceNotice({ orderId, awaitingInvoice }: { orderId: string; awaitingInvoice: boolean }): ReactNode {
@@ -35,7 +36,18 @@ export function DeferredInvoiceNotice({ orderId, awaitingInvoice }: { orderId: s
   }, [orderId, asks]);
 
   if (!waiting) return null;
-  const { returnCaseId, returnReference } = waiting;
+  const { returnCaseId, returnReference, refusalCode } = waiting;
+  if (refusalCode) {
+    return (
+      <Alert variant="warning" className="mb-4">
+        <AlertDescription>
+          {refusalCode === 'INVOICE_SELLER_DATA_MISSING'
+            ? t('deferredInvoice.refused.INVOICE_SELLER_DATA_MISSING')
+            : t('deferredInvoice.refused.other', { code: refusalCode })}
+        </AlertDescription>
+      </Alert>
+    );
+  }
   return (
     <Alert variant="warning" className="mb-4">
       <AlertDescription>

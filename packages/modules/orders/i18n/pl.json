@@ -235,5 +235,7 @@
   "module.nonDeactivatableReason": "Zamówienie to transakcja, której zapisywanie jest celem tej platformy.",
   "deferredInvoice.waits": "Faktura VAT czeka: rozliczenie zwrotu {reference} rozpoczęto i nie dokończono. Dokończ ten zwrot, a faktura zostanie wystawiona samoczynnie.",
   "deferredInvoice.waitsUnnamed": "Faktura VAT czeka: w chwili, gdy miała być wystawiona, trwało rozliczanie zwrotu do tego zamówienia. Zostanie wystawiona samoczynnie po jego zakończeniu.",
-  "deferredInvoice.openReturn": "Otwórz zwrot {reference}"
+  "deferredInvoice.openReturn": "Otwórz zwrot {reference}",
+  "deferredInvoice.refused.INVOICE_SELLER_DATA_MISSING": "Faktura VAT nie została wystawiona samoczynnie: dane sprzedawcy są niepełne. Uzupełnij je w ustawieniach faktur, a faktura zostanie wystawiona w ciągu 15 minut, albo wystaw ją ręcznie.",
+  "deferredInvoice.refused.other": "Faktura VAT nie została wystawiona samoczynnie ({code}). Kolejna próba następuje co 15 minut. Wystaw ją ręcznie, aby zobaczyć, co ją wstrzymuje."
 }

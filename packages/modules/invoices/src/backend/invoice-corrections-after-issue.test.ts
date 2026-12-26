@@ -135,6 +135,7 @@ function returnsThatThrow(error: unknown): ReturnRefundsLookup {
     refundedChargesFor: async () => ({ delivery: '0.00', surcharge: '0.00' }),
     priceReductionsFor: async () => [],
     unfinishedSettlementFor: async () => null,
+    returnsTimeZoneFor: async () => 'UTC',
     issuePendingCorrections: async () => {
       throw error;
     },

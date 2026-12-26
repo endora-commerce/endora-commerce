@@ -62,7 +62,7 @@ function harness(
     // Issues #2787, #2819 — every correction is mandatory once the platform issued the order's VAT invoice.
     vatInvoiceIssuer: vi.fn(async () => over.vatInvoiceIssuer ?? null),
     // Issue #2903 — no earlier attempt left anything behind.
-    attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded') },
+    attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded'), unanswered: vi.fn(() => []), noMoneyAsked: vi.fn(async () => true) },
     commandBus: { run: vi.fn() },
   };
   const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
@@ -278,6 +278,8 @@ describe('ReturnSettlementService — the discount a returned line carries back 
         transactional: async <T>(work: (lock: unknown) => Promise<T>) => work({}),
         execute: async () => [],
       }),
+      execute: vi.fn(async () => []),
+      count: vi.fn(async () => 1),
       flush: vi.fn(),
       persist: vi.fn(),
     };
@@ -302,7 +304,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
       awaitingFirstInvoice: vi.fn(async () => opts.awaitingFirstInvoice ?? false),
       vatInvoiceIssuer: vi.fn(async () => opts.vatInvoiceIssuer ?? null),
       // Issue #2903 — no earlier attempt left anything behind.
-      attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded') },
+      attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded'), unanswered: vi.fn(() => []), noMoneyAsked: vi.fn(async () => true) },
       commandBus: { run: vi.fn() },
       // Issue #2787 (PR 3) — the debit note damages are documented on.
       debitNote: { validateForReturn: vi.fn(), validateNoNoteForReturn: vi.fn(), issueForReturn: vi.fn() },
@@ -682,6 +684,8 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
         transactional: async <T>(work: (lock: unknown) => Promise<T>) => work({}),
         execute: async () => [],
       }),
+      execute: vi.fn(async () => []),
+      count: vi.fn(async () => 1),
       flush: vi.fn(),
       persist: vi.fn(),
     };
@@ -707,7 +711,7 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       awaitingFirstInvoice: vi.fn(async () => false),
       vatInvoiceIssuer: vi.fn(async () => null),
       // Issue #2903 — no earlier attempt left anything behind.
-      attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded') },
+      attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded'), unanswered: vi.fn(() => []), noMoneyAsked: vi.fn(async () => true) },
       commandBus: {
         run: vi.fn(async (cmd: { action: string; run: (ctx: unknown) => Promise<{ result: unknown; after: unknown }> }) => {
           const out = await cmd.run({ run: async () => rc, em });

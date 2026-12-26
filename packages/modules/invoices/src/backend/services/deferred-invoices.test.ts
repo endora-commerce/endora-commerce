@@ -51,14 +51,30 @@ describe('the invoices that wait for a return (#2903)', () => {
     expect(none.audited).toEqual([]);
   });
 
-  it('visits every waiting order once, past one batch', async () => {
-    const ids = Array.from({ length: 150 }, (_, i) => String(i).padStart(3, '0'));
-    const find = vi.fn(async (_entity: unknown, where: { orderId?: { $gt: string } }, opts: { limit: number }) =>
-      ids.filter((id) => !where.orderId || id > where.orderId.$gt).slice(0, opts.limit).map((orderId) => ({ orderId })),
+  it('records a refusal once per reason, and a return in its place again', async () => {
+    const waiting = deferred({ orderId: 'o', returnCaseId: 'c' });
+    expect(await waiting.service.refused('o', 'INVOICE_SELLER_DATA_MISSING')).toBe(true);
+    expect(waiting.audited).toEqual([
+      { action: 'invoice.auto_issue_deferred', after: { orderId: 'o', returnCaseId: null, reason: 'INVOICE_SELLER_DATA_MISSING' } },
+    ]);
+    const refused = deferred({ orderId: 'o', returnCaseId: null, refusalCode: 'INVOICE_SELLER_DATA_MISSING' });
+    expect(await refused.service.refused('o', 'INVOICE_SELLER_DATA_MISSING')).toBe(false);
+    expect(await refused.service.defer({ orderId: 'o', returnCaseId: null, returnReference: null })).toBe(true);
+    expect(await deferred(null).service.refused('o', 'X')).toBe(false);
+  });
+
+  it('visits every waiting order once, the longest waiting first, past one batch', async () => {
+    const rows = Array.from({ length: 150 }, (_, i) => ({ orderId: String(999 - i), createdAt: new Date(1_000_000 + Math.floor(i / 2)) }));
+    const sorted = [...rows].sort((a, b) => +a.createdAt - +b.createdAt || a.orderId.localeCompare(b.orderId));
+    type After = { $or?: [{ createdAt: { $gt: Date } }, { createdAt: Date; orderId: { $gt: string } }] };
+    const find = vi.fn(async (_entity: unknown, where: After, opts: { limit: number }) =>
+      sorted
+        .filter((r) => !where.$or || r.createdAt > where.$or[0].createdAt.$gt || (+r.createdAt === +where.$or[1].createdAt && r.orderId > where.$or[1].orderId.$gt))
+        .slice(0, opts.limit),
     );
     const service = new DeferredInvoices({ emFactory: () => ({ find }) as unknown as EntityManager, commandBus: { run: vi.fn() } as never });
     const seen: string[] = [];
     await service.forEachWaiting(async (id) => void seen.push(id));
-    expect(seen).toEqual(ids);
+    expect(seen).toEqual(sorted.map((r) => r.orderId));
   });
 });

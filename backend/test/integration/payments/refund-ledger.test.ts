@@ -24,7 +24,7 @@ const ADAPTER = 'refund_ledger_integration';
 
 interface RecordRow {
   idempotency_key: string;
-  payment_id: string;
+  payment_id: string | null;
   amount: string;
   currency: string;
   state: string;
@@ -252,14 +252,28 @@ describe('payments — the per-key refund ledger (#1630)', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('dispatches as before, uncapped and unrecorded, when the order has no paid payment', async () => {
-    answer = issued;
-    const { orderId } = await paidGatewayOrder('100.00', { withPayment: false });
+  // Issue #2903 — nothing to cap against, and still a refund a retry must recognise.
+  it.each([
+    ['no payment row', { withPayment: false }],
+    ['a payment that is not paid', { status: 'pending' }],
+  ])('claims and records without a cap for an order with %s, and asks the gateway once', async (_name, opts) => {
+    const { orderId, paymentId } = await paidGatewayOrder('100.00', opts);
     const key = randomUUID();
+    answer = async () => {
+      expect(await recordOf(key)).toMatchObject({ state: 'pending' });
+      throw new Error('gateway timeout');
+    };
+    await expect(refund(orderId, 500, key)).rejects.toThrow('gateway timeout');
+    expect(await recordOf(key)).toMatchObject({ payment_id: paymentId, amount: '500.00', state: 'pending' });
 
-    expect((await refund(orderId, 500, key)).state).toBe('issued');
-    expect(calls).toHaveLength(1);
-    expect(await recordOf(key)).toBeNull();
+    answer = issued;
+    const first = await refund(orderId, 500, key);
+    expect(first.state).toBe('issued');
+    expect(await refund(orderId, 500, key)).toEqual(first);
+    // The timeout, and one answer: the third request is a replay.
+    expect(calls).toHaveLength(2);
+    expect((await refusalOf(refund(orderId, 400, key))).code).toBe('PAYMENT_REFUND_AMOUNT_CHANGED');
+    expect(await recordOf(key)).toMatchObject({ state: 'issued' });
   });
 
   it('records the claim and the outcome in the audit log without an amount', async () => {

@@ -4,6 +4,7 @@ import type { OrderItemRecord, OrderReadPort, OrderRecord } from '@endora-commer
 import { describe, expect, it } from 'vitest';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 import { Invoice } from '../../../../packages/modules/invoices/src/backend/entities/invoice.entity.js';
+import { InvoiceDeferredIssue } from '../../../../packages/modules/invoices/src/backend/entities/invoice-deferred-issue.entity.js';
 import { InvoiceLine } from '../../../../packages/modules/invoices/src/backend/entities/invoice-line.entity.js';
 import { InvoiceService } from '../../../../packages/modules/invoices/src/backend/services/invoice-service.js';
 import {
@@ -22,13 +23,13 @@ import {
  *
  * The `EntityManager` below throws on any entity this module does not own, so
  * the red reads "`invoices` queried someone else's table directly" rather than
- * as a silent pass. `Invoice` and `InvoiceLine` are the only two it admits.
+ * as a silent pass. `Invoice`, `InvoiceLine` and `InvoiceDeferredIssue` are the only ones it admits.
  */
 
-const OWN_ENTITIES: readonly unknown[] = [Invoice, InvoiceLine];
+const OWN_ENTITIES: readonly unknown[] = [Invoice, InvoiceLine, InvoiceDeferredIssue];
 
 /**
- * An in-memory store over this module's **own** two entities, and nothing else.
+ * An in-memory store over this module's **own** entities, and nothing else.
  * Anything asked about another module's entity throws, which is the assertion:
  * after the cut there is no such question to ask.
  */

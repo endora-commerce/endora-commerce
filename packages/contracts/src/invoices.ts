@@ -1000,7 +1000,12 @@ export const deferredInvoiceSchema = z.object({
   /** `null` when a settlement was running at that moment, so which return it settles is not known. */
   returnCaseId: z.uuid().nullable(),
   returnReference: z.string().nullable(),
-  /** When the invoice was first due. */
+  /**
+   * Why the last attempt was refused once no return was in the way: an error
+   * code, `INVOICE_SELLER_DATA_MISSING` say. `null` while it waits for a return.
+   */
+  refusalCode: z.string().nullable(),
+  /** When the invoice was first due; its sale date is this day. */
   since: z.iso.datetime(),
 });
 export type DeferredInvoice = z.infer<typeof deferredInvoiceSchema>;

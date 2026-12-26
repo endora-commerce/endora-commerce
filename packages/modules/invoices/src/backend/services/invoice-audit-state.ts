@@ -26,7 +26,8 @@ export const INVOICES_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'originalInvoiceId',
   // `debit_note.issued` (issue #2787, PR 3): the return case the note documents damages for.
   'returnCaseId',
-  // `invoice.auto_issue_withdrawn` (issue #2903): the code of the refusal that ended the wait.
+  // `invoice.auto_issue_deferred` and `invoice.auto_issue_withdrawn` (issue #2903): the code of
+  // the refusal the invoice still waits with, or the wait ended with.
   'reason',
   // Counts.
   'priceReductionLines',

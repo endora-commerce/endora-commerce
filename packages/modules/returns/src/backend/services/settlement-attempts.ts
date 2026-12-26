@@ -3,12 +3,16 @@ import type {
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
   SettlementMoneyState,
+  SettlementWitness,
 } from '@endora-commerce/contracts';
+import { settlementWitnessSchema } from '@endora-commerce/contracts';
 import type { EarlierAttempt } from '../domain/earlier-attempt.js';
 
 export interface SettlementAttemptsDeps {
   /** Each owner is asked only while it is present: a switched-off one refuses the resolution it serves, and no other. */
-  isPresent: (moduleId: 'payments' | 'credit_limits' | 'invoices') => boolean;
+  isPresent: (moduleId: SettlementWitness) => boolean;
+  /** Installed and switched off: it may know something, and cannot be asked. One never installed knows nothing. */
+  isOff: (moduleId: SettlementWitness) => boolean;
   refundRecords: PaymentRefundRecordReadPort;
   creditTopups: CreditTopupReadPort;
   issuedCorrections: IssuedCorrectionReadPort;
@@ -34,6 +38,26 @@ export class SettlementAttempts {
           ? { resolutionType: 'credit' as const, amount: credit.amount }
           : null;
     return moved || correction ? { moved, correction } : null;
+  }
+
+  /** The modules that would know of an attempt that stored no decision, and are switched off. */
+  unanswered(): SettlementWitness[] {
+    return settlementWitnessSchema.options.filter((moduleId) => this.deps.isOff(moduleId));
+  }
+
+  /**
+   * Whether the platform holds that no money of a decided settlement moved: its
+   * owner answers, and has no record of asking for it. Of a refund this says
+   * something only for an order the gateway refunds; a refund by hand is never
+   * recorded.
+   */
+  async noMoneyAsked(returnCaseId: string, resolutionType: 'refund' | 'credit'): Promise<boolean> {
+    if (resolutionType === 'credit') {
+      return this.deps.isPresent('credit_limits') && (await this.deps.creditTopups.findForReturnCase(returnCaseId)) === null;
+    }
+    if (!this.deps.isPresent('payments')) return false;
+    const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
+    return !record || record.state === 'failed';
   }
 
   /** What is known of the money of a decided settlement. */

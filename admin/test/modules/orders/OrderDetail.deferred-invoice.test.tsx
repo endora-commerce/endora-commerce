@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
@@ -13,8 +14,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 
 const { DeferredInvoiceNotice } = await import('../../../../packages/modules/orders/src/admin/components/DeferredInvoiceNotice');
 
-const BUNDLE = passthroughBundle('orders', ['deferredInvoice.waits', 'deferredInvoice.waitsUnnamed', 'deferredInvoice.openReturn']);
-const WAITING = { returnCaseId: 'case-7', returnReference: 'RMA-7', since: '2026-12-26T08:00:00.000Z' };
+const BUNDLE = passthroughBundle('orders', ['deferredInvoice.waits', 'deferredInvoice.waitsUnnamed', 'deferredInvoice.openReturn', 'deferredInvoice.refused.INVOICE_SELLER_DATA_MISSING', 'deferredInvoice.refused.other']);
+const WAITING = { returnCaseId: 'case-7', returnReference: 'RMA-7', refusalCode: null, since: '2026-12-26T08:00:00.000Z' };
 
 function renderNotice(opts: { awaitingInvoice?: boolean; permissions?: string[]; present?: string[] } = {}): void {
   renderWithI18n(
@@ -55,6 +56,35 @@ describe('OrderDetail — the automatic invoice waits for a return (#2903)', () 
     renderNotice();
     expect(await screen.findByText(/deferredInvoice\.waitsUnnamed/)).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it.each([
+    ['INVOICE_SELLER_DATA_MISSING', 'deferredInvoice.refused.INVOICE_SELLER_DATA_MISSING'],
+    ['MODULE_DISABLED', 'deferredInvoice.refused.other'],
+  ])('says why it was not issued once no return is in the way: %s', async (refusalCode, key) => {
+    getSpy.mockResolvedValue({ data: { ...WAITING, returnCaseId: null, returnReference: null, refusalCode } });
+    renderNotice();
+    expect(await screen.findByText(new RegExp(key.replaceAll('.', '\\.')))).toBeInTheDocument();
+    expect(screen.queryByText(/deferredInvoice\.waits/)).toBeNull();
+  });
+
+  it('goes once the invoice is issued on the page', async () => {
+    function Page() {
+      const [awaiting, setAwaiting] = useState(true);
+      return (
+        <MemoryRouter>
+          <button onClick={() => setAwaiting(false)}>issue</button>
+          <DeferredInvoiceNotice orderId="o1" awaitingInvoice={awaiting} />
+        </MemoryRouter>
+      );
+    }
+    renderWithI18n(
+      withSession(<Page />, { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['orders', 'invoices', 'returns'] }) }),
+      BUNDLE,
+    );
+    expect(await screen.findByText(/deferredInvoice\.waits/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'issue' }));
+    expect(screen.queryByText(/deferredInvoice/)).toBeNull();
   });
 
   it('shows nothing when no invoice waits', async () => {

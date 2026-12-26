@@ -222,6 +222,7 @@ export class ReturnStatusGraphService {
       }
       // Issue #2903 — nor may the status such a settlement ends in be deleted.
       if (code === RETURN_STATUS_RESOLVED) {
+        await lockReturnWorkflow(em, 'write');
         const waiting = await em.findOne(ReturnCase, { settlementDecidedAt: { $ne: null } }, EVERY_CASE);
         if (waiting) throw settlementUnfinished(waiting);
       }
@@ -264,6 +265,7 @@ export class ReturnStatusGraphService {
     await this.#write('return_status.replace_transitions', 'graph', async (em) => {
       // Issue #2903 — a settlement started and not finished ends in `resolved`,
       // so the way there stays until it is.
+      await lockReturnWorkflow(em, 'write');
       const waiting = (await em.find(ReturnCase, { settlementDecidedAt: { $ne: null } }, EVERY_CASE)).find(
         (rc) => !pairs.some((e) => e.fromStatusCode === rc.statusCode && e.toStatusCode === RETURN_STATUS_RESOLVED),
       );
@@ -290,6 +292,15 @@ export class ReturnStatusGraphService {
 }
 
 const OBJECT_TYPE = 'return_status';
+
+/**
+ * Holds the workflow until the end of the transaction (issue #2903): a change to
+ * it (`write`) waits for every settlement being decided (`read`) and the other
+ * way round, so neither judges the other's state while it is being written.
+ */
+export async function lockReturnWorkflow(em: EntityManager, mode: 'read' | 'write'): Promise<void> {
+  await em.execute(`select pg_advisory_xact_lock${mode === 'read' ? '_shared' : ''}(hashtext('returns.workflow'))`);
+}
 
 /** The workflow is every Organization's, so a change to it is judged by every case, whoever the operator reaches. */
 const EVERY_CASE = { filters: { org: false } } as const;

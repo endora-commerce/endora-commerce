@@ -219,7 +219,10 @@ describe('createReturnRefundsLookup', () => {
     return {
       resolve: () => {
         count += 1;
-        return { findForOrder: async () => ({ returnCaseId: 'C', reference: 'RMA-7' }) };
+        return {
+          findForOrder: async () => ({ returnCaseId: 'C', reference: 'RMA-7' }),
+          timeZoneFor: async () => 'Europe/Warsaw',
+        };
       },
       resolved: () => count,
     };
@@ -228,6 +231,7 @@ describe('createReturnRefundsLookup', () => {
   it('reads the return an invoice waits for from `returns` when it is present (issue #2903)', async () => {
     const lookup = createReturnRefundsLookup((id) => id === 'returns', port().resolve, commands().resolve, unfinished().resolve);
     await expect(lookup.unfinishedSettlementFor('o-1')).resolves.toEqual({ returnCaseId: 'C', reference: 'RMA-7' });
+    await expect(lookup.returnsTimeZoneFor('ch')).resolves.toBe('Europe/Warsaw');
   });
 
   it('reads the complaint money taken off each order line from `returns` when it is present', async () => {
@@ -259,6 +263,7 @@ describe('createReturnRefundsLookup', () => {
     await expect(lookup.issuePendingCorrections('o-1')).resolves.toEqual({ issued: [], failed: [] });
     expect(p.resolved()).toBe(0);
     await expect(lookup.unfinishedSettlementFor('o-1')).resolves.toBeNull();
+    await expect(lookup.returnsTimeZoneFor('ch')).resolves.toBe('UTC');
     expect(c.resolved()).toBe(0);
     expect(u.resolved()).toBe(0);
   });

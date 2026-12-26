@@ -31,6 +31,7 @@ export function UnfinishedSettlementCard({
   decision,
   methodLabel,
   onFinished,
+  onFailed,
 }: {
   caseId: string;
   prefill: SettlementPrefill;
@@ -38,6 +39,8 @@ export function UnfinishedSettlementCard({
   /** A payment method's name; its id when the list does not hold it. */
   methodLabel: (id: string) => string;
   onFinished: (settled: SettlementResult) => Promise<void>;
+  /** The attempt was refused, which can have taken the started settlement back. */
+  onFailed: (message: string) => Promise<void>;
 }): ReactNode {
   const t = useTranslation('core');
   const tr = useTranslation('returns');
@@ -66,7 +69,9 @@ export function UnfinishedSettlementCard({
       });
       await onFinished(settled);
     } catch (err) {
-      setError(err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed'));
+      const message = err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed');
+      setError(message);
+      await onFailed(message);
     } finally {
       setBusy(false);
     }

@@ -175,5 +175,6 @@ export function createReturnRefundsLookup(
     // Issue #2903 — the return of the order whose settlement was started and
     // not finished, which its first VAT invoice waits for.
     unfinishedSettlementFor: async (orderId) => (isPresent('returns') ? unfinished().findForOrder(orderId) : null),
+    returnsTimeZoneFor: async (salesChannelId) => (isPresent('returns') ? unfinished().timeZoneFor(salesChannelId) : 'UTC'),
   };
 }

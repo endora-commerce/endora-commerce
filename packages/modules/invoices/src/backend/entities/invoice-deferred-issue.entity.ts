@@ -14,7 +14,7 @@ import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
 @TransitivelyScoped('Order', 'orderId')
 @Entity({ tableName: 'invoice_deferred_issues' })
 export class InvoiceDeferredIssue {
-  [OptionalProps]?: 'returnCaseId' | 'returnReference' | 'createdAt';
+  [OptionalProps]?: 'returnCaseId' | 'returnReference' | 'refusalCode' | 'createdAt';
 
   @PrimaryKey({ type: 'uuid' })
   orderId!: string;
@@ -25,7 +25,11 @@ export class InvoiceDeferredIssue {
   @Property({ type: 'string', length: 64, nullable: true })
   returnReference?: string | null = null;
 
-  /** When the invoice was first due. */
+  /** Why the last attempt was refused once no return was in the way; `null` while one is. */
+  @Property({ type: 'string', length: 64, nullable: true })
+  refusalCode?: string | null = null;
+
+  /** When the invoice was first due: the day of its sale, whenever it is issued. */
   @Property({ type: 'datetime', onCreate: () => new Date() })
   createdAt: Date = new Date();
 }

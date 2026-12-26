@@ -21,7 +21,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/invoices/:id` | admin (`invoices:read`) | Invoice detail |
 | `GET /api/v1/admin/invoices/:id/pdf` | admin (`invoices:read`) | Download the PDF, rendered on demand |
 | `POST /api/v1/admin/orders/:orderId/invoices` | admin (`invoices:write`) | Issue a VAT invoice or a proforma (`kind`, optional `saleDate`, `paymentDueDate`); `201` with the invoice and the e-mail outcome |
-| `GET /api/v1/admin/orders/:orderId/deferred-invoice` | admin (`invoices:read`) | The order's automatic VAT invoice that waits for a return (`returnCaseId`, `returnReference`, `since`), or `null` |
+| `GET /api/v1/admin/orders/:orderId/deferred-invoice` | admin (`invoices:read`) | The order's automatic VAT invoice that waits for a return (`returnCaseId`, `returnReference`, `since`), with why it was refused once no return is in the way (`refusalCode`), or `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | admin (`invoices:write`) | Re-run the render to surface a template error; stores nothing |
 | `POST /api/v1/admin/invoices/:id/send-email` | admin (`invoices:write`) | (Re)send the invoice e-mail, optionally choosing `mode` (`attachment` / `link`) |
 | `GET /api/v1/admin/debit-notes` | admin (`invoices:read`) | List the debit notes, with `filter[orderId]` and `filter[returnCaseId]`; default limit 50, capped at 200; newest first, paged by `pagination.cursor` (see *Debit notes*) |
@@ -146,8 +146,12 @@ proforma is not refused. An automatic invoice is not lost: the order is recorded
 waiting (`invoice_deferred_issues`), the order page says which return it waits for,
 and the invoice is issued and e-mailed by itself once the return is finished, whatever
 `invoices.auto_issue.trigger_status` says by then. A check every fifteen minutes
-(`invoices.deferred.sweep`) covers a settlement that was dropped and an attempt that
-failed. An operator who issues the invoice first ends the wait, and so does an order
+(`invoices.deferred.sweep`), the longest waiting first, covers a settlement that was
+dropped and an attempt that failed. An invoice refused for another reason keeps
+waiting: the order page shows the reason, and the log names it once. Whenever it is
+issued, by itself or by an operator, its **sale date is the day it was due**, in the
+time zone of the order's returns (`returns.time_zone`), so a wait past the end of a
+month does not move the sale into the next; its issue date is the day it is issued. An operator who issues the invoice first ends the wait, and so does an order
 that turns out refunded in full. With `returns` off nothing waits.
 
 An **amount withheld on a return** — the operator approved less than the
@@ -433,7 +437,9 @@ by a correction).
 issued; see *Debit notes*).
 
 `InvoiceDeferredIssue` (`invoice_deferred_issues`: an order whose automatic VAT
-invoice waits for a return, deleted with the issue of the invoice).
+invoice waits for a return or was then refused, with the reason and the day it was
+due; deleted with the issue of the invoice). Rolling back the migration that added
+it drops the waiting invoices: issue those by hand.
 
 `InvoiceLine` (an immutable snapshot of one line at issuance). Its `lineKind`
 says what the line is: `goods`, `delivery`, `payment_surcharge`, `discount`,
@@ -539,7 +545,8 @@ issuance. Issuance with no operator in scope, such as a status change made by a
 background job, records the entry with no operator.
 
 An automatic invoice that starts to wait for a return is `invoice.auto_issue_deferred`,
-with the order and the return by id; a wait that ends with no invoice is
+with the order and the return by id, or the code of what refuses it once no return is
+in the way; a wait that ends with no invoice is
 `invoice.auto_issue_withdrawn`, with the code of the reason.
 
 Issuing a debit note is one entry, `debit_note.issued`, naming the note's
