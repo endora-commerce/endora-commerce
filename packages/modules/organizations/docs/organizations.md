@@ -26,7 +26,7 @@ writes need `customers:manage`, unless a row names another code.
 | `POST /api/v1/auth/customer/login` | anon | Customer login → sets `b2b_session` cookie; merges anonymous cart |
 | `POST /api/v1/auth/customer/logout` | customer | Destroy session |
 | `POST /api/v1/auth/password-reset/request` | anon | Always an empty 202, whether or not an account has the address. After the throttle the request is queued for every address and nothing else is done in the request; the worker process looks the address up and, when it belongs to an account, mints the token and sends the `customer_password_reset` e-mail with the reset link, on the storefront of the request's sales channel and under its language prefix |
-| `POST /api/v1/auth/password-reset/confirm` | anon | Redeem the emailed reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
+| `POST /api/v1/auth/password-reset/confirm` | anon | Redeem the emailed reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. It also verifies the address the link was sent to, and works only while the account has that address (see *Verifying a customer's e-mail address* below). |
 | `GET /api/v1/me` | customer | Current customer (with `organizationRole`, `permissions` and `preferredLanguage`, `null` while unknown) + their organization, plus `impersonation: { impersonatorAdminUserId }` when an admin is acting as the buyer |
 | `POST /api/v1/me/password` | customer | Change password (rejects wrong `currentPassword`). A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
 | `GET /api/v1/organizations/mine/members` | org administrator | List members, each with its `organizationRole` |
@@ -151,6 +151,17 @@ The e-mail is sent from the `organizations.email_verification.request` queue in
 the worker process, up to five times. A job carries the account, the sales
 channel and the language, never the address, the token or the link.
 
+A completed password reset verifies the address too, because its link was opened
+in the same mailbox: the account is verified as by its verification link, and a
+request to join a company that waits for the address is submitted. This covers
+the customer's own reset and one an administrator started. An account is
+recorded as verified once, with one `organization.verified.v1` event; a
+verification link opened later still answers that the address is verified. A
+reset link sets a password once and
+works only while the account has the address it was sent to: once the account has
+another one, the link is refused with `400 TOKEN_INVALID_OR_EXPIRED`, and the
+page offers to send a new one.
+
 **An unverified private customer can do everything a verified one can**: sign in,
 order and use the account. Accounts that were unverified before this version get
 no e-mail on their own; their owners use *Send again*. A first sign-in through an
@@ -172,8 +183,10 @@ is verified already.
   answers the sales channel an e-mail to a customer is written on when no request names one: the
   channel the Organization registered on, while it is connected to it and the channel is active,
   else the only active channel it is connected to, else the default one.
-- **Invitation link** — an invitation opens the shop of the sales channel it was sent on: that
-  channel's `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`.
+- **The channel of an invitation** — a company administrator's invitation is for the sales channel
+  they sent it on; one sent from the admin panel is for the company's own channel, by the rule above.
+  The e-mail uses that channel's template and default language, and its link opens that channel's
+  shop: its `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`.
 - **Password-reset dispatch** — the self-service reset request sends the
   `customer_password_reset` template, in the language of the request's sales
   channel, with a link to `/password-reset/confirm` on that channel's
@@ -1883,7 +1896,7 @@ field (`organization_admin` / `regular_user`) any more.
 - **Invitations.** An invitation names a role of the organization — its Member
   role when the request names none; a role of another organization is `404`.
   The invitation e-mail shows the role's label in the e-mail's language — the
-  system-default sales channel's default language while its primary language is
+  default language of its sales channel while its primary language is
   enabled on the Languages screen, else English (a custom role's own name). The pending list leaves out accepted, revoked and
   expired invitations.
 - **Invitations to an address already in use.** An address that belongs to a

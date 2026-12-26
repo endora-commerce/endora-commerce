@@ -32,6 +32,7 @@ function stubFetch(): void {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  vi.restoreAllMocks();
 });
 
 describe('getActiveMegamenu (feature 168)', () => {
@@ -50,5 +51,33 @@ describe('getActiveMegamenu (feature 168)', () => {
     const call = calls[0]!;
     expect((call.init.headers as Record<string, string> | undefined)?.['Cookie']).toBeUndefined();
     expect(call.init.next).toEqual({ revalidate: 60, tags: [MEGAMENU_STOREFRONT_CACHE_TAG] });
+  });
+
+  describe('a menu that is not served (issue #3270)', () => {
+    const answer = (status: number, code: string): void => {
+      globalThis.fetch = vi.fn(async () =>
+        Response.json({ error: { code, message: code } }, { status }),
+      ) as unknown as typeof fetch;
+    };
+
+    it.each([
+      ['a signed-out visitor', {}],
+      ['a session that has ended', { viewerSession: 'ended' }],
+    ])('a closed channel refusing %s is no fault: no menu, nothing in the log', async (_who, viewer) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      answer(403, 'SALES_CHANNEL_SIGN_IN_REQUIRED');
+      expect(await getActiveMegamenu({ locale: 'pl-PL', ...viewer })).toBeNull();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [500, 'INTERNAL'],
+      [403, 'FORBIDDEN'],
+    ])('a real failure (%i %s) is still logged', async (status, code) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      answer(status, code);
+      expect(await getActiveMegamenu({ locale: 'pl-PL' })).toBeNull();
+      expect(warn).toHaveBeenCalledOnce();
+    });
   });
 });

@@ -126,22 +126,35 @@ describe('links to the shop open the shop of their own channel (issue #3206)', (
     expect(await port.mailChannelIdFor(organizationId)).toBe(en.id);
   });
 
-  it.each([
-    ['one channel', () => pl, 'https://pl.example.test/shop/pl/'],
-    ['another channel', () => en, 'https://en.example.test/en/'],
-    ['a channel without an address', () => bare, `${DEPLOYMENT}/pl/`],
-  ])('an invitation sent on %s opens its shop', async (_case, channel, start) => {
-    const { organizationId } = await customer(null, [channel()]);
+  const invite = async (organizationId: string, requestChannel: SalesChannel) => {
     const invited = `links-invited-${stamp}-${seq++}@example.test`;
     const res = await h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/organizations/${organizationId}/members/invite`,
       cookies: ADMIN,
-      headers: { 'x-sales-channel': channel().code },
+      headers: { 'x-sales-channel': requestChannel.code },
       payload: { email: invited },
     });
     expect(res.statusCode, res.body).toBe(201);
-    expect(sent.find((message) => message.to === invited)?.text).toContain(start);
+    return sent.find((message) => message.to === invited);
+  };
+
+  it.each([
+    ['the channel the company registered on', () => [pl, [pl, en]] as const, 'https://pl.example.test/shop/pl/invitations/', 'pl'],
+    ['its only channel', () => [null, [en]] as const, 'https://en.example.test/en/invitations/', 'en'],
+    ['a channel without an address', () => [bare, [bare]] as const, `${DEPLOYMENT}/pl/invitations/`, 'pl'],
+  ])('an invitation an operator sends is for %s, whatever channel the request names', async (_case, channels, start, language) => {
+    const { adminI18nService } = h.container.cradle as unknown as {
+      adminI18nService: { translate(moduleId: string, key: string, language: string): Promise<string> };
+    };
+    const role = await adminI18nService.translate('organizations', 'organizationRoles.member.name', language);
+    const [registered, connected] = channels();
+    const { organizationId } = await customer(registered, [...connected]);
+    for (const requestChannel of [pl, en]) {
+      const message = await invite(organizationId, requestChannel);
+      expect(message?.text).toContain(start);
+      expect(message?.text).toContain(role);
+    }
   });
 
   it.each([

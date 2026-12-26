@@ -149,7 +149,7 @@ export const manifest = defineModuleManifest({
   // rather than a flip-time refusal.
   dependencies: [
     // `_i18n` owns `adminI18nService`, from which the in-code order
-    // confirmation takes its sentences in the channel's language (issue #95).
+    // confirmation takes its sentences in the order's language (issue #95).
     // It declares `activation.nonDeactivatable`, so the edge costs no operator
     // an activation control.
     '_i18n',

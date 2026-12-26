@@ -1457,6 +1457,14 @@ export const ERROR_CODES = {
   PRODUCT_FEED_SLUG_TAKEN: 'PRODUCT_FEED_SLUG_TAKEN',
   /** 422 — `product_feeds.taxonomy_fetch_cron` was given a value that is not a 5-field cron expression. */
   PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID: 'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID',
+  /**
+   * 400 — a feed's schedule can never run (issue #3271): a field out of range,
+   * a step below 1, a reversed range, a day no chosen month has, or not five
+   * numeric fields. `details.field` is `schedule.cron`, `details.code` the
+   * `CronExpressionProblemCode` naming what is wrong, `details.cronField`
+   * the cron field it is in.
+   */
+  PRODUCT_FEED_SCHEDULE_INVALID: 'PRODUCT_FEED_SCHEDULE_INVALID',
 
   /**
    * A price binding named a price list that does not exist. Named after the

@@ -8,6 +8,7 @@ import {
   CREDIT_LIMIT_WEBHOOK_EVENT_TYPES,
   type CreditAvailabilityReadPort,
   type CreditLimitReadPort,
+  type CreditTopupReadPort,
   type OrderReadPort,
   type OrganizationDetailsPort,
   type OrganizationPermissionPort,
@@ -17,6 +18,7 @@ import {
 import { CreditLimitService, type CreditLimitEventBus } from './services/credit-limit-service.js';
 import { CreditLimitReadService } from './services/credit-limit-read.js';
 import { CreditTopupProvider } from './services/credit-topup.js';
+import { CreditTopupReadService } from './services/credit-topup-read-port.js';
 import { CreditAvailabilityReadService } from './services/credit-availability-read.js';
 import { registerCreditLimitsRoutes } from './routes.js';
 import { CreditLimit } from './entities/credit-limit.entity.js';
@@ -169,6 +171,12 @@ export function registerModule(ctx: ModuleContext): void {
         return new CreditTopupProvider(() => creditLimitService);
       })
       .singleton(),
+  );
+
+  // Issue #2903 — whether a return case was already credited.
+  ctx.di.providePort<CreditTopupReadPort>(
+    'creditTopupReadPort',
+    ctx.asFunction(({ emFactory }: CreditLimitsCradle) => new CreditTopupReadService(emFactory)).singleton(),
   );
 
   ctx.routes(async (app) => {
