@@ -175,7 +175,8 @@ describe('DictionaryPage — a dictionary.read role (issue #3238)', () => {
     await userEvent.setup().click(screen.getByRole('menuitem', { name: DICT['action.view']! }));
     expect(screen.getByLabelText(DICT['field.nativeLabel']!)).toHaveAttribute('readonly');
     expect(screen.queryByRole('button', { name: DICT['action.save']! })).toBeNull();
-    expect(screen.queryAllByRole('button', { name: DICT['action.makePrimary']! })).toEqual([]);
+    // Each Set as primary is named after its country (`action.makePrimaryNamed`).
+    expect(screen.queryAllByRole('button', { name: new RegExp(`^${DICT['action.makePrimary']!}`) })).toEqual([]);
     const linked = screen.getAllByRole('checkbox').filter((box) => box.closest('.max-h-72'));
     expect(linked.length).toBeGreaterThan(0);
     for (const box of linked) expect(box).toBeDisabled();

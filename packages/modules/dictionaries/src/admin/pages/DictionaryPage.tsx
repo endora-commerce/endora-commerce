@@ -3,6 +3,7 @@ import { Globe2, Languages, Plus, WalletCards } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, PageHeader, TabPanel, Tabs, type TabItem } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useAuth } from '@endora-commerce/admin-kit/lib';
 import { CountriesTab } from '../tabs/CountriesTab.js';
 import { CurrenciesTab } from '../tabs/CurrenciesTab.js';
 import { LanguagesTab } from '../tabs/LanguagesTab.js';
@@ -30,9 +31,15 @@ export function normalizeDictionaryTab(value: string | null): DictionaryTab {
  * "Add currency", "Add language" — as every list page does, instead of a
  * second one in the tab's card (issue #1562, UX audit WORK-13). While that
  * dictionary is empty its empty state carries the Add and the header none.
+ *
+ * Issue #3238 — a role holding `dictionary.read` and not `dictionary.write`
+ * opens the same screen and is offered no write: no Add here, and each tab
+ * hides its own.
  */
 export function DictionaryPage(): ReactNode {
   const t = useTranslation('dictionaries');
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission('dictionary.write');
   const [params, setParams] = useSearchParams();
   const active = normalizeDictionaryTab(params.get('tab'));
 
@@ -52,7 +59,7 @@ export function DictionaryPage(): ReactNode {
 
   const activeTab = TABS.find((tab) => tab.value === active) ?? TABS[0]!;
   const add =
-    emptyTab === active ? undefined : (
+    !canWrite || emptyTab === active ? undefined : (
       <Button className="min-h-11 sm:min-h-9" onClick={(): void => tabRef.current?.create()}>
         <Plus aria-hidden="true" />
         {t(activeTab.addKey)}
@@ -79,9 +86,9 @@ export function DictionaryPage(): ReactNode {
       />
 
       <TabPanel idBase="dictionary" value={active}>
-        {active === 'countries' ? <CountriesTab ref={tabRef} onEmptyChange={onEmptyChange} /> : null}
-        {active === 'currencies' ? <CurrenciesTab ref={tabRef} onEmptyChange={onEmptyChange} /> : null}
-        {active === 'languages' ? <LanguagesTab ref={tabRef} onEmptyChange={onEmptyChange} /> : null}
+        {active === 'countries' ? <CountriesTab ref={tabRef} onEmptyChange={onEmptyChange} canWrite={canWrite} /> : null}
+        {active === 'currencies' ? <CurrenciesTab ref={tabRef} onEmptyChange={onEmptyChange} canWrite={canWrite} /> : null}
+        {active === 'languages' ? <LanguagesTab ref={tabRef} onEmptyChange={onEmptyChange} canWrite={canWrite} /> : null}
       </TabPanel>
     </>
   );
