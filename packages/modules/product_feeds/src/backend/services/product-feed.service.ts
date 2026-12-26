@@ -25,7 +25,8 @@ import {
   type ProductFeedSelectionWriteGuard,
   type StoredFeedSelection,
 } from '../product-visibility-refusal.js';
-import { isValidCronExpression, isValidTimezone } from './cron-expression.js';
+import { cronExpressionProblem, isValidTimezone } from './cron-expression.js';
+import { scheduleInvalidError } from './schedule-refusal.js';
 import { decryptFeedToken } from './token-secret-codec.js';
 import {
   makeCreateFeedCommand,
@@ -248,13 +249,15 @@ export class ProductFeedService {
     if ((cron === null) !== (tz === null)) {
       throw fieldError('schedule', 'needs both a cron expression and a timezone, or neither');
     }
-    // The contract's regex is grammatical only, so `60 * * * *` reaches here.
-    // Refusing it now is the difference between an operator seeing an error and
+    // The write schema already refuses a schedule that can never run (issue
+    // #3271); this is the same rule for a caller that reaches the service past
+    // it. Refusing it is the difference between an operator seeing an error and
     // an operator seeing a saved schedule that silently never fires (FR-031).
     // An expression the feed already holds passes unchanged, so a feed saved
     // before a rule was added can still be edited.
-    if (cron !== null && cron !== current?.scheduleCron && !isValidCronExpression(cron)) {
-      throw fieldError('schedule', 'is not a valid 5-field cron expression');
+    if (cron !== null && cron !== current?.scheduleCron) {
+      const problem = cronExpressionProblem(cron);
+      if (problem !== null) throw scheduleInvalidError(problem);
     }
     if (tz !== null && !isValidTimezone(tz)) {
       throw fieldError('schedule', 'names a timezone this installation does not know');

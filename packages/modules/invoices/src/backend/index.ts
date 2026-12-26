@@ -21,6 +21,8 @@ import type {
   InvoicePdfPort,
   OrderTransferDetailsPort,
   InvoiceReadPort,
+  IssuedCorrectionReadPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrganizationPermissionPort,
   PaymentAttemptStatus,
@@ -56,13 +58,13 @@ import { InvoicePdfBlockRegistry } from './services/invoice-pdf-block-registry.j
 import { InvoiceAttachmentFetchRegistry } from './services/invoice-attachment-fetch-registry.js';
 import { InvoicePlacementApplyService } from './services/invoice-placement-apply-port.js';
 import { InvoiceCopyHostService } from './services/invoice-copy-host.service.js';
+import { IssuedCorrectionReadService } from './services/issued-correction-read-port.js';
 import { InvoiceReadService, createInvoicePdfPort } from './services/invoice-read-port.js';
 import type { InvoiceNumberGenerator } from './services/invoice-number-generator.js';
 import { NumberingConfigurationService } from './services/numbering-configuration.js';
 import { createNumberingPatternValidator } from './services/numbering-write-validator.js';
 import {
   createAssetImageLoader,
-  createChannelLanguageResolver,
   createChannelUrlFactsResolver,
   createRecipientEmailResolver,
   createReturnRefundsLookup,
@@ -90,7 +92,7 @@ import {
  * **`InvoicesBridge` is gone** (`specs/110-instance-repository/` T118c). Six
  * options used to be one contributed object — naming the acting admin,
  * resolving the calling customer, finding the transactional e-mail sender and a
- * recipient address, picking a channel's language, and loading logo bytes from
+ * recipient address, picking the e-mail's language, and loading logo bytes from
  * `assets_library` — written as closures in `backend/src/composition.ts` and
  * again in `backend/test/helpers/test-server.ts`. Re-derived member by member,
  * none was a composition's answer to give:
@@ -102,8 +104,8 @@ import {
  *    `transactionalEmailSenderAccessor`, an accessor because that module
  *    announces its sender later than this one composes;
  *  - the recipient address is `customer_accounts`' published record, the
- *    channel's language a read of the platform's own entity, and the logo bytes
- *    `assets_library`' `assetReadPort` — all three in
+ *    order's language `orders`' `orderEmailLanguagePort`, and the logo bytes
+ *    `assets_library`' `assetReadPort` — the first and the last in
  *    `services/cross-module-context.ts`, so the mappings are testable with
  *    nothing composed.
  *
@@ -273,7 +275,7 @@ export function registerModule(ctx: ModuleContext): void {
           resolveRecipientEmail: createRecipientEmailResolver(
             lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           ),
-          resolveLanguage: createChannelLanguageResolver(emFactory),
+          resolveLanguage: (order) => lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort').languageOf(order),
           channelUrlFactsFor: createChannelUrlFactsResolver(emFactory),
           loadAssetImage: createAssetImageLoader(lazyPort<AssetReadPort>(ctx, 'assetReadPort')),
           // `specs/152-compare-pdf-template/` — every invoice PDF is produced
@@ -379,6 +381,12 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<InvoiceReadPort>(
     'invoiceReadPort',
     ctx.asFunction(({ emFactory }: InvoicesCradle) => new InvoiceReadService(emFactory)).singleton(),
+  );
+
+  // Issue #2903 — what the correction issued under a key credits, line by line.
+  ctx.di.providePort<IssuedCorrectionReadPort>(
+    'issuedCorrectionReadPort',
+    ctx.asFunction(({ emFactory }: InvoicesCradle) => new IssuedCorrectionReadService(emFactory)).singleton(),
   );
 
   ctx.di.providePort<ErpSaleDocumentWritePort>(

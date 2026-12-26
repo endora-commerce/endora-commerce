@@ -279,6 +279,28 @@ On the Settings tab, choose a preset (hourly, every 4 hours, daily, …) or **Cu
 cron expression and an IANA timezone. A custom expression is echoed back in plain language ("Every 4
 hours, at minute 0") and the next occurrence is always shown.
 
+A custom expression is five numeric fields separated by single spaces: minute (0–59), hour (0–23),
+day of month (1–31), month (1–12) and day of week (0–7, where both 0 and 7 are Sunday). Each field
+is `*`, a number, a range `a-b`, a step `*/n`, `a/n` or `a-b/n`, or a list of these separated by
+commas. Month and day names such as `JAN` or `MON` are not accepted. A step may be larger than the
+field (`*/90` in the minute runs at minute 0). A schedule that can never run is refused when it is
+saved, and the message names the field that is wrong, for example "The hour must be between 0 and
+23.":
+
+- a value outside its field's range;
+- a step of 0;
+- a range whose start is above its end, such as `5-1`;
+- a day of the month that none of the chosen months has, such as `30 2` (30 February). With a day
+  of the week the day of the month is only an alternative, so `0 0 31 4,6 1` runs on the Mondays of
+  April and June. The scheduler reads a day of week that expands to eight values (`*`, `0-7`,
+  `1-7`, `*/1`) as every day, and then the day of the month decides alone; `0-6` is a restriction
+  like any other.
+
+A feed saved before these schedules were refused may still hold one. It loads and lists as before
+and never runs on schedule. Its Settings tab shows the schedule as not valid, with the reason, and
+says that it never runs; you can save the rest of the feed without changing it. Choose a valid
+schedule to make the feed run again.
+
 - A tick that arrives while the previous run is still going is **skipped, with a reason** — never
   queued behind it. Skipped ticks appear greyed in the run list.
 - The admin warns when a feed's average run duration approaches its interval.
@@ -571,9 +593,9 @@ Contracts live in `packages/contracts/src/product-feeds.ts`; the admin layer is
 ### Refusals of the feed form
 
 A field that names nothing — a template, a sales channel, a price list or a language code with no
-row behind it — and a schedule that does not parse are answered `400 VALIDATION_FAILED` with
-`details.field`. Three refusals are about the installation's state rather than the request, and
-have their own codes. Each also carries `details.field`, so the form can place the sentence under
+row behind it — is answered `400 VALIDATION_FAILED` with `details.field`. A schedule that can never
+run has its own code, described below. Three refusals are about the installation's state rather
+than the request, and have their own codes. Each also carries `details.field`, so the form can place the sentence under
 the field, and the operator reads it in their own language:
 
 | Route | Code | When | `details` |
@@ -585,6 +607,17 @@ the field, and the operator reads it in their own language:
 All three were `400 VALIDATION_FAILED` with an English `field: message` text until issue #631. The
 module declares these three codes itself. Its older `PRODUCT_FEED_*` codes are declared by
 `catalog`.
+
+A schedule that can never run (see [Scheduling](#scheduling)) is answered
+`400 PRODUCT_FEED_SCHEDULE_INVALID` on `POST /api/v1/admin/product-feeds` and `PATCH …/:id`. The
+message names the field that is wrong, in the operator's language. `details` carries
+`field: "schedule.cron"`, `code` and, unless the expression is not five numeric fields,
+`cronField` (`minute`, `hour`, `dayOfMonth`, `month` or `dayOfWeek`). `code` is one of
+`invalid_cron_expression`, `<field>_out_of_range`, `<field>_step_below_one`,
+`<field>_range_reversed` (where `<field>` is `minute`, `hour`, `day_of_month`, `month` or
+`weekday`) and `date_never_occurs`. A `PATCH` that sends back the schedule a feed already holds,
+unchanged, is accepted even when that schedule can never run. Until issue #3271 these refusals were
+`400 VALIDATION_FAILED` with an English `schedule: …` text that named no field.
 
 ### The generation pipeline
 

@@ -378,6 +378,7 @@ export default async function RootLayout({
                   megamenu={megamenu}
                   user={me}
                   salesChannelCode={ctx.salesChannelCode}
+                  signInRequired={!anonymousAccess && me === null}
                   modules={modules}
                   unreadNotificationCount={unreadNotificationCount}
                   languageSwitcher={<PageLocaleSwitcher label={t('header.language')} homeLabel={t('nav.home')} />}

@@ -207,6 +207,27 @@ describe('price surface — a changed category', () => {
     await expectOrderIsLive(ids);
   });
 
+  it.each<['hidden' | 'shown', number]>([
+    ['hidden', 1],
+    ['shown', 0],
+  ])('a deleted category keeps its rank among the display modes: %s wins', async (winner, order) => {
+    const categoriesOf = await contested();
+    const { both, ids } = categoriesOf;
+    const onSurface = async (): Promise<boolean> => (await stored()).some((r) => (r as { product_id: string }).product_id === both);
+    if (order === 0) {
+      await system(() => categories.update(categoriesOf.shown, { sortOrder: order }));
+      await settlePriceSurface(h);
+    }
+    expect(await onSurface()).toBe(winner === 'shown');
+    await system(() => categories.delete(categoriesOf[winner]));
+    // Its assignments and its mode stay, so nothing moves: the cards say so, and a full rebuild does.
+    expect(await marked()).toEqual([]);
+    await expectOrderIsLive(ids);
+    await rebuild();
+    expect(await onSurface()).toBe(winner === 'shown');
+    await expectOrderIsLive(ids);
+  });
+
   it('so does moving a category above one of them', async () => {
     const { parent, shown, both, ids } = await contested();
     const middle = await category();

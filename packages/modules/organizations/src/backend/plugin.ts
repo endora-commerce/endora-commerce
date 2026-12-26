@@ -16,7 +16,6 @@ import type {
   EmailMailerPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
-  TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { OrganizationModerationService } from './services/organization-moderation-service.js';
@@ -30,7 +29,7 @@ import {
   type RegistrationRegistryLookup,
 } from './services/registration-service.js';
 import { EmailVerificationService, type EmailVerificationJoinRequests } from './services/email-verification-service.js';
-import { InvitationService } from './services/invitation-service.js';
+import { InvitationService, type InvitationServiceDeps } from './services/invitation-service.js';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './services/org-template-email.js';
 import type {
   AuditPort,
@@ -120,13 +119,8 @@ export interface OrganizationsModuleOptions {
    */
   organizationRoles: OrganizationRoleReadPort;
   customerAccountRoles: CustomerAccountRoleCommandPort;
-  /**
-   * The language the template invitation e-mail is sent in — the
-   * system-default sales channel's, as `templateEmailPort` resolves it, reduced
-   * to an enabled translation language (issue #2457) — for the role label it
-   * shows (#667, FR-008).
-   */
-  resolveEmailLanguage: () => Promise<TranslationLanguage>;
+  /** The channel an operator's invitation is sent for: the company's own (issue #3206). */
+  companyChannel: NonNullable<InvitationServiceDeps['companyChannel']>;
   emFactory: () => EntityManager;
   eventBus: EventBus;
   requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
@@ -338,7 +332,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       events: options.eventBus as OrganizationEventBus,
       templateEmail: orgTemplateEmail,
       ...(options.translate ? { translate: options.translate } : {}),
-      resolveEmailLanguage: options.resolveEmailLanguage,
+      companyChannel: options.companyChannel,
       // 189 D-296.15 — the caller grant the account create is claimed with.
       buyerSelfService: options.buyerSelfServiceGrants.invitationAccountCreate,
     });
