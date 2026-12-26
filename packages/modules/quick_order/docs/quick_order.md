@@ -26,8 +26,9 @@ normalized to the same row model and validated against the catalog:
 - Cells may be separated by commas, semicolons or tabs: the import uses the
   separator with which the header row names both required columns, so a
   spreadsheet saved as CSV with semicolons reads as one saved with commas.
+  Blank lines, a byte order mark and Excel's first line `sep=;` are passed over.
 - A file without a usable header row answers `summary.missingHeader: true`, and
-  each of its rows is rejected as `malformed_row`. The buyer's and the
+  each of its rows, the first one included, is rejected as `malformed_row`. The buyer's and the
   operator's previews then ask for a first row naming `sku` and `quantity`,
   separated the same way as the rows.
 - The response partitions rows into `recognized` + `rejected` (each with a
