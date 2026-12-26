@@ -158,7 +158,8 @@ in a moment.
 The import is one audited change (`catalog.categories.import`); its record counts the keys written
 and the keys refused. Every existing category whose keys, name, parent, order or visibility changed is
 announced once, as a save in the category editor is, so the storefront, the menus, the search index and
-the sitemaps pick up the change. A row that repeats what the category already holds announces nothing.
+the sitemaps pick up the change. Every category the file creates is announced once too. A row that
+repeats what the category already holds announces nothing.
 
 ## The URL redirects import
 
