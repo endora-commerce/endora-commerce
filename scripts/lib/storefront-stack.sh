@@ -84,7 +84,8 @@ storefront_stack_require_free_ports() {
 storefront_stack_boot_backend() {
   storefront_stack_say 'booting the backend…'
   # The browser asks the backend for search suggestions itself, so its origin has to be allowed.
-  setsid bash -c "cd '$REPO_ROOT/backend' && PORT=$BACKEND_PORT CORS_ALLOWED_ORIGINS='$STOREFRONT_URL' exec pnpm exec tsx src/index.ts" > "$WORK/backend.log" 2>&1 &
+  # `STOREFRONT_BASE_URL`: a channel with no storefront address advertises no sitemap (issue #3429).
+  setsid bash -c "cd '$REPO_ROOT/backend' && PORT=$BACKEND_PORT STOREFRONT_BASE_URL='$STOREFRONT_URL' CORS_ALLOWED_ORIGINS='$STOREFRONT_URL' exec pnpm exec tsx src/index.ts" > "$WORK/backend.log" 2>&1 &
   BACKEND_PID=$!
   local up=no
   for _ in $(seq 1 120); do

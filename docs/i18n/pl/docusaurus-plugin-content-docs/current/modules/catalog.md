@@ -24,7 +24,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
 | `GET /api/v1/catalog/products` | storefront / klucz API | Lista, wyszukiwanie i filtrowanie produktów w aktywnym kanale sprzedaży; `?page=` odczytuje jedną numerowaną stronę w domyślnej kolejności — zob. [Numerowane strony](#numbered-pages) |
-| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Szczegóły produktu (bez kwoty, gdy tryb wyświetlania cen oglądającego to *Żaden*); `?include=content` dodaje treść Page Buildera produktu ([Treść produktu](./catalog/product-content.md)) |
+| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Szczegóły produktu (bez kwoty, gdy tryb wyświetlania cen oglądającego to *Żaden*); `?include=content` dodaje treść Page Buildera produktu ([Treść produktu](./catalog/product-content.md)); `?formerSlug=accept` znajduje go także po kluczu globalnym, który miał wcześniej ([Bloki zachowują produkt](./catalog/url-keys-and-redirects.md#blocks-keep-the-product)) |
 | `GET /api/v1/catalog/categories` | storefront | Zagnieżdżone drzewo kategorii |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | Treść strony jednej kategorii, dobrana do języka wywołującego |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów pokazywanych przez listę obok: produktów widocznych dla wywołującego, zawężonych tymi samymi `q`, `filter[category]` i `filter[attr.<key>]` co w `GET /api/v1/catalog/products` — zob. [Liczniki filtrów](#facet-counts) |
@@ -568,7 +568,9 @@ Dla integracji `GET /api/v1/admin/catalog/products` i
 `out`) — na liście jako parametry zapytania, a w `resolve-ids` jako pola treści żądania. Błędna
 wartość daje `400 VALIDATION_FAILED` ze wskazaniem pola. Lista zwraca obok strony pole
 `stockFilterAvailable`: `false`, gdy moduł Magazyn jest wyłączony, a wtedy żądanie z `stock` daje
-`503 MODULE_DISABLED` zamiast pominąć filtr. Kształty to `adminProductListFiltersSchema`
+`503 MODULE_DISABLED` zamiast pominąć filtr. Sama lista przyjmuje też `slugs`: najwyżej 50 kluczy globalnych
+oddzielonych przecinkami; zob. [Bloki zachowują produkt](./catalog/url-keys-and-redirects.md#blocks-keep-the-product).
+Kształty to `adminProductListFiltersSchema`
 i `resolveProductIdsRequestSchema` w `@endora-commerce/contracts`.
 
 ### Według wartości atrybutu {#by-attribute-value}
