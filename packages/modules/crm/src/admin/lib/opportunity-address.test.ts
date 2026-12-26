@@ -214,7 +214,8 @@ describe('where a link to an Opportunity leads', () => {
   const classic = { id: OPP };
   const quotes = { id: OPP, quoteRequest: { id: QUOTE, businessId: 'RFQ-0042' } };
   const everything = (): boolean => true;
-  const noQuotes = (code: string): boolean => code !== 'rfqs:handle';
+  const noQuotes = (code: string): boolean => code !== 'rfqs:handle' && code !== 'rfqs:read';
+  const readsQuotes = (code: string): boolean => code === 'rfqs:read';
 
   it('leads a classic Opportunity to its own page, with the tab and the Event asked for', () => {
     expect(opportunityHref(classic, noQuotes)).toBe(`/crm/opportunities/${OPP}`);
@@ -235,6 +236,10 @@ describe('where a link to an Opportunity leads', () => {
     // The overview and links have no place on the quote page; a contributed tab keeps its id.
     expect(opportunityHref(quotes, everything, { tab: 'links' })).toBe(`/quote-requests/${QUOTE}`);
     expect(opportunityHref(quotes, everything, { tab: 'tasks' })).toBe(`/quote-requests/${QUOTE}?tab=tasks`);
+  });
+
+  it('issue #3238 — leads a reader holding rfqs:read alone to the quote page', () => {
+    expect(opportunityHref(quotes, readsQuotes)).toBe(`/quote-requests/${QUOTE}`);
   });
 
   it("gives no link to a reader who may not open quotes (A-4), and names the quote's number", () => {

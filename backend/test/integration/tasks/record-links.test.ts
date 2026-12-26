@@ -237,6 +237,29 @@ describe('tasks — links to Opportunities, Orders and Quote Requests (US6)', ()
     expect((await link(task.id, 'order', order.id, noCrm.cookies)).status).toBe(201);
   });
 
+  it('issue #3238 — names a linked Quote Request to rfqs:read; linking one, and its picker, still ask for rfqs:handle', async () => {
+    const quoteViewer = await seedCrmAdmin(h.em(), 'links-quote-viewer', ['tasks:read', 'tasks:write', 'rfqs:read']);
+    try {
+      const linked = await create({ title: 'About a quote', links: [{ kind: 'quote_request', id: quote.id }] });
+      const seen = await read(linked.id, quoteViewer.cookies);
+      expect(seen.links.map((l) => [l.kind, l.recordId, l.available, l.label])).toEqual([
+        ['quote_request', quote.id, true, quote.businessId],
+      ]);
+
+      const own = await create({ title: 'Mine, no quote', assigneeIds: [] }, quoteViewer.cookies);
+      refusal(
+        await call('POST', `/${own.id}/links`, { kind: 'quote_request', id: quote.id }, quoteViewer.cookies),
+        422,
+        'TASK_LINK_INVALID',
+      );
+      const picker = await call('GET', `/lookups/records?kind=quote_request&q=${quote.businessId}`, undefined, quoteViewer.cookies);
+      expect(picker.statusCode, picker.body).toBe(200);
+      expect(TaskRecordLookupResponseSchema.parse(picker.json()).data).toEqual([]);
+    } finally {
+      quoteViewer.undo();
+    }
+  });
+
   it('refuses a reader without tasks:write (403), and a Task the caller may not see (404)', async () => {
     const task = await create({ title: 'Read only' });
     refusal(await call('POST', `/${task.id}/links`, { kind: 'order', id: order.id }, reader.cookies), 403, 'FORBIDDEN');
