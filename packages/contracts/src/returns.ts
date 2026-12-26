@@ -1707,9 +1707,10 @@ export interface CreditTopupInput {
   /**
    * The returned order while it is still owed on a credit limit
    * (`OrderReturnContext.owedOnCreditLimit`), else `null` (issue #3377). What is
-   * owed for it goes down before anything else happens with the amount.
+   * owed for it goes down before anything else happens with the amount. Left
+   * out, nothing is lowered.
    */
-  owedOrderId: string | null;
+  owedOrderId?: string | null;
 }
 
 /**

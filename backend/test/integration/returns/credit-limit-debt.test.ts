@@ -32,10 +32,12 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
   beforeEach(() =>
     inScope(async () => {
       const em = h.em().fork();
-      await em.getConnection().execute('delete from credit_limit_return_topups');
-      await em.nativeDelete(CreditLimitReservation, {});
-      await em.nativeDelete(CreditLimit, {});
-      em.create(CreditLimit, { organizationId: TEST_ORGANIZATION_ID, grantedAmount: '1000.00', currency: 'PLN' });
+      const granted = { grantedAmount: '1000.00', currency: 'PLN' };
+      const limit = await em.findOne(CreditLimit, { organizationId: TEST_ORGANIZATION_ID });
+      if (limit) {
+        Object.assign(limit, granted);
+        await em.nativeUpdate(CreditLimitReservation, { creditLimitId: limit.id }, { status: 'released' });
+      } else em.create(CreditLimit, { organizationId: TEST_ORGANIZATION_ID, ...granted });
       await em.flush();
     }),
   );
