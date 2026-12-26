@@ -816,7 +816,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
     const context = (await cradle.orderReturnContextPort.getReturnContext(order.id))!;
     expect([context.vatMethod, context.productsPaidTotal]).toEqual([null, '40.80']);
     const refunds = caseDefaultRefunds({
-      vatMethod: context.vatMethod,
+      vatMethod: null,
       productsPaidTotal: context.productsPaidTotal,
       discountTotal: context.discountTotal,
       orderLines: context.lines.map((l) => ({
