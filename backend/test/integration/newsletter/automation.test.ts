@@ -79,6 +79,11 @@ describe('newsletter automations (US4)', () => {
       enqueueStep: async (runId, stepIndex, delayMs) => {
         pending.push({ runId, stepIndex, delayMs });
       },
+      // What the worker of the resume queue does.
+      enqueueResume: (automationId) => svc.resumeRuns(automationId),
+      requeueStep: async (runId, stepIndex) => {
+        pending.push({ runId, stepIndex, delayMs: 0 });
+      },
     });
   });
   afterEach(async () => {
@@ -484,6 +489,80 @@ describe('newsletter automations (US4)', () => {
       await drain();
       expect(subjects()).toEqual(['A', 'B']);
       expect((await runOf(runId)).status).toBe('completed');
+    });
+
+    describe('a step whose job was lost (issue #3185)', () => {
+      const MINUTES = 1 / (24 * 60);
+
+      it('is queued again once it is overdue, and sent once', async () => {
+        const { runId } = await waiting();
+        pending = [];
+        await pass(runId, 3);
+        await svc.requeueLostSteps();
+        expect(pending.filter((job) => job.runId === runId)).toEqual([]);
+
+        await pass(runId, 1);
+        await svc.requeueLostSteps();
+        // The lost job turns up after all: two jobs for one step.
+        expect(pending).toContainEqual({ runId, stepIndex: 2, delayMs: 0 });
+        pending.push({ runId, stepIndex: 2, delayMs: 0 });
+        await drain();
+        expect(subjects()).toEqual(['A', 'B']);
+        expect((await runOf(runId)).status).toBe('completed');
+        await svc.requeueLostSteps();
+        expect(pending).toEqual([]);
+      });
+
+      it('is queued again when it is the first one', async () => {
+        const runId = (await svc.enrol(await makeActive(), await subscriber()))!;
+        pending = [];
+        await svc.requeueLostSteps();
+        expect(pending).toEqual([]);
+        await svc.requeueLostSteps(new Date(Date.now() + 16 * MINUTES * DAY));
+        expect(pending).toContainEqual({ runId, stepIndex: 0, delayMs: 0 });
+      });
+
+      it('is left alone while the automation is paused', async () => {
+        const { aid, runId } = await waiting();
+        await pause(aid);
+        pending = [];
+        await pass(runId, 5);
+        await svc.requeueLostSteps();
+        await svc.resumeRuns(aid);
+        expect(pending).toEqual([]);
+      });
+
+      it('activates when the queue cannot be reached, and queues the due step afterwards', async () => {
+        const { aid, runId } = await waiting();
+        await pause(aid);
+        pending = [];
+        await pass(runId, 5);
+        const { deps } = svc as unknown as { deps: { enqueueResume: unknown } };
+        deps.enqueueResume = async () => {
+          throw new Error('Redis is away');
+        };
+        expect((await activate(aid)).status).toBe('active');
+        expect(pending).toEqual([]);
+        await svc.requeueLostSteps();
+        await drain();
+        expect(subjects()).toEqual(['A', 'B']);
+      });
+    });
+
+    it('sends a step that is stored without an id, once (issue #3185)', async () => {
+      const aid = await makeActive('once', [send('A'), wait(3), send('B')]);
+      await db.em().execute(
+        `update "newsletter_automations" set "steps" = (select jsonb_agg(s - 'id') from jsonb_array_elements("steps") s) where "id" = ?`,
+        [aid],
+      );
+      db.em().clear();
+      const runId = (await svc.enrol(aid, await subscriber()))!;
+      await svc.processStep(runId, 0);
+      // As when the worker stopped between the e-mail and the step after it.
+      await db.em().execute(`update "newsletter_automation_runs" set "current_step" = 0 where "id" = ?`, [runId]);
+      db.em().clear();
+      await svc.processStep(runId, 0);
+      expect(subjects()).toEqual(['A']);
     });
 
     it('keeps the time of a delay that ends after the activation', async () => {

@@ -93,6 +93,10 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   `newsletter.rate_limit_per_second`. Subskrybent, który wypisze się w czasie wstrzymania, nic już
   nie dostaje.
 
+  Krok, którego zadanie przepadło, na przykład po utracie danych przez Redis, worker dodaje do kolejki
+  ponownie: co dziesięć minut szuka kroków, których termin minął co najmniej piętnaście minut temu.
+  Nikt nie musi w tym celu wstrzymywać i aktywować automatyzacji.
+
   Każdy krok ma `id`, więc kroki wstrzymanej automatyzacji można zmieniać i nikt nie traci swojego
   miejsca:
 
@@ -103,8 +107,12 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   | Ten krok został usunięty | rusza od kroku, który zajął jego miejsce |
   | Za jego miejscem nie ma już żadnego kroku | przebieg kończy się po najbliższej aktywacji |
 
+  Skrócone lub usunięte opóźnienie dotyczy tych, którzy dojdą do niego później. Nie skraca czekania
+  subskrybentowi, który już w nim jest.
+
   W API krok bez `id` jest nowy. Zapis, w którym żaden krok nie ma `id`, jest porównywany z zapisaną
-  listą: niezmienione kroki na początku i na końcu zachowują swoje `id`, a przy tej samej liczbie
+  listą: niezmienione kroki na początku i na końcu zachowują swoje `id`, krok przeniesiony między nimi
+  zachowuje swoje dzięki tej samej treści, a przy tej samej liczbie
   kroków zachowują je także kroki zmienione. Dwa kroki o tym samym `id` są odrzucane z
   `400 VALIDATION_FAILED`.
 - **Bloki e-mail** — wielokrotnego użytku fragmenty bezpieczne dla programów pocztowych, edytowane
@@ -359,6 +367,9 @@ Wysyłka działa na kolejkach Redis/BullMQ:
 - `newsletter.automation.step` — wykonuje krok; kroki `wait` planują następny krok jako **zadanie
   opóźnione** BullMQ. Przebieg sam się anuluje, gdy subskrybent wypisze się w trakcie sekwencji,
   a gdy jego automatyzacja jest wstrzymana — czeka. Tempo ma ten sam limit co worker wysyłki.
+- `newsletter.automation.resume` — **Aktywuj** dodaje tu zadanie, a worker umieszcza w kolejce kroki
+  wszystkich, którzy czekają w tej automatyzacji. Zadanie cykliczne co dziesięć minut umieszcza w kolejce
+  kroki aktywnych automatyzacji, których zadania przepadły.
 
 Workery działają w osobnym punkcie wejścia `worker.ts` i wstrzymują się, gdy moduł jest wyłączony.
 Producenci tylko dodają zadania do kolejki — nigdy nie wykonują ich od razu — więc przy dwóch lub

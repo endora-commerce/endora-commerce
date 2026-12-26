@@ -99,6 +99,10 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   `newsletter.rate_limit_per_second`. A subscriber who unsubscribes during the
   pause gets nothing after it.
 
+  A step whose job was lost, for example after Redis lost its data, is queued
+  again by the worker, which looks every ten minutes for steps that have been due
+  for at least fifteen. Nobody has to pause and activate the automation for it.
+
   Every step has an `id`, so the steps of a paused automation can be changed
   without anybody losing their place:
 
@@ -109,10 +113,13 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   | That step was removed | goes on from the step that took its place |
   | No step is left after their place | the run is completed, after the next activation |
 
+  A wait that was shortened or removed counts for those who come to it later. It
+  does not shorten the wait of a subscriber who is already in it.
+
   In the API a step without an `id` is a new one. An update in which no step
   has an `id` is compared with the stored list instead: unchanged steps at its
-  beginning and end keep their ids, and with the same number of steps the
-  changed ones keep theirs too. Two steps with one `id` are refused with
+  beginning and end keep their ids, a step moved between them keeps its own by its
+  content, and with the same number of steps the changed ones keep theirs too. Two steps with one `id` are refused with
   `400 VALIDATION_FAILED`.
 - **Email blocks** — reusable email-safe fragments edited with the same Puck
   editor. The block **Insert block** puts one into a campaign or an automation
@@ -403,6 +410,9 @@ Dispatch is queue-backed on Redis/BullMQ:
   step as a BullMQ **delayed job**. A run self-cancels if its subscriber
   unsubscribes mid-sequence, and holds while its automation is paused.
   Throttled like the send worker.
+- `newsletter.automation.resume` — *Activate* adds a job here, and the worker then
+  queues the steps of everybody waiting in that automation. A repeatable job, every
+  ten minutes, queues the steps of active automations whose job was lost.
 
 Workers run under the separable `worker.ts` entrypoint and pause when the module
 is disabled. Producers only enqueue — never inline-execute — so N≥2 workers
