@@ -108,6 +108,26 @@ describe('POST /api/v1/organizations/invitations/inspect', () => {
     expect((await inspect('x'.repeat(257))).statusCode).toBe(400);
   });
 
+  it('is never stored by a cache on the way', async () => {
+    const res = await inspect(await invite('inspect-no-store@example.com'));
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect((await inspect('no-such-token')).headers['cache-control']).toBe('no-store');
+  });
+
+  it('writes nothing to the invitation it reads', async () => {
+    const token = await seeded({ expiresAt: new Date(Date.now() + 7 * DAY) });
+    const hash = createHash('sha256').update(token).digest('hex');
+    const row = async () =>
+      (await h.em().execute(
+        `select "consumed_at","revoked_at","expires_at","updated_at" from "organization_invitations" where "token_hash" = ?`,
+        [hash],
+      ))[0];
+    const before = await row();
+    await inspect(token);
+    await inspect(token);
+    expect(await row()).toEqual(before);
+  });
+
   it('changes nothing: a usable invitation stays redeemable after being inspected', async () => {
     const token = await invite('inspect-then-accept@example.com');
     await inspect(token);
