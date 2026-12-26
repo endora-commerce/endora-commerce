@@ -277,3 +277,16 @@ describe('quick order — its in-sentence links look like links (issue #1214)', 
     expect(anchor(quote, '/quote-requests')).toMatch(/class="b2b-account__link"/);
   });
 });
+
+// Issue #3384 / review of #3409 — the empty preview's sentence is announced as a status.
+describe('the empty preview’s sentence', () => {
+  it('names the header row, as a status, when the import found none', async () => {
+    const empty = {
+      recognized: [],
+      rejected: [],
+      summary: { recognizedCount: 0, rejectedCount: 0, mergedCount: 0, truncated: false, missingHeader: true },
+    };
+    const out = await render({}, empty as never);
+    expect(out).toMatch(/<p[^>]*role="status"[^>]*>The first row must name the columns sku and quantity/);
+  });
+});

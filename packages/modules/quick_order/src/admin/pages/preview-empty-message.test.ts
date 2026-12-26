@@ -11,10 +11,10 @@ describe('the operator’s empty preview', () => {
   it('names the missing header row', () => {
     expect(previewEmptyKey({ missingHeader: true })).toBe('onBehalf.preview.missingHeader');
     expect(bundle('en')['onBehalf.preview.missingHeader']).toBe(
-      'The first row must be the header sku,quantity. Add it above your rows and try again.',
+      'The first row must name the columns sku and quantity, separated the same way as your rows. Add it above your rows and try again.',
     );
     expect(bundle('pl')['onBehalf.preview.missingHeader']).toBe(
-      'Pierwszy wiersz musi być nagłówkiem sku,quantity. Dodaj go nad wierszami i spróbuj ponownie.',
+      'Pierwszy wiersz musi zawierać nazwy kolumn sku i quantity, rozdzielone tak samo jak Twoje wiersze. Dodaj go nad wierszami i spróbuj ponownie.',
     );
   });
 

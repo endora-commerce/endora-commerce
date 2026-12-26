@@ -87,6 +87,11 @@ async function text(searchParams: Record<string, string>): Promise<string> {
   return visibleText(renderToString(<>{tree as ReactNode}</>));
 }
 
+async function html(searchParams: Record<string, string>): Promise<string> {
+  const tree = await MembersPage({ searchParams: Promise.resolve(searchParams) });
+  return renderToString(<>{tree as ReactNode}</>);
+}
+
 async function redirectOf(action: (data: FormData) => Promise<void>, data: FormData): Promise<string> {
   try {
     await action(data);
@@ -297,6 +302,10 @@ describe('a changed role is confirmed on the page', () => {
     expect(await redirectOf(changeRoleAction, form([['memberId', 'acc-2'], ['roleId', R_MEMBER]]))).toBe(
       '/organization/members?status=role_changed',
     );
+  });
+
+  it('announces it as a status', async () => {
+    expect(await html({ status: 'role_changed' })).toMatch(/<p[^>]*role="status"[^>]*>Role changed\.<\/p>/);
   });
 
   it('reads ?status=role_changed in English and Polish', async () => {
