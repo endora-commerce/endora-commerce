@@ -25,7 +25,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/catalog/products` | storefront / API key | List/search/filter products in the active Sales Channel; `?page=` reads one numbered page of the default ordering — see [Numbered pages](#numbered-pages) |
-| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Product detail (no amount where the viewer's price display mode is *None*); `?include=content` adds the product's Page Builder content ([Product content](./catalog/product-content.md)) |
+| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Product detail (no amount where the viewer's price display mode is *None*); `?include=content` adds the product's Page Builder content ([Product content](./catalog/product-content.md)); `?formerSlug=accept` also finds it by a Global key it had before ([Blocks keep the product](./catalog/url-keys-and-redirects.md#blocks-keep-the-product)) |
 | `GET /api/v1/catalog/categories` | storefront | Nested category tree |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | One category's page content, resolved to the caller's language |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Filterable attributes for the active Sales Channel, with option counts over the products the listing beside them shows: the caller's visible products, narrowed by the same `q`, `filter[category]` and `filter[attr.<key>]` as `GET /api/v1/catalog/products` — see [Facet counts](#facet-counts) |
@@ -550,7 +550,8 @@ For integrations, `GET /api/v1/admin/catalog/products` and
 `resolve-ids`. A malformed value answers `400 VALIDATION_FAILED` naming the field. The
 list answers `stockFilterAvailable` beside its page: `false` while the Inventory module
 is off, and then a request that names `stock` answers `503 MODULE_DISABLED` instead of
-ignoring the filter. The shapes are `adminProductListFiltersSchema` and
+ignoring the filter. The list alone also takes `slugs`, at most 50 Global keys separated by commas; see
+[Blocks keep the product](./catalog/url-keys-and-redirects.md#blocks-keep-the-product). The shapes are `adminProductListFiltersSchema` and
 `resolveProductIdsRequestSchema` in `@endora-commerce/contracts`.
 
 ### By attribute value {#by-attribute-value}
