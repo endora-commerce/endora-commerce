@@ -44,3 +44,13 @@ export function previewOfImport(imported: QuickOrderPreview): QuickOrderPreview 
     },
   };
 }
+
+/**
+ * Issue #3384 — the sentence of a preview with no recognised row: the file's missing
+ * `sku,quantity` header row when the import found none, otherwise that no row matched.
+ */
+export function previewEmptyKey(summary: {
+  missingHeader?: boolean;
+}): 'quickOrder.preview.missingHeader' | 'quickOrder.preview.noneMatched' {
+  return summary.missingHeader === true ? 'quickOrder.preview.missingHeader' : 'quickOrder.preview.noneMatched';
+}
