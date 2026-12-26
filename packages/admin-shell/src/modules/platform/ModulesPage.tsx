@@ -152,15 +152,21 @@ export function ModulesPage(): ReactNode {
    * `audit_logs` route is unreachable, or an admin without
    * `platform.modules.activate`, gets the module table without the dashboard
    * column rather than an error banner over the screen they came here for.
+   * Issue #3238 — that admin is not asked for it at all: the route refuses
+   * them, and the request would only add a refused call to every visit.
    */
   const loadActivityVisibility = useCallback(async (): Promise<void> => {
+    if (!canActivate) {
+      setActivityVisibility([]);
+      return;
+    }
     try {
       const res = await listRecentActivityVisibility();
       setActivityVisibility(res.modules);
     } catch {
       setActivityVisibility([]);
     }
-  }, []);
+  }, [canActivate]);
 
   useEffect(() => {
     void load();
