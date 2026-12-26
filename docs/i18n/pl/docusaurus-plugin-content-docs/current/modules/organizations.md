@@ -1495,9 +1495,16 @@ także z polskim adresem.
 
 NIP, który jest już zapisany, nigdy nie jest sprawdzany: organizacja zarejestrowana przed
 wprowadzeniem tej kontroli zachowuje swój NIP, *Zmień numer podatkowy* wysłane z zapisaną
-wartością (ze spacjami, myślnikami lub prefiksem `PL` albo bez nich) niczego nie zmienia, a
-domyślny NIP przy zamówieniu — własny NIP organizacji — jest przyjmowany taki, jaki jest. NIP
-wskazanego płatnika też nie jest sprawdzany przy zamówieniu. Formularze sklepu i panelu stosują
+wartością (ze spacjami, myślnikami, kropkami lub prefiksem `PL` albo bez nich) niczego nie
+zmienia, oddział tworzony pod organizacją nadrzędną może mieć jej zapisany NIP, a domyślny NIP
+przy zamówieniu — własny NIP organizacji — jest przyjmowany taki, jaki jest. NIP wskazanego
+płatnika też nie jest sprawdzany przy zamówieniu.
+
+Przy rejestracji cyfra jest sprawdzana na podstawie samego wpisanego numeru, zanim NIP zostanie
+wyszukany, więc odpowiedź na błędną ostatnią cyfrę jest taka sama bez względu na to, czy jakaś
+firma ma już ten numer i czy dołączanie jest włączone. **Kupującemu, który nie może się
+zarejestrować, bo zapisany NIP jego firmy ma błędną ostatnią cyfrę**, pomaga operator: poprawia
+NIP firmy (zob. *Korekta NIP* niżej) albo zaprasza kupującego do firmy. Formularze sklepu i panelu stosują
 tę samą regułę, zanim cokolwiek wyślą, i pokazują zdanie przy polu. Kod serwera bierze regułę z
 `@endora-commerce/contracts` (`taxIdProblem`, `polishTaxIdChecksumValid`, `sameTaxId`);
 wyszukiwanie w rejestrze używa tej samej funkcji.

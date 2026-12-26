@@ -1578,9 +1578,17 @@ before, even with a Polish address.
 
 A tax ID that is already stored is never checked: an organization registered
 before this check keeps its tax ID, *Change tax ID* re-sent with the stored
-value (written with or without spaces, dashes or the `PL` prefix) changes
-nothing, and the checkout default — the organization's own tax ID — is accepted
-as it is. A named payer's tax ID is never checked at checkout either. The
+value (written with or without spaces, dashes, dots or the `PL` prefix) changes
+nothing, a branch created under a parent may carry the parent's stored tax ID,
+and the checkout default — the organization's own tax ID — is accepted as it
+is. A named payer's tax ID is never checked at checkout either.
+
+At registration the digit is checked from what was typed alone, before the tax
+ID is looked up, so the reply to a wrong last digit is the same whether a
+company already holds that number or not, and whether joining is switched on.
+**A buyer who cannot register because their company's stored tax ID has a
+wrong last digit** is helped by an operator: correct the company's tax ID (see
+*Correcting a tax ID* below), or invite the buyer to the company. The
 storefront and admin forms run the same rule before they send anything and
 show the sentence at the field. Server code reads the rule from
 `@endora-commerce/contracts` (`taxIdProblem`, `polishTaxIdChecksumValid`,
