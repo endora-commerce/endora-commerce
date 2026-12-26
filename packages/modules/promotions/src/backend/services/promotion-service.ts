@@ -40,6 +40,7 @@ import {
   type UsageContext,
 } from './promotion-usage-service.js';
 import type { CartApplyContext } from '../actions/types.js';
+import { LineDiscounts } from './line-discounts.js';
 import { makeCreatePromotionCommand, type PromotionInputValidator } from '../commands/create-promotion.command.js';
 import { makeUpdatePromotionCommand } from '../commands/update-promotion.command.js';
 import { makeDeletePromotionCommand } from '../commands/delete-promotion.command.js';
@@ -508,6 +509,8 @@ export class PromotionService {
     let workingDelivery = snapshot.deliveryTotal;
     let discountTotal = 0;
     const applied: PromotionApplication['appliedPromotions'] = [];
+    // Issue #926 — which line each discount comes off, so its VAT falls at that line's rate.
+    const lineDiscounts = new LineDiscounts(hydratedSnapshot.lines);
 
     for (const promotion of eligible) {
       // Feature 045 — action-based promotion: evaluate the typed rule, then
@@ -529,6 +532,7 @@ export class PromotionService {
         const delDelta = round2(Math.max(0, Math.min(result.discountDeliveryDelta, workingDelivery)));
         const amount = round2(subDelta + delDelta);
         if (amount <= 0) continue;
+        lineDiscounts.take(subDelta, lineDiscounts.weightsOf(result));
         workingSubtotal = Math.max(0, round2(workingSubtotal - subDelta));
         workingGross = round2(workingGross - subDelta);
         workingDelivery = round2(workingDelivery - delDelta);
@@ -566,6 +570,13 @@ export class PromotionService {
       if (amount <= 0) continue;
 
       if (promotion.kind !== 'free_delivery') {
+        // An earlier promotion may have left less than this one takes.
+        amount = Math.min(amount, workingGross);
+        if (amount <= 0) continue;
+        lineDiscounts.take(
+          amount,
+          hydratedSnapshot.lines.map((line) => (matching.includes(line) ? linesGross([line]) : 0)),
+        );
         workingSubtotal = Math.max(0, round2(workingSubtotal - amount));
         workingGross = Math.max(0, round2(workingGross - amount));
       }
@@ -588,6 +599,7 @@ export class PromotionService {
       deliveryTotal: workingDelivery,
       total,
       appliedPromotions: applied,
+      lineDiscounts: lineDiscounts.taken,
     };
   }
 

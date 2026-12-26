@@ -50,6 +50,7 @@ const CONTEXT = {
   placedAt: day(1),
   paymentMethodId: null,
   vatMethod: 'per_rate',
+  chargeLines: null,
   productsPaidTotal: '61.50',
   discountTotal: '0.00',
   deliveryTotal: '0.00',

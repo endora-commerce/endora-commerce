@@ -34,6 +34,7 @@ import {
   type OrderPendingEffect,
 } from '@endora-commerce/contracts';
 import { OrderSectionSummary, orderSectionTotals, useOrderSectionSummaryText } from '../line-groups.js';
+import { orderTotalRows, type OrderAmounts } from '../order-total-rows.js';
 
 /** The header actions that send a request (issue #1497). */
 type HeaderAction = 'reorder' | 'cloneToQuote' | 'issueInvoice';
@@ -84,7 +85,7 @@ interface OrderCustomer {
   email: string;
 }
 
-interface OrderDetail {
+interface OrderDetail extends OrderAmounts {
   id: string;
   businessId: string;
   organizationId: string;
@@ -108,14 +109,7 @@ interface OrderDetail {
   itemGroups?: LineGroup[];
   /** In display order. */
   items: OrderItem[];
-  subtotal: number;
-  taxTotal: number;
-  discountTotal: number;
   appliedPromotions?: Array<{ promotionId: string; couponId: string | null; amount: number; currency: string }>;
-  deliveryTotal: number;
-  /** The payment method's surcharge, part of `total`; absent from an older server. */
-  paymentSurcharge?: number;
-  total: number;
   currency: string;
   customerNote: string | null;
   placedAt: string;
@@ -773,61 +767,28 @@ export function OrderDetail(): ReactNode {
                       </TableBody>
                     ))}
                     <tfoot className="border-t [&_td]:p-2 [&_th]:p-2">
-                      <tr>
-                        <th colSpan={4} className="text-right font-medium text-muted-foreground">
-                          {t('orderDetail.totals.subtotal')}
-                        </th>
-                        <td className="tabular-nums text-right">
-                          {formatMoney(order.subtotal, order.currency)}
-                        </td>
-                      </tr>
-                      <tr>
-                        <th colSpan={4} className="text-right font-medium text-muted-foreground">
-                          {t('orderDetail.totals.tax')}
-                        </th>
-                        <td className="tabular-nums text-right">
-                          {formatMoney(order.taxTotal, order.currency)}
-                        </td>
-                      </tr>
-                      {order.discountTotal > 0 ? (
-                        <tr>
-                          <th colSpan={4} className="text-right font-medium text-muted-foreground">
-                            {t('orderDetail.totals.discount')}
-                            {order.appliedPromotions && order.appliedPromotions.length > 0
-                              ? ` (${order.appliedPromotions.length})`
-                              : ''}
+                      {orderTotalRows(order, t, {
+                        discountSuffix: order.appliedPromotions?.length ? ` (${order.appliedPromotions.length})` : '',
+                      }).map((row) => (
+                        <tr key={row.key}>
+                          <th
+                            colSpan={4}
+                            className={cn('text-right', row.key === 'total' ? 'font-semibold' : 'font-medium text-muted-foreground')}
+                          >
+                            {row.label}
                           </th>
-                          <td className="tabular-nums text-right text-ok">
-                            −{formatMoney(order.discountTotal, order.currency)}
+                          <td
+                            className={cn(
+                              'tabular-nums text-right',
+                              row.key === 'total' && 'font-semibold',
+                              row.key === 'discount' && 'text-ok',
+                            )}
+                          >
+                            {row.amount < 0 ? '−' : ''}
+                            {formatMoney(Math.abs(row.amount), order.currency)}
                           </td>
                         </tr>
-                      ) : null}
-                      <tr>
-                        <th colSpan={4} className="text-right font-medium text-muted-foreground">
-                          {t('orderDetail.totals.delivery')}
-                        </th>
-                        <td className="tabular-nums text-right">
-                          {formatMoney(order.deliveryTotal, order.currency)}
-                        </td>
-                      </tr>
-                      {(order.paymentSurcharge ?? 0) > 0 ? (
-                        <tr>
-                          <th colSpan={4} className="text-right font-medium text-muted-foreground">
-                            {t('orderDetail.totals.paymentSurcharge')}
-                          </th>
-                          <td className="tabular-nums text-right">
-                            {formatMoney(order.paymentSurcharge ?? 0, order.currency)}
-                          </td>
-                        </tr>
-                      ) : null}
-                      <tr>
-                        <th colSpan={4} className="text-right font-semibold">
-                          {t('orderDetail.totals.total')}
-                        </th>
-                        <td className="tabular-nums text-right font-semibold">
-                          {formatMoney(order.total, order.currency)}
-                        </td>
-                      </tr>
+                      ))}
                     </tfoot>
                   </Table>
                 </Section>

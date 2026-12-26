@@ -72,7 +72,15 @@ export const orderItemSchema = z.object({
   quantity: z.number().int().positive(),
   unitPrice: z.number().finite().nonnegative(),
   taxRate: z.number().finite().nonnegative(),
+  /** The line's gross, before `discountAmount`. */
   lineTotal: z.number().finite().nonnegative(),
+  /**
+   * What the order's discount takes off this line, gross and net (issue #926).
+   * 0 on a line that carries none, and on an order placed before the discount
+   * lowered the VAT; optional so that an older reply still parses.
+   */
+  discountAmount: z.number().finite().nonnegative().optional(),
+  discountNet: z.number().finite().nonnegative().optional(),
   /** Feature 159 — the line's group (`itemGroups[].id`), `null` = ungrouped. */
   groupId: uuidSchema.nullable().default(null),
   /** Feature 159 — 0-based order within the line's section. */
@@ -217,11 +225,13 @@ export type AdminOrderExternalReference = z.infer<typeof adminOrderExternalRefer
  * stores it (`null`: placed before 0.108.0). `per_rate`: VAT per rate on the
  * sum of the goods nets, with delivery and the payment surcharge at 0 %.
  * `per_rate_charges`: the same method, with delivery and the surcharge taxed
- * at the goods' rates as {@link orderChargeLineSchema} parts. Nothing places an
- * order `per_rate_charges` yet (Phase A); the value is published so the
- * readers can learn it before the placement switch.
+ * at the goods' rates as {@link orderChargeLineSchema} parts.
+ * `per_rate_discount` (issue #926): that method, with the discount taken off the
+ * goods' nets line by line, so it lowers their VAT. Every order is placed under
+ * it; an order placed before keeps its own, with its discount taken off the
+ * gross and no VAT in it.
  */
-export const orderVatMethodSchema = z.enum(['per_rate', 'per_rate_charges']);
+export const orderVatMethodSchema = z.enum(['per_rate', 'per_rate_charges', 'per_rate_discount']);
 export type OrderVatMethod = z.infer<typeof orderVatMethodSchema>;
 
 /**
@@ -240,17 +250,36 @@ export const orderChargeLineSchema = z.object({
 export type OrderChargeLine = z.infer<typeof orderChargeLineSchema>;
 
 /**
- * Issue #904 — the net side of an order's charges, for a net-display summary.
- * Optional and additive: absent wherever the charges carry no VAT, which is
- * every order until the placement switch.
+ * Issue #904 — both sides of every row of an order summary, so that a consumer
+ * computes neither. Net rows: `subtotal`, less `discountNet`, `deliveryNet`,
+ * `paymentSurchargeNet` and `taxTotal` make `total` exactly. Gross rows:
+ * `subtotalGross`, `deliveryTotal`, `paymentSurcharge`, less `discountTotal`,
+ * make it too. Every reply of this version carries them; optional so that an
+ * older reply still parses.
  */
-const orderChargeNetFields = {
-  /** The delivery's net: the sum of its parts' nets. */
+const orderAmountRowFields = {
+  /**
+   * The goods' gross. `total` decides it: where VAT rounded once per rate leaves
+   * the total a grosz off the goods' gross plus the charges, the goods take that
+   * grosz, and the delivery and the surcharge stay the prices the buyer chose.
+   */
+  subtotalGross: z.number().finite().optional(),
+  /**
+   * The discount's net, what it takes off `subtotal` (issue #926); the VAT it
+   * lowers is already out of `taxTotal`. Equal to `discountTotal` on an order
+   * whose discount carries no VAT.
+   */
+  discountNet: z.number().finite().nonnegative().optional(),
+  /** The delivery's net: the sum of its parts' nets. Equal to its gross on an order whose charges carry no VAT. */
   deliveryNet: z.number().finite().optional(),
-  /** The payment surcharge's net: the sum of its parts' nets. */
+  /** The payment surcharge's net, as {@link orderAmountRowFields.deliveryNet}. */
   paymentSurchargeNet: z.number().finite().optional(),
-  /** The VAT per rate, goods and charges together. */
-  vatRows: z.array(vatSummaryRowSchema).optional(),
+  /**
+   * The VAT per rate, goods and charges together; the rows' VAT makes `taxTotal`.
+   * `null` on an order whose stored lines do not reproduce its VAT (one placed
+   * before 0.108.0): show `taxTotal` alone.
+   */
+  vatRows: z.array(vatSummaryRowSchema).nullable().optional(),
 };
 
 /**
@@ -343,6 +372,7 @@ export const orderSchema = z.object({
   /** In display order: each group's lines, then the ungrouped lines. */
   items: z.array(orderItemSchema),
   subtotal: z.number().finite().nonnegative(),
+  /** The order's whole VAT, that of the delivery and the payment surcharge included (issue #904). */
   taxTotal: z.number().finite().nonnegative(),
   discountTotal: z.number().finite().nonnegative(),
   /** Feature 045 (US2) — per-promotion discount breakdown. */
@@ -358,9 +388,9 @@ export const orderSchema = z.object({
     .default([]),
   deliveryTotal: z.number().finite().nonnegative(),
   /**
-   * The payment method's surcharge, part of `total` (issue #3253): subtotal, tax,
-   * delivery and this one, less the discount, make the total. 0 when the reply
-   * does not carry it.
+   * The payment method's surcharge, gross, part of `total` (issue #3253). Its VAT
+   * is in `taxTotal`, so add up the net rows or the gross rows (issue #904), never
+   * a mix. 0 when the reply does not carry it.
    */
   paymentSurcharge: z.number().finite().nonnegative().default(0),
   /**
@@ -368,8 +398,7 @@ export const orderSchema = z.object({
    * Absent or `null` on an order whose charges carry no VAT.
    */
   chargeLines: z.array(orderChargeLineSchema).nullable().optional(),
-  deliveryNet: orderChargeNetFields.deliveryNet,
-  paymentSurchargeNet: orderChargeNetFields.paymentSurchargeNet,
+  ...orderAmountRowFields,
   total: z.number().finite().nonnegative(),
   currency: z.string().length(3),
   placedAt: isoDateTimeSchema,
@@ -610,7 +639,7 @@ export const orderPreviewTotalResponseSchema = z.object({
   discountTotal: z.number(),
   total: z.number(),
   currency: z.string(),
-  ...orderChargeNetFields,
+  ...orderAmountRowFields,
   /**
    * Feature 155 — basket lines placement will refuse. Exemptions apply only when the basket's quote
    * source is confirmed valid now (FR-036); `product_unavailable` is a line whose product record is
@@ -1224,7 +1253,7 @@ export const adminOrderPreviewResponseSchema = z.object({
     discountTotal: z.number(),
     total: z.number(),
     currency: z.string(),
-    ...orderChargeNetFields,
+    ...orderAmountRowFields,
   }),
   /**
    * One entry per unavailable line, never more: its `code` is the first of
@@ -1448,10 +1477,17 @@ export interface OrderRecord {
   deliveryTotal: string;
   /**
    * Issue #904 — the charges' parts per VAT rate, as the order stored them
-   * (`orders.charge_lines`). `null` or absent: the charges carry no VAT, as on
-   * every order placed before the placement switch.
+   * (`orders.charge_lines`). `null` or absent: the order charged them without
+   * VAT, as every order did before the charges took the goods' rates.
    */
   chargeLines?: OrderChargeLine[] | null;
+  /**
+   * Issue #904 — the VAT rule the order was placed under. `per_rate_charges`:
+   * `taxTotal` holds the VAT of the delivery and the surcharge too, and a
+   * delivery discount is in `deliveryTotal`. `per_rate`, `null` or absent: both
+   * were charged without VAT.
+   */
+  vatMethod?: string | null;
   total: string;
   currency: string;
   promotionCode: string | null;
@@ -1494,6 +1530,13 @@ export interface OrderItemRecord {
   unitPrice: string;
   taxRate: string;
   lineTotal: string;
+  /**
+   * Issue #926 — what the order's discount took off this line, gross and net,
+   * as placement stored it. `'0.00'` or absent: nothing, or an order placed
+   * before the discount carried VAT, whose documents take it off the gross.
+   */
+  discountAmount?: string;
+  discountNet?: string;
   createdAt: Date;
 }
 
@@ -2316,15 +2359,17 @@ export type PaidOrderListPage = z.infer<typeof paidOrderListPageSchema>;
 export const paidOrderDetailSchema = paidOrderSummarySchema.extend({
   items: z.array(orderItemSchema),
   subtotal: z.number().finite().nonnegative(),
+  /** The order's whole VAT, that of the delivery and the payment surcharge included (issue #904). */
   taxTotal: z.number().finite().nonnegative(),
   discountTotal: z.number().finite().nonnegative(),
   deliveryTotal: z.number().finite().nonnegative(),
   /**
-   * The payment method's surcharge, part of `total` (issue #3253): subtotal, tax,
-   * delivery and this one, less the discount, make the total. 0 when the reply
-   * does not carry it.
+   * The payment method's surcharge, gross, part of `total` (issue #3253). Its VAT
+   * is in `taxTotal`, so add up the net rows or the gross rows (issue #904), never
+   * a mix. 0 when the reply does not carry it.
    */
   paymentSurcharge: z.number().finite().nonnegative().default(0),
+  ...orderAmountRowFields,
   /** The order's billing snapshot — the payer's address, company name and tax ID. */
   billingAddress: addressSnapshotSchema,
   payer: orderPayerSchema,

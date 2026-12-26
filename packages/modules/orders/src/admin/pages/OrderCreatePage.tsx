@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Copy, EyeOff, Info, Split, Trash2 } from 'lucide-react';
 import type {
@@ -65,6 +65,7 @@ import {
   useOrderSectionSummaryText,
   useOrderSplitLineLabels,
 } from '../line-groups.js';
+import { orderTotalRows, type OrderAmounts } from '../order-total-rows.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
 /**
@@ -302,15 +303,7 @@ interface PreviewLine {
 
 interface PreviewResponse {
   lines: PreviewLine[];
-  summary: {
-    subtotal: number;
-    taxTotal: number;
-    deliveryTotal: number;
-    paymentSurcharge: number;
-    discountTotal: number;
-    total: number;
-    currency: string;
-  };
+  summary: OrderAmounts & { currency: string };
   messages: PreviewMessage[];
 }
 
@@ -1567,25 +1560,12 @@ export function OrderCreatePage(): ReactNode {
                 <AlertDescription>{t('orderCreate.notice.unavailableLines')}</AlertDescription>
               </Alert>
             ) : null}
-            {summaryRow(t('orderCreate.summary.subtotal'), preview.summary.subtotal, preview.summary.currency)}
-            {summaryRow(t('orderCreate.summary.tax'), preview.summary.taxTotal, preview.summary.currency)}
-            {summaryRow(t('orderCreate.summary.delivery'), preview.summary.deliveryTotal, preview.summary.currency)}
-            {preview.summary.paymentSurcharge > 0
-              ? summaryRow(
-                  t('orderCreate.summary.paymentSurcharge'),
-                  preview.summary.paymentSurcharge,
-                  preview.summary.currency,
-                )
-              : null}
-            {preview.summary.discountTotal > 0
-              ? summaryRow(
-                  t('orderCreate.summary.discount'),
-                  -preview.summary.discountTotal,
-                  preview.summary.currency,
-                )
-              : null}
-            <Separator />
-            {summaryRow(t('orderCreate.summary.total'), preview.summary.total, preview.summary.currency, true)}
+            {orderTotalRows(preview.summary, t).map((row) => (
+              <Fragment key={row.key}>
+                {row.key === 'total' ? <Separator /> : null}
+                {summaryRow(row.label, row.amount, preview.summary.currency, row.key === 'total')}
+              </Fragment>
+            ))}
           </CardContent>
         </Card>
       ) : null}

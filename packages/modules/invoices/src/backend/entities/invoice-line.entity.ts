@@ -24,7 +24,7 @@ export type InvoiceLineKind = (typeof INVOICE_LINE_KINDS)[number];
 @Entity({ tableName: 'invoice_lines' })
 @Index({ properties: ['invoiceId', 'ordinal'] })
 export class InvoiceLine {
-  [OptionalProps]?: 'id' | 'orderItemId' | 'lineKind';
+  [OptionalProps]?: 'id' | 'orderItemId' | 'lineKind' | 'discountNet';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -51,6 +51,15 @@ export class InvoiceLine {
   @Property({ type: 'decimal', precision: 5, scale: 4 })
   taxRate!: string;
 
+  /**
+   * Issue #926 — the discount this goods line carries, net: `netValue` is
+   * `quantity × unitNetPrice` less it. `0` on every other line, and on a line
+   * issued before the discount lowered the VAT, whose document states it on a
+   * `discount` line of its own.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, default: '0' })
+  discountNet: string = '0';
+
   @Property({ type: 'decimal', precision: 14, scale: 2 })
   netValue!: string;
 
@@ -61,13 +70,9 @@ export class InvoiceLine {
   orderItemId?: string | null;
 
   /**
-   * Issue #904 — the line's kind, written for every line of an invoice or a
-   * proforma issued from now on, the 0 % delivery and surcharge lines included.
-   * `null`: a line issued before, or one no writer names yet (a correction's
-   * goods and discount lines), told apart as it always was — by its
-   * `orderItemId` and its sign. A correction's credited delivery or surcharge
-   * (issue #876) is written with its kind: it names no order item and is
-   * positive, so nothing else would tell the two apart.
+   * Issue #904 — the line's kind, written for every line of an invoice, a
+   * proforma or a correction issued from now on. `null`: a line issued before,
+   * told apart as it always was — by its `orderItemId` and its sign.
    */
   @Property({ type: 'string', length: 24, nullable: true })
   lineKind?: InvoiceLineKind | null = null;

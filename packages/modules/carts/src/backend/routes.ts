@@ -76,7 +76,7 @@ import {
   rethrowIfModuleDisabled,
   type RequireCustomerGuard,
 } from '@endora-commerce/platform/kernel';
-import { cartLineAmount, cartSubtotal, cartTotalAfterDiscount, cartVatMoney } from './services/cart-money.js';
+import { cartLineAmount, cartSubtotal, cartVatMoney } from './services/cart-money.js';
 
 const ANON_COOKIE = 'b2b_cart_anon';
 
@@ -1132,20 +1132,20 @@ function serializeCart(
   // Each line at the price it is shown at, for the subtotal (issue #417: exact).
   const priced: Array<{ unitPrice: number | string; quantity: number }> = [];
   // Issue #436 — the VAT of the lines the subtotal sums, by the order's method.
-  const vat =
-    taxRates && items.length > 0
-      ? cartVatMoney(
-          items.map((it) => {
-            const recomputed = recomputedPrices?.get(it.id);
-            return {
-              unitPrice: recomputed ? recomputed.amount : it.unitPrice,
-              quantity: it.quantity,
-              taxRate: taxRates.get(it.id) ?? 0,
-            };
-          }),
-          application?.discountTotal ?? 0,
-        )
-      : null;
+  // With no rate resolved, only the net after the discount is read of it.
+  const money = cartVatMoney(
+    items.map((it) => {
+      const recomputed = recomputedPrices?.get(it.id);
+      return {
+        unitPrice: recomputed ? recomputed.amount : it.unitPrice,
+        quantity: it.quantity,
+        taxRate: taxRates?.get(it.id) ?? 0,
+      };
+    }),
+    application?.discountTotal ?? 0,
+    application?.lineDiscounts,
+  );
+  const vat = taxRates && items.length > 0 ? money : null;
   const serializedItems = items.map((it, index) => {
     const recomputed = recomputedPrices?.get(it.id);
     const unitPriceAmount = recomputed ? recomputed.amount : Number(it.unitPrice);
@@ -1225,7 +1225,7 @@ function serializeCart(
         }))
       : [],
     grandTotal: {
-      amount: cartTotalAfterDiscount(subtotal, application?.discountTotal ?? 0),
+      amount: money.grandTotalNet,
       currency,
     },
     primaryCta: resolvePrimaryCta(cart),
@@ -1242,6 +1242,7 @@ function serializeCart(
           rows: vat.rows,
           vatTotal: vat.vatTotal,
           subtotalGross: vat.subtotalGross,
+          discountNet: vat.discountNet,
           grandTotalGross: vat.grandTotalGross,
         }
       : null,

@@ -83,18 +83,21 @@ export interface CartUnit {
   price: number;
   /** The line's VAT rate as a fraction; 0 when the line carries none. */
   taxRate: number;
+  /** The index of the unit's line in the cart. */
+  line: number;
 }
 
 /** Expand cart lines into individual units (one entry per quantity). */
 export function expandUnits(lines: readonly CartLine[]): CartUnit[] {
   const units: CartUnit[] = [];
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     for (let i = 0; i < line.quantity; i += 1) {
       units.push({
         productId: line.productId,
         variantId: line.variantId,
         price: line.unitPrice.amount,
         taxRate: line.taxRate ?? 0,
+        line: index,
       });
     }
   }
@@ -111,4 +114,9 @@ export function compareUnitGross(a: CartUnit, b: CartUnit): number {
     decimalProduct(a.price, decimalSum(1, a.taxRate)),
     decimalProduct(b.price, decimalSum(1, b.taxRate)),
   );
+}
+
+/** The units' gross per line of the cart: the lines a discount aimed at units belongs to (issue #926). */
+export function unitWeights(units: readonly CartUnit[], lineCount: number): number[] {
+  return Array.from({ length: lineCount }, (_, line) => unitsGross(units.filter((u) => u.line === line)));
 }

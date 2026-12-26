@@ -45,6 +45,7 @@ export class InvoiceCopyHostService implements InvoiceCopyHostPort {
       quantity: Number(line.quantity),
       unitNetPrice: Number(line.unitNetPrice),
       taxRate: Number(line.taxRate),
+      discountNet: Number(line.discountNet),
       netValue: Number(line.netValue),
       grossValue: Number(line.grossValue),
     }));

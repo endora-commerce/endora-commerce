@@ -146,6 +146,13 @@ export const invoiceLineSchema = z.object({
   quantity: z.number().finite(),
   unitNetPrice: z.number().finite(),
   taxRate: z.number().finite().describe('Fractional VAT rate, e.g. 0.23 for 23%'),
+  /**
+   * Issue #926 — the discount the line carries, net (KSeF's `P_10`): `netValue`
+   * is `quantity × unitNetPrice` less it. 0 on a line without one; absent from a
+   * producer that states its discounts otherwise.
+   */
+  discountNet: z.number().finite().nonnegative().optional(),
+  /** The line's net after its discount: what the VAT is charged on. */
   netValue: z.number().finite(),
   grossValue: z.number().finite(),
   /**
@@ -154,18 +161,19 @@ export const invoiceLineSchema = z.object({
    * A `price_reduction` line names, through `orderItemId`, the goods line it
    * reduces: the goods line with the same `orderItemId`, on the same document
    * or, for a correction, on the original it corrects. A correction's price
-   * reduction (quantity 0, see `quantity`) names its goods line the same way,
-   * though its `lineKind` is `null`. Match on `orderItemId` rather than on
+   * reduction (quantity 0, see `quantity`) names its goods line the same way;
+   * its `lineKind` is `null` where it was issued before issue #904. Match on `orderItemId` rather than on
    * `name`, which a translation override can change. Optional: a producer
    * outside the `invoices` module may leave it out.
    */
   orderItemId: uuidSchema.nullable().optional(),
   /**
    * Issue #2663 — the line's stored kind ({@link invoiceLineKindSchema}).
-   * `null` for a line issued before kinds were recorded (issue #904) and for a
-   * correction's goods, price-reduction and discount lines, which are told
-   * apart as before: by `orderItemId`, `quantity` and the sign of `netValue`.
-   * A correction's credited delivery or payment surcharge carries its kind.
+   * `null` for a line issued before kinds were recorded (issue #904): on a
+   * correction the goods, price-reduction and discount lines were the last to
+   * record theirs. Such a line is told apart as before: by `orderItemId`,
+   * `quantity` and the sign of `netValue`. A delivery or a payment surcharge is
+   * one line per VAT rate it was charged at, so there may be several of a kind.
    * Optional, like `orderItemId`.
    */
   lineKind: invoiceLineKindSchema.nullable().optional(),

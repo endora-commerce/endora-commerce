@@ -56,7 +56,9 @@ and surfaces the result in the cart and on the placed order.
 
 ## What a discount is computed on
 
-A discount is an amount the buyer does not pay, taken off the gross total.
+A discount is an amount the buyer does not pay: a **gross** amount, VAT included.
+The order takes it off the goods line by line, so it lowers their VAT (see *The
+discount on an order* in the orders documentation).
 
 - **Percent-off actions** — `percentage_off_cart`, `buy_x_units_percent_off`,
   `spend_x_percent_off`, `every_nth_product_percent_off` and the legacy
@@ -83,6 +85,20 @@ they charge, so all four show the same discount. A call to
 the discount an order would take. Until issue #1350 percent-off and free-unit
 actions computed on net prices; until issue #1396 thresholds compared, and
 fixed amounts were capped at, the net subtotal.
+
+**Which lines a discount belongs to.** A promotion aimed at products, or giving a
+unit free, takes its discount off the lines of those units. A promotion on the
+whole cart spreads it over all the lines, in proportion to what the buyer still
+pays for each, so 10 % off the cart is 10 % off every line. The amounts add up to
+the discount exactly: the cents left over go to the largest remainders, a tie to
+the earlier line. No line loses more than it costs. `PromotionApplication`
+answers this as `lineDiscounts`, one gross amount per line of the snapshot, in
+its order. An engine of an overlay that leaves it out still works: the order
+then spreads the whole discount in proportion to the lines' gross.
+
+An action names the lines itself with `lineWeights` (how much of the discount
+each line takes). One that answers `perLine`, by product, is spread over that
+product's lines by their gross; one that answers neither is spread over the cart.
 
 ## Usage finalization (race-safe)
 

@@ -55,6 +55,7 @@ import {
 import type { Metadata } from 'next';
 import { organizationCompanyTaxId } from '@endora-commerce/contracts';
 import { localeRedirect } from '../../../lib/i18n/navigation';
+import { amountSide } from '../../../lib/orders/total-rows';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 
 /**
@@ -250,8 +251,7 @@ export default async function CheckoutPage(_props: {
     // One display mode for the basket, resolved from its first line as the cart page resolves it.
     getProductDisplayMode(cart.items[0]!.productId, ctx),
   ]);
-  const linesGross =
-    priceDisplay !== null && priceDisplay !== PRICING_UNAVAILABLE && priceDisplay.displayMode === 'gross_only';
+  const side = amountSide(priceDisplay === null || priceDisplay === PRICING_UNAVAILABLE ? null : priceDisplay.displayMode);
 
   return (
     <div className="b2b-auth max-w-[720px]">
@@ -297,6 +297,7 @@ export default async function CheckoutPage(_props: {
           <ShippingMethods
             methods={deliveryMethods}
             preferredId={defaults?.deliveryMethodId ?? null}
+            pricesNet={side === 'net'}
             locale={locale}
           />
 
@@ -305,6 +306,7 @@ export default async function CheckoutPage(_props: {
             methodsByPayer={methodsByPayer}
             currency={defaultCurrency}
             preferredId={defaults?.paymentMethodId ?? null}
+            pricesNet={side === 'net'}
             locale={locale}
           />
           </CheckoutPayerScope>
@@ -321,18 +323,19 @@ export default async function CheckoutPage(_props: {
             action={checkoutPreviewAction}
             initial={{ selection, result: preview }}
             cart={{
-              items: cart.items.map(({ id, productId, displayName, productName, productSku, quantity, unitPrice, unavailable, belowMinimum, lineGross }) => ({
+              items: cart.items.map(({ id, productId, displayName, productName, productSku, quantity, unitPrice, lineGross, unavailable, belowMinimum }) => ({
                 id, productId, quantity, unitPrice,
                 ...(displayName !== undefined ? { displayName } : {}),
                 ...(productName !== undefined ? { productName } : {}),
                 ...(productSku !== undefined ? { productSku } : {}),
+                ...(lineGross ? { lineGross } : {}),
                 ...(unavailable !== undefined ? { unavailable } : {}),
                 ...(belowMinimum !== undefined ? { belowMinimum } : {}),
-                ...(lineGross !== undefined ? { lineGross } : {}),
               })),
               subtotal: cart.subtotal,
               ...(cart.discount !== undefined ? { discount: cart.discount } : {}),
               ...(cart.grandTotal !== undefined ? { grandTotal: cart.grandTotal } : {}),
+              ...(cart.vat?.discountNet !== undefined ? { discountNet: cart.vat.discountNet } : {}),
             }}
             locale={locale}
             deliveryMethodCount={deliveryMethods.length}
@@ -341,7 +344,7 @@ export default async function CheckoutPage(_props: {
             quoteRequestsPresent={modules.isPresent('quote_requests')}
             creditLimit={creditLimit ? { availableAmount: creditLimit.availableAmount, currency: creditLimit.currency } : null}
             creditSummary={creditLimit ? <CreditLimitWidget limit={creditLimit} locale={locale} /> : null}
-            linesGross={linesGross}
+            side={side}
             buyerCreditMethodIds={paymentMethods.filter((method) => method.kind === 'credit_limit').map((method) => method.id)}
           />
         </CheckoutForm>

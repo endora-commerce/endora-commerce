@@ -29,7 +29,9 @@ export class OrderItem {
     | 'returnableAtPurchase'
     | 'groupId'
     | 'position'
-    | 'priceSource';
+    | 'priceSource'
+    | 'discountAmount'
+    | 'discountNet';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -95,6 +97,19 @@ export class OrderItem {
 
   @Property({ type: 'decimal', precision: 14, scale: 2 })
   lineTotal!: string;
+
+  /**
+   * Issue #926 — what the order's discount took off this line, gross and net,
+   * written once at placement: `unitPrice`, `lineTotal` and the line's net are
+   * before it, and every document the order produces reads the two. `0` where
+   * the line carries none, and on every line of an order placed before the
+   * discount carried VAT.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, default: '0' })
+  discountAmount: string = '0';
+
+  @Property({ type: 'decimal', precision: 14, scale: 2, default: '0' })
+  discountNet: string = '0';
 
   /**
    * Feature 159 — the line's group (`order_item_groups`, same order), `null` =

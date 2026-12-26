@@ -1,5 +1,6 @@
 import {
   compareDecimals,
+  discountNetsByLine,
   grossPartsAtRowTarget,
   lineAmountHalfUp,
   moneyDifference,
@@ -29,6 +30,62 @@ export function keptOrderLines<T extends { id: string; quantity: number }>(
     if (quantity > 0) kept.push({ item, quantity });
   }
   return kept;
+}
+
+/** An order line as the documents read it: its price, its rate and what the discount took off it. */
+export interface DiscountedOrderLine {
+  id: string;
+  quantity: number;
+  unitPrice: string | number;
+  taxRate: string | number;
+  discountAmount?: string | undefined;
+  discountNet?: string | undefined;
+}
+
+/**
+ * Whether the order's discount is on its lines (issue #926). It is not on an
+ * order placed before: its documents keep taking it off the gross, on a 0 %
+ * line of its own.
+ */
+export function discountOnLines(items: readonly DiscountedOrderLine[]): boolean {
+  return items.some((it) => compareDecimals(it.discountAmount ?? '0', 0) > 0);
+}
+
+/**
+ * The goods a document lists ({@link keptOrderLines}) with the discount each
+ * carries, net, and the net left of it (issue #926).
+ *
+ * While nothing of the order came back, the nets are the ones it stored. Once a
+ * settled return took goods and their part of the discount back, each line keeps
+ * its discount less what was carried back for it, and the nets are found by the
+ * same rule over the goods kept (`discountNetsByLine`).
+ */
+export function keptGoods<T extends DiscountedOrderLine>(
+  items: readonly T[],
+  returned: readonly OrderReturnedQuantity[],
+): Array<{ item: T; quantity: number; discountNet: string; net: string }> {
+  const kept = keptOrderLines(items, returned).map(({ item, quantity }) => ({
+    item,
+    quantity,
+    full: lineAmountHalfUp(item.unitPrice, quantity),
+  }));
+  const discountNets =
+    returned.length === 0 || !discountOnLines(items)
+      ? kept.map(({ item }) => roundHalfUp(item.discountNet ?? '0'))
+      : discountNetsByLine(
+          kept.map(({ item, full }) => ({
+            net: full,
+            rate: item.taxRate,
+            discount: keptDiscount(item.discountAmount ?? '0', returned.filter((r) => r.orderItemId === item.id)),
+          })),
+          'fraction',
+        );
+  return kept.map(({ item, quantity, full }, i) => ({
+    item,
+    quantity,
+    discountNet: discountNets[i]!,
+    net: moneyDifference(full, discountNets[i]!),
+  }));
 }
 
 /**
@@ -64,7 +121,7 @@ export function keptDiscount(orderDiscount: string | number, returned: readonly 
  * The branch is on stored data only — each line's own rate — never on the
  * order's VAT method.
  */
-export function priceAdjustmentLines<T extends { id: string; quantity: number; unitPrice: string | number; taxRate: string | number }>(
+export function priceAdjustmentLines<T extends DiscountedOrderLine>(
   items: readonly T[],
   returned: readonly OrderReturnedQuantity[],
   reductions: readonly OrderPriceReduction[],
@@ -76,17 +133,14 @@ export function priceAdjustmentLines<T extends { id: string; quantity: number; u
   }
   const refunded = new Map<string, string[]>();
   for (const r of reductions) refunded.set(r.orderItemId, [...(refunded.get(r.orderItemId) ?? []), r.gross]);
-  const keptLines = keptOrderLines(items, returned);
+  const keptLines = keptGoods(items, returned);
   const keptOf = new Map(keptLines.map(({ item, quantity }) => [item.id, quantity]));
   const from = items.flatMap((item) => {
     const gross = moneyDifference(moneySum(['0', ...(withheld.get(item.id) ?? [])]), moneySum(['0', ...(refunded.get(item.id) ?? [])]));
     return compareDecimals(gross, 0) === 0 ? [] : [{ item, gross }];
   });
   if (from.length === 0) return [];
-  const goods = keptLines.map(({ item, quantity }) => ({
-    net: lineAmountHalfUp(item.unitPrice, quantity),
-    rate: item.taxRate,
-  }));
+  const goods = keptLines.map(({ item, net }) => ({ net, rate: item.taxRate }));
   const parts = grossPartsAtRowTarget({
     goods,
     parts: from.map((f) => ({ gross: f.gross, rate: f.item.taxRate })),

@@ -808,8 +808,12 @@ function STRINGS(locale: string): {
     },
     totals: {
       subtotalLabel: (n: number) => t.plural('commerce.cart.totals.subtotal', n),
-      discountLabel: (code: string | null) =>
-        code ? format(t('commerce.common.discountWithCode'), { code }) : t('commerce.common.discount'),
+      discountLabel: (code: string | null, gross?: string) => {
+        if (!code) return t('commerce.common.discount');
+        return gross
+          ? format(t('commerce.common.discountWithCodeGross'), { code, amount: gross })
+          : format(t('commerce.common.discountWithCode'), { code });
+      },
       grandTotalLabel: t('commerce.common.total'),
       deliveryLabel: t('commerce.cart.totals.delivery'),
       deliveryValue: t('commerce.cart.totals.deliveryValue'),

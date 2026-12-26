@@ -12,7 +12,7 @@ import { CartTotals } from '../../components/CartTotals';
 
 const STRINGS = {
   subtotalLabel: (n: number) => (n === 1 ? 'Subtotal (1 item)' : `Subtotal (${n} items)`),
-  discountLabel: (code: string | null) => (code ? `Discount (${code})` : 'Discount'),
+  discountLabel: (code: string | null, gross?: string) => (code ? `Discount (${code}${gross ? `, ${gross} gross` : ''})` : 'Discount'),
   grandTotalLabel: 'Total',
   deliveryLabel: 'Delivery',
   deliveryValue: 'calculated at checkout',
@@ -96,13 +96,34 @@ describe('CartTotals — SSR rendering', () => {
     );
     expect(html).toMatch(/96,90\s*zł/);
     expect(html).toMatch(/91,90\s*zł/);
-    // The discount comes off the gross untaxed, as it does on the order.
+    // The discount is a gross amount, and comes off the gross as it is.
     expect(html).toMatch(/5,00\s*zł/);
     expect(html).toContain('gross');
     expect(html).not.toContain('net<');
     // The flat 23 %: 84,50 → 103,94 and 79,50 → 97,79.
     expect(html).not.toMatch(/103,94\s*zł/);
     expect(html).not.toMatch(/97,79\s*zł/);
+  });
+
+  // Issue #926 — 10 % off 100.00 at 23 % and 50.00 at 5 %: every buyer's rows make their total.
+  it.each([
+    ['net_only' as const, ['150,00', '15,00', '135,00'], 'Discount (SAVE10, 17,55 zł gross)'],
+    ['gross_only' as const, ['175,50', '17,55', '157,95'], 'Discount (SAVE10)'],
+  ])('takes the discount off on the side the buyer reads (%s)', (displayMode, amounts, label) => {
+    const text = renderToString(
+      <CartTotals
+        subtotal={{ amount: 150, currency: 'PLN' }}
+        discount={{ code: 'SAVE10', amount: 17.55, currency: 'PLN' }}
+        grandTotal={{ amount: 135, currency: 'PLN' }}
+        vat={{ currency: 'PLN', rows: [], vatTotal: 25.5, subtotalGross: 175.5, discountNet: 15, grandTotalGross: 157.95 }}
+        itemCount={2}
+        locale="pl-PL"
+        displayMode={displayMode}
+        strings={STRINGS}
+      />,
+    ).replace(/<[^>]+>/g, '').replace(/\u00a0/g, ' ');
+    expect(text).toContain(label);
+    expect([...text.replace(label, '').matchAll(/([\d,]+) zł/g)].map((m) => m[1])).toEqual(amounts);
   });
 
   it('renders net and the per-rate gross side by side in both mode', () => {

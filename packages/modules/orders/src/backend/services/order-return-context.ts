@@ -1,8 +1,9 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ORDER_STATUS_COMPLETED } from '../domain/order-status-graph.js';
 import { Order } from '../entities/order.entity.js';
-import type { OrderReturnContext, OrderReturnContextPort } from '@endora-commerce/contracts';
+import type { OrderChargeLine, OrderReturnContext, OrderReturnContextPort, OrderVatMethod } from '@endora-commerce/contracts';
 import { loadArrangedOrderLines } from './order-line-order.js';
+import { orderDiscountNet, type DiscountedLine } from './order-money.js';
 import { decimalDifference, decimalSum, quotientHalfUp, roundHalfUp, isUuidShape } from '@endora-commerce/contracts';
 
 /**
@@ -41,10 +42,10 @@ export class OrderReturnContextProvider implements OrderReturnContextPort {
 
 /**
  * The return context of an order from **what it stored**, never recomputed
- * (issue #417, review of PR #423): each line's stored gross, the stored
- * subtotal plus tax total as what the products were charged, and the VAT method
- * the order was placed under — so a return of an order placed before 0.108.0
- * refunds what that order actually charged.
+ * (issue #417, review of PR #423): each line's stored gross, what the products
+ * were charged from the stored totals, and the VAT method the order was placed
+ * under — so a return of an order placed before 0.108.0, or before its charges
+ * carried VAT (issue #904), refunds what that order actually charged.
  */
 export function returnContextFrom(
   order: Pick<
@@ -61,14 +62,16 @@ export function returnContextFrom(
     | 'taxTotal'
     | 'discountTotal'
   > & {
-    vatMethod?: 'per_rate' | null | undefined;
+    vatMethod?: OrderVatMethod | null | undefined;
+    /** Issue #904 — absent on a caller that predates it: read as charges without VAT. */
+    chargeLines?: OrderChargeLine[] | null | undefined;
     /** `specs/182-related-payers/` — absent on a caller that predates it: read as no payer. */
     payerOrganizationId?: string | null | undefined;
     /** Issue #876 — absent on a caller that predates it: read as no delivery. */
     deliveryTotal?: string | undefined;
     paymentMethodSnapshot?: { additionalPrice?: number | string | undefined } | null | undefined;
   },
-  items: ReadonlyArray<{
+  items: ReadonlyArray<DiscountedLine & {
     id: string;
     productId: string;
     productSnapshot: { name: string };
@@ -79,6 +82,13 @@ export function returnContextFrom(
     returnableAtPurchase?: boolean | null | undefined;
   }>,
 ): OrderReturnContext {
+  const deliveryTotal = roundHalfUp(order.deliveryTotal ?? '0');
+  const paymentSurcharge = roundHalfUp(order.paymentMethodSnapshot?.additionalPrice ?? 0);
+  // Since issue #904 the tax total holds the charges' VAT too, and theirs alone
+  // comes back out with their nets: goods net + all VAT + charge nets − charge
+  // grosses. On an order placed before, a charge's net is its gross.
+  const chargesNet = decimalSum('0', ...(order.chargeLines ?? []).map((c) => c.net));
+  const chargesGross = order.chargeLines ? decimalSum(deliveryTotal, paymentSurcharge) : '0';
   const completing = order.status === ORDER_STATUS_COMPLETED;
   return {
     salesChannelId: order.salesChannelId,
@@ -93,18 +103,26 @@ export function returnContextFrom(
     placedAt: order.placedAt,
     // Issue #905 — the refund of a consumer's withdrawal proposes it.
     paymentMethodId: order.paymentMethodId ?? null,
-    vatMethod: order.vatMethod ?? null,
-    // The order's discount is taken off its gross, without tax of its own (the
-    // invoice carries it as a 0 % line): the products were charged their net
-    // plus VAT less the discount. Delivery and the surcharge are not products.
-    productsPaidTotal: roundHalfUp(decimalDifference(decimalSum(order.subtotal, order.taxTotal), order.discountTotal ?? '0')),
+    // Every method since 0.108.0 is VAT per rate on the sum of the nets.
+    vatMethod: order.vatMethod ? 'per_rate' : null,
+    chargeLines: order.chargeLines ?? null,
+    // The products were charged their net less the discount's, plus the VAT.
+    // Since issue #926 the tax total is after the discount; on an order placed
+    // before, the discount carried none and its net is its gross. Delivery and
+    // the surcharge are not products.
+    productsPaidTotal: roundHalfUp(
+      decimalDifference(
+        decimalSum(order.subtotal, order.taxTotal, chargesNet),
+        decimalSum(chargesGross, orderDiscountNet(order.discountTotal ?? '0', items)),
+      ),
+    ),
     discountTotal: roundHalfUp(order.discountTotal ?? '0'),
     // Issue #876 — what the order charged beside its products, as stored: a
     // consumer's withdrawal from the whole sale refunds both (Directive
     // 2011/83 art. 13(1)). The surcharge is the one captured at placement
     // (feature 034), which the invoice itemises the same way.
-    deliveryTotal: roundHalfUp(order.deliveryTotal ?? '0'),
-    paymentSurcharge: roundHalfUp(order.paymentMethodSnapshot?.additionalPrice ?? 0),
+    deliveryTotal,
+    paymentSurcharge,
     lines: items.map((it) => ({
       orderItemId: it.id,
       productId: it.productId,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { unitPriceHalfUp, type CorrectiveInvoicePort, type OrderReturnContextPort } from '@endora-commerce/contracts';
+import { moneyDifference, moneySum, unitPriceHalfUp, type CorrectiveInvoicePort, type OrderReturnContextPort } from '@endora-commerce/contracts';
 import { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { InMemoryMailer } from '../../../../../packages/modules/email/src/backend/services/mailer.js';
@@ -55,8 +55,8 @@ function correctAsSystem(
  *
  * The tax rate is resolved per product type, so 102 is made a `virtual`
  * product and each vector states its rate per type; V2 is one order at two
- * rates. The payment method carries a 2.50 surcharge, which every document adds
- * without tax: the order on its gross, the invoice as a 0 % line.
+ * rates. The payment method carries a 2.50 surcharge, gross, which every document
+ * taxes at the goods' rates (issue #904), one invoice line per rate.
  */
 const SESSION = { b2b_session: 'stub-customer-session' };
 const SURCHARGE = '2.50';
@@ -88,15 +88,26 @@ interface Vector {
   rates: Record<string, number>;
   /** Per line: unit price (four places, as carried), net and (informational) gross. */
   expectedLines: Array<[string, string, string]>;
-  /** Per rate: [rate, net, VAT, gross]. */
+  /** The goods per rate: [rate, net, VAT, gross]. */
   rows: Array<[number, string, string, string]>;
+  /**
+   * Issue #904 — the same rows once the 2.50 surcharge is split over them by the
+   * goods' nets, and the net of the surcharge: what the order and the invoice say.
+   */
+  charged: { rows: Array<[number, string, string, string]>; surchargeNet: string };
   net: string;
+  /** The whole VAT, the surcharge's included. */
   tax: string;
-  /** Products' gross + the 2.50 surcharge. */
+  /** Products' gross + the 2.50 surcharge, a grosz off where no net gives a rate's gross. */
   total: string;
   /** Return cases, in order: the quantity of each line each one sends back. */
   returns: number[][];
-  /** What the correction for each return credits: gross, net, VAT. */
+  /**
+   * What the correction for each return credits: gross, net, VAT. The surcharge
+   * stays on the invoice at its 2.50 gross (#904): where its net gives 2.51 at the
+   * rate, the invoice keeps the net that gives 2.50, and the last correction
+   * credits the grosz between them.
+   */
   credited: Array<[string, string, string]>;
   /** An order-level discount, taken off the gross without VAT. */
   discount?: string;
@@ -117,11 +128,12 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['29.4950', '29.50', '36.29']],
     rows: [[0.23, '29.50', '6.79', '36.29']],
+    charged: { rows: [[0.23, '31.54', '7.25', '38.79']], surchargeNet: '2.04' },
     net: '29.50',
-    tax: '6.79',
+    tax: '7.25',
     total: '38.79',
     returns: [[1]],
-    credited: [['36.29', '29.50', '6.79']],
+    credited: [['36.29', '29.51', '6.78']],
   },
   {
     // V3, full return: 9.0450 × 3 = 27.135, so 27.14 at 8 % (§10.18: the line value is the
@@ -131,8 +143,9 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.08 },
     expectedLines: [['9.0450', '27.14', '29.31']],
     rows: [[0.08, '27.14', '2.17', '29.31']],
+    charged: { rows: [[0.08, '29.45', '2.36', '31.81']], surchargeNet: '2.31' },
     net: '27.14',
-    tax: '2.17',
+    tax: '2.36',
     total: '31.81',
     returns: [[3]],
     credited: [['29.31', '27.14', '2.17']],
@@ -143,11 +156,12 @@ const VECTORS: Vector[] = [
     rates: { virtual: 0.05 },
     expectedLines: [['0.6950', '0.70', '0.74']],
     rows: [[0.05, '0.70', '0.04', '0.74']],
+    charged: { rows: [[0.05, '3.09', '0.15', '3.24']], surchargeNet: '2.39' },
     net: '0.70',
-    tax: '0.04',
+    tax: '0.15',
     total: '3.24',
     returns: [[1]],
-    credited: [['0.74', '0.70', '0.04']],
+    credited: [['0.74', '0.71', '0.03']],
   },
   {
     // V2: two rates in one order. VAT per rate: 6.785 → 6.79 and 0.035 → 0.04.
@@ -165,11 +179,12 @@ const VECTORS: Vector[] = [
       [0.05, '0.70', '0.04', '0.74'],
       [0.23, '29.50', '6.79', '36.29'],
     ],
+    charged: { rows: [[0.05, '0.76', '0.04', '0.80'], [0.23, '31.49', '7.24', '38.73']], surchargeNet: '2.05' },
     net: '30.20',
-    tax: '6.83',
+    tax: '7.28',
     total: '39.53',
     returns: [[1, 1]],
-    credited: [['37.03', '30.20', '6.83']],
+    credited: [['37.03', '30.21', '6.82']],
   },
   {
     // V3, partial returns: 2 of 3 is 18.09 net (9.0450 × 2) + 1.45 VAT, then the last
@@ -179,8 +194,9 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.08 },
     expectedLines: [['9.0450', '27.14', '29.31']],
     rows: [[0.08, '27.14', '2.17', '29.31']],
+    charged: { rows: [[0.08, '29.45', '2.36', '31.81']], surchargeNet: '2.31' },
     net: '27.14',
-    tax: '2.17',
+    tax: '2.36',
     total: '31.81',
     returns: [[2], [1]],
     credited: [
@@ -203,11 +219,12 @@ const VECTORS: Vector[] = [
       ['0.6950', '3.48', '4.28'],
     ],
     rows: [[0.23, '32.98', '7.59', '40.57']],
+    charged: { rows: [[0.23, '35.02', '8.05', '43.07']], surchargeNet: '2.04' },
     net: '32.98',
-    tax: '7.59',
+    tax: '8.05',
     total: '43.07',
     returns: [[1, 5]],
-    credited: [['40.57', '32.98', '7.59']],
+    credited: [['40.57', '32.99', '7.58']],
   },
   {
     // R2 (review of PR #423): two returns of 1 of 2 × 29.4950 at 23 %. Paid 72.56 (58.99 net);
@@ -218,13 +235,14 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['29.4950', '58.99', '72.56']],
     rows: [[0.23, '58.99', '13.57', '72.56']],
+    charged: { rows: [[0.23, '61.02', '14.03', '75.05']], surchargeNet: '2.03' },
     net: '58.99',
-    tax: '13.57',
-    total: '75.06',
+    tax: '14.03',
+    total: '75.05',
     returns: [[1], [1]],
     credited: [
       ['36.27', '29.49', '6.78'],
-      ['36.29', '29.50', '6.79'],
+      ['36.28', '29.50', '6.78'],
     ],
   },
   {
@@ -237,14 +255,15 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['29.4950', '58.99', '72.56']],
     rows: [[0.23, '58.99', '13.57', '72.56']],
+    charged: { rows: [[0.23, '61.02', '14.03', '75.05']], surchargeNet: '2.03' },
     net: '58.99',
-    tax: '13.57',
-    total: '65.06',
+    tax: '14.03',
+    total: '65.05',
     discount: '10.00',
     returns: [[1], [1]],
     credited: [
       ['31.27', '24.49', '6.78'],
-      ['31.29', '24.50', '6.79'],
+      ['31.28', '24.50', '6.78'],
     ],
   },
   {
@@ -262,8 +281,9 @@ const VECTORS: Vector[] = [
       ['0.6950', '3.48', '4.28'],
     ],
     rows: [[0.23, '32.98', '7.59', '40.57']],
+    charged: { rows: [[0.23, '35.02', '8.05', '43.07']], surchargeNet: '2.04' },
     net: '32.98',
-    tax: '7.59',
+    tax: '8.05',
     total: '43.07',
     complaints: [1],
     returns: [
@@ -271,7 +291,7 @@ const VECTORS: Vector[] = [
       [0, 5],
     ],
     credited: [
-      ['36.29', '29.50', '6.79'],
+      ['36.29', '29.51', '6.78'],
       ['4.28', '3.48', '0.80'],
     ],
   },
@@ -285,8 +305,9 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['0.0125', '125.00', '153.75']],
     rows: [[0.23, '125.00', '28.75', '153.75']],
+    charged: { rows: [[0.23, '127.03', '29.22', '156.25']], surchargeNet: '2.03' },
     net: '125.00',
-    tax: '28.75',
+    tax: '29.22',
     total: '156.25',
     returns: [[10_000]],
     credited: [['153.75', '125.00', '28.75']],
@@ -299,8 +320,9 @@ const VECTORS: Vector[] = [
     rates: { virtual: 0.23 },
     expectedLines: [['0.0150', '0.05', '0.06']],
     rows: [[0.23, '0.05', '0.01', '0.06']],
+    charged: { rows: [[0.23, '2.08', '0.48', '2.56']], surchargeNet: '2.03' },
     net: '0.05',
-    tax: '0.01',
+    tax: '0.48',
     total: '2.56',
     returns: [[3]],
     credited: [['0.06', '0.05', '0.01']],
@@ -325,11 +347,12 @@ const VECTORS: Vector[] = [
       [0.08, '5.00', '0.40', '5.40'],
       [0.23, '135.54', '31.17', '166.71'],
     ],
+    charged: { rows: [[0.08, '5.08', '0.41', '5.49'], [0.23, '137.50', '31.63', '169.13']], surchargeNet: '2.04' },
     net: '140.54',
-    tax: '31.57',
-    total: '174.61',
+    tax: '32.04',
+    total: '174.62',
     returns: [[10_000, 333, 7]],
-    credited: [['172.11', '140.54', '31.57']],
+    credited: [['172.12', '140.54', '31.58']],
   },
   {
     // U5: part of a sub-cent line comes back. 111 of 333 × 0.0150 at 23 %: 1.665 → 1.67 net,
@@ -340,8 +363,9 @@ const VECTORS: Vector[] = [
     rates: { virtual: 0.23 },
     expectedLines: [['0.0150', '5.00', '6.15']],
     rows: [[0.23, '5.00', '1.15', '6.15']],
+    charged: { rows: [[0.23, '7.03', '1.62', '8.65']], surchargeNet: '2.03' },
     net: '5.00',
-    tax: '1.15',
+    tax: '1.62',
     total: '8.65',
     returns: [[111], [222]],
     credited: [
@@ -359,14 +383,15 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['10.0100', '30.03', '36.94']],
     rows: [[0.23, '30.03', '6.91', '36.94']],
+    charged: { rows: [[0.23, '32.07', '7.38', '39.45']], surchargeNet: '2.04' },
     net: '30.03',
-    tax: '6.91',
-    total: '39.44',
+    tax: '7.38',
+    total: '39.45',
     returns: [[1], [1], [1]],
     credited: [
       ['12.32', '10.01', '2.31'],
       ['12.31', '10.01', '2.30'],
-      ['12.31', '10.01', '2.30'],
+      ['12.32', '10.02', '2.30'],
     ],
   },
   {
@@ -387,9 +412,10 @@ const VECTORS: Vector[] = [
       [0.08, '9.99', '0.80', '10.79'],
       [0.23, '30.03', '6.91', '36.94'],
     ],
+    charged: { rows: [[0.08, '10.56', '0.84', '11.40'], [0.23, '31.56', '7.26', '38.82']], surchargeNet: '2.10' },
     net: '40.02',
-    tax: '7.71',
-    total: '45.23',
+    tax: '8.10',
+    total: '45.22',
     discount: '5.00',
     returns: [
       [1, 1],
@@ -397,9 +423,9 @@ const VECTORS: Vector[] = [
       [1, 1],
     ],
     credited: [
-      ['15.86', '13.15', '2.71'],
-      ['11.02', '8.72', '2.30'],
-      ['15.85', '13.15', '2.70'],
+      ['15.86', '13.16', '2.70'],
+      ['11.02', '8.71', '2.31'],
+      ['15.84', '13.14', '2.70'],
     ],
   },
   {
@@ -411,9 +437,10 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['10.0100', '30.03', '36.94']],
     rows: [[0.23, '30.03', '6.91', '36.94']],
+    charged: { rows: [[0.23, '32.07', '7.38', '39.45']], surchargeNet: '2.04' },
     net: '30.03',
-    tax: '6.91',
-    total: '39.44',
+    tax: '7.38',
+    total: '39.45',
     priceReduction: { line: 0, quantity: 1, amount: '6.15' },
     returns: [[1]],
     credited: [
@@ -572,7 +599,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
       const mail = mailer.sent[0]!.text ?? '';
       for (const expected of v.expectedLines) expect(mail).toContain(`— ${expected[2]} PLN`);
       expect(mail).toContain(`: ${v.net} PLN`);
-      expect(mail).toContain(`: ${v.tax} PLN`);
+      for (const [, , vat] of v.charged.rows) expect(mail).toContain(`: ${vat} PLN`);
       expect(mail).toMatch(new RegExp(`: ${v.total.replace('.', '\\.')} PLN`));
 
       // The VAT invoice, issued for the order once it is paid.
@@ -607,14 +634,14 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
           v.expectedLines[i]![2],
         ]);
       });
-      for (const [rate, net, vat, gross] of v.rows) {
+      for (const [rate, net, vat, gross] of v.charged.rows) {
         const row = inv.vatSummary.find((r) => r.taxRate === rate)!;
         expect([row.netTotal, row.vatAmount, row.grossTotal].map(two)).toEqual([net, vat, gross]);
       }
-      // Net + the 0 % surcharge line; VAT; gross and the amount recorded as paid
+      // Net + the surcharge's net; VAT; gross and the amount recorded as paid
       // are the order total — the amount the payment and the proforma carry.
       expect([inv.netTotal, inv.taxTotal, inv.grossTotal, inv.paidTotal].map(two)).toEqual([
-        two(Number(v.net) + Number(SURCHARGE) - Number(v.discount ?? 0)),
+        two(Number(v.net) + Number(v.charged.surchargeNet) - Number(v.discount ?? 0)),
         v.tax,
         v.total,
         v.total,
@@ -662,6 +689,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
           .filter((c) => c.quantity > 0);
         const complained = new Set((v.complaints ?? []).map((i) => context.lines.find((l) => l.productId === v.lines[i]!.productId)!.orderItemId));
         const refunds = caseDefaultRefunds({
+          // As `DefaultRefundService` reads it: the goods' refunds, whose lines the charges do not change.
           vatMethod: context.vatMethod,
           productsPaidTotal: context.productsPaidTotal,
           discountTotal: context.discountTotal,
@@ -697,6 +725,11 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
         );
       }
       expect(credited).toEqual(v.credited);
+      const comeBack = v.lines.every((line, i) => v.returns.reduce((sum, quantities) => sum + quantities[i]!, 0) === line.quantity);
+      if (comeBack) {
+        // Every piece came back: the invoice keeps the surcharge, at the price the buyer chose.
+        expect(moneyDifference(inv.grossTotal, moneySum(credited.map(([gross]) => gross)))).toBe(SURCHARGE);
+      }
 
       // The admin CSV export.
       const csv = await h.app.inject({ method: 'GET', url: '/api/v1/admin/orders/export', cookies: ADMIN_COOKIE });
@@ -783,7 +816,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
     const context = (await cradle.orderReturnContextPort.getReturnContext(order.id))!;
     expect([context.vatMethod, context.productsPaidTotal]).toEqual([null, '40.80']);
     const refunds = caseDefaultRefunds({
-      vatMethod: context.vatMethod,
+      vatMethod: null,
       productsPaidTotal: context.productsPaidTotal,
       discountTotal: context.discountTotal,
       orderLines: context.lines.map((l) => ({

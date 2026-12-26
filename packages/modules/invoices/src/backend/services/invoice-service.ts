@@ -5,10 +5,8 @@ import { HttpError } from '@endora-commerce/platform/http';
 import {
   ERROR_CODES,
   compareDecimals,
-  lineAmountHalfUp,
   moneyDifference,
   quotientHalfUp,
-  roundHalfUp,
   supportedLanguageOf,
   type InvoiceDetail,
   type InvoiceKind,
@@ -30,8 +28,16 @@ import { refuseDuplicateInvoiceNumber } from './duplicate-number-refusal.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { SellerSettingsResolver } from './seller-settings.js';
 import { buildInvoiceLines, readModelVatSummary, type RawOrderLine } from './invoice-line-builder.js';
+import {
+  INVOICE_LINE_NAME_KEYS,
+  chargeDocumentLines,
+  createDocumentLines,
+  discountDocumentLines,
+  goodsDocumentLine,
+} from './order-document-lines.js';
+import { chargesLeft } from './charges-left.js';
 import { invoicePaidPosition } from './invoice-paid.js';
-import { keptDiscount, keptOrderLines, priceAdjustmentLines } from './kept-quantities.js';
+import { discountOnLines, keptDiscount, keptGoods, priceAdjustmentLines } from './kept-quantities.js';
 import type { OrderReturnsLock } from './order-returns-lock.js';
 import { invoicesProse, invoicesProseTable, type InvoicesTranslate } from '../invoices-prose.js';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
@@ -119,16 +125,6 @@ export type InvoiceCommandRunner = Pick<CommandBus, 'run'>;
 export interface InvoiceDomainEventEmitter {
   emit(eventName: string, payload: { eventId: string; occurredAt: string } & Record<string, unknown>): void;
 }
-
-/** The names of the lines an invoice itemises beside the products, in this module's bundle. */
-const INVOICE_LINE_NAME_KEYS = [
-  'lines.item',
-  'lines.unit.piece',
-  'lines.unit.service',
-  'lines.delivery',
-  'lines.paymentSurcharge',
-  'lines.discount',
-] as const;
 
 /**
  * Core invoice issuance + read service (feature 047, US1). Issues invoices /
@@ -248,10 +244,6 @@ export class InvoiceService {
 
     const seller = await this.sellerSettings.resolve(order.salesChannelId);
     const items = await this.orders.listItems(orderId);
-    // A line's net is its unit price times its quantity, exactly (issue #417).
-    // It is **not** the order line's `lineTotal`: placement stores that gross
-    // (`unitPrice × quantity × (1 + taxRate)`), and reading it as the net taxed
-    // every VAT-payer line twice — the invoice's net was the order's gross.
     const names = await invoicesProseTable(
       this.lineProse.translate,
       INVOICE_LINE_NAME_KEYS,
@@ -281,16 +273,20 @@ export class InvoiceService {
     const fullValue = kind === 'invoice';
     const allReturned = (await this.returnRefunds?.returnedQuantitiesFor(orderId)) ?? [];
     const returned = fullValue ? allReturned.filter((r) => r.deliveryRefused === true) : allReturned;
-    const raw: RawOrderLine[] = keptOrderLines(items, returned).map(({ item: it, quantity }) => ({
-      name: it.productSnapshot?.name ?? names['lines.item'],
-      unit: it.packagingUnitSnapshot?.name ?? names['lines.unit.piece'],
-      quantity,
-      unitNetPrice: it.unitPrice,
-      taxRate: it.taxRate,
-      netValue: lineAmountHalfUp(it.unitPrice, quantity),
-      orderItemId: it.id,
-      lineKind: 'goods',
-    }));
+    const raw: RawOrderLine[] = keptGoods(items, returned).map(({ item: it, quantity, discountNet }) =>
+      goodsDocumentLine(
+        {
+          orderItemId: it.id,
+          name: it.productSnapshot?.name ?? null,
+          unit: it.packagingUnitSnapshot?.name ?? null,
+          quantity,
+          unitNetPrice: it.unitPrice,
+          taxRate: it.taxRate,
+          discountNet,
+        },
+        names,
+      ),
+    );
     // Issue #854 (owner ruling of 2026-11-07) — on a proforma, what a settled
     // return withheld is part of the goods' price, at the VAT rate of the line
     // it was withheld from: a `retained` line, quantity 1, naming no order
@@ -339,9 +335,9 @@ export class InvoiceService {
     }
 
     // Itemize the order's non-product amounts so the invoice total reconciles
-    // with the order total. The order model adds delivery + payment surcharge
-    // and subtracts the discount on the gross without extra VAT, so each is a
-    // 0%-VAT line (the discount is a negative line).
+    // with the order total. The discount is on the goods lines above; an order
+    // placed before it was (issue #926) subtracted it on the gross without VAT,
+    // so there it is a negative 0 % line.
     // The amounts are read as the decimals they are stored as (issue #417).
     // Issue #876 — less what a settled return refunded of each: a consumer's
     // withdrawal from the whole sale refunds the delivery and the surcharge, so
@@ -353,33 +349,17 @@ export class InvoiceService {
     // parcel's case refunded of them, which no correction follows.
     const charges = returned.length > 0 || !fullValue ? await this.returnRefunds?.refundedChargesFor(orderId) : undefined;
     const refundedCharges = (fullValue ? charges?.deliveryRefused : charges) ?? { delivery: '0', surcharge: '0' };
-    const deliveryTotal = maxDecimal(moneyDifference(roundHalfUp(order.deliveryTotal ?? 0), refundedCharges.delivery), '0.00');
-    if (Number(deliveryTotal) > 0) {
-      raw.push({
-        name: names['lines.delivery'],
-        unit: names['lines.unit.service'],
-        quantity: 1,
-        unitNetPrice: deliveryTotal,
-        taxRate: 0,
-        netValue: deliveryTotal,
-        lineKind: 'delivery',
-      });
-    }
-    const surcharge = maxDecimal(
-      moneyDifference(roundHalfUp(order.paymentMethodSnapshot?.additionalPrice ?? 0), refundedCharges.surcharge),
-      '0.00',
-    );
-    if (Number(surcharge) > 0) {
-      raw.push({
-        name: names['lines.paymentSurcharge'],
-        unit: names['lines.unit.service'],
-        quantity: 1,
-        unitNetPrice: surcharge,
-        taxRate: 0,
-        netValue: surcharge,
-        lineKind: 'payment_surcharge',
-      });
-    }
+    // Issue #904 — each charge at the rates the order stored it at, one line per
+    // rate; an order placed before that charged them without VAT, and its
+    // documents keep saying so.
+    const parts = chargesLeft({
+      deliveryTotal: order.deliveryTotal ?? 0,
+      paymentSurcharge: order.paymentMethodSnapshot?.additionalPrice ?? 0,
+      chargeLines: order.chargeLines ?? null,
+      refunded: refundedCharges,
+      goods: raw.map((l) => ({ net: l.netValue, rate: l.taxRate })),
+    });
+    raw.push(...chargeDocumentLines(parts, names));
     // Whether anything is left to sell: a product line, an amount withheld on
     // a return (issue #854: part of the goods' price), the delivery or the
     // payment surcharge. A negative line is not a sale: neither a price
@@ -391,18 +371,7 @@ export class InvoiceService {
     // takes only this much off. Without a return — and on a VAT invoice, which
     // documents the sale as delivered (issue #2787) — it is the order's discount.
     const discountTotal = keptDiscount(order.discountTotal ?? 0, returned);
-    if (Number(discountTotal) > 0) {
-      const negative = `-${discountTotal}`;
-      raw.push({
-        name: names['lines.discount'],
-        unit: names['lines.unit.service'],
-        quantity: 1,
-        unitNetPrice: negative,
-        taxRate: 0,
-        netValue: negative,
-        lineKind: 'discount',
-      });
-    }
+    if (!discountOnLines(items)) raw.push(...discountDocumentLines(discountTotal, names));
     const built = buildInvoiceLines(raw);
 
     const issuedAt = new Date();
@@ -499,23 +468,7 @@ export class InvoiceService {
         status: holdForVendor ? 'pending' : 'ready',
       });
       await tx.persist(inv).flush();
-      let ordinal = 0;
-      for (const l of built.lines) {
-        ordinal += 1;
-        tx.create(InvoiceLine, {
-          invoiceId: inv.id,
-          ordinal,
-          name: l.name,
-          unit: l.unit,
-          quantity: String(l.quantity),
-          unitNetPrice: l.stored.unitNetPrice,
-          taxRate: l.stored.taxRate,
-          netValue: l.stored.netValue,
-          grossValue: l.stored.grossValue,
-          orderItemId: l.orderItemId ?? null,
-          lineKind: l.lineKind,
-        });
-      }
+      createDocumentLines(tx, inv.id, built);
       await tx.flush();
       return inv;
     };
@@ -677,6 +630,7 @@ export class InvoiceService {
       quantity: Number(l.quantity),
       unitNetPrice: Number(l.unitNetPrice),
       taxRate: Number(l.taxRate),
+      discountNet: Number(l.discountNet),
       netValue: Number(l.netValue),
       grossValue: Number(l.grossValue),
       // Issue #2663: a consumer matches a price reduction to the goods line it

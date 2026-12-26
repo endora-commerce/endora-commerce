@@ -566,8 +566,8 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   `chargeRefunds`, a wpis `return.settled` w dzienniku audytu wymienia zwrócone opłaty
   (`refundedCharges`), bez kwot. Zwrot klienta firmowego i każda reklamacja działają bez zmian.
 
-  W zamówieniu z fakturą korekta zwraca dostawę i dopłatę w osobnych wierszach, ze stawką VAT,
-  z jaką faktura je naliczyła (dziś 0 %). Gdy wszystko wróciło i zostało zwrócone, faktura po
+  W zamówieniu z fakturą korekta zwraca dostawę i dopłatę w osobnych wierszach, ze stawkami VAT,
+  z jakimi faktura je naliczyła. Gdy wszystko wróciło i zostało zwrócone, faktura po
   korekcie wynosi zero. W zamówieniu bez faktury wystawiona później faktura nalicza dostawę i
   dopłatę w całości, a korekta odstąpienia, wystawiana zaraz po niej, uznaje je tak samo
   (zgłoszenie #2787). Dostawa ekspresowa obniżona do ceny zwykłej zostawia więc różnicę na fakturze.

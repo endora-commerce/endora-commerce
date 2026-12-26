@@ -118,12 +118,22 @@ export interface OrderSummary {
   itemGroups?: OrderItemGroup[];
   /** In display order: each group's lines, then the ungrouped ones. */
   items: OrderItem[];
+  /** The goods, net. */
   subtotal: number;
+  /** The whole VAT of the order; delivery and the surcharge included since issue #904. */
   taxTotal: number;
+  /** Taken off the goods' gross; what a promotion takes off the delivery is already off `deliveryTotal`. */
   discountTotal: number;
   deliveryTotal: number;
   /** The payment method's surcharge, part of `total`; absent on an older backend. */
   paymentSurcharge?: number;
+  /** Issue #904 — the other side of each amount, and the VAT per rate; absent on an older backend. */
+  subtotalGross?: number;
+  /** Issue #926 — what the discount takes off the goods' net. */
+  discountNet?: number;
+  deliveryNet?: number;
+  paymentSurchargeNet?: number;
+  vatRows?: OrderVatRow[] | null;
   total: number;
   currency: string;
   customerNote: string | null;
@@ -165,6 +175,14 @@ export interface PlaceOrderPayload {
   shippingAdapterData?: Record<string, unknown>;
 }
 
+/** The VAT of an order at one rate, a fraction (`0.23`). */
+export interface OrderVatRow {
+  taxRate: number;
+  netTotal: number;
+  vatAmount: number;
+  grossTotal: number;
+}
+
 /** Server-computed order-total preview (feature 049) — pricing stays server-side. */
 export interface OrderTotalPreview {
   subtotal: number;
@@ -172,6 +190,13 @@ export interface OrderTotalPreview {
   deliveryTotal: number;
   paymentSurcharge: number;
   discountTotal: number;
+  /** Issue #904 — as on {@link OrderSummary}: the other side of each amount, and the VAT per rate. */
+  subtotalGross?: number;
+  /** Issue #926 — what the discount takes off the goods' net. */
+  discountNet?: number;
+  deliveryNet?: number;
+  paymentSurchargeNet?: number;
+  vatRows?: OrderVatRow[] | null;
   total: number;
   currency: string;
   /**

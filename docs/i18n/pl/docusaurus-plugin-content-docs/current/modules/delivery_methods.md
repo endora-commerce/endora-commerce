@@ -133,8 +133,9 @@ usługę przypisań kanałów sprzedaży platformy.
 ## Pola wpisu
 
 Wiersz `delivery_methods` zawiera: `code` (unikalny), `adapter` (klucz w rejestrze), `name` dla
-poszczególnych języków (wartość domyślna i nadpisania), `cost` i `currency` (dopłata `price`
-doliczana do wartości zamówienia), `status` (`active`/`inactive`), `statusOnSuccess` /
+poszczególnych języków (wartość domyślna i nadpisania), `cost` i `currency` (dopłata `price`,
+którą płaci kupujący: kwota brutto doliczana do wartości zamówienia; zawarty w niej VAT zależy od
+towarów, zob. *VAT od dostawy i dopłaty za płatność* w dokumentacji zamówień), `status` (`active`/`inactive`), `statusOnSuccess` /
 `statusOnFailure` (odwołania do statusów zamówienia ustawianych po udanym lub nieudanym utworzeniu
 przesyłki). **Nie ma** `statusOnPending` ani kolumny `kind` — metodę dostawy identyfikuje wyłącznie
 `adapter`.

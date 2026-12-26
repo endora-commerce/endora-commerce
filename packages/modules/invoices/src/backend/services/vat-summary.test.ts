@@ -108,7 +108,7 @@ describe('buildInvoiceLines — exact decimal amounts (#417)', () => {
       { name: 'Rabat', unit: 'usł.', quantity: 1, unitNetPrice: '-5.00', taxRate: 0, netValue: '-5.00' },
     ]);
     expect(r.grossTotal).toBe('31.29');
-    expect(r.lines[1]?.stored).toEqual({ unitNetPrice: '-5.0000', taxRate: '0.0000', netValue: '-5.00', grossValue: '-5.00' });
+    expect(r.lines[1]?.stored).toEqual({ unitNetPrice: '-5.0000', taxRate: '0.0000', discountNet: '0.00', netValue: '-5.00', grossValue: '-5.00' });
   });
 });
 

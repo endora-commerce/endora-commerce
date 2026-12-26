@@ -93,7 +93,8 @@ describe('placeOrder — automatic promotion carried to order (feature 045)', ()
 
     // Issue #1350 — 10 % of what the buyer pays for the goods: the gross,
     // net plus the VAT per rate on the nets, not 10 % of the net.
-    const goodsGross = decimalSum(order.subtotal, order.taxTotal);
+    // (Seeded goods carry 23 %; the order's own VAT is after the discount since issue #926.)
+    const goodsGross = decimalSum(order.subtotal, percentOfHalfUp(order.subtotal, 23));
     expect(Number(order.taxTotal)).toBeGreaterThan(0);
     const expectedDiscount = Number(percentOfHalfUp(goodsGross, 10));
     expect(expectedDiscount).toBeGreaterThan(0);

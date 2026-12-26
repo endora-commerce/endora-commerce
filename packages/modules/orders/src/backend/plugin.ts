@@ -65,6 +65,7 @@ import type {
   RelatedPayerPolicyPort,
   PaymentAdapterRegistryPort,
   PaymentMethodReadPort,
+  ProductDisplayModePort,
   QuoteRequestReadPort,
   PromotionApplyPort,
   RfqCustomerPort,
@@ -399,6 +400,8 @@ export interface OrdersModuleOptions {
    * built-in English or Polish.
    */
   translateCore?: OrdersTranslate;
+  /** `price_lists`' display mode, by which the order e-mail shows net or gross rows (issue #904). Absent, net. */
+  displayModes?: ProductDisplayModePort;
   /**
    * Feature 027 §R5 — Redis client used by the cart-pricing-recompute
    * cache. When provided alongside `pricingService`, every full-cart
@@ -553,6 +556,7 @@ export function commerceModule(options: OrdersModuleOptions) {
         ...(options.log ? { log: options.log } : {}),
         ...(options.translate ? { translate: options.translate } : {}),
         ...(options.translateCore ? { translateCore: options.translateCore } : {}),
+        ...(options.displayModes ? { displayModes: options.displayModes } : {}),
         neighbours: {
           organizationDetails: options.organizationDetails,
           organizationRestriction: options.organizationRestriction,

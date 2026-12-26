@@ -28,6 +28,7 @@ export function ordersAdapter(ports: ImportExportPorts): ImportExportAdapter {
       'discount_total',
       'delivery_total',
       'total',
+      'vat_method',
     ] as const,
 
     async exportRows(): Promise<string[][]> {
@@ -45,6 +46,8 @@ export function ordersAdapter(ports: ImportExportPorts): ImportExportAdapter {
         o.discountTotal,
         o.deliveryTotal,
         o.total,
+        // Issue #904 — which VAT rule the totals beside it follow.
+        o.vatMethod ?? '',
       ]);
     },
   };
