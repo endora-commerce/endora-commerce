@@ -690,7 +690,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
         const complained = new Set((v.complaints ?? []).map((i) => context.lines.find((l) => l.productId === v.lines[i]!.productId)!.orderItemId));
         const refunds = caseDefaultRefunds({
           // As `DefaultRefundService` reads it: the goods' refunds, whose lines the charges do not change.
-          vatMethod: context.vatMethod === null ? null : 'per_rate',
+          vatMethod: context.vatMethod,
           productsPaidTotal: context.productsPaidTotal,
           discountTotal: context.discountTotal,
           orderLines: context.lines.map((l) => ({

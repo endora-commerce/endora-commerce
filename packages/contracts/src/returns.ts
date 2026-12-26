@@ -3,7 +3,7 @@ import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
-import type { OrderChargeLine, OrderVatMethod } from './orders.js';
+import type { OrderChargeLine } from './orders.js';
 
 /**
  * Returns & Complaints (Refunds, RMA) — feature 046.
@@ -1652,12 +1652,11 @@ export interface OrderReturnContext {
   /**
    * The VAT method the order was placed under (issue #417): `per_rate` — VAT
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the
-   * stored totals followed the rule of their day; `per_rate_charges` — the same
-   * method with delivery and the payment surcharge at the goods' rates — since
-   * issue #904; `per_rate_discount` — that method with the discount lowering the
-   * VAT of the lines it is on — since issue #926. Decides how a return groups what was paid.
+   * stored totals followed the rule of their day. Decides how a return groups
+   * what was paid. An order whose delivery and payment surcharge carry VAT
+   * (issue #904) is `per_rate` too; `chargeLines` tells it apart.
    */
-  vatMethod: OrderVatMethod | null;
+  vatMethod: 'per_rate' | null;
   /**
    * Issue #904 — how the delivery and the surcharge split over the VAT rates, as
    * placement stored it: the charges are part of their rate's VAT, so what a

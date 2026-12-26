@@ -103,7 +103,8 @@ export function returnContextFrom(
     placedAt: order.placedAt,
     // Issue #905 — the refund of a consumer's withdrawal proposes it.
     paymentMethodId: order.paymentMethodId ?? null,
-    vatMethod: order.vatMethod ?? null,
+    // Every method since 0.108.0 is VAT per rate on the sum of the nets.
+    vatMethod: order.vatMethod ? 'per_rate' : null,
     chargeLines: order.chargeLines ?? null,
     // The products were charged their net less the discount's, plus the VAT.
     // Since issue #926 the tax total is after the discount; on an order placed
