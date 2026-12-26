@@ -522,15 +522,17 @@ a w jego braku z domyślnego szablonu dla wszystkich kanałów, a w jego braku z
 faktury. PDF faktury jest drukowany w językach faktury (zobacz *Języki faktury*).
 
 Na fakturze w dwóch językach każda etykieta jest drukowana w obu, `Data wystawienia / Issue date`,
-nagłówek kolumny ma drugi język pod pierwszym, a pozycja ma postać `nazwa | druga nazwa`; tekst taki sam
-w obu językach jest drukowany raz. Kwota słownie i format liczb są w języku głównym. Etykieta wpisana
+a w tabelach drugi język stoi w osobnym wierszu pod pierwszym, mniejszym drukiem: w nagłówkach kolumn,
+nazwach pozycji i jednostkach. Tekst taki sam w obu językach jest drukowany raz. Kwota słownie i format liczb są w języku głównym. Etykieta wpisana
 w szablonie jest drukowana tak, jak ją wpisano. Bloki uwag i stopki mają pole *Tekst w drugim języku*,
 drukowany pod ich tekstem tylko na fakturze w dwóch językach; wpisana stopka bez niego jest drukowana
-sama.
+sama. Domyślna stopka podaje swoje zdanie w obu językach, a wiersz z danymi sprzedawcy raz.
 
 Etykiety drugiego języka to tłumaczenia tego modułu. Dostarczamy polskie i angielskie; dla innego języka
-sklep dodaje je na ekranie *Tłumaczenia* (`invoices`, klucze `pdf.*` i `lines.*`). Do tego czasu etykiety
-tego języka są drukowane po angielsku, obok nazw pozycji w języku kupującego.
+sklep dodaje je w **Ustawienia → Tłumaczenia** (`/settings/translations`), w module `invoices`, w kluczach
+zaczynających się od `pdf.` i `lines.`. **Do tego czasu jego etykiety są drukowane po angielsku**: sklep
+sprzedający po niemiecku wystawia faktury z etykietami polskimi i angielskimi obok niemieckich nazw
+pozycji.
 
 Blok logo drukuje obraz wybrany z biblioteki zasobów. PDF nie wczytuje niczego z adresu
 internetowego: szablon, który wskazuje logo adresem URL, jest odrzucany przy zapisie, a szablon

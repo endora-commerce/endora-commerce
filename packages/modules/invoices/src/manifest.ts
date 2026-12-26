@@ -71,7 +71,7 @@ export const invoicesSettingsManifest = defineModuleSettingsManifest({
       code: INVOICES_SETTING_CODES.PRIMARY_LANGUAGE,
       name: 'Primary language of invoices',
       description:
-        'The language of your accounting. Invoices, proformas and corrections are written in it, with the language of the order beside it when that is another one. The name of an item in this language is the one sent to KSeF and to accounting. Only languages the invoice texts are delivered in can be chosen. Documents already issued do not change.',
+        "The language of your accounting and KSeF. The order's language is printed beside it when that is another one.",
       groupCode: 'invoices',
       valueType: 'string',
       defaultValue: 'pl-PL',

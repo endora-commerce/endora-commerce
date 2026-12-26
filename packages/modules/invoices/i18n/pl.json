@@ -147,7 +147,7 @@
   "settingLabels.invoices.primary_language.options.pl-PL": "Polski",
   "settingLabels.invoices.primary_language.options.en-US": "Angielski",
   "settingLabels.invoices.primary_language.name": "Główny język faktur",
-  "settingLabels.invoices.primary_language.description": "Język Twojej księgowości. Faktury, faktury proforma i korekty są w nim wystawiane, a gdy zamówienie złożono w innym języku, obok drukowany jest także ten drugi. Do KSeF i do księgowości trafia nazwa pozycji w języku głównym. Do wyboru są tylko języki, w których dostarczamy teksty faktury. Wystawione dokumenty się nie zmieniają.",
+  "settingLabels.invoices.primary_language.description": "Język księgowości i KSeF. Obok drukowany jest język zamówienia, jeśli jest inny.",
   "settingLabels.invoices.email.delivery_mode.name": "Sposób wysyłki faktury e-mailem",
   "settingLabels.invoices.email.delivery_mode.description": "Czy e-mail z fakturą zawiera PDF w załączniku, czy link do panelu klienta.",
   "settingLabels.invoices.numbering.invoice.pattern.name": "Wzór numeracji faktur",

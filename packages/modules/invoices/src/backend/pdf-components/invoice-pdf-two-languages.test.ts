@@ -116,14 +116,19 @@ describe('an invoice in two languages', () => {
     for (const key of ['column.name', 'column.unit', 'column.quantity', 'column.unitNet', 'column.taxRate', 'column.net', 'vat.rate', 'vat.amount']) {
       expect(texts).toContain(`${PL[`pdf.${key}`]}\n${EN[`pdf.${key}`]}`);
     }
-    expect(texts).toContain(`${issued.lines[0]!.name} | Second name`);
+    expect(texts).toContain(`${issued.lines[0]!.name}\nSecond name`);
     expect(texts).toContain(`${issued.lines[0]!.unit}\npcs`);
     expect(texts).toContain(issued.lines[1]!.name);
     const [one] = textsOf(await render(issued)).filter((t) => t.startsWith(PL['pdf.label.inWords']!));
     const [two] = texts.filter((t) => t.startsWith(PL['pdf.label.inWords']!));
     expect(two!.split(': ')[1]).toBe(one!.split(': ')[1]);
-    expect(texts.at(-1)).toContain(PL['pdf.footer.default']!.split('\n')[0]);
-    expect(texts.at(-1)).toContain(EN['pdf.footer.default']!.split('\n')[0]);
+    // The sentence of the default footer in both languages, the seller's line once.
+    const [thanks, seller] = PL['pdf.footer.default']!.split('\n');
+    expect(texts.at(-1)!.split('\n')).toEqual([
+      thanks,
+      EN['pdf.footer.default']!.split('\n')[0],
+      seller!.replace('{{var seller.legalName}}', issued.seller.legalName).replace('{{var seller.taxId}}', issued.seller.taxId!),
+    ]);
   });
 
   it('prints a correction’s reason, its original and its reduction in both', async () => {

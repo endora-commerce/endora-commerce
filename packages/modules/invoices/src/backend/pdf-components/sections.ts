@@ -62,11 +62,10 @@ function labelReader(labels: InvoicePdfLabels, second: SecondLabels): (key: Invo
   return (key) => beside(labels[key], second?.[key]);
 }
 
-/** A column header: the second language under the first one, smaller. */
-function columnHeader(key: InvoicePdfLabelKey, labels: InvoicePdfLabels, second: SecondLabels, fontSize: number): Pick<ContentText, 'text'> {
-  const other = second?.[key];
-  if (!other || other === labels[key]) return { text: labels[key] };
-  return { text: [labels[key], { text: `\n${other}`, fontSize: Math.max(5, fontSize - 1.5) }] };
+/** A table cell's text: the second language on its own line under the first one, smaller. */
+function stacked(primary: string, secondary: string | null | undefined, fontSize: number): Pick<ContentText, 'text'> {
+  if (!secondary || secondary === primary) return { text: primary };
+  return { text: [primary, { text: `\n${secondary}`, fontSize: Math.max(5, fontSize - 1.5) }] };
 }
 
 /** `Faktura nr / Invoice No. X`: the number once when both titles end with it. */
@@ -356,15 +355,15 @@ export function lineItemsSection(
     { key: 'lp', label: 'pdf.column.ordinal', width: 16 },
     { key: 'name', label: 'pdf.column.name', width: '*' },
   ];
-  if (showUnit) cols.push({ key: 'unit', label: 'pdf.column.unit', width: two ? 54 : 28 });
+  if (showUnit) cols.push({ key: 'unit', label: 'pdf.column.unit', width: two ? 62 : 28 });
   if (showQty) cols.push({ key: 'qty', label: 'pdf.column.quantity', width: 32, right: true });
   if (showUnitNet) cols.push({ key: 'unitNet', label: 'pdf.column.unitNet', width: two ? 54 : 50, right: true });
-  if (showTaxRate) cols.push({ key: 'tax', label: 'pdf.column.taxRate', width: two ? 54 : 32, right: true });
+  if (showTaxRate) cols.push({ key: 'tax', label: 'pdf.column.taxRate', width: two ? 46 : 32, right: true });
   if (showNet) cols.push({ key: 'net', label: 'pdf.column.net', width: 56, right: true });
   if (showGross) cols.push({ key: 'gross', label: 'pdf.column.gross', width: 56, right: true });
 
   const headerRow: TableCell[] = cols.map((c) => ({
-    ...columnHeader(c.label, labels, second, fontSize),
+    ...stacked(labels[c.label], second?.[c.label], fontSize),
     bold: headerBold,
     fontSize,
     color: headerColor,
@@ -375,8 +374,8 @@ export function lineItemsSection(
   const body: TableCell[][] = [headerRow];
   inv.lines.forEach((l, i) => {
     const fill = zebra && i % 2 === 1 ? '#f8fafc' : undefined;
-    const cell = (text: string, right?: boolean): TableCell => ({
-      text,
+    const cell = (text: string, right?: boolean, other?: string | null): TableCell => ({
+      ...stacked(text, other, fontSize),
       fontSize,
       fillColor: fill,
       alignment: right ? ('right' as const) : ('left' as const),
@@ -388,10 +387,10 @@ export function lineItemsSection(
           row.push(cell(String(l.ordinal)));
           break;
         case 'name':
-          row.push(cell(beside(l.name, l.secondaryName, ' | ')));
+          row.push(cell(l.name, false, l.secondaryName));
           break;
         case 'unit':
-          row.push(cell(beside(l.unit, l.secondaryUnit, '\n')));
+          row.push(cell(l.unit, false, l.secondaryUnit));
           break;
         case 'qty':
           row.push(cell(String(l.quantity), true));
@@ -455,7 +454,7 @@ export function vatSummarySection(
     'pdf.column.gross' as const,
   ].map(
     (key, i) => ({
-      ...columnHeader(key, labels, second, fontSize),
+      ...stacked(labels[key], second?.[key], fontSize),
       bold: headerBold,
       fontSize,
       color: headerColor,
@@ -615,6 +614,17 @@ export function notesSection(props: Props, inv: InvoiceDetail, second: SecondLab
   return textBlock(raw, inv, props, { fontSize: 11, showTopDivider: false, marginBottom: 8 }, secondText(props, second));
 }
 
+/**
+ * The default footer in two languages: the sentences of both, then the first language's lines with
+ * the seller's data, which say the same in either and so are printed once.
+ */
+function defaultFooter(labels: InvoicePdfLabels, second: InvoicePdfLabels): string {
+  const lines = (from: InvoicePdfLabels) => from['pdf.footer.default'].split('\n');
+  const data = (line: string) => line.includes('{{');
+  const sentences = [...lines(labels), ...lines(second)].filter((line) => !data(line));
+  return [...new Set(sentences), ...lines(labels).filter(data)].join('\n');
+}
+
 export function footerSection(
   props: Props,
   inv: InvoiceDetail,
@@ -625,9 +635,12 @@ export function footerSection(
   // as an empty label does (issue #437); the built-in layout leaves it empty.
   const own = optStr(props, 'text');
   const raw = own ?? labels['pdf.footer.default'];
-  // A typed text is printed as typed; the default one in both languages.
-  const other = secondText(props, second) ?? (own ? undefined : second?.['pdf.footer.default']);
-  return textBlock(raw, inv, props, { fontSize: 9, showTopDivider: true, marginBottom: 8 }, other);
+  // A typed text is printed as typed; the default one says its sentence in both languages.
+  const typedSecond = secondText(props, second);
+  if (!own && !typedSecond && second) {
+    return textBlock(defaultFooter(labels, second), inv, props, { fontSize: 9, showTopDivider: true, marginBottom: 8 });
+  }
+  return textBlock(raw, inv, props, { fontSize: 9, showTopDivider: true, marginBottom: 8 }, typedSecond);
 }
 
 export function spacerSection(props: Props = {}): Content {

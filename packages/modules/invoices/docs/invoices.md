@@ -585,17 +585,19 @@ produced from the default invoice template of the invoice's sales channel,
 else the default for all channels, else the built-in invoice layout. Invoice
 PDFs are printed in the languages of the invoice (see *The languages of an invoice*).
 
-On an invoice in two languages every label is printed in both, `Data wystawienia / Issue date`, a
-column header with the second language under the first, and an item as `name | second name`; a text
-that is the same in both is printed once. The amount in words and the format of the numbers are the
-primary language's. A label typed in the template is printed as typed. The notes and the
+On an invoice in two languages every label is printed in both, `Data wystawienia / Issue date`.
+In the tables the second language stands on its own line under the first, in smaller type: the
+column headers, the items' names and the units. A text that is the same in both is printed once. The
+amount in words and the format of the numbers are the primary language's. A label typed in the template is printed as typed. The notes and the
 footer block have a *Text in the second language*, printed under their text on an invoice in two
-languages only; a typed footer without one is printed alone.
+languages only; a typed footer without one is printed alone. The default footer says its sentence in
+both languages and the seller's line once.
 
 The labels of the second language are this module's translations. English and Polish are delivered;
-for another language the shop adds them on the *Translations* screen (`invoices`, the keys `pdf.*` and
-`lines.*`). Until then that language's labels are printed in English, beside the item names in the
-buyer's language.
+for another language the shop adds them under **Settings → Translations** (`/settings/translations`),
+module `invoices`, the keys that begin with `pdf.` and `lines.`. **Until then its labels are
+printed in English**: a shop that sells in German issues invoices with Polish and English labels
+beside German item names.
 
 The logo block prints an image picked from the assets library. A PDF loads
 nothing from a web address: a template that names its logo by URL is refused

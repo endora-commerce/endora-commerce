@@ -147,7 +147,7 @@
   "settingLabels.invoices.primary_language.options.pl-PL": "Polish",
   "settingLabels.invoices.primary_language.options.en-US": "English",
   "settingLabels.invoices.primary_language.name": "Primary language of invoices",
-  "settingLabels.invoices.primary_language.description": "The language of your accounting. Invoices, proformas and corrections are written in it, with the language of the order beside it when that is another one. The name of an item in this language is the one sent to KSeF and to accounting. Only languages the invoice texts are delivered in can be chosen. Documents already issued do not change.",
+  "settingLabels.invoices.primary_language.description": "The language of your accounting and KSeF. The order's language is printed beside it when that is another one.",
   "settingLabels.invoices.email.delivery_mode.name": "Invoice email delivery mode",
   "settingLabels.invoices.email.delivery_mode.description": "Whether the invoice e-mail attaches the PDF or links to it in the customer panel.",
   "settingLabels.invoices.numbering.invoice.pattern.name": "Invoice numbering pattern",

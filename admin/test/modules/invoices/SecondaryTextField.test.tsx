@@ -1,9 +1,8 @@
-// @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('@endora-commerce/admin-kit/i18n', () => ({ useTranslation: () => (key: string) => key }));
-const { SecondaryTextField } = await import('./SecondaryTextField.js');
+const { SecondaryTextField } = await import('../../../../packages/modules/invoices/src/admin/templates/SecondaryTextField');
 
 afterEach(cleanup);
 
