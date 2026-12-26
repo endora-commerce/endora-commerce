@@ -27,9 +27,13 @@ export function resetTokenRefusal(message = 'Reset token is invalid or has expir
  *
  * The caller has checked the token (known, unconsumed, unexpired, its account
  * present) and hashed the new password before this runs, so a refusal opens no
- * transaction and records nothing. The Command reads the token again on its
- * transaction and refuses with the same 400 when another redemption consumed it
- * meanwhile, or when the account got another address; otherwise it writes the hash, stamps `passwordSetAt` (issue #222),
+ * transaction and records nothing. The Command locks the account, then reads the
+ * token again **under a row lock**, and refuses with the same 400 when another
+ * redemption consumed it meanwhile, or when the account got another address: of
+ * two at once the second waits, then finds the token consumed. The account comes
+ * first here, in `customer_account.email_verified` and in a profile edit, so
+ * none of them waits for another in a circle. Otherwise it writes the hash,
+ * stamps `passwordSetAt` (issue #222),
  * consumes the token and retires the account's other outstanding tokens, and the
  * Command Bus writes its one audit entry on the same transaction. Ending the
  * account's sessions and pending logins is the caller's, after the commit.
@@ -48,15 +52,6 @@ export function makeConfirmCustomerAccountPasswordResetCommand(
     objectType: 'customer_account',
     objectId: input.customerAccountId,
     run: async ({ em }) => {
-      const token = await em.findOne(PasswordResetToken, { id: input.tokenId });
-      if (
-        !token ||
-        token.customerAccountId !== input.customerAccountId ||
-        token.consumedAt ||
-        token.expiresAt.getTime() <= Date.now()
-      ) {
-        throw resetTokenRefusal();
-      }
       const account = await em.findOne(
         CustomerAccount,
         { id: input.customerAccountId },
@@ -65,6 +60,19 @@ export function makeConfirmCustomerAccountPasswordResetCommand(
       if (!account) throw resetTokenRefusal('Associated account no longer exists.');
       // A change of the address that committed since the check ends the link.
       if (account.email !== input.accountEmail) throw resetTokenRefusal();
+      const token = await em.findOne(
+        PasswordResetToken,
+        { id: input.tokenId },
+        { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
+      );
+      if (
+        !token ||
+        token.customerAccountId !== input.customerAccountId ||
+        token.consumedAt ||
+        token.expiresAt.getTime() <= Date.now()
+      ) {
+        throw resetTokenRefusal();
+      }
       account.passwordHash = input.passwordHash;
       // Issue #222 — the holder proved control of the address and chose the
       // password themselves, so the account has one on record from here on. This

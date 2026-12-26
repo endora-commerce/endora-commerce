@@ -832,9 +832,9 @@ describe('customer_account.update_profile / .email_verified', () => {
     const stamped = await asWorker(() => h.commandBus.run(parent(first)));
     const repeated = await asWorker(() => h.commandBus.run(parent(new Date())));
 
-    expect(stamped).toEqual({ customerAccountId: account.id, emailVerifiedAt: first });
+    expect(stamped).toEqual({ customerAccountId: account.id, emailVerifiedAt: first, alreadyVerified: false });
     // A repeat keeps the first stamp and records nothing of its own.
-    expect(repeated).toEqual({ customerAccountId: account.id, emailVerifiedAt: first });
+    expect(repeated).toEqual({ customerAccountId: account.id, emailVerifiedAt: first, alreadyVerified: true });
     expect(h.em.committed).toBe(2);
     expect(h.entries.map((e) => [e.action, e.objectId, e.stateBefore, e.stateAfter])).toEqual([
       ['customer_account.email_verified', account.id, { emailVerifiedAt: null }, { emailVerifiedAt: first.toISOString() }],

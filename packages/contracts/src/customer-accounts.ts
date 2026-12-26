@@ -1088,6 +1088,8 @@ export interface CustomerAccountEmailVerifiedResult {
   readonly customerAccountId: string;
   /** The account's stamp: the first verification's, which a repeat keeps. */
   readonly emailVerifiedAt: Date;
+  /** The account was verified before, so this Command changed nothing. Absent: it was not. */
+  readonly alreadyVerified?: boolean;
 }
 
 /**

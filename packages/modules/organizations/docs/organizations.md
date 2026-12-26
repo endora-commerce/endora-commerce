@@ -154,7 +154,10 @@ channel and the language, never the address, the token or the link.
 A completed password reset verifies the address too, because its link was opened
 in the same mailbox: the account is verified as by its verification link, and a
 request to join a company that waits for the address is submitted. This covers
-the customer's own reset and one an administrator started. A reset link
+the customer's own reset and one an administrator started. An account is
+recorded as verified once, with one `organization.verified.v1` event; a
+verification link opened later still answers that the address is verified. A
+reset link sets a password once and
 works only while the account has the address it was sent to: once the account has
 another one, the link is refused with `400 TOKEN_INVALID_OR_EXPIRED`, and the
 page offers to send a new one.

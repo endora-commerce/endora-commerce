@@ -119,7 +119,7 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
     /** The address that was proven; the account must still have it. Absent: whatever it has. */
     readonly expectedEmail?: string;
   },
-  toResult: (account: CustomerAccount) => TResult,
+  toResult: (account: CustomerAccount, alreadyVerified: boolean) => TResult,
 ): Command<TResult> {
   return {
     action: 'customer_account.email_verified',
@@ -133,11 +133,11 @@ export function makeMarkCustomerAccountEmailVerifiedCommand<TResult>(
       if (input.expectedEmail !== undefined && account.email !== input.expectedEmail) {
         throw new HttpError(400, ERROR_CODES.TOKEN_INVALID_OR_EXPIRED, 'The account has another e-mail address now.');
       }
-      if (account.emailVerifiedAt) return { result: toResult(account), skipAudit: true };
+      if (account.emailVerifiedAt) return { result: toResult(account, true), skipAudit: true };
       account.emailVerifiedAt = input.verifiedAt;
       await em.flush();
       return {
-        result: toResult(account),
+        result: toResult(account, false),
         before: { emailVerifiedAt: null },
         after: { emailVerifiedAt: input.verifiedAt.toISOString() },
       };

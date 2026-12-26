@@ -117,8 +117,8 @@ export class EmailVerificationService {
     return true;
   }
 
-  #run(input: Omit<VerifyEmailCommandInput, 'now'>): Promise<EmailVerifiedOutcome> {
-    return this.deps.commandBus.run(
+  async #run(input: Omit<VerifyEmailCommandInput, 'now'>): Promise<EmailVerifiedOutcome> {
+    const { organizationId, customerAccountId, verifiedAt } = await this.deps.commandBus.run(
       makeVerifyEmailCommand(
         {
           stamp: this.deps.accounts.commands,
@@ -127,6 +127,7 @@ export class EmailVerificationService {
         { ...input, now: new Date() },
       ),
     );
+    return { organizationId, customerAccountId, verifiedAt };
   }
 
   /**

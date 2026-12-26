@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { CustomerAccountCommandPort, CustomerPasswordResetPort } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -48,6 +48,48 @@ describe('a completed password reset verifies the e-mail address (issue #3174)',
 
   const confirm = async (token: string, newPassword = NEXT) =>
     (await h.app.inject({ method: 'POST', url: '/api/v1/auth/password-reset/confirm', payload: { token, newPassword } })).statusCode;
+
+  const click = async (token: string) =>
+    (await h.app.inject({ method: 'POST', url: '/api/v1/auth/email-verification/verify', payload: { token } })).statusCode;
+  const verificationToken = async () =>
+    ((await h.app.inject({ method: 'GET', url: '/api/v1/_test/latest-verification-token' })).json() as { token: string }).token;
+  /** Starts two requests while another transaction holds the account's row, and lets it go once both wait for it. */
+  async function whileAccountIsHeld<T>(accountId: string, start: () => Promise<T>): Promise<T> {
+    const em = h.em().fork();
+    await em.begin();
+    try {
+      await em.getConnection().execute(`select 1 from "customer_accounts" where "id" = ? for update`, [accountId], 'all', em.getTransactionContext());
+      const both = start();
+      void both.catch(() => undefined);
+      await vi.waitFor(
+        async () => {
+          const [row] = await sql<Array<{ n: number }>>(
+            `select count(*)::int as "n" from pg_stat_activity where "datname" = current_database() and "wait_event_type" = 'Lock' and "query" ilike '%"customer_accounts"%for update%'`,
+          );
+          expect(row!.n).toBe(2);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+      await em.commit();
+      return await both;
+    } finally {
+      if (em.isInTransaction()) await em.rollback();
+    }
+  }
+
+  /** The accounts `organization.verified.v1` named while `run` ran. */
+  async function verifiedDuring(run: () => Promise<void>): Promise<string[]> {
+    const seen: string[] = [];
+    const off = h.eventBus.on('organization.verified.v1' as never, (payload: unknown) => {
+      seen.push((payload as { customerAccountId: string }).customerAccountId);
+    });
+    try {
+      await run();
+    } finally {
+      off();
+    }
+    return seen;
+  }
 
   async function state(account: { id: string; organizationId: string }) {
     const [row] = await sql<Array<{ email_verified_at: Date | null; password_set_at: Date | null }>>(
@@ -140,6 +182,53 @@ describe('a completed password reset verifies the e-mail address (issue #3174)',
     const next = await resets().issueResetToken(moved);
     expect(await confirm(next.rawToken!)).toBe(200);
     expect((await state(account)).verified).toBe(true);
+  });
+
+  it('sets a password once: of two requests at once with one link, one succeeds and one entry is written', async () => {
+    const account = await registrant();
+    const { rawToken } = await resets().issueResetToken(account.email);
+    const answers = await whileAccountIsHeld(account.id, () => Promise.all([confirm(rawToken!), confirm(rawToken!, `${NEXT}-second`)]));
+    expect([...answers].sort()).toEqual([200, 400]);
+    expect((await state(account)).entries).toEqual([
+      'customer_account.email_verified',
+      'customer_account.password_reset',
+      'organization.email_verified',
+    ]);
+    const signIn = async (password: string) =>
+      (await h.app.inject({ method: 'POST', url: '/api/v1/auth/customer/login', payload: { email: account.email, password } })).statusCode;
+    const [won, lost] = answers[0] === 200 ? [NEXT, `${NEXT}-second`] : [`${NEXT}-second`, NEXT];
+    expect(await signIn(won)).toBe(200);
+    expect(await signIn(lost)).toBe(401);
+  });
+
+  const ONCE = {
+    verified: true,
+    requests: ['pending'],
+    entries: ['customer_account.email_verified', 'customer_account.password_reset', 'organization.email_verified'],
+  };
+
+  it('verifies once: the verification link opened after the reset answers as verified and records nothing', async () => {
+    const account = await registrant();
+    const link = await verificationToken();
+    const { rawToken } = await resets().issueResetToken(account.email);
+    const seen = await verifiedDuring(async () => {
+      expect(await confirm(rawToken!)).toBe(200);
+      expect(await click(link)).toBe(200);
+      expect(await click(link)).toBe(200);
+    });
+    expect(seen).toEqual([account.id]);
+    expect(await state(account)).toEqual(ONCE);
+  });
+
+  it('verifies once when the reset and the verification link come at the same time', async () => {
+    const account = await registrant();
+    const link = await verificationToken();
+    const { rawToken } = await resets().issueResetToken(account.email);
+    const seen = await verifiedDuring(async () => {
+      expect(await whileAccountIsHeld(account.id, () => Promise.all([confirm(rawToken!), click(link)]))).toEqual([200, 200]);
+    });
+    expect(seen).toEqual([account.id]);
+    expect(await state(account)).toEqual(ONCE);
   });
 
   it('stores and records neither the address nor the token beside the proof', async () => {

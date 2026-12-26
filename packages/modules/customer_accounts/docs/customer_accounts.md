@@ -158,8 +158,8 @@ returns it for a caller to run as a **child** through `ctx.run`. The
 verification link in `organizations` uses the child: the stamp, the token's
 consumption, the registrant's join-request submit and their entries commit
 together, and two clicks on one link stamp the account once. An account
-already verified keeps its first stamp and records nothing; an unknown id is
-**404 `NOT_FOUND`**. The child also takes `expectedEmail`, the address the caller
+already verified keeps its first stamp, records nothing and answers
+`alreadyVerified: true`; an unknown id is **404 `NOT_FOUND`**. The child also takes `expectedEmail`, the address the caller
 has proof of: an account with another address by then is refused with **400
 `TOKEN_INVALID_OR_EXPIRED`** and is not stamped.
 

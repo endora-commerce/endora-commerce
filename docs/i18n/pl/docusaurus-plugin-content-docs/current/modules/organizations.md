@@ -149,7 +149,9 @@ Dokończony reset hasła także weryfikuje adres, bo jego link otwarto w tej sam
 skrzynce: konto zostaje zweryfikowane tak jak linkiem weryfikacyjnym, a prośba
 o dołączenie do firmy, która czeka na potwierdzenie adresu, zostaje zgłoszona.
 Dotyczy to resetu zamówionego przez klienta i rozpoczętego przez administratora.
-Link resetu działa tylko, dopóki konto ma adres, na który go wysłano: gdy konto ma
+Weryfikacja konta jest zapisywana raz, z jednym zdarzeniem `organization.verified.v1`;
+otwarty później link weryfikacyjny nadal odpowiada, że adres jest zweryfikowany.
+Link resetu ustawia hasło tylko raz i działa tylko, dopóki konto ma adres, na który go wysłano: gdy konto ma
 już inny, link kończy się kodem `400 TOKEN_INVALID_OR_EXPIRED`, a strona pozwala
 poprosić o nowy.
 
