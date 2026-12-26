@@ -275,7 +275,7 @@ describe('payments — the per-key refund ledger (#1630)', () => {
     answer = timesOut;
     await expect(refund(orderId, 50, key)).rejects.toThrow('gateway timeout');
     await reports(paymentId!, '150.00'); // the first refund's, not this one's
-    expect(await viewOf(key)).toEqual({ amount: '50.00', currency: 'PLN', state: 'pending', reported: '50.00', otherStatedMade: false });
+    expect(await viewOf(key)).toEqual({ amount: '50.00', currency: 'PLN', state: 'pending', reported: '50.00', otherStatedMade: false, askedAt: expect.any(String) });
     answer = issued;
     await refund(orderId, 50, key);
     expect(calls, 'the gateway is asked').toHaveLength(3);

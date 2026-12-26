@@ -1,0 +1,237 @@
+import { randomUUID } from 'crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { returnCaseOrderLockKey } from '@endora-commerce/contracts';
+import type { ClosedCaseRefund, PaymentRefundInput, PaymentRefundPort, PaymentRefundResult } from '@endora-commerce/contracts';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { Order, Payment } from '../../helpers/package-entities.js';
+import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
+import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+
+const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
+const ADAPTER = 'closed_case_refund_gateway';
+const TODAY = new Date().toISOString().slice(0, 10);
+const REASON = 'Checked in the provider panel, no such refund';
+
+/**
+ * Issue #3419 — a case an older version left with a refund it called failed,
+ * though nothing confirmed it, and then settled another way. The refund counts
+ * against the payment until an operator states, once, what became of it.
+ */
+describe('returns — the unconfirmed refund of a case that has ended (#3419)', () => {
+  let h: BackendServerHandle;
+  let port: PaymentRefundPort;
+  let answer: (input: PaymentRefundInput) => Promise<PaymentRefundResult>;
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    registryCache.__setEnabledForTesting(ALL_IDS);
+    await resetReturnGraph(h.em());
+    port = h.container.resolve<PaymentRefundPort>('paymentRefundPort');
+    gatewayRefundRegistryOf(h.container).register({ adapterKey: ADAPTER, refund: (input) => answer(input) }, 'payments');
+  });
+  beforeEach(() => {
+    answer = async () => ({ state: 'issued', externalReference: 're_other' });
+  });
+  afterAll(async () => {
+    registryCache.__setEnabledForTesting(ALL_IDS);
+    gatewayRefundRegistryOf(h.container).unregister(ADAPTER);
+    await teardownBackendServer(h);
+  });
+
+  const system = <T>(run: () => Promise<T>) => withSystemScope('test: a closed case', run);
+  const sql = (statement: string, params: unknown[]) => h.em().getConnection().execute<Array<Record<string, unknown>>>(statement, params);
+  const admin = (method: 'GET' | 'POST', path: string, payload?: object) =>
+    h.app.inject({ method, url: `/api/v1/admin/returns/${path}`, cookies: ADMIN_COOKIE, ...(payload ? { payload } : {}) });
+  const read = async (id: string) => ((await admin('GET', `${id}/refund-statement`)).json() as { data: ClosedCaseRefund | null }).data;
+  const state = (id: string, body: object) => admin('POST', `${id}/refund-statement`, body);
+  const errorOf = (res: { json(): unknown }) => (res.json() as { error: { code: string; details?: Record<string, unknown> } }).error;
+  const refund = (orderId: string, amount: number) =>
+    system(() => port.refund({ orderId, amount, currency: 'PLN', idempotencyKey: randomUUID() }));
+
+  /** An order paid 150.00, with a case whose refund of 100.00 nothing confirms, settled as a credit since. */
+  async function closedCase(opts: { result?: object; reported?: string; open?: boolean } = {}) {
+    const { orderId, itemIds } = await seedReturnableOrder(h.em());
+    const paymentId = await system(async () => {
+      const em = h.em().fork();
+      const order = await em.findOneOrFail(Order, { id: orderId });
+      order.paymentMethodSnapshot = { code: ADAPTER, name: 'Gateway', kind: 'gateway', adapter: ADAPTER };
+      const payment = em.create(Payment, { orderId, paymentMethodId: order.paymentMethodId, status: 'paid', amount: '150.00', currency: 'PLN' });
+      await em.flush();
+      return payment.id;
+    });
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/returns',
+      cookies: CUSTOMER_COOKIE,
+      payload: { orderId, kind: 'return', lines: [{ orderItemId: itemIds[0], quantity: 1, reasonId: await anyReasonId(h.em()) }] },
+    });
+    const { id } = (created.json() as { data: { id: string } }).data;
+    await sql(
+      `insert into payment_refund_records (id, payment_id, order_id, idempotency_key, amount, currency, state, result, reported_elsewhere, created_at, updated_at)
+       values (?, ?, ?, ?, '100.00', 'PLN', 'failed', ?::jsonb, null, now(), now())`,
+      [randomUUID(), paymentId, orderId, id, JSON.stringify(opts.result ?? { state: 'failed' })],
+    );
+    if (opts.reported) await sql('update payments set refunded_amount = ? where id = ?', [opts.reported, paymentId]);
+    if (!opts.open) await sql(`update return_cases set status_code = 'resolved', resolution_type = 'credit' where id = ?`, [id]);
+    return { id, orderId, paymentId };
+  }
+
+  it('counts the refund until it is stated as not made, and names the case in the refusal', async () => {
+    const { id, orderId } = await closedCase();
+    await expect(refund(orderId, 100)).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'PAYMENT_REFUND_EXCEEDS_REMAINING',
+      details: { maximum: '50.00', unconfirmedKeys: [id] },
+    });
+    // Would not fit without it either: nobody is sent to that case.
+    await refund(orderId, 200).then(
+      () => expect.unreachable(),
+      (err: { details: object }) => expect(err.details).not.toHaveProperty('unconfirmedKeys'),
+    );
+    expect(await read(id)).toMatchObject({ outcome: 'unconfirmed', amount: 100, reported: 0, statement: null });
+
+    const stated = await state(id, { outcome: 'not_made', reason: REASON });
+    expect(stated.statusCode, stated.body).toBe(200);
+    expect(await read(id)).toMatchObject({
+      outcome: 'not_made',
+      statement: { by: expect.any(String), at: expect.any(String), reason: REASON, reference: null },
+    });
+    expect((await refund(orderId, 100)).state).toBe('issued');
+
+    const audit = await sql(
+      `select actor_admin_user_id as actor, state_after as after from audit_log_entries
+        where action = 'payment.refund_stated_not_made' and state_after->>'idempotencyKey' = ?`,
+      [id],
+    );
+    expect(audit).toEqual([{ actor: expect.any(String), after: { refundRecordId: expect.any(String), idempotencyKey: id, state: 'failed' } }]);
+  });
+
+  it('keeps counting a refund stated as made, changes nothing on the case, and never shows it to the buyer', async () => {
+    const { id, orderId } = await closedCase();
+    const before = await sql('select * from return_cases where id = ?', [id]);
+    const stated = await state(id, { outcome: 'made', reference: ' re_panel ', date: TODAY, reason: REASON });
+    expect(stated.statusCode, stated.body).toBe(200);
+    expect(await read(id)).toMatchObject({ outcome: 'made', amount: 100, statement: { reference: 're_panel', date: TODAY, reason: REASON } });
+    expect(await sql('select * from return_cases where id = ?', [id])).toEqual(before);
+    expect(await sql('select id from refunds where return_case_id = ?', [id])).toEqual([]);
+    await expect(refund(orderId, 100)).rejects.toMatchObject({ details: { requested: '100.00', maximum: '50.00', currency: 'PLN' } });
+
+    const buyer = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${id}`, cookies: CUSTOMER_COOKIE });
+    expect(buyer.statusCode).toBe(200);
+    expect(buyer.body).not.toContain(REASON);
+    expect(buyer.body).not.toContain('re_panel');
+    expect((await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${id}/refund-statement`, cookies: CUSTOMER_COOKIE })).statusCode).toBeGreaterThanOrEqual(401);
+  });
+
+  it('takes one statement, on a double click too, and says who made it', async () => {
+    const { id } = await closedCase();
+    const answers = await Promise.all([
+      state(id, { outcome: 'not_made', reason: REASON }),
+      state(id, { outcome: 'not_made', reason: REASON }),
+      state(id, { outcome: 'made', reference: 're_1', date: TODAY, reason: REASON }),
+    ]);
+    expect(answers.map((a) => a.statusCode).sort()).toEqual([200, 409, 409]);
+    for (const refused of answers.filter((a) => a.statusCode === 409)) {
+      expect(errorOf(refused)).toMatchObject({
+        code: 'RETURN_REFUND_STATEMENT_REFUSED',
+        details: { code: 'already_stated', statedBy: expect.stringMatching(/\w/), statedOn: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) },
+      });
+    }
+    const audit = await sql(`select id from audit_log_entries where action like 'payment.refund_stated%' and state_after->>'idempotencyKey' = ?`, [id]);
+    expect(audit).toHaveLength(1);
+  });
+
+  it.each([
+    ['made', { outcome: 'made', reference: 're_1', date: TODAY, reason: REASON }, 50],
+    ['not made', { outcome: 'not_made', reason: REASON }, 150],
+  ])('never lets more than the payment out beside a statement that it was %s', async (_name, body, room) => {
+    const { id, orderId } = await closedCase();
+    const [stated, ...refunds] = await Promise.allSettled([state(id, body), refund(orderId, 100), refund(orderId, 100)]);
+    expect(stated).toMatchObject({ status: 'fulfilled', value: { statusCode: 200 } });
+    const paid = refunds.filter((r) => r.status === 'fulfilled').length * 100;
+    expect(paid).toBeLessThanOrEqual(room);
+  });
+
+  it('waits for a settlement of the order that is under way', async () => {
+    const { id, orderId } = await closedCase();
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked = (): void => undefined;
+    const taken = new Promise<void>((resolve) => (locked = resolve));
+    const connection = h.em().getConnection();
+    const settling = connection.transactional(async (tx) => {
+      await connection.execute('select pg_advisory_xact_lock(hashtext(?))', [returnCaseOrderLockKey(orderId)], 'all', tx);
+      locked();
+      await held;
+    });
+    await taken;
+    let done = false;
+    const stating = state(id, { outcome: 'not_made', reason: REASON }).then((res) => {
+      done = true;
+      return res;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(done).toBe(false);
+    release();
+    await settling;
+    expect((await stating).statusCode).toBe(200);
+  });
+
+  it('asks for a second confirmation when the provider reported a refund nothing explains', async () => {
+    const { id } = await closedCase({ reported: '40.00' });
+    expect(await read(id)).toMatchObject({ outcome: 'unconfirmed', reported: 40 });
+    const refused = await state(id, { outcome: 'not_made', reason: REASON });
+    expect(errorOf(refused)).toMatchObject({ details: { code: 'partly_reported', amount: '100.00', reported: '40.00', currency: 'PLN' } });
+    expect((await state(id, { outcome: 'not_made', reason: REASON, reportedSeen: true })).statusCode).toBe(200);
+  });
+
+  it('names what the provider reported on another payment of the order', async () => {
+    const { id, orderId } = await closedCase();
+    await system(async () => {
+      const em = h.em().fork();
+      const order = await em.findOneOrFail(Order, { id: orderId });
+      em.create(Payment, { orderId, paymentMethodId: order.paymentMethodId, status: 'partially_refunded', amount: '90.00', refundedAmount: '30.00', currency: 'PLN', attemptNo: 2 });
+      await em.flush();
+    });
+    expect(await read(id)).toMatchObject({ outcome: 'unconfirmed', reported: 0, reportedOnOtherPayments: [{ amount: 30, currency: 'PLN' }] });
+  });
+
+  it('refuses a date before the refund was asked for or in the future, and a statement without its parts', async () => {
+    const { id } = await closedCase();
+    const made = { outcome: 'made', reference: 're_1', reason: REASON };
+    expect(errorOf(await state(id, { ...made, date: '2020-01-01' })).details).toMatchObject({ code: 'before_request' });
+    expect(errorOf(await state(id, { ...made, date: '2999-01-01' })).details).toMatchObject({ code: 'future_date' });
+    for (const body of [{ ...made, date: TODAY, reference: ' ' }, { outcome: 'not_made' }, { outcome: 'not_made', reason: ' ' }]) {
+      expect((await state(id, body)).statusCode).toBe(400);
+    }
+    expect(await read(id)).toMatchObject({ outcome: 'unconfirmed' });
+  });
+
+  it('shows and takes nothing about a definite refusal, and leaves an open case to its settlement', async () => {
+    const refused = await closedCase({ result: { state: 'failed', nothingMoved: true } });
+    expect(await read(refused.id)).toBeNull();
+    expect(errorOf(await state(refused.id, { outcome: 'not_made', reason: REASON })).details).toMatchObject({ code: 'none_unconfirmed' });
+    expect((await refund(refused.orderId, 150)).state).toBe('issued');
+
+    const open = await closedCase({ open: true });
+    expect(await read(open.id)).toBeNull();
+    expect(errorOf(await state(open.id, { outcome: 'not_made', reason: REASON })).details).toMatchObject({ code: 'case_open' });
+  });
+
+  it('is silent and refuses the statement while payments is off', async () => {
+    const { id } = await closedCase();
+    for (const axis of ['deactivated', 'platform-unavailable'] as const) {
+      await withModuleOff('payments', axis, async () => {
+        expect(await read(id)).toBeNull();
+        const res = await state(id, { outcome: 'not_made', reason: REASON });
+        expect(res.statusCode).toBe(503);
+        expect(errorOf(res).details).toEqual({ module: 'payments' });
+      });
+    }
+    expect(await read(id)).toMatchObject({ outcome: 'unconfirmed' });
+  });
+});

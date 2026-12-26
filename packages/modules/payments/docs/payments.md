@@ -70,7 +70,7 @@ status is unchanged.
 | `PAYMENT_ALREADY_PAID` | `409` | a retry of a paid order (`code` `retry`), or `POST /api/v1/payments/receive` with `outcome: "failure"` for a paid payment (`code` `mark_failed`; nothing is downgraded) | `orderId`, `paymentId`, `status` |
 | `PAYMENT_REFUNDED` | `409` | a retry of a refunded or partially refunded payment | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | a retry of an order settled out of band (`deferred`) | `orderId`, `paymentId` |
-| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency` |
+| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency`, and `unconfirmedKeys` when it would fit without the refunds nothing confirms |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | a gateway refund whose idempotency key was already used for another amount | `requested`, `recorded`, `currency` |
 
 The buyer's retry answers `PAYMENT_NOT_DUE`, `PAYMENT_ORDER_CLOSED` or
@@ -177,6 +177,12 @@ order's paid payment is locked and the key is looked up in the refund records
   twice, and an operator who checked with the provider states what became of it.
 - **A key whose refund is confirmed as not made** is capped again like a new one.
 
+A refund nothing confirms holds its whole amount against its payment, one that an
+earlier version stored as failed included, until somebody confirms the outcome.
+When another refund would fit without such ones, its refusal lists their keys in
+`unconfirmedKeys`; the key of a return's refund is the id of the return, and the
+return page links them.
+
 A gateway module answers `failed` only when the gateway definitely refused the
 refund before any money moved, and then sets `nothingMoved: true`. For anything
 it does not know — a timeout, a lost connection, an error after the gateway
@@ -189,7 +195,9 @@ or when an operator who checked with the provider states on the return what
 became of it: that it was made, with the provider's reference and the date
 (`paymentRefundPort.stateMade`, audited as `payment.refund_stated_made`), or that
 it was not (`stateNotMade`, `payment.refund_stated_not_made`). The second is not
-taken while the provider has reported a refund that may be this one.
+taken while the provider has reported a refund that may be this one. On a return
+that has ended the operator states it once, with a reason, which is kept on the
+refund's record with who and when and never in the audit log (see *Returns*).
 
 None of this needs the gateway's module. While it is switched off or uninstalled,
 a refund already made is still answered from its record. A pending one of an

@@ -1,0 +1,220 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { ApiError, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Label,
+  Textarea,
+} from '@endora-commerce/admin-kit/ui';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import type { ClosedCaseRefund } from '@endora-commerce/contracts';
+import { returnsClient } from '../api/returns-client.js';
+import { NO_REFUND_MADE, OtherPaymentsReported, RefundMadeFields, completeRefundMade } from './RefundStatements.js';
+
+/**
+ * On a case that has ended: a refund a gateway was asked for and nothing
+ * confirms, which the operator states the outcome of once, and what was stated
+ * (issue #3419).
+ */
+export function ClosedCaseRefundCard({
+  caseId,
+  settledAs,
+  canWrite,
+}: {
+  caseId: string;
+  /** How the case ended, in words. */
+  settledAs: string;
+  canWrite: boolean;
+}): ReactNode {
+  const tr = useTranslation('returns');
+  const { language } = useTranslationContext();
+  const [refund, setRefund] = useState<ClosedCaseRefund | null>(null);
+  const [stating, setStating] = useState<'made' | 'not_made' | null>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const hintId = useId();
+
+  useEffect(() => {
+    let live = true;
+    // No card, and never an error, when there is nothing to say or it cannot be read.
+    returnsClient.closedCaseRefund(caseId).then(
+      (read) => live && setRefund(read?.outcome ? read : null),
+      () => live && setRefund(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [caseId, settledAs]);
+
+  if (!refund) return null;
+  const amount = formatMoney(refund.amount, refund.currency);
+  const reported = formatMoney(refund.reported, refund.currency);
+  const { statement } = refund;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{tr('detail.closedRefund.title')}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div ref={resultRef} tabIndex={-1} className="space-y-3">
+          {refund.outcome === 'not_made' ? (
+            <p className="text-sm">{tr('detail.closedRefund.notMade', { amount })}</p>
+          ) : (
+            <Alert variant="warning">
+              <AlertDescription>
+                {refund.outcome === 'unconfirmed'
+                  ? tr('detail.closedRefund.unconfirmed', {
+                      amount,
+                      askedAt: refund.askedAt ? formatDateTime(refund.askedAt, language) : '—',
+                    })
+                  : tr('detail.closedRefund.made', { amount, reference: statement?.reference ?? '—', settledAs })}
+              </AlertDescription>
+            </Alert>
+          )}
+          {statement && (
+            <p className="whitespace-pre-line text-sm text-muted-foreground">
+              {tr('detail.closedRefund.stated', {
+                by: statement.by ?? '—',
+                at: formatDateTime(statement.at, language),
+                reason: statement.reason,
+              })}
+            </p>
+          )}
+        </div>
+        {refund.outcome === 'unconfirmed' && (
+          <>
+            {refund.reported > 0 && <p className="text-sm">{tr('detail.closedRefund.reported', { amount, reported })}</p>}
+            {refund.otherStatedMade && <p className="text-sm">{tr('detail.refundUnconfirmed.otherStatedMade')}</p>}
+            <OtherPaymentsReported payments={refund.reportedOnOtherPayments} />
+            {canWrite && !stating && (
+              <>
+                <p id={hintId} className="text-sm">{tr('detail.closedRefund.check')}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" aria-describedby={hintId} onClick={() => setStating('not_made')}>
+                    {tr('detail.closedRefund.stateNotMade')}
+                  </Button>
+                  <Button size="sm" variant="outline" aria-describedby={hintId} onClick={() => setStating('made')}>
+                    {tr('detail.closedRefund.stateMade')}
+                  </Button>
+                </div>
+              </>
+            )}
+            {canWrite && stating && (
+              <StatementForm
+                key={stating}
+                caseId={caseId}
+                outcome={stating}
+                refund={refund}
+                onCancel={() => setStating(null)}
+                onReread={setRefund}
+                onStated={(next) => {
+                  setRefund(next);
+                  setStating(null);
+                  requestAnimationFrame(() => resultRef.current?.focus());
+                }}
+              />
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function StatementForm({
+  caseId,
+  outcome,
+  refund,
+  onCancel,
+  onReread,
+  onStated,
+}: {
+  caseId: string;
+  outcome: 'made' | 'not_made';
+  refund: ClosedCaseRefund;
+  onCancel: () => void;
+  /** The statement was refused, so what is known has moved. */
+  onReread: (refund: ClosedCaseRefund | null) => void;
+  onStated: (refund: ClosedCaseRefund) => void;
+}): ReactNode {
+  const t = useTranslation('core');
+  const tr = useTranslation('returns');
+  const id = useId();
+  const [made, setMade] = useState(NO_REFUND_MADE);
+  const [reason, setReason] = useState('');
+  const [reportedSeen, setReportedSeen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirmsReported = outcome === 'not_made' && refund.reported > 0;
+
+  const save = async (): Promise<void> => {
+    if (busy) return;
+    const complete = completeRefundMade(made);
+    const why = reason.trim();
+    if (outcome === 'made' && !complete) return setError(tr('detail.refundMade.missing'));
+    if (!why) return setError(tr('detail.closedRefund.reasonMissing'));
+    if (confirmsReported && !reportedSeen) return setError(tr('detail.closedRefund.reportedMissing'));
+    setBusy(true);
+    setError(null);
+    try {
+      onStated(
+        await returnsClient.stateClosedCaseRefund(
+          caseId,
+          outcome === 'made'
+            ? { outcome, ...complete!, reason: why }
+            : { outcome, reason: why, ...(confirmsReported ? { reportedSeen: true as const } : {}) },
+        ),
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed'));
+      setBusy(false);
+      await returnsClient.closedCaseRefund(caseId).then(onReread, () => undefined);
+    }
+  };
+
+  return (
+    <form
+      className="space-y-3"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <p className="text-sm">{tr(outcome === 'made' ? 'detail.closedRefund.madeEffect' : 'detail.closedRefund.notMadeEffect')}</p>
+      {outcome === 'made' && <RefundMadeFields value={made} onChange={setMade} />}
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-reason`}>{tr('detail.closedRefund.reason')}</Label>
+        <Textarea id={`${id}-reason`} value={reason} maxLength={500} rows={2} required onChange={(e) => setReason(e.target.value)} />
+      </div>
+      {confirmsReported && (
+        <label className="flex items-center gap-2 text-sm" htmlFor={`${id}-reported`}>
+          <Checkbox id={`${id}-reported`} checked={reportedSeen} onChange={(e) => setReportedSeen(e.target.checked)} />
+          {tr('detail.closedRefund.reportedConfirm', {
+            amount: formatMoney(refund.amount, refund.currency),
+            reported: formatMoney(refund.reported, refund.currency),
+          })}
+        </label>
+      )}
+      <p className="text-xs text-muted-foreground">{tr('detail.closedRefund.once')}</p>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" type="submit" disabled={busy} aria-busy={busy}>
+          {tr(outcome === 'made' ? 'detail.closedRefund.stateMade' : 'detail.closedRefund.stateNotMade')}
+        </Button>
+        <Button size="sm" type="button" variant="outline" disabled={busy} onClick={onCancel}>
+          {t('common.action.cancel')}
+        </Button>
+      </div>
+    </form>
+  );
+}

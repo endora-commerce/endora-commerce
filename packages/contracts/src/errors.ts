@@ -724,6 +724,9 @@ export const ERROR_CODES = {
    * invoice was issued (`corrected`), or `invoices` is switched off
    * (`invoices_off`). That it was made: no refund of the case is waiting for an
    * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
+   * On a case that has ended (issue #3419) also: it has not (`case_open`), the
+   * date is before the refund was asked for (`before_request`), or it was stated
+   * already (`already_stated`, with `statedBy` and `statedOn`).
    */
   RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
   /**

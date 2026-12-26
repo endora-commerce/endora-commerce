@@ -1,5 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { refundStanding, type RefundRecordState } from '../domain/refund-claim.js';
+import type { PaymentRefundRecordView } from '@endora-commerce/contracts';
+import { compareDecimals } from '@endora-commerce/contracts';
+import { refundStanding, reportedElsewhere, type RefundRecordState } from '../domain/refund-claim.js';
 import { Payment } from '../entities/payment.entity.js';
 import { PaymentRefundRecord } from '../entities/payment-refund-record.entity.js';
 
@@ -22,6 +24,40 @@ export async function othersAgainst(
   const otherPaid = await em.find(Payment, { orderId: of.orderId, id: { $ne: paid.id }, status: { $in: [...PAID_STATUSES] } });
   const elsewhere = new Set(otherPaid.map((p) => p.id));
   return rows.filter((r) => !r.paymentId || !elsewhere.has(r.paymentId));
+}
+
+/** What an operator stated of the refund with a reason (issue #3419); `null` when nobody did. */
+export function statementOf(record: Pick<PaymentRefundRecord, 'result'>): PaymentRefundRecordView['statement'] | null {
+  const details = record.result?.providerDetails;
+  const stated = details?.['statement'] as { by: string | null; at: string; reason: string } | undefined;
+  if (!stated) return null;
+  return {
+    ...stated,
+    ...(record.result?.externalReference ? { externalReference: record.result.externalReference } : {}),
+    ...(typeof details?.['refundedOn'] === 'string' ? { refundedOn: details['refundedOn'] } : {}),
+  };
+}
+
+/** What the provider reported on the order's other paid payments that none of their own refunds explains (issue #3419). */
+export async function readReportedOnOtherPayments(
+  em: EntityManager,
+  record: PaymentRefundRecord,
+): Promise<Array<{ amount: number; currency: string }>> {
+  const paid = await em.find(Payment, { orderId: record.orderId, status: { $in: [...PAID_STATUSES] } }, LATEST_FIRST);
+  // As the standing reads it: a refund of no paid payment is measured against the latest one.
+  const own = paid.find((p) => p.id === record.paymentId) ?? paid[0];
+  const rows = await em.find(PaymentRefundRecord, { orderId: record.orderId });
+  return paid
+    .filter((p) => p !== own)
+    .map((p) => ({
+      amount: reportedElsewhere(
+        p.refundedAmount,
+        rows.filter((r) => r.paymentId === p.id).map((r) => ({ amount: r.amount, state: r.state, result: r.result ?? null })),
+      ),
+      currency: p.currency,
+    }))
+    .filter((p) => compareDecimals(p.amount, 0) > 0)
+    .map((p) => ({ amount: Number(p.amount), currency: p.currency }));
 }
 
 export interface RefundStanding {

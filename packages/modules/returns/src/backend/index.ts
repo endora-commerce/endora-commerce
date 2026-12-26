@@ -338,6 +338,11 @@ export function registerModule(ctx: ModuleContext): void {
             creditTopups: lazyPort<CreditTopupReadPort>(ctx, 'creditTopupReadPort'),
             issuedCorrections: lazyPort<IssuedCorrectionReadPort>(ctx, 'issuedCorrectionReadPort'),
           }),
+          closedCaseRefund: {
+            paymentsPresent: () => effectiveState.isPresent('payments'),
+            refundRecords: lazyPort<PaymentRefundRecordReadPort>(ctx, 'paymentRefundRecordReadPort'),
+            adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          },
           // Issue #2754 — whether the order still waits for its first VAT invoice,
           // through `invoices`' published reader; asked only while that owner is present.
           awaitingFirstInvoice: createAwaitingFirstInvoiceReader({
