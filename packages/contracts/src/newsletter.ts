@@ -833,8 +833,10 @@ export interface RunningNewsletterSubscription {
 }
 
 /**
- * `newsletterAccountSubscriptionPort`, published by `newsletter` (issue #3115): for a message to
- * the owner of an account that has to say whether the newsletter goes on.
+ * For a message to the owner of an account that has to say whether the newsletter goes on
+ * (issue #3115).
+ *
+ * Container name: `newsletterAccountSubscriptionPort`. Owner: `newsletter`.
  *
  * **Owner off:** the seam fails closed. Resolving this port throws `ModuleDisabledError`, so a
  * consumer asks `effectiveState.isPresent('newsletter')` first and leaves its sentence out.

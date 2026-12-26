@@ -168,6 +168,10 @@ every shipped language, the English entry equal to `sampleValue`. The editor's v
 and live preview, and the server preview, show the sample in the language being edited; the
 manifest's `sampleValue` answers when the key does not resolve.
 
+`offAfterUpgrade: true` on the entry is optional. It is for an email that an installation did not
+send before: a new installation starts with it on, an upgraded one with it off, until the
+operator switches it on.
+
 The owning module sends through the `TransactionalEmailSender` port (injected by
 composition), preserving its existing idempotency `messageId`:
 

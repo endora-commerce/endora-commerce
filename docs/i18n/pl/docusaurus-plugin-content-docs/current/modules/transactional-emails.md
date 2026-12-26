@@ -159,6 +159,10 @@ dostarczanym języku; wpis angielski jest równy `sampleValue`. Lista zmiennych 
 w edytorze oraz podgląd po stronie serwera pokazują przykład w edytowanym języku; gdy klucz się
 nie rozwiązuje, obowiązuje `sampleValue` z manifestu.
 
+`offAfterUpgrade: true` we wpisie jest opcjonalne. Służy do e-maila, którego instalacja dotąd nie
+wysyłała: w nowej instalacji jest od początku włączony, a po aktualizacji wyłączony, dopóki
+operator go nie włączy.
+
 Moduł, do którego należy e-mail, wysyła go przez port `TransactionalEmailSender` (wstrzykiwany przez
 kompozycję), zachowując dotychczasową idempotentność opartą na `messageId`:
 

@@ -224,14 +224,13 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort(
     'newsletterAccountSubscriptionPort',
     ctx
-      .asFunction(({ emFactory, newsletterAccountLinkService, newsletterTokenSecret }: NewsletterCradle) => {
+      .asFunction(({ newsletterAccountLinkService, newsletterTokenSecret }: NewsletterCradle) => {
         const optIn = new NewsletterOptInService(
           lazyPort<NonNullable<NewsletterModuleOptions['settings']>>(ctx, 'settingsReadPort'),
           new NewsletterTokenHelper(newsletterTokenSecret),
         );
         const links = newsletterLinkBuilder(resolvePublicApiBaseUrl());
         return new NewsletterAccountSubscriptions({
-          emFactory,
           links: newsletterAccountLinkService,
           unsubscribeUrl: (subscriberId, language) => links.unsubscribe(optIn.mintUnsubscribeToken(subscriberId, language)),
         });
