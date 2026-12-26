@@ -32,7 +32,7 @@ describe('cms — concurrent boot block seed', () => {
   it('writes the block and its binding once, and neither process stops', async () => {
     const code = 'seeded-twice';
     const seed = (em: EntityManager) =>
-      new CmsBlockSeedService(() => em).ensureSeededBlock({ name: 'Seeded', code, content: { 'en-US': {} }, languages: ['en-US'] });
+      new CmsBlockSeedService(() => em).ensureSeededBlock({ name: 'Seeded', code, content: { languages: { 'en-US': {} } }, languages: ['en-US'] });
     await secondWhileFirstIsOpen(db.orm.em, seed);
 
     const [row] = await db.orm.em.fork().execute<Array<{ blocks: number; bindings: number }>>(

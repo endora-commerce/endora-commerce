@@ -21,7 +21,6 @@ export class ReturnsSeeder {
   constructor(private readonly emFactory: () => EntityManager) {}
 
   async ensureDefaults(): Promise<void> {
-    // command-coverage-ignore: idempotent first-run seed, a system bootstrap, not an operator write.
     await this.emFactory().transactional(async (em) => {
       // The server and the worker both run this at boot, and `return_reasons` has no unique key
       // (issue #3200): the later one waits here, then counts what the first one wrote.
