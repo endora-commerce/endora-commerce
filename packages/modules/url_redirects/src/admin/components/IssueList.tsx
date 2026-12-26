@@ -100,9 +100,11 @@ export function IssueList({
 }): ReactNode {
   const t = useTranslation('url_redirects');
   if (refusals.length === 0 && warnings.length === 0) return null;
+  // Two refusals can share one sentence: a rule that chains, and the one that leads into it (issue #3210).
+  const told = [...new Map(refusals.map((issue) => [refusalMessage(t, issue), issue])).values()];
   return (
     <ul className="space-y-2">
-      {refusals.map((issue, index) => (
+      {told.map((issue, index) => (
         <li key={`r${index}`}>
           <RefusalItem issue={issue} prefixed />
         </li>
