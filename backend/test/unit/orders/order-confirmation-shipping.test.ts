@@ -40,6 +40,7 @@ function input(shippingRendererKey: string | null) {
       taxTotal: '25.80',
       discountTotal: '0',
       deliveryTotal: '15.00',
+      discountNet: 0,
       deliveryNet: 12.2,
       paymentSurchargeNet: 0,
       vatRows: [{ taxRate: 0.23, netTotal: 112.2, vatAmount: 25.8, grossTotal: 138 }],
