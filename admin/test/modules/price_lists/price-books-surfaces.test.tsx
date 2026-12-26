@@ -72,9 +72,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   return {
     ...actual,
     apiClient: {
-      get: vi.fn(async (url: string) =>
-        served.book && url === `/api/v1/admin/price-books/${served.book.id}` ? { data: served.book } : { data: { items: [] } },
-      ),
+      get: vi.fn(async (url: string) => {
+        if (served.book && url === `/api/v1/admin/price-books/${served.book.id}`) return { data: served.book };
+        return url === '/api/v1/admin/price-books/list-views' ? { data: [] } : { data: { items: [] } };
+      }),
       post: vi.fn(),
       put: vi.fn(),
       patch: vi.fn(),

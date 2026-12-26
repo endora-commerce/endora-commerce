@@ -33,8 +33,15 @@ members) or *Applies nowhere* (no sales channel that sells in its currency). The
 marked *Base prices — PLN* and so on, one per currency.
 
 Filter by name, type, status, currency, sales channel, audience kind and audience member. The
-filters are kept in the page's address, so a filtered list can be bookmarked or sent to a colleague;
-saved views are not available on this list yet (issue #408).
+filters are kept in the page's address, so a filtered list can be bookmarked or sent to a colleague.
+
+**Saved views** keep a set of the list's filters under a name, as on the order, product and project
+lists: the **Saved views** selector of the toolbar, with **Save view** and **Delete view** beside
+it. A view is yours alone or shared with every administrator who may view price books, and choosing
+one replaces every filter. Until you choose one, the address decides what the list shows. A view
+stores filter values, never results: the list is then read with *your* reach, so a shared view never
+shows a book you may not see. Only the person who saved a view, or an administrator who reaches every
+organization, may delete a shared one.
 
 ## Creating a book
 
