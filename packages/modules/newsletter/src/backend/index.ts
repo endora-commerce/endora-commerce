@@ -229,8 +229,9 @@ export function registerModule(ctx: ModuleContext): void {
 
     newsletterErasureService: ctx
       .asFunction(
-        ({ emFactory, commandBus }: NewsletterCradle) =>
+        ({ emFactory, commandBus, newsletterAccountLinkService }: NewsletterCradle) =>
           new NewsletterErasureService({
+            links: newsletterAccountLinkService,
             emFactory,
             commandBus,
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
@@ -403,7 +404,7 @@ export function registerModule(ctx: ModuleContext): void {
 
   /**
    * Whose an address is, is known once an account has verified it, or was
-   * created with a verified one: the subscriber nobody owned is the account's
+   * created with a verified one: the subscriber of the address is the account's
    * from then on. A lost event, or one of a time when the newsletter was off, is
    * made up for by the daily pass below.
    */

@@ -248,8 +248,11 @@ w stopce, przy rejestracji, na stronie konta albo przez operatora. Powiązanie p
   powiązanie zostało odrzucone, bo organizacja konta jest właśnie scalana albo zabrania tego reguła
   wdrożenia, trafia do logu, a następnego dnia próba jest ponawiana.
 
-Subskrybent jednego konta nigdy nie przechodzi do innego. Gdy klient zmieni adres, subskrybent zostaje
-przy koncie, a newsletter nadal przychodzi na wcześniejszy adres.
+Gdy klient zmieni adres, subskrybent zostaje przy koncie, a newsletter nadal przychodzi na wcześniejszy
+adres, dopóki nie zweryfikuje go inne konto. Subskrybent przechodzi wtedy do tego konta, w tych samych
+trzech przypadkach co wyżej, z niezmienionym statusem, tagami i rekordami zgód oraz z wpisem w dzienniku
+audytu. Od chwili weryfikacji dotychczasowe konto nie pokazuje tej subskrypcji ani jej nie kończy, a jego
+usunięcie lub anonimizacja jej nie narusza.
 
 Klient, który zweryfikował adres, widzi na stronie **Newsletter** swojego konta stan faktyczny: jeśli się
 wypisał i zapisuje się tam ponownie, widzi prośbę o potwierdzenie e-mailem, a jeśli subskrybuje, zmienia
@@ -325,7 +328,7 @@ Zapis z adresem klienta, który nie należy do żadnego konta, to osobne pytanie
 
 Dla integracji `GET /api/v1/admin/newsletter/subscribers` przyjmuje `customerAccountId` i zwraca zapisy
 należące do tego konta. `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` zwraca to,
-o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`) oraz zapis z jego adresem, który
+o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`), bez tych, których adres zweryfikowało od tego czasu inne konto, oraz zapis z jego adresem, który
 nie należy do nikogo (`sameAddress`).
 
 Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Anonimizację, która nastąpiła przy

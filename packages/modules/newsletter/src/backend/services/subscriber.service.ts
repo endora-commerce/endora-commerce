@@ -158,12 +158,14 @@ export class NewsletterSubscriberService {
    * the address. The session says nothing about it — a customer may have an
    * address that is not theirs, and sign up with any other in the footer.
    *
-   * Nobody's while the account's organization is being merged and takes no
-   * write; the daily check links the subscriber afterwards.
+   * Nobody's while the account's organization, or the one of the account that
+   * owns the subscriber so far, is being merged and takes no write; the daily
+   * check links the subscriber afterwards.
    */
-  async #ownerOf(email: string): Promise<ResolvedSubscriberOwner> {
+  async #ownerOf(email: string, existing: NewsletterSubscriber | null): Promise<ResolvedSubscriberOwner> {
     const [holder] = await this.deps.customerAccounts.findVerifiedByEmails([email]);
-    return holder && mergeWriteRefusal('organization', holder.organizationId) === null
+    const writable = (id: string | null | undefined): boolean => !id || mergeWriteRefusal('organization', id) === null;
+    return holder && writable(holder.organizationId) && writable(existing?.organizationId)
       ? { kind: 'customer', customerAccountId: holder.customerAccountId, organizationId: holder.organizationId }
       : { kind: 'anonymous' };
   }
@@ -263,10 +265,9 @@ export class NewsletterSubscriberService {
     confirmation: { subscriberId: string; signupId: string | null } | null;
   }> {
     // D-187 — resolved **before** the write: it is another module's answer.
-    const owner = await this.#ownerOf(email);
-
     const em = this.deps.emFactory();
     const existing = await em.findOne(NewsletterSubscriber, { email });
+    const owner = await this.#ownerOf(email, existing);
     // The tags before the write, so enrolment can tell a newly given tag from
     // one the subscriber already carried (issue #1833).
     const tagIdsBefore = existing

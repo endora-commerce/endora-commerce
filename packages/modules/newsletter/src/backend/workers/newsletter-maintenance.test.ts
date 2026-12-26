@@ -57,7 +57,7 @@ function erasure(hasWork: () => Promise<boolean> = async () => true) {
   return { value: { hasWork: probe, reconcile }, reconcile, probe, runScopes, probeScopes };
 }
 
-const links = (next: string | null = null) => ({ linkOwnerless: vi.fn(async () => ({ next })) });
+const links = (next: string | null = null) => ({ linkAll: vi.fn(async () => ({ next })) });
 
 function deps(overrides: Partial<NewsletterMaintenanceJobDeps> = {}): NewsletterMaintenanceJobDeps {
   return { isPresent: () => true, erasure: erasure().value, links: links(), log: { warn: vi.fn() }, ...overrides };
@@ -76,7 +76,7 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     const pass = erasure();
     const linking = links();
     await runNewsletterMaintenanceJob(deps({ isPresent: () => false, erasure: pass.value, links: linking }));
-    expect(linking.linkOwnerless).not.toHaveBeenCalled();
+    expect(linking.linkAll).not.toHaveBeenCalled();
     expect(pass.probe).not.toHaveBeenCalled();
     expect(pass.reconcile).not.toHaveBeenCalled();
   });
@@ -112,7 +112,7 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     const linking = links();
     pass.reconcile.mockRejectedValueOnce(new Error('boom'));
     await runNewsletterMaintenanceJob(deps({ erasure: pass.value, links: linking, log }));
-    expect(linking.linkOwnerless).toHaveBeenCalledTimes(1);
+    expect(linking.linkAll).toHaveBeenCalledTimes(1);
 
     pass.reconcile.mockRejectedValueOnce(new ModuleDisabledError('customer_accounts'));
     await expect(runNewsletterMaintenanceJob(deps({ erasure: pass.value }))).rejects.toBeInstanceOf(ModuleDisabledError);
@@ -158,12 +158,12 @@ describe('the newsletter.maintenance worker (R-10)', () => {
 
     await bull.workers[0]!.processor({ data: {} });
     expect(pass.reconcile).toHaveBeenCalledTimes(1);
-    expect(linking.linkOwnerless).toHaveBeenLastCalledWith(null, expect.any(Function));
+    expect(linking.linkAll).toHaveBeenLastCalledWith(null, expect.any(Function));
     // A bounded run leaves the rest to a job of its own, which erases nothing again.
     expect(bull.queues[0]!.add).toHaveBeenCalledWith('links', { linkAfter: 'sub-9' });
     await bull.workers[0]!.processor({ data: { linkAfter: 'sub-9' } });
     expect(pass.reconcile).toHaveBeenCalledTimes(1);
-    expect(linking.linkOwnerless).toHaveBeenLastCalledWith('sub-9', expect.any(Function));
+    expect(linking.linkAll).toHaveBeenLastCalledWith('sub-9', expect.any(Function));
 
     await closers[0]!();
     expect(bull.queues[0]!.close).toHaveBeenCalledTimes(1);
