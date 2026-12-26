@@ -212,6 +212,15 @@ describe('RfqDetail — a read-only role', () => {
     expect(customFieldPanelProps.every((props) => props['readOnly'] === true)).toBe(true);
   });
 
+  it.each(['Pending', 'Approved', 'Expired', 'Canceled'])(
+    'draws no empty action area on a %s quote, where nothing is offered',
+    async (status) => {
+      renderDetail(READ_ONLY, { status });
+      await screen.findByRole('tablist');
+      expect(document.querySelector('[data-slot="detail-header-actions"]')).toBeNull();
+    },
+  );
+
   it('offers all of it to a holder of rfqs:handle', async () => {
     renderDetail(HANDLER);
     await screen.findByRole('tablist');
