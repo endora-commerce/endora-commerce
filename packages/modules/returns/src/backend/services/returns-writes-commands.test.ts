@@ -90,6 +90,8 @@ function memoryEms(stored: Map<unknown, Row[]>) {
     flush: async () => undefined,
   };
   const tx = {
+    // The workflow lock (#2903).
+    execute: async () => [],
     ...reads,
     ...write,
     fork() {
