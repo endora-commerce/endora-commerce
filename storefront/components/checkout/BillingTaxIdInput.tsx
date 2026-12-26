@@ -20,7 +20,7 @@ export function BillingTaxIdInput({
   message,
   ...input
 }: {
-  organizationTaxId?: string | null;
+  organizationTaxId?: string | null | undefined;
   deliveryAddresses: readonly AddressSummary[];
   billingAddresses: readonly AddressSummary[];
   /** The sentence said for a wrong last digit, in the page language. */
