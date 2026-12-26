@@ -6,10 +6,12 @@ import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import { ReturnStatus } from '../entities/return-status.entity.js';
 import { ReturnStatusTransition } from '../entities/return-status-transition.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
+import { settlementUnfinished } from '../domain/settlement-decision.js';
 import { returnStatusUsageQuery } from './return-status-usage.js';
 import {
   DEDICATED_EMAIL_STATUSES,
   RETURN_STATUS_INITIAL,
+  RETURN_STATUS_RESOLVED,
   ReturnStatusGraph,
   type ReturnStatusDef,
   type ReturnTransitionDef,
@@ -218,6 +220,11 @@ export class ReturnStatusGraphService {
           { statusCode: code, caseCount: inUse },
         );
       }
+      // Issue #2903 — nor may the status such a settlement ends in be deleted.
+      if (code === RETURN_STATUS_RESOLVED) {
+        const waiting = await em.findOne(ReturnCase, { settlementDecidedAt: { $ne: null } }, EVERY_CASE);
+        if (waiting) throw settlementUnfinished(waiting);
+      }
       const edges = await em.find(ReturnStatusTransition, {
         $or: [{ fromStatusCode: code }, { toStatusCode: code }],
       });
@@ -255,6 +262,12 @@ export class ReturnStatusGraphService {
       }
     }
     await this.#write('return_status.replace_transitions', 'graph', async (em) => {
+      // Issue #2903 — a settlement started and not finished ends in `resolved`,
+      // so the way there stays until it is.
+      const waiting = (await em.find(ReturnCase, { settlementDecidedAt: { $ne: null } }, EVERY_CASE)).find(
+        (rc) => !pairs.some((e) => e.fromStatusCode === rc.statusCode && e.toStatusCode === RETURN_STATUS_RESOLVED),
+      );
+      if (waiting) throw settlementUnfinished(waiting);
       const existing = await em.find(ReturnStatusTransition, {});
       await em.remove(existing).flush();
       const seen = new Set<string>();
@@ -277,6 +290,9 @@ export class ReturnStatusGraphService {
 }
 
 const OBJECT_TYPE = 'return_status';
+
+/** The workflow is every Organization's, so a change to it is judged by every case, whoever the operator reaches. */
+const EVERY_CASE = { filters: { org: false } } as const;
 
 /**
  * `authorized` and `rejected` send their dedicated e-mail, so a status e-mail on

@@ -54,6 +54,8 @@ export class ReturnCase {
     | 'contactVerifiedAt'
     | 'trackingVersion'
     | 'resolvedAt'
+    | 'settlementDecision'
+    | 'settlementDecidedAt'
     | 'closedAt'
     | 'consumerWithdrawal'
     | 'deliveryRefused'
@@ -180,6 +182,19 @@ export class ReturnCase {
 
   @Property({ type: 'datetime', nullable: true })
   resolvedAt?: Date | null;
+
+  /**
+   * Issue #2903 — what an unfinished settlement decided, written before its
+   * money moves and cleared when the case is resolved, so a retry finishes the
+   * same settlement instead of making another. Read only through
+   * `readSettlementDecision`, which checks its version and shape.
+   */
+  @Property({ type: 'json', columnType: 'jsonb', nullable: true })
+  settlementDecision?: unknown;
+
+  /** When the decision was made; set exactly while one is open. */
+  @Property({ type: 'datetime', nullable: true })
+  settlementDecidedAt?: Date | null;
 
   /**
    * When the case entered a terminal status (`specs/181-guest-complaints/` research

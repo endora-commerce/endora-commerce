@@ -967,7 +967,54 @@ export type SettlementCharge = z.infer<typeof settlementChargeSchema>;
 export const correctiveInvoiceBasisSchema = z.enum(['platform_invoice', 'awaiting_first_invoice', 'issued_elsewhere']);
 export type CorrectiveInvoiceBasis = z.infer<typeof correctiveInvoiceBasisSchema>;
 
+/**
+ * Issue #2903 — what is known of the money of an unfinished settlement:
+ * - `moved` — the refund was made or the credit given;
+ * - `unknown` — the gateway was asked and its answer is not known, or the
+ *   module that knows is off: the money may have moved;
+ * - `not_recorded` — the platform holds no record of it.
+ */
+export const settlementMoneyStateSchema = z.enum(['moved', 'unknown', 'not_recorded']);
+export type SettlementMoneyState = z.infer<typeof settlementMoneyStateSchema>;
+
+/**
+ * Issue #2903 — a settlement that was decided and not finished. Only the same
+ * settlement can finish the case: sent back as {@link settlementRequestSchema},
+ * these values do; anything else is refused `409 RETURN_SETTLEMENT_DECIDED`.
+ */
+export const settlementDecisionViewSchema = z.object({
+  decidedAt: isoDateTimeSchema,
+  resolutionType: z.enum(['refund', 'credit']),
+  refundPaymentMethodId: uuidSchema.nullable(),
+  createCorrectiveInvoice: z.boolean(),
+  totalRefundAmount: z.number().finite(),
+  deliveryRefundAmount: z.number().finite(),
+  surchargeRefundAmount: z.number().finite(),
+  items: z.array(
+    z.object({
+      returnCaseItemId: uuidSchema,
+      approvedRefundAmount: z.number().finite(),
+      /** What was withheld on the line; `null` when nothing was. */
+      deduction: z
+        .object({
+          kind: deductionKindSchema,
+          amount: z.number().finite(),
+          /** `null` once erased with the customer's data. */
+          reason: z.string().nullable(),
+        })
+        .nullable(),
+    }),
+  ),
+  moneyState: settlementMoneyStateSchema,
+});
+export type SettlementDecisionView = z.infer<typeof settlementDecisionViewSchema>;
+
 export const settlementPrefillSchema = z.object({
+  /**
+   * Issue #2903 — present when this case's settlement was decided and not
+   * finished: the form is then read-only, and offers only to finish it.
+   */
+  decision: settlementDecisionViewSchema.optional(),
   currency: z.string().length(3),
   /**
    * Every resolution, always: a client that predates the consent gate keeps
@@ -1625,6 +1672,27 @@ export interface CreditTopupResult {
  */
 export interface CreditTopupPort {
   creditFromReturn(input: CreditTopupInput): Promise<CreditTopupResult>;
+}
+
+/** A return case whose settlement was decided and not finished (issue #2903). */
+export interface UnfinishedSettlement {
+  returnCaseId: string;
+  /** The case's readable reference: its RMA number once it has one. */
+  reference: string;
+}
+
+/**
+ * Container name: `unfinishedSettlementReadPort`. Owner: `returns`.
+ *
+ * Whether a settlement of the order was started and not finished (issue
+ * #2903). Its money may have moved, so nothing that depends on what the order
+ * refunded — its first VAT invoice above all — can be right until it is.
+ *
+ * **Owner off:** the seam fails closed — resolving this port throws
+ * `ModuleDisabledError`. A reader that may degrade decides presence first.
+ */
+export interface UnfinishedSettlementReadPort {
+  findForOrder(orderId: string): Promise<UnfinishedSettlement | null>;
 }
 
 /** The credit a return case's settlement gave (issue #2903). */

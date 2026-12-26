@@ -279,6 +279,32 @@ export const manifest = defineModuleManifest({
         'automatically, not about an owner that is not there.',
     },
     {
+      moduleId: 'payments',
+      name: 'paymentRefundRecordReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the case of an unfinished settlement cannot say whether its refund went out; settling ' +
+        'as a refund refuses while payments is off, and every other resolution is unaffected',
+      reason:
+        'Issue #2903 — a settlement left unfinished asks what became of the refund it made, and a ' +
+        'case an older version left unfinished is recognised by it. Asked only while ' +
+        "`effectiveState.isPresent('payments')`. A `lazyPort` forward; no table of that owner is " +
+        'referenced.',
+    },
+    {
+      moduleId: 'invoices',
+      name: 'issuedCorrectionReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'a case whose settlement an older version left unfinished is not recognised by its ' +
+        'corrective invoice; nothing else about the settlement changes',
+      reason:
+        'Issue #2903 — a case left unfinished before the settlement stored its decision is ' +
+        'finished with the figures of the correction it issued. Asked only while ' +
+        "`effectiveState.isPresent('invoices')`. A `lazyPort` forward; no table of that owner is " +
+        'referenced.',
+    },
+    {
       moduleId: 'invoices',
       name: 'correctiveInvoicePort',
       kind: 'refuses-without',
@@ -325,6 +351,20 @@ export const manifest = defineModuleManifest({
         'the correction; absent, nothing is asked and the case records `unavailable`. The retry ' +
         'route answers `MODULE_DISABLED` while the owner is off. A `lazyPort` forward; no table ' +
         'of that owner is referenced.',
+    },
+    {
+      moduleId: 'credit_limits',
+      name: 'creditTopupReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the case of an unfinished settlement cannot say whether its credit was given; settling ' +
+        'as store credit refuses while credit limits are off, and every other resolution is ' +
+        'unaffected',
+      reason:
+        'Issue #2903 — the credit half of what `paymentRefundRecordReadPort` answers for a refund. ' +
+        "Asked only while `effectiveState.isPresent('credit_limits')`: a shop that grants no " +
+        'credit has it off for good and must go on refunding. A `lazyPort` forward; no table of ' +
+        'that owner is referenced.',
     },
     {
       moduleId: 'credit_limits',
@@ -618,6 +658,10 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_CASE_CLOSED' },
     { code: 'RETURN_DELIVERY_METHOD_UNAVAILABLE' },
     { code: 'RETURN_SETTLEMENT_IN_PROGRESS' },
+    // Issue #2903 — a settlement decided and not finished.
+    { code: 'RETURN_SETTLEMENT_DECIDED', tokens: ['refund', 'credit', 'correction'] },
+    { code: 'RETURN_SETTLEMENT_UNFINISHED' },
+    { code: 'RETURN_SETTLEMENT_DECISION_UNREADABLE' },
     { code: 'RETURN_CORRECTION_MANUAL_REQUIRED' },
     { code: 'RETURN_CORRECTION_NO_LINES' },
     { code: 'RETURN_REFUND_EXCEEDS_PAID', tokens: ['delivery', 'surcharge'] },

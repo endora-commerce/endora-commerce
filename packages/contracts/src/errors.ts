@@ -689,6 +689,24 @@ export const ERROR_CODES = {
   /** 409 — another return of the order is being settled; retryable (`details.orderId`). */
   RETURN_SETTLEMENT_IN_PROGRESS: 'RETURN_SETTLEMENT_IN_PROGRESS',
   /**
+   * 409 — issue #2903: an earlier attempt already decided this case's
+   * settlement, and its money may have moved, so only the same settlement can
+   * finish it (`details.total`, `currency`, `resolutionType`, `lines`; the
+   * token `refund`, `credit` or `correction` picks the sentence).
+   */
+  RETURN_SETTLEMENT_DECIDED: 'RETURN_SETTLEMENT_DECIDED',
+  /**
+   * 409 — issue #2903: a settlement of the order was started and not finished,
+   * and must be finished first (`details.reference`, `returnCaseId`).
+   */
+  RETURN_SETTLEMENT_UNFINISHED: 'RETURN_SETTLEMENT_UNFINISHED',
+  /**
+   * 409 — issue #2903: the stored decision of an unfinished settlement cannot
+   * be read, so the case is not settled rather than recomputed
+   * (`details.reference`, `returnCaseId`).
+   */
+  RETURN_SETTLEMENT_DECISION_UNREADABLE: 'RETURN_SETTLEMENT_DECISION_UNREADABLE',
+  /**
    * 409 — issue #2787: the case's correction cannot be issued by the platform,
    * because the order's VAT invoice was issued before 0.117.0 without the line
    * it would correct; it needs a manual correction (`details.returnCaseId`,

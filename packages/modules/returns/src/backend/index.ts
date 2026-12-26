@@ -26,6 +26,10 @@ import type {
   CorrectiveInvoicePort,
   DebitNotePort,
   CreditTopupPort,
+  CreditTopupReadPort,
+  IssuedCorrectionReadPort,
+  PaymentRefundRecordReadPort,
+  UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
@@ -55,6 +59,8 @@ import {
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
 import { ReturnEmailNotifier } from './services/return-email-notifier.js';
+import { SettlementAttempts } from './services/settlement-attempts.js';
+import { UnfinishedSettlementReadService } from './services/unfinished-settlement-read-service.js';
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
 import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
@@ -318,6 +324,14 @@ export function registerModule(ctx: ModuleContext): void {
           paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
           correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
           creditTopup: lazyPort<CreditTopupPort>(ctx, 'creditTopupPort'),
+          // Issue #2903 — what an unfinished settlement left behind, each
+          // owner asked only while it is present (`degrades-without`).
+          attempts: new SettlementAttempts({
+            isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+            refundRecords: lazyPort<PaymentRefundRecordReadPort>(ctx, 'paymentRefundRecordReadPort'),
+            creditTopups: lazyPort<CreditTopupReadPort>(ctx, 'creditTopupReadPort'),
+            issuedCorrections: lazyPort<IssuedCorrectionReadPort>(ctx, 'issuedCorrectionReadPort'),
+          }),
           // Issue #2754 — whether the order still waits for its first VAT invoice,
           // through `invoices`' published reader; asked only while that owner is present.
           awaitingFirstInvoice: createAwaitingFirstInvoiceReader({
@@ -614,6 +628,12 @@ export function registerModule(ctx: ModuleContext): void {
           ),
       )
       .singleton(),
+  );
+
+  /** Issue #2903 — whether a settlement of an order was started and not finished; `invoices` asks before the first VAT invoice. */
+  ctx.di.providePort<UnfinishedSettlementReadPort>(
+    'unfinishedSettlementReadPort',
+    ctx.asFunction(({ emFactory }: ReturnsCradle) => new UnfinishedSettlementReadService(emFactory)).singleton(),
   );
 
   /**

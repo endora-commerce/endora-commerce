@@ -1503,6 +1503,26 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'order holds its lock; retryable. It was `409 VALIDATION_FAILED` with `details.code` ' +
       '`settlement_in_progress`.',
   },
+  RETURN_SETTLEMENT_DECIDED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for a retry of a settlement whose money may have moved, asked for ' +
+      'with other choices than the first attempt (tokens `refund`, `credit`, `correction`). New ' +
+      'with the code: such a retry was carried out, and could pay a second time.',
+  },
+  RETURN_SETTLEMENT_UNFINISHED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for whatever a settlement started and not finished blocks: another ' +
+      'case of the order, a status change, the consent, the refused-parcel mark, the workflow edge ' +
+      'it needs. New with the code; no earlier answer.',
+  },
+  RETURN_SETTLEMENT_DECISION_UNREADABLE: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for a stored settlement decision of an unknown version or shape, ' +
+      'refused rather than recomputed. New with the code; no earlier answer.',
+  },
   RETURN_CORRECTION_MANUAL_REQUIRED: {
     to: 'returns',
     reason:

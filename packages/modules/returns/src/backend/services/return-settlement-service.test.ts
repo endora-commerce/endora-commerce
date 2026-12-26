@@ -61,6 +61,8 @@ function harness(
     awaitingFirstInvoice: vi.fn(async () => over.awaitingFirstInvoice ?? false),
     // Issues #2787, #2819 — every correction is mandatory once the platform issued the order's VAT invoice.
     vatInvoiceIssuer: vi.fn(async () => over.vatInvoiceIssuer ?? null),
+    // Issue #2903 — no earlier attempt left anything behind.
+    attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded') },
     commandBus: { run: vi.fn() },
   };
   const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
@@ -299,6 +301,8 @@ describe('ReturnSettlementService — the discount a returned line carries back 
       resolveTimeZone: vi.fn(async () => 'Europe/Warsaw'),
       awaitingFirstInvoice: vi.fn(async () => opts.awaitingFirstInvoice ?? false),
       vatInvoiceIssuer: vi.fn(async () => opts.vatInvoiceIssuer ?? null),
+      // Issue #2903 — no earlier attempt left anything behind.
+      attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded') },
       commandBus: { run: vi.fn() },
       // Issue #2787 (PR 3) — the debit note damages are documented on.
       debitNote: { validateForReturn: vi.fn(), validateNoNoteForReturn: vi.fn(), issueForReturn: vi.fn() },
@@ -702,9 +706,11 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       resolveTimeZone: vi.fn(async () => 'Europe/Warsaw'),
       awaitingFirstInvoice: vi.fn(async () => false),
       vatInvoiceIssuer: vi.fn(async () => null),
+      // Issue #2903 — no earlier attempt left anything behind.
+      attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded') },
       commandBus: {
         run: vi.fn(async (cmd: { action: string; run: (ctx: unknown) => Promise<{ result: unknown; after: unknown }> }) => {
-          const out = await cmd.run({ run: async () => rc });
+          const out = await cmd.run({ run: async () => rc, em });
           audited.push({ action: cmd.action, after: out.after });
           return out.result;
         }),
@@ -799,7 +805,10 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       expect(order(deps.debitNote.validateForReturn)).toBeLessThan(order(deps.paymentRefund.refund));
       expect(order(deps.paymentRefund.refund)).toBeLessThan(order(deps.correctiveInvoice.createCorrection));
       expect(order(deps.correctiveInvoice.createCorrection)).toBeLessThan(order(deps.debitNote.issueForReturn));
-      expect(order(deps.debitNote.issueForReturn)).toBeLessThan(order(deps.commandBus.run));
+      expect(order(deps.debitNote.issueForReturn)).toBeLessThan(order(deps.transitions.prepare));
+      // Issue #2903 — the decision is stored after every check and before the money.
+      expect(order(deps.debitNote.validateForReturn)).toBeLessThan(order(deps.commandBus.run));
+      expect(order(deps.commandBus.run)).toBeLessThan(order(deps.paymentRefund.refund));
     });
 
     it('stores the note on the case, and names its outcome and id in the audit entry', async () => {

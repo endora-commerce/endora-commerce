@@ -23,9 +23,11 @@ interface ErrorBody {
  * keyed by the case: a second attempt with other damages would get it back
  * unchanged, and the note would disagree with the damages the case stores.
  *
- * The second attempt is refused with `422 DEBIT_NOTE_AMOUNT_CHANGED` before any
- * document is issued and any money moves, and the sentence names what the
- * note states. The same damages settle the case and answer the same note.
+ * The first attempt stores its decision, so another one is refused with
+ * `409 RETURN_SETTLEMENT_DECIDED` before any document is issued and any money
+ * moves; the same one settles the case and answers the same note. A case an
+ * older version left behind stores none: there the note itself refuses, with
+ * `422 DEBIT_NOTE_AMOUNT_CHANGED`, and names what it states.
  */
 describe('returns — a settlement retried with other damages after a failed commit (#2903)', () => {
   let h: BackendServerHandle;
@@ -87,10 +89,11 @@ describe('returns — a settlement retried with other damages after a failed com
    * Approve `approved` of the 100.00 line, withholding the rest as damages, as
    * a fee, or — at the full 100.00 — nothing.
    */
+  const refundPaymentMethodId = randomUUID();
   const settle = (caseId: string, itemId: string, approved: number, kind: 'damages' | 'fee' = 'damages') =>
     admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
       resolutionType: 'refund',
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId,
       lines: [
         approved >= 100
           ? { returnCaseItemId: itemId, approvedRefundAmount: approved }
@@ -159,27 +162,12 @@ describe('returns — a settlement retried with other damages after a failed com
     const note = afterFailure.notes[0]!;
 
     // Attempt 2: damages 30.00. Refused before any document is issued and any
-    // money moves, naming the note's number, total and line amounts.
+    // money moves, naming the decision the failed attempt stored.
     const refundPort = h.container.resolve<{ refund: (...args: unknown[]) => unknown }>('paymentRefundPort');
     const refund = vi.spyOn(refundPort, 'refund');
     const changed = await settle(caseId, itemId, 70);
-    expect(changed.statusCode, changed.body).toBe(422);
-    const error = (changed.json() as ErrorBody).error;
-    expect(error.code).toBe('DEBIT_NOTE_AMOUNT_CHANGED');
-    expect(error.details).toEqual({
-      returnCaseId: caseId,
-      debitNoteId: note.id,
-      number: note.number,
-      currency: 'PLN',
-      total: '50.00',
-      lineAmounts: 'Widget: 50.00 PLN',
-      lines: [{ orderItemId: expect.any(String), amount: '50.00' }],
-      requestedTotal: '30.00',
-      requestedLines: [{ orderItemId: expect.any(String), amount: '30.00' }],
-    });
-    expect(error.message).toContain(note.number);
-    expect(error.message).toContain('50.00 PLN');
-    expect(error.message).toContain('Widget: 50.00 PLN');
+    expect(changed.statusCode, changed.body).toBe(409);
+    expect((changed.json() as ErrorBody).error.code).toBe('RETURN_SETTLEMENT_DECIDED');
     expect(refund).not.toHaveBeenCalled();
     const afterRefusal = await state(caseId, orderId);
     expect(afterRefusal).toEqual(afterFailure);
@@ -190,11 +178,9 @@ describe('returns — a settlement retried with other damages after a failed com
       const polish = await settle(caseId, itemId, 70);
       expect(polish.headers['content-language']).toBe('pl');
       const body = polish.json() as ErrorBody;
-      expect(body.error.code).toBe('DEBIT_NOTE_AMOUNT_CHANGED');
-      expect(body.error.message).toBe(
-        `Dla tego zwrotu wystawiono już notę księgową ${note.number} na 50.00 PLN (Widget: 50.00 PLN), więc nie można ` +
-          'wystawić noty na inne kwoty. Rozlicz zwrot z tymi kwotami odszkodowania w każdej pozycji. Niczego nie wystawiono.',
-      );
+      expect(body.error.code).toBe('RETURN_SETTLEMENT_DECIDED');
+      expect(body.error.message).toContain('50.00 PLN');
+      expect(body.error.message).not.toBe((changed.json() as ErrorBody).error.message);
     } finally {
       await setAdminLanguage(before);
     }
@@ -217,7 +203,7 @@ describe('returns — a settlement retried with other damages after a failed com
 
   // Review of #2932 — a retry that withholds no damages never built a note's
   // input, so it settled with a full refund while the note of the failed
-  // attempt still claimed 50.00. It is refused the same way, as nothing asked.
+  // attempt still claimed 50.00. It is another decision, refused the same way.
   for (const [label, approved, kind] of [
     ['approves the line at its full default', 100, 'damages'],
     ['switches the 50.00 to a fee', 50, 'fee'],
@@ -232,26 +218,57 @@ describe('returns — a settlement retried with other damages after a failed com
       expect(afterFailure.refunds).toHaveLength(0);
       expect(afterFailure.corrections).toHaveLength(1);
       expect(afterFailure.notes).toEqual([{ id: expect.any(String), number: expect.any(String), total: 50, lines: [50] }]);
-      const note = afterFailure.notes[0]!;
 
       const refundPort = h.container.resolve<{ refund: (...args: unknown[]) => unknown }>('paymentRefundPort');
       const refund = vi.spyOn(refundPort, 'refund');
       const retried = await settle(caseId, itemId, approved, kind);
-      expect(retried.statusCode, retried.body).toBe(422);
-      const error = (retried.json() as ErrorBody).error;
-      expect(error.code).toBe('DEBIT_NOTE_AMOUNT_CHANGED');
-      expect(error.details).toEqual({
-        returnCaseId: caseId,
-        debitNoteId: note.id,
-        number: note.number,
-        currency: 'PLN',
-        total: '50.00',
-        lineAmounts: expect.stringMatching(/: 50\.00 PLN$/),
-        lines: [{ orderItemId: expect.any(String), amount: '50.00' }],
-        requestedTotal: '0.00',
-        requestedLines: [],
-      });
-      expect(error.message).toContain(note.number);
+      expect(retried.statusCode, retried.body).toBe(409);
+      expect((retried.json() as ErrorBody).error.code).toBe('RETURN_SETTLEMENT_DECIDED');
+      expect(refund).not.toHaveBeenCalled();
+      expect(await state(caseId, orderId)).toEqual(afterFailure);
+    });
+  }
+
+  // A version before #2903 stored no decision. The correction credits 100.00
+  // whether 50.00 or 30.00 of it is damages, so only the note can tell.
+  for (const [label, approved, requested] of [
+    ['with other damages', 70, '30.00'],
+    ['with no damages', 100, '0.00'],
+  ] as const) {
+    it(`an older version's failed attempt: its note refuses a retry ${label}, in the operator's language`, async () => {
+      const { caseId, itemId, orderId } = await receivedCase();
+      failNextCommit();
+      expect((await settle(caseId, itemId, 50)).statusCode).toBe(500);
+      vi.restoreAllMocks();
+      await withSystemScope('test: a case of an older version', () =>
+        h.em().fork().nativeUpdate(ReturnCase, { id: caseId }, { settlementDecision: null, settlementDecidedAt: null }),
+      );
+      const afterFailure = await state(caseId, orderId);
+      const note = afterFailure.notes[0]!;
+      const refund = vi.spyOn(h.container.resolve<{ refund: (...args: unknown[]) => unknown }>('paymentRefundPort'), 'refund');
+
+      const before = await setAdminLanguage('pl');
+      try {
+        const retried = await settle(caseId, itemId, approved);
+        expect(retried.statusCode, retried.body).toBe(422);
+        const error = (retried.json() as ErrorBody).error;
+        expect(error.code).toBe('DEBIT_NOTE_AMOUNT_CHANGED');
+        expect(error.details).toMatchObject({
+          returnCaseId: caseId,
+          debitNoteId: note.id,
+          number: note.number,
+          currency: 'PLN',
+          total: '50.00',
+          lineAmounts: expect.stringMatching(/Widget: 50\.00 PLN$/),
+          requestedTotal: requested,
+        });
+        expect(error.message).toBe(
+          `Dla tego zwrotu wystawiono już notę księgową ${note.number} na 50.00 PLN (${String(error.details!.lineAmounts)}), więc nie można ` +
+            'wystawić noty na inne kwoty. Rozlicz zwrot z tymi kwotami odszkodowania w każdej pozycji. Niczego nie wystawiono.',
+        );
+      } finally {
+        await setAdminLanguage(before);
+      }
       expect(refund).not.toHaveBeenCalled();
       expect(await state(caseId, orderId)).toEqual(afterFailure);
     });
