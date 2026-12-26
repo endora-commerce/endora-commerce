@@ -27,6 +27,7 @@ import {
   type RelatedPayerPolicyPort,
   type UsablePayer,
   isUuidShape,
+  pickMethodName,
   taxRatesByProductType,
   type CartRecord,
 } from '@endora-commerce/contracts';
@@ -2860,13 +2861,13 @@ export class OrderService {
           deliveryMethodId: deliveryMethod.id,
           deliveryMethodSnapshot: {
             code: deliveryMethod.code,
-            name: this.anyValue(deliveryMethod.name),
+            name: pickMethodName(deliveryMethod.name, orderLanguage),
             cost: Number(deliveryMethod.cost),
           },
           paymentMethodId: paymentMethod.id,
           paymentMethodSnapshot: {
             code: paymentMethod.code,
-            name: this.anyValue(paymentMethod.name),
+            name: pickMethodName(paymentMethod.name, orderLanguage),
             kind: paymentMethod.kind,
             adapter: paymentMethod.adapter,
             additionalPrice: paymentSurcharge,
@@ -3577,11 +3578,6 @@ export class OrderService {
       languageCode,
     });
     return new Map([...texts].map(([id, text]) => [id, text.name]));
-  }
-
-  private anyValue(blob: Record<string, string>): string {
-    const k = Object.keys(blob)[0];
-    return k ? (blob[k] ?? '') : '';
   }
 }
 

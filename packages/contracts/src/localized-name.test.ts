@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { operatorTextIn, pickLocalized, pickOperatorText } from './localized-name.js';
+import { operatorTextIn, pickLocalized, pickMethodName, pickOperatorText } from './localized-name.js';
 
 /**
  * Issue #2437 — operator content stored per language (a custom field's label, a
@@ -89,5 +89,22 @@ describe('pickLocalized', () => {
 
   it('skips an empty value in the asked language', () => {
     expect(pickLocalized({ pl: '', en: 'Anchor' }, 'pl')).toBe('Anchor');
+  });
+});
+
+/** Issue #3287 — checkout and the placed order name a delivery or payment method by one rule. */
+describe('pickMethodName', () => {
+  const name = { 'en-US': 'Courier', 'pl-PL': 'Kurier' };
+
+  it('takes the language asked for, a regional key counting as its language', () => {
+    expect(pickMethodName(name, 'pl-PL')).toBe('Kurier');
+    expect(pickMethodName(name, 'pl')).toBe('Kurier');
+  });
+
+  it('falls back to `default`, then English, then any value', () => {
+    expect(pickMethodName({ ...name, default: 'Delivery' }, 'de-DE')).toBe('Delivery');
+    expect(pickMethodName({ 'pl-PL': 'Kurier', 'en-US': 'Courier' }, 'de-DE')).toBe('Courier');
+    expect(pickMethodName({ 'pl-PL': 'Kurier' }, 'de-DE')).toBe('Kurier');
+    expect(pickMethodName({ 'pl-PL': 'Kurier', default: 'Courier' }, null)).toBe('Courier');
   });
 });
