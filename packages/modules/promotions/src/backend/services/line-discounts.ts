@@ -165,14 +165,15 @@ export class LineDiscounts {
       open = open.filter((a) => !emptied.includes(a));
     }
     // A rate whose lines are all emptied gives the whole of what they hold; the others share the groszy.
-    const isWhole = (r: (typeof rates)[number]) => r.own.every((a) => shares.get(a.i) === this.#rest(a.i));
+    // Told apart before anything is taken: a line emptied here has nothing left, and would look like a part.
+    const whole = new Set(rates.filter((r) => r.own.every((a) => shares.get(a.i) === this.#rest(a.i))));
     let rest = asked;
-    for (const r of rates.filter(isWhole)) {
-      const whole = least(r.holds, rest);
-      this.#place(r.own.map((a) => ({ i: a.i, share: shares.get(a.i)! })), whole);
-      rest -= whole;
+    for (const r of whole) {
+      const taken = least(r.holds, rest);
+      this.#place(r.own.map((a) => ({ i: a.i, share: shares.get(a.i)! })), taken);
+      rest -= taken;
     }
-    this.#place(rates.filter((r) => !isWhole(r)).flatMap((r) => r.own.map((a) => ({ i: a.i, share: shares.get(a.i)! }))), rest);
+    this.#place(rates.filter((r) => !whole.has(r)).flatMap((r) => r.own.map((a) => ({ i: a.i, share: shares.get(a.i)! }))), rest);
   }
 
   /**

@@ -10,7 +10,7 @@ import {
   type CartLine,
   type PromotionAction,
 } from '@endora-commerce/contracts';
-import { compareUnitGross, expandUnits, lineGrossExact, linesGross, linesSubtotal } from '../actions/util.js';
+import { compareUnitGross, expandUnits, lineGrossExact, linesGross, linesSubtotal, percentOf } from '../actions/util.js';
 import { LineDiscounts } from './line-discounts.js';
 import { createPromotionActionRegistry } from './promotion-action-registry.js';
 
@@ -162,6 +162,30 @@ describe('LineDiscounts — which line a discount comes off (#926)', () => {
     expect(settle(lines, discounts.taken).kept).toEqual(['0.00', '4.92', '0.00']);
   });
 
+  // Issue #926 — a line the discount empties at its rate gave its share a second time.
+  it('stacks: a line emptied at one rate gives its share once, and the rest goes to the other rate', () => {
+    const lines = [line('p0', 0.07, 9, 0.08), line('p1', 0.33, 8, 0.08), line('p2', 1017.86, 1, 0.08), line('p0', 52.9582, 8, 0.05), line('p4', 49.64, 2, 0.08)];
+    const discounts = new LineDiscounts(lines);
+    const p0 = lines.map((l) => (l.productId === 'p0' ? lineGrossExact(l) : 0));
+    const result = registry.apply(
+      { type: 'buy_x_units_y_free', productId: 'p0', buyUnits: 2, freeUnits: 1 },
+      { lines, subtotal: linesSubtotal(lines), grossSubtotal: linesGross(lines), deliveryTotal: 0, currency: 'PLN' },
+    );
+    expect(discounts.take(result.discountSubtotalDelta, discounts.weightsOf(result))).toBe(0.38);
+    expect(discounts.take(222.77, p0)).toBe(222.77);
+    expect(discounts.taken).toEqual([0.68, 0, 0, 222.47, 0]);
+    expect(settle(lines, discounts.taken).answered).toEqual(discounts.taken);
+  });
+
+  it('stacks: every nth unit half off over two rates, after half off one of the lines', () => {
+    const lines = [line('p0', 2.3883, 7, 0.23), line('p1', 24.3797, 4, 0), line('p2', 1740.6, 9, 0), line('p3', 58.4503, 7, 0.23)];
+    const discounts = new LineDiscounts(lines);
+    expect(discounts.take(10.29, [20.5656, 0, 0, 0])).toBe(10.29);
+    expect(discounts.take(34.67, [20.5656, 48.7594, 0, 0])).toBe(34.67);
+    expect(discounts.taken[0]).toBeLessThanOrEqual(20.57);
+    expect(settle(lines, discounts.taken).answered).toEqual(discounts.taken);
+  });
+
   it('holds with two to four stacked promotions, on many carts', () => {
     let seed = 3337;
     const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
@@ -184,6 +208,7 @@ describe('LineDiscounts — which line a discount comes off (#926)', () => {
         const actions: PromotionAction[] = [
           { type: 'percentage_off_cart', percent: percent === 100 ? 20 : percent },
           { type: 'amount_off_cart', amount: (1 + next(2000)) / 100, currency: 'PLN' },
+          { type: 'every_nth_product_percent_off', nth: 2 + next(3), percent: percent === 100 ? 25 : percent },
           ...(units > 1
             ? [{ type: 'buy_x_get_y_free', buyQuantity: units - Math.min(free, units - 1), freeQuantity: Math.min(free, units - 1), target: next(2) ? 'cheapest' : 'most_expensive' } as PromotionAction]
             : []),
@@ -194,12 +219,14 @@ describe('LineDiscounts — which line a discount comes off (#926)', () => {
         let aimed: (i: number) => boolean;
         let whole: (i: number) => boolean;
         if (next(3) === 0) {
-          // A percentage off one product, which may be all of it.
-          const amount = Math.min(gross, Math.round(exact[at]! * percent + 1e-7) / 100);
-          steps.push(`${percent} % off line ${at}`);
-          took = discounts.take(amount, lines.map((_, i) => (i === at ? exact[i]! : 0)));
-          aimed = (i) => i === at;
-          whole = (i) => i === at && percent === 100;
+          // A percentage off one product, which may be all of it and may stand on two lines, at two rates.
+          const also = next(3) === 0 ? next(lines.length) : at;
+          const own = lines.filter((_, i) => i === at || i === also);
+          const amount = Math.min(gross, percentOf(linesGross(own), percent));
+          steps.push(`${percent} % off lines ${at} and ${also}`);
+          took = discounts.take(amount, lines.map((_, i) => (i === at || i === also ? exact[i]! : 0)));
+          aimed = (i) => i === at || i === also;
+          whole = (i) => aimed(i) && percent === 100;
         } else {
           const action = actions[next(actions.length)]!;
           steps.push(JSON.stringify(action));
@@ -213,6 +240,8 @@ describe('LineDiscounts — which line a discount comes off (#926)', () => {
         const change = now.map((t, i) => Math.round((t - before[i]!) * 100));
         expect(change.reduce((a, b) => a + b, 0), context()).toBe(Math.round(took * 100));
         change.forEach((c, i) => {
+          // Never past the line's own gross, but for the rounding of its rate.
+          expect(now[i]! * 100, context()).toBeLessThan(exact[i]! * 100 + 1 + lines.length);
           expect(c, context()).toBeGreaterThanOrEqual(0);
           if (c > 0) expect([aimed(i), freed.has(i)], context()).toEqual([true, false]);
           if (whole(i)) freed.add(i);
