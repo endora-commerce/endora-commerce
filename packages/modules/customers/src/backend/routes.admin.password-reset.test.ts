@@ -58,7 +58,7 @@ async function serve(issue: (id: string) => Promise<{ rawToken: string | null }>
     presenceService: {} as never,
     passwordResetService: { issueResetTokenForAccount, issueResetToken } as never,
     mailer: { send } as never,
-    storefrontBaseUrl: 'https://shop.example.test',
+    storefrontAddressFor: async () => 'https://shop.example.test',
     customFieldValues: {} as never,
     emFactory: () => ({}) as never,
     schemaExtensionReads: {} as never,

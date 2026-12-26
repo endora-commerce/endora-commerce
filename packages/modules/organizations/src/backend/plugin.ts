@@ -37,9 +37,9 @@ import type {
   SalesChannelMembershipPort,
   SchemaExtensionReads,
 } from '@endora-commerce/platform/kernel';
+import { createStorefrontAddressResolver } from '@endora-commerce/platform/kernel';
 import type { CustomerSignInSteps } from './complete-customer-sign-in.js';
 import { registerOrganizationsPublicRoutes } from './routes.public.js';
-import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { registerOrganizationsCustomerRoutes } from './routes.customer.js';
 import { registerOrganizationsStorefrontRoutes } from './routes.storefront.js';
 import { OrganizationContextService } from './services/organization-context-service.js';
@@ -163,11 +163,11 @@ export interface OrganizationsModuleOptions {
   // until T120. They existed only to feed the template adapter this module used
   // to assemble; `transactional_emails` resolves both inside the one adapter it
   // now owns.
-  /** Storefront base URL for the invitation accept link. */
+  /** Where links to the shop start when the channel names no usable address. */
   storefrontBaseUrl?: string;
   /**
    * Issue #1371 — a channel's `sales_channels.storefront_url`, the storefront
-   * the self-service password-reset link opens. Absent, or answering nothing
+   * the self-service password-reset and the invitation links open. Absent, or answering nothing
    * usable: {@link storefrontBaseUrl}.
    */
   readChannelStorefrontUrl?: (salesChannelId: string) => Promise<string | null>;
@@ -296,6 +296,10 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     // resolves the same one.
     const orgTemplateEmail = options.templateEmail ?? noopOrgTemplateEmail;
     const storefrontBaseUrl = options.storefrontBaseUrl ?? 'http://localhost:3000';
+    const storefrontOriginFor = createStorefrontAddressResolver(
+      options.readChannelStorefrontUrl ?? (async () => null),
+      storefrontBaseUrl,
+    );
     const latestTokenByEmail = new Map<string, string>();
     const accountPorts = {
       read: options.customerAccountRead,
@@ -330,7 +334,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       accounts: accountPorts,
       commandBus: options.commandBus,
       mailer,
-      acceptBaseUrl: storefrontBaseUrl,
+      acceptBaseUrlFor: storefrontOriginFor,
       events: options.eventBus as OrganizationEventBus,
       templateEmail: orgTemplateEmail,
       ...(options.translate ? { translate: options.translate } : {}),
@@ -353,10 +357,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       mailer,
       templateEmail: orgTemplateEmail,
       storefrontBaseUrl,
-      storefrontOriginFor: createStorefrontOriginResolver(
-        options.readChannelStorefrontUrl ?? (async () => null),
-        storefrontBaseUrl,
-      ),
+      storefrontOriginFor,
       passwordResetRequests: options.passwordResetRequests,
       passwordResetThrottleNotices: options.passwordResetThrottleNotices,
       organizationRoles: options.organizationRoles,

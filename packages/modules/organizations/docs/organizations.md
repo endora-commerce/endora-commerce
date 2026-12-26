@@ -168,6 +168,12 @@ is verified already.
   customerAccountId, salesChannelId, language })` queues the verification e-mail
   of an account that exists, after the caller's own write has committed. It is
   not limited: a route that lets a person ask counts first.
+- **The channel of an e-mail** — `organizationMailChannelPort.mailChannelIdFor(organizationId)`
+  answers the sales channel an e-mail to a customer is written on when no request names one: the
+  channel the Organization registered on, while it is connected to it and the channel is active,
+  else its only channel, else the default one.
+- **Invitation link** — an invitation opens the shop of the sales channel it was sent on: that
+  channel's `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`.
 - **Password-reset dispatch** — the self-service reset request sends the
   `customer_password_reset` template, in the language of the request's sales
   channel, with a link to `/password-reset/confirm` on that channel's

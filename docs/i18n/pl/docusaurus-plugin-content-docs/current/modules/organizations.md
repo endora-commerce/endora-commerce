@@ -160,6 +160,12 @@ który zweryfikował adres, tworzy konto od razu zweryfikowane.
   salesChannelId, language })` umieszcza w kolejce e-mail weryfikacyjny istniejącego konta, po
   zatwierdzeniu własnego zapisu wywołującego. Port nie ma limitu: trasa, z której może skorzystać
   człowiek, sama liczy prośby.
+- **Kanał e-maila** — `organizationMailChannelPort.mailChannelIdFor(organizationId)` podaje kanał
+  sprzedaży, dla którego powstaje e-mail do klienta, gdy nie wskazuje go żądanie: kanał rejestracji
+  organizacji, jeśli nadal jest z nim połączona i kanał jest aktywny, w przeciwnym razie jej jedyny
+  kanał, a gdy ma ich kilka, domyślny.
+- **Link w zaproszeniu** — zaproszenie otwiera sklep kanału sprzedaży, z którego je wysłano: adres
+  z `sales_channels.storefront_url` tego kanału, a bez niego `STOREFRONT_BASE_URL`.
 - **Wysyłka resetu hasła** — samodzielne żądanie resetu wysyła szablon `customer_password_reset`
   w języku kanału sprzedaży, z którego przyszło żądanie, z linkiem do `/password-reset/confirm`
   pod adresem `sales_channels.storefront_url` tego kanału (w przeciwnym razie

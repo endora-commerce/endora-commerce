@@ -103,8 +103,8 @@ export interface InvitationServiceDeps {
   /** Runs the invitation Commands: create, revoke and accept (Principle XIII). */
   readonly commandBus: { run<T>(command: Command<T>): Promise<T> };
   readonly mailer?: EmailMailerPort | null;
-  /** Storefront base used when building the redemption link. */
-  readonly acceptBaseUrl?: string;
+  /** The address the redemption link starts with, for the sales channel the invitation is sent on (issue #3206). */
+  readonly acceptBaseUrlFor?: (salesChannelId: string | null) => Promise<string>;
   readonly events?: OrganizationEventBus;
   readonly templateEmail?: OrgTemplateEmail;
   /**
@@ -137,12 +137,10 @@ export interface InvitationServiceDeps {
 
 export class InvitationService {
   private readonly mailer: EmailMailerPort | null;
-  private readonly acceptBaseUrl: string;
   private readonly templateEmail: OrgTemplateEmail;
 
   constructor(private readonly deps: InvitationServiceDeps) {
     this.mailer = deps.mailer ?? null;
-    this.acceptBaseUrl = deps.acceptBaseUrl ?? 'https://storefront.local';
     this.templateEmail = deps.templateEmail ?? noopOrgTemplateEmail;
   }
 
@@ -225,7 +223,7 @@ export class InvitationService {
         roleLabel: await this.roleLabel(role, 'en'),
         organizationRoleId: invitation.organizationRoleId,
         expiresAt: invitation.expiresAt,
-        acceptBaseUrl: this.acceptBaseUrl,
+        acceptBaseUrl: (await this.deps.acceptBaseUrlFor?.(this.channelId())) ?? 'https://storefront.local',
         // Feature 167 — the invitee's language is not known: the channel default.
         pagePath: (path) => storefrontPagePathFor({ path, channel: currentSalesChannel() }),
       });
@@ -306,9 +304,13 @@ export class InvitationService {
     const english = PREDEFINED_ROLE_ENGLISH_NAMES[role.kind];
     if (!this.deps.translate) return english;
     const key = `organizationRoles.${role.kind}.name`;
-    const channel = this.deps.invitationChannel ? this.deps.invitationChannel() : (currentSalesChannel()?.id ?? null);
-    const text = await this.deps.translate(key, language, undefined, { channel });
+    const text = await this.deps.translate(key, language, undefined, { channel: this.channelId() });
     return text === key || text === `organizations.${key}` ? english : text;
+  }
+
+  /** The sales channel the invitation is sent on. */
+  private channelId(): string | null {
+    return this.deps.invitationChannel ? this.deps.invitationChannel() : (currentSalesChannel()?.id ?? null);
   }
 
   private async emailLanguage(): Promise<TranslationLanguage> {
