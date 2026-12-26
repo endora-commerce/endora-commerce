@@ -58,7 +58,7 @@ export interface InvoicesAdminDeps {
   emailDispatcher: InvoiceEmailDispatcher;
   resolveAdminUserId: (req: FastifyRequest) => string | null;
   /** Issue #2787 (PR 3) — the debit notes damages withheld on returns are documented by. */
-  debitNotes: Pick<DebitNoteService, 'list' | 'get'>;
+  debitNotes: Pick<DebitNoteService, 'list' | 'get' | 'issuedLabels'>;
   /** This module's bundle, which a note's PDF is printed from. */
   debitNoteProse: DebitNoteProse;
 }
@@ -305,7 +305,10 @@ export async function registerInvoicesAdminRoutes(
     { preHandler: requireAdmin('invoices:read'), config: { streamingResponse: true } },
     async (request, reply) => {
       const note = await deps.debitNotes.get(request.params.id);
-      const pdf = await renderDebitNotePdf(note, deps.debitNoteProse);
+      const pdf = await renderDebitNotePdf(note, {
+        ...deps.debitNoteProse,
+        labels: await deps.debitNotes.issuedLabels(note.id),
+      });
       reply
         .header('content-type', 'application/pdf')
         .header('content-disposition', `attachment; filename="debit-note-${note.number.replace(/\W+/g, '_')}.pdf"`);

@@ -21,8 +21,10 @@ import { DebitNote } from '../entities/debit-note.entity.js';
 import { DebitNoteLine } from '../entities/debit-note-line.entity.js';
 import { Invoice } from '../entities/invoice.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
+import { labelsAtIssue, type StoredInvoiceLabels } from '../document/issued-labels.js';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
 import { makeIssueDebitNoteCommand } from '../commands/debit-note-issue.command.js';
+import { DEBIT_NOTE_LABEL_KEYS } from '../pdf-components/debit-note-pdf.js';
 import { invoicesProse, type InvoicesTranslate } from '../invoices-prose.js';
 import {
   isGoodsLine,
@@ -114,6 +116,8 @@ export class DebitNoteService implements DebitNotePort {
         ? null
         : await this.#lineNames(input, lines, prose.secondary, products.map((p) => p.secondary ?? p.primary));
 
+    const issuedLabels = await labelsAtIssue(this.deps.lineProse?.translate, prose, DEBIT_NOTE_LABEL_KEYS);
+
     const debitNoteId = randomUUID();
     const issuedAt = new Date();
     const buyer = {
@@ -147,6 +151,7 @@ export class DebitNoteService implements DebitNotePort {
         correctionNumber: correction?.number ?? null,
         primaryLanguage: invoice ? (invoice.primaryLanguage ?? null) : this.deps.languages ? languages.primary : null,
         secondaryLanguage: languages.secondary,
+        issuedLabels,
       });
       await tx.persist(note).flush();
       lines.forEach((line, i) => {
@@ -289,6 +294,13 @@ export class DebitNoteService implements DebitNotePort {
     if (!order) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Order not found.');
     const seller = await this.deps.sellerSettings.resolve(order.salesChannelId);
     return { order, seller, lines, total: moneySum(lines.map((l) => l.amount)) };
+  }
+
+  /** The labels the note was issued with; `null` for one that stores none (issue #3389). */
+  async issuedLabels(debitNoteId: string): Promise<StoredInvoiceLabels | null> {
+    if (!isUuidShape(debitNoteId)) return null;
+    const note = await this.deps.emFactory().findOne(DebitNote, { id: debitNoteId }, { fields: ['issuedLabels'] });
+    return note?.issuedLabels ?? null;
   }
 
   /**

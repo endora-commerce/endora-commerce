@@ -587,6 +587,7 @@ export function registerModule(ctx: ModuleContext): void {
         contributed: invoicePdfBlockRegistry,
         loadAssetImage: invoices.handle.loadAssetImage,
         translate,
+        issuedLabels: (invoiceId) => invoices.handle.invoiceService.issuedLabels(invoiceId),
       }),
     );
   });

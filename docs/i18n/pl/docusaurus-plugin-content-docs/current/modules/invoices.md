@@ -156,6 +156,12 @@ rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i do
 co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
 jest odrzucana dla zamówienia zwróconego w całości.
 
+**Do zamówienia złożonego w sklepie nie można jeszcze wystawić faktury proforma**
+([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Razem z zamówieniem
+zapisywana jest pusta proforma w stanie `pending`, bez pozycji i języków. Kupujący nigdy jej nie
+widzi, nic jej nie uzupełnia, a próba wystawienia proformy do tego zamówienia kończy się odpowiedzią
+`409 VERSION_CONFLICT`.
+
 **Kwota zatrzymana przy zwrocie** — operator zatwierdził mniej niż domyślny zwrot — jest opłatą
 albo odszkodowaniem, zależnie od tego, jak operator określi ją na pozycji zwrotu (zob. *Zwroty*).
 **Opłata** jest częścią ceny towarów według ich stawki VAT (decyzja właściciela
@@ -222,7 +228,8 @@ VAT nie wskazuje żadnej z nich. Podaje, że została rozliczona potrąceniem ze
 - **PDF.** Stały układ, rysowany na żądanie; żaden szablon dokumentu nie ma zastosowania. W dwóch
   językach etykiety stoją obok siebie, a w tabeli i pod każdym zdaniem drugi język stoi w osobnym
   wierszu, mniejszym drukiem. Teksty noty w kolejnym języku to klucze zaczynające się od `debitNote.` i
-  `pdf.` na ekranie *Tłumaczenia*; do czasu ich uzupełnienia są po angielsku.
+  `pdf.` na ekranie *Tłumaczenia*; do czasu ich uzupełnienia są po angielsku. Nota zachowuje etykiety,
+  z którymi ją wystawiono, tak jak faktura.
 
 **Reklamacja, za którą zwrócono pieniądze przed wystawieniem faktury**, jest obniżką ceny udzieloną
 po dostawie. Faktura VAT nalicza towary w pełnej wartości, a faktura korygująca reklamacji jest
@@ -541,6 +548,11 @@ sklep dodaje je w **Ustawienia → Tłumaczenia** (`/settings/translations`), w 
 zaczynających się od `pdf.` i `lines.`. **Do tego czasu jego etykiety są drukowane po angielsku**: sklep
 sprzedający po niemiecku wystawia faktury z etykietami polskimi i angielskimi obok niemieckich nazw
 pozycji.
+
+**Wystawiony dokument zachowuje swoje etykiety.** Są zapisywane razem z nim w obu językach,
+w brzmieniu ustawionym przez sklep, w chwili wystawienia. Etykieta przetłumaczona lub zmieniona
+później albo wyłączenie języka zmienia dokumenty wystawiane od tej pory, ale nie ponowny wydruk
+wcześniejszego. Dokument wystawiony, zanim etykiety były zapisywane, drukuje dzisiejsze.
 
 Blok logo drukuje obraz wybrany z biblioteki zasobów. PDF nie wczytuje niczego z adresu
 internetowego: szablon, który wskazuje logo adresem URL, jest odrzucany przy zapisie, a szablon

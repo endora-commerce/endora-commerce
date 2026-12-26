@@ -47,6 +47,7 @@ import {
   type NamePair,
 } from './invoice-languages.js';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
+import { labelsAtIssue, type StoredInvoiceLabels } from '../document/issued-labels.js';
 import {
   shouldHoldForVendorNumber,
   type LedgerNumberingLookup,
@@ -490,6 +491,7 @@ export class InvoiceService {
     }
     const paidTotal = position.paid;
     const paymentMethod = paymentMethodName(order, languages);
+    const issuedLabels = await labelsAtIssue(this.lineProse.translate, { ...prose, primary: primaryProse });
     const buyer = {
       name: order.billingAddress.companyName ?? order.billingAddress.recipientName,
       taxId: order.billingAddress.taxId ?? '',
@@ -525,6 +527,7 @@ export class InvoiceService {
         secondaryPaymentMethod: paymentMethod?.secondary?.slice(0, 64) ?? null,
         primaryLanguage: this.languages ? languages.primary : null,
         secondaryLanguage: languages.secondary,
+        issuedLabels,
         currency: order.currency,
         netTotal: built.netTotal,
         taxTotal: built.taxTotal,
@@ -692,6 +695,13 @@ export class InvoiceService {
     // `invoice_paid` — the webhook receipt is the claim; this is the sole-writer stamp.
     inv.paidTotal = inv.total;
     await em.persist(inv).flush();
+  }
+
+  /** The labels the document was issued with; `null` for one that stores none (issue #2556). */
+  async issuedLabels(invoiceId: string): Promise<StoredInvoiceLabels | null> {
+    if (!isUuidShape(invoiceId)) return null;
+    const invoice = await this.emFactory().findOne(Invoice, { id: invoiceId }, { fields: ['issuedLabels'] });
+    return invoice?.issuedLabels ?? null;
   }
 
   /** Load an invoice as a render-ready detail (lines + derived VAT summary). */

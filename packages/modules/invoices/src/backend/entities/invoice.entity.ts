@@ -9,6 +9,7 @@ import type {
   SellerCompanyData,
 } from '@endora-commerce/contracts';
 import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
+import type { StoredInvoiceLabels } from '../document/issued-labels.js';
 
 /** One row of a stored per-rate VAT summary — two-place decimal strings, the rate a fraction. */
 export interface StoredVatSummaryRow {
@@ -48,6 +49,7 @@ export class Invoice {
     | 'secondaryLanguage'
     | 'secondaryPaymentMethod'
     | 'secondaryCorrectionReason'
+    | 'issuedLabels'
     | 'templateId'
     | 'sellerSnapshot'
     | 'buyerSnapshot'
@@ -119,6 +121,15 @@ export class Invoice {
   /** Issue #2556 — `correctionReason` in `secondaryLanguage`. */
   @Property({ type: 'text', nullable: true })
   secondaryCorrectionReason?: string | null;
+
+  /**
+   * Issue #2556 — the labels of the PDF in the document's languages, with the shop's own overrides,
+   * as they read when it was issued. The PDF is rendered on every download, so a translation
+   * changed later, or a language switched off, must not change a document that was already sent.
+   * `null` on a document issued before the column and on an imported one, which read them live.
+   */
+  @Property({ type: 'json', nullable: true })
+  issuedLabels?: StoredInvoiceLabels | null;
 
   @Property({ type: 'string', length: 3 })
   currency!: string;

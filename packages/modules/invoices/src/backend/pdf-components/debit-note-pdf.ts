@@ -2,7 +2,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Content, TableCell, TDocumentDefinitions, TFontDictionary } from 'pdfmake/interfaces.js';
 import type { DebitNote, TranslationLanguage } from '@endora-commerce/contracts';
-import { invoicesProse, type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
+import { printedLabel, type StoredInvoiceLabels } from '../document/issued-labels.js';
+import { type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
 import { proseLanguages, storedLanguages } from '../services/invoice-languages.js';
 import { beside, besideNumbered, money, stacked } from './sections.js';
 
@@ -19,7 +20,31 @@ import { beside, besideNumbered, money, stacked } from './sections.js';
  */
 export interface DebitNoteProse {
   readonly translate?: InvoicesTranslate | undefined;
+  /** The labels the note was issued with (issue #3389); without them they are read live. */
+  readonly labels?: StoredInvoiceLabels | null | undefined;
 }
+
+/** Every label the note prints, which it stores when it is issued. */
+export const DEBIT_NOTE_LABEL_KEYS = [
+  'debitNote.heading',
+  'pdf.label.issuedAt',
+  'pdf.label.seller',
+  'pdf.label.buyer',
+  'pdf.label.taxId',
+  'debitNote.references',
+  'debitNote.reference.order',
+  'debitNote.reference.return',
+  'debitNote.reference.invoice',
+  'debitNote.reference.correction',
+  'pdf.column.ordinal',
+  'pdf.column.name',
+  'debitNote.column.amount',
+  'pdf.label.total',
+  'debitNote.setOff',
+  'debitNote.setOffUnreferenced',
+  'debitNote.footer',
+] as const satisfies readonly InvoicesProseKey[];
+type DebitNoteLabelKey = (typeof DEBIT_NOTE_LABEL_KEYS)[number];
 
 const FONT_SIZE = 9;
 const FOOTER_SIZE = 8;
@@ -33,14 +58,18 @@ export async function debitNoteDefinition(note: DebitNote, prose: DebitNoteProse
   const stored = storedLanguages(note);
   const languages = proseLanguages(stored);
   type Text = readonly [primary: string, secondary: string | null];
-  const inBoth = async (compose: (language: TranslationLanguage) => Promise<string>): Promise<Text> => [
-    await compose(languages.primary),
-    languages.secondary === null ? null : await compose(languages.secondary),
+  type Words = (key: DebitNoteLabelKey, params?: ProseParams) => Promise<string>;
+  const words =
+    (language: TranslationLanguage, labels: Readonly<Record<string, string>> | null | undefined): Words =>
+    (key, params) =>
+      printedLabel(labels, prose.translate, key, language, params);
+  const inBoth = async (compose: (text: Words) => Promise<string>): Promise<Text> => [
+    await compose(words(languages.primary, prose.labels?.primary)),
+    languages.secondary === null ? null : await compose(words(languages.secondary, prose.labels?.secondary)),
   ];
-  const say = (key: InvoicesProseKey, params?: ProseParams): Promise<Text> =>
-    inBoth((language) => invoicesProse(prose.translate, key, language, params));
-  const label = async (key: InvoicesProseKey): Promise<string> => beside(...(await say(key)));
-  const references = await inBoth(async (language) => {
+  const say = (key: DebitNoteLabelKey, params?: ProseParams): Promise<Text> => inBoth((text) => text(key, params));
+  const label = async (key: DebitNoteLabelKey): Promise<string> => beside(...(await say(key)));
+  const references = await inBoth(async (text) => {
     const named = [
       ['debitNote.reference.order', 'order', note.orderBusinessId],
       ['debitNote.reference.return', 'rma', note.returnReference],
@@ -49,13 +78,11 @@ export async function debitNoteDefinition(note: DebitNote, prose: DebitNoteProse
     ] as const;
     const list: string[] = [];
     for (const [key, param, value] of named) {
-      if (value) list.push(await invoicesProse(prose.translate, key, language, { [param]: value }));
+      if (value) list.push(await text(key, { [param]: value }));
     }
-    return list.length === 0
-      ? ''
-      : invoicesProse(prose.translate, 'debitNote.references', language, { references: list.join('; ') });
+    return list.length === 0 ? '' : text('debitNote.references', { references: list.join('; ') });
   });
-  const party = async (title: InvoicesProseKey, p: { name: string; taxId: string; lines: string[] }): Promise<Content> => ({
+  const party = async (title: DebitNoteLabelKey, p: { name: string; taxId: string; lines: string[] }): Promise<Content> => ({
     stack: [
       { text: await label(title), bold: true, margin: [0, 0, 0, 2] },
       { text: p.name },

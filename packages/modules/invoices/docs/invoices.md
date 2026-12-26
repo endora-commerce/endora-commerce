@@ -168,6 +168,12 @@ delivery and the surcharge less what a consumer's withdrawal refunded of them,
 and the kept goods' share of the discount. It is not refused for an order
 refunded in full.
 
+**An order placed in the shop cannot get a proforma yet**
+([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Checkout
+stores an empty `pending` one with it, without lines or languages. Buyers never see
+it, nothing completes it, and it makes issuing a proforma for that order answer
+`409 VERSION_CONFLICT`.
+
 An **amount withheld on a return** — the operator approved less than the
 default refund — is a fee or damages, as the operator declares it on the
 return line (see *Returns*). A **fee** is part of the goods'
@@ -243,7 +249,8 @@ set-off against the refund.
 - **PDF.** A fixed layout, drawn on demand; no document template applies. In two languages the labels
   are beside each other, and in the table and under each sentence the second language stands on its own
   line, in smaller type. Its texts in a further language are the keys that begin with `debitNote.` and
-  `pdf.` on the *Translations* screen, in English until they are filled in.
+  `pdf.` on the *Translations* screen, in English until they are filled in. A note keeps the labels
+  it was issued with, as an invoice does.
 
 A **complaint refunded before the order was invoiced** is a price reduction
 granted after delivery. The VAT invoice charges the goods at full value, and
@@ -606,6 +613,11 @@ for another language the shop adds them under **Settings → Translations** (`/s
 module `invoices`, the keys that begin with `pdf.` and `lines.`. **Until then its labels are
 printed in English**: a shop that sells in German issues invoices with Polish and English labels
 beside German item names.
+
+**An issued document keeps its labels.** They are stored with it in both languages, with the shop's
+own wording, when it is issued. A label translated or changed later, or a language switched off,
+changes the documents issued from then on and no reprint of an earlier one. A document issued before
+labels were stored prints those of today.
 
 The logo block prints an image picked from the assets library. A PDF loads
 nothing from a web address: a template that names its logo by URL is refused

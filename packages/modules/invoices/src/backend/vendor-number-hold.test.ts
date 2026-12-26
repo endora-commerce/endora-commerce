@@ -326,7 +326,7 @@ describe('invoices — send-on-issue skips a pending vendor hold', () => {
       // answers "no administrator" — the same value the route reads when the
       // request carries no admin session.
       resolveAdminUserId: () => null,
-      debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); } },
+      debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); }, issuedLabels: async () => null },
       debitNoteProse: {},
     };
 

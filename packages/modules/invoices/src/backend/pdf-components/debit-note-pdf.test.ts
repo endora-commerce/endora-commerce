@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { DebitNote } from '@endora-commerce/contracts';
 import { fillPlaceholders, type InvoicesTranslate } from '../invoices-prose.js';
-import { debitNoteDefinition, renderDebitNotePdf } from './debit-note-pdf.js';
+import { labelsAtIssue } from '../document/issued-labels.js';
+import { DEBIT_NOTE_LABEL_KEYS, debitNoteDefinition, renderDebitNotePdf } from './debit-note-pdf.js';
 
 /**
  * Issue #2787 (PR 3) — the debit note's PDF: a fixed layout drawn from what
@@ -166,6 +167,24 @@ describe('the debit note PDF (#2787, PR 3)', () => {
       expect(drawn).toContain(text);
     }
     expect(drawn.filter((text) => text === NOTE.lines[1]!.name)).toHaveLength(1);
+  });
+
+  it('prints the labels it was issued with, whatever the translations say later (#3389)', async () => {
+    const note: DebitNote = { ...NOTE, primaryLanguage: 'pl-PL', secondaryLanguage: 'en-US' };
+    const before = texts(await debitNoteDefinition(note, { translate }));
+    const labels = await labelsAtIssue(translate, { primary: 'pl', secondary: 'en' }, DEBIT_NOTE_LABEL_KEYS);
+    const asked: string[] = [];
+    const changed: InvoicesTranslate = async (key, language) => {
+      asked.push(key);
+      return `changed ${language} ${key}`;
+    };
+
+    expect(texts(await debitNoteDefinition(note, { translate: changed, labels }))).toEqual(before);
+    // Every label is stored, so none is read again.
+    expect(asked).toEqual([]);
+    // A note that stores none reads them live.
+    const live = texts(await debitNoteDefinition(note, { translate: changed, labels: null }));
+    expect(live).toContain('changed pl pdf.label.seller / changed en pdf.label.seller');
   });
 
   it('renders PDF bytes', async () => {

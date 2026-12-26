@@ -4,6 +4,7 @@ import { registerTranslationLanguageProvider } from '@endora-commerce/platform/k
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createInvoiceDocumentType } from '../document/invoice-document-type.js';
+import { labelsAtIssue, type StoredInvoiceLabels } from '../document/issued-labels.js';
 import { invoiceRenderInput } from '../document/render-invoice.js';
 import { fillPlaceholders } from '../invoices-prose.js';
 import { GENERIC_INVOICE_TEMPLATE_CONTENT } from '../seeds/generic-invoice-template.js';
@@ -18,6 +19,8 @@ const bundle = (language: string): Record<string, string> =>
   JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
 const PL = bundle('pl');
 const EN = bundle('en');
+/** The shop's own German labels, added on the Translations screen. */
+const DE: Record<string, string> = {};
 
 type Node = { type: string; props: Record<string, unknown> };
 const LAYOUT = (GENERIC_INVOICE_TEMPLATE_CONTENT.languages as Record<string, { content: Node[] }>)['pl-PL']!.content;
@@ -36,16 +39,22 @@ const correction: InvoiceDetail = {
   correctedInvoice: { id: issued.id, number: 'INV-1', issuedAt: issued.issuedAt, ksefReferenceNumber: 'KSEF-1' },
 };
 
+/** What the document stores of its labels; `null` for one issued before issue #2556. */
+let stored: StoredInvoiceLabels | null = null;
+const translate = async (key: string, language: string, params?: Record<string, string | number>): Promise<string> =>
+  fillPlaceholders((language === 'pl' ? PL : language === 'en' ? EN : language === 'de' ? DE : {})[key] ?? `invoices.${key}`, params);
+
 const type = createInvoiceDocumentType({
   contributed: { present: () => [] } as never,
   loadAssetImage: async () => null,
-  translate: async (key, language, params) =>
-    fillPlaceholders((language === 'pl' ? PL : language === 'en' ? EN : {})[key] ?? `invoices.${key}`, params),
+  translate,
+  issuedLabels: async () => stored,
 });
 
 /** Every node of the built-in layout, with one block's props changed when asked. */
 async function render(detail: InvoiceDetail, changed: Record<string, Record<string, unknown>> = {}): Promise<unknown[]> {
   const input = invoiceRenderInput(detail);
+  const prepared = await type.prepareRender!(input.data, { placedBlocks: null, preview: false, language: input.language });
   const nodes: unknown[] = [];
   for (const node of LAYOUT) {
     const block = type.blocks().find((b) => b.name === node.type);
@@ -54,7 +63,7 @@ async function render(detail: InvoiceDetail, changed: Record<string, Record<stri
       await block.render({
         props: { ...node.props, ...changed[node.type] },
         data: input.data,
-        prepared: { resolved: new Map(), suppressKsefNumber: false },
+        prepared,
         language: input.language,
         context: {} as never,
         interpolate: (text) => text,
@@ -86,7 +95,11 @@ let unregister: () => void;
 beforeEach(() => {
   unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
 });
-afterEach(() => unregister());
+afterEach(() => {
+  unregister();
+  stored = null;
+  for (const key of Object.keys(DE)) delete DE[key];
+});
 
 describe('an invoice issued before the two languages', () => {
   const before = JSON.parse(readFileSync(new URL('./invoice-pdf-one-language.fixture.json', import.meta.url), 'utf8')) as Record<string, unknown[]>;
@@ -167,5 +180,34 @@ describe('an invoice in two languages', () => {
     expect(textsOf(await render(issued, typed)).at(-1)).toBe('First footer');
     const alone = textsOf(await render(bilingual(issued), { 'invoices.InvoiceFooter': { text: 'First footer' } }));
     expect(alone.at(-1)).toBe('First footer');
+  });
+});
+
+describe('an issued invoice keeps the labels it was issued with', () => {
+  it('when its labels are translated, changed or lost later', async () => {
+    const german = bilingual(issued, { secondaryLanguage: 'de-DE' });
+    stored = await labelsAtIssue(translate, { primary: 'pl', secondary: 'de' });
+    const before = await render(german);
+    expect(textsOf(before).join('\n')).toContain(`${PL['pdf.label.issuedAt']} / Issue date: `);
+
+    unregister();
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    DE['pdf.label.issuedAt'] = 'Ausstellungsdatum';
+    expect(await render(german)).toEqual(before);
+    stored = await labelsAtIssue(translate, { primary: 'pl', secondary: 'de' });
+    const translated = await render(german);
+    expect(textsOf(translated).join('\n')).toContain(`${PL['pdf.label.issuedAt']} / Ausstellungsdatum: `);
+    unregister();
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl']));
+    expect(await render(german)).toEqual(translated);
+  });
+
+  it('and reads only a label it does not store, one that a later version added', async () => {
+    const all = await labelsAtIssue(translate, { primary: 'pl', secondary: null });
+    const { 'pdf.label.saleDate': _later, ...rest } = all.primary;
+    stored = { primary: { ...rest, 'pdf.label.issuedAt': 'Kept' }, secondary: null };
+    const texts = textsOf(await render({ ...issued, primaryLanguage: 'pl-PL', secondaryLanguage: null }));
+    expect(texts).toContain(`Kept: ${issued.issuedAt.slice(0, 10)}`);
+    expect(texts.some((t) => t.startsWith(`${PL['pdf.label.saleDate']}: `))).toBe(true);
   });
 });

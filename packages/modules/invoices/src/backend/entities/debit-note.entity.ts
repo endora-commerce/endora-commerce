@@ -3,6 +3,7 @@ import { Entity, Index, PrimaryKey, Property, Unique } from '@mikro-orm/decorato
 import { randomUUID } from 'crypto';
 import type { InvoiceBuyer, SellerCompanyData } from '@endora-commerce/contracts';
 import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
+import type { StoredInvoiceLabels } from '../document/issued-labels.js';
 
 /**
  * DebitNote — issue #2787 (PR 3). The debit note ("nota księgowa (obciążeniowa)")
@@ -28,7 +29,8 @@ export class DebitNote {
     | 'correctionId'
     | 'correctionNumber'
     | 'primaryLanguage'
-    | 'secondaryLanguage';
+    | 'secondaryLanguage'
+    | 'issuedLabels';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -97,6 +99,10 @@ export class DebitNote {
 
   @Property({ type: 'string', length: 16, nullable: true })
   secondaryLanguage?: string | null = null;
+
+  /** Issue #3389 — the labels the note was issued with, so a later change of a translation does not change it. */
+  @Property({ type: 'json', nullable: true })
+  issuedLabels?: StoredInvoiceLabels | null = null;
 
   @Property({ type: 'datetime', onCreate: () => new Date() })
   createdAt: Date = new Date();
