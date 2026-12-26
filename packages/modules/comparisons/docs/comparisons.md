@@ -120,6 +120,9 @@ the export language, including operator overrides with English fallback;
 each attribute row is named in the PDF's language, else in English.
 Removed-product columns use the same translation rules in the fixed PDF;
 the comparison page and template-backed PDFs keep their existing wording.
+The words *net* and *gross* beside a price come from the same translations
+in both layouts. A template-backed PDF uses an override made for all sales
+channels, but not one made for a single channel.
 
 ### 7. Tidy up
 

@@ -101,6 +101,9 @@ zmian operatora i angielskiego jako języka zapasowego; każdy wiersz atrybutu n
 w języku PDF, a gdy go brak — po angielsku.
 Kolumny usuniętych produktów w PDF o stałym układzie podlegają tym samym regułom tłumaczenia;
 strona porównania i PDF z szablonu zachowują dotychczasowe brzmienie.
+Słowa „netto” i „brutto” przy cenie pochodzą z tych samych tłumaczeń w obu układach. PDF z szablonu
+uwzględnia zmianę tłumaczenia wprowadzoną dla wszystkich kanałów sprzedaży, ale nie zmianę tylko dla
+jednego kanału.
 
 ### 7. Zakończ
 
