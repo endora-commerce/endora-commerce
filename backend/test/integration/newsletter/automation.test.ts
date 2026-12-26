@@ -54,6 +54,8 @@ describe('newsletter automations (US4)', () => {
   let provider: InMemoryNewsletterProvider;
   let svc: NewsletterAutomationService;
   let pending: Array<{ runId: string; stepIndex: number; delayMs: number }>;
+  /** The automations whose waiting subscribers a worker is asked to queue. */
+  let resumed: string[];
 
   beforeAll(async () => {
     db = await setupTestDb();
@@ -64,6 +66,7 @@ describe('newsletter automations (US4)', () => {
   beforeEach(async () => {
     await db.beginTx();
     provider = new InMemoryNewsletterProvider();
+    resumed = [];
     pending = [];
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
     const blocks = new NewsletterEmailBlockService(() => db.em(), newsletterTestCommandBus(() => db.em()));
@@ -79,8 +82,9 @@ describe('newsletter automations (US4)', () => {
       enqueueStep: async (runId, stepIndex, delayMs) => {
         pending.push({ runId, stepIndex, delayMs });
       },
-      // What the worker of the resume queue does.
-      enqueueResume: (automationId) => svc.resumeRuns(automationId),
+      enqueueResume: async (automationId) => {
+        resumed.push(automationId);
+      },
       requeueStep: async (runId, stepIndex) => {
         pending.push({ runId, stepIndex, delayMs: 0 });
       },
@@ -99,6 +103,7 @@ describe('newsletter automations (US4)', () => {
       steps,
     });
     await svc.activate(detail.id, detail.version);
+    resumed = []; // Nobody is waiting in it yet.
     return detail.id;
   }
 
@@ -437,7 +442,12 @@ describe('newsletter automations (US4)', () => {
       return db.em().findOneOrFail(NewsletterAutomationRun, { id });
     };
     const pause = async (id: string) => svc.pause(id, (await svc.get(id)).version);
-    const activate = async (id: string) => svc.activate(id, (await svc.get(id)).version);
+    /** Activates, and does what the worker of the resume queue does then. */
+    const activate = async (id: string) => {
+      const activated = await svc.activate(id, (await svc.get(id)).version);
+      for (const queued of resumed.splice(0)) await svc.resumeRuns(queued);
+      return activated;
+    };
     /** Runs the queued jobs that are due, and those they queue, as the worker would. */
     async function drain(): Promise<void> {
       for (;;) {
@@ -587,15 +597,17 @@ describe('newsletter automations (US4)', () => {
         expect(pending).toEqual([]);
       });
 
-      it('activates when the queue cannot be reached, and queues the due step afterwards', async () => {
+      it.each<[string, () => Promise<void>]>([
+        ['refuses the job', () => Promise.reject(new Error('Redis is away'))],
+        // What the platform's client does while Redis is away.
+        ['does not answer', () => new Promise(() => {})],
+      ])('activates when the queue %s, and queues the due step afterwards', async (_label, unreachable) => {
         const { aid, runId } = await waiting();
         await pause(aid);
         pending = [];
         await pass(runId, 5);
         const { deps } = svc as unknown as { deps: { enqueueResume: unknown } };
-        deps.enqueueResume = async () => {
-          throw new Error('Redis is away');
-        };
+        deps.enqueueResume = unreachable;
         expect((await activate(aid)).status).toBe('active');
         expect(pending).toEqual([]);
         await svc.requeueLostSteps(new Date(Date.now() + 16 * MINUTES * DAY));

@@ -158,19 +158,18 @@ export class NewsletterAutomationService {
   /**
    * Activate, and have the worker queue the step of every subscriber already in
    * the automation (issue #3169), after the commit, so that it finds the
-   * automation active. When the queue cannot be reached the automation is active
-   * all the same, and the repair queues each step once it is due (issue #3185).
+   * automation active. The answer does not wait for the queue: while Redis is away
+   * its client waits too, and does not fail. The automation is active all the
+   * same, and the repair queues each step once it is due (issue #3185).
    */
   async activate(id: string, expectedVersion: number): Promise<AutomationDetail> {
     const automation = await this.deps.commandBus.run(makeActivateAutomationCommand({ id, expectedVersion }));
-    try {
-      await this.deps.enqueueResume(automation.id);
-    } catch (err) {
+    void this.deps.enqueueResume(automation.id).catch((err: unknown) => {
       console.warn('[newsletter] the steps of an activated automation were not queued; the repair queues them once they are due', {
         automationId: automation.id,
         err: err instanceof Error ? err.message : String(err),
       });
-    }
+    });
     return this.toDetail(automation);
   }
 
