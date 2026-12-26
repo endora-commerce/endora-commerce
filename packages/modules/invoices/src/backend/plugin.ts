@@ -159,6 +159,8 @@ export interface InvoicesModuleHandle {
    * exact thing that went unnoticed.
    */
   loadAssetImage: LoadAssetImage;
+  /** The labels a document was issued with (issue #2556), for its document type. */
+  issuedLabels: InvoiceService['issuedLabels'];
 }
 
 export function invoicesModule(options: InvoicesModuleOptions): {
@@ -243,6 +245,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     debitNoteService,
     transferDetails,
     loadAssetImage: options.loadAssetImage,
+    issuedLabels: (invoiceId) => invoiceService.issuedLabels(invoiceId),
   };
 
   const plugin: ModuleAttach = async (app: FastifyInstance) => {
