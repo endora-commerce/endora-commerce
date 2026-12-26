@@ -195,5 +195,6 @@
   "error.hasDependentsHint": "Zamiast tego dezaktywuj pozycję albo najpierw usuń rekordy, które jej używają.",
   "module.name": "Słowniki",
   "module.description": "Wspólny rejestr krajów, języków i walut — źródło każdej listy wyboru, walidacji i wyboru w formularzach adresu w sklepie i panelu.",
-  "module.nonDeactivatableReason": "Wspólne dane referencyjne — kraje, jednostki, typy dokumentów — według których walidują i wyświetlają dane wszystkie pozostałe powierzchnie."
+  "module.nonDeactivatableReason": "Wspólne dane referencyjne — kraje, jednostki, typy dokumentów — według których walidują i wyświetlają dane wszystkie pozostałe powierzchnie.",
+  "adminRoles.permission.dictionary.read": "Podgląd rejestru słownika"
 }
