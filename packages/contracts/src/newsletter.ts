@@ -402,6 +402,8 @@ export const automationSummarySchema = z.object({
   status: automationStatusSchema,
   triggerType: automationTriggerTypeSchema,
   stepCount: z.number().int(),
+  /** The subscribers who are sent their next e-mail as soon as a paused automation is activated; 0 for any other. */
+  sendsOnActivation: z.number().int(),
   createdAt: z.string().datetime(),
 });
 export type AutomationSummary = z.infer<typeof automationSummarySchema>;

@@ -226,6 +226,7 @@ export function AutomationBuilder(): React.ReactElement {
     );
   }
 
+  const sendsOnActivation = detail?.sendsOnActivation ?? 0;
   const variables = newsletterVariables(customFields.map((f) => ({ key: f.key, label: f.label })));
 
   return (
@@ -241,7 +242,14 @@ export function AutomationBuilder(): React.ReactElement {
               <Button variant="outline" onClick={() => void save()}>
                 {tc('common.action.save')}
               </Button>
-              <Button onClick={() => void activate()}>{t('automations.action.activate')}</Button>
+              {sendsOnActivation > 0 ? (
+                <span id="automation-due" className="text-sm text-muted-foreground">
+                  {t('automations.sendsOnActivation', { count: new Intl.NumberFormat(uiLanguage).format(sendsOnActivation) })}
+                </span>
+              ) : null}
+              <Button aria-describedby={sendsOnActivation > 0 ? 'automation-due' : undefined} onClick={() => void activate()}>
+                {t('automations.action.activate')}
+              </Button>
             </>
           ) : null
         }

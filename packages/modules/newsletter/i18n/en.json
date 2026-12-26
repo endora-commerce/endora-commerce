@@ -284,6 +284,7 @@
   "automations.action.activate": "Activate",
   "automations.empty": "No automations yet.",
   "automations.pauseHint": "Pausing an automation lets nobody new in and sends nothing. Subscribers already in it wait at their step and go on when you activate it again.",
+  "automations.sendsOnActivation": "Subscribers who get their next message at once when you activate it: {count}",
   "automations.count": "Automations: {count}",
   "automation.titleFallback": "Automation",
   "automation.back": "Automations",

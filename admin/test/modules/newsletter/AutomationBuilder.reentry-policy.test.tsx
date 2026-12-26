@@ -63,6 +63,7 @@ const STORED: AutomationDetail = {
   status: 'draft',
   triggerType: 'all',
   stepCount: 1,
+  sendsOnActivation: 0,
   triggerTagIds: [],
   salesChannelId: null,
   language: 'en-US',
@@ -196,6 +197,18 @@ describe('AutomationBuilder — the subscribers in it (#3185)', () => {
     const counts = [...screen.getByText('automation.runs.active').closest('dl')!.querySelectorAll('dd')].map((dd) => dd.textContent);
     expect(counts).toEqual(['1,200', '3', '2', '4']);
     expect(screen.getByText('automation.runs.expiredHint')).toBeTruthy();
+  });
+
+  it('says beside Activate how many get their next message at once, and nothing when nobody does', async () => {
+    client.getAutomation.mockResolvedValue({ ...STORED, status: 'paused', sendsOnActivation: 3 });
+    await renderStored();
+    const activate = () => screen.getByRole('button', { name: 'automations.action.activate' });
+    expect(activate().getAttribute('aria-describedby')).toBe(screen.getByText('automations.sendsOnActivation').id);
+    cleanup();
+    client.getAutomation.mockResolvedValue({ ...STORED, status: 'paused' });
+    await renderStored();
+    expect(screen.queryByText('automations.sendsOnActivation')).toBeNull();
+    expect(activate().hasAttribute('aria-describedby')).toBe(false);
   });
 
   it('says nothing of late steps when no run ended by one, and nothing at all for a new automation', async () => {

@@ -99,7 +99,8 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   dni nie jest już wysyłany: przebieg tego subskrybenta się kończy, a przy ustawieniu **raz na
   subskrybenta** nie wchodzi on ponownie. Czas wstrzymania się nie liczy. Sekcja **Subskrybenci w tej
   automatyzacji** na stronie automatyzacji pokazuje, ile przebiegów czeka, zostało ukończonych,
-  skończyło się, bo subskrybent opuścił newsletter, albo skończyło się w ten sposób.
+  skończyło się, bo subskrybent opuścił newsletter, albo skończyło się w ten sposób. Obok **Aktywuj**
+  przy wstrzymanej automatyzacji widać, ilu subskrybentów od razu dostanie kolejną wiadomość.
 
   Każdy krok ma `id`, więc kroki wstrzymanej automatyzacji można zmieniać i nikt nie traci swojego
   miejsca:

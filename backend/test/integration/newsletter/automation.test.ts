@@ -656,6 +656,31 @@ describe('newsletter automations (US4)', () => {
       expect(subjects()).toEqual(['A', 'B']);
     });
 
+    it('says before the activation how many get their next message at once (issue #3185)', async () => {
+      const { aid, runId } = await waiting();
+      const sends = async () => {
+        const [detail, { items }] = await Promise.all([svc.get(aid), svc.list()]);
+        expect(items.find((item) => item.id === aid)!.sendsOnActivation).toBe(detail.sendsOnActivation);
+        return detail.sendsOnActivation;
+      };
+      const others = [await subscriber(), await subscriber()];
+      for (const other of others) await svc.enrol(aid, other);
+      expect(await sends(), 'an active automation').toBe(0);
+      await pause(aid);
+      // Two wait for the first e-mail; the one that had it is in its wait.
+      expect(await sends()).toBe(2);
+      await pass(runId, 3);
+      expect(await sends()).toBe(3);
+      await db.em().nativeUpdate(NewsletterSubscriber, { id: others[0]! }, { status: 'unsubscribed' });
+      expect(await sends()).toBe(2);
+
+      const before = subjects().length;
+      await activate(aid);
+      await drain();
+      expect(subjects().length - before).toBe(2);
+      expect(await sends()).toBe(0);
+    });
+
     it('holds a subscriber who had not got the first step yet, and lets nobody new in', async () => {
       const aid = await makeActive();
       const runId = (await svc.enrol(aid, await subscriber()))!;

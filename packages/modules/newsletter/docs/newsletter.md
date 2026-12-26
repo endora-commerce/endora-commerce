@@ -106,7 +106,8 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   subscriber, and under **Once per subscriber** they do not enter again. The time
   of a pause does not count. *Subscribers in this automation* on the automation's
   page counts the runs that wait, were completed, ended because the subscriber
-  left the newsletter, or ended this way.
+  left the newsletter, or ended this way. Beside *Activate* of a paused automation
+  stands the number of subscribers who get their next message at once.
 
   Every step has an `id`, so the steps of a paused automation can be changed
   without anybody losing their place:

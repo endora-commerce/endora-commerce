@@ -151,7 +151,8 @@ export class NewsletterAutomationService {
   async list(): Promise<{ items: AutomationSummary[] }> {
     const em = this.deps.emFactory();
     const rows = await em.find(NewsletterAutomation, {}, { orderBy: { createdAt: 'desc' } });
-    return { items: rows.map((a) => this.toSummary(a)) };
+    const due = await this.sendsOnActivation(rows);
+    return { items: rows.map((a) => this.toSummary(a, due.get(a.id) ?? 0)) };
   }
 
   /**
@@ -524,13 +525,36 @@ export class NewsletterAutomationService {
     return a;
   }
 
-  private toSummary(a: NewsletterAutomation): AutomationSummary {
+  /** For each paused automation, how many of its waiting subscribers get an e-mail once it is active: the step is due and sends. */
+  private async sendsOnActivation(automations: readonly NewsletterAutomation[]): Promise<Map<string, number>> {
+    const paused = automations.filter((a) => a.status === 'paused').map((a) => a.id);
+    if (paused.length === 0) return new Map();
+    const em = this.deps.emFactory();
+    const rows = (await em.getConnection().execute(
+      `select a.id, count(*)::int as n
+         from newsletter_automations a
+         join newsletter_automation_runs r on r.automation_id = a.id and r.status = 'active'
+         join newsletter_subscribers s on s.id = r.subscriber_id and s.status = 'active'
+        where a.id in (${paused.map(() => '?').join(', ')})
+          and coalesce(r.next_step_at, r.created_at) <= ?
+          and a.steps -> r.current_step ->> 'type' = 'send'
+          and not exists (select 1 from newsletter_suppressions x where x.email = s.email)
+        group by a.id`,
+      [...paused, new Date()],
+      'all',
+      em.getTransactionContext(),
+    )) as Array<{ id: string; n: number }>;
+    return new Map(rows.map((row) => [row.id, row.n]));
+  }
+
+  private toSummary(a: NewsletterAutomation, sendsOnActivation: number): AutomationSummary {
     return {
       id: a.id,
       name: a.name,
       status: a.status,
       triggerType: a.triggerType,
       stepCount: (a.steps as unknown[]).length,
+      sendsOnActivation,
       createdAt: a.createdAt.toISOString(),
     };
   }
@@ -548,7 +572,7 @@ export class NewsletterAutomationService {
 
   private async toDetail(a: NewsletterAutomation): Promise<AutomationDetail> {
     return {
-      ...this.toSummary(a),
+      ...this.toSummary(a, (await this.sendsOnActivation([a])).get(a.id) ?? 0),
       triggerTagIds: a.triggerTagIds,
       salesChannelId: a.salesChannelId ?? null,
       language: a.language,

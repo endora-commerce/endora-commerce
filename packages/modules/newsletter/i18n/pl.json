@@ -284,6 +284,7 @@
   "automations.action.activate": "Aktywuj",
   "automations.empty": "Nie ma jeszcze automatyzacji.",
   "automations.pauseHint": "Wstrzymana automatyzacja nie przyjmuje nowych subskrybentów i niczego nie wysyła. Subskrybenci, którzy już w niej są, czekają na swoim kroku i ruszą dalej po ponownej aktywacji.",
+  "automations.sendsOnActivation": "Subskrybenci, którzy po aktywacji od razu dostaną kolejną wiadomość: {count}",
   "automations.count": "Automatyzacje: {count}",
   "automation.titleFallback": "Automatyzacja",
   "automation.back": "Automatyzacje",
