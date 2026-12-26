@@ -62,6 +62,7 @@ import {
   type LedgerNumberingLookup,
 } from './vendor-number-hold.js';
 import { makeIssueInvoiceCommand } from '../commands/invoice-issue.commands.js';
+import { makeVendorPaidNotAppliedCommand } from '../commands/vendor-paid-not-applied.command.js';
 
 /** The greater of two decimals, as the first one's text when they are equal. */
 function maxDecimal(a: string, b: string): string {
@@ -138,6 +139,11 @@ export interface IssuedInvoiceOutcome {
  */
 export type InvoiceCommandRunner = Pick<CommandBus, 'run'>;
 
+/** Where a vendor message that changes nothing is reported (issue #3306). */
+export interface InvoiceServiceLog {
+  warn(context: Record<string, unknown>, message: string): void;
+}
+
 /**
  * Domain-event seam (feature 059, contracts/invoices-integration.md §1).
  * Emissions are inert without a subscriber — the KSeF module (or any other
@@ -201,6 +207,7 @@ export class InvoiceService {
     private readonly languages?: InvoiceLanguagesResolver,
     /** Issue #3424 — the zone the document's day is read in. Without it, the shipped default. */
     private readonly timeZone?: DocumentTimeZoneResolver,
+    private readonly log?: InvoiceServiceLog,
   ) {}
 
   /** Issue an invoice/proforma for an order. Idempotent per (order, kind). */
@@ -671,12 +678,23 @@ export class InvoiceService {
 
   /**
    * Infakt `invoice_paid` → stamp paidTotal to the invoice gross. Never Payments.
+   *
+   * Issue #3306 — a correction that lowers the amount is money to give back, so
+   * the message is logged and recorded on the document, and `paidTotal` stays.
    */
   async recordPaidFromLedger(invoiceId: string): Promise<void> {
     const em = this.emFactory().fork();
     if (!isUuidShape(invoiceId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Invoice not found.');
     const inv = await em.findOne(Invoice, { id: invoiceId });
     if (!inv) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Invoice not found.');
+    if (reductionAmountOf(inv) !== null) {
+      this.log?.warn(
+        { module: 'invoices', invoiceId: inv.id, number: inv.number },
+        'invoices: the accounting vendor reported a correction that lowers the amount as paid; nothing was recorded as paid',
+      );
+      await this.commandBus.run(makeVendorPaidNotAppliedCommand(inv));
+      return;
+    }
     if (compareDecimals(inv.paidTotal, inv.total) >= 0) return;
     // command-coverage-ignore: idempotent paidTotal projection of Infakt
     // `invoice_paid` — the webhook receipt is the claim; this is the sole-writer stamp.

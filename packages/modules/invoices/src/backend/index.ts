@@ -266,6 +266,7 @@ export function registerModule(ctx: ModuleContext): void {
           saleDocumentAttachments: cradle().invoiceAttachmentFetchRegistry,
           eventBus,
           commandBus,
+          log: ctx.log,
           auditLog: auditLogService,
           settingsService: lazyPort<InvoicesModuleOptions['settingsService']>(
             ctx,
