@@ -8,6 +8,7 @@ import {
   type CreditLimitListResponse,
   type CreditLimitView,
   type OrderReadPort,
+  type PaidOrderReadPort,
   type OrganizationDetailsPort,
   type OrganizationPermissionPort,
 } from '@endora-commerce/contracts';
@@ -56,6 +57,13 @@ export interface CreditLimitsDeps {
    */
   organizationPermissionPort: OrganizationPermissionPort;
   orderReadPort: OrderReadPort;
+  /**
+   * Issue #3383 — `orders`' read of the orders this Organization pays for: the number and the
+   * buyer of an order a related buyer placed on this limit, which `orderReadPort`'s
+   * tenant-scoped read does not return. Absent (a composition that binds none), such an order
+   * answers a `null` number.
+   */
+  paidOrderReadPort?: Pick<PaidOrderReadPort, 'numbersByIds'>;
   requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
   requireAdmin: RequireAdminFactory;
   resolveCustomerContext: (req: FastifyRequest) => {
@@ -90,6 +98,7 @@ export async function registerCreditLimitsRoutes(
     organizationDetailsPort,
     organizationPermissionPort,
     orderReadPort,
+    paidOrderReadPort,
     requireCustomer,
     requireAdmin,
     resolveCustomerContext,
@@ -135,13 +144,30 @@ export async function registerCreditLimitsRoutes(
   const readableReservations = async (
     ctx: { customerAccountId: string; organizationId: string },
     reservations: CreditLimitReservation[],
-  ): Promise<{ listed: CreditLimitReservation[]; orderNumbers: ReadonlyMap<string, string> }> => {
-    if (reservations.length === 0) return { listed: reservations, orderNumbers: new Map() };
+  ): Promise<{
+    listed: CreditLimitReservation[];
+    orderNumbers: ReadonlyMap<string, string>;
+    placedBy: ReadonlyMap<string, string>;
+  }> => {
+    if (reservations.length === 0) return { listed: reservations, orderNumbers: new Map(), placedBy: new Map() };
     const subject = { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId };
     const holds = await organizationPermissionPort.can(subject, ORDERS_VIEW_ORGANIZATION);
     const orders = await orderReadPort.findByIds(reservations.map((r) => r.orderId));
     const orderNumbers = new Map(orders.map((o) => [o.id, o.businessId]));
-    if (holds) return { listed: reservations, orderNumbers };
+    const placedBy = new Map<string, string>();
+    if (holds) {
+      // Issue #3383 — an order the read did not return may be one a related buyer placed on this
+      // limit: it is the buyer's, so only `orders`' paid-order read, constrained by this payer,
+      // answers its number. A member who reads only the orders they placed never lists it.
+      const missing = [...new Set(reservations.map((r) => r.orderId))].filter((id) => !orderNumbers.has(id));
+      if (missing.length > 0 && paidOrderReadPort) {
+        for (const paid of await paidOrderReadPort.numbersByIds(ctx.organizationId, missing)) {
+          orderNumbers.set(paid.id, paid.businessId);
+          placedBy.set(paid.id, paid.buyerName);
+        }
+      }
+      return { listed: reservations, orderNumbers, placedBy };
+    }
     const own = new Set(
       orders
         .filter(
@@ -151,7 +177,7 @@ export async function registerCreditLimitsRoutes(
         )
         .map((o) => o.id),
     );
-    return { listed: reservations.filter((r) => own.has(r.orderId)), orderNumbers };
+    return { listed: reservations.filter((r) => own.has(r.orderId)), orderNumbers, placedBy };
   };
 
   app.get(
@@ -168,8 +194,8 @@ export async function registerCreditLimitsRoutes(
         );
       }
       const reservations = await creditLimitService.listActiveReservations(limit.id);
-      const { listed, orderNumbers } = await readableReservations(ctx, reservations);
-      return { data: serializeView(limit, reservations, null, listed, orderNumbers) };
+      const { listed, orderNumbers, placedBy } = await readableReservations(ctx, reservations);
+      return { data: serializeView(limit, reservations, null, listed, orderNumbers, placedBy) };
     },
   );
 
@@ -333,7 +359,9 @@ const ORDERS_VIEW_ORGANIZATION = 'orders.view_organization';
  * them (the admin views). `orderNumbers` maps an order id to its
  * customer-facing number — the customer view since issue #661, the admin views
  * since issue #1178 — and an order it lacks answers `null`; a caller that passes
- * none (the fresh grant, which holds no reservation) omits the field. The
+ * none (the fresh grant, which holds no reservation) omits the field. `placedBy`
+ * maps an order a related buyer placed on this limit to that buyer's name — the
+ * customer view only (issue #3383); a caller that passes none omits the field. The
  * published `creditLimitViewSchema` (issue #599).
  */
 function serializeView(
@@ -342,6 +370,7 @@ function serializeView(
   organizationName?: string | null,
   listed: CreditLimitReservation[] = reservations,
   orderNumbers?: ReadonlyMap<string, string>,
+  placedBy?: ReadonlyMap<string, string>,
 ): CreditLimitView {
   // Exact decimal arithmetic (issue #417); each figure a two-place decimal read as a number.
   const reservedSum = moneySum(reservations.map((r) => r.amount));
@@ -355,6 +384,7 @@ function serializeView(
     activeReservations: listed.map((r) => ({
       orderId: r.orderId,
       ...(orderNumbers ? { orderBusinessId: orderNumbers.get(r.orderId) ?? null } : {}),
+      ...(placedBy ? { placedByOrganizationName: placedBy.get(r.orderId) ?? null } : {}),
       amount: Number(r.amount),
       createdAt: r.createdAt.toISOString(),
     })),
