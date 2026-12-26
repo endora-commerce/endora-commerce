@@ -10,7 +10,7 @@ import { installOffsetParentShim } from '../../helpers/layout-shim';
 /**
  * Issue #3238 — a role holding `rfqs:read` and not `rfqs:handle` reads the quote
  * list and a quote, and is offered nothing the server would refuse it: no
- * create, no saved-view writes, no status step, no menu of actions, no Modify
+ * create, no saved-view writes (shared views can still be applied), no status step, no menu of actions, no Modify
  * tab, no party change, no base-quote choice and no custom-field edit. Each case
  * has its control: the same screen for a holder of `rfqs:handle` offers it.
  */
@@ -183,12 +183,15 @@ describe('RfqList — a read-only role', () => {
     );
   }
 
-  it('offers no create link and no saved views to a holder of rfqs:read only', async () => {
+  it('offers no create link and no saved-view writes to a holder of rfqs:read only, and lets them apply a view', async () => {
     renderList(READ_ONLY);
     expect(await screen.findByText(quote('list.emptyTitle'))).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: core('rfq.list.create') })).toBeNull();
-    expect(screen.queryByRole('combobox', { name: core('savedViews.label') })).toBeNull();
+    // The views the server lists them — the shared ones — can be chosen; saving and deleting cannot.
+    expect(await screen.findByRole('combobox', { name: core('savedViews.label') })).toBeInTheDocument();
+    expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/quote-requests/list-views');
     expect(screen.queryByRole('button', { name: core('savedViews.save') })).toBeNull();
+    expect(screen.queryByRole('button', { name: core('savedViews.delete') })).toBeNull();
   });
 
   it('offers both to a holder of rfqs:handle', async () => {
