@@ -996,7 +996,7 @@
   .b2b-account__comments { @apply m-0 flex list-none flex-col gap-[10px] p-0; }
   .b2b-account__comments li { @apply rounded-md border border-line bg-surface-alt px-[14px] py-[10px]; }
   .b2b-account__comments li small { @apply block text-[11px] text-subtle; }
-  .b2b-account__comments li p { @apply mb-0 mt-[4px] text-[13px] leading-[1.5] text-fg; }
+  .b2b-account__comments li p { @apply mb-0 mt-[4px] text-[13px] leading-[1.5] text-fg whitespace-pre-line; }
   /* Modal dialog primitive (`components/ModalDialog.tsx`, issue #801) — a
      native <dialog> in the top layer. Never set `display` on `.b2b-dialog`
      itself: it would override the closed dialog's UA `display: none`. A 16px
@@ -1079,8 +1079,9 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
   position: static;
   top: auto;
   transform: none;
-  /* Tailwind 4's `-translate-y-1/2` is the `translate` property, not `transform`. */
-  translate: none;
+  /* Undoes `-translate-y-1/2`, which Tailwind 4 writes as `translate` from this variable. Not
+     `translate: none`: the production build folds it into `transform` and loses it (#3364). */
+  --tw-translate-y: 0px;
   pointer-events: auto;
   font-size: 14px;
   font-weight: 400;
@@ -1107,9 +1108,10 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
 .b2b-stacked.b2b-stacked .b2b-auth__field label,
 .b2b-stacked.b2b-stacked .b2b-auth__field .b2b-stacked__label {
   position: static;
-  /* Tailwind 4's `-translate-y-1/2` is the `translate` property, not `transform`. */
   transform: none;
-  translate: none;
+  /* Undoes `-translate-y-1/2`, which Tailwind 4 writes as `translate` from this variable. Not
+     `translate: none`: the production build folds it into `transform` and loses it (#3364). */
+  --tw-translate-y: 0px;
   pointer-events: auto;
   font-size: 13px;
   font-weight: 500;
