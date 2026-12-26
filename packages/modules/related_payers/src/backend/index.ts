@@ -23,6 +23,7 @@ import {
   type TransactionalEmailSender,
   type InvoicePdfPort,
   type PaidOrderReadPort,
+  type PaidOrderRecipientsPort,
   type RelatedPayerLinkReadPort,
   type RelatedPayerPolicyPort,
   type RelatedPayerWritePort,
@@ -74,6 +75,7 @@ import {
   RELATED_PAYER_INVITATION_TO_REGISTER_DEFAULT,
   RELATED_PAYER_INVITATION_TO_REGISTER_EMAIL_CODE,
 } from './email-templates/invitation-defaults.js';
+import { PaidOrderRecipientsService } from './services/paid-order-recipients.js';
 import { sendPayerOrderEmails, type PayerOrderEmailCode } from './services/payer-order-emails.js';
 import {
   RELATED_PAYER_ORDER_CANCELLED_DEFAULT,
@@ -206,10 +208,9 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             permissions,
             sender: () => ctx.cradle<RelatedPayersCradle>().transactionalEmailSenderAccessor(),
-            language: async (salesChannelId) => {
+            channelOf: (salesChannelId) => {
               const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
-              const channel = salesChannelId ? await channels.getById(salesChannelId) : await channels.getSystemDefault();
-              return channel?.defaultLanguage ?? 'en-US';
+              return salesChannelId ? channels.getById(salesChannelId) : channels.getSystemDefault();
             },
             // Both owners are switchable and only degrade this module: presence is asked in front
             // of each port, never caught behind it (D-60).
@@ -345,6 +346,21 @@ export function registerModule(ctx: ModuleContext): void {
               settings.get(RELATED_PAYERS_SETTING_CODES.ENABLED, salesChannelId, z.boolean()),
             defaultChannelId: async () =>
               (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getSystemDefault()).id,
+          }),
+      )
+      .singleton(),
+  );
+
+  // Issue #3387 — who at the payer hears of an order it pays for, read by `invoices`
+  // (`degrades-without`) for the invoice e-mail.
+  ctx.di.providePort<PaidOrderRecipientsPort>(
+    'paidOrderRecipientsPort',
+    ctx
+      .asFunction(
+        () =>
+          new PaidOrderRecipientsService({
+            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            permissions,
           }),
       )
       .singleton(),

@@ -76,6 +76,7 @@ import { Migration20261216T101042CatalogProductVariantsAttributeValuesGin } from
 import { Migration20261217T205641CatalogCategoryUrlKeys } from './20261217T205641_catalog_category_url_keys.js';
 import { Migration20261222T201644CatalogCategoryDefaultChannelBackfill } from './20261222T201644_catalog_category_default_channel_backfill.js';
 import { Migration20261224T034322CatalogAdminNameKeyRestorable } from './20261224T034322_catalog_admin_name_key_restorable.js';
+import { Migration20261226T135650CatalogCategoryFormerSlugs } from './20261226T135650_catalog_category_former_slugs.js';
 
 export const migrations = [
   Migration20260429T064146CatalogAttributeSetsInit,
@@ -127,6 +128,7 @@ export const migrations = [
   Migration20261217T205641CatalogCategoryUrlKeys,
   Migration20261222T201644CatalogCategoryDefaultChannelBackfill,
   Migration20261224T034322CatalogAdminNameKeyRestorable,
+  Migration20261226T135650CatalogCategoryFormerSlugs,
 ];
 
 export {
@@ -179,4 +181,5 @@ export {
   Migration20261217T205641CatalogCategoryUrlKeys,
   Migration20261222T201644CatalogCategoryDefaultChannelBackfill,
   Migration20261224T034322CatalogAdminNameKeyRestorable,
+  Migration20261226T135650CatalogCategoryFormerSlugs,
 };

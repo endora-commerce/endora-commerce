@@ -113,7 +113,8 @@ before anything else, for both targets and for buyer and operator alike.
     (`specs/163-product-data-scopes/contracts/consumers.md` row 13).
   - `refused`: the product resolved but the cart would not take the line. The
     entry has `code`, the API error code: `CART_PRODUCT_QUOTE_ONLY`,
-    `CART_PRODUCT_UNPRICED`, `CART_LINE_CAP_EXCEEDED` or
+    `CART_PRODUCT_UNPRICED`, `CART_PRODUCT_COMPOSITE` (a bundle or a grouped
+    product), `CART_LINE_CAP_EXCEEDED` or
     `LINE_QUANTITY_EXCEEDED`.
 
   The response also has `addedCount`, the number of lines added, so

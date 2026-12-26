@@ -66,23 +66,22 @@ const cu = bundle('en')['customers']!;
 
 const CUSTOMER_ID = '00000000-0000-4000-8000-0000000000c1';
 const CUSTOMER_URL = `/api/v1/admin/customers/${CUSTOMER_ID}`;
+const SUBSCRIPTIONS_URL = `/api/v1/admin/newsletter/accounts/${CUSTOMER_ID}/subscriptions`;
 const SUBSCRIBERS_URL = '/api/v1/admin/newsletter/subscribers';
 const QUESTION = nl['customerDelete.label']!;
 
 let deleted: boolean;
 let subscriptions: () => Promise<unknown>;
 
-const subscriber = (id: string, status: string): Record<string, unknown> => ({
-  id, email: `${id}@test.com`, status, source: 'account', salesChannelId: null, tags: [], consentAt: null,
-  createdAt: '2026-01-01T00:00:00.000Z', version: 3,
-});
-const page = (...items: Array<Record<string, unknown>>) => () =>
-  Promise.resolve({ data: { items, page: 1, pageSize: 200, total: items.length } });
+const subscriber = (id: string, status: string): Record<string, unknown> => ({ id, status });
+/** What the account owns, and the subscriber that has only its address. */
+const answer = (owned: Array<Record<string, unknown>>, sameAddress: Record<string, unknown> | null = null) => () =>
+  Promise.resolve({ data: { owned, sameAddress } });
 const refusal = (status: number, code: string, message: string) =>
   new ApiError(status, { error: { code, message } } as never);
 
 const newsletterReads = (): string[] =>
-  getSpy.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith(SUBSCRIBERS_URL));
+  getSpy.mock.calls.map(([path]) => String(path)).filter((path) => path === SUBSCRIPTIONS_URL);
 
 beforeEach(() => {
   deleted = false;
@@ -93,7 +92,7 @@ beforeEach(() => {
     deleted = true;
     return Promise.resolve({ data: {} });
   });
-  subscriptions = page(subscriber('s1', 'active'));
+  subscriptions = answer([subscriber('s1', 'active')]);
   getSpy.mockImplementation((path: string) => {
     if (path === CUSTOMER_URL) {
       return Promise.resolve({
@@ -107,7 +106,7 @@ beforeEach(() => {
       });
     }
     if (path.startsWith('/api/v1/admin/custom-fields/definitions')) return Promise.resolve({ data: [] });
-    if (path.startsWith(`${SUBSCRIBERS_URL}?`)) return subscriptions();
+    if (path === SUBSCRIPTIONS_URL) return subscriptions();
     if (path.startsWith(`${SUBSCRIBERS_URL}/`)) return Promise.resolve({ data: { version: 3 } });
     return Promise.reject(new Error(`unexpected GET ${path}`));
   });
@@ -167,7 +166,8 @@ describe('deleting a customer who has a newsletter subscription (#3099)', () => 
     const box = await within(dialog).findByRole('checkbox', { name: QUESTION });
     expect(box).toBeChecked();
     expect(box).toHaveAccessibleDescription(nl['customerDelete.help']!);
-    expect(newsletterReads()[0]).toContain(`customerAccountId=${CUSTOMER_ID}`);
+    expect(newsletterReads()).toHaveLength(1);
+    expect(within(dialog).queryByRole('checkbox', { name: nl['customerDelete.addressLabel']! })).toBeNull();
 
     await confirmIn(dialog);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -182,10 +182,25 @@ describe('deleting a customer who has a newsletter subscription (#3099)', () => 
     expect(writes).toEqual([`DELETE ${CUSTOMER_URL}`]);
   });
 
-  it('counts a pending subscription and leaves the ended ones alone', async () => {
-    subscriptions = page(subscriber('s1', 'pending'), subscriber('s2', 'unsubscribed'), subscriber('s3', 'deactivated'));
+  it("offers to end a subscription that has only the customer's address, not preselected", async () => {
+    subscriptions = answer([], subscriber('s9', 'active'));
     const dialog = await openDialog();
-    await within(dialog).findByRole('checkbox', { name: QUESTION });
+    const box = await within(dialog).findByRole('checkbox', { name: nl['customerDelete.addressLabel']! });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(nl['customerDelete.addressHelp']!);
+    expect(within(dialog).queryByRole('checkbox', { name: QUESTION })).toBeNull();
+
+    await userEvent.click(box);
+    await confirmIn(dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes).toEqual([`DELETE ${CUSTOMER_URL}`, `POST ${SUBSCRIBERS_URL}/s9/unsubscribe`]);
+  });
+
+  it('ends only what is chosen when both are there', async () => {
+    subscriptions = answer([subscriber('s1', 'active')], subscriber('s9', 'pending'));
+    const dialog = await openDialog();
+    expect(await within(dialog).findByRole('checkbox', { name: QUESTION })).toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: nl['customerDelete.addressLabel']! })).not.toBeChecked();
     await confirmIn(dialog);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes).toEqual([`DELETE ${CUSTOMER_URL}`, `POST ${SUBSCRIBERS_URL}/s1/unsubscribe`]);
@@ -228,12 +243,12 @@ describe('deleting a customer who has a newsletter subscription (#3099)', () => 
   });
 
   it('asks an operator who confirms before the answer is back, and deletes nothing yet', async () => {
-    let answer: (value: unknown) => void = () => undefined;
-    subscriptions = () => new Promise((done) => { answer = done; });
+    let reply: (value: unknown) => void = () => undefined;
+    subscriptions = () => new Promise((done) => { reply = done; });
     const dialog = await openDialog();
     await waitFor(() => expect(newsletterReads()).toHaveLength(1));
     await confirmIn(dialog);
-    answer(await page(subscriber('s1', 'active'))());
+    reply(await answer([subscriber('s1', 'active')])());
     await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent(nl['customerDelete.found']!));
     expect(writes).toEqual([]);
     expect(within(dialog).getByRole('checkbox', { name: QUESTION })).toBeChecked();
@@ -288,7 +303,7 @@ describe('deleting a customer who has a newsletter subscription (#3099)', () => 
   });
 
   it('retries what is left when the second of two unsubscribes fails', async () => {
-    subscriptions = page(subscriber('s1', 'active'), subscriber('s2', 'active'));
+    subscriptions = answer([subscriber('s1', 'active'), subscriber('s2', 'active')]);
     postSpy.mockResolvedValueOnce({ data: {} }).mockRejectedValueOnce(refusal(500, 'INTERNAL', 'No.'));
     const dialog = await openDialog();
     await within(dialog).findByRole('checkbox', { name: QUESTION });
@@ -327,7 +342,7 @@ describe('deleting a customer who has a newsletter subscription (#3099)', () => 
   });
 
   it('asks nothing without a subscription', async () => {
-    subscriptions = page();
+    subscriptions = answer([]);
     const dialog = await openDialog();
     await waitFor(() => expect(newsletterReads()).toHaveLength(1));
     await confirmIn(dialog);

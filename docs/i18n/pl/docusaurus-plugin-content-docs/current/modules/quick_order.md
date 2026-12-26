@@ -100,7 +100,8 @@ innym, dla obu celów, tak samo dla kupującego i operatora.
     funkcja 163 zapisała dla ścieżki partii (`specs/163-product-data-scopes/contracts/consumers.md`,
     wiersz 13).
   - `refused`: produkt został rozpoznany, ale koszyk nie przyjął pozycji. Wpis zawiera `code`, kod
-    błędu API: `CART_PRODUCT_QUOTE_ONLY`, `CART_PRODUCT_UNPRICED`, `CART_LINE_CAP_EXCEEDED` albo
+    błędu API: `CART_PRODUCT_QUOTE_ONLY`, `CART_PRODUCT_UNPRICED`,
+    `CART_PRODUCT_COMPOSITE` (zestaw albo produkt grupowany), `CART_LINE_CAP_EXCEEDED` albo
     `LINE_QUANTITY_EXCEEDED`.
 
   Odpowiedź zawiera też `addedCount`, liczbę dodanych pozycji, więc `addedCount + rejected.length`

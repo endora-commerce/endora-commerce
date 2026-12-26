@@ -1,3 +1,4 @@
+import { accountMessageLanguage } from '@endora-commerce/contracts';
 import type {
   CustomerAccountReadPort,
   CustomerAccountRecord,
@@ -45,6 +46,8 @@ export type CartApprovalEmailNotSentReason =
 
 export type CartApprovalEmailLog = (message: string, context: Record<string, unknown>) => void;
 
+type ChannelLanguages = { readonly languages: readonly string[]; readonly defaultLanguage: string };
+
 export interface CartApprovalEmailDeps {
   /**
    * `transactional_emails`' late-bound sender, read per send: it answers
@@ -57,8 +60,8 @@ export interface CartApprovalEmailDeps {
   organizations: Pick<OrganizationDetailsPort, 'findById'>;
   /** `organizations`' permission port — which roles hold `carts.approve` (FR-033). */
   permissions: Pick<OrganizationPermissionPort, 'rolesHolding'>;
-  /** The default language of a store (sales channel), `null` when it does not resolve. */
-  channelLanguage: (salesChannelId: string) => Promise<string | null>;
+  /** The languages of the store the cart belongs to, `null` when it does not resolve. */
+  channelById: (salesChannelId: string) => Promise<ChannelLanguages | null>;
   /** Where a send that did not happen is reported. */
   log: CartApprovalEmailLog;
 }
@@ -88,19 +91,6 @@ export async function approverRecipients(
       member.anonymizedAt === null &&
       member.email !== '',
   );
-}
-
-/**
- * The language an approval e-mail is written in.
- *
- * A customer account records no language preference, so the one the platform
- * knows for its reader is the language of the store the cart belongs to —
- * where the buyer shops and where the approver approves — as `orders`,
- * `returns` and `organizations`' invitation do. `en-US` when the store has
- * none, which is what the sender falls back to as well.
- */
-export function approvalEmailLanguage(channelLanguage: string | null): string {
-  return channelLanguage ? channelLanguage : 'en-US';
 }
 
 function displayName(account: CustomerAccountRecord | null): string {
@@ -137,20 +127,20 @@ export function createCartApprovalEmailDispatch(deps: CartApprovalEmailDeps): Ca
     });
   };
 
-  /** The facts every message names: the store's language and the Organization. */
-  const scope = async (cart: Cart): Promise<{ language: string; organizationName: string }> => {
-    const [language, organization] = await Promise.all([
-      cart.salesChannelId ? deps.channelLanguage(cart.salesChannelId) : Promise.resolve(null),
+  /** What every message needs: the store, for its languages, and the Organization's name. */
+  const scope = async (cart: Cart): Promise<{ channel: ChannelLanguages | null; organizationName: string }> => {
+    const [channel, organization] = await Promise.all([
+      cart.salesChannelId ? deps.channelById(cart.salesChannelId) : Promise.resolve(null),
       cart.organizationId ? deps.organizations.findById(cart.organizationId) : Promise.resolve(null),
     ]);
-    return { language: approvalEmailLanguage(language), organizationName: organization?.name ?? '' };
+    return { channel, organizationName: organization?.name ?? '' };
   };
 
   const send = async (
     cart: Cart,
     code: string,
     recipient: CustomerAccountRecord,
-    input: { language: string; messageId: string; variables: Record<string, unknown> },
+    input: { channel: ChannelLanguages | null; messageId: string; variables: Record<string, unknown> },
   ): Promise<void> => {
     const context = { cartId: cart.id, code, recipientId: recipient.id };
     const sender = deps.sender();
@@ -159,7 +149,8 @@ export function createCartApprovalEmailDispatch(deps: CartApprovalEmailDeps): Ca
       const outcome = await sender.send({
         code,
         salesChannelId: cart.salesChannelId ?? null,
-        language: input.language,
+        // Each recipient reads their own language while the store offers it (issue #3346).
+        language: accountMessageLanguage(input.channel, recipient.preferredLanguage),
         to: recipient.email,
         messageId: input.messageId,
         variables: input.variables,
@@ -193,7 +184,7 @@ export function createCartApprovalEmailDispatch(deps: CartApprovalEmailDeps): Ca
     variables: (actorName: string) => Record<string, unknown>,
   ): Promise<void> => {
     const context = { cartId: cart.id, code };
-    const { buyer, actor, language, organizationName } = await resolving(context, async () => {
+    const { buyer, actor, channel, organizationName } = await resolving(context, async () => {
       const [buyerRecord, actorRecord, facts] = await Promise.all([
         cart.customerAccountId ? deps.customerAccounts.findById(cart.customerAccountId) : Promise.resolve(null),
         deps.customerAccounts.findById(actorId),
@@ -205,7 +196,7 @@ export function createCartApprovalEmailDispatch(deps: CartApprovalEmailDeps): Ca
       return notSent(context, 'no_recipient');
     }
     await send(cart, code, buyer, {
-      language,
+      channel,
       messageId: `${code}:${cart.id}:${(at ?? new Date()).getTime()}`,
       variables: {
         ...variables(displayName(actor)),
@@ -220,7 +211,7 @@ export function createCartApprovalEmailDispatch(deps: CartApprovalEmailDeps): Ca
     async onSubmittedForApproval({ cart, submitter }): Promise<void> {
       const code = CART_APPROVAL_REQUESTED_EMAIL_CODE;
       const context = { cartId: cart.id, code };
-      const { buyer, approvers, language, organizationName } = await resolving(context, async () => {
+      const { buyer, approvers, channel, organizationName } = await resolving(context, async () => {
         const [buyerRecord, approverRecords, facts] = await Promise.all([
           deps.customerAccounts.findById(submitter.customerAccountId),
           approverRecipients(
@@ -239,7 +230,7 @@ export function createCartApprovalEmailDispatch(deps: CartApprovalEmailDeps): Ca
         // One message per approver and per submission: a cart re-armed and
         // sent again is a new message, a retry of the same one is not.
         await send(cart, code, approver, {
-          language,
+          channel,
           messageId: `${code}:${cart.id}:${submittedAt}:${approver.id}`,
           variables: {
             buyer: { name: displayName(buyer), email: buyer?.email ?? '' },
