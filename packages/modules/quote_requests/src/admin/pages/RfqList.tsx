@@ -196,7 +196,8 @@ export function RfqList(): ReactNode {
   const { me, hasPermission } = useAuth();
   /**
    * Issue #3238 — a role reading the list through `rfqs:read` alone is offered no
-   * write: no create link and no saved views, whose saves the server refuses it.
+   * write: no create link, and saved views to apply but not to save or delete — the
+   * server lists them to either code and writes them only for `rfqs:handle`.
    */
   const canHandle = hasPermission('rfqs:handle');
   // Issue #1500 — the kit pager, fitted to what the endpoint serves.
@@ -791,14 +792,13 @@ export function RfqList(): ReactNode {
                   setVisibleColumnIds(next.filter((c): c is ColumnId => COLUMN_IDS.includes(c as ColumnId)))
                 }
               />
-              {canHandle ? (
-                <SavedViewsControl
-                  endpoint="/api/v1/admin/quote-requests/list-views"
-                  current={toSavedViewState()}
-                  onApply={applySavedView}
-                  onError={setNotice}
-                />
-              ) : null}
+              <SavedViewsControl
+                endpoint="/api/v1/admin/quote-requests/list-views"
+                current={toSavedViewState()}
+                onApply={applySavedView}
+                onError={setNotice}
+                applyOnly={!canHandle}
+              />
             </>
           }
           moreFiltersActiveCount={advancedActiveCount}

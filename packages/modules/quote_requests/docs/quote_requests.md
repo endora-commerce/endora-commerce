@@ -1161,8 +1161,8 @@ Two permission codes open quote requests in the Admin UI:
 - **View quote requests** (`rfqs:read`) — the quote request list, a quote request's page, its
   history, the pending-quotes tile on the dashboard and quote requests in the global search. A role
   holding it alone sees every quote request its organization visibility allows, and every write
-  control on those pages is hidden or disabled: no **New quote request**, no saved views, no
-  Approve, Share, Prepare basket, Cancel, Modify, PDF export or send, no changing the parties, the
+  control on those pages is hidden or disabled: no **New quote request**, no saving or deleting a
+  saved view (the shared views can be chosen and applied), no Approve, Share, Prepare basket, Cancel, Modify, PDF export or send, no changing the parties, the
   base quote or the custom-field values, and no new deadline for a lapsed quote. The role editor
   suggests `price_lists:read` and `customers:read` beside it: the quote request page reads current
   prices with the first and the list filters read customers with the second. Without them those
@@ -1430,8 +1430,9 @@ and **Delete view**.
 | `DELETE /api/v1/admin/quote-requests/list-views/:id` | `200` — `{ data: { deleted: <id> } }` |
 
 - **Gate.** The three routes that change a view are gated by `rfqs:handle`; the `GET` accepts
-  `rfqs:read` as well, like the list. The Admin UI offers saved views only to a role holding
-  `rfqs:handle`. All four are registered behind the module's presence gate with the rest of its
+  `rfqs:read` as well, like the list. A role holding `rfqs:read` alone is offered the selector, to
+  choose and apply the views the `GET` lists it — the shared ones — and neither **Save view** nor
+  **Delete view**. All four are registered behind the module's presence gate with the rest of its
   admin routes. There is no separate permission code. A request without an
   admin actor is refused with `401 UNAUTHORIZED`. The static `list-views`
   segment takes precedence over `quote-requests/:id`.

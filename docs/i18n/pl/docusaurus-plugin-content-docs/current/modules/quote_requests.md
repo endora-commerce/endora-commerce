@@ -1107,7 +1107,8 @@ Zapytania ofertowe w panelu otwierają dwa kody uprawnień:
   historia, kafelek oczekujących ofert na pulpicie i zapytania ofertowe w wyszukiwaniu globalnym.
   Rola, która ma tylko ten kod, widzi każde zapytanie, na które pozwala jej widoczność organizacji,
   a każda kontrolka zapisu na tych stronach jest ukryta albo wyłączona: nie ma **Nowego zapytania
-  ofertowego**, zapisanych widoków, akcji Zatwierdź, Udostępnij, Przygotuj koszyk, Anuluj, Modyfikuj,
+  ofertowego**, zapisywania ani usuwania zapisanych widoków (udostępnione widoki można wybrać
+  i zastosować), akcji Zatwierdź, Udostępnij, Przygotuj koszyk, Anuluj, Modyfikuj,
   eksportu ani wysyłki PDF, zmiany stron oferty, oferty bazowej ani wartości pól niestandardowych, ani
   nowego terminu dla oferty po terminie. Edytor ról podpowiada obok niego `price_lists:read`
   i `customers:read`: strona zapytania odczytuje pierwszym bieżące ceny, a filtry listy drugim
@@ -1361,7 +1362,9 @@ pozycja to **— Wybierz widok —**, a obok niej dwa przyciski: **Zapisz widok*
 | `DELETE /api/v1/admin/quote-requests/list-views/:id` | `200` — `{ data: { deleted: <id> } }` |
 
 - **Uprawnienie.** Trzy trasy, które zmieniają widok, wymagają `rfqs:handle`; `GET` przyjmuje też
-  `rfqs:read`, tak jak lista. Panel pokazuje zapisane widoki tylko roli z `rfqs:handle`. Wszystkie
+  `rfqs:read`, tak jak lista. Rola z samym `rfqs:read` dostaje listę wyboru, by wybrać
+  i zastosować widoki zwrócone jej przez `GET` — udostępnione — ale ani **Zapisz widok**, ani
+  **Usuń widok**. Wszystkie
   cztery są zarejestrowane za bramką obecności modułu razem z resztą jego tras panelu. Nie ma osobnego kodu
   uprawnienia. Żądanie bez aktora-administratora jest odrzucane z `401 UNAUTHORIZED`. Statyczny
   segment `list-views` ma pierwszeństwo przed `quote-requests/:id`.
