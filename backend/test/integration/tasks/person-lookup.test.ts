@@ -8,7 +8,7 @@ import {
 } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { AdminUser } from '../../helpers/package-entities.js';
-import { seedCrmAdmin } from '../../helpers/seed-crm.js';
+import { seedCrmAdmin, seedCrmOrganization, seedCrmSalesRep } from '../../helpers/seed-crm.js';
 
 /**
  * `GET /tasks/lookups/people` — whom the Tasks list may be filtered by (issue
@@ -93,6 +93,48 @@ describe('tasks — the people the list is filtered by (#502)', () => {
     expect(ids(await lookup(`q=${token}`, people.secret.cookies))).toContain(hidden);
   });
 
+  it('tells a sales representative the people of the Projects they reach, and of no other', async () => {
+    const [reached, other] = [await seedCrmOrganization(h.em(), 'plk reached'), await seedCrmOrganization(h.em(), 'plk other')];
+    const rep = await seedCrmSalesRep(h.em(), [reached], ['tasks:read', 'projects:read']);
+    const admin = { b2b_session: 'stub-admin-session' };
+    const projects: string[] = [];
+    const inProject = async (organizationId: string, firstName: string): Promise<Person> => {
+      const response = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/projects',
+        cookies: admin,
+        payload: {
+          title: `${token} project`,
+          organizationIds: [organizationId],
+          // Everybody who may read Projects, so that only the Organization hides one from the representative.
+          visibility: 'everyone',
+          stages: [{ name: 'Only', color: '#3b82f6', plannedDurationDays: 1 }],
+        },
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      const { data } = response.json() as { data: { id: string; stages: Array<{ id: string }> } };
+      projects.push(data.id);
+      const person = await seedCrmAdmin(h.em(), `plk-${firstName}`, ['tasks:read', 'projects:read']);
+      await rename(person, { firstName, lastName: `rep${token}` });
+      await create(admin, {
+        assigneeIds: [person.adminUserId],
+        context: { contextType: 'project', contextId: data.id, contextGroupId: data.stages[0]!.id },
+      });
+      return person;
+    };
+    const seen = await inProject(reached, 'Seen');
+    const unseen = await inProject(other, 'Unseen');
+    try {
+      const all = [seen.adminUserId, unseen.adminUserId];
+      expect(ids(await lookup(`q=rep${token}`, admin))).toEqual(all);
+      expect(ids(await lookup(`q=rep${token}`, rep.cookies))).toEqual([seen.adminUserId]);
+      expect(ids(await lookup(all.map((id) => `id=${id}`).join('&'), rep.cookies))).toEqual([seen.adminUserId]);
+    } finally {
+      for (const person of [rep, seen, unseen]) person.undo();
+      await h.em().getConnection().execute(`delete from "projects" where "id" in (?, ?)`, projects);
+    }
+  });
+
   it('searches names without regard to case or diacritics, and never the e-mail address', async () => {
     expect(ids(await lookup(`q=${encodeURIComponent(`LUCJA ${token}`)}`))).toEqual([people.creator.adminUserId]);
     const { email } = await h.em().findOneOrFail(AdminUser, { id: people.assignee.adminUserId });
@@ -131,6 +173,9 @@ describe('tasks — the people the list is filtered by (#502)', () => {
   it('is for readers of Tasks, and takes a search or ids, not both', async () => {
     expect((await call('GET', '/lookups/people', people.outsider.cookies)).statusCode).toBe(403);
     expect((await call('GET', `/lookups/people?q=a&id=${randomUUID()}`, people.reader.cookies)).statusCode).toBe(400);
+    const asked = (count: number) => Array.from({ length: count }, () => `id=${randomUUID()}`).join('&');
+    expect((await call('GET', `/lookups/people?${asked(20)}`, people.reader.cookies)).statusCode).toBe(200);
+    expect((await call('GET', `/lookups/people?${asked(21)}`, people.reader.cookies)).statusCode).toBe(400);
     expect((await call('GET', '/lookups/people?id=anna', people.reader.cookies)).statusCode).toBe(400);
   });
 });

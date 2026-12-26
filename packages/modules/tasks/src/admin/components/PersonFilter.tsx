@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { TaskPerson } from '@endora-commerce/contracts';
+import { TaskPersonLookupQuerySchema, type TaskPerson } from '@endora-commerce/contracts';
 import { Combobox, type ComboboxOption } from '@endora-commerce/admin-kit/ui';
 import { normalize } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -8,8 +8,12 @@ import { tasksApi } from '../api.js';
 const SEARCH_DEBOUNCE_MS = 250;
 /** How many people the server names in one answer (`TaskPersonLookupQuerySchema`). */
 const NAMES_LIMIT = 20;
-/** The row that says the people could not be read; never chosen. */
-const FAILED = 'failed';
+/** How long after a failed read of the names it is made again; doubled each time, up to a minute. */
+const NAMES_RETRY_MS = 5_000;
+const NAMES_RETRY_MAX_MS = 60_000;
+
+/** An id as the server would take it; one malformed id makes it refuse the whole request. */
+const isId = (item: string): boolean => TaskPersonLookupQuerySchema.safeParse({ id: item }).success;
 
 export interface PersonFilterProps {
   id: string;
@@ -35,13 +39,17 @@ export interface PersonFilterProps {
 export function PersonFilter(props: PersonFilterProps): ReactNode {
   const t = useTranslation('tasks');
   const core = useTranslation('core');
-  const { fixed, value } = props;
+  const { fixed } = props;
+  // The server answers ids in lower case, whatever the address wrote them in.
+  const value = props.value.map((item) => item.toLowerCase());
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<TaskPerson[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  /** Names by id; `null` for an id the server does not name. */
+  /** Names by id; `null` for an id the server left out. An id it was not asked for, or could not answer, is not here. */
   const [names, setNames] = useState<ReadonlyMap<string, string | null>>(new Map());
+  /** How many times in a row the names could not be read. */
+  const [namesFailed, setNamesFailed] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const sequence = useRef(0);
 
@@ -65,23 +73,32 @@ export function PersonFilter(props: PersonFilterProps): ReactNode {
 
   // Whom the address names, but this control has not met: asked by id.
   const missing = value
-    .filter((item) => !fixed.some((choice) => choice.value === item) && !names.has(item))
+    .filter((item) => !fixed.some((choice) => choice.value === item) && !names.has(item) && isId(item))
     .slice(0, NAMES_LIMIT)
     .join(',');
   useEffect(() => {
     if (missing === '') return undefined;
     const ids = missing.split(',');
     let current = true;
-    void tasksApi
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    tasksApi
       .people({ ids })
-      .catch(() => [])
       .then((people) => {
-        if (current) learn(people, ids);
+        if (!current) return;
+        learn(people, ids);
+        setNamesFailed(0);
+      })
+      .catch(() => {
+        // Not an answer: nobody is unknown for it, and the names are asked for again.
+        if (!current) return;
+        const wait = Math.min(NAMES_RETRY_MS * 2 ** namesFailed, NAMES_RETRY_MAX_MS);
+        retry = setTimeout(() => setNamesFailed((failures) => failures + 1), wait);
       });
     return (): void => {
       current = false;
+      clearTimeout(retry);
     };
-  }, [missing, learn]);
+  }, [missing, learn, namesFailed]);
 
   const search = (next: string): void => {
     setQuery(next);
@@ -113,14 +130,14 @@ export function PersonFilter(props: PersonFilterProps): ReactNode {
     return [
       ...fixed.filter((choice) => normalize(choice.label).includes(needle)),
       ...found.map((person) => ({ value: person.id, label: person.name })),
-      ...(failed ? [{ value: FAILED, label: t('filter.personError'), disabled: true }] : []),
     ];
-  }, [fixed, found, failed, query, t]);
+  }, [fixed, found, query]);
 
   const label = value
     .map((item) => {
       const choice = fixed.find((candidate) => candidate.value === item);
       if (choice) return choice.label;
+      if (!isId(item)) return t('filter.personUnknown');
       if (!names.has(item)) return core('common.combobox.loading');
       return names.get(item) ?? t('filter.personUnknown');
     })
@@ -138,6 +155,7 @@ export function PersonFilter(props: PersonFilterProps): ReactNode {
       loading={loading}
       placeholder={props.anyLabel}
       emptyMessage={t('filter.personNoMatch')}
+      errorMessage={failed ? t('filter.personError') : undefined}
       {...(props.ariaLabel ? { ariaLabel: props.ariaLabel } : {})}
       {...(props.className ? { className: props.className } : {})}
     />

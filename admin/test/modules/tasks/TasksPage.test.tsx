@@ -519,12 +519,45 @@ describe('TasksPage — filtering by a person (issue #502)', () => {
     expect(lastListQuery().getAll('assignee')).toEqual(['me', ANNA.id, NOBODY_ID]);
   });
 
+  it('names a person whose id the address writes in upper case, and asks for no malformed id', async () => {
+    const asked: string[][] = [];
+    peopleAnswer = (query) => {
+      asked.push(query.getAll('id'));
+      return answerPeople(query);
+    };
+    renderTasks(<TasksPage />, { path: `/tasks?assignee=${ANNA.id.toUpperCase()}&assignee=anna`, pattern: '/tasks' });
+    await waitFor(() => expect(assignee().value).toBe([ANNA.name, en('filter.personUnknown')].join(', ')));
+    expect(asked).toEqual([[ANNA.id]]);
+  });
+
+  it('calls nobody unknown because the names could not be read, and asks for them again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const failing = vi.fn(() => Promise.reject(new Error('down')));
+      peopleAnswer = failing;
+      renderTasks(<TasksPage />, { path: `/tasks?assignee=${ANNA.id}`, pattern: '/tasks' });
+      await waitFor(() => expect(failing).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(5_000);
+      await waitFor(() => expect(failing).toHaveBeenCalledTimes(2));
+      expect(assignee().value).not.toContain(en('filter.personUnknown'));
+      peopleAnswer = answerPeople;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await waitFor(() => expect(assignee().value).toBe(ANNA.name));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says that the people could not be loaded, and still offers Me and Unassigned', async () => {
     peopleAnswer = () => Promise.reject(new Error('down'));
     renderTasks(<TasksPage />, { path: '/tasks', pattern: '/tasks' });
     await screen.findByText('Order the racking');
     await userEvent.click(assignee());
-    expect(await screen.findByRole('option', { name: en('filter.personError') })).toHaveAttribute('aria-disabled', 'true');
+    // A row, but not a choice: it is read out instead of a count of results.
+    const list = await screen.findByRole('listbox');
+    expect(await within(list).findByText(en('filter.personError'))).toHaveAttribute('aria-disabled', 'true');
+    expect(within(list).getAllByRole('option')).toHaveLength(2);
+    expect(within(assignee().parentElement!.parentElement!).getByRole('status')).toHaveTextContent(en('filter.personError'));
     await userEvent.click(screen.getByRole('option', { name: en('list.filter.assigneeNone') }));
     await waitFor(() => expect(lastListQuery().getAll('assignee')).toEqual(['none']));
   });
