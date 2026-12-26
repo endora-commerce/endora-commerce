@@ -1344,19 +1344,10 @@ export class ReturnSettlementService {
       return await ask();
     } catch (error) {
       const refused = error instanceof ModuleDisabledError || (error as { code?: unknown } | null)?.code === REFUND_EXCEEDS_REMAINING;
-      if (refused && (decidedNow || (await this.#noMoneyAsked(rc, resolutionType)))) {
+      if (refused && (decidedNow || (await this.deps.attempts.noMoneyAsked(rc.id, resolutionType)))) {
         await this.#dropDecision(rc, 'refused_before_payment');
       }
       throw error;
-    }
-  }
-
-  /** An owner that cannot answer has not said that nothing moved; the refusal it follows is the one reported. */
-  async #noMoneyAsked(rc: ReturnCase, resolutionType: 'refund' | 'credit'): Promise<boolean> {
-    try {
-      return await this.deps.attempts.noMoneyAsked(rc.id, resolutionType);
-    } catch {
-      return false;
     }
   }
 

@@ -516,7 +516,7 @@ describe('returns — a settlement finished after its commit failed (#2903)', ()
 
     const corrections = h.container.resolve<{ validateCorrection: (...args: unknown[]) => Promise<void> }>('correctiveInvoicePort');
     vi.spyOn(corrections, 'validateCorrection').mockRejectedValueOnce(
-      new HttpError(422, 'INVOICE_CORRECTION_EXCEEDS_ORIGINAL', 'corrected meanwhile'),
+      new HttpError(422, 'INVOICE_CORRECTION_TOTAL_EXCEEDS_LINES', 'corrected meanwhile'),
     );
     expect((await post(caseId, body)).statusCode).toBe(422);
     expect(credit).not.toHaveBeenCalled();
