@@ -16,9 +16,8 @@ import { productAudienceOf } from '@endora-commerce/platform/http';
 import {
   getResolvedChannel,
   rethrowIfModuleDisabled,
-  SettingNotRegistered,
-  SettingOutOfScopeForChannel,
   type SettingsReadPort,
+  storefrontAddressFor,
 } from '@endora-commerce/platform/kernel';
 import { buildComparisonDocumentData } from './document/comparison-document-data.js';
 import { COMPARISON_DOCUMENT_TYPE } from './document/comparison-document-type.js';
@@ -105,16 +104,6 @@ export function pickExportLanguage(
   channel: { id: string; defaultLanguage: string; languages?: readonly string[] },
 ): string {
   return requestScopeLanguage(channel, acceptLanguage);
-}
-
-async function storefrontUrlOf(settings: SettingsReadPort, channelId: string): Promise<string | null> {
-  try {
-    return await settings.get('sales_channels.storefront_url', channelId, z.string());
-  } catch (error) {
-    // The two conditions that mean "not configured here", and no others.
-    if (error instanceof SettingNotRegistered || error instanceof SettingOutOfScopeForChannel) return null;
-    throw error;
-  }
 }
 
 export async function registerComparisonsPublicRoutes(
@@ -286,7 +275,10 @@ export async function registerComparisonsPublicRoutes(
           channelName: channel.name[language] ?? channel.name['en-US'] ?? Object.values(channel.name)[0] ?? channel.code,
           customerName: account ? `${account.firstName} ${account.lastName}`.trim() || account.email : null,
           organizationName: organization?.name ?? null,
-          storefrontUrl: await storefrontUrlOf(context.settings, channel.id),
+          storefrontUrl: await storefrontAddressFor(
+            (id) => context.settings.get('sales_channels.storefront_url', id, z.string()),
+            channel.id,
+          ),
           // Feature 167 — the share page in the document's language.
           pagePath: (path) => storefrontPagePathFor({ path, channel, requestedLanguage: language }),
           hideEmptyRows: hideEmptyRows === 'true',

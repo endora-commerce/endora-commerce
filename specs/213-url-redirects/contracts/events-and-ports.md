@@ -101,7 +101,9 @@ reconcile's fast path (research R-8) adds the ids a source's optional `changedId
 set `url_redirects:reconcile-pending:<entityType>` (`SADD`); the job — one per entity type,
 de-duplicated, 2 s delay — drains the set (`SPOP` in batches) and reconciles those ids on every
 active channel, so an event arriving while a job is queued or running adds ids instead of being
-dropped, and ids left after a crash are drained by the next job or the 15-minute pass (re-review S4). The
+dropped, and ids left after a crash are drained by the next job or the 15-minute pass (re-review S4). The events of one commit
+are collected and ask once, for the reconcile and for the compile, on the module's private signal
+`url_redirects.changes_collected.v1`, which nothing outside the module subscribes to (issue #3196). The
 registry enumerates only sources whose contributing module is effectively present, and records the
 contributing module id on each entry; an absent source's entity type is **unknown**, never
 **missing** (research R-8: nothing is purged or re-baselined while its owner is off). A contributing

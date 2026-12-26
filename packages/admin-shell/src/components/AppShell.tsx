@@ -51,6 +51,8 @@ import { RoleRequiredNotice } from './RoleRequiredNotice.js';
 import { NotificationBell } from './notifications/index.js';
 import { useAdminActions } from '../lib/admin-actions/useAdminActions.js';
 import { matchesSearchTerms, searchTerms } from '../lib/palette-match.js';
+import { NotFoundPathContext } from '../lib/not-found-context.js';
+import { roleLabel } from '../lib/role-label.js';
 import { usePlatformVersion } from '../lib/platform-info/usePlatformVersion.js';
 import { getPromptCapability, listUnseenPromptRequests } from '../lib/prompt-actions/api.js';
 import { PromptModePanel } from './prompt-actions/PromptModePanel.js';
@@ -1206,7 +1208,7 @@ export function AppShell(): ReactNode {
   );
 
   const fullName = me ? `${me.adminUser.firstName} ${me.adminUser.lastName}`.trim() : '';
-  const role = me?.role?.name ?? 'Admin';
+  const role = me?.role ? roleLabel(t, me.role) : 'Admin';
 
   const toggleSection = useCallback(
     (key: string): void => {
@@ -1250,9 +1252,14 @@ export function AppShell(): ReactNode {
 
   // Issue #2629 — the crumbs the routed screen sets through `useBreadcrumbTrail`.
   const [pageTrail, setPageTrail] = useState<PageCrumbTrail | null>(null);
+  // Issue #3214 — where the routed content answered "not found", no derived trail applies.
+  const [notFoundPath, setNotFoundPath] = useState<string | null>(null);
   const crumbs = useMemo(
-    () => buildCrumbs(location.pathname, composedNav, pageTrail),
-    [location.pathname, composedNav, pageTrail],
+    (): Crumb[] =>
+      notFoundPath === location.pathname
+        ? [{ labelKey: 'appShell.crumb.notFound', href: null }]
+        : buildCrumbs(location.pathname, composedNav, pageTrail),
+    [location.pathname, composedNav, pageTrail, notFoundPath],
   );
   const isCmsRoute = location.pathname.startsWith('/cms');
 
@@ -1509,7 +1516,9 @@ export function AppShell(): ReactNode {
               className="icon-btn"
               title={t('appShell.profileMenu.signOut')}
               aria-label={t('appShell.profileMenu.signOut')}
-              onClick={(): void => void logout()}
+              // Issue #3201 — the question about unsaved changes a link and the palette ask (#3152):
+              // signing out does not reload the page, so no `beforeunload` asks on its behalf.
+              onClick={(): void => confirmLeaveScreen(() => void logout())}
             >
               <LogOut size={14} />
             </button>
@@ -1638,9 +1647,11 @@ export function AppShell(): ReactNode {
             {/* Issue #140 — a session whose role is null reaches no gated
                 surface, so the shell says why instead of showing an empty panel. */}
             {me !== null && me.role === null ? <RoleRequiredNotice /> : null}
-            <BreadcrumbTrailContext.Provider value={setPageTrail}>
-              <Outlet />
-            </BreadcrumbTrailContext.Provider>
+            <NotFoundPathContext.Provider value={setNotFoundPath}>
+              <BreadcrumbTrailContext.Provider value={setPageTrail}>
+                <Outlet />
+              </BreadcrumbTrailContext.Provider>
+            </NotFoundPathContext.Provider>
           </main>
         </div>
       </div>

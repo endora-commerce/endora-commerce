@@ -27,7 +27,9 @@ switched off by a special case.
   new account is logged in automatically. While the setting is off, the
   storefront's `/register-customer` page shows a notice with a link to the
   organization registration instead of the form, so a visitor does not fill
-  it in only to be refused.
+  it in only to be refused. The new account is asked to verify its e-mail
+  address; it can order and use the account meanwhile (see *Verifying a
+  customer's e-mail address* in the `organizations` module).
 - A first sign-in through an external identity provider (for example Google)
   creates an account under the same setting, read for the sales channel the
   sign-in was started on. Where the setting is off for that channel, no
@@ -96,8 +98,10 @@ switched off by a special case.
   describes the rule.
 - Admin-triggered password reset (emails a set-password link). The e-mail is the
   `customer_password_reset_by_admin` transactional e-mail, which a store edits under
-  **Transactional emails** like any other; it is sent in the language of the default sales
-  channel, and its link opens the reset page under that language's prefix. It cannot be
+  **Transactional emails** like any other; it is written for the sales channel the
+  customer's organization registered on, while it is still connected to it, else for the only
+  active channel it is connected to, else for the default one: in that channel's default language, with a link to the reset
+  page of that channel's shop (its **Storefront URL**, else `STOREFRONT_BASE_URL`). It cannot be
   switched off, because it is how the customer gets back into the account.
 - NIP/VAT validation (VIES / Biała lista port).
 - Organization assign, and detach-from-organization, which moves the customer to

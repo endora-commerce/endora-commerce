@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { productFeedsSettingsAccess } from '../plugin.js';
@@ -40,7 +40,7 @@ describe('product_feeds settings access — a switched-off `settings` reaches th
     await expect(settings.getNumber('a', 7)).rejects.toBeInstanceOf(ModuleDisabledError);
     await expect(settings.getString('b', 'fallback')).rejects.toBeInstanceOf(ModuleDisabledError);
     await expect(settings.getBoolean('c', true)).rejects.toBeInstanceOf(ModuleDisabledError);
-    await expect(settings.getStringForChannel('d', 'channel', 'fallback')).rejects.toBeInstanceOf(
+    await expect(settings.storefrontAddress('channel')).rejects.toBeInstanceOf(
       ModuleDisabledError,
     );
   });
@@ -51,9 +51,9 @@ describe('product_feeds settings access — a switched-off `settings` reaches th
     await expect(settings.getNumber('a', 7)).resolves.toBe(7);
     await expect(settings.getString('b', 'fallback')).resolves.toBe('fallback');
     await expect(settings.getBoolean('c', true)).resolves.toBe(true);
-    await expect(settings.getStringForChannel('d', 'channel', 'fallback')).resolves.toBe(
-      'fallback',
-    );
+    vi.stubEnv('STOREFRONT_BASE_URL', 'https://env.example/');
+    await expect(settings.storefrontAddress('channel')).resolves.toBe('https://env.example');
+    vi.unstubAllEnvs();
   });
 });
 

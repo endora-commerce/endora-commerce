@@ -8,6 +8,7 @@ import type { OrderComment } from './entities/order-comment.entity.js';
 import type { Order } from './entities/order.entity.js';
 import { OrderStatus } from './entities/order-status.entity.js';
 import { OrderAppliedPromotion } from './entities/order-applied-promotion.entity.js';
+import { paymentSurchargeOf } from './payment-surcharge.js';
 import { loadArrangedOrderLines } from './services/order-line-order.js';
 
 /**
@@ -136,6 +137,7 @@ async function serializeShared(
       currency: ap.currency,
     })),
     deliveryTotal: Number(order.deliveryTotal),
+    paymentSurcharge: paymentSurchargeOf(order),
     total: Number(order.total),
     currency: order.currency,
     customerNote: order.customerNote ?? null,

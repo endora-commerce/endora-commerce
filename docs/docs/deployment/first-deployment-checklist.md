@@ -150,7 +150,7 @@ encryption keys are base64-decoded, so a hex string fails there (64 hex characte
 | `POSTGRES_PASSWORD` | `openssl rand -hex 32` (hex, not base64: the value goes unescaped into `DATABASE_URL`, where a `/` or `+` breaks the URL) | `docker compose` refuses to start the stack: `required variable POSTGRES_PASSWORD is missing a value`. There is no default. | Any value starts the stack, so a value copied from an example or from another deployment is a password somebody else knows. |
 | `REDIS_PASSWORD` | `openssl rand -hex 32` (hex, for the same reason: the value goes unescaped into `REDIS_URL`) | `docker compose` refuses to start the stack: `required variable REDIS_PASSWORD is missing a value`. `deploy/compose.prod.yml` starts Redis with `--requirepass` set to it, hands the backend `redis://:<password>@redis:6379`, and its healthcheck authenticates with it. | As for `POSTGRES_PASSWORD`. Changing it later takes effect at the next `up -d`, for Redis and the backend together: Redis keeps no copy of it in its volume. |
 | `REVALIDATE_SECRET` | `openssl rand -hex 32` | See B2. | A placeholder or a value under 32 bytes stops a production boot. See B2. |
-| `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | The storefront serves pages, but a production storefront refuses to write a second-factor enrolment cookie, so no buyer can enrol a second factor: `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` The storefront's own key; the backend never reads it. | A placeholder or a value under 32 bytes is refused the same way. |
+| `STOREFRONT_COOKIE_SECRET` | `openssl rand -hex 32` | The storefront serves pages and warns at start (`Warning: STOREFRONT_COOKIE_SECRET is not set. …`), but a production storefront refuses to write a second-factor enrolment cookie, so no buyer can switch two-step verification on, and a sign-in that must set it up cannot finish. The buyer reads that two-step verification is not available and to contact the store; the storefront's log says `Refusing to start with NODE_ENV=production: STOREFRONT_COOKIE_SECRET is not set.` The storefront's own key; the backend never reads it. | A placeholder or a value under 32 bytes is refused the same way. |
 
 **Generate the encryption keys once and keep them.** Replacing a working
 `SETTINGS_SECRET_ENCRYPTION_KEY` or `MFA_SECRET_ENCRYPTION_KEY` on its own does not re-encrypt
@@ -223,7 +223,9 @@ when the panel is served somewhere else.
 backend refuses to boot while it is empty: `Refusing to start with NODE_ENV=production: no mail
 transport is configured`. The only way past that without a relay is `MAIL_DRIVER=console`, which
 writes account verification e-mails, invitations, order confirmations and invoice deliveries to the
-container log and nowhere else. That is right for a demo, and wrong for a client's shop.
+container log and nowhere else. The console driver fits a local or demo shop that holds no real
+customer data, because it writes whole messages, links included, to the log; every other shop needs a
+real mail server.
 
 **Do (engineer).** Set `SMTP_URL` and `SMTP_FROM` to the client's relay and sender identity, on
 a domain with SPF/DKIM aligned to that sender. Leave `MAIL_DRIVER` empty.

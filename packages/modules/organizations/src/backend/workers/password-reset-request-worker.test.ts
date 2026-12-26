@@ -96,7 +96,7 @@ describe('passwordResetRequestProcessor', () => {
     expect(h.sent).toEqual([
       {
         to: 'buyer@example.test',
-        messageId: expect.stringMatching(/^customer-pwd-reset\./) as unknown as string,
+        messageId: expect.stringMatching(/^customer-pwd-reset\.[0-9a-f]{16}$/) as unknown as string,
         resetUrl: 'https://shop.example.test/en/password-reset/confirm?token=token-1',
         salesChannelId: CHANNEL_ID,
         language: 'en-US',

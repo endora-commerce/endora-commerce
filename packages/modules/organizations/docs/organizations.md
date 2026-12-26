@@ -21,7 +21,8 @@ writes need `customers:manage`, unless a row names another code.
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `POST /api/v1/organizations/register` | anon | Register Org + first member; carries the custom fields open at registration (see *Custom fields at registration* below). Always `202 { outcome: 'registration_received' }`, whatever the tax ID; the outcome is e-mailed to the submitted address (see *One reply for every tax ID* below) |
-| `POST /api/v1/auth/email-verification/verify` | anon | Redeem verification token. The same link followed again while it is valid answers as the first time and records nothing |
+| `POST /api/v1/auth/email-verification/verify` | anon | Redeem verification token. The same link followed again while it is valid answers as the first time and records nothing. A link proves the one address it was sent to: once the account has another, it is refused with `400 TOKEN_INVALID_OR_EXPIRED` |
+| `POST /api/v1/me/email-verification/resend` | customer | *Send again*: another verification e-mail to the account's own address (see *Verifying a customer's e-mail address* below). Always an empty 202; `403 IMPERSONATION_NOT_PERMITTED` in a session opened on the customer's behalf |
 | `POST /api/v1/auth/customer/login` | anon | Customer login → sets `b2b_session` cookie; merges anonymous cart |
 | `POST /api/v1/auth/customer/logout` | customer | Destroy session |
 | `POST /api/v1/auth/password-reset/request` | anon | Always an empty 202, whether or not an account has the address. After the throttle the request is queued for every address and nothing else is done in the request; the worker process looks the address up and, when it belongs to an account, mints the token and sends the `customer_password_reset` e-mail with the reset link, on the storefront of the request's sales channel and under its language prefix |
@@ -120,6 +121,42 @@ Organization's previous outcome was `deferred`, the new one is not, and the
 Organization is still pending; this module's own subscriber evaluates the
 moderation policy again on it when at least one contributed rule takes part).
 
+## Verifying a customer's e-mail address
+
+A private customer gets the `customer_email_verification` e-mail:
+
+- after registering on the storefront,
+- on *Send again* beside the address on `/account`, which the page shows while the
+  address is not verified,
+- after an administrator changed the address, because the new one needs a proof
+  of its own.
+
+It goes out on the sales channel and in the language of the request. After an
+administrator's change these are the channel the customer's organization
+registered on, or else its only active channel or the default one, and the e-mail
+language of the account. The wording is a template under
+**Transactional emails**, in English and Polish; the e-mail cannot be switched
+off, and without a template definition it falls back to a plain English message.
+Its link opens `/verify`, where one button verifies the address; opening the page
+alone verifies nothing. It works for 48 hours, or until a newer link is sent.
+The delivery log keeps no link. A customer whose request to join
+a company waits for the address gets the message about that request instead, with
+a link of the same kind.
+
+*Send again* is limited to 5 e-mails an hour for one account and for one
+address, and 10 a day for one address. The answer is the same whether or not an e-mail goes out, and the page
+says how long to wait.
+
+The e-mail is sent from the `organizations.email_verification.request` queue in
+the worker process, up to five times. A job carries the account, the sales
+channel and the language, never the address, the token or the link.
+
+**An unverified private customer can do everything a verified one can**: sign in,
+order and use the account. Accounts that were unverified before this version get
+no e-mail on their own; their owners use *Send again*. A first sign-in through an
+external identity provider which has verified the address creates an account that
+is verified already.
+
 ## Extension points
 
 - **Verification dispatch** — the registration route sends the verification
@@ -127,6 +164,16 @@ moderation policy again on it when at least one contributed rule takes part).
   otherwise through the composed `emailMailer` (`EmailMailerPort`, the `email`
   module's); `SMTP_URL` (or `SMTP_HOST` + `SMTP_PORT`) decides whether that is
   SMTP or the console logger.
+- **Asking for a verification** — `customerEmailVerificationPort.request({
+  customerAccountId, salesChannelId, language })` queues the verification e-mail
+  of an account that exists, after the caller's own write has committed. It is
+  not limited: a route that lets a person ask counts first.
+- **The channel of an e-mail** — `organizationMailChannelPort.mailChannelIdFor(organizationId)`
+  answers the sales channel an e-mail to a customer is written on when no request names one: the
+  channel the Organization registered on, while it is connected to it and the channel is active,
+  else the only active channel it is connected to, else the default one.
+- **Invitation link** — an invitation opens the shop of the sales channel it was sent on: that
+  channel's `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`.
 - **Password-reset dispatch** — the self-service reset request sends the
   `customer_password_reset` template, in the language of the request's sales
   channel, with a link to `/password-reset/confirm` on that channel's
@@ -426,9 +473,9 @@ that cannot be sent does not undo the transition.
 The e-mail is written in the language recorded on the buyer's account, with the
 template of the sales channel the company registered on
 (`organizations.registered_sales_channel_id`). When the company is no longer
-connected to that channel, or the channel is not active or was deleted, the
-default channel's template is used. A company registered before 0.117.0 has no such record: its
-only channel is used, and with several the default one. An account with no
+connected to that channel, or the channel is not active or was deleted, the only
+active channel it is connected to is used, and with none or several the default one. The
+same goes for a company registered before 0.117.0, which has no such record. An account with no
 recorded language gets the default language of the channel used.
 
 The legacy `suspended` status was renamed to `blocked` by migration
