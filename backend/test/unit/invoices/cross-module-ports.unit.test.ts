@@ -58,6 +58,7 @@ function ownEntitiesOnly(): () => EntityManager {
     create,
     persist: () => ({ flush: async () => {} }),
     flush: async () => {},
+    nativeDelete: async () => 0,
     getConnection: () => {
       throw new Error('invoices reached for raw SQL in a unit test');
     },
