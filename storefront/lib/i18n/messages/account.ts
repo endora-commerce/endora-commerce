@@ -740,6 +740,10 @@ export const account = defineMessages({
     // Issue #876: a withdrawal from the whole order refunds the delivery and the payment surcharge.
     'account.return.deliveryRefund': 'Delivery cost',
     'account.return.surchargeRefund': 'Payment surcharge',
+    'account.return.creditDebt.refund.none': '{lowered} lowered what you owe for this order on your credit limit. There is no payout, because the order was not paid for.',
+    'account.return.creditDebt.refund.rest': '{lowered} lowered what you owe for this order on your credit limit. The remaining {rest} is paid out to you.',
+    'account.return.creditDebt.credit.none': '{lowered} lowered what you owe for this order on your credit limit.',
+    'account.return.creditDebt.credit.rest': '{lowered} lowered what you owe for this order on your credit limit. The remaining {rest} is your credit for future orders.',
     'account.return.conversation': 'Conversation',
     'account.return.noMessages': 'No messages yet.',
     'account.return.addMessage': 'Add a message',
@@ -1726,6 +1730,10 @@ export const account = defineMessages({
     // Issue #876: a withdrawal from the whole order refunds the delivery and the payment surcharge.
     'account.return.deliveryRefund': 'Koszt dostawy',
     'account.return.surchargeRefund': 'Dopłata za płatność',
+    'account.return.creditDebt.refund.none': '{lowered} obniżyło kwotę do zapłaty za to zamówienie na limicie kredytowym. Nic nie wypłacamy, bo zamówienie nie było opłacone.',
+    'account.return.creditDebt.refund.rest': '{lowered} obniżyło kwotę do zapłaty za to zamówienie na limicie kredytowym. Pozostałe {rest} wypłacamy.',
+    'account.return.creditDebt.credit.none': '{lowered} obniżyło kwotę do zapłaty za to zamówienie na limicie kredytowym.',
+    'account.return.creditDebt.credit.rest': '{lowered} obniżyło kwotę do zapłaty za to zamówienie na limicie kredytowym. Pozostałe {rest} to kredyt na przyszłe zamówienia.',
     'account.return.conversation': 'Korespondencja',
     'account.return.noMessages': 'Nie ma jeszcze wiadomości.',
     'account.return.addMessage': 'Dodaj wiadomość',

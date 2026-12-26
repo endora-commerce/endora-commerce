@@ -124,3 +124,27 @@ describe('the case page of a complaint without an order (R-3)', () => {
     );
   });
 });
+
+/** Issue #3395 — an order bought on a credit limit: the buyer is promised only the money that is paid out. */
+describe('the case page of a return that lowered a debt on a credit limit', () => {
+  const settled = (resolutionType: 'refund' | 'credit', rest: number) => ({
+    ...OFF,
+    kind: 'return',
+    offPlatform: false,
+    orderId: 'o1',
+    resolutionType,
+    totalRefundAmount: 70 + rest,
+    creditDebt: { lowered: 70, rest },
+  });
+
+  it.each([
+    ['refund', 0, 'PLN 70.00 lowered what you owe for this order on your credit limit. There is no payout'],
+    ['refund', 30, 'The remaining PLN 30.00 is paid out to you.'],
+    ['credit', 30, 'The remaining PLN 30.00 is your credit for future orders.'],
+  ] as const)('%s with %s left', async (resolution, rest, sentence) => {
+    detail = settled(resolution, rest);
+    const text = visibleText(await render()).replace(/\u00a0/g, ' ');
+    expect(text).toContain(sentence);
+    if (rest === 0) expect(text).not.toContain('paid out to you');
+  });
+});

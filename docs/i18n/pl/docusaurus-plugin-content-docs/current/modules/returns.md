@@ -473,8 +473,12 @@ tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
   kredytowy organizacji w `credit_limits`), wymiana albo naprawa; odstąpienie konsumenta od umowy
   rozlicza się zwrotem pieniędzy, chyba że zapisano zgodę konsumenta na inne rozliczenie (zob.
   *Odstąpienie konsumenta od umowy*). Przy zamówieniu
-  kupionym na limit kredytowy i jeszcze nieopłaconym środki albo zwrot na ten limit najpierw obniżają
-  kwotę należną za zamówienie (zob. *Limity kredytowe*). Przy rozliczeniu pieniędzmi lub
+  kupionym na limit kredytowy i nieoznaczonym jako opłacone środki albo zwrot pieniędzy najpierw obniżają
+  kwotę należną za zamówienie. Wypłacane jest, albo podnosi limit, tylko to, o co wartość zwrotu ją
+  przewyższa. Formularz pokazuje obie kwoty, nie pyta o metodę płatności, gdy nic nie jest wypłacane, i
+  nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Kwoty
+  potrącone pozostają należne. Gdy moduł `credit_limits` jest wyłączony, żadne z tych rozwiązań nie jest
+  możliwe: włącz go albo oznacz zamówienie jako opłacone, jeśli je opłacono (zob. *Limity kredytowe*). Przy rozliczeniu pieniędzmi lub
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,
   które nigdy nie zostało zafakturowane, nie ma dokumentu VAT do skorygowania, więc korekta nie
   powstaje: rozliczenie się udaje, zwrot jest zapisany w sprawie i w rekordzie płatności, a wynik
@@ -846,6 +850,7 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_SETTLEMENT_UNFINISHED` | `409` | rozliczenie innej sprawy zamówienia albo zmiana sprawy lub przepływu, którego potrzebuje, gdy rozliczenie jest otwarte | `reference`, `returnCaseId` |
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | trasa rozliczenia — zapisanej decyzji nie da się odczytać | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
+| `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty; reszta obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
 | `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia — oświadczenie o zwrocie pieniędzy w tej sprawie (`refundMade`, `refundNotMade`) nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` albo `future_date`), `returnCaseId`, a przy `partly_reported` także `amount`, `reported`, `currency` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone. Z `code` `unconfirmed` nic nie potwierdza, że pieniądze nie ruszyły, i rozliczenie pozostaje otwarte | `code`, `settlementState`, `failureReason` (słowa bramki), `providerDetails` |

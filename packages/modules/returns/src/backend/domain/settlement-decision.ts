@@ -41,7 +41,7 @@ export const settlementDecisionSchema = z.strictObject({
   refundPaymentMethodId: z.string().nullable(),
   createCorrection: z.boolean(),
   /**
-   * Issue #3377 — a refund to the credit limit the order was still owed on: it
+   * Issues #3377, #3395 — a refund of an order still owed on a credit limit: it
    * lowers that debt before it pays anything out. Stored, because the order may
    * be marked as paid before the settlement is finished.
    */
@@ -137,6 +137,16 @@ export function earlierAttemptUnknown(rc: DecidedCase, modules: readonly Settlem
     ERROR_CODES.RETURN_EARLIER_ATTEMPT_UNKNOWN,
     `An earlier attempt may have settled a return of this order, and ${modules.join(', ')} cannot say: it is switched off. Switch it on, or confirm that nothing was paid or issued.`,
     { code: modules[0]!, modules: [...modules], returnCaseId: rc.id },
+  );
+}
+
+/** The refusal of a refund that expects to pay out another amount than the customer has paid of it (issue #3395). */
+export function payoutMismatch(currency: string, requested: number, split: { lowered: string; rest: string }): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.RETURN_PAYOUT_MISMATCH,
+    `This refund pays out ${split.rest} ${currency}, not ${roundHalfUp(requested)} ${currency}: ${split.lowered} ${currency} lowers what is owed for the order.`,
+    { requested: roundHalfUp(requested), payable: split.rest, lowered: split.lowered, currency },
   );
 }
 

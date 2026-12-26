@@ -486,6 +486,57 @@ export class CreditLimitService {
     };
   }
 
+  /**
+   * Takes back what {@link lowerDebtFromReturn} did for a case whose rest was
+   * certainly not paid out (issue #3395), so the case can be settled another way.
+   * A reservation the return itself ended is active again only while the order is
+   * still owed; one that was paid off or cancelled since stays released.
+   */
+  async restoreDebtFromReturn(input: { organizationId: string; returnCaseId: string; owedOrderId?: string | null }): Promise<void> {
+    if (!this.commandBus) {
+      await this.emFactory().transactional((tx) => this.#restoreDebt(tx, input));
+      return;
+    }
+    await this.commandBus.run<void>({
+      action: 'credit_limit.refund_from_return_undone',
+      objectType: 'credit_limit',
+      objectId: input.organizationId,
+      run: async ({ em }) => {
+        const reservationId = await this.#restoreDebt(em, input);
+        if (!reservationId) return { result: undefined, skipAudit: true };
+        return {
+          result: undefined,
+          before: null,
+          after: { changedFields: ['reservationAmount'], returnCaseId: input.returnCaseId, reservationId },
+        };
+      },
+    });
+  }
+
+  /** The reservation given back, or `null` when the case lowered none. Locks as `#applyReturn` does. */
+  async #restoreDebt(em: EntityManager, input: { returnCaseId: string; owedOrderId?: string | null }): Promise<string | null> {
+    const find = () =>
+      em.findOne(CreditLimitReturnTopup, { returnCaseId: input.returnCaseId, resolution: 'refund' }, { filters: { org: false }, refresh: true });
+    const seen = await find();
+    if (!seen?.reservationId) return null;
+    const reservation = await em.findOneOrFail(
+      CreditLimitReservation,
+      { id: seen.reservationId },
+      { lockMode: LockMode.PESSIMISTIC_WRITE },
+    );
+    const settled = await find();
+    if (!settled) return null;
+    const endedByReturn = reservation.status === 'released' && reservation.releasedReason === 'returned';
+    if (reservation.status === 'active' || (endedByReturn && input.owedOrderId === reservation.orderId)) {
+      reservation.amount = moneySum([reservation.amount, settled.reservationLowered]);
+      reservation.status = 'active';
+      reservation.releasedAt = null;
+      reservation.releasedReason = null;
+    }
+    em.remove(settled);
+    return reservation.id;
+  }
+
   #emitAdjusted(input: { organizationId: string; grantedAmount: number }): void {
     this.events.emit('credit_limit.adjusted.v1', {
       eventId: randomUUID(),

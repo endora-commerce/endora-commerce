@@ -64,7 +64,10 @@ takiego zamówienia najpierw obniża tę kwotę o zatwierdzoną sumę zwrotu, ra
 
 - **Zwrot rozliczony jako środki** podnosi przyznany limit tylko o to, co zostaje, gdy za zamówienie
   nic już się nie należy, czyli o część zapłaconą przez klienta.
-- **Zwrot pieniędzy na limit kredytowy, którym opłacono zamówienie**, wypłaca tylko tę część.
+- **Zwrot pieniędzy, dowolną metodą**, wypłaca tylko tę część (zgłoszenie #3395). Gdy nic nie zostaje,
+  zwrot tylko obniża dług.
+- Gdy bramka płatności na pewno odmówi wypłaty tej części, kwota obniżona przez zwrot jest znów należna
+  (`credit_limit.refund_from_return_undone`) i sprawę można rozliczyć inaczej.
 - Zwrot, po którym za zamówienie nic się już nie należy, zwalnia rezerwację z powodem `returned`.
   Późniejsze oznaczenie zamówienia jako opłaconego albo jego anulowanie zwalnia tylko to, co jest
   jeszcze zarezerwowane.

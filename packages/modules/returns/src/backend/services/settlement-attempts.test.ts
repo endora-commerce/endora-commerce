@@ -3,12 +3,12 @@ import { SettlementAttempts, type SettlementAttemptsDeps } from './settlement-at
 
 const correction = { invoiceId: 'inv', number: 'KOR/1', total: '50.00', lines: [] };
 
-function attempts(over: { refund?: unknown; credit?: unknown; correction?: unknown; present?: boolean; off?: string[]; absent?: string[] } = {}) {
+function attempts(over: { refund?: unknown; credit?: unknown; correction?: unknown; owed?: unknown; present?: boolean; off?: string[]; absent?: string[] } = {}) {
   const deps = {
     isPresent: (moduleId: string) => (over.present ?? true) && !over.absent?.includes(moduleId),
     isOff: (moduleId: string) => over.off?.includes(moduleId) ?? false,
     refundRecords: { findByIdempotencyKey: vi.fn(async () => over.refund ?? null) },
-    creditTopups: { findForReturnCase: vi.fn(async () => over.credit ?? null) },
+    creditTopups: { findForReturnCase: vi.fn(async () => over.credit ?? null), owedForOrder: vi.fn(async () => over.owed ?? null) },
     issuedCorrections: { findByIdempotencyKey: vi.fn(async () => over.correction ?? null) },
   };
   return { deps, service: new SettlementAttempts(deps as unknown as SettlementAttemptsDeps) };
@@ -65,8 +65,30 @@ describe('what an unfinished settlement left behind (#2903)', () => {
     expect(await lowered('50.00', '50.00').moneyState('c', by('refund', true))).toBe('moved');
     // The rest is paid out by payments, which says nothing of it.
     expect(await lowered('50.00', '20.00').moneyState('c', by('refund', true))).toBe('not_recorded');
-    expect(await lowered('50.00', '20.00').noMoneyAsked('c', by('refund', true))).toBe(false);
+    // No money was asked for; what was lowered is given back with the decision (issue #3395).
+    expect(await lowered('50.00', '20.00').noMoneyAsked('c', by('refund', true))).toBe(true);
+    const off = attempts({ credit: credit('50.00', 'refund', '20.00'), absent: ['credit_limits'] });
+    expect(await off.service.noMoneyAsked('c', by('refund', true))).toBe(false);
     expect(await attempts().service.noMoneyAsked('c', by('refund', true))).toBe(true);
+  });
+
+  // Issue #3395 — what is owed comes first, and only the rest is paid out.
+  it('splits the value of a return by what is owed for its order', async () => {
+    const order = { id: 'o', owed: true };
+    const owes = (amount: string | null, over: Parameters<typeof attempts>[0] = {}) =>
+      attempts({ ...over, owed: amount === null ? null : { amount, currency: 'PLN' } }).service;
+    expect(await owes('7000.00').debtSplit('c', order, '8000.00', 'PLN')).toEqual({ lowered: '7000.00', rest: '1000.00' });
+    expect(await owes('7000.00').debtSplit('c', order, '500.00', 'PLN')).toEqual({ lowered: '500.00', rest: '0.00' });
+    expect(await owes(null).debtSplit('c', order, '500.00', 'PLN')).toEqual({ lowered: '0.00', rest: '500.00' });
+    expect(await owes('70.00').debtSplit('c', order, '100.00', 'EUR')).toEqual({ lowered: '0.00', rest: '100.00' });
+    expect(await owes('70.00').debtSplit('c', { id: 'o', owed: false }, '100.00', 'PLN')).toEqual({ lowered: '0.00', rest: '100.00' });
+    // An attempt of the case lowered it already: that stands for this settlement, and is owed again for another.
+    const done = { credit: credit('100.00', 'refund', '70.00') };
+    expect(await owes('5.00', done).debtSplit('c', order, '100.00', 'PLN')).toEqual({ lowered: '70.00', rest: '30.00' });
+    expect(await owes('5.00', done).owed('c', order, 'PLN')).toBe('75.00');
+    const off = owes('70.00', { absent: ['credit_limits'] });
+    expect(await off.debtSplit('c', order, '100.00', 'PLN')).toBeNull();
+    expect(await off.owed('c', order, 'PLN')).toBeNull();
   });
 
   it('asks nothing of a module that is switched off', async () => {

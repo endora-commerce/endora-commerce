@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import type { CreditTopupPort } from '@endora-commerce/contracts';
+import type { CreditTopupPort, ReturnCaseDetail, SettlementPrefill } from '@endora-commerce/contracts';
 import type { CreditLimitService } from '../../../../packages/modules/credit_limits/src/backend/services/credit-limit-service.js';
 import { CreditLimit, CreditLimitReservation, Order, Refund } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -208,11 +208,129 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
     expect(await standing(orderId)).toMatchObject({ owed: '300.00' });
   });
 
+  // Issue #3395 — the same for every way of refunding.
+  const transfer = refundTo(crypto.randomUUID());
+  const owe = (orderId: string, amount: string) =>
+    inScope(() => h.em().fork().nativeUpdate(CreditLimitReservation, { orderId }, { amount }));
+  const payouts = () => vi.spyOn(h.container.resolve<{ refund: (...args: unknown[]) => Promise<unknown> }>('paymentRefundPort'), 'refund');
+  const prefillOf = async (caseId: string) =>
+    ((await admin('GET', `/api/v1/admin/returns/${caseId}/settlement`)).json() as { data: SettlementPrefill }).data;
+  const detailOf = async (caseId: string) =>
+    ((await admin('GET', `/api/v1/admin/returns/${caseId}`)).json() as { data: ReturnCaseDetail }).data;
+
+  it('pays nothing out by transfer for an order nobody paid, returned in two parts', async () => {
+    const { orderId, orderItemId } = await orderOnCredit();
+    const refund = payouts();
+    const first = await received(orderId, orderItemId);
+    expect((await prefillOf(first)).creditDebt).toEqual({ owed: 300 });
+    // No method is needed: nothing is paid out.
+    const res = await settle(first, { resolutionType: 'refund', payoutAmount: 0 });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await standing(orderId)).toMatchObject({ granted: '1000.00', owed: '200.00', status: 'active' });
+    expect((await detailOf(first)).creditDebt).toEqual({ lowered: 100, rest: 0 });
+    expect(await refundOf(first)).toMatchObject({ state: 'issued', amount: '100.00' });
+
+    const second = await received(orderId, orderItemId, 2);
+    expect((await settle(second, transfer)).statusCode).toBe(200);
+    expect(await standing(orderId)).toMatchObject({ owed: '0.00', status: 'released', reason: 'returned' });
+    expect(refund).not.toHaveBeenCalled();
+    // The method named in vain paid nothing, so nothing says that it did.
+    const row = await inScope(() => h.em().fork().findOneOrFail(Refund, { returnCaseId: second }));
+    expect(row.paymentMethodId).toBeNull();
+
+    const buyer = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${second}`, cookies: CUSTOMER_COOKIE });
+    expect((buyer.json() as { data: ReturnCaseDetail }).data.creditDebt).toEqual({ lowered: 200, rest: 0 });
+  });
+
+  it('pays everything out once the order was marked as paid', async () => {
+    const { orderId, orderItemId } = await orderOnCredit();
+    await markPaid(orderId);
+    const refund = payouts();
+    const caseId = await received(orderId, orderItemId);
+    expect((await prefillOf(caseId)).creditDebt).toBeUndefined();
+    expect((await settle(caseId, { resolutionType: 'refund' })).statusCode).toBe(422);
+    expect((await settle(caseId, { ...transfer, payoutAmount: 100 })).statusCode).toBe(200);
+    expect(refund).toHaveBeenCalledWith(expect.objectContaining({ amount: 100 }));
+    expect((await detailOf(caseId)).creditDebt).toBeUndefined();
+  });
+
+  it('pays out at most what was paid, and refuses a request for more before anything moves', async () => {
+    const { orderId, orderItemId } = await orderOnCredit();
+    await owe(orderId, '70.00');
+    const caseId = await received(orderId, orderItemId);
+    const refund = payouts();
+    for (const payoutAmount of [100, 30.01, 0]) {
+      const refused = await settle(caseId, { ...transfer, payoutAmount });
+      expect(refused.statusCode, refused.body).toBe(422);
+      expect(refused.json()).toMatchObject({
+        error: { code: 'RETURN_PAYOUT_MISMATCH', details: { payable: '30.00', lowered: '70.00', currency: 'PLN' } },
+      });
+    }
+    const noMethod = await settle(caseId, { resolutionType: 'refund', payoutAmount: 30 });
+    expect(noMethod.json()).toMatchObject({ error: { details: { code: 'payment_method_required' } } });
+    expect(refund).not.toHaveBeenCalled();
+    expect(await standing(orderId)).toMatchObject({ owed: '70.00', status: 'active' });
+
+    expect((await settle(caseId, { ...transfer, payoutAmount: 30 })).statusCode).toBe(200);
+    expect(refund).toHaveBeenCalledTimes(1);
+    expect(refund).toHaveBeenCalledWith(expect.objectContaining({ amount: 30 }));
+    expect(await standing(orderId)).toMatchObject({ granted: '1000.00', owed: '0.00' });
+    expect((await detailOf(caseId)).creditDebt).toEqual({ lowered: 70, rest: 30 });
+  });
+
+  it('finishes an unfinished refund with the same split, also when the order was paid in between', async () => {
+    const { orderId, orderItemId } = await orderOnCredit();
+    await owe(orderId, '70.00');
+    const caseId = await received(orderId, orderItemId);
+    const refund = payouts().mockRejectedValueOnce(new Error('test: the gateway did not answer'));
+    expect((await settle(caseId, transfer)).statusCode).toBe(500);
+    expect((await prefillOf(caseId)).decision?.creditDebt).toEqual({ lowered: 70, rest: 30 });
+    await markPaid(orderId);
+    expect((await prefillOf(caseId)).decision?.creditDebt).toEqual({ lowered: 70, rest: 30 });
+    // The amount expected is not judged again: the settlement is the one decided.
+    expect((await settle(caseId, { ...transfer, payoutAmount: 100 })).statusCode).toBe(200);
+    expect(refund.mock.calls.map(([input]) => (input as { amount: number }).amount)).toEqual([30, 30]);
+  });
+
+  const declines = async () => ({ state: 'failed', failureReason: 'declined', nothingMoved: true });
+
+  it('owes the debt again when the rest was certainly not paid out, so the case can be settled another way', async () => {
+    const { orderId, orderItemId } = await orderOnCredit();
+    await owe(orderId, '70.00');
+    const caseId = await received(orderId, orderItemId);
+    payouts().mockImplementationOnce(declines);
+    expect((await settle(caseId, transfer)).statusCode).toBe(502);
+    expect(await standing(orderId)).toMatchObject({ owed: '70.00', status: 'active', reason: null });
+    const prefill = await prefillOf(caseId);
+    expect(prefill.decision).toBeUndefined();
+    expect(prefill.creditDebt).toEqual({ owed: 70 });
+
+    expect((await settle(caseId, credit)).statusCode).toBe(200);
+    expect(await standing(orderId)).toMatchObject({ granted: '1030.00', owed: '0.00', reason: 'returned' });
+    expect((await detailOf(caseId)).creditDebt).toEqual({ lowered: 70, rest: 30 });
+  });
+
+  it('owes nothing again for an order paid while the gateway was asked, and then pays everything out', async () => {
+    const { orderId, orderItemId } = await orderOnCredit();
+    await owe(orderId, '70.00');
+    const caseId = await received(orderId, orderItemId);
+    const refund = payouts().mockImplementationOnce(async () => {
+      await markPaid(orderId);
+      return declines();
+    });
+    expect((await settle(caseId, transfer)).statusCode).toBe(502);
+    expect(await standing(orderId)).toMatchObject({ status: 'released', available: 1000 });
+    expect((await settle(caseId, transfer)).statusCode).toBe(200);
+    expect(refund).toHaveBeenLastCalledWith(expect.objectContaining({ amount: 100 }));
+  });
+
   it('refuses the refund, and leaves the case, while credit limits are off', async () => {
     const { orderId, orderItemId, methodId } = await orderOnCredit();
     const caseId = await received(orderId, orderItemId);
     await withModuleOff('credit_limits', 'deactivated', async () => {
+      expect((await prefillOf(caseId)).creditDebt).toEqual({ owed: null });
       expect((await settle(caseId, refundTo(methodId))).statusCode).toBe(503);
+      expect((await settle(caseId, transfer)).statusCode).toBe(503);
     });
     expect((await settle(caseId, refundTo(methodId))).statusCode).toBe(200);
     expect(await standing(orderId)).toMatchObject({ owed: '200.00' });

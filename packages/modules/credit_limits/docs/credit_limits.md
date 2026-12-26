@@ -69,7 +69,10 @@ lowers that first, by the approved total of the return, delivery and surcharge i
 
 - **Settled as store credit**, the return raises the granted limit only by what is left once nothing
   is owed for the order: the part the customer has paid.
-- **Refunded to the credit limit the order was bought on**, the return pays out only that part.
+- **Refunded, by whichever method**, the return pays out only that part (issue #3395). When nothing is
+  left, the refund only lowers the debt.
+- When a payment gateway definitely declines to pay that part out, what the return lowered is owed
+  again (`credit_limit.refund_from_return_undone`), and the case can be settled another way.
 - A return that leaves nothing owed releases the reservation with the reason `returned`. Marking the
   order as paid, or cancelling it, later releases only what is still reserved.
 - Each return case counts once, however often its settlement is repeated.
