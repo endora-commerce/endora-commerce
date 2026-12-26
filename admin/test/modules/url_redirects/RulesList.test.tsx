@@ -247,7 +247,7 @@ describe('RulesList (T064)', () => {
 
   it('names the redirects a dropped one loops with, or says it leads to itself (#3280)', async () => {
     state.rows = [
-      rule({ health: 'dropped_loop', tier: 'none', loopWith: [{ source: '/drills', languageCode: null }, { source: '/tools', languageCode: 'de' }] }),
+      rule({ health: 'dropped_loop', tier: 'none', loopWith: [{ id: RULE_2, source: '/drills', languageCode: null }, { id: RULE_3, source: '/tools', languageCode: 'de' }] }),
       rule({ id: RULE_2, sourceDisplay: '/self', health: 'dropped_loop', tier: 'none', loopWith: [] }),
     ];
     render();

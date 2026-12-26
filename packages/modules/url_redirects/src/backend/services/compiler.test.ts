@@ -500,7 +500,26 @@ describe('compileChannel — dropped rules and flags (213 T033)', () => {
       expect(droppedOf(await compile(rules, { sources: withLive() }))).toEqual(['back']);
     });
 
-    it('decides within the part for signed-in buyers alone, and the public map does not change with it', async () => {
+    it('leaves out the rule at a restricted page too, so those who may see the page reach it', async () => {
+      // The restricted product moved from /old-secret to /p/secret-key; an operator's rule sends its address back.
+      const rules = [
+        rule('manual', '/p/secret-key', 'https://a.example/old-secret'),
+        entityRule('automatic', '/old-secret', 'product', 'p-restricted', { origin: 'automatic', languageCode: 'en-US', ...late(1) }),
+      ];
+      const result = await compile(rules, { sources: withLive('/p/secret-key') });
+      expect(droppedOf(result)).toEqual(['manual']);
+      expect(publicIds(result)).toEqual([]);
+      expect(result.lazySet.rules.id).toEqual(['automatic']);
+      // What the storefront gets says nothing of the product.
+      expect(JSON.stringify(result.publicMap)).not.toContain('secret');
+    });
+
+    it('leaves out the public rule when both answer at a live page: a lazy one hides no page', async () => {
+      const rules = [rule('public', '/p/secret-key', '/live', late(1)), entityRule('lazy', '/live', 'product', 'p-restricted', late(9))];
+      expect(droppedOf(await compile(rules, { sources: withLive('/p/secret-key', '/live') }))).toEqual(['public']);
+    });
+
+    it('leaves out the rule for signed-in buyers when no page is live, and the public map does not change with it', async () => {
       const publicRule = rule('public', '/p/secret-key', '/old-secret', late(9));
       const result = await compile([publicRule, entityRule('lazy', '/old-secret', 'product', 'p-restricted')]);
       expect(droppedOf(result)).toEqual(['lazy']);

@@ -141,8 +141,8 @@ when visited.
 
 A loop can also form without a save, for example when a product moves to another address. The next
 compile then leaves out one rule of the loop and keeps the others in force. It is chosen in this
-order: a rule that only applies to signed-in buyers; a rule at the address of a live page, so the
-page is shown; an automatic rule before one an operator wrote; a single address before a pattern, and
+order: a rule at the address of a live page, so the page is shown to everyone who may see it; a rule
+that only applies to signed-in buyers; an automatic rule before one an operator wrote; a single address before a pattern, and
 a pattern before a prefix; the rule changed last. The rule list marks it *Dropped: loop* and names the
 redirects it loops with, up to five; so does **Status per channel**. Change or delete one of them. When
 the loop holds no live page, the redirects that stay end at a page not found.
