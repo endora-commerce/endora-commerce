@@ -33,11 +33,22 @@ interface Row {
   readonly key: string;
   readonly name: string;
   readonly size: number;
-  readonly state: 'uploading' | 'attached' | 'refused';
+  /** `refused`: the file itself is at fault. `failed`: it never got an answer about itself, so it can be sent again. */
+  readonly state: 'uploading' | 'attached' | 'refused' | 'failed';
   readonly progress: number;
   readonly uploadId?: string;
   readonly message?: string;
+  /** Kept while the row can still be sent, for *Try again*. */
+  readonly file?: File;
 }
+
+/** The refusals that say something about the file; any other answer is a failed upload (issue #3360). */
+const FILE_REFUSALS: ReadonlySet<string | undefined> = new Set([
+  'too_large',
+  'type_not_accepted',
+  'too_many',
+  'submission_too_large',
+]);
 
 export function AttachmentField({
   type,
@@ -90,11 +101,14 @@ export function AttachmentField({
     return () => form.removeEventListener('submit', onSubmit);
   }, []);
 
-  const attached = rows.filter((r) => r.state !== 'refused');
+  const attached = rows.filter((r) => r.state !== 'refused' && r.state !== 'failed');
   const budget = attachmentBudget(attached, limits);
 
   const update = (key: string, patch: Partial<Row>): void =>
     setRows((current) => current.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+
+  const failed = (file: File, key: string): void =>
+    update(key, { state: 'failed', progress: 0, message: format(t('returns.attachments.failed'), { name: file.name }) });
 
   const upload = (file: File, key: string): void => {
     const body = new FormData();
@@ -112,14 +126,29 @@ export function AttachmentField({
           update(key, { state: 'attached', uploadId: answer.data.uploadId, progress: 1 });
           return;
         }
-        const reason = answer.error?.reason ?? 'type_not_accepted';
-        update(key, { state: 'refused', message: refusalText(reason, file) });
+        const reason = answer.error?.reason;
+        if (reason !== undefined && FILE_REFUSALS.has(reason)) update(key, { state: 'refused', message: refusalText(reason, file) });
+        else failed(file, key);
       } catch {
-        update(key, { state: 'refused', message: t('returns.errors.generic') });
+        failed(file, key);
       }
     };
-    xhr.onerror = () => update(key, { state: 'refused', message: t('returns.errors.generic') });
+    xhr.onerror = () => failed(file, key);
     xhr.send(body);
+  };
+
+  const retry = (row: Row): void => {
+    if (!row.file) return;
+    // Files attached since the failure may have used the room this one had.
+    const next = attachmentBudget([...attached, row], limits);
+    const over =
+      next.count > limits.maxFilesPerCase ? 'too_many' : next.bytes > limits.maxSubmissionBytes ? 'submission_too_large' : null;
+    if (over) {
+      update(row.key, { state: 'refused', message: refusalText(over, row.file) });
+      return;
+    }
+    update(row.key, { state: 'uploading', progress: 0 });
+    upload(row.file, row.key);
   };
 
   const refusalText = (reason: string, file: File): string =>
@@ -140,7 +169,7 @@ export function AttachmentField({
         added.push({ key, name: file.name, size: file.size, state: 'refused', progress: 0, message: refusalText(reason, file) });
         continue;
       }
-      added.push({ key, name: file.name, size: file.size, state: 'uploading', progress: 0 });
+      added.push({ key, name: file.name, size: file.size, state: 'uploading', progress: 0, file });
       upload(file, key);
     }
     setRows((current) => [...current, ...added]);
@@ -198,8 +227,18 @@ export function AttachmentField({
                   <input type="hidden" name={`${prefix}uploadId`} value={row.uploadId} />✓ {t('returns.attachments.attached')}
                 </span>
               ) : (
-                <span className="b2b-auth__error m-0">{row.message}</span>
+                <span role="alert" className="b2b-auth__error m-0">{row.message}</span>
               )}
+              {row.state === 'failed' ? (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm min-h-touch"
+                  aria-label={format(t('returns.attachments.retryName'), { name: row.name })}
+                  onClick={() => retry(row)}
+                >
+                  {t('returns.attachments.retry')}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn--ghost btn--sm min-h-touch min-w-touch justify-center"
