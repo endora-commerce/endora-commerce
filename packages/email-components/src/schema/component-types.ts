@@ -130,7 +130,10 @@ export interface EmailProductCardProps {
   title: string;
   sku: string;
   price: string;
+  /** The link the author typed; empty for the product's own page, which is linked when the e-mail is sent. */
   href: string;
+  /** The author typed `href` (issue #3269); an address saved without it may be one the builder wrote. */
+  hrefTyped?: boolean;
   ctaLabel: string;
   showImage: boolean;
   showPrice: boolean;
