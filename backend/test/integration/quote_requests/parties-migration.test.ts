@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Migration20261202T082402QuoteRequestsQuoteRequestParties } from '@endora-commerce/mod-quote-requests/migrations';
+import { deleteEventsOlderCheckRefuses } from '../../helpers/quote-request-event-types.js';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /**
@@ -25,6 +26,7 @@ describe('quote request parties columns (migration)', () => {
   });
   beforeEach(async () => {
     em = await db.beginTx();
+    await deleteEventsOlderCheckRefuses(em, new Migration20261202T082402QuoteRequestsQuoteRequestParties(em.getDriver(), em.config));
   });
   afterEach(async () => db.rollbackTx());
   afterAll(async () => db.close());
