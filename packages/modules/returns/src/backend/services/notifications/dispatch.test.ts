@@ -329,6 +329,23 @@ describe('the links of a case on a channel with its own address', () => {
     expect(sent[0]!.variables).toMatchObject({
       verifyUrl: `${SECOND}/returns/guest/verify?token=sealed-v-1`,
       signInUrl: `${SECOND}/login`,
+      hasAccount: '',
+      accountSignInUrl: '',
     });
+  });
+
+  it('offers the guest’s sign-in link of that channel only to an address with an account', async () => {
+    const { dispatch, sent, deps } = harness({
+      guestVerification: {
+        id: 'v-1',
+        salesChannelId: 'ch-2',
+        email: 'filer@example.test',
+        linkExpiresAt: new Date(Date.now() + 60_000),
+        redeemedAt: null,
+      } as never,
+    });
+    deps.customers.findByEmail = vi.fn(async () => ({ id: CUSTOMER_ID, deletedAt: null, anonymizedAt: null }) as never);
+    await dispatch.dispatch({ kind: 'guest_verification', verificationId: 'v-1' });
+    expect(sent[0]!.variables).toMatchObject({ hasAccount: 'yes', accountSignInUrl: `${SECOND}/login` });
   });
 });
