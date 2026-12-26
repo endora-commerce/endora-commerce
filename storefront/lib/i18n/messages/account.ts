@@ -349,6 +349,7 @@ export const account = defineMessages({
     'account.members.manageRoles': 'Manage roles',
     'account.members.invited': 'Invitation sent.',
     'account.members.revoked': 'Invitation revoked.',
+    'account.members.roleChanged': 'Role changed.',
     'account.members.removed': 'Member removed.',
     'account.members.remove.title': 'Remove this member?',
     'account.members.remove.body':
@@ -499,6 +500,7 @@ export const account = defineMessages({
     'account.orgCart.done.approved': 'The cart was approved. Its owner can now place the order.',
     'account.orgCart.done.rejected': 'The cart was rejected. Its owner will see the reason in their cart.',
     'account.orgCart.error.CART_APPROVAL_NOT_PENDING': 'This cart is no longer awaiting approval: it has already been answered.',
+    'account.orgCart.error.CART_APPROVAL_WITHDRAWN': 'This cart is no longer waiting for approval. It was changed, or its owner no longer needs approval here.',
     'account.orgCart.error.CART_APPROVAL_SELF_APPROVE': 'You cannot approve or reject your own cart.',
     'account.orgCart.error.ORGANIZATION_PERMISSION_REQUIRED': 'Your role does not allow approving or rejecting carts.',
     'account.orgCart.error.NOT_FOUND': 'This cart does not exist or is not in your organization.',
@@ -973,6 +975,7 @@ export const account = defineMessages({
     'account.creditLimit.col.order': 'Order',
     'account.creditLimit.col.reserved': 'Reserved',
     'account.creditLimit.col.since': 'Since',
+    'account.creditLimit.placedBy': 'Placed by {name}',
     // ── issue #745: what `/quote-requests/:id?error=` and `/orders/:id?error=` say
     // (`lib/quote-requests/quote-request-errors.ts`, `lib/orders/order-errors.ts`).
     'account.quoteRequest.convertFailed': 'Could not turn the quote into an order.',
@@ -1346,6 +1349,7 @@ export const account = defineMessages({
     'account.members.manageRoles': 'Zarządzaj rolami',
     'account.members.invited': 'Zaproszenie zostało wysłane.',
     'account.members.revoked': 'Zaproszenie zostało cofnięte.',
+    'account.members.roleChanged': 'Rola została zmieniona.',
     'account.members.removed': 'Członek organizacji został usunięty.',
     'account.members.remove.title': 'Usunąć tego członka organizacji?',
     'account.members.remove.body':
@@ -1496,6 +1500,7 @@ export const account = defineMessages({
     'account.orgCart.done.approved': 'Koszyk został zaakceptowany. Jego właściciel może teraz złożyć zamówienie.',
     'account.orgCart.done.rejected': 'Koszyk został odrzucony. Jego właściciel zobaczy powód w swoim koszyku.',
     'account.orgCart.error.CART_APPROVAL_NOT_PENDING': 'Ten koszyk nie oczekuje już na akceptację: decyzja już zapadła.',
+    'account.orgCart.error.CART_APPROVAL_WITHDRAWN': 'Ten koszyk nie oczekuje już na akceptację. Został zmieniony albo jego właściciel nie potrzebuje już tu akceptacji.',
     'account.orgCart.error.CART_APPROVAL_SELF_APPROVE': 'Nie możesz zaakceptować ani odrzucić własnego koszyka.',
     'account.orgCart.error.ORGANIZATION_PERMISSION_REQUIRED': 'Twoja rola nie pozwala akceptować ani odrzucać koszyków.',
     'account.orgCart.error.NOT_FOUND': 'Ten koszyk nie istnieje albo nie należy do Twojej organizacji.',
@@ -1957,6 +1962,7 @@ export const account = defineMessages({
     'account.creditLimit.col.order': 'Zamówienie',
     'account.creditLimit.col.reserved': 'Zarezerwowano',
     'account.creditLimit.col.since': 'Od',
+    'account.creditLimit.placedBy': 'Złożone przez {name}',
     // ── issue #745
     'account.quoteRequest.convertFailed': 'Nie udało się zamienić oferty na zamówienie.',
     'account.quoteRequest.error.RFQ_EXPIRED':

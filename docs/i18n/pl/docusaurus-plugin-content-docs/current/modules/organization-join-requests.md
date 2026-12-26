@@ -93,7 +93,8 @@ zablokowany lub usunięty, gdy okno jest otwarte, zatwierdzenie jest odrzucane k
 *Wybrany oddział nie jest już dostępny*. Okno pozostaje otwarte i wczytuje miejsca ponownie.
 
 Po zatwierdzeniu kolejne żądanie osoby dotyczy już firmy lub oddziału. Nie musi się ona
-logować ponownie. Jej koszyk w organizacji prywatnej zostaje tam, gdzie był.
+logować ponownie. Produkty z jej koszyka przechodzą razem z nią, z cenami i dostępnością firmy; produkt, którego firma nie może kupić, jest pomijany i wymieniony na
+stronie koszyka.
 
 ## Kolejka operatora {#the-operators-queue}
 

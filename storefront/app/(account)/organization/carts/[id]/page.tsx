@@ -171,7 +171,7 @@ export default async function OrganizationCartPage({
         <dt className="text-muted">{t('account.common.total')}</dt>
         {/* Issue #751 — an order empties the cart it was placed from: its total is not zero, it is not here. */}
         <dd className="m-0 font-semibold">
-          {cart.status === 'completed' ? '—' : <NetMoney money={cart.total} netLabel={net} />}
+          {cart.status === 'completed' ? '—' : <NetMoney locale={locale} money={cart.total} netLabel={net} />}
         </dd>
       </dl>
 
@@ -202,10 +202,10 @@ export default async function OrganizationCartPage({
                   </td>
                   <td>{line.quantity}</td>
                   <td>
-                    <NetMoney money={line.unitPrice} netLabel={net} />
+                    <NetMoney locale={locale} money={line.unitPrice} netLabel={net} />
                   </td>
                   <td>
-                    <NetMoney money={line.lineTotal} netLabel={net} />
+                    <NetMoney locale={locale} money={line.lineTotal} netLabel={net} />
                   </td>
                 </tr>
               ))}
