@@ -942,7 +942,8 @@ issued, and the day. Closing the case clears it.
   - A case an earlier version left behind has no decision, so it is not offered there at
     first. Settle it again on the form: when the platform holds a record of its refund or
     credit, the decision is stored although the correction is refused, no money is sent, and
-    the action is then offered.
+    the action is then offered. A refund paid by hand that the platform holds no record of
+    counts as not started, so such a case is settled as a new one.
 - **When it is dropped.** If no money can have moved — the gateway definitely refused the
   refund, or `payments` refused it before asking the gateway — the decision is
   dropped and the case is settled afresh. This holds for a repeated attempt too,

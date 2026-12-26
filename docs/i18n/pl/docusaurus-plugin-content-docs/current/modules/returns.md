@@ -827,6 +827,8 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   - Sprawa pozostawiona przez wcześniejszą wersję nie ma decyzji, więc początkowo tej akcji tam nie ma.
     Rozlicz ją ponownie w formularzu: jeśli platforma ma zapis o jej zwrocie pieniędzy lub kredycie,
     decyzja zostanie zapisana mimo odmowy korekty, pieniądze nie zostaną wysłane, a akcja się pojawi.
+    Zwrot wypłacony ręcznie, o którym platforma nie ma zapisu, liczy się jako nierozpoczęty: taką sprawę
+    rozlicza się jak nową.
 - **Kiedy decyzja jest usuwana.** Jeśli pieniądze na pewno nie zostały wysłane — bramka na pewno odrzuciła zwrot
   albo moduł `payments` odrzucił go przed zapytaniem bramki — decyzja jest usuwana i sprawę rozlicza
   się od nowa. Dotyczy to także ponowionej próby, gdy moduł `payments` albo `credit_limits`
