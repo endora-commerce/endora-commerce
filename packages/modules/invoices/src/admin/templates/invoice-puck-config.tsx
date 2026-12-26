@@ -161,11 +161,11 @@ type Align = 'left' | 'center' | 'right';
  * A label of the PDF. A new block leaves it empty and prints the invoice's own label, in each of its
  * languages (issue #2556): a stored text is printed as typed, in every one of them.
  */
-function labelField(label: string, defaultKey: string) {
+function labelField(name: string, defaultKey: string) {
   return {
     type: 'custom' as const,
     render: ({ value, onChange, readOnly }: { value: unknown; onChange: (next: string) => void; readOnly?: boolean }) => (
-      <DefaultLabelField label={label} defaultKey={defaultKey} value={value} onChange={onChange} readOnly={readOnly === true} />
+      <DefaultLabelField name={name} defaultKey={defaultKey} value={value} onChange={onChange} readOnly={readOnly === true} />
     ),
   };
 }
@@ -281,11 +281,11 @@ const InvoiceHeader = invoiceSection({
     showSaleDate: radio('Show sale date'),
     showPaymentDue: radio('Show payment due'),
     showPaymentMethod: radio('Show payment method'),
-    labelIssuedAt: labelField('Issue date label', 'pdf.label.issuedAt'),
-    labelSaleDate: labelField('Sale date label', 'pdf.label.saleDate'),
-    labelPaymentDue: labelField('Payment due label', 'pdf.label.paymentDue'),
-    labelPaymentMethod: labelField('Payment method label', 'pdf.label.paymentMethod'),
-    labelKsefNumber: labelField('KSeF number label', 'pdf.label.ksefNumber'),
+    labelIssuedAt: labelField('labelIssuedAt', 'pdf.label.issuedAt'),
+    labelSaleDate: labelField('labelSaleDate', 'pdf.label.saleDate'),
+    labelPaymentDue: labelField('labelPaymentDue', 'pdf.label.paymentDue'),
+    labelPaymentMethod: labelField('labelPaymentMethod', 'pdf.label.paymentMethod'),
+    labelKsefNumber: labelField('labelKsefNumber', 'pdf.label.ksefNumber'),
     marginTop: { type: 'number', label: 'Margin top (px)' },
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
@@ -373,8 +373,8 @@ type PartiesProps = {
 const InvoiceParties = invoiceSection({
   label: 'Seller & buyer',
   fields: {
-    sellerLabel: labelField('Seller label', 'pdf.label.seller'),
-    buyerLabel: labelField('Buyer label', 'pdf.label.buyer'),
+    sellerLabel: labelField('sellerLabel', 'pdf.label.seller'),
+    buyerLabel: labelField('buyerLabel', 'pdf.label.buyer'),
     showSellerBank: radio('Show seller bank'),
     showSellerSwift: radio('Show seller SWIFT'),
     showBuyerTaxId: radio('Show buyer tax ID'),
@@ -620,7 +620,7 @@ const InvoiceVatSummary = invoiceSection({
     headerColor: createColorField({ label: 'Header text color' }),
     borderColor: createColorField({ label: 'Border color' }),
     showTotalRow: radio('Show total row'),
-    totalLabel: labelField('Total row label', 'pdf.label.total'),
+    totalLabel: labelField('totalLabel', 'pdf.label.total'),
     marginTop: { type: 'number', label: 'Margin top (px)' },
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },
@@ -744,11 +744,11 @@ const InvoiceTotals = invoiceSection({
     showOverpayment: radio('Show overpayment'),
     showGross: radio('Show gross'),
     showAmountInWords: radio('Show amount in words'),
-    labelPaid: labelField('Paid label', 'pdf.label.paid'),
-    labelAmountDue: labelField('Amount due label', 'pdf.label.amountDue'),
-    labelOverpayment: labelField('Overpayment label', 'pdf.label.overpayment'),
-    labelGross: labelField('Gross label', 'pdf.label.total'),
-    labelInWords: labelField('In words label', 'pdf.label.inWords'),
+    labelPaid: labelField('labelPaid', 'pdf.label.paid'),
+    labelAmountDue: labelField('labelAmountDue', 'pdf.label.amountDue'),
+    labelOverpayment: labelField('labelOverpayment', 'pdf.label.overpayment'),
+    labelGross: labelField('labelGross', 'pdf.label.total'),
+    labelInWords: labelField('labelInWords', 'pdf.label.inWords'),
     marginTop: { type: 'number', label: 'Margin top (px)' },
     marginBottom: { type: 'number', label: 'Margin bottom (px)' },
   },

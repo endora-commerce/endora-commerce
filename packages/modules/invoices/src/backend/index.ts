@@ -581,13 +581,13 @@ export function registerModule(ctx: ModuleContext): void {
    * until the next restart.
    */
   ctx.onBoot(() => {
-    const { invoicePdfBlockRegistry, invoices, invoiceService } = ctx.cradle<InvoicesCradle>();
+    const { invoicePdfBlockRegistry, invoices } = ctx.cradle<InvoicesCradle>();
     lazyPort<DocumentTypeRegistryPort>(ctx, 'documentTypeRegistry').register(
       createInvoiceDocumentType({
         contributed: invoicePdfBlockRegistry,
         loadAssetImage: invoices.handle.loadAssetImage,
         translate,
-        issuedLabels: (invoiceId) => invoiceService.issuedLabels(invoiceId),
+        issuedLabels: (invoiceId) => invoices.handle.invoiceService.issuedLabels(invoiceId),
       }),
     );
   });

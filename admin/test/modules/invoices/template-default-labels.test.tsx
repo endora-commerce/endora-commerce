@@ -30,7 +30,7 @@ it('an empty label shows what the PDF prints, and a typed one is kept', () => {
     { invoices: invoicesPl as Record<string, string> },
     { language: 'pl' },
   );
-  const input = screen.getByLabelText('Issue date label') as HTMLInputElement;
+  const input = screen.getByLabelText(invoicesPl['template.label.labelIssuedAt']) as HTMLInputElement;
   expect([input.value, input.placeholder]).toEqual(['', invoicesPl['pdf.label.issuedAt']]);
   fireEvent.change(input, { target: { value: 'Wystawiono' } });
   expect(onChange).toHaveBeenCalledWith('Wystawiono');
