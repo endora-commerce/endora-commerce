@@ -55,6 +55,8 @@ describe('rollback of the discount on invoice lines', () => {
 
   it('drops the column when no line holds one', async () => {
     await line('0.00');
+    // Other suites of the same worker may have issued discounted invoices.
+    await db.em().execute(`update "invoice_lines" set "discount_net" = 0 where "discount_net" <> 0`);
     await down();
     expect(await hasColumn()).toBe(false);
   });
