@@ -25,8 +25,9 @@ When you choose a payer:
   name and tax ID become read-only — the invoice is issued to the payer with its company details;
 - the totals are recalculated for the payer (VAT follows the payer, so a payer abroad or exempt
   from VAT can change the gross amount) and shown as *Totals billed to the payer*;
-- the payment methods are the ones the payer may use; a credit-limit method is offered when the
-  payer's available credit covers the total, and it is the payer's credit that is used;
+- the payment methods are the ones the payer may use; a credit-limit method uses the
+  payer's credit, and when the available credit does not cover the total, or is held in another
+  currency, the page says so and the order cannot be placed with that method;
 - delivery address and delivery methods stay yours.
 
 The order is yours: it is listed in your account with *Paid by* and the payer's name.
