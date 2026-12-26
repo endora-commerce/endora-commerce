@@ -43,7 +43,8 @@ describe('quote_requests admin search provider — descriptor', () => {
     expect(provider).toMatchObject({
       entityType: 'quote_requests.quote_request',
       moduleId: 'quote_requests',
-      requiredPermission: 'rfqs:handle',
+      // Issue #3238 — the list's gate: either code opens it.
+      requiredPermission: ['rfqs:read', 'rfqs:handle'],
       weight: 200,
       icon: 'ClipboardList',
       labelKey: 'adminSearch.group.label',
