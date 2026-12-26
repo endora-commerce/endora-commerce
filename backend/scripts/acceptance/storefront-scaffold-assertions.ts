@@ -366,6 +366,63 @@ export interface TestRunObservation {
   readonly report: string | null;
 }
 
+/** One file of vitest's JSON report, as far as it is read here; nothing in it is taken for granted. */
+interface ReportedFile {
+  name?: unknown;
+  status?: unknown;
+  message?: unknown;
+  assertionResults?: unknown;
+}
+
+/** How many failures {@link failuresIn} names, and how much of each error. */
+const FAILURES_NAMED = 10;
+const ERROR_LENGTH = 200;
+
+/**
+ * The failed tests of a report, as `file > test: first line of its error`, and how many were left
+ * out. A file that failed with no failed test in it (it did not load, or a hook threw) is named by
+ * itself. `complete` is false when a failure has no error in the report, as with a hook: the reader
+ * then still needs the output.
+ */
+function failuresIn(
+  files: readonly ReportedFile[],
+  nameOf: (path: string) => string,
+): { text: string; complete: boolean } | null {
+  const firstLine = (message: unknown): string => {
+    const line =
+      typeof message === 'string' ? (message.split('\n').find((l) => l.trim() !== '') ?? '').trim() : '';
+    return line.length > ERROR_LENGTH ? `${line.slice(0, ERROR_LENGTH)}…` : line;
+  };
+  const failures: { subject: string; error: string }[] = [];
+  for (const file of files) {
+    if (typeof file.name !== 'string') continue;
+    const name = nameOf(file.name);
+    const failed = (
+      Array.isArray(file.assertionResults)
+        ? (file.assertionResults as readonly { status?: unknown; fullName?: unknown; failureMessages?: unknown }[])
+        : []
+    ).filter((test) => test.status === 'failed');
+    for (const test of failed) {
+      failures.push({
+        subject: `${name} > ${typeof test.fullName === 'string' ? test.fullName : 'a test without a name'}`,
+        error: firstLine(Array.isArray(test.failureMessages) ? test.failureMessages[0] : undefined),
+      });
+    }
+    if (failed.length === 0 && file.status === 'failed') {
+      failures.push({ subject: `${name} (no test failed in it)`, error: firstLine(file.message) });
+    }
+  }
+  if (failures.length === 0) return null;
+  const named = failures.slice(0, FAILURES_NAMED);
+  const left = failures.length - named.length;
+  return {
+    text:
+      named.map(({ subject, error }) => (error === '' ? subject : `${subject}: ${error}`)).join(' / ') +
+      (left > 0 ? ` / and ${String(left)} more` : ''),
+    complete: named.every(({ error }) => error !== ''),
+  };
+}
+
 /**
  * A8 — the copy's own test run executes its `.tsx` tests, and is green.
  *
@@ -383,6 +440,9 @@ export interface TestRunObservation {
  * see it go. A file that was collected and ran no test is the transform failure
  * itself. A copy with no `.tsx` test is `unmeasured`, never a pass — with no
  * subject the assertion would be green over a scaffold that omitted them all.
+ *
+ * A failure names the failed tests from the report (issue #2971): the end of the output is mostly
+ * the warnings of the tools, and is shown only where the report does not say enough.
  */
 export function evaluateA8(observed: TestRunObservation): AssertionResult {
   const id = 'A8';
@@ -418,15 +478,19 @@ export function evaluateA8(observed: TestRunObservation): AssertionResult {
         'executed cannot be read from it',
     };
   }
+  const files = (parsed.testResults as readonly (ReportedFile | null)[]).filter((entry) => entry !== null);
+  const prefix = `${observed.root.replace(/\/$/, '')}/`;
+  const nameOf = (path: string): string => (path.startsWith(prefix) ? path.slice(prefix.length) : path);
+  const why = (): string => {
+    const failures = failuresIn(files, nameOf);
+    if (failures === null) return tail();
+    return failures.complete ? failures.text : `${failures.text} — ${tail()}`;
+  };
   const executed = new Set<string>();
-  for (const entry of parsed.testResults as readonly {
-    name?: unknown;
-    assertionResults?: unknown;
-  }[]) {
+  for (const entry of files) {
     if (typeof entry.name !== 'string' || !Array.isArray(entry.assertionResults)) continue;
     if (entry.assertionResults.length === 0) continue;
-    const prefix = `${observed.root.replace(/\/$/, '')}/`;
-    executed.add(entry.name.startsWith(prefix) ? entry.name.slice(prefix.length) : entry.name);
+    executed.add(nameOf(entry.name));
   }
   const silent = observed.tsxTests.filter((file) => !executed.has(file));
   const total = observed.tsxTests.length;
@@ -437,7 +501,7 @@ export function evaluateA8(observed: TestRunObservation): AssertionResult {
       detail:
         `${String(silent.length)} of ${String(total)} \`.tsx\` test files ran no test under the ` +
         `copy's own \`test\` script — ${silent.slice(0, 3).join(', ')}` +
-        `${silent.length > 3 ? ', …' : ''} — exit ${String(observed.code)}: ${tail()}`,
+        `${silent.length > 3 ? ', …' : ''} — exit ${String(observed.code)}: ${why()}`,
     };
   }
   if (observed.code !== 0) {
@@ -446,7 +510,7 @@ export function evaluateA8(observed: TestRunObservation): AssertionResult {
       state: 'fail',
       detail:
         `all ${String(total)} \`.tsx\` test files executed and the copy's test run is red — ` +
-        `exit ${String(observed.code)}: ${tail()}`,
+        `exit ${String(observed.code)}: ${why()}`,
     };
   }
   return {
