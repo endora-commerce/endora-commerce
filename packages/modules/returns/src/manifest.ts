@@ -489,6 +489,25 @@ export const manifest = defineModuleManifest({
         variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
       ],
     },
+    // Issue #3284 — sent once, when the case is settled, instead of the status e-mail.
+    {
+      code: 'return_settled',
+      name: 'Return or complaint settled (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('caseReference', 'Case reference', 'RMA-1042'),
+        variable('refundAmount', 'Refund, when nothing of it lowered a debt', 'PLN 12.13'),
+        variable('creditAmount', 'Credit, when nothing of it lowered a debt', ''),
+        variable('debtLowered', 'What lowered the debt of the order on a credit limit', ''),
+        variable('payoutAmount', 'What is left of the refund to pay out', ''),
+        variable('remainingCredit', 'What is left of the credit for future orders', ''),
+        variable('withheldAmount', 'What was withheld in total', 'PLN 2.00'),
+        variable('isReplacement', 'Settled with a replacement ("yes" or empty)', ''),
+        variable('isRepair', 'Settled with a repair ("yes" or empty)', ''),
+        variable('isSettledOutside', 'Settled outside the shop ("yes" or empty)', ''),
+        variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
+      ],
+    },
     // `specs/181-guest-complaints/` (contracts/settings-emails-events.md §2). It cannot
     // be switched off: its default declares `nonDeactivatable` (the only way in, FR-025).
     {
@@ -533,6 +552,18 @@ export const manifest = defineModuleManifest({
       variables: [
         variable('caseReference', 'Case reference', '#3F9A21C0'),
         variable('statusName', 'New status', 'Received'),
+        variable('trackingUrl', 'Private link to follow the case', 'https://shop.example.com/returns/track/…'),
+      ],
+    },
+    {
+      code: 'return_guest_settled',
+      name: 'Complaint settled (to a guest)',
+      group: 'returns',
+      variables: [
+        variable('caseReference', 'Case reference', '#3F9A21C0'),
+        variable('isReplacement', 'Settled with a replacement ("yes" or empty)', ''),
+        variable('isRepair', 'Settled with a repair ("yes" or empty)', 'yes'),
+        variable('isSettledOutside', 'Settled outside the shop ("yes" or empty)', ''),
         variable('trackingUrl', 'Private link to follow the case', 'https://shop.example.com/returns/track/…'),
       ],
     },

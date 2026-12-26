@@ -95,6 +95,7 @@ function deps(
     documents: {
       render: async () => ({ bytes: Buffer.from('%PDF-fake') }),
     } as unknown as InvoiceEmailDispatchDeps['documents'],
+    renderDebitNote: async () => Buffer.from('%PDF-fake'),
     settingsService: settings,
     getSender: () => sender,
     resolveRecipientEmail: async () => 'buyer@example.com',

@@ -166,6 +166,7 @@ page, and the admin search finds a case by it, with or without the `#`.
 | *Return or complaint received* (`return_submitted`) | the customer who filed the case | a case is filed |
 | *Message on a return or complaint* (`return_comment_added`) | the customer who filed the case | an operator posts a customer-visible comment with *Notify customer by e-mail* |
 | *Return or complaint status changed* (`return_status_entered`) | the customer who filed the case | the case enters a status marked *E-mail customer on entry* |
+| *Return or complaint settled* (`return_settled`) | the customer who filed the case | the case is settled |
 
 - **New-case recipients** — the setting `returns.new_case_recipients` on
   **Settings → Returns**, globally or per sales channel (a channel's list
@@ -190,6 +191,13 @@ page, and the admin search finds a case by it, with or without the `#`.
   Marking a status sends nothing for the cases already in it. *Authorized* and
   *Rejected* cannot be marked: they send their own e-mail, so a customer gets one
   e-mail per transition.
+- **Settlement** (issue #3284) — settling a case always sends one e-mail that says
+  how: the refund or the credit, what lowered a debt on a credit limit and what is
+  left to be paid out, a replacement, a repair, or a settlement outside the shop,
+  and what was withheld in total. It replaces the status e-mail of that transition,
+  whether or not the status is marked. It never says that a transfer was made, and
+  never carries the internal note. Moving a case to *Resolved* without settling it
+  follows the status's mark, as any other move.
 - **Return or complaint** — *Return or complaint authorized* and *Return or complaint
   rejected* name what the customer filed. Their texts choose the wording with
   `{{if isReturn}}…{{/if}}` and `{{if isComplaint}}…{{/if}}`; a text you saved yourself
@@ -219,6 +227,7 @@ page, and the admin search finds a case by it, with or without the `#`.
   | *Complaint received (to a guest)* (`return_guest_submitted`) | a guest files a case |
   | *Message on a complaint (to a guest)* (`return_guest_comment_added`) | an operator posts a visible comment with *Notify customer by e-mail* |
   | *Complaint status changed (to a guest)* (`return_guest_status_entered`) | the case enters a status marked *E-mail customer on entry* |
+  | *Complaint settled (to a guest)* (`return_guest_settled`) | the case is settled: replaced, repaired or settled outside the shop |
   | *Complaint authorized (to a guest)* (`return_guest_authorized`) | the case is authorized |
   | *Complaint rejected (to a guest)* (`return_guest_rejected`) | the case is rejected, with the reason |
   | *New tracking link for a complaint (to a guest)* (`return_guest_link_reissued`) | an operator sends a new tracking link |
@@ -798,8 +807,15 @@ What the screen and the API ask for:
 - **On the case.** Each settled line that withheld an amount shows it with its
   kind and reason, and the case shows its debit note with its number; holders
   of `invoices:read` download it from there. The admin read carries
-  `items[].deduction` and `debitNote`; the storefront's read of the case does
-  neither.
+  `items[].deduction` and `debitNote`.
+- **What the buyer sees** (issue #3284). The case page in the shop says how the
+  case was settled: the refund or the credit, a replacement, a repair, or a
+  settlement outside the shop; a guest's tracking page says the same. Each line
+  that withheld an amount shows it with its kind and **the reason the operator
+  typed**, also on cases settled earlier. Of a refused parcel it says only that the
+  parcel was not collected: the typed reason stays with the shop. The page names
+  the debit note, and links it and the corrective invoice for a buyer who may see
+  the order. The internal note of a settlement is never sent to the shop's pages.
 
 Damages are not money paid toward the order's VAT documents: the buyer paid
 them and did not get them back, but the corrective invoice credits the goods in

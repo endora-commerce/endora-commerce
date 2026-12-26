@@ -1105,9 +1105,16 @@ export class ReturnCaseService {
         returnableAtPurchase: it.orderItemId ? (returnableAtPurchase.get(it.orderItemId) ?? null) : null,
         serialNumber: it.serialNumber ?? null,
         // Issue #2787 (PR 3) — what the settlement withheld on the line, and
-        // why: the operator's, never the buyer's view.
-        ...(!opts.customerView && it.deductionKind && it.deductionAmount != null
-          ? { deduction: { kind: it.deductionKind, amount: Number(it.deductionAmount), reason: it.deductionReason ?? null } }
+        // why. The buyer reads both (issue #3284), except the operator's words
+        // about a refused parcel: its document never prints them either.
+        ...(it.deductionKind && it.deductionAmount != null
+          ? {
+              deduction: {
+                kind: it.deductionKind,
+                amount: Number(it.deductionAmount),
+                reason: opts.customerView && rc.deliveryRefused === true ? null : (it.deductionReason ?? null),
+              },
+            }
           : {}),
       })),
       comments: visibleComments.map((c) => ({
@@ -1147,11 +1154,15 @@ export class ReturnCaseService {
         surcharge: Number(rc.approvedSurchargeRefund),
       },
       consumerWithdrawal: rc.consumerWithdrawal ?? null,
-      // Issue #2787 — the refused-parcel mark, on the operator's view only.
-      ...(opts.customerView ? {} : { deliveryRefused: rc.deliveryRefused === true }),
+      // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
+      // reason something was withheld (issue #3284), and not otherwise.
+      ...(opts.customerView && !(rc.deliveryRefused === true && items.some((it) => it.deductionKind))
+        ? {}
+        : { deliveryRefused: rc.deliveryRefused === true }),
       // Issue #2787 (PR 3) — the debit note the case's damages are documented
-      // by, as the case recorded it: readable while `invoices` is off.
-      ...(!opts.customerView && rc.debitNoteOutcome
+      // by, as the case recorded it: readable while `invoices` is off. One that
+      // was not issued is the operator's to know (issue #3284).
+      ...(rc.debitNoteOutcome && (!opts.customerView || rc.debitNoteOutcome === 'issued')
         ? { debitNote: { outcome: rc.debitNoteOutcome, id: rc.debitNoteId ?? null, number: rc.debitNoteNumber ?? null } }
         : {}),
       alternativeResolutionConsent: alternativeResolutionConsentOf(rc, opts),

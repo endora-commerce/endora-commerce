@@ -1,3 +1,4 @@
+import { downloadLabelKey } from '../../lib/api/invoices';
 import type { ReactNode } from 'react';
 import type { OrderPayer, PaidOrderDetail, PaidOrderSummary } from '@endora-commerce/contracts';
 import { OrderItemsTable } from '../orders/OrderItemsTable';
@@ -90,7 +91,7 @@ export function PaidOrderDetailView({ order, locale }: { order: PaidOrderDetail;
             rel="noreferrer"
             className="btn btn--outline btn--sm"
           >
-            {format(t('account.order.downloadInvoice'), { number: inv.number })}
+            {format(t(downloadLabelKey(inv.kind)), { number: inv.number })}
           </a>
         ))}
         <LocalizedLink href="/paid-orders" className="btn btn--ghost btn--sm">

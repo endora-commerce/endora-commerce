@@ -10,7 +10,16 @@ import { caseReference } from '../../domain/case-reference.js';
 import type { GuestLinks } from '../guest/guest-tracking-link.js';
 import type { AdminBell, BellOutcome } from './admin-bell.js';
 import { customerMessageFor, trackingUrlOf, type AccountMessageCode, type GuestMessageCode } from './customer-message.js';
-import { caseLink, formatSubmittedAt, kindLabel, productList, statusNameIn, type ReturnsBundle } from './messages.js';
+import {
+  caseLink,
+  formatSubmittedAt,
+  kindLabel,
+  productList,
+  settlementVariables,
+  statusNameIn,
+  type ReturnsBundle,
+  type SettledCase,
+} from './messages.js';
 import type { RecipientList } from './recipients.js';
 
 /**
@@ -42,6 +51,8 @@ export type ReturnsNotificationJob =
   /** `specs/181-guest-complaints/` research R-3 — the verification link, after the row committed. */
   | { readonly kind: 'guest_verification'; readonly verificationId: string }
   /** 181 FR-046 — a replaced tracking link, after Command `return_case.tracking_link.reissue` committed. */
+  /** Issue #3284 — a case was settled: what became of it. */
+  | { readonly kind: 'case_settled'; readonly returnCaseId: string }
   | { readonly kind: 'guest_link_reissued'; readonly caseId: string; readonly trackingVersion: number };
 
 export interface NotificationCase {
@@ -60,6 +71,8 @@ export interface NotificationCase {
   readonly contact?: { readonly name: string; readonly email: string } | null;
   readonly personalDataErasedAt?: Date | null;
   readonly trackingVersion?: number | null;
+  /** How the case was settled (issue #3284); `null` or absent until it is. */
+  readonly settlement?: SettledCase | null;
 }
 
 export interface NotificationComment {
@@ -210,6 +223,8 @@ export class ReturnsNotificationDispatch {
         return this.commentNotify(job.returnCaseCommentId, attempt);
       case 'status_entered':
         return this.statusEntered(job, attempt);
+      case 'case_settled':
+        return this.caseSettled(job.returnCaseId, attempt);
       case 'guest_verification':
         return this.guestVerification(job.verificationId, attempt);
       case 'guest_link_reissued':
@@ -366,6 +381,43 @@ export class ReturnsNotificationDispatch {
       {
         messageId: `return_guest_status:${job.eventId}`,
         variables: { caseReference: caseReference(rc), statusName: statusNameIn(status, language) },
+      },
+    );
+    return this.finish(run, attempt);
+  }
+
+  /**
+   * Issue #3284 — how the case was settled, once per case. The shop's note about
+   * a settlement outside it is never sent: the store does not even read it.
+   */
+  private async caseSettled(returnCaseId: string, attempt?: DispatchAttempt): Promise<DispatchReport> {
+    const rc = await this.deps.store.loadCase(returnCaseId);
+    if (!rc?.settlement) return { skipped: 'gone', messages: [] };
+    const run = new Run(this.deps.log, { returnCaseId: rc.id }, attempt?.done ?? []);
+    const language = await this.deps.language(rc.salesChannelId);
+    const settled = settlementVariables(rc.settlement, language);
+    await this.toCustomer(
+      run,
+      rc,
+      language,
+      {
+        code: 'return_settled',
+        messageId: `return_settled:${rc.id}`,
+        variables: {
+          caseReference: caseReference(rc),
+          ...settled,
+          caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId), rc.id),
+        },
+      },
+      {
+        messageId: `return_guest_settled:${rc.id}`,
+        // A guest's complaint moves no money.
+        variables: {
+          caseReference: caseReference(rc),
+          isReplacement: settled.isReplacement,
+          isRepair: settled.isRepair,
+          isSettledOutside: settled.isSettledOutside,
+        },
       },
     );
     return this.finish(run, attempt);

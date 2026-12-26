@@ -88,7 +88,9 @@ function harness(over: { invoices?: Array<Record<string, unknown>>; seller?: () 
       }),
   };
   const next = vi.fn(async () => 'NK 1/DEFAULT/2026');
+  const onIssued = vi.fn();
   const service = new DebitNoteService({
+    onIssued,
     emFactory: () => em,
     orders: { findById: async (id: string) => (id === ORDER_ID ? ORDER : null) } as unknown as Pick<OrderReadPort, 'findById'>,
     numbers: () => ({ next }),
@@ -96,7 +98,7 @@ function harness(over: { invoices?: Array<Record<string, unknown>>; seller?: () 
     commandBus,
     lineProse: { translate, language: over.language ?? 'en' },
   });
-  return { service, tables, recorded, next };
+  return { service, tables, recorded, next, onIssued };
 }
 
 const input = (over: Partial<DebitNoteInput> = {}): DebitNoteInput => ({
@@ -158,12 +160,15 @@ describe('DebitNoteService (#2787, PR 3)', () => {
   });
 
   it('answers the note already issued for the case, drawing no second number', async () => {
-    const { service, tables, next } = harness();
+    const { service, tables, next, onIssued } = harness();
     const first = await service.issueForReturn(input());
     const again = await service.issueForReturn(input());
     expect(again).toEqual(first);
     expect(next).toHaveBeenCalledTimes(1);
     expect(tables.get(DebitNote)).toHaveLength(1);
+    // Issue #3284 — the buyer's e-mail follows the issue, not the retry.
+    expect(onIssued).toHaveBeenCalledTimes(1);
+    expect(onIssued).toHaveBeenCalledWith(expect.objectContaining({ id: first.id, number: first.number, total: 22.5 }));
   });
 
   it('names a note without an invoice or a correction, and a case without an RMA number', async () => {

@@ -441,3 +441,89 @@ export const RETURN_GUEST_LINK_REISSUED_DEFAULT = {
   } as Record<string, unknown>,
   languages: LANGS,
 };
+
+/**
+ * Issue #3284 — the end of the case: how it was settled, one paragraph of the
+ * sentences that apply. What is left of a refund is *to be* paid out:
+ * the e-mail never says that a transfer was made.
+ */
+const SETTLED_WITHOUT_MONEY = {
+  en: [
+    '{{if isReplacement}}We settled it by replacing the goods. {{/if}}',
+    '{{if isRepair}}We settled it by repairing the goods. {{/if}}',
+    '{{if isSettledOutside}}It was settled outside the shop. {{/if}}',
+  ],
+  pl: [
+    '{{if isReplacement}}Rozstrzygnięcie: wymiana towaru. {{/if}}',
+    '{{if isRepair}}Rozstrzygnięcie: naprawa towaru. {{/if}}',
+    '{{if isSettledOutside}}Sprawę zakończono poza sklepem. {{/if}}',
+  ],
+};
+
+export const RETURN_SETTLED_DEFAULT = {
+  defaultSubject: {
+    'en-US': 'Your case {{var caseReference}} has been settled',
+    'pl-PL': 'Zakończyliśmy Twoje zgłoszenie {{var caseReference}}',
+  } as Record<string, string>,
+  defaultContent: {
+    schema_version: 1,
+    languages: {
+      'en-US': simpleEmailBodyTree({
+        idPrefix: 'return-settled',
+        heading: 'Your case {{var caseReference}} has been settled',
+        text: [
+          [
+            '{{if refundAmount}}Your refund: {{var refundAmount}}. {{/if}}',
+            '{{if creditAmount}}Your credit for future orders: {{var creditAmount}}. {{/if}}',
+            '{{if debtLowered}}What you owe for the order on your credit limit is lower by {{var debtLowered}}. {{/if}}',
+            '{{if payoutAmount}}To be paid out to you: {{var payoutAmount}}. {{/if}}',
+            '{{if remainingCredit}}Your credit for future orders: {{var remainingCredit}}. {{/if}}',
+            ...SETTLED_WITHOUT_MONEY.en,
+            '{{if withheldAmount}}We withheld {{var withheldAmount}}. The case page says why. {{/if}}',
+          ].join(''),
+          '{{if caseUrl}}See the details in your account: {{var caseUrl}}{{/if}}',
+        ].join('\n'),
+      }),
+      'pl-PL': simpleEmailBodyTree({
+        idPrefix: 'return-settled',
+        heading: 'Zakończyliśmy zgłoszenie {{var caseReference}}',
+        text: [
+          [
+            '{{if refundAmount}}Zwrot pieniędzy: {{var refundAmount}}. {{/if}}',
+            '{{if creditAmount}}Kredyt na przyszłe zamówienia: {{var creditAmount}}. {{/if}}',
+            '{{if debtLowered}}Kwota do zapłaty za zamówienie na limicie kredytowym jest niższa o {{var debtLowered}}. {{/if}}',
+            '{{if payoutAmount}}Do wypłaty: {{var payoutAmount}}. {{/if}}',
+            '{{if remainingCredit}}Kredyt na przyszłe zamówienia: {{var remainingCredit}}. {{/if}}',
+            ...SETTLED_WITHOUT_MONEY.pl,
+            '{{if withheldAmount}}Potrąciliśmy {{var withheldAmount}}. Powód znajdziesz na stronie zgłoszenia. {{/if}}',
+          ].join(''),
+          '{{if caseUrl}}Szczegóły znajdziesz w swoim koncie: {{var caseUrl}}{{/if}}',
+        ].join('\n'),
+      }),
+    },
+  } as Record<string, unknown>,
+  languages: LANGS,
+};
+
+export const RETURN_GUEST_SETTLED_DEFAULT = {
+  defaultSubject: {
+    'en-US': 'Your complaint {{var caseReference}} has been settled',
+    'pl-PL': 'Zakończyliśmy Twoją reklamację {{var caseReference}}',
+  } as Record<string, string>,
+  defaultContent: {
+    schema_version: 1,
+    languages: {
+      'en-US': simpleEmailBodyTree({
+        idPrefix: 'return-guest-settled',
+        heading: 'Your complaint {{var caseReference}} has been settled',
+        text: [SETTLED_WITHOUT_MONEY.en.join(''), 'See the details with your private link: {{var trackingUrl}}'].join('\n'),
+      }),
+      'pl-PL': simpleEmailBodyTree({
+        idPrefix: 'return-guest-settled',
+        heading: 'Zakończyliśmy reklamację {{var caseReference}}',
+        text: [SETTLED_WITHOUT_MONEY.pl.join(''), 'Szczegóły zobaczysz przez swój prywatny link: {{var trackingUrl}}'].join('\n'),
+      }),
+    },
+  } as Record<string, unknown>,
+  languages: LANGS,
+};

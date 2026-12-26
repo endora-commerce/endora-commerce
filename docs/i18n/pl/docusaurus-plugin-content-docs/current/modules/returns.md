@@ -152,6 +152,7 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
 | *Otrzymaliśmy zwrot lub reklamację* (`return_submitted`) | klient, który złożył sprawę | po złożeniu sprawy |
 | *Wiadomość w sprawie zwrotu lub reklamacji* (`return_comment_added`) | klient, który złożył sprawę | operator dodaje komentarz widoczny dla klienta z opcją *Powiadom klienta e-mailem* |
 | *Zmiana statusu zwrotu lub reklamacji* (`return_status_entered`) | klient, który złożył sprawę | sprawa wchodzi w status oznaczony *E-mail do klienta po wejściu* |
+| *Rozliczenie zwrotu lub reklamacji* (`return_settled`) | klient, który złożył sprawę | sprawa zostaje rozliczona |
 
 - **Odbiorcy powiadomień o nowych zgłoszeniach** — ustawienie `returns.new_case_recipients` w
   **Ustawienia → Zwroty**, globalnie albo dla kanału sprzedaży (lista kanału zastępuje globalną).
@@ -173,6 +174,12 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   statusu początkowego działa tylko przy późniejszym przejściu w niego. Oznaczenie statusu niczego nie
   wysyła do spraw, które już go mają. *Authorized* i *Rejected* nie można oznaczyć: wysyłają własną
   wiadomość, więc klient dostaje jedną wiadomość na przejście.
+- **Rozliczenie** (zgłoszenie #3284) — rozliczenie sprawy zawsze wysyła jedną wiadomość, która mówi,
+  jak ją rozstrzygnięto: zwrot pieniędzy albo kredyt, kwota, o którą zmniejszył się dług na limicie
+  kredytowym, i to, co zostaje do wypłaty, wymiana, naprawa albo zakończenie poza sklepem, oraz ile
+  łącznie potrącono. Zastępuje ona wiadomość o statusie dla tego przejścia, niezależnie od oznaczenia
+  statusu. Nigdy nie mówi, że przelew został wykonany, i nigdy nie zawiera wewnętrznej notatki.
+  Przeniesienie sprawy w *Resolved* bez rozliczenia podlega oznaczeniu statusu, jak każde inne.
 - **Zwrot czy reklamacja** — *Akceptacja zwrotu lub reklamacji* i *Odrzucenie zwrotu lub
   reklamacji* nazywają to, co zgłosił klient. Ich teksty wybierają słowa przez
   `{{if isReturn}}…{{/if}}` i `{{if isComplaint}}…{{/if}}`; tekst zapisany przez Ciebie
@@ -200,6 +207,7 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   | *Otrzymaliśmy reklamację (do gościa)* (`return_guest_submitted`) | gość składa sprawę |
   | *Wiadomość w sprawie reklamacji (do gościa)* (`return_guest_comment_added`) | operator dodaje widoczny komentarz z opcją *Powiadom klienta e-mailem* |
   | *Zmiana statusu reklamacji (do gościa)* (`return_guest_status_entered`) | sprawa wchodzi w status oznaczony *E-mail do klienta po wejściu* |
+  | *Rozliczenie reklamacji (do gościa)* (`return_guest_settled`) | sprawa zostaje rozliczona: wymiana, naprawa albo zakończenie poza sklepem |
   | *Reklamacja autoryzowana (do gościa)* (`return_guest_authorized`) | sprawa zostaje autoryzowana |
   | *Reklamacja odrzucona (do gościa)* (`return_guest_rejected`) | sprawa zostaje odrzucona, z powodem |
   | *Nowy link do śledzenia reklamacji (do gościa)* (`return_guest_link_reissued`) | operator wysyła nowy link do śledzenia |
@@ -707,8 +715,14 @@ Czego wymagają ekran i API:
   Nota nigdy nie jest wystawiana dwa razy dla jednej sprawy.
 - **Na sprawie.** Każda rozliczona pozycja, która zatrzymała kwotę, pokazuje ją z rodzajem i
   powodem, a sprawa pokazuje swoją notę księgową z numerem; posiadacze `invoices:read` pobierają ją
-  stamtąd. Odczyt administracyjny zawiera `items[].deduction` i `debitNote`; odczyt sprawy w
-  storefroncie nie zawiera żadnego z nich.
+  stamtąd. Odczyt administracyjny zawiera `items[].deduction` i `debitNote`.
+- **Co widzi kupujący** (zgłoszenie #3284). Strona sprawy w sklepie podaje, jak ją rozstrzygnięto:
+  zwrot pieniędzy albo kredyt, wymiana, naprawa albo zakończenie poza sklepem; strona śledzenia
+  gościa podaje to samo. Każda pozycja, na której coś potrącono, pokazuje kwotę, jej rodzaj i
+  **powód wpisany przez operatora**, także w sprawach rozliczonych wcześniej. O nieodebranej
+  przesyłce strona mówi tylko tyle, że nie została odebrana: wpisany powód zostaje w sklepie. Strona
+  podaje numer noty księgowej, a kupującemu, który może zobaczyć zamówienie, daje linki do noty i do
+  faktury korygującej. Wewnętrzna notatka rozliczenia nigdy nie trafia na strony sklepu.
 
 Odszkodowanie nie jest zapłatą na poczet dokumentów VAT zamówienia: kupujący je zapłacił i nie
 dostał go z powrotem, ale faktura korygująca uznaje towar w całości, a odszkodowanie rozlicza nota

@@ -281,6 +281,90 @@ describe('status_entered', () => {
   });
 });
 
+/** Issue #3284 — one e-mail says how the case was settled; the shop's own note is not even in the case it reads. */
+describe('case_settled', () => {
+  const JOB = { kind: 'case_settled', returnCaseId: CASE_ID } as const;
+  const settled = (over: Partial<NonNullable<NotificationCase['settlement']>> = {}): NonNullable<NotificationCase['settlement']> => ({
+    resolutionType: 'refund',
+    currency: 'PLN',
+    total: '15.00',
+    creditDebt: null,
+    withheld: [],
+    ...over,
+  });
+  const NOTHING = {
+    refundAmount: '',
+    creditAmount: '',
+    debtLowered: '',
+    payoutAmount: '',
+    remainingCredit: '',
+    withheldAmount: '',
+    isReplacement: '',
+    isRepair: '',
+    isSettledOutside: '',
+  };
+  const plain = (vars: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v).replace(/\s/g, ' ')]));
+
+  it.each([
+    ['a refund and what was withheld', settled({ withheld: ['9.60', '0.40'] }), { refundAmount: '15,00 zł', withheldAmount: '10,00 zł' }],
+    ['a credit', settled({ resolutionType: 'credit' }), { creditAmount: '15,00 zł' }],
+    [
+      'a refund that lowered a debt, and the part to pay out',
+      settled({ creditDebt: { lowered: '10.00', rest: '5.00' } }),
+      { debtLowered: '10,00 zł', payoutAmount: '5,00 zł' },
+    ],
+    ['a refund that only lowered a debt', settled({ creditDebt: { lowered: '15.00', rest: '0.00' } }), { debtLowered: '15,00 zł' }],
+    [
+      'a credit that lowered a debt',
+      settled({ resolutionType: 'credit', creditDebt: { lowered: '10.00', rest: '5.00' } }),
+      { debtLowered: '10,00 zł', remainingCredit: '5,00 zł' },
+    ],
+    ['a replacement', settled({ resolutionType: 'replacement', total: '0.00' }), { isReplacement: 'yes' }],
+    ['a repair', settled({ resolutionType: 'repair', total: '0.00' }), { isRepair: 'yes' }],
+    ['a settlement outside the shop', settled({ resolutionType: 'settled_outside', total: '0.00' }), { isSettledOutside: 'yes' }],
+  ])('says %s, and nothing else', async (_name, settlement, said) => {
+    const { dispatch, sent } = harness({ rc: baseCase({ settlement }) });
+    await dispatch.dispatch(JOB);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ code: 'return_settled', to: 'filer@example.test', messageId: `return_settled:${CASE_ID}` });
+    expect(plain(sent[0]!.variables)).toEqual({
+      ...NOTHING,
+      ...said,
+      caseReference: '#3F9A21C0',
+      caseUrl: `https://shop.example/returns/${CASE_ID}`,
+    });
+  });
+
+  it('sends a guest the twin, with the tracking link and no amount', async () => {
+    const { dispatch, sent } = harness({
+      rc: baseCase({
+        customerAccountId: null,
+        organizationId: null,
+        orderId: null,
+        trackingVersion: 2,
+        contact: { name: 'Ola', email: 'guest@example.test' },
+        settlement: settled({ resolutionType: 'repair', total: '0.00' }),
+      } as Partial<NotificationCase>),
+    });
+    await dispatch.dispatch(JOB);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      code: 'return_guest_settled',
+      to: 'guest@example.test',
+      messageId: `return_guest_settled:${CASE_ID}`,
+      variables: { isRepair: 'yes', isReplacement: '', isSettledOutside: '', trackingUrl: expect.stringContaining('/returns/track/') },
+    });
+    expect(sent[0]!.variables).not.toHaveProperty('refundAmount');
+  });
+
+  it('sends nothing for a case that is not settled', async () => {
+    const { dispatch, send } = harness();
+    expect((await dispatch.dispatch(JOB)).skipped).toBe('gone');
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
 /**
  * Issue #3206 — a shop with two channels on two hosts: every link a buyer gets is on the
  * host of the case's own channel.

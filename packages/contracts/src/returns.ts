@@ -204,6 +204,8 @@ export const returnCaseItemSchema = z.object({
    * was a fee or damages, how much, and why. Absent when nothing was withheld,
    * on an open case, and on a line settled before 0.117.0, whose withheld
    * amount is a fee. Optional on the wire, so an older producer still parses.
+   * The buyer reads it too (issue #3284), without the reason of a refused
+   * parcel: the buyer's page says one fixed sentence for it.
    */
   deduction: returnCaseItemDeductionSchema.optional(),
 });
@@ -476,7 +478,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * the case is settled. Before the order's first VAT invoice those goods stay
    * off it and no correction follows; once an invoice covers them, the
    * correction says the parcel was refused. Optional on the wire, so an older
-   * producer still parses; absent reads as `false`.
+   * producer still parses; absent reads as `false`. The buyer's view carries it
+   * only when something was withheld for it (issue #3284).
    */
   deliveryRefused: z.boolean().optional(),
   /**
@@ -484,6 +487,7 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * (with its id and number), failed, or not issued because `invoices` was off
    * (`unavailable`). Absent on a case that withheld no damages. The number is
    * the one the case recorded, so the screen answers while `invoices` is off.
+   * The buyer's view has an issued one only (issue #3284).
    */
   debitNote: z
     .object({ outcome: debitNoteOutcomeSchema, id: uuidSchema.nullable(), number: z.string().nullable() })
@@ -867,6 +871,11 @@ export const guestCaseViewSchema = z.object({
    * text, not a staff note (owner ruling O-1, 2026-11-16; FR-041). `null` when there is none.
    */
   rejectionReason: z.string().nullable(),
+  /**
+   * Issue #3284 — how the case was settled, `null` until it is; the operator's note of it is
+   * never here. Optional on the wire, so an older producer still parses.
+   */
+  resolutionType: resolutionTypeSchema.nullable().optional(),
 });
 export type GuestCaseView = z.infer<typeof guestCaseViewSchema>;
 

@@ -22,6 +22,8 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { LoadAssetImage } from './pdf-components/embed-logo-images.js';
 import { InvoiceNumberGenerator, createSettingsPatternResolver } from './services/invoice-number-generator.js';
 import { DebitNoteService } from './services/debit-note-service.js';
+import { renderDebitNotePdf } from './pdf-components/debit-note-pdf.js';
+import { Invoice } from './entities/invoice.entity.js';
 import { INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
 import { supportedLanguageOf } from '@endora-commerce/contracts';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
@@ -193,6 +195,9 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     { translate: options.translate },
     createOrderReturnsLock(options.emFactory),
   );
+  // The language the documents are written in: a debit note, and its lines.
+  const lineLanguage = supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
+  const debitNoteProse = { translate: options.translate, language: lineLanguage };
   // T118c — built unconditionally. The three inputs used to be optional bridge
   // members, so a composition that supplied two of the three got no dispatcher
   // at all and every issued invoice answered `not_sent` / `no_sender` — a
@@ -202,6 +207,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     orderReadPort: options.orderReadPort,
     invoiceService,
     documents: options.documents,
+    renderDebitNote: async (note) => Buffer.from(await renderDebitNotePdf(note, debitNoteProse)),
     settingsService: options.settingsService,
     getSender: options.getTransactionalEmailSender,
     resolveRecipientEmail: options.resolveRecipientEmail,
@@ -209,7 +215,9 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     ...(options.channelUrlFactsFor ? { channelUrlFactsFor: options.channelUrlFactsFor } : {}),
   });
   emailOnReadyHolder.dispatch = async (invoiceId) => {
-    await emailDispatcher.dispatch(invoiceId);
+    const ready = await options.emFactory().findOne(Invoice, { id: invoiceId });
+    if (ready?.kind === 'correction') await emailDispatcher.correctionIssued(invoiceId);
+    else await emailDispatcher.dispatch(invoiceId);
   };
 
   // FR-002 — the auto-issue reactor. `backend.ts` registers it through
@@ -226,14 +234,22 @@ export function invoicesModule(options: InvoicesModuleOptions): {
   // Issue #2787 (PR 3) — the debit notes damages withheld on returns are
   // documented by: numbered by the same generator, its lines named in the
   // document's language.
-  const lineLanguage = supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
   const debitNoteService = new DebitNoteService({
     emFactory: options.emFactory,
     orders: options.orderReadPort,
     numbers: () => numberGenerator,
     sellerSettings,
     commandBus: options.commandBus,
-    lineProse: { translate: options.translate, language: lineLanguage },
+    lineProse: debitNoteProse,
+    // Issue #3284 — not awaited: a settlement does not wait for a mail server.
+    onIssued: (note) => {
+      emailDispatcher.debitNoteIssued(note).catch((error: unknown) => {
+        console.warn('[invoices] the debit note e-mail was not sent', {
+          debitNoteId: note.id,
+          error: error instanceof Error ? error.message : error,
+        });
+      });
+    },
   });
 
   const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings);
@@ -260,7 +276,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       emailDispatcher,
       resolveAdminUserId: options.resolveAdminUserId,
       debitNotes: debitNoteService,
-      debitNoteProse: { translate: options.translate, language: lineLanguage },
+      debitNoteProse,
     });
     await registerInvoicesCustomerRoutes(app, {
       emFactory: options.emFactory,
@@ -272,6 +288,8 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       organizationPermissions: options.organizationPermissions,
       invoiceService,
       transferDetails,
+      debitNotes: debitNoteService,
+      debitNoteProse,
       documents: options.documents,
     });
   };
