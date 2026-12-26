@@ -186,7 +186,7 @@
   "categories.success.create": "Kategoria utworzona.",
   "categories.success.save": "Zapisano.",
   "categories.success.delete": "Usunięto.",
-  "categories.deleteConfirm": "Usunąć kategorię „{name}”?",
+  "categories.deleteConfirm": "Usunąć kategorię „{name}”? Jej produkty zostaną w katalogu. Jeśli cennik ma ceny dla tej kategorii, nadal będą one obowiązywać dla tych produktów; aby to zmienić, usuń linie tej kategorii z cennika.",
   "categories.loading": "Wczytywanie…",
   "categories.empty": "Brak kategorii.",
   "categories.column.category": "Kategoria",

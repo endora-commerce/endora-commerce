@@ -572,7 +572,10 @@ export const priceBookRowSchema = z.object({
   maxQuantity: POSITIVE_INT.nullable(),
   price: priceBookRowPriceSchema,
   inactiveReason: priceBookRowInactiveReasonSchema.nullable(),
-  /** The product, variant or category the row names no longer exists (G2). */
+  /**
+   * The product, variant or category the row names was deleted (G2). A row for a deleted category
+   * goes on pricing the products assigned to it, so `inactiveReason` stays `null` for it (#3325).
+   */
   targetDeleted: z.boolean(),
   labels: priceBookRowLabelsSchema,
   naturalKey: priceBookNaturalKeySchema,
