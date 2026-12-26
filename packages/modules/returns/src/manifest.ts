@@ -460,6 +460,7 @@ export const manifest = defineModuleManifest({
         variable('linkValidMinutes', 'Minutes the link stays valid', '60'),
         variable('hasAccount', 'The address belongs to a customer account ("yes" or empty)', ''),
         variable('signInUrl', 'Sign-in page', 'https://shop.example.com/login'),
+        variable('accountSignInUrl', 'Sign-in page, only when the address belongs to a customer account', ''),
       ],
     },
     // The guest twins of the account e-mails (research R-7): each carries the private

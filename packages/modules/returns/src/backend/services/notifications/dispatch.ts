@@ -405,6 +405,7 @@ export class ReturnsNotificationDispatch {
         linkValidMinutes: String(GUEST_VERIFICATION_LINK_VALID_MINUTES),
         hasAccount: hasAccount ? 'yes' : '',
         signInUrl: `${base}/login`,
+        accountSignInUrl: hasAccount ? `${base}/login` : '',
       },
       meta: { verificationId: row.id, kind: 'return_guest_verification' },
     });

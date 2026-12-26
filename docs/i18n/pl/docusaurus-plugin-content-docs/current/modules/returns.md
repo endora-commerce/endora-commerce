@@ -209,6 +209,9 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   podaje organizacji; wpis w dzwonku dla sprawy gościa trafia tylko do administratorów, którzy
   mogą widzieć sprawy gości. Po usunięciu danych osobowych gościa nic więcej nie jest do niego
   wysyłane.
+  Link w każdej z tych wiadomości jest przyciskiem, a wersja tekstowa podaje sam adres. Treść
+  zapisana przez operatora pozostaje bez zmian: dodaj do niej przycisk, którego adresem jest
+  `{{var trackingUrl}}` (`{{var verifyUrl}}` w potwierdzeniu adresu).
 - **Doręczanie** — wiadomości i wpisy w dzwonku są wysyłane z kolejki `returns-notifications` po
   zapisaniu czynności, która je wywołała, więc nigdy jej nie spowalniają, nie przerywają ani nie
   cofają. Nieudana wysyłka jest ponawiana; wiadomość, która już wyszła, nie jest wysyłana drugi raz.

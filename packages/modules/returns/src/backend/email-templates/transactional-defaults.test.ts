@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { renderEmailHtml } from '@endora-commerce/email-components/render/render-email-html';
+import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
+import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
 import { renderDirectives } from '@endora-commerce/email-components/directives/directive-engine';
 import { buildReturnAuthorizedEmail } from './return-authorized.js';
 import { buildReturnRejectedEmail } from './return-rejected.js';
 import {
   RETURN_AUTHORIZED_DEFAULT,
   RETURN_COMMENT_ADDED_DEFAULT,
+  RETURN_GUEST_AUTHORIZED_DEFAULT,
+  RETURN_GUEST_COMMENT_ADDED_DEFAULT,
+  RETURN_GUEST_LINK_REISSUED_DEFAULT,
+  RETURN_GUEST_REJECTED_DEFAULT,
+  RETURN_GUEST_STATUS_ENTERED_DEFAULT,
+  RETURN_GUEST_SUBMITTED_DEFAULT,
   RETURN_GUEST_VERIFICATION_DEFAULT,
   RETURN_NEW_CASE_DEFAULT,
   RETURN_REJECTED_DEFAULT,
@@ -31,6 +40,13 @@ const DECLARED: Record<string, { defaults: typeof RETURN_NEW_CASE_DEFAULT; varia
 };
 
 const LANGUAGES = ['en-US', 'pl-PL'];
+const LINK = 'https://shop.test/returns/track/token-1';
+
+/** Both parts of a default body as they are sent, the shared header and footer left out. */
+function renderBody(defaults: { defaultContent: Record<string, unknown> }, language: string, context: Record<string, string>) {
+  const tree = (defaults.defaultContent as { languages: Record<string, PuckDataTree> }).languages[language]!;
+  return { html: renderDirectives(renderEmailHtml(tree), context), text: renderDirectives(renderEmailText(tree), context) };
+}
 
 /** Every `{{var x}}` and `{{if x}}` a text names. */
 function namedVariables(text: string): Set<string> {
@@ -70,7 +86,7 @@ describe.each(Object.entries(DECLARED))('%s', (_code, { defaults, variables }) =
  */
 describe('return_guest_verification', () => {
   const defaults = RETURN_GUEST_VERIFICATION_DEFAULT;
-  const variables = ['verifyUrl', 'linkValidMinutes', 'hasAccount', 'signInUrl'];
+  const variables = ['verifyUrl', 'linkValidMinutes', 'hasAccount', 'accountSignInUrl'];
 
   it('ships a subject and a body in en-US and pl-PL', () => {
     expect(Object.keys(defaults.defaultSubject).sort()).toEqual(LANGUAGES);
@@ -85,12 +101,15 @@ describe('return_guest_verification', () => {
     for (const language of LANGUAGES) expect(JSON.stringify(languages[language])).toContain('{{var verifyUrl}}');
   });
 
-  it('puts the sign-in sentence only inside the account condition', () => {
-    const text = JSON.stringify(defaults);
-    expect(text.split('{{var signInUrl}}')).toHaveLength(3);
-    for (const match of text.matchAll(/\{\{var signInUrl\}\}/g)) {
-      const before = text.slice(0, match.index);
-      expect(before.lastIndexOf('{{if hasAccount}}')).toBeGreaterThan(before.lastIndexOf('{{/if}}'));
+  it('offers to sign in only to an address that belongs to an account', () => {
+    const page = 'https://shop.test/login';
+    for (const language of LANGUAGES) {
+      const withAccount = renderBody(defaults, language, { verifyUrl: LINK, hasAccount: 'yes', accountSignInUrl: page });
+      const without = renderBody(defaults, language, { verifyUrl: LINK, hasAccount: '', accountSignInUrl: '' });
+      expect(withAccount.html).toContain(`href="${page}"`);
+      expect(withAccount.text).toContain(page);
+      expect(without.html.match(/<a /g)).toHaveLength(1);
+      expect(without.text).not.toMatch(/customer account|konta klienta|Sign in|Zaloguj/);
     }
   });
 
@@ -144,5 +163,27 @@ describe('the accepted and declined e-mails name the kind of the case (#3347)', 
     expect(rejected.subject).toBe('Your complaint was declined');
     expect(`${accepted.text}${rejected.text}`).not.toContain('return request');
     expect(buildReturnAuthorizedEmail({ ...base, rmaNumber: 'RMA-7', kind: 'return' }).subject).toBe('Your return RMA-7 was approved');
+  });
+});
+
+/** Issue #3361 — a guest's only way back is a link, so it is one to click, and a bare address in the plain text. */
+describe('the links in the e-mails to a guest (#3361)', () => {
+  it.each([
+    ['return_guest_verification', RETURN_GUEST_VERIFICATION_DEFAULT, 'verifyUrl'],
+    ['return_guest_submitted', RETURN_GUEST_SUBMITTED_DEFAULT, 'trackingUrl'],
+    ['return_guest_comment_added', RETURN_GUEST_COMMENT_ADDED_DEFAULT, 'trackingUrl'],
+    ['return_guest_status_entered', RETURN_GUEST_STATUS_ENTERED_DEFAULT, 'trackingUrl'],
+    ['return_guest_authorized', RETURN_GUEST_AUTHORIZED_DEFAULT, 'trackingUrl'],
+    ['return_guest_rejected', RETURN_GUEST_REJECTED_DEFAULT, 'trackingUrl'],
+    ['return_guest_link_reissued', RETURN_GUEST_LINK_REISSUED_DEFAULT, 'trackingUrl'],
+  ])('%s', (_code, defaults, variable) => {
+    for (const language of LANGUAGES) {
+      const { html, text } = renderBody(defaults, language, { [variable]: LINK });
+      const links = [...html.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/g)];
+      expect(links.map((link) => link[1])).toEqual([LINK]);
+      expect(links[0]![2]).toMatch(/^\p{L}[\p{L} ]+$/u);
+      expect(html.replace(/<[^>]+>/g, '')).not.toContain(LINK);
+      expect(text).toContain(LINK);
+    }
   });
 });

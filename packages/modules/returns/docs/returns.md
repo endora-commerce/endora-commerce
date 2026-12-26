@@ -227,6 +227,9 @@ page, and the admin search finds a case by it, with or without the `#`.
   *New return or complaint* e-mail to the shop names a guest as `{name} (guest)` and
   no organization; the bell entry for a guest case goes only to administrators who may
   see guest cases. Once a guest's personal data is erased, nothing more is sent to them.
+  The link in each of these e-mails is a button, and the plain text part gives its bare
+  address. A text an operator saved is not changed: add a button to it, with
+  `{{var trackingUrl}}` as its address (`{{var verifyUrl}}` in the verification).
 - **Delivery** — the e-mails and the bell entries are sent from the
   `returns-notifications` queue after the action that triggered them was saved, so
   they never slow down, fail or undo it. A failed send is retried; a message that
