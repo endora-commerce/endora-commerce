@@ -136,26 +136,45 @@ describe('POST /api/v1/organizations/invitations/inspect', () => {
   });
 });
 
-/** The per-address ceiling: 20 inspections per 10 minutes, on a harness with the limiter on. */
-describe('POST /api/v1/organizations/invitations/inspect — per-address limit', () => {
+/**
+ * The per-visitor ceiling: 60 inspections per 10 minutes, counted on the visitor's address. The
+ * storefront's server asks while it renders the page and forwards the visitor's address as
+ * `x-forwarded-for`; with the storefront trusted as a proxy, two visitors behind it count apart,
+ * so one office's colleagues do not share a single allowance with every other visitor.
+ */
+describe('POST /api/v1/organizations/invitations/inspect — per-visitor limit', () => {
+  const STOREFRONT_PEER = '10.20.30.40';
   let h: BackendServerHandle;
 
   beforeAll(async () => {
-    h = await setupBackendServer({ enableRateLimit: true });
+    const previous = process.env['TRUSTED_PROXY_ADDRESSES'];
+    process.env['TRUSTED_PROXY_ADDRESSES'] = STOREFRONT_PEER;
+    try {
+      h = await setupBackendServer({ enableRateLimit: true });
+    } finally {
+      if (previous === undefined) delete process.env['TRUSTED_PROXY_ADDRESSES'];
+      else process.env['TRUSTED_PROXY_ADDRESSES'] = previous;
+    }
   }, 120_000);
 
   afterAll(async () => {
     await teardownBackendServer(h);
   });
 
-  const from = (remoteAddress: string) =>
-    h.app.inject({ method: 'POST', url: INSPECT, remoteAddress, payload: { token: 'no-such-token' } });
+  const from = (visitor: string) =>
+    h.app.inject({
+      method: 'POST',
+      url: INSPECT,
+      remoteAddress: STOREFRONT_PEER,
+      headers: { 'x-forwarded-for': visitor },
+      payload: { token: 'no-such-token' },
+    });
 
-  it('the 21st inspection from one address within the window is 429; another address is unaffected', async () => {
+  it('the 61st inspection by one visitor within the window is 429; another visitor behind the same storefront is unaffected', async () => {
     const statuses: number[] = [];
-    for (let i = 0; i < 21; i += 1) statuses.push((await from('198.51.100.40')).statusCode);
-    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(200));
-    expect(statuses[20]).toBe(429);
+    for (let i = 0; i < 61; i += 1) statuses.push((await from('198.51.100.40')).statusCode);
+    expect(statuses.slice(0, 60)).toEqual(Array(60).fill(200));
+    expect(statuses[60]).toBe(429);
     expect(((await from('198.51.100.40')).json() as { error: { code: string } }).error.code).toBe('RATE_LIMITED');
     expect((await from('198.51.100.41')).statusCode).toBe(200);
   });
