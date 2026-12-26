@@ -1121,7 +1121,8 @@ export const closedCaseRefundSchema = z.object({
       /** The administrator's name; `null` when it is not known any more. */
       by: z.string().nullable(),
       at: isoDateTimeSchema,
-      reason: z.string(),
+      /** `null` once the customer's data was erased. */
+      reason: z.string().nullable(),
       /** Of a refund that was made: the provider's reference and its day. */
       reference: z.string().nullable(),
       date: calendarDateSchema.nullable(),
@@ -1657,6 +1658,13 @@ export interface PaymentRefundPort {
    * taken once.
    */
   stateMade(idempotencyKey: string, made: { externalReference: string; refundedOn: string; reason?: string }): Promise<boolean>;
+  /**
+   * Issue #3419 — clear the reasons stated under these keys, because the data of
+   * the customers they are about was erased. The outcome, who stated it, when,
+   * and the provider's reference stay. Answers how many were cleared; a repeat
+   * clears none.
+   */
+  eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number>;
 }
 
 /**
@@ -1689,8 +1697,11 @@ export interface PaymentRefundRecordView {
   askedAt?: string;
   /** Issue #3419 — on a `pending` refund: see {@link reportedOnOtherPaymentsSchema}. Absent: nothing. */
   reportedOnOtherPayments?: Array<{ amount: number; currency: string }>;
-  /** Issue #3419 — what an operator stated with a reason, once the case had ended. For administrators only. */
-  statement?: { by: string | null; at: string; reason: string; externalReference?: string; refundedOn?: string };
+  /**
+   * Issue #3419 — what an operator stated with a reason, once the case had ended.
+   * For administrators only. `reason` is `null` once it was erased.
+   */
+  statement?: { by: string | null; at: string; reason: string | null; externalReference?: string; refundedOn?: string };
 }
 
 /**

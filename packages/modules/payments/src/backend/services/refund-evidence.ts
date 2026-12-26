@@ -26,10 +26,17 @@ export async function othersAgainst(
   return rows.filter((r) => !r.paymentId || !elsewhere.has(r.paymentId));
 }
 
+/** What is kept of a statement on its record; `reason` is `null` once the customer's data was erased. */
+export interface RecordedStatement {
+  by: string | null;
+  at: string;
+  reason: string | null;
+}
+
 /** What an operator stated of the refund with a reason (issue #3419); `null` when nobody did. */
 export function statementOf(record: Pick<PaymentRefundRecord, 'result'>): PaymentRefundRecordView['statement'] | null {
   const details = record.result?.providerDetails;
-  const stated = details?.['statement'] as { by: string | null; at: string; reason: string } | undefined;
+  const stated = details?.['statement'] as RecordedStatement | undefined;
   if (!stated) return null;
   return {
     ...stated,

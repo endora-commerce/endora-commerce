@@ -535,6 +535,7 @@
   "detail.closedRefund.made": "Klient dostał pieniądze ponad to, jak zakończyła się ta sprawa. Zwrot {amount} wykonano (numer u operatora: {reference}), a sprawa zakończyła się tak: {settledAs}. Odzyskaj pieniądze poza platformą.",
   "detail.closedRefund.notMade": "Zwrotu {amount}, o który poproszono bramkę płatności, nie wykonano.",
   "detail.closedRefund.stated": "Oświadczenie: {by}, {at}. Powód: {reason}",
+  "detail.closedRefund.statedErased": "Oświadczenie: {by}, {at}. Powód usunięto razem z danymi klienta.",
   "detail.closedRefund.check": "Znajdź ten zwrot u operatora płatności, a potem oświadcz, co widzisz.",
   "detail.closedRefund.stateNotMade": "Zwrotu nie wykonano",
   "detail.closedRefund.stateMade": "Zwrot wykonano",

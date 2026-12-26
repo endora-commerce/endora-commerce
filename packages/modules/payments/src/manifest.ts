@@ -200,6 +200,8 @@ export const manifest = defineModuleManifest({
   // it has no admin screen of its own — so the directory and this declaration
   // arrive together.
   i18n: { bundlesDir: 'i18n' },
+  /** Issue #3419 — why an operator stated the outcome of a refund, cleared with the customer's data. */
+  erasureActions: ['payment.erase_refund_statement_reason'],
   docs: { dir: 'docs' },
   // Feature 047 — admin-editable transactional email owned by this module.
   transactionalEmails: [

@@ -198,6 +198,8 @@ it was not (`stateNotMade`, `payment.refund_stated_not_made`). The second is not
 taken while the provider has reported a refund that may be this one. On a return
 that has ended the operator states it once, with a reason, which is kept on the
 refund's record with who and when and never in the audit log (see *Returns*).
+`returns` has the reason cleared when the customer's data is erased
+(`eraseStatementReasons`, audited as `payment.erase_refund_statement_reason`).
 
 None of this needs the gateway's module. While it is switched off or uninstalled,
 a refund already made is still answered from its record. A pending one of an

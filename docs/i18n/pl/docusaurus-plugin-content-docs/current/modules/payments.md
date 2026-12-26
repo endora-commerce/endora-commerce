@@ -177,7 +177,8 @@ oświadczy przy zwrocie towaru, co się z nim stało: że go wykonano, z numerem
 (`stateNotMade`, `payment.refund_stated_not_made`). To drugie nie jest przyjmowane, dopóki operator
 płatności zgłasza zwrot, który może być właśnie tym. W sprawie, która się zakończyła, pracownik składa
 oświadczenie raz, z powodem. Powód, osoba i data zostają przy zapisie zwrotu, a powód nigdy nie trafia do
-dziennika audytu (zob. *Zwroty*).
+dziennika audytu (zob. *Zwroty*). Moduł `returns` każe usunąć powód razem z danymi klienta
+(`eraseStatementReasons`, w dzienniku audytu `payment.erase_refund_statement_reason`).
 
 Do niczego z tego nie jest potrzebny moduł bramki. Gdy jest wyłączony lub odinstalowany, zwrot już
 wykonany nadal jest odczytywany z zapisu. Oczekujący zwrot odinstalowanej bramki pozostaje oczekujący i nie

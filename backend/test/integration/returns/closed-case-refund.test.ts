@@ -9,6 +9,7 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
+import type { ReturnsMaintenanceJobDeps } from '../../../../packages/modules/returns/src/backend/workers/returns-maintenance-worker.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 
 const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
@@ -233,5 +234,62 @@ describe('returns — the unconfirmed refund of a case that has ended (#3419)', 
       });
     }
     expect(await read(id)).toMatchObject({ outcome: 'unconfirmed' });
+  });
+
+  /** The case filed by an account of its own, so erasing that account reaches no other case. */
+  async function statedCase() {
+    const { id, orderId } = await closedCase();
+    const [account] = await sql(
+      `insert into customer_accounts (id, organization_id, email, password_hash, first_name, last_name, created_at, updated_at)
+       select gen_random_uuid(), organization_id, ?, password_hash, 'Issue', '3419', now(), now() from customer_accounts limit 1 returning id`,
+      [`${randomUUID()}@closed-case.test`],
+    );
+    const customerAccountId = account!['id'] as string;
+    await sql('update return_cases set customer_account_id = ? where id = ?', [customerAccountId, id]);
+    expect((await state(id, { outcome: 'made', reference: 're_kept', date: TODAY, reason: REASON })).statusCode).toBe(200);
+    return { id, orderId, customerAccountId };
+  }
+  const erase = (customerAccountId: string) =>
+    h.container.resolve<{ eraseForAccount(id: string): Promise<number> }>('returnsErasureService').eraseForAccount(customerAccountId);
+  const maintenance = () => h.container.resolve<ReturnsMaintenanceJobDeps>('returnsMaintenanceDeps').refundStatements;
+  const recordOf = async (id: string) => JSON.stringify(await sql('select result from payment_refund_records where idempotency_key = ?', [id]));
+
+  it('clears the reason with the customer’s data, keeps the rest of the statement, and stays stated once', async () => {
+    const { id, orderId, customerAccountId } = await statedCase();
+    await erase(customerAccountId);
+    expect(await recordOf(id)).not.toContain(REASON);
+    expect(await read(id)).toMatchObject({
+      outcome: 'made',
+      statement: { by: expect.stringMatching(/\w/), at: expect.any(String), reason: null, reference: 're_kept', date: TODAY },
+    });
+    expect(errorOf(await state(id, { outcome: 'not_made', reason: REASON })).details).toMatchObject({ code: 'already_stated' });
+    await expect(refund(orderId, 100)).rejects.toMatchObject({ details: { maximum: '50.00' } });
+    const entries = await sql(
+      `select state_before as before, state_after as after from audit_log_entries
+        where action = 'payment.erase_refund_statement_reason' and state_after->>'idempotencyKey' = ?`,
+      [id],
+    );
+    expect(entries).toEqual([{ before: null, after: { refundRecordId: expect.any(String), idempotencyKey: id, state: 'issued' } }]);
+    await system(() => maintenance().run(new Date()));
+    expect(await sql(`select id from audit_log_entries where action = 'payment.erase_refund_statement_reason' and state_after->>'idempotencyKey' = ?`, [id])).toHaveLength(1);
+  });
+
+  it('clears it at the next maintenance when payments was off, or when it was stated after the erasure', async () => {
+    const { id, customerAccountId } = await statedCase();
+    await withModuleOff('payments', 'deactivated', async () => {
+      expect(await erase(customerAccountId)).toBe(1);
+      expect(await maintenance().hasWork(new Date())).toBe(false);
+    });
+    expect(await recordOf(id)).toContain(REASON);
+    const later = await closedCase();
+    await sql('update return_cases set personal_data_erased_at = now() where id = ?', [later.id]);
+    expect((await state(later.id, { outcome: 'not_made', reason: REASON })).statusCode).toBe(200);
+    const kept = await closedCase();
+    expect((await state(kept.id, { outcome: 'not_made', reason: REASON })).statusCode).toBe(200);
+
+    await system(() => maintenance().run(new Date()));
+    expect(await recordOf(id)).not.toContain(REASON);
+    expect(await recordOf(later.id)).not.toContain(REASON);
+    expect(await recordOf(kept.id)).toContain(REASON);
   });
 });

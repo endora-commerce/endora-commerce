@@ -78,10 +78,10 @@ export function ClosedCaseRefundCard({
           )}
           {statement && (
             <p className="whitespace-pre-line text-sm text-muted-foreground">
-              {tr('detail.closedRefund.stated', {
+              {tr(statement.reason === null ? 'detail.closedRefund.statedErased' : 'detail.closedRefund.stated', {
                 by: statement.by ?? '—',
                 at: formatDateTime(statement.at, language),
-                reason: statement.reason,
+                reason: statement.reason ?? '',
               })}
             </p>
           )}

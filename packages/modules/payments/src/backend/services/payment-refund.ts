@@ -139,6 +139,10 @@ export class PaymentRefundProvider implements PaymentRefundPort {
     return this.ledger.stateMade(idempotencyKey, made);
   }
 
+  eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number> {
+    return this.ledger.eraseStatementReasons(idempotencyKeys);
+  }
+
   /**
    * Prefer the adapter the order was placed with (snapshot), then the order's
    * payment method row. Do not use the settlement refund-method id for PSP

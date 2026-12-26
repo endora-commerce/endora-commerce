@@ -535,6 +535,7 @@
   "detail.closedRefund.made": "The customer was paid beyond the outcome of this return. A refund of {amount} was made (provider's reference: {reference}), and the return ended as: {settledAs}. Recover the money outside the platform.",
   "detail.closedRefund.notMade": "The refund of {amount} the payment gateway was asked for was not made.",
   "detail.closedRefund.stated": "Stated by {by}, {at}. Reason: {reason}",
+  "detail.closedRefund.statedErased": "Stated by {by}, {at}. The reason was erased with the customer's data.",
   "detail.closedRefund.check": "Look the refund up at the payment provider, then state what you found.",
   "detail.closedRefund.stateNotMade": "No refund was made",
   "detail.closedRefund.stateMade": "The refund was made",

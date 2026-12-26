@@ -457,9 +457,13 @@ moves the case to *Resolved* from any open status.
 ## Erasing personal data
 
 When a customer account is anonymised, its cases keep their lines, purchase data
-and comments, and lose the contact details, the return address, every file, and
-the reason an operator gave for an amount withheld on a line. A debit note already
-issued keeps its own copy of that reason: it is an accounting document. A
+and comments, and lose the contact details, the return address, every file, the
+reason an operator gave for an amount withheld on a line, and the reason given when
+stating what became of an unconfirmed refund. That last one is kept by `payments`: if it
+is switched off at that moment, the daily `returns-maintenance` pass clears the reason
+once it is back on, and does the same for one stated after the erasure. The audit log
+records it as `payment.erase_refund_statement_reason`. A debit note already
+issued keeps its own copy of the reason for a withheld amount: it is an accounting document. A
 case shows when this happened. If `returns` was switched off at that moment, the
 daily `returns-maintenance` pass catches up once it is back on. Guest cases carrying
 the same e-mail address are not the account's and are not touched; see *Erasing a
@@ -950,8 +954,8 @@ issued, and the day. Closing the case clears it.
   wrong one cannot be corrected in the platform. The reason and the reference are
   for administrators only; the audit log records who, as
   `payment.refund_stated_not_made` or `payment.refund_stated_made`. The reason
-  stays when a customer's data is erased, as comments do, so do not put personal data
-  in it. The card stays on the return and shows what was stated; it is not shown while
+  is erased with the customer's data (see *Erasing personal data*); the outcome, who
+  stated it, when and the reference stay. The card stays on the return and shows what was stated; it is not shown while
   `payments` is off. A refund the gateway definitely refused holds nothing and shows no
   card. The API is
   `GET` and `POST /api/v1/admin/returns/:id/refund-statement`.

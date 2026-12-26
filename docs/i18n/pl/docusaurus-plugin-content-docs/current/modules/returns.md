@@ -417,8 +417,11 @@ widocznej tylko dla zespołu. Zwrot pieniędzy, kredyt kupiecki i faktura korygu
 ## Usuwanie danych osobowych
 
 Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane zakupu i komentarze,
-a tracą dane kontaktowe, adres zwrotny, wszystkie pliki i powód, który operator wpisał przy kwocie
-potrąconej na pozycji. Wystawiona już nota księgowa zachowuje własną kopię tego powodu: jest
+a tracą dane kontaktowe, adres zwrotny, wszystkie pliki, powód, który operator wpisał przy kwocie
+potrąconej na pozycji, i powód podany w oświadczeniu o niepotwierdzonym zwrocie pieniędzy. Ten ostatni
+przechowuje moduł `payments`: jeśli jest wtedy wyłączony, powód usuwa codzienny przebieg
+`returns-maintenance` po jego ponownym włączeniu; tak samo usuwa powód podany już po usunięciu danych.
+Dziennik audytu zapisuje to jako `payment.erase_refund_statement_reason`. Wystawiona już nota księgowa zachowuje własną kopię powodu potrącenia: jest
 dokumentem księgowym. Sprawa pokazuje, kiedy to nastąpiło. Jeśli
 moduł `returns` był wtedy wyłączony, codzienny przebieg `returns-maintenance` nadrabia to po jego
 ponownym włączeniu. Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
@@ -834,7 +837,7 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   **raz**: drugie jest odrzucane z informacją, kto i kiedy złożył pierwsze, a błędnego nie da się poprawić w
   platformie. Powód i numer widzą tylko administratorzy; dziennik audytu zapisuje, kto to zrobił, jako
   `payment.refund_stated_not_made` albo `payment.refund_stated_made`. Powód
-  zostaje po usunięciu danych klienta, tak jak komentarze, więc nie wpisuj w nim danych osobowych. Karta
+  jest usuwany razem z danymi klienta (zob. *Usuwanie danych osobowych*); wynik, osoba, data i numer zostają. Karta
   zostaje w sprawie i pokazuje złożone oświadczenie; nie widać jej, gdy moduł `payments` jest wyłączony.
   Zwrot, którego bramka na pewno odmówiła, niczego nie zajmuje i nie pokazuje karty. API to
   `GET` i `POST /api/v1/admin/returns/:id/refund-statement`.

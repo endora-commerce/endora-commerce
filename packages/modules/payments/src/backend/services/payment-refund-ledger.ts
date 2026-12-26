@@ -2,13 +2,13 @@ import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { PaymentRefundInput, PaymentRefundPort, PaymentRefundResult } from '@endora-commerce/contracts';
 import { compareDecimals, roundHalfUp } from '@endora-commerce/contracts';
-import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { paymentsErrorCodes } from '../../manifest.js';
 import { confirmedNotMade, decideRefundClaim, isUnconfirmed, reportedElsewhere, type RefundRecordState } from '../domain/refund-claim.js';
 import { Payment } from '../entities/payment.entity.js';
 import { PaymentRefundRecord } from '../entities/payment-refund-record.entity.js';
-import { LATEST_FIRST, PAID_STATUSES, othersAgainst, readRefundStanding, statementOf } from './refund-evidence.js';
+import { LATEST_FIRST, PAID_STATUSES, othersAgainst, readRefundStanding, statementOf, type RecordedStatement } from './refund-evidence.js';
 
 /** What the provider does with a gateway refund, as the ledger decided it. */
 export type RefundLedgerClaim =
@@ -50,7 +50,12 @@ export interface RefundLedger {
   stateNotMade(idempotencyKey: string, statement?: NotMadeStatement): Promise<boolean>;
   /** The operator states that it was made, under this reference; `false` when there is none unconfirmed. */
   stateMade(idempotencyKey: string, made: RefundMade): Promise<boolean>;
+  /** Clear the stated reasons under these keys (issue #3419); answers how many there were. */
+  eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number>;
 }
+
+/** The erasure's action, as the manifest's `erasureActions` lists it. */
+export const PAYMENT_ERASE_STATEMENT_REASON_ACTION = 'payment.erase_refund_statement_reason';
 
 /** What the operator read at the provider of a refund it made. */
 export type RefundMade = Parameters<PaymentRefundPort['stateMade']>[1];
@@ -89,6 +94,8 @@ export class PaymentRefundLedger implements RefundLedger {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly commandBus: () => CommandBus,
+    /** The grant of {@link PAYMENT_ERASE_STATEMENT_REASON_ACTION}, which this module received from `ctx.erasureGrant`. */
+    private readonly erasure: ErasureGrant,
   ) {}
 
   async claim(input: PaymentRefundInput): Promise<RefundLedgerClaim> {
@@ -174,6 +181,37 @@ export class PaymentRefundLedger implements RefundLedger {
         };
       },
     });
+  }
+
+  async eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number> {
+    if (idempotencyKeys.length === 0) return 0;
+    const rows = await this.emFactory().find(PaymentRefundRecord, { idempotencyKey: { $in: [...idempotencyKeys] } });
+    let erased = 0;
+    for (const found of rows.filter((row) => statementOf(row)?.reason != null)) {
+      if (await this.commandBus().run(this.#eraseReasonCommand(found))) erased += 1;
+    }
+    return erased;
+  }
+
+  #eraseReasonCommand(found: PaymentRefundRecord): Command<boolean> {
+    return {
+      action: PAYMENT_ERASE_STATEMENT_REASON_ACTION,
+      ...subjectOf(found.paymentId ?? null, found.orderId),
+      erasure: this.erasure,
+      run: async ({ em }) => {
+        const row = await em.findOneOrFail(PaymentRefundRecord, { id: found.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+        const details = row.result?.providerDetails;
+        const statement = details?.['statement'] as RecordedStatement | undefined;
+        if (statement?.reason == null) return { result: false, skipAudit: true };
+        row.result = { ...row.result!, providerDetails: { ...details, statement: { ...statement, reason: null } } };
+        await em.flush();
+        return {
+          result: true,
+          before: null,
+          after: { refundRecordId: row.id, idempotencyKey: row.idempotencyKey, state: row.state },
+        };
+      },
+    };
   }
 
   #claimCommand(paymentId: string | null, input: PaymentRefundInput): Command<RefundLedgerClaim> {

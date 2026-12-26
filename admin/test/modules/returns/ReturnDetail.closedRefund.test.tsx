@@ -94,6 +94,11 @@ describe('the unconfirmed refund of a closed return', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('still says who stated it and when, once the reason was erased', async () => {
+    await show({ ...UNCONFIRMED, outcome: 'not_made', statement: { ...STATED, reason: null } });
+    expect((await screen.findByText(/Stated by Ada Admin/)).textContent).toMatch(/The reason was erased/);
+  });
+
   it('shows the refusal and what is known now', async () => {
     await show(UNCONFIRMED);
     await screen.findByText(/nothing confirms its answer/);
