@@ -25,7 +25,8 @@ import { EmailVerificationToken } from '../entities/email-verification-token.ent
  * 2. The token is consumed.
  * 3. `customer_account.email_verified` stamps the account, as a **child**
  *    (`customerAccountMemberCommandPort.markEmailVerifiedCommand`). An account
- *    already verified keeps its first stamp and records nothing.
+ *    already verified keeps its first stamp and records nothing; one whose
+ *    address is no longer the proven one refuses.
  * 4. `organization.join_request.submit` for the account's request awaiting
  *    confirmation, if it has one, as a child
  *    (`specs/191-membership-join-requests/` R-11).
@@ -59,6 +60,8 @@ export interface VerifyEmailCommandInput {
   /** The token the caller found by its hash, outside the transaction. */
   readonly tokenId: string;
   readonly customerAccountId: string;
+  /** The address the link was sent to; the stamp is refused when the account has another by then. */
+  readonly provenEmail: string;
   readonly organizationId: string;
   readonly now: Date;
 }
@@ -124,7 +127,14 @@ export function makeVerifyEmailCommand(
       // 2.
       token.consumedAt = input.now;
       // 3.
-      await run(asChildCommand(deps.stamp.markEmailVerifiedCommand(input.customerAccountId, { verifiedAt: input.now })));
+      await run(
+        asChildCommand(
+          deps.stamp.markEmailVerifiedCommand(input.customerAccountId, {
+            verifiedAt: input.now,
+            expectedEmail: input.provenEmail,
+          }),
+        ),
+      );
       // 4.
       await deps.joinRequests?.submitOpenWithin({ em, run }, input.customerAccountId);
       await em.flush();

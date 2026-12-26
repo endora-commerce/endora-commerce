@@ -73,6 +73,7 @@ import { productShareImage, productShareImages } from '../../../../lib/seo/share
 import { productStructuredData } from '../../../../lib/seo/product-json-ld';
 import { categoryTrail } from '../../../../lib/catalog/category-tree';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
+import { justPlacedOrderHref } from '../../../../lib/orders/just-placed';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { pageOrigin } from '../../../../lib/seo/page-origin';
 
@@ -737,7 +738,8 @@ async function oneClickAction(
     await localeRedirect(result!.nextAction.url);
     return _prevState;
   }
-  await localeRedirect(`/orders/${result!.order.id}`);
+  // Issue #3286 — the order page thanks only for an order placed a moment ago.
+  await localeRedirect(justPlacedOrderHref(result!.order.id));
   return _prevState;
 }
 

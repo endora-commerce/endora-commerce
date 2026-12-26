@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { getSessionCookie } from '../../../lib/session';
 import { getServerContext } from '../../../lib/server-context';
-import { getMe, updatePreferredLanguage, type MeResult } from '../../../lib/api/account';
+import { getMe, resendVerificationEmail, updatePreferredLanguage, type MeResult } from '../../../lib/api/account';
 import { fetchDictionary, type DictionaryRegistry } from '../../../lib/dictionary/client';
+import { EmailAddressRow } from '../../../components/account/EmailAddressRow';
 import { EmailLanguageRow, emailLanguageFromForm } from '../../../components/account/EmailLanguageRow';
 import { getMyCreditLimit } from '../../../lib/api/credit-limit';
 import { getMyRole, type OwnRole } from '../../../lib/api/organization';
@@ -60,6 +61,8 @@ export default async function AccountProfilePage({
     pushError?: string;
     languageSaved?: string;
     languageError?: string;
+    /** Issue #3174 — *Send again*'s answer: `sent` or `error`. */
+    verification?: string;
     /** `specs/191-membership-join-requests/` — the withdraw action's answer. */
     joinRequest?: string;
     joinRequestError?: string;
@@ -142,17 +145,15 @@ export default async function AccountProfilePage({
                 {me.customerAccount.firstName} {me.customerAccount.lastName}
               </td>
             </tr>
-            <tr>
-              <th scope="row">{t('account.common.email')}</th>
-              <td>
-                {me.customerAccount.email}{' '}
-                {me.customerAccount.emailVerifiedAt ? (
-                  <span className="muted">{t('account.profile.verified')}</span>
-                ) : (
-                  <span className="muted">{t('account.profile.unverified')}</span>
-                )}
-              </td>
-            </tr>
+            <EmailAddressRow
+              locale={locale}
+              email={me.customerAccount.email}
+              verified={me.customerAccount.emailVerifiedAt !== null}
+              onBehalf={me.impersonation !== null}
+              resendAction={resendVerificationAction}
+              sent={sp.verification === 'sent'}
+              failed={sp.verification === 'error'}
+            />
             {role ? (
               <tr>
                 <th scope="row">{t('account.common.role')}</th>
@@ -263,6 +264,21 @@ async function saveEmailLanguageAction(formData: FormData): Promise<void> {
   }
   // Outside the `try`: `redirect` throws by design.
   return await localeRedirect(saved ? '/account?languageSaved=1' : '/account?languageError=1');
+}
+
+async function resendVerificationAction(): Promise<void> {
+  'use server';
+  const session = await getSessionCookie();
+  if (!session) return await localeRedirect('/login');
+  const { ctx } = await getServerContext();
+  let asked = true;
+  try {
+    await resendVerificationEmail(session, ctx);
+  } catch {
+    asked = false;
+  }
+  // Outside the `try`: `redirect` throws by design.
+  return await localeRedirect(asked ? '/account?verification=sent' : '/account?verification=error');
 }
 
 async function savePushPreferencesAction(formData: FormData): Promise<void> {

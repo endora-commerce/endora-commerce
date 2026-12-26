@@ -203,8 +203,8 @@ usuwa treści, nadpisań ani dostosowań dla kanałów. Wyłączony e-mail w chw
 `{ status: 'deactivated' }` i **nie jest wysyłana żadna wiadomość zastępcza**.
 
 E-maili potrzebnych do założenia konta lub odzyskania do niego dostępu w ogóle nie można wyłączyć:
-obecnie są to `email_verification`, `organization_invitation`, `customer_password_reset` i
-`customer_password_reset_by_admin`. Nie można też wyłączyć `newsletter_confirmation`, bez którego nie
+obecnie są to `email_verification`, `customer_email_verification`, `organization_invitation`,
+`customer_password_reset` i `customer_password_reset_by_admin`. Nie można też wyłączyć `newsletter_confirmation`, bez którego nie
 da się dokończyć zapisu do newslettera z podwójnym potwierdzeniem.
 Deklaracja znajduje się we wpisie
 rejestru modułu, do którego należy e-mail (`EmailDefaults.nonDeactivatable`), a nie na liście

@@ -1128,10 +1128,15 @@ export interface CustomerAccountMemberCommandPort {
    * verified keeps its first stamp and records nothing. Refuses `404
    * NOT_FOUND` for an id no account has, inside its run, which fails the
    * caller's Command.
+   *
+   * `expectedEmail` is the address the caller has proof of, as
+   * the account stores it: the Command compares it under the account's row lock
+   * and refuses `400 TOKEN_INVALID_OR_EXPIRED` when it has another by then. Absent,
+   * the account's current address is stamped, whatever it is.
    */
   markEmailVerifiedCommand(
     customerAccountId: string,
-    input: { readonly verifiedAt: Date },
+    input: { readonly verifiedAt: Date; readonly expectedEmail?: string },
   ): CustomerAccountEmailVerifiedCommand;
 }
 
