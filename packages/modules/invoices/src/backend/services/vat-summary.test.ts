@@ -175,3 +175,22 @@ describe('buildInvoiceLines — line kinds (#904)', () => {
     expect(r.lines.map((l) => l.lineKind)).toEqual(['goods', 'delivery', 'payment_surcharge', 'discount', null]);
   });
 });
+
+describe('a rate with no paid goods, only amounts charged as a gross (#3406)', () => {
+  const charge = (net: string, chargedGross: string, lineKind: 'delivery' | 'payment_surcharge') => ({
+    name: lineKind, unit: 'usl', quantity: 1, unitNetPrice: net, taxRate: '0.23', netValue: net, chargedGross, lineKind,
+  });
+
+  it('keeps on each line what was charged, so a correction can credit all of it', () => {
+    // 2.04 net rounds to 2.51 on its own, 2.03 to 2.50: the other way round from what was charged.
+    const built = buildInvoiceLines([charge('2.04', '2.50', 'delivery'), charge('2.03', '2.51', 'payment_surcharge')]);
+    expect(built.lines.map((l) => l.stored.grossValue)).toEqual(['2.50', '2.51']);
+    expect(built.grossTotal).toBe('5.01');
+  });
+
+  it('leaves a charge beside paid goods its own rounding', () => {
+    const goods = { name: 'a', unit: 'szt', quantity: 1, unitNetPrice: '10.00', taxRate: '0.23', netValue: '10.00', orderItemId: 'a' };
+    const built = buildInvoiceLines([goods, charge('2.04', '2.50', 'delivery')]);
+    expect(built.lines[1]!.stored.grossValue).toBe('2.51');
+  });
+});

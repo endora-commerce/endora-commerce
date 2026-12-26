@@ -52,6 +52,7 @@ export function chargeDocumentLines(parts: readonly OrderChargeLine[], names: In
     unitNetPrice: part.net,
     taxRate: part.rate,
     netValue: part.net,
+    chargedGross: part.gross,
     lineKind: part.kind,
   }));
 }

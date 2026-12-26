@@ -21,6 +21,8 @@ export interface RawOrderLine {
   netValue: string | number;
   /** Issue #926 — the discount the line carries, net; none when absent. */
   discountNet?: string | undefined;
+  /** What the buyer was charged with the line, gross, where that is known: a charge, or an amount withheld. */
+  chargedGross?: string | undefined;
   orderItemId?: string | null;
   /** Issue #904 — what the line is; carried to `invoice_lines.line_kind`. */
   lineKind?: InvoiceLineKind | null;
@@ -140,6 +142,9 @@ export function storedVatRows(rows: ReadonlyArray<{ rate: string; net: string; v
  * (owner ruling of 2026-10-24), so the line grosses may differ from the invoice
  * gross by a cent. The net per line is what the law requires on the line; the
  * gross per line is optional.
+ *
+ * Where a rate has no paid goods, only amounts charged as a gross, a line's gross
+ * is that amount (issue #3406): a correction reads there what is left to credit.
  */
 export function buildInvoiceLines(raw: RawOrderLine[]): BuiltInvoiceTotals {
   const nets = raw.map((r) => roundHalfUp(r.netValue));
@@ -147,13 +152,15 @@ export function buildInvoiceLines(raw: RawOrderLine[]): BuiltInvoiceTotals {
     raw.map((r, i) => ({ net: nets[i]!, rate: r.taxRate })),
     'fraction',
   );
+  const chargedOnly = (rate: string | number) =>
+    raw.every((r, i) => compareDecimals(r.taxRate, rate) !== 0 || compareDecimals(nets[i]!, 0) === 0 || r.chargedGross !== undefined);
   const lines = raw.map((r, i): BuiltInvoiceLine => {
     const stored: StoredInvoiceLineAmounts = {
       unitNetPrice: roundHalfUp(r.unitNetPrice, 4),
       taxRate: roundHalfUp(r.taxRate, 4),
       discountNet: roundHalfUp(r.discountNet ?? '0'),
       netValue: nets[i]!,
-      grossValue: vat.lines[i]!.gross,
+      grossValue: r.chargedGross !== undefined && chargedOnly(r.taxRate) ? r.chargedGross : vat.lines[i]!.gross,
     };
     return {
       ordinal: i + 1,
