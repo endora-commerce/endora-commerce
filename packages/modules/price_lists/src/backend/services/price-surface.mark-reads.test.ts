@@ -31,7 +31,7 @@ describe('PriceSurface.markChanged — the reads of a books change', () => {
       productsByIds: async () => [],
       categories: {
         listProductIdsInCategory: async () => [],
-        listProductIdsInSubtree: async () => [],
+        listProductIdsInSubtrees: async () => [],
         listAssignmentsForProducts: async () => [],
       },
       bookChannels: async (bookId) => {

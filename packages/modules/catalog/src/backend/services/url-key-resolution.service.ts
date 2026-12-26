@@ -20,6 +20,7 @@ import type { CatalogQueryContext } from './catalog-query.service.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { findProductUrlKeys, type ProductUrlKeyRow } from './product-url-key-rows.js';
 import { inIdChunks } from './sql-id-arrays.js';
+import { cannotBeAKey } from './url-key-text.js';
 import { effectiveKeyAt } from './url-key.service.js';
 
 /**
@@ -118,6 +119,7 @@ export class UrlKeyResolutionService {
   /** `GET /api/v1/catalog/products/resolve/:key` (§4). */
   async resolve(key: string, ctx: CatalogQueryContext): Promise<ProductKeyResolution> {
     const notFound = (): HttpError => new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
+    if (cannotBeAKey(key)) throw notFound();
     const channel = toScopeChannel(ctx.resolvedChannel);
     const languageCode = resolveScopeLanguage(channel, ctx.preferredLanguage);
     const em = this.emFactory();

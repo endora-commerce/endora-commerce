@@ -27,6 +27,7 @@ import {
   type CustomerAccountCommandPort,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
+  type CustomerEmailVerificationPort,
   type OrganizationRoleReadPort,
   type OrganizationRoleRef,
   type AdminOrganization,
@@ -175,6 +176,8 @@ export interface AdminOrgsDeps {
    */
   organizationRoles: Pick<OrganizationRoleReadPort, 'roleRef'>;
   auditLogService: AuditPort;
+  /** Issue #3174 — asks a member whose address changed to prove the new one. */
+  emailVerification: CustomerEmailVerificationPort;
   /**
    * Optional — when provided, the admin direct-member-create endpoint emits
    * `customer_account.created.v1` so downstream modules (shopping_lists) can
@@ -1323,6 +1326,16 @@ export async function registerOrganizationsAdminRoutes(
       // Issue #1382 — the Command's one entry, naming the operator and the
       // fields that changed, commits with the write; the route records no
       // `.admin_profile_update` of its own beside it.
+      // Issue #3174 — a new address is not verified, so its owner is asked to
+      // prove it; the message has no request of theirs to take a channel or a
+      // language from.
+      if (updated.email !== member.email) {
+        await deps.emailVerification
+          .request({ customerAccountId: updated.id, salesChannelId: null, language: null })
+          .catch((err: unknown) => {
+            request.log.error({ err }, '[organizations] the e-mail verification could not be asked for');
+          });
+      }
       return { data: await memberDetail(updated, await request.responseLanguage()) };
     },
   );

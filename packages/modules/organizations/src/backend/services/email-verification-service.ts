@@ -1,9 +1,9 @@
-import { createHash } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CustomerAccountMemberCommandPort, CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { Organization } from '../entities/organization.entity.js';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
+import { recipientProofOf, verificationTokenHash } from './verification-token.js';
 import {
   makeVerifyEmailCommand,
   VerificationTokenConsumed,
@@ -23,6 +23,9 @@ export type { EmailVerificationJoinRequests } from '../commands/verify-email.com
  * CustomerAccount.emailVerifiedAt and submits the registrant's join request,
  * and on commit emits organization.verified.v1. It does not touch the
  * Organization status — moderation is that status's one writer (issue #1893).
+ *
+ * A link proves the address it was sent to and no other: once the account has
+ * another address, the link is refused.
  *
  * A link followed again while it is still valid answers as the first time and
  * writes nothing: browsers and mail programs load a page twice, and the person
@@ -52,7 +55,7 @@ export class EmailVerificationService {
 
   async verify(rawToken: string): Promise<EmailVerifiedOutcome> {
     const em = this.deps.emFactory();
-    const tokenHash = sha256Hex(rawToken);
+    const tokenHash = verificationTokenHash(rawToken);
     // Read outside the transaction: the Organization the entry is recorded
     // against must be known before the Command is built, and a link that is
     // plainly spent is refused without opening one. The Command reads the
@@ -70,6 +73,11 @@ export class EmailVerificationService {
     if (!customer.organizationId) throw verificationTokenRefused('Verification flow requires an Organization.');
     const organization = await em.findOne(Organization, { id: customer.organizationId });
     if (!organization) throw verificationTokenRefused('Associated organization was removed.');
+    // The link proves the address it was sent to, which must be the account's own today:
+    // for a link followed again and for one that a newer link retired as well.
+    if (token.recipientProof !== recipientProofOf(rawToken, customer.email)) {
+      throw verificationTokenRefused('Verification token was issued for another address.');
+    }
     if (token.consumedAt) return alreadyVerified(customer, organization.id);
 
     try {
@@ -79,7 +87,7 @@ export class EmailVerificationService {
             stamp: this.deps.accounts.commands,
             ...(this.deps.joinRequests ? { joinRequests: this.deps.joinRequests } : {}),
           },
-          { tokenId: token.id, customerAccountId: customer.id, organizationId: organization.id, now: new Date() },
+          { tokenId: token.id, customerAccountId: customer.id, provenEmail: customer.email, organizationId: organization.id, now: new Date() },
         ),
       );
     } catch (err) {
@@ -120,8 +128,4 @@ function alreadyVerified(
 ): EmailVerifiedOutcome {
   if (!account.emailVerifiedAt) throw new VerificationTokenConsumed();
   return { organizationId, customerAccountId: account.id, verifiedAt: account.emailVerifiedAt };
-}
-
-function sha256Hex(input: string): string {
-  return createHash('sha256').update(input, 'utf8').digest('hex');
 }

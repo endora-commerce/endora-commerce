@@ -5,6 +5,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { blogKeyResolutionSchema } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { withModuleOff } from '../../helpers/off-state.js';
 
@@ -96,6 +97,16 @@ describe('blog per-language URL keys (feature 171, T052)', () => {
     return res.statusCode === 200 ? (res.json() as { data: Resolution }).data : res.statusCode;
   };
 
+  /** What the storefront middleware asks (issue #3205): the same resolution, without the entry. */
+  const moved = async (key: string, language: string, channelCode = channel.code) => {
+    const res = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/blog/resolve/${encodeURIComponent(key)}`,
+      headers: { 'x-sales-channel': channelCode, 'accept-language': language },
+    });
+    return res.statusCode === 200 ? blogKeyResolutionSchema.parse((res.json() as { data: unknown }).data) : res.statusCode;
+  };
+
   beforeAll(async () => {
     h = await setupBackendServer({ seed: 'none' });
     channel = await createChannel('a');
@@ -151,6 +162,16 @@ describe('blog per-language URL keys (feature 171, T052)', () => {
     expect(await resolution(`${run}-drills`, 'pl-PL')).toBe(404);
   });
 
+  it('says whether a key moved, and that a key current in another language did not (issue #3205)', async () => {
+    expect(await moved(`${run}-drills`, 'en-US')).toEqual({ kind: 'entry' });
+    expect(await moved(slug, 'pl-PL')).toEqual({ kind: 'entry' });
+    // `/blog/<slug>` without a language prefix is the post's live address: only English calls it otherwise.
+    expect(await moved(slug, 'en-US')).toEqual({ kind: 'redirect', path: `/en/blog/${run}-drills`, permanent: false });
+    expect(await moved(`${run}-drills`, 'pl-PL')).toBe(404);
+    expect(await moved(slug, 'pl-PL', other.code)).toBe(404);
+    for (const key of ['no-such-key', 'tag', 'A b', 'ż', 'a\u0000b', 'a\u0007', 'a'.repeat(200)]) expect(await moved(key, 'pl-PL'), key).toBe(404);
+  });
+
   it('answers the post’s other languages as its alternates', async () => {
     const english = (await resolution(`${run}-drills`, 'en-US')) as Resolution;
     expect(english.post!.alternates).toEqual({
@@ -163,6 +184,7 @@ describe('blog per-language URL keys (feature 171, T052)', () => {
     const put = await putKeys('posts', postId, { keys: [{ languageCode: 'en-US', key: `${run}-drills-2` }] });
     expect(put.statusCode, put.body).toBe(200);
     expect(await resolution(`${run}-drills`, 'en-US')).toEqual({ kind: 'redirect', path: `/en/blog/${run}-drills-2`, permanent: true });
+    expect(await moved(`${run}-drills`, 'en-US')).toEqual({ kind: 'redirect', path: `/en/blog/${run}-drills-2`, permanent: true });
     expect(await resolution(slug, 'en-US')).toEqual({ kind: 'redirect', path: `/en/blog/${run}-drills-2`, permanent: true });
     const keys = await ok('GET', `/api/v1/admin/blog/posts/${postId}/url-keys`);
     expect((keys['keys'] as unknown[])).toEqual([{ languageCode: 'en-US', key: `${run}-drills-2` }]);
@@ -211,6 +233,7 @@ describe('blog per-language URL keys (feature 171, T052)', () => {
     await withModuleOff('seo', 'deactivated', async () => {
       if (h.blog.cache) await h.blog.cache.invalidateAll();
       expect(await resolution(slug, 'en-US')).toBe(404);
+      expect(await moved(slug, 'en-US')).toBe(404);
     });
   });
 
