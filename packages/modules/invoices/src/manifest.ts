@@ -244,6 +244,14 @@ export const manifest = defineModuleManifest({
       reason:
         'InvoiceService.issue issues, straight after an order\'s first VAT invoice, the corrective invoices of the complaints settled before it (issue #2754), through the returns module.',
     },
+    {
+      moduleId: 'returns',
+      name: 'unfinishedSettlementReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'A VAT invoice is issued without asking whether a return of the order is still being settled: no return can be.',
+      reason:
+        'InvoiceService.issue refuses, and automatic issuing defers, the first VAT invoice of an order with a return whose settlement was started and not finished (issue #2903), which the returns module knows.',
+    },
   ],
   settings: invoicesSettingsManifest,
   i18n: { bundlesDir: 'i18n' },
@@ -348,6 +356,10 @@ export const manifest = defineModuleManifest({
     // refuses to invoice an order refunded in full before it was invoiced. No
     // `details`, so no token.
     { code: 'INVOICE_ORDER_REFUNDED' },
+    // Minted by issue #2903 — the first VAT invoice of an order waits for a
+    // return whose settlement was started and not finished. One reason, so no
+    // token; `details.reference` names the return.
+    { code: 'INVOICE_RETURN_UNFINISHED' },
     // Issue #633 (#86) — business refusals of issuance and correction that were
     // `VALIDATION_FAILED` with an English sentence. `seller-settings.ts` raises
     // the first; `corrective-invoice.ts` the four correction refusals, which

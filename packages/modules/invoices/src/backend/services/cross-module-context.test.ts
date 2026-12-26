@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AssetReadPort, CustomerAccountReadPort, OrderRecord, ReturnCaseCommandPort, ReturnRefundReadPort } from '@endora-commerce/contracts';
+import type { AssetReadPort, CustomerAccountReadPort, OrderRecord, ReturnCaseCommandPort, ReturnRefundReadPort, UnfinishedSettlementReadPort } from '@endora-commerce/contracts';
 
 import {
   createAssetImageLoader,
@@ -214,16 +214,32 @@ describe('createReturnRefundsLookup', () => {
     };
   }
 
+  function unfinished(): { resolve: () => UnfinishedSettlementReadPort; resolved: () => number } {
+    let count = 0;
+    return {
+      resolve: () => {
+        count += 1;
+        return { findForOrder: async () => ({ returnCaseId: 'C', reference: 'RMA-7' }) };
+      },
+      resolved: () => count,
+    };
+  }
+
+  it('reads the return an invoice waits for from `returns` when it is present (issue #2903)', async () => {
+    const lookup = createReturnRefundsLookup((id) => id === 'returns', port().resolve, commands().resolve, unfinished().resolve);
+    await expect(lookup.unfinishedSettlementFor('o-1')).resolves.toEqual({ returnCaseId: 'C', reference: 'RMA-7' });
+  });
+
   it('reads the complaint money taken off each order line from `returns` when it is present', async () => {
     const p = port();
-    const lookup = createReturnRefundsLookup((id) => id === 'returns', p.resolve, commands().resolve);
+    const lookup = createReturnRefundsLookup((id) => id === 'returns', p.resolve, commands().resolve, unfinished().resolve);
     await expect(lookup.priceReductionsFor('o-1')).resolves.toEqual([{ orderItemId: 'A', gross: '12.30' }]);
     await expect(lookup.returnedQuantitiesFor('o-1')).resolves.toEqual([{ orderItemId: 'A', quantity: 1, discount: '0.00' }]);
   });
 
   it('issues the corrections the order\'s complaints wait for through `returns` when it is present (issue #2754)', async () => {
     const c = commands();
-    const lookup = createReturnRefundsLookup((id) => id === 'returns', port().resolve, c.resolve);
+    const lookup = createReturnRefundsLookup((id) => id === 'returns', port().resolve, c.resolve, unfinished().resolve);
     await expect(lookup.issuePendingCorrections('o-1')).resolves.toEqual({
       issued: [{ returnCaseId: 'C', invoiceId: 'K', number: 'KOR/1' }],
       failed: [],
@@ -234,13 +250,16 @@ describe('createReturnRefundsLookup', () => {
   it('answers as for an order with no case when `returns` is off, resolving nothing', async () => {
     const p = port();
     const c = commands();
-    const lookup = createReturnRefundsLookup(() => false, p.resolve, c.resolve);
+    const u = unfinished();
+    const lookup = createReturnRefundsLookup(() => false, p.resolve, c.resolve, u.resolve);
     await expect(lookup.priceReductionsFor('o-1')).resolves.toEqual([]);
     await expect(lookup.returnedQuantitiesFor('o-1')).resolves.toEqual([]);
     await expect(lookup.refundsFor('o-1')).resolves.toEqual([]);
     await expect(lookup.refundedChargesFor('o-1')).resolves.toEqual({ delivery: '0.00', surcharge: '0.00' });
     await expect(lookup.issuePendingCorrections('o-1')).resolves.toEqual({ issued: [], failed: [] });
     expect(p.resolved()).toBe(0);
+    await expect(lookup.unfinishedSettlementFor('o-1')).resolves.toBeNull();
     expect(c.resolved()).toBe(0);
+    expect(u.resolved()).toBe(0);
   });
 });

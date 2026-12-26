@@ -232,5 +232,8 @@
   "settingsStatusInput.unknown": "Nieznany status",
   "settingsStatusInput.unknownHint": "Zapisanego statusu nie ma wśród statusów zamówień, więc żadne zamówienie go nie otrzyma. Wybierz inny.",
   "module.description": "Składanie zamówień, ich cykl życia i historia.",
-  "module.nonDeactivatableReason": "Zamówienie to transakcja, której zapisywanie jest celem tej platformy."
+  "module.nonDeactivatableReason": "Zamówienie to transakcja, której zapisywanie jest celem tej platformy.",
+  "deferredInvoice.waits": "Faktura VAT czeka: rozliczenie zwrotu {reference} rozpoczęto i nie dokończono. Dokończ ten zwrot, a faktura zostanie wystawiona samoczynnie.",
+  "deferredInvoice.waitsUnnamed": "Faktura VAT czeka: w chwili, gdy miała być wystawiona, trwało rozliczanie zwrotu do tego zamówienia. Zostanie wystawiona samoczynnie po jego zakończeniu.",
+  "deferredInvoice.openReturn": "Otwórz zwrot {reference}"
 }

@@ -6,6 +6,7 @@ import type {
   OrderRecord,
   ReturnCaseCommandPort,
   ReturnRefundReadPort,
+  UnfinishedSettlementReadPort,
 } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type { LoadAssetImage } from '../pdf-components/embed-logo-images.js';
@@ -142,7 +143,8 @@ export function createAssetImageLoader(
  * ordered, as before the module existed.
  *
  * `isPresent` is the effective-state question, `port` the lazy read port and
- * `commands` the lazy return case write port, all supplied by
+ * `commands` the lazy return case write port, `unfinished` the lazy read of an
+ * unfinished settlement, all supplied by
  * `backend/index.ts`; taking them as functions keeps this testable over a stub
  * with nothing composed.
  */
@@ -150,6 +152,7 @@ export function createReturnRefundsLookup(
   isPresent: (moduleId: string) => boolean,
   port: () => ReturnRefundReadPort,
   commands: () => ReturnCaseCommandPort,
+  unfinished: () => UnfinishedSettlementReadPort,
 ): ReturnRefundsLookup {
   return {
     // Issue #428 — what a settled return refunded outside `payments` (a
@@ -169,5 +172,8 @@ export function createReturnRefundsLookup(
     // straight after its first VAT invoice. With `returns` off no case waits.
     issuePendingCorrections: async (orderId) =>
       isPresent('returns') ? commands().issuePendingCorrectiveInvoices(orderId) : { issued: [], failed: [] },
+    // Issue #2903 — the return of the order whose settlement was started and
+    // not finished, which its first VAT invoice waits for.
+    unfinishedSettlementFor: async (orderId) => (isPresent('returns') ? unfinished().findForOrder(orderId) : null),
   };
 }

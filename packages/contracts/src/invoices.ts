@@ -990,3 +990,19 @@ export interface InvoiceAttachmentFetchRegistration {
 export interface InvoiceAttachmentFetchRegistryPort {
   register(registration: InvoiceAttachmentFetchRegistration): void;
 }
+
+/**
+ * `GET /api/v1/admin/orders/:orderId/deferred-invoice` — the automatic VAT
+ * invoice of the order that waits for a return to be settled (issue #2903), or
+ * `null` when none does. It is issued by itself once the return is finished.
+ */
+export const deferredInvoiceSchema = z.object({
+  /** `null` when a settlement was running at that moment, so which return it settles is not known. */
+  returnCaseId: z.uuid().nullable(),
+  returnReference: z.string().nullable(),
+  /** When the invoice was first due. */
+  since: z.iso.datetime(),
+});
+export type DeferredInvoice = z.infer<typeof deferredInvoiceSchema>;
+export const deferredInvoiceResponseSchema = z.object({ data: deferredInvoiceSchema.nullable() });
+export type DeferredInvoiceResponse = z.infer<typeof deferredInvoiceResponseSchema>;

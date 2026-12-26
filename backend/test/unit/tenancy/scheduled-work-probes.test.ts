@@ -83,6 +83,8 @@ const PROBES = [
   { module: 'customer_notifications', file: 'services/retention-store.ts', method: 'hasWork' },
   // Issue #1119 — the cart abandonment sweep, scheduled since that change.
   { module: 'carts', file: 'services/cart-abandonment-worker.ts', method: 'hasSweepWork' },
+  // Issue #2903 — the automatic invoices that wait for a return to be settled.
+  { module: 'invoices', file: 'services/deferred-invoices.ts', method: 'hasWaiting' },
 ] as const;
 
 const HELPER = 'services/scheduled-work-probe.ts';

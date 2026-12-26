@@ -602,6 +602,10 @@ export const ERROR_CODES = {
   // invoiced has no sale left to document (issue #417, owner ruling of
   // 2026-10-24), so issuance refuses it.
   INVOICE_ORDER_REFUNDED: 'INVOICE_ORDER_REFUNDED',
+  // Invoices — the first VAT invoice of an order one of whose returns is being
+  // settled waits until that settlement is finished (issue #2903): what it
+  // refunded is not known before. `details.reference` names the return.
+  INVOICE_RETURN_UNFINISHED: 'INVOICE_RETURN_UNFINISHED',
   // Invoices — business refusals of issuance and correction (issue #633, #86),
   // `VALIDATION_FAILED` with an English sentence until then.
   /** 422 — the seller's VAT number and company data are not configured (`details.setting`). */

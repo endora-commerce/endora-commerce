@@ -230,5 +230,8 @@
   "settingsStatusInput.unknown": "Unknown status",
   "settingsStatusInput.unknownHint": "The saved status is not among the order statuses, so no order reaches it. Choose another one.",
   "module.description": "Order placement, lifecycle, and history.",
-  "module.nonDeactivatableReason": "The order is the transaction this platform exists to record."
+  "module.nonDeactivatableReason": "The order is the transaction this platform exists to record.",
+  "deferredInvoice.waits": "The VAT invoice waits: the settlement of return {reference} was started and not finished. Finish that return, and the invoice is issued by itself.",
+  "deferredInvoice.waitsUnnamed": "The VAT invoice waits: a return of this order was being settled when it was due. It is issued by itself once that is finished.",
+  "deferredInvoice.openReturn": "Open return {reference}"
 }

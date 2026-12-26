@@ -37,6 +37,7 @@ interface Recorded {
 interface Fakes {
   readonly logged: Recorded[];
   readonly dispatched: string[];
+  readonly waits: Array<[string, unknown]>;
   readonly deps: AutoIssueReactorDeps;
 }
 
@@ -46,9 +47,11 @@ function fakes(opts: {
   issue?: () => Promise<never>;
   trigger?: () => Promise<string>;
   withDispatcher?: boolean;
+  waiting?: boolean;
 }): Fakes {
   const logged: Recorded[] = [];
   const dispatched: string[] = [];
+  const waits: Array<[string, unknown]> = [];
 
   const dispatcher = {
     async sendOnIssueEnabled(): Promise<boolean> {
@@ -76,6 +79,12 @@ function fakes(opts: {
           salesChannelId: CHANNEL_ID,
         })),
     } as unknown as AutoIssueReactorDeps['invoiceService'],
+    deferred: {
+      find: async () => (opts.waiting ? ({ orderId: ORDER_ID } as never) : null),
+      defer: async (input) => void waits.push(['defer', input]),
+      withdraw: async (_orderId, reason) => void waits.push(['withdraw', reason]),
+      forEachWaiting: async (visit) => visit(ORDER_ID),
+    },
     settingsService: {
       async get<T>(code: string, _channel: string | null, schema: z.ZodType<T>): Promise<T> {
         if (code === INVOICES_SETTING_CODES.AUTO_ISSUE_TRIGGER_STATUS) {
@@ -89,7 +98,7 @@ function fakes(opts: {
     log: (message, context) => logged.push({ message, context }),
   };
 
-  return { logged, dispatched, deps };
+  return { logged, dispatched, waits, deps };
 }
 
 const PAID = { orderId: ORDER_ID, salesChannelId: CHANNEL_ID, to: 'paid' };
@@ -238,5 +247,52 @@ describe('invoices — the auto-issue reactor observes the dispatch result (#115
     await expect(
       createAutoIssueReactor(broken.deps).onOrderStatusChanged(PAID),
     ).rejects.toThrow('settings backend unreachable');
+  });
+});
+
+describe('invoices — an automatic invoice waits for a return being settled (#2903)', () => {
+  const refusing = (code: keyof typeof ERROR_CODES, details: unknown) => async (): Promise<never> => {
+    throw new HttpError(409, ERROR_CODES[code], 'Refused.', details);
+  };
+
+  it('records the wait, and logs no failure', async () => {
+    const { deps, waits, logged, dispatched } = fakes({
+      issue: refusing('INVOICE_RETURN_UNFINISHED', { reference: 'RMA-7', returnCaseId: 'case-7' }),
+    });
+    await createAutoIssueReactor(deps).onOrderStatusChanged(PAID);
+    expect(waits).toEqual([['defer', { orderId: ORDER_ID, returnCaseId: 'case-7', returnReference: 'RMA-7' }]]);
+    expect(logged).toEqual([]);
+    expect(dispatched).toEqual([]);
+  });
+
+  it('waits too when a settlement held the order for longer than issuing waits, and for no other conflict', async () => {
+    const held = fakes({ issue: refusing('VERSION_CONFLICT', { code: 'settlement_in_progress' }) });
+    await createAutoIssueReactor(held.deps).onOrderStatusChanged(PAID);
+    expect(held.waits).toEqual([['defer', { orderId: ORDER_ID, returnCaseId: null, returnReference: null }]]);
+
+    const other = fakes({ issue: refusing('VERSION_CONFLICT', undefined) });
+    await createAutoIssueReactor(other.deps).onOrderStatusChanged(PAID);
+    expect(other.waits).toEqual([]);
+    expect(other.logged).toHaveLength(1);
+  });
+
+  it('issues and e-mails the waiting invoice, whatever the trigger status is by then', async () => {
+    const { deps, dispatched } = fakes({ waiting: true, trigger: async () => '' });
+    const reactor = createAutoIssueReactor(deps);
+    await reactor.resume(ORDER_ID);
+    await reactor.resumeAll();
+    expect(dispatched).toEqual([INVOICE_ID, INVOICE_ID]);
+  });
+
+  it('issues nothing for a finished return whose order had no invoice due', async () => {
+    const { deps, dispatched } = fakes({});
+    await createAutoIssueReactor(deps).resume(ORDER_ID);
+    expect(dispatched).toEqual([]);
+  });
+
+  it('ends the wait of an order the return refunded in full', async () => {
+    const { deps, waits } = fakes({ waiting: true, issue: refusing('INVOICE_ORDER_REFUNDED', {}) });
+    await createAutoIssueReactor(deps).resume(ORDER_ID);
+    expect(waits).toEqual([['withdraw', 'INVOICE_ORDER_REFUNDED']]);
   });
 });

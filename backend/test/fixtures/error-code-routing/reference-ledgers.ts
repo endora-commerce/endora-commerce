@@ -190,6 +190,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'invoiced: there is no sale left to document. The noun is the invoice, which `invoices` ' +
       'owns, and `invoices` raises it; the automatic issuance skips the order and logs the code.',
   },
+  INVOICE_RETURN_UNFINISHED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2903 for the first VAT invoice of an order one of whose returns has a ' +
+      'settlement that was started and not finished: what it refunded is not known yet. The noun is ' +
+      'the invoice, which `invoices` owns and raises it for; automatic issuing defers on it.',
+  },
   INVOICE_SELLER_DATA_MISSING: {
     to: 'invoices',
     reason:
