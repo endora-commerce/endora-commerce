@@ -133,6 +133,7 @@
   "statusConfig.recipientsMissing.any": "New-case e-mails go to nobody: no recipient is configured for any channel.",
   "statusConfig.recipientsMissing.link": "Configure recipients",
   "detail.actions": "Actions",
+  "detail.noActions": "No action is available in this status.",
   "detail.caseCard": "Case",
   "detail.submitted": "Submitted",
   "detail.authorized": "Authorized",
