@@ -2,7 +2,7 @@
 '@endora-commerce/contracts': minor
 '@endora-commerce/mod-orders': minor
 '@endora-commerce/mod-invoices': minor
-'@endora-commerce/mod-returns': minor
+'@endora-commerce/mod-returns': patch
 '@endora-commerce/email-components': minor
 '@endora-commerce/mod-i18n': minor
 '@endora-commerce/mod-delivery-methods': patch
@@ -27,6 +27,6 @@ What changes in the data:
 - An invoice, a proforma or a correction can hold several lines of the kind `delivery` or `payment_surcharge`, one per rate. Every line of a correction now records its `lineKind`; its goods, price reduction and discount lines used to carry `null`.
 - **The proforma opened at placement lists every line of the order**, built as the invoice's lines are: the goods, the delivery and the surcharge per rate, and the discount. It used to state the total alone. A proforma already opened stays as it is. `InvoicePlacementApplyPort.createProformaForOrder` takes them as the optional `contents`; without it the proforma states the total alone, as before.
 - `OrderRecord.vatMethod` is new and optional.
-- `OrderReturnContext.chargeLines` is new and required, and `OrderReturnContext.vatMethod` can be `per_rate_charges`. An overlay that builds this context must set both.
+- `OrderReturnContext.chargeLines` is new and required: an overlay that builds this context must set it. `null` says the charges carry no VAT. `OrderReturnContext.vatMethod` stays `per_rate` for the new orders.
 
 The checkout, the order pages and the confirmation e-mail show net rows to a buyer who sees net prices and gross rows to one who sees gross prices only, with the VAT per rate. The administration panel shows net rows. `OrderTotalsLabels` gains `subtotalGross`, `taxIncluded`, `net` and `gross`, with their `emailComponents.orderTotals.*` keys, and the `core` keys `orderCreate.summary.delivery`, `.discount`, `.paymentSurcharge`, `.subtotal`, `.tax` and `.total` are removed: the screen uses the `orderDetail.totals.*` keys.

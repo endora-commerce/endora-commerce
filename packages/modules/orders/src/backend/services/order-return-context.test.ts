@@ -81,7 +81,7 @@ describe('returnContextFrom', () => {
       { ...base, vatMethod: 'per_rate_charges', deliveryTotal: '12.30', chargeLines } as never,
       [item('a', '100.00', 1, '0.2300', '123.00')],
     );
-    expect(ctx).toMatchObject({ vatMethod: 'per_rate_charges', chargeLines, productsPaidTotal: '113.00', deliveryTotal: '12.30' });
+    expect(ctx).toMatchObject({ vatMethod: 'per_rate', chargeLines, productsPaidTotal: '113.00', deliveryTotal: '12.30' });
   });
 
   it('reports 0.00 for an order with neither', () => {

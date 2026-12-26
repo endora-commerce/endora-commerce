@@ -67,8 +67,7 @@ export function liveItems(history: OrderCases): OrderCaseItem[] {
 /** The order facts the refund rule reads, from what the order stored. */
 export function refundOrderOf(context: OrderReturnContext): RefundOrder {
   return {
-    // Both per-rate methods group the goods by rate; the charges' own VAT is out of `productsPaidTotal`.
-    vatMethod: context.vatMethod === null ? null : 'per_rate',
+    vatMethod: context.vatMethod,
     productsPaidTotal: context.productsPaidTotal,
     discountTotal: context.discountTotal,
     orderLines: context.lines.map((l) => ({
