@@ -213,6 +213,25 @@ describe('PackagingUnitsEditor — minimum units (155)', () => {
       expect(quantity).not.toHaveAttribute('aria-invalid');
     });
 
+    it('keeps the focus on the button that moved a unit to the end of the list', async () => {
+      const second = { ...UNIT, id: '00000000-0000-4000-8000-000000000002', name: 'Karton', isDefault: false };
+      let order = [UNIT, second];
+      getSpy.mockImplementation(() => slow({ data: order }));
+      patchSpy.mockImplementation(() => {
+        order = [second, UNIT];
+        return slow({ data: order });
+      });
+      renderEditor();
+      const user = userEvent.setup();
+      const down = within((await screen.findByDisplayValue('Paleta')).closest('tr')!).getByRole('button', { name: 'Move down' });
+      await user.click(down);
+      await waitFor(() => expect(screen.getAllByRole('row')[2]).toContainElement(down));
+      expect(down).toHaveFocus();
+      expect(down).toHaveAttribute('aria-disabled', 'true');
+      await user.click(down);
+      expect(patchSpy).toHaveBeenCalledTimes(1);
+    });
+
     it.each(['0', '1.5'])('marks a refused number of pieces (%s) beside a refused minimum, each with its message', async (raw) => {
       renderEditor();
       const user = userEvent.setup();

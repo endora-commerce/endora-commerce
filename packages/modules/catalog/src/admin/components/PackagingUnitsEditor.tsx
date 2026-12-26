@@ -317,8 +317,9 @@ export function PackagingUnitsEditor({
                     variant="ghost"
                     size="icon"
                     className="max-lg:size-11"
-                    disabled={!structural || i === 0}
-                    aria-disabled={inert}
+                    disabled={!structural}
+                    // Not `disabled` at the end of the list: a unit moved there keeps the focus on its button.
+                    aria-disabled={busy || i === 0 || undefined}
                     aria-label={t('packagingUnits.action.moveUp')}
                     onClick={() => move(i, -1)}
                   >
@@ -329,8 +330,9 @@ export function PackagingUnitsEditor({
                     variant="ghost"
                     size="icon"
                     className="max-lg:size-11"
-                    disabled={!structural || i === units.length - 1}
-                    aria-disabled={inert}
+                    disabled={!structural}
+                    // Not `disabled` at the end of the list: a unit moved there keeps the focus on its button.
+                    aria-disabled={busy || i === units.length - 1 || undefined}
                     aria-label={t('packagingUnits.action.moveDown')}
                     onClick={() => move(i, 1)}
                   >
