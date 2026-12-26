@@ -1731,6 +1731,7 @@ export function createDemoComposition(deps: DemoCompositionDeps): DemoCompositio
       return {
         applied: [...usage.applied, ...steps.applied],
         skipped: [...usage.skipped, ...steps.skipped],
+        ...(usage.storedFiles === undefined ? {} : { storedFiles: usage.storedFiles }),
       };
     },
     // §5.5a. Declared rather than omitted even though `FOUNDATION_STEPS` holds
