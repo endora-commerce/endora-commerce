@@ -479,6 +479,9 @@ groups*), `OrderExternalReference` (see *External system references*), and the
 `organizations.order_confirmation_emails` column (owned by `organizations`,
 read via a port). `OrderItem` snapshots the product + variant + unit price +
 tax rate at placement so historical orders survive pricing / catalog changes.
+The order keeps the names of its delivery and payment method the same way, in
+the language it was placed in; a method with no name in that language gives its
+`default` name, then the English one, then any other, as at checkout.
 It also copies the cart line's `price_source` — `agreed`, `base`, `catalogue`,
 `buyer` or `sale`, the price-book step (or the quote agreement) that priced the
 line — into `order_items.price_source`; the column is stored for reporting and

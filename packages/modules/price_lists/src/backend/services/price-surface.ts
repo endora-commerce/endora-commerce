@@ -170,7 +170,7 @@ export interface PriceSurfaceDeps {
    */
   categories: {
     listProductIdsInCategory(categoryId: string): Promise<readonly string[]>;
-    listProductIdsInSubtree(categoryId: string): Promise<readonly string[]>;
+    listProductIdsInSubtrees(categoryIds: readonly string[]): Promise<readonly string[]>;
     listAssignmentsForProducts(productIds: readonly string[]): Promise<ReadonlyArray<{ productId: string; categoryId: string }>>;
   };
   /** A book's channel set, through the membership accessor (Principle XII). */
@@ -318,10 +318,7 @@ export class PriceSurface {
         return;
       }
       case 'categories': {
-        const products = new Set<string>();
-        for (const categoryId of change.categoryIds) {
-          for (const id of await this.deps.categories.listProductIdsInSubtree(categoryId)) products.add(id);
-        }
+        const products = new Set(await this.deps.categories.listProductIdsInSubtrees(change.categoryIds));
         if (products.size === 0) return;
         const profiles = await this.#profileRefs();
         await this.#write(await this.#plan(targetsForProducts(profiles), products));

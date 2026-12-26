@@ -16,6 +16,8 @@ export interface SuccessPanelProps {
   paymentKind: 'bank_transfer' | 'pickup' | 'credit_limit' | 'gateway' | string;
   /** Active storefront locale; resolves the PL/EN copy. */
   locale: string;
+  /** How to pay by bank transfer (`TransferDetails`), for an order that awaits one. */
+  transfer?: ReactNode;
 }
 
 export function SuccessPanel({
@@ -23,6 +25,7 @@ export function SuccessPanel({
   orderId,
   paymentKind,
   locale,
+  transfer = null,
 }: SuccessPanelProps): ReactNode {
   const t = tForLocale(locale);
   return (
@@ -33,7 +36,7 @@ export function SuccessPanel({
         <strong>{businessId}</strong>. {t('checkout.success.confirmationSent')}
       </p>
 
-      {paymentKind === 'bank_transfer' ? <p>{t('checkout.success.bankTransferHint')}</p> : null}
+      {transfer}
       {paymentKind === 'pickup' ? <p>{t('checkout.success.pickupHint')}</p> : null}
       {paymentKind === 'credit_limit' ? (
         <p>{t('checkout.success.creditLimitHint')}</p>

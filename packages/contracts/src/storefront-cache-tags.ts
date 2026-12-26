@@ -58,7 +58,8 @@ export const CATALOG_PRODUCT_STOREFRONT_CACHE_TAGS = {
   /**
    * Every product listing and search read (catalogue, category, search, home). Left to its 60 s
    * window, except after a membership change on a sales channel a website rule governs (spec 202,
-   * FR-059, FR-061), when `catalog` drops it once per batch.
+   * FR-059, FR-061), when `catalog` drops it once per batch, and after a change of a product's URL
+   * keys (issue #3212), when `catalog` drops it at most once in 30 s.
    */
   listings: 'catalog:products',
   /** Next drops a tag longer than this. */
