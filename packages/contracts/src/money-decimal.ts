@@ -710,8 +710,11 @@ export function discountPerLine(input: {
   const usable =
     answered !== undefined &&
     answered.length === grosses.length &&
+    // A line may go a few groszy past its own gross: the rounding of its rate has to stand somewhere.
     answered.every(
-      (d, i) => compareDecimals(d, 0) >= 0 && compareDecimals(d, lineGrossBounds(input.lines[i]!, input.unit).most) <= 0,
+      (d, i) =>
+        compareDecimals(d, 0) >= 0 &&
+        compareDecimals(d, decimalSum(lineGrossBounds(input.lines[i]!, input.unit).most, decimalProduct('0.01', input.lines.length))) <= 0,
     ) &&
     linesByRate(input.lines, input.unit).every(
       (own) => compareDecimals(moneySum(own.lines.map((l) => answered[l.index]!)), vatByRate(own.lines, 'fraction').gross) <= 0,
@@ -726,14 +729,43 @@ export interface DiscountedNetAtRate extends NetAtRate {
 }
 
 /**
+ * Which lines a discount makes free: less than a grosz of the line's exact
+ * gross is left ({@link lineGrossBounds}). One definition for the promotions,
+ * where a free line takes no further discount, and for the nets, where it ends
+ * at 0.00.
+ *
+ * Where every line of a rate would be free by it, though the discounts leave
+ * two groszy or more of the rate's gross, that has to stand on a line: the one
+ * with most left is not free. A single grosz is the rounding of the rate.
+ */
+export function freeLines(lines: readonly DiscountedNetAtRate[], unit: 'fraction' | 'percent'): boolean[] {
+  const free = lines.map(() => false);
+  for (const own of linesByRate(lines, unit)) {
+    const priced = own.lines.filter((l) => compareDecimals(l.net, 0) > 0);
+    const rows = priced.map((l) => {
+      const discount = roundHalfUp(lines[l.index]!.discount);
+      const left = decimalSum(decimalProduct(l.net, decimalSum(1, own.rate)), `-${discount}`);
+      return { index: l.index, discount, left, isFree: compareDecimals(discount, 0) > 0 && compareDecimals(discount, lineGrossBounds(l, 'fraction').least) >= 0 };
+    });
+    for (const r of rows) free[r.index] = r.isFree;
+    if (rows.length === 0 || rows.some((r) => !r.isFree)) continue;
+    const left = moneyDifference(vatByRate(own.lines, 'fraction').gross, moneySum(rows.map((r) => r.discount)));
+    if (compareDecimals(left, '0.02') < 0) continue;
+    const keeper = rows.reduce((a, b) => (compareDecimals(b.left, a.left) > 0 ? b : a));
+    free[keeper.index] = false;
+  }
+  return free;
+}
+
+/**
  * The net each line's gross discount takes off it (issue #926, ruling D1: a
  * discount is a gross amount, the VAT is taken out of it). Per rate, the goods'
  * net after the discount is the one whose gross is the row's gross less the
  * discounts there (`netForGrossAtRate`), so no second VAT computation exists.
  *
- * 1. A line without a discount keeps its whole net.
- * 2. A free line, one whose discount leaves less than a grosz of its gross
- *    ({@link lineGrossBounds}), loses its whole net.
+ * 1. A line without a discount keeps its whole net, unless the discounts leave
+ *    nothing of the rate's gross: then nothing is left of any line's net.
+ * 2. A free line ({@link freeLines}) loses its whole net.
  * 3. What is left of the difference is shared over the other discounted lines by
  *    their discounts, no line losing more than its net.
  *
@@ -742,17 +774,21 @@ export interface DiscountedNetAtRate extends NetAtRate {
  */
 export function discountNetsByLine(lines: readonly DiscountedNetAtRate[], unit: 'fraction' | 'percent'): string[] {
   const nets = lines.map(() => '0.00');
+  const isFree = freeLines(lines, unit);
   for (const own of linesByRate(lines, unit)) {
     const rows = own.lines.map((l) => ({ ...l, discount: roundHalfUp(lines[l.index]!.discount) }));
     const discounted = rows.filter((r) => compareDecimals(r.discount, 0) > 0);
     if (discounted.length === 0) continue;
     const row = vatByRate(own.lines, 'fraction');
     const target = moneyDifference(row.gross, moneySum(discounted.map((r) => r.discount)));
-    const kept = compareDecimals(target, 0) > 0 ? netForGrossAtRate(target, own.rate, 'fraction').net : '0.00';
+    if (compareDecimals(target, 0) <= 0) {
+      for (const r of rows) nets[r.index] = r.net;
+      continue;
+    }
+    const kept = netForGrossAtRate(target, own.rate, 'fraction').net;
 
-    const isFree = (r: (typeof rows)[number]) => compareDecimals(r.discount, lineGrossBounds(r, 'fraction').least) >= 0;
-    const free = discounted.filter(isFree);
-    const partial = discounted.filter((r) => !isFree(r));
+    const free = discounted.filter((r) => isFree[r.index]);
+    const partial = discounted.filter((r) => !isFree[r.index]);
     for (const r of free) nets[r.index] = r.net;
     const rest = moneyDifference(row.net, moneySum([kept, ...free.map((r) => r.net)]));
     for (const { index, share } of shareWithin(rest, partial)) nets[index] = share;
@@ -762,19 +798,18 @@ export function discountNetsByLine(lines: readonly DiscountedNetAtRate[], unit: 
 
 /**
  * What the goods of each rate come to after the discount, as the buyer was
- * shown it: the rate's gross less the discounts there; 0.00 for a rate whose
- * goods are all free. The charges start from it ({@link chargesByRate}), so a
- * grosz the goods' own net cannot reach is not added to one the charge's cannot.
+ * shown it: the rate's gross less the discounts there. The charges start from
+ * it ({@link chargesByRate}), so a grosz the goods' own net cannot reach is not
+ * added to one the charge's cannot.
  */
 export function goodsGrossAfterDiscount(
   lines: readonly DiscountedNetAtRate[],
   unit: 'fraction' | 'percent',
 ): Array<{ rate: string; gross: string }> {
-  const discountNets = discountNetsByLine(lines, unit);
   return linesByRate(lines, unit).map((own) => {
-    const kept = own.lines.some((l) => compareDecimals(l.net, discountNets[l.index]!) > 0);
     const discount = moneySum(own.lines.map((l) => roundHalfUp(lines[l.index]!.discount)));
-    return { rate: own.rate, gross: kept ? moneyDifference(vatByRate(own.lines, 'fraction').gross, discount) : '0.00' };
+    const gross = moneyDifference(vatByRate(own.lines, 'fraction').gross, discount);
+    return { rate: own.rate, gross: compareDecimals(gross, 0) > 0 ? gross : '0.00' };
   });
 }
 

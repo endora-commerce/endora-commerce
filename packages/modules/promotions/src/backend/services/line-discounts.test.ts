@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { discountNetsByLine, discountPerLine, lineAmountHalfUp, type CartLine, type PromotionAction } from '@endora-commerce/contracts';
-import { compareUnitGross, expandUnits, linesGross, linesSubtotal } from '../actions/util.js';
+import {
+  chargesByRate,
+  discountNetsByLine,
+  discountPerLine,
+  goodsGrossAfterDiscount,
+  lineAmountHalfUp,
+  moneyDifference,
+  vatByRate,
+  type CartLine,
+  type PromotionAction,
+} from '@endora-commerce/contracts';
+import { compareUnitGross, expandUnits, lineGrossExact, linesGross, linesSubtotal } from '../actions/util.js';
 import { LineDiscounts } from './line-discounts.js';
 import { createPromotionActionRegistry } from './promotion-action-registry.js';
 
@@ -107,4 +117,123 @@ describe('LineDiscounts — which line a discount comes off (#926)', () => {
       });
     }
   });
+
+  /** The goods as the order stores them: the net each line keeps, and the gross of the goods with and without charges. */
+  function settle(lines: CartLine[], taken: number[], charge = '0.00') {
+    const priced = lines.map((l, i) => ({ net: lineAmountHalfUp(l.unitPrice.amount, l.quantity), rate: l.taxRate!, discount: taken[i]! }));
+    const total = taken.reduce((a, b) => a + Math.round(b * 100), 0) / 100;
+    const answered = discountPerLine({ lines: priced, discount: total, answered: taken, unit: 'fraction' });
+    const nets = discountNetsByLine(priced.map((l, i) => ({ ...l, discount: answered[i]! })), 'fraction');
+    const kept = priced.map((l, i) => ({ net: moneyDifference(l.net, nets[i]!), rate: l.rate }));
+    const shown = goodsGrossAfterDiscount(priced, 'fraction');
+    const parts = chargesByRate({ goods: kept, goodsGross: shown, charges: [{ kind: 'payment_surcharge', gross: charge }], unit: 'fraction' });
+    const all = vatByRate([...kept, ...parts.map((p) => ({ net: p.net, rate: p.rate }))], 'fraction');
+    return { answered: answered.map(Number), kept: kept.map((l) => l.net), gross: all.gross, promised: linesGross(lines) - total + Number(charge) };
+  }
+
+  it('stacks: a free line takes no further promotion', () => {
+    const lines = [line('a', 100, 1, 0.23), line('b', 10.01, 1, 0.23)];
+    const discounts = new LineDiscounts(lines);
+    expect(discounts.take(12.31, [0, 12.3123])).toBe(12.31);
+    expect(discounts.take(1.23, [0, 12.3123])).toBe(0);
+    expect(discounts.taken).toEqual([0, 12.31]);
+  });
+
+  it('stacks: free units beside a line made free before', () => {
+    const lines = [line('a', 3.42, 1, 0.08), line('b', 0.45, 2, 0.08), line('c', 21.76, 2, 0.08), line('d', 8.3, 1, 0.08)];
+    const discounts = new LineDiscounts(lines);
+    expect(discounts.take(4.67, [3.6936, 0.972, 0, 0])).toBe(4.67);
+    expect(discounts.take(0.97, [0, 0.972, 0, 0])).toBe(0);
+    expect(settle(lines, discounts.taken).gross).toBe('55.97'); // 60.63 less 4.67 is 55.96, which no net gives
+  });
+
+  it('stacks: a coupon that leaves 0.02 leaves it on a line, so a surcharge is not lowered', () => {
+    const lines = [line('a', 0.1106, 2, 0.05), line('b', 0.99, 2, 0.05), line('c', 1.29, 2, 0.05), line('d', 8.13, 1, 0.05)];
+    const discounts = new LineDiscounts(lines);
+    expect([discounts.take(8.54, [0, 0, 0, 8.5365]), discounts.take(5)]).toEqual([8.54, 5]);
+    expect(settle(lines, discounts.taken, '2.50').gross).toBe('2.52');
+  });
+
+  it('stacks: a line made free by the second promotion keeps nothing', () => {
+    const lines = [line('a', 28.51, 3, 0.08), line('b', 1.64, 3, 0.08), line('c', 193.95, 2, 0.08)];
+    const discounts = new LineDiscounts(lines);
+    expect(discounts.take(92.37, [92.3724, 0, 0])).toBe(92.37);
+    expect(discounts.take(480.51, [61.5816, 0, 418.932])).toBe(418.93);
+    expect(settle(lines, discounts.taken).kept).toEqual(['0.00', '4.92', '0.00']);
+  });
+
+  it('holds with two to four stacked promotions, on many carts', () => {
+    let seed = 3337;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const off = new Map<string, number>();
+    for (let run = 0; run < 4000; run += 1) {
+      const rates = next(2) ? [0.23, 0.08, 0.05] : [[0.23, 0.08, 0.05][next(3)]!];
+      const lines = Array.from({ length: 1 + next(5) }, (_, i) =>
+        line(`p${i}`, next(3) ? (1 + next(next(2) ? 500 : 50000)) / 100 : (1 + next(90000)) / 10000, 1 + next(5), rates[next(rates.length)]!),
+      );
+      const units = lines.reduce((n, l) => n + l.quantity, 0);
+      const discounts = new LineDiscounts(lines);
+      const exact = lines.map(lineGrossExact);
+      const freed = new Set<number>();
+      let gross = linesGross(lines);
+      const steps: string[] = [];
+      for (let step = 2 + next(3); step > 0; step -= 1) {
+        const at = next(lines.length);
+        const free = 1 + next(Math.max(1, units - 1));
+        const percent = [100, 100, 50, 10, 33.33][next(5)]!;
+        const actions: PromotionAction[] = [
+          { type: 'percentage_off_cart', percent: percent === 100 ? 20 : percent },
+          { type: 'amount_off_cart', amount: (1 + next(2000)) / 100, currency: 'PLN' },
+          ...(units > 1
+            ? [{ type: 'buy_x_get_y_free', buyQuantity: units - Math.min(free, units - 1), freeQuantity: Math.min(free, units - 1), target: next(2) ? 'cheapest' : 'most_expensive' } as PromotionAction]
+            : []),
+        ];
+        const before = discounts.taken;
+        const context = () => JSON.stringify({ lines: lines.map((l) => [l.quantity, l.unitPrice.amount, l.taxRate]), steps, before, after: discounts.taken });
+        let took: number;
+        let aimed: (i: number) => boolean;
+        let whole: (i: number) => boolean;
+        if (next(3) === 0) {
+          // A percentage off one product, which may be all of it.
+          const amount = Math.min(gross, Math.round(exact[at]! * percent + 1e-7) / 100);
+          steps.push(`${percent} % off line ${at}`);
+          took = discounts.take(amount, lines.map((_, i) => (i === at ? exact[i]! : 0)));
+          aimed = (i) => i === at;
+          whole = (i) => i === at && percent === 100;
+        } else {
+          const action = actions[next(actions.length)]!;
+          steps.push(JSON.stringify(action));
+          const result = registry.apply(action, { lines, subtotal: linesSubtotal(lines), grossSubtotal: gross, deliveryTotal: 0, currency: 'PLN' });
+          const weights = discounts.weightsOf(result);
+          took = discounts.take(result.discountSubtotalDelta, weights);
+          aimed = (i) => !weights || Number(weights[i]) > 0;
+          whole = (i) => action.type === 'buy_x_get_y_free' && gross >= result.discountSubtotalDelta && Math.abs(Number(weights![i]) - exact[i]!) < 1e-6;
+        }
+        const now = discounts.taken;
+        const change = now.map((t, i) => Math.round((t - before[i]!) * 100));
+        expect(change.reduce((a, b) => a + b, 0), context()).toBe(Math.round(took * 100));
+        change.forEach((c, i) => {
+          expect(c, context()).toBeGreaterThanOrEqual(0);
+          if (c > 0) expect([aimed(i), freed.has(i)], context()).toEqual([true, false]);
+          if (whole(i)) freed.add(i);
+        });
+        gross = Math.round((gross - took) * 100) / 100;
+        expect(gross, context()).toBeGreaterThanOrEqual(0);
+      }
+      const context = JSON.stringify({ lines: lines.map((l) => [l.quantity, l.unitPrice.amount, l.taxRate]), steps, taken: discounts.taken });
+      for (const charge of ['0.00', '2.50']) {
+        const end = settle(lines, discounts.taken, charge);
+        expect(end.answered, context).toEqual(discounts.taken);
+        for (const i of freed) expect(end.kept[i], context).toBe('0.00');
+        const groszy = Math.abs(Math.round((Number(end.gross) - end.promised) * 100));
+        if (groszy > new Set(lines.map((l) => l.taxRate)).size) {
+          // The accepted exception: three or more lines made free by separate promotions.
+          off.set(context, groszy);
+          const zero = end.kept.filter((net, i) => net === '0.00' && discounts.taken[i]! > 0).length;
+          expect([zero >= 3, steps.length >= 3], context).toEqual([true, true]);
+        }
+      }
+    }
+    expect(off.size).toBeLessThan(5);
+  }, 60_000);
 });

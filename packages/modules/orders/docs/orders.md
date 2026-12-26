@@ -984,8 +984,8 @@ of a rate. The total is then away from the sum of the displayed prices by a gros
 rate, more or less: 0.02 at most with two taxed rates. The difference is in the products row, not in
 the delivery or the payment surcharge. The basket and the checkout before a delivery is chosen show
 the products alone, so their amount there can differ from the products row of the summary by as much;
-the rows of a summary always add up to its total. When four or more lines at one rate are each made
-free by a separate promotion, with other goods beside them, the difference at that rate can be 0.02
+the rows of a summary always add up to its total. When three or more lines at one rate are made
+free by separate promotions, with other goods beside them, the difference at that rate can be 0.02
 or more, because each of those discounts is rounded on its own.
 
 The products row never goes below 0.00. When the products are free, or cost too little to take the
