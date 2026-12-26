@@ -27,7 +27,8 @@ Gdy wybierzesz płatnika:
 - kwoty są przeliczane dla płatnika (VAT idzie za płatnikiem, więc płatnik zagraniczny albo
   zwolniony z VAT może zmienić kwotę brutto) i pokazywane jako *Kwoty rozliczane na płatnika*;
 - metody płatności są tymi, z których może korzystać płatnik; metoda w ramach limitu kredytowego
-  jest oferowana, gdy dostępny kredyt płatnika pokrywa kwotę, i wykorzystywany jest kredyt płatnika;
+  korzysta z limitu płatnika, a gdy dostępny limit nie pokrywa kwoty albo jest prowadzony w innej
+  walucie, strona o tym informuje i tą metodą nie można złożyć zamówienia;
 - adres i metody dostawy pozostają Wasze.
 
 Zamówienie jest Wasze: widnieje w Waszym koncie z dopiskiem *Płaci* i nazwą płatnika.
@@ -62,6 +63,13 @@ podaje powód.
   prośba oczekuje.
 - **Płatnicy proponujący opłacanie naszych zamówień** (*Zarządzanie płatnikami*) — zaproszenia od
   płatników, z przyciskami **Przyjmij** i **Odmów**.
+
+Prośba z NIP-em Waszej własnej firmy jest odrzucana od razu.
+
+Gdy płatnik zostanie powiązany z Waszą organizacją, każda inna oczekująca prośba albo zaproszenie
+dla tego samego kupującego i płatnika też przechodzi w stan *Przyjęta*; nie wysyłamy o tym kolejnego
+e-maila. Prośba, która czekała obok powiązania, zanim sklep miał tę regułę, nadal czeka: **Przyjmij**
+odpowiada, że te dwie firmy są już powiązane, a **Odmów** ją zamyka.
 
 Przyjęcie prośby albo zaproszenia tworzy powiązanie po Waszych cenach; zamawianie po cenach płatnika
 ustawia operator sklepu.

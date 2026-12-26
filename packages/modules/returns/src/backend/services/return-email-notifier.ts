@@ -5,6 +5,7 @@ import type { ReturnNotifier } from './return-transition-service.js';
 import { buildReturnAuthorizedEmail } from '../email-templates/return-authorized.js';
 import { buildReturnRejectedEmail } from '../email-templates/return-rejected.js';
 import { caseReference } from '../domain/case-reference.js';
+import type { CaseLanguageResolver } from './notification-context.js';
 import { customerMessageFor, type AccountMessageCode } from './notifications/customer-message.js';
 
 /** Resolves a customer account's email address (injected to avoid importing
@@ -53,13 +54,13 @@ export type ReturnEmailLog = (message: string, context: Record<string, unknown>)
 /** Feature 047 — optional transactional-email wiring (admin-editable templates). */
 export interface ReturnNotifierEmailOptions {
   getTransactionalEmailSender?: () => TransactionalEmailSender | undefined;
-  resolveLanguage?: (salesChannelId: string) => Promise<string>;
+  resolveLanguage?: CaseLanguageResolver;
   log?: ReturnEmailLog;
   /**
    * `specs/181-guest-complaints/` FR-044 — a guest case's current tracking link on the
    * case's channel, `<storefront>/returns/track/<token>`, re-derived at send time; `''` without a base.
    */
-  guestTrackingUrl?: (rc: { id: string; salesChannelId: string }, trackingVersion: number) => Promise<string>;
+  guestTrackingUrl?: (rc: { id: string; salesChannelId: string }, trackingVersion: number, language: string) => Promise<string>;
 }
 
 /** Where one of the two e-mails goes: the account's address, or a guest's (181 research R-7). */
@@ -99,10 +100,10 @@ export class ReturnEmailNotifier implements ReturnNotifier {
     this.log = emailOptions.log ?? ((message, context): void => console.warn(message, context));
   }
 
-  private async language(salesChannelId: string): Promise<string> {
+  private async language(rc: ReturnCase): Promise<string> {
     if (!this.emailOptions.resolveLanguage) return 'en-US';
     try {
-      return await this.emailOptions.resolveLanguage(salesChannelId);
+      return await this.emailOptions.resolveLanguage(rc);
     } catch {
       return 'en-US';
     }
@@ -130,7 +131,7 @@ export class ReturnEmailNotifier implements ReturnNotifier {
         const outcome = await sender.send({
           code: kind,
           salesChannelId: rc.salesChannelId,
-          language: await this.language(rc.salesChannelId),
+          language: await this.language(rc),
           to,
           messageId: `${kind}:${rc.id}`,
           variables: { rmaNumber, returnCaseId: rc.id, ...kindVariables(rc) },
@@ -169,7 +170,7 @@ export class ReturnEmailNotifier implements ReturnNotifier {
         const outcome = await sender.send({
           code: kind,
           salesChannelId: rc.salesChannelId,
-          language: await this.language(rc.salesChannelId),
+          language: await this.language(rc),
           to,
           messageId: `${kind}:${rc.id}`,
           variables: { reason, returnCaseId: rc.id, ...kindVariables(rc) },
@@ -201,7 +202,7 @@ export class ReturnEmailNotifier implements ReturnNotifier {
       return to ? { to, guest: null } : null;
     }
     const trackingUrl =
-      rc.trackingVersion != null ? ((await this.emailOptions.guestTrackingUrl?.(rc, rc.trackingVersion)) ?? '') : '';
+      rc.trackingVersion != null ? ((await this.emailOptions.guestTrackingUrl?.(rc, rc.trackingVersion, await this.language(rc))) ?? '') : '';
     if (trackingUrl === '') return null;
     return { to: message.to, guest: { code: message.code, trackingUrl } };
   }
@@ -217,7 +218,7 @@ export class ReturnEmailNotifier implements ReturnNotifier {
     const outcome = await sender.send({
       code,
       salesChannelId: rc.salesChannelId,
-      language: await this.language(rc.salesChannelId),
+      language: await this.language(rc),
       to,
       messageId,
       variables,

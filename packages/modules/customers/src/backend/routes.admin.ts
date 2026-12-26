@@ -53,7 +53,7 @@ import type { CustomerDeletionService } from './services/customer-deletion-servi
 import type { CustomerPresenceService } from './services/customer-presence-service.js';
 import type { AddressBookRetirementService } from './services/address-book-retirement-service.js';
 import type { ChannelUrlFacts, CustomerPasswordResetPort } from '@endora-commerce/contracts';
-import { storefrontPagePathFor } from '@endora-commerce/contracts';
+import { accountMessageLanguage, storefrontPagePathFor } from '@endora-commerce/contracts';
 import {
   serializeCustomerAddress,
   serializeOrganizationAddress,
@@ -744,13 +744,16 @@ export async function registerCustomersAdminRoutes(
       if (rawToken) {
         // Feature 167 — the storefront's real reset page (`/password-reset/confirm`;
         // `/reset-password` was served by nothing), under the prefix of the
-        // channel's default language. Issue #1295 — the e-mail is the
-        // `customer_password_reset_by_admin` template, written in that same
-        // language, so the message and the page it opens agree.
+        // e-mail's language. Issue #1295 — the e-mail is the
+        // `customer_password_reset_by_admin` template. Both are in the customer's
+        // language while the channel offers it, else the channel's default
+        // (issue #3346), so the message and the page it opens agree.
         const channel = deps.linkChannel ? await deps.linkChannel(customer.organizationId) : null;
+        const language = accountMessageLanguage(channel, customer.preferredLanguage);
         const path = storefrontPagePathFor({
           path: `/password-reset/confirm?token=${encodeURIComponent(rawToken)}`,
           channel,
+          requestedLanguage: language,
         });
         const link = `${await deps.storefrontAddressFor(channel?.id ?? null)}${path}`;
         const sent = await sendAdminPasswordResetEmail(
@@ -761,7 +764,7 @@ export async function registerCustomersAdminRoutes(
             // One message per token, named by its digest: the delivery log keeps the id.
             messageId: `admin-pwd-reset.${customer.id}.${createHash('sha256').update(rawToken, 'utf8').digest('hex').slice(0, 16)}`,
             resetUrl: link,
-            language: channel?.defaultLanguage ?? null,
+            language,
             salesChannelId: channel?.id ?? null,
           },
         );

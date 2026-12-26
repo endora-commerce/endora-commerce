@@ -841,6 +841,87 @@ describe('A8 — the copy‘s own test run executes its `.tsx` tests', () => {
     expect(result.detail).toContain('exit 1');
   });
 
+  describe('names what failed, from the report (issue #2971)', () => {
+    const noise = 'Vite options are deprecated / (node:1) Warning: module type';
+    const test = (fullName: string, error?: string) => ({
+      status: error === undefined ? 'passed' : 'failed',
+      fullName,
+      failureMessages: error === undefined ? [] : [error],
+    });
+    // The three shapes vitest 4 writes: a failed test, a file that did not load, a hook that threw.
+    const red = (...files: readonly { name: string; message?: string; tests: readonly object[] }[]) =>
+      evaluateA8({
+        ...green,
+        code: 1,
+        output: noise,
+        report: JSON.stringify({
+          testResults: [
+            { name: '/tmp/instance/test/a.test.tsx', status: 'passed', message: '', assertionResults: [test('a works')] },
+            { name: '/tmp/instance/test/nested/b.test.tsx', status: 'passed', message: '', assertionResults: [test('b works')] },
+            ...files.map(({ name, message = '', tests }) => ({
+              name: `/tmp/instance/${name}`,
+              status: 'failed',
+              message,
+              assertionResults: tests,
+            })),
+          ],
+        }),
+      });
+
+    it('a failed test: its file, its name and the first line of its error', () => {
+      const { state, detail } = red({
+        name: 'test/cart.test.ts',
+        tests: [test('cart keeps the total'), test('cart adds a line', 'AssertionError: expected 1 to be 2\n    at cart.ts:2:52')],
+      });
+      expect(state).toBe('fail');
+      expect(detail).toMatch(/exit 1: test\/cart\.test\.ts > cart adds a line: AssertionError: expected 1 to be 2$/);
+      expect(detail).not.toContain('keeps the total');
+    });
+
+    it('a file that failed before any test ran', () => {
+      const { detail } = red({ name: 'test/env.test.ts', message: 'Cannot find module x\n  at y', tests: [] });
+      expect(detail).toMatch(/exit 1: test\/env\.test\.ts \(no test failed in it\): Cannot find module x$/);
+    });
+
+    it('a hook that threw leaves no error in the report: the end of the output is kept', () => {
+      const { detail } = red({ name: 'test/hook.test.ts', tests: [{ status: 'skipped', fullName: 'never', failureMessages: [] }] });
+      expect(detail).toContain('test/hook.test.ts (no test failed in it) — ');
+      expect(detail).toContain(noise);
+    });
+
+    it('up to ten failures, and how many were left out', () => {
+      const { detail } = red({
+        name: 'test/many.test.ts',
+        tests: Array.from({ length: 13 }, (_, i) => test(`case ${String(i)}.`, `Error: ${'x'.repeat(500)}`)),
+      });
+      expect(detail).toContain('case 9.');
+      expect(detail).not.toContain('case 10.');
+      expect(detail).toMatch(/ \/ and 3 more$/);
+      expect(detail.length).toBeLessThan(3_000);
+    });
+
+    it('a `.tsx` file that ran no test is still counted, and its error is named', () => {
+      const result = evaluateA8({
+        ...green,
+        code: 1,
+        output: noise,
+        report: JSON.stringify({
+          testResults: [
+            { name: '/tmp/instance/test/a.test.tsx', status: 'failed', message: 'Failed to parse source', assertionResults: [] },
+            { name: '/tmp/instance/test/nested/b.test.tsx', status: 'passed', assertionResults: [test('b works')] },
+          ],
+        }),
+      });
+      expect(result.detail).toContain('1 of 2');
+      expect(result.detail).toContain('test/a.test.tsx (no test failed in it): Failed to parse source');
+      expect(result.detail).not.toContain(noise);
+    });
+
+    it('a red run in which no test failed keeps the end of the output', () => {
+      expect(red().detail).toContain(noise);
+    });
+  });
+
   it('fails when the run left no report to read', () => {
     const result = evaluateA8({ ...green, code: 1, output: 'vitest: not found', report: null });
     expect(result.state).toBe('fail');

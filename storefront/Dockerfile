@@ -69,12 +69,11 @@ COPY eslint.config.js eslint.config.js
 # A workspace package whose build runs a repository-root script — `tsc && node
 # ../../scripts/copy-package-assets.mjs` is the shape — needs that script in the build
 # context, and `backend/Dockerfile` and `admin/Dockerfile` copy the whole directory for
-# exactly that reason. This image cannot: `storefront/tsconfig.json` includes `test/**`,
-# `test/tailwind-module-package-sources.test.ts` imports `../../scripts/tailwind-source-scan.ts`,
-# and that file imports `../backend/scripts/lib/workspace-packages.js` — which this image
-# deliberately does not carry. Measured on this tree: with the line, `next build` fails on
-# `Type error: Cannot find module '../backend/scripts/lib/workspace-packages.js'`; without
-# it, the image builds. A root script this image can never hold is not a supply.
+# exactly that reason. This image does not: several of those scripts import from `backend/`,
+# which it deliberately does not carry, so a file here that imported one would fail `next build`
+# on `Cannot find module '../backend/scripts/lib/workspace-packages.js'`. That was measured while
+# a storefront test still imported `scripts/tailwind-source-scan.ts` (it moved out with issue
+# #3234). A root script this image can never hold is not a supply.
 #
 # So this file supplies **exactly the paths its build closure asks for**, which is a derived
 # fact and one that moves without this file moving. That is how `build:admin` broke in

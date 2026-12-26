@@ -345,6 +345,9 @@ const SEED_DELTA: Readonly<Record<string, number>> = {
   custom_field_options: 13,
   product_attributes: 7,
   attribute_set_attributes: 7,
+  // 6b — the filter landing page, red drills, in the retail channel's two languages
+  filter_landing_pages: 1,
+  filter_landing_page_languages: 2,
   // 7 — the placeholder images. 500 gallery assets plus 2 attachment assets.
   assets: 502,
   product_assets: 500,
