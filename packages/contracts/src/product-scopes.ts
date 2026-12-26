@@ -375,10 +375,14 @@ export function requestLanguageNamed(
  * e-mail and push to a buyer; a message about an order asks `orderEmailLanguagePort` instead.
  */
 export function accountMessageLanguage(
-  channel: { id: string; languages?: readonly string[] | undefined; defaultLanguage: string } | null | undefined,
+  channel: { languages?: readonly string[] | undefined; defaultLanguage: string } | null | undefined,
   preferredLanguage: string | null | undefined,
 ): string {
-  return channel ? scopeLanguageOf(channel, preferredLanguage) : preferredLanguage?.trim() || 'en-US';
+  const preferred = preferredLanguage?.trim() ?? '';
+  if (!channel) return preferred || 'en-US';
+  return (
+    matchChannelLanguage([...(channel.languages ?? []), channel.defaultLanguage], preferred) ?? channel.defaultLanguage
+  );
 }
 
 /**

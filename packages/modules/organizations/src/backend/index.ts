@@ -949,6 +949,10 @@ export function registerModule(ctx: ModuleContext): void {
             // whose template they use (issue #3107).
             lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
             connectedChannels,
+            (salesChannelId) => {
+              const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
+              return salesChannelId ? channels.getById(salesChannelId) : channels.getSystemDefault();
+            },
           ),
       )
       .singleton(),

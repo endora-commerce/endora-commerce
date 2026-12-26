@@ -272,10 +272,9 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
     accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
     administratorRoleId: (organizationId) => predefinedRoleIdOn(cradle().emFactory(), organizationId, 'administrator'),
     sender: () => cradle().transactionalEmailSenderAccessor(),
-    language: async (salesChannelId) => {
+    channelOf: (salesChannelId) => {
       const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
-      const channel = salesChannelId ? await channels.getById(salesChannelId) : await channels.getSystemDefault();
-      return channel?.defaultLanguage ?? 'en-US';
+      return salesChannelId ? channels.getById(salesChannelId) : channels.getSystemDefault();
     },
     storefrontOrigin: (salesChannelId) =>
       createStorefrontAddressResolver(

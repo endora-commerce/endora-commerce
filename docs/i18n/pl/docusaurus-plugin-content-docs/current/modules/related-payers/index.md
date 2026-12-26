@@ -142,8 +142,10 @@ Powiązanie na **warunkach kupującego** nie zmienia żadnej ceny: płatnik tylk
 
 ## Powiadomienia
 
-E-maile są szablonami ekranu *E-maile transakcyjne* (grupa *related_payers*), wysyłanymi w domyślnym
-języku sklepu, z wyjątkiem dwóch o zamówieniu, które są w języku, w którym je złożono; wpisy w koncie pojawiają się w centrum powiadomień storefrontu, a dla operatorów w
+E-maile są szablonami ekranu *E-maile transakcyjne* (grupa *related_payers*), wysyłanymi w języku
+odbiorcy, o ile sklep go oferuje, a w przeciwnym razie w domyślnym języku sklepu. Dwa o zamówieniu są w
+języku, w którym je złożono, a zaproszenie dla firmy, która nie ma jeszcze konta, jest w domyślnym
+języku sklepu; wpisy w koncie pojawiają się w centrum powiadomień storefrontu, a dla operatorów w
 dzwonku panelu, jeśli te moduły są obecne.
 
 | Szablon | Do kogo | Kiedy |

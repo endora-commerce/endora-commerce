@@ -333,7 +333,9 @@ Każde konto może zapisać język, w którym czyta jego właściciel, jako
 jak zapisuje go kanał sprzedaży, który go przechwycił (`pl-PL`, `en-US`), albo
 `null`, dopóki nie jest znany. Wiadomość o zamówieniu jest pisana w
 języku, w którym złożono zamówienie; język konta jest używany dla zamówienia,
-którego nie złożono na stronie sklepu (zob. moduł `orders`). Wewnątrz żądania nic się nie zmienia: język odpowiedzi
+którego nie złożono na stronie sklepu (zob. moduł `orders`), i dla każdej innej wiadomości do konta: o
+zapytaniu ofertowym, koszyku czekającym na zatwierdzenie, prośbie do płatnika, reklamacji bez
+zamówienia albo o samym koncie. Wewnątrz żądania nic się nie zmienia: język odpowiedzi
 nadal wynika z nagłówka `Accept-Language` żądania.
 
 **Skąd się bierze.**

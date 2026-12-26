@@ -140,8 +140,7 @@ włączony, jest nadal pokazana, a zapis ją zachowuje.
 
 Każda z poniższych wiadomości to wiadomość transakcyjna, którą operator edytuje i może wyłączyć w
 **Maile transakcyjne** (grupa *returns*); domyślne treści są po angielsku i po polsku. Wiadomość
-jest wysyłana w języku kanału sprzedaży sprawy i nazywa sprawę jej **oznaczeniem**: numerem RMA, gdy
-już go nadano, a do tego czasu znakiem `#` i pierwszymi ośmioma znakami identyfikatora sprawy
+nazywa sprawę jej **oznaczeniem**: numerem RMA, gdy już go nadano, a do tego czasu znakiem `#` i pierwszymi ośmioma znakami identyfikatora sprawy
 (`#3F9A21C0`). To samo oznaczenie jest tekstem odnośnika na liście spraw w panelu i tytułem strony
 szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
 
@@ -151,6 +150,17 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
 | *Otrzymaliśmy zwrot lub reklamację* (`return_submitted`) | klient, który złożył sprawę | po złożeniu sprawy |
 | *Wiadomość w sprawie zwrotu lub reklamacji* (`return_comment_added`) | klient, który złożył sprawę | operator dodaje komentarz widoczny dla klienta z opcją *Powiadom klienta e-mailem* |
 | *Zmiana statusu zwrotu lub reklamacji* (`return_status_entered`) | klient, który złożył sprawę | sprawa wchodzi w status oznaczony *E-mail do klienta po wejściu* |
+
+**Język.** Wiadomość do klienta albo gościa, który złożył sprawę, jest pisana:
+
+- **sprawa z zamówieniem** — w języku, w którym złożono zamówienie (zob. *Język zamówienia* w
+  dokumentacji zamówień);
+- **reklamacja klienta bez zamówienia** — w języku zapisanym na koncie, o ile kanał sprzedaży sprawy
+  go oferuje, a w przeciwnym razie w domyślnym języku kanału;
+- **reklamacja gościa** — w języku strony, na której gość poprosił o link; sprawa go zapamiętuje.
+  Sprawa gościa złożona, zanim zaczęto go zapisywać, używa domyślnego języka kanału.
+
+Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku kanału.
 
 - **Odbiorcy powiadomień o nowych zgłoszeniach** — ustawienie `returns.new_case_recipients` w
   **Ustawienia → Zwroty**, globalnie albo dla kanału sprzedaży (lista kanału zastępuje globalną).
@@ -176,15 +186,16 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
   reklamacji* nazywają to, co zgłosił klient. Ich teksty wybierają słowa przez
   `{{if isReturn}}…{{/if}}` i `{{if isComplaint}}…{{/if}}`; tekst zapisany przez Ciebie
   zostaje bez zmian.
-- **Język wartości** — wiadomości są wysyłane w domyślnym języku kanału sprzedaży sprawy. Rodzaj
-  (*Zwrot* / *Reklamacja*) jest odczytywany z tłumaczeń tego modułu w głównym języku tego języka,
+- **Język wartości** — rodzaj (*Zwrot* / *Reklamacja*) jest odczytywany z tłumaczeń tego
+  modułu w głównym języku wiadomości,
   o ile jest on włączony na ekranie Języki, więc stosowane jest Twoje tłumaczenie z ekranu
   Tłumaczenia; w przeciwnym razie jest po angielsku. Status jest nazywany w języku wiadomości, potem
   nazwą zapisaną dla tego samego języka głównego, potem swoją nazwą domyślną, a na końcu nazwą
   angielską.
 - **Odnośniki** — odnośnik w wiadomości do klienta albo gościa otwiera sklep kanału sprzedaży tej
   sprawy: jego **Storefront URL** (`sales_channels.storefront_url`), a gdy kanał go nie ma albo
-  wartość nie jest adresem http(s), `STOREFRONT_BASE_URL`.
+  wartość nie jest adresem http(s), `STOREFRONT_BASE_URL`. Strona otwiera się w języku
+  wiadomości.
 - **Dzwonek w panelu** — każdy aktywny administrator, który może przeglądać zwroty (`returns:read`),
   dostaje jeden wpis na nową sprawę z jej rodzajem, oznaczeniem i datą złożenia oraz odnośnikiem do
   niej. Wpis nie podaje klienta ani organizacji. Gdy moduł **Admin notifications** (`admin_notifications`) jest
@@ -423,33 +434,35 @@ reguła ich nie przepuści.
 
 ## Reset danych demo {#demo-reset}
 
-`demo reset` usuwa sprawy zwrotów organizacji demo razem z wierszami ich załączników, a także
+`demo reset` usuwa sprawy zwrotów organizacji demo razem z ich załącznikami, a także
 nieprzypisane przesłane pliki organizacji demo (pliki wysłane, ale nigdy niedołączone do sprawy).
-**Pliki, na które wskazują te wiersze, zostają w magazynie obiektów: reset nie usuwa żadnego z
-nich.** Zanim wiersze zostaną usunięte, reset liczy te pliki, a jego raport podaje je w wierszu
-dotyczącym spraw zwrotów: backend magazynu, prefiks klucza i liczbę plików, wraz z tym, ile z nich
-to nieprzypisane przesłane pliki. Na przykład:
+Wiersze są usuwane w transakcji resetu. Pliki, na które wskazują, są usuwane z magazynu obiektów
+po zatwierdzeniu resetu, więc reset, który został odrzucony, nie usuwa żadnego pliku.
+
+Raport podaje te pliki w wierszu dotyczącym spraw zwrotów, a na końcu mówi, co się z nimi stało.
+Na przykład:
 
 ```text
-return cases of the demo organisation; 3 attachment files left in storage, not deleted: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+return cases of the demo organisation; 3 attachment files to remove from storage: local returns/<organizationId>/ 2 (1 unclaimed upload), local returns/guest/ 1
+
+Files in storage:
+  returns — 2 removed, 1 left
+      left: local returns/guest/<attachmentId> — <reason>
 ```
 
-Plik klienta jest zapisany jako `returns/<organizationId>/<attachmentId>`, plik gościa jako
-`returns/guest/<attachmentId>`. Wiersze bez zapisanego pliku oraz stare wiersze wskazujące na zasób
-biblioteki mediów nie są liczone. Gdy demo nie zostawiło żadnego pliku, wiersz raportu zawiera samą
-nazwę sekcji.
+Plik zostaje, gdy magazyn jest nieosiągalny albo gdy moduł zwrotów lub biblioteka mediów są
+wyłączone. Sam reset i tak się powiódł. Jego raport jest wtedy jedynym śladem po pliku: ponowny
+reset go nie znajdzie, bo wiersza już nie ma. Usuń go ręcznie, w backendzie i pod kluczem, które
+podaje ta linia:
 
-Pliki usuń ręcznie po zakończeniu resetu, w backendzie i pod prefiksem klucza, które podaje wiersz
-raportu:
+- `local` — w katalogu bazowym biblioteki mediów (ustawienie `assets.local.base_dir`).
+- `s3` — w buckecie ustawionym w `assets.s3.bucket`.
+- `gcs` — w buckecie ustawionym w `assets.gcs.bucket`.
 
-- `local` — katalog `returns/` w katalogu bazowym biblioteki mediów (ustawienie
-  `assets.local.base_dir`).
-- `s3` — obiekty pod prefiksem klucza `returns/` w buckecie ustawionym w `assets.s3.bucket`.
-- `gcs` — obiekty pod prefiksem klucza `returns/` w buckecie ustawionym w `assets.gcs.bucket`.
-
-Ustawienia `assets.s3.prefix` i `assets.gcs.prefix` nie dotyczą tych kluczy. Usuwaj tylko prefiksy
-podane w raporcie: pod `returns/guest/` są też pliki spraw prawdziwych gości, więc usuń stamtąd
-tylko pliki, których nie wskazuje już żaden wiersz `return_case_attachments`.
+Ustawienia `assets.s3.prefix` i `assets.gcs.prefix` nie dotyczą tych kluczy. Pliki pozostawione
+przez resety z wcześniejszych wydań zostają na miejscu; ich prefiksy podają raporty tamtych
+resetów. Pod `returns/guest/` są też pliki spraw prawdziwych gości, więc usuń stamtąd tylko pliki,
+których nie wskazuje już żaden wiersz `return_case_attachments`.
 
 ## Najważniejsze zachowania
 
@@ -1089,6 +1102,9 @@ skrót tokenu sesji. Jej wycofanie jest odrzucane, dopóki istnieje sprawa gośc
 Migracja `20261221T093810_returns_case_delivery_refused.ts` dodaje `return_cases.delivery_refused`,
 `false` dla każdej istniejącej sprawy (zob. *Odmowa przyjęcia przesyłki*). Jej wycofanie usuwa kolumnę
 i oznaczenia.
+
+Migracja `20261226T091959_returns_case_language.ts` dodaje `return_cases.language`, język sprawy
+gościa, `null` dla każdej istniejącej sprawy. Jej wycofanie usuwa kolumnę.
 
 Migracja `20261221T133825_returns_deduction_kind_and_debit_note.ts` dodaje
 `return_case_items.deduction_kind` (`fee` albo `damages`), `deduction_amount` i `deduction_reason`

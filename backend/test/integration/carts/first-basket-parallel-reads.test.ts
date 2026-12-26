@@ -110,31 +110,39 @@ describe('the first reads of a basket, at once (issue #3097)', () => {
     await readAtOnce(as('BUYER'));
   });
 
-  it("brings a rejected basket's lines back once", async () => {
-    const add = await call(as('REJECTED'), 'POST', '/api/v1/cart/items', {
-      productId: SEED_PRODUCT_101_ID,
-      quantity: 3,
-    });
-    expect(add.statusCode, add.body).toBe(200);
-    const rejectedId = (add.json() as { data: CartRead }).data.id;
-    const submit = await call(as('REJECTED'), 'POST', '/api/v1/cart/submit-for-approval');
-    expect(submit.statusCode, submit.body).toBe(200);
-    const reject = await call(as('ADMIN'), 'POST', `/api/v1/organization/carts/${rejectedId}/reject`, {
-      reason: 'Too many',
-    });
-    expect(reject.statusCode, reject.body).toBe(200);
+  // Issue #3378 — every one of the reads answers the restored lines, the ones that
+  // did not open the basket included.
+  it("brings a rejected basket's lines back once, in every read", async () => {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      await sql(`delete from "carts" where "customer_account_id" = ?`, [org.actors['REJECTED']!.id]);
+      const add = await call(as('REJECTED'), 'POST', '/api/v1/cart/items', {
+        productId: SEED_PRODUCT_101_ID,
+        quantity: 3,
+      });
+      expect(add.statusCode, add.body).toBe(200);
+      const rejectedId = (add.json() as { data: CartRead }).data.id;
+      const submit = await call(as('REJECTED'), 'POST', '/api/v1/cart/submit-for-approval');
+      expect(submit.statusCode, submit.body).toBe(200);
+      const reject = await call(as('ADMIN'), 'POST', `/api/v1/organization/carts/${rejectedId}/reject`, {
+        reason: 'Too many',
+      });
+      expect(reject.statusCode, reject.body).toBe(200);
 
-    const id = await readAtOnce(as('REJECTED'));
-    expect(id).not.toBe(rejectedId);
-
-    const after = await call(as('REJECTED'), 'GET', '/api/v1/cart');
-    expect((after.json() as { data: CartRead }).data.items).toMatchObject([
-      { productId: SEED_PRODUCT_101_ID, quantity: 3 },
-    ]);
-    const audits = await sql(
-      `select "id" from "cart_audit_entries" where "cart_id" = ? and "action" = 'lines_restored_from_rejection'`,
-      [id],
-    );
-    expect(audits).toHaveLength(1);
+      const answers = await Promise.all(
+        Array.from({ length: PARALLEL }, () => call(as('REJECTED'), 'GET', '/api/v1/cart')),
+      );
+      const carts = answers.map((res) => (res.json() as { data: CartRead }).data);
+      const [{ id }] = carts as [CartRead];
+      expect(id).not.toBe(rejectedId);
+      for (const cart of carts) {
+        expect(cart.id).toBe(id);
+        expect(cart.items).toMatchObject([{ productId: SEED_PRODUCT_101_ID, quantity: 3 }]);
+      }
+      const audits = await sql(
+        `select "id" from "cart_audit_entries" where "cart_id" = ? and "action" = 'lines_restored_from_rejection'`,
+        [id],
+      );
+      expect(audits).toHaveLength(1);
+    }
   });
 });

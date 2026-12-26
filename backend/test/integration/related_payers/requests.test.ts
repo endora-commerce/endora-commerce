@@ -111,6 +111,28 @@ describe('related_payers — payer requests (US4)', () => {
     expect(list.find((r) => r.id === withdrawn)?.state).toBe('withdrawn');
   });
 
+  it('writes to the payer’s approver in their own language while the store offers it (issue #3346)', async () => {
+    const x7 = await makeOrganizationWithAdmin(h.em(), 'Polish payer buyer');
+    const y7 = await makeOrganizationWithAdmin(h.em(), 'Polish payer');
+    await makeAddress(h.em(), y7.organizationId, 'billing');
+    await h.em().getConnection().execute(`update "sales_channels" set "languages" = '["en-US","pl-PL"]'::jsonb where "system_default"`);
+    await h.salesChannels.cache.invalidateAll();
+    const subjects: string[] = [];
+    for (const language of ['en-US', 'pl-PL', 'de-DE']) {
+      await h.em().getConnection().execute('update "customer_accounts" set "preferred_language" = ? where "id" = ?', [language, y7.customerAccountId]);
+      const res = await call(x7.cookie, 'POST', '/api/v1/account/related-payers/requests', { taxId: y7.taxId, contactEmail: 'c@example.com' });
+      expect(res.statusCode, res.body).toBe(202);
+      const id = res.json().data.id as string;
+      await drainOutbox(h);
+      const [mail] = mailsOf(id, 'related_payer_request_received');
+      subjects.push(mail!.subject);
+      expect((await call(x7.cookie, 'POST', `/api/v1/account/related-payers/requests/${id}/withdraw`)).statusCode).toBe(200);
+    }
+    const [english, polish, notOffered] = subjects;
+    expect(polish).not.toBe(english);
+    expect(notOffered).toBe(english);
+  });
+
   it('US4-2 (FR-042): once the outbox drains, Y\'s approver is told by e-mail and in the account; the contact e-mail never', async () => {
     // A buyer not yet linked to Y: X is, since US4-2's acceptance, so Y is no longer eligible for it.
     const x6 = await makeOrganizationWithAdmin(h.em(), 'Notifying buyer');

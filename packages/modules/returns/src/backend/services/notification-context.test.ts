@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
-import { createChannelLanguageResolver, createCustomerEmailResolver } from './notification-context.js';
+import {
+  createCaseLanguageResolver,
+  createChannelLanguageResolver,
+  createCustomerEmailResolver,
+  createLanguageStorefrontAddress,
+  type CaseLanguageFacts,
+} from './notification-context.js';
 
 /**
  * `specs/110-instance-repository/` T118c — the two notification answers this
@@ -103,6 +109,37 @@ describe('T118c — the returns notification context', () => {
       await resolve('33333333-3333-4333-8333-333333333333');
 
       expect(seen).toEqual([{ id: '33333333-3333-4333-8333-333333333333' }]);
+    });
+  });
+
+  describe('the language of the messages to the filer (issue #3346)', () => {
+    const CHANNEL = { languages: ['pl-PL', 'en-US'], defaultLanguage: 'pl-PL', prefixDefaultLanguage: false };
+    const resolve = (rc: Partial<CaseLanguageFacts>, preferredLanguage: string | null = null) =>
+      createCaseLanguageResolver({
+        emFactory: () => ({ findOne: async () => CHANNEL }) as never,
+        orders: { findById: async (id) => (id === 'order-1' ? ({ id } as never) : null) },
+        orderLanguage: { languageOf: async () => 'de-DE' },
+        accounts: { findById: async () => ({ ...ACCOUNT, preferredLanguage }) as never },
+      })({ orderId: null, customerAccountId: null, salesChannelId: 'ch-1', ...rc });
+
+    it.each([
+      ['the order’s, for a case with an order', { orderId: 'order-1', customerAccountId: 'a-1' }, 'en-US', 'de-DE'],
+      ['the account’s, while the channel offers it', { customerAccountId: 'a-1' }, 'en-US', 'en-US'],
+      ['the channel’s default, when it does not', { customerAccountId: 'a-1' }, 'fr-FR', 'pl-PL'],
+      ['the guest’s own, while the channel offers it', { language: 'en-US' }, null, 'en-US'],
+      ['the channel’s default, for a guest’s case that records none', {}, null, 'pl-PL'],
+    ])('is %s', async (_case, rc, preferred, expected) => {
+      expect(await resolve(rc, preferred)).toBe(expected);
+    });
+
+    it('opens the shop in that language', async () => {
+      const address = createLanguageStorefrontAddress(
+        () => ({ findOne: async () => CHANNEL }) as never,
+        async (id) => (id === 'none' ? '' : 'https://shop.example/base/'),
+      );
+      expect(await address('ch-1', 'en-US')).toBe('https://shop.example/base/en');
+      expect(await address('ch-1', 'pl-PL')).toBe('https://shop.example/base');
+      expect(await address('none', 'en-US')).toBe('');
     });
   });
 });

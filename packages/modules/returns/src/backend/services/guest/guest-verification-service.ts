@@ -55,6 +55,8 @@ export interface GuestSessionContext {
   readonly salesChannelId: string;
   /** The verified address. */
   readonly email: string;
+  /** The language the link was asked for in. */
+  readonly language: string;
   readonly verifiedAt: Date;
   readonly expiresAt: Date;
 }
@@ -153,6 +155,7 @@ export class GuestVerificationService {
       id: row.id,
       salesChannelId: row.salesChannelId,
       email: row.email,
+      language: row.language,
       verifiedAt: row.redeemedAt,
       expiresAt: row.sessionExpiresAt,
     };

@@ -89,16 +89,19 @@ describe('CartService — recompute cache invalidation on cart-side writes', () 
       url: '/api/v1/cart',
       cookies: { b2b_cart_anon: anonToken },
     });
-    expect(await h.redis.get(CartRecomputeCache.keyFor(cartId))).not.toBeNull();
+    const resolvedAt = async () =>
+      (JSON.parse((await h.redis.get(CartRecomputeCache.keyFor(cartId))) ?? '{}') as { resolvedAt?: string }).resolvedAt;
+    const beforePatch = await resolvedAt();
+    expect(beforePatch).toBeDefined();
 
-    // PATCH invalidates.
+    // PATCH invalidates: its reply is priced anew (issue #3293), so what is cached now is its own.
     await h.app.inject({
       method: 'PATCH',
       url: `/api/v1/cart/items/${itemId}`,
       payload: { quantity: 5 },
       cookies: { b2b_cart_anon: anonToken },
     });
-    expect(await h.redis.get(CartRecomputeCache.keyFor(cartId))).toBeNull();
+    expect(await resolvedAt()).not.toBe(beforePatch);
 
     // Repopulate.
     await h.app.inject({
@@ -108,7 +111,7 @@ describe('CartService — recompute cache invalidation on cart-side writes', () 
     });
     expect(await h.redis.get(CartRecomputeCache.keyFor(cartId))).not.toBeNull();
 
-    // DELETE invalidates.
+    // DELETE invalidates; the empty basket it answers has no line to price.
     await h.app.inject({
       method: 'DELETE',
       url: `/api/v1/cart/items/${itemId}`,

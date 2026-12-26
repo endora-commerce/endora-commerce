@@ -206,10 +206,9 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             permissions,
             sender: () => ctx.cradle<RelatedPayersCradle>().transactionalEmailSenderAccessor(),
-            language: async (salesChannelId) => {
+            channelOf: (salesChannelId) => {
               const channels = lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort');
-              const channel = salesChannelId ? await channels.getById(salesChannelId) : await channels.getSystemDefault();
-              return channel?.defaultLanguage ?? 'en-US';
+              return salesChannelId ? channels.getById(salesChannelId) : channels.getSystemDefault();
             },
             // Both owners are switchable and only degrade this module: presence is asked in front
             // of each port, never caught behind it (D-60).

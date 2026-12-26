@@ -56,7 +56,7 @@ describe('returns — sending a guest a new tracking link (A3)', () => {
     const mails = mailer.sent.filter((m) => m.meta?.['kind'] === 'return_guest_link_reissued' && m.meta?.['returnCaseId'] === filed.caseId);
     expect(mails).toHaveLength(1);
     expect(mails[0]!.to).toBe(filed.email);
-    expect(mails[0]!.text).toContain(`http://localhost:3000/returns/track/${trackingTokenOf(h, filed.caseId, 2)}`);
+    expect(mails[0]!.text).toContain(`http://localhost:3000/en/returns/track/${trackingTokenOf(h, filed.caseId, 2)}`);
 
     const entries = await h.em().fork().find(AuditLogEntry, {
       objectType: 'return_case',

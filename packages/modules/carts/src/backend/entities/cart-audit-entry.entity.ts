@@ -99,7 +99,10 @@ export type CartAuditAction =
   | 'line_removed'
   | 'line_qty_changed'
   | 'cart_merged_from_anon'
-  | 'lines_restored_from_rejection';
+  | 'lines_restored_from_rejection'
+  // Issue #3375 — the buyer changed Organization: on the basket closed, and on the one opened.
+  | 'closed_organization_changed'
+  | 'lines_carried_over';
 
 export const CART_AUDIT_ACTIONS: readonly CartAuditAction[] = [
   'status_changed',
@@ -121,4 +124,6 @@ export const CART_AUDIT_ACTIONS: readonly CartAuditAction[] = [
   'line_qty_changed',
   'cart_merged_from_anon',
   'lines_restored_from_rejection',
+  'closed_organization_changed',
+  'lines_carried_over',
 ] as const;

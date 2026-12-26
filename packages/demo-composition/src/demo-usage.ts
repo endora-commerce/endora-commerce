@@ -86,14 +86,13 @@
  * demo organisation, and they name what they are about by an id that is allowed
  * to outlive it.
  *
- * ## What is left in object storage, and reported
+ * ## What is removed from object storage after the commit
  *
  * The files of the demo organisation's return-case attachments (issue #2700).
- * Their rows are deleted here, and nothing that can reach object storage is
- * available at this point of the run, so the files stay. The section counts
- * them before the rows go — per storage backend and key prefix — and its line
- * in the report names them; the returns module's documentation says how to
- * remove them by hand.
+ * Their rows are deleted here, inside the reset's transaction, which object
+ * storage takes no part in. The section reads the files before the rows go and
+ * returns them (`storedFiles`), and the dispatcher hands them to the port the
+ * returns module publishes once the reset has committed.
  *
  * ## What this cannot see
  *
@@ -110,6 +109,7 @@ import {
   DEMO_FORCE_DELETE_FINANCIAL_RECORDS_FLAG,
   DemoResetRefusedError,
   type DemoCompositionResult,
+  type DemoStoredFiles,
 } from '@endora-commerce/platform/demo';
 
 // ── whose rows ─────────────────────────────────────────────────────────────
@@ -162,38 +162,45 @@ export interface DemoUsageSection {
   readonly name: string;
   readonly statements: readonly string[];
   /**
-   * A `select` run before the statements, over the rows they are about to
-   * delete, answering which stored files those rows point at — one row per
-   * storage backend and key prefix, as {@link StoredFilesLeft}. The files are
-   * not deleted: the section's report names them instead.
+   * The stored files the rows it is about to delete point at: a `select` run
+   * before the statements, one row per file as {@link StoredFileRow}, and the
+   * module and port that remove them after the reset has committed.
    */
-  readonly filesLeftInStorage?: string;
+  readonly storedFiles?: {
+    readonly moduleId: string;
+    readonly port: string;
+    readonly select: string;
+  };
 }
 
-/** One group of stored files a section leaves behind, as its count answers it. */
-export interface StoredFilesLeft {
+/** One stored file, as a section's `select` answers it. */
+export interface StoredFileRow {
   readonly backend: string;
-  readonly prefix: string;
-  readonly files: number | string;
-  readonly unclaimed: number | string;
+  readonly locator: string;
+  readonly unclaimed: boolean;
 }
 
 /**
- * A section's name as the report prints it: the name alone when the section
- * left no file in storage, and otherwise each backend, key prefix and count.
+ * A section's name as the report prints it: the name alone when its rows
+ * pointed at no stored file, and otherwise each backend, key prefix and count.
  */
-export function withFilesLeftInStorage(name: string, left: readonly StoredFilesLeft[]): string {
-  const groups = left.filter((group) => Number(group.files) > 0);
-  if (groups.length === 0) return name;
-  const total = groups.reduce((sum, group) => sum + Number(group.files), 0);
-  const listed = groups.map((group) => {
-    const unclaimed = Number(group.unclaimed);
+export function withStoredFiles(name: string, files: readonly StoredFileRow[]): string {
+  if (files.length === 0) return name;
+  const groups = new Map<string, { files: number; unclaimed: number }>();
+  for (const file of files) {
+    const key = `${file.backend} ${file.locator.slice(0, file.locator.lastIndexOf('/') + 1)}`;
+    const group = groups.get(key) ?? { files: 0, unclaimed: 0 };
+    group.files += 1;
+    if (file.unclaimed) group.unclaimed += 1;
+    groups.set(key, group);
+  }
+  const listed = [...groups].map(([key, { files: count, unclaimed }]) => {
     const note =
       unclaimed === 0 ? '' : ` (${unclaimed} unclaimed upload${unclaimed === 1 ? '' : 's'})`;
-    return `${group.backend} ${group.prefix} ${Number(group.files)}${note}`;
+    return `${key} ${count}${note}`;
   });
   return (
-    `${name}; ${total} attachment file${total === 1 ? '' : 's'} left in storage, not deleted: ` +
+    `${name}; ${files.length} attachment file${files.length === 1 ? '' : 's'} to remove from storage: ` +
     listed.join(', ')
   );
 }
@@ -399,25 +406,25 @@ export const DEMO_USAGE_SECTIONS: readonly DemoUsageSection[] = [
     // Issue #2700. An attachment's file is stored outside the database, under
     // `returns/<organisation>/` or, for a guest's file, `returns/guest/`. The
     // rows are deleted here, before the cases their restricting foreign key
-    // protects (#2715), and nothing at this point can reach object storage —
-    // so the files are left where they are, and counted first so that the
-    // report names them. A row with no stored locator has no file, and a
-    // legacy row linked to a media-library asset has none of this module's.
+    // protects (#2715), so their files are read first and removed after the
+    // commit. A row with no stored locator has no file, and a legacy row linked
+    // to a media-library asset has none of this module's.
     //
     // A pending upload has no case for `RETURN_CASES` to find it through, so
     // the demo organisation's are found by the organisation they carry.
     name: 'return cases of the demo organisation',
-    filesLeftInStorage: `select storage_backend as backend,
-         coalesce(substring(storage_locator from '^(.*/)'), '') as prefix,
-         count(*)::int as files,
-         (count(*) filter (where return_case_id is null))::int as unclaimed
+    storedFiles: {
+      moduleId: 'returns',
+      port: 'returnStoredFilePort',
+      select: `select storage_backend as backend, storage_locator as locator,
+         return_case_id is null as unclaimed
     from return_case_attachments
    where (return_case_id in ${RETURN_CASES}
           or (return_case_id is null and expires_at is not null
               and organization_id in ${ORGANIZATIONS}))
      and storage_locator is not null and storage_backend is not null and asset_id is null
-   group by 1, 2
    order by 1, 2`,
+    },
     statements: [
       `delete from refunds where return_case_id in ${RETURN_CASES}`,
       `delete from return_case_attachments where return_case_id in ${RETURN_CASES}`,
@@ -711,11 +718,11 @@ export const DEMO_USAGE_SECTIONS: readonly DemoUsageSection[] = [
   },
 ];
 
-/** Every statement a section sends, its count of files left in storage included. */
+/** Every statement a section sends, its read of the stored files included. */
 export function statementsOf(section: DemoUsageSection): readonly string[] {
-  return section.filesLeftInStorage === undefined
+  return section.storedFiles === undefined
     ? section.statements
-    : [section.filesLeftInStorage, ...section.statements];
+    : [section.storedFiles.select, ...section.statements];
 }
 
 /** The section names, for a test that asserts the composition's shape. */
@@ -853,6 +860,7 @@ export async function withdrawDemoUsage(
 ): Promise<DemoCompositionResult> {
   const applied: string[] = [];
   const skipped: { step: string; reason: string }[] = [];
+  const storedFiles: DemoStoredFiles[] = [];
 
   await deps.em.transactional(async (tx) => {
     const named = [
@@ -916,18 +924,26 @@ export async function withdrawDemoUsage(
     }
 
     for (const section of running) {
-      // Counted inside the same transaction, before the rows it counts go.
-      const left =
-        section.filesLeftInStorage === undefined
+      // Read inside the same transaction, before the rows go.
+      const files =
+        section.storedFiles === undefined
           ? []
-          : await tx.execute<StoredFilesLeft[]>(
-              ...bind(settleArms(section.filesLeftInStorage, present), deps),
+          : await tx.execute<StoredFileRow[]>(
+              ...bind(settleArms(section.storedFiles.select, present), deps),
             );
       for (const statement of section.statements) {
         await tx.execute(...bind(settleArms(statement, present), deps));
       }
-      applied.push(withFilesLeftInStorage(section.name, left));
+      applied.push(withStoredFiles(section.name, files));
+      if (section.storedFiles !== undefined && files.length > 0) {
+        const { moduleId, port } = section.storedFiles;
+        storedFiles.push({
+          moduleId,
+          port,
+          files: files.map(({ backend, locator }) => ({ backend, locator })),
+        });
+      }
     }
   });
-  return { applied, skipped };
+  return { applied, skipped, ...(storedFiles.length === 0 ? {} : { storedFiles }) };
 }

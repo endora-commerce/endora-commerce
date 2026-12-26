@@ -30,6 +30,7 @@ import type {
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
   EmailMailerPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
@@ -38,6 +39,7 @@ import type {
   PermissionReadPort,
   ReturnCaseCommandPort,
   ReturnRefundReadPort,
+  ReturnStoredFilePort,
   SettingWriteValidatorRegistryPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
@@ -56,11 +58,15 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
 import { ReturnEmailNotifier } from './services/return-email-notifier.js';
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
+import { ReturnStoredFileService } from './services/return-stored-file-service.js';
 import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
 import { createAwaitingFirstInvoiceReader, createFirstInvoiceReader, createVatInvoiceIssuerReader } from './services/order-invoiced.js';
 import {
+  createCaseLanguageResolver,
   createChannelLanguageResolver,
+  createLanguageStorefrontAddress,
+  type CaseLanguageResolver,
   createCustomerEmailResolver,
 } from './services/notification-context.js';
 import {
@@ -201,7 +207,9 @@ export interface ReturnsCradle {
   /** The deployment's storefront, for a channel without its own **Storefront URL**. */
   readonly storefrontBaseUrl: string;
   /** Where a customer's case page lives: `<origin of the case's channel>/returns/<id>` (R-5). */
-  readonly returnsStorefrontOrigin: (salesChannelId: string) => Promise<string>;
+  readonly returnsStorefrontOrigin: (salesChannelId: string, language: string) => Promise<string>;
+  /** The language of the messages to the person who filed a case (issue #3346). */
+  readonly returnsCaseLanguage: CaseLanguageResolver;
   readonly returnsNotificationProducer: ReturnsNotificationProducer;
   readonly returnsNotificationDispatch: ReturnsNotificationDispatch;
   readonly returnsNotificationProcessor: (job: ReturnsNotificationJobLike) => Promise<unknown>;
@@ -272,12 +280,12 @@ export function registerModule(ctx: ModuleContext): void {
           ),
           {
             getTransactionalEmailSender: () => cradle().transactionalEmailSenderAccessor(),
-            resolveLanguage: createChannelLanguageResolver(emFactory),
+            resolveLanguage: (rc) => cradle().returnsCaseLanguage(rc),
             // `specs/181-guest-complaints/` FR-044 — the guest twins carry the case's
             // current link, re-derived at send time.
-            guestTrackingUrl: async (rc, trackingVersion) =>
+            guestTrackingUrl: async (rc, trackingVersion, language) =>
               trackingUrlOf(
-                await cradle().returnsStorefrontOrigin(rc.salesChannelId),
+                await cradle().returnsStorefrontOrigin(rc.salesChannelId, language),
                 cradle().returnsGuestLinks.trackingToken(rc.id, trackingVersion),
               ),
           },
@@ -383,19 +391,32 @@ export function registerModule(ctx: ModuleContext): void {
   // drives. Modelled on `forms`' notifications.
   ctx.di.register({
     returnsStorefrontOrigin: ctx
-      .asFunction(({ storefrontBaseUrl }: ReturnsCradle) => {
+      .asFunction(({ storefrontBaseUrl, emFactory }: ReturnsCradle) => {
         const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
-        return createStorefrontAddressResolver(
-          (salesChannelId) => settings.get('sales_channels.storefront_url', salesChannelId, z.string()),
-          storefrontBaseUrl,
+        return createLanguageStorefrontAddress(
+          emFactory,
+          createStorefrontAddressResolver(
+            (salesChannelId) => settings.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            storefrontBaseUrl,
+          ),
         );
       })
+      .singleton(),
+    returnsCaseLanguage: ctx
+      .asFunction(({ emFactory }: ReturnsCradle) =>
+        createCaseLanguageResolver({
+          emFactory,
+          orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          orderLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
+          accounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+        }),
+      )
       .singleton(),
     returnsNotificationProducer: ctx
       .asFunction(({ moduleQueueRedis }: ReturnsCradle) => createReturnsNotificationProducer(moduleQueueRedis))
       .singleton(),
     returnsNotificationDispatch: ctx
-      .asFunction(({ emFactory, returnsStorefrontOrigin, returnsGuestLinks }: ReturnsCradle) => {
+      .asFunction(({ emFactory, returnsStorefrontOrigin, returnsCaseLanguage, returnsGuestLinks }: ReturnsCradle) => {
         const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
         return new ReturnsNotificationDispatch({
           isPresent: () => effectiveState.isPresent('returns'),
@@ -404,6 +425,7 @@ export function registerModule(ctx: ModuleContext): void {
           customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           language: createChannelLanguageResolver(emFactory),
+          filerLanguage: returnsCaseLanguage,
           // The zone the filing date is shown in; an unknown value falls back to the
           // manifest default, as the return windows do.
           timeZone: async (salesChannelId) => {
@@ -640,6 +662,17 @@ export function registerModule(ctx: ModuleContext): void {
             orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
             firstInvoice: createFirstInvoiceReader({ invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') }),
           }),
+      )
+      .singleton(),
+  );
+
+  /** Issue #2700 — the files whose attachment rows a demo reset has deleted, removed after its commit. */
+  ctx.di.providePort<ReturnStoredFilePort>(
+    'returnStoredFilePort',
+    ctx
+      .asFunction(
+        ({ emFactory }: ReturnsCradle) =>
+          new ReturnStoredFileService(emFactory, lazyPort<ObjectStoragePort>(ctx, 'objectStoragePort')),
       )
       .singleton(),
   );

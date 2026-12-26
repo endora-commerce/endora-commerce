@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  accountMessageLanguage,
   organizationCompanyTaxId,
   RELATED_PAYERS_ORGANIZATION_PERMISSIONS as P,
   type AdminNotificationRecordPort,
@@ -35,8 +36,10 @@ export interface RequestNotificationDeps {
   readonly permissions: Pick<OrganizationPermissionPort, 'rolesHolding'>;
   /** `transactional_emails`' late-bound sender; `undefined` until announced. */
   readonly sender: () => TransactionalEmailSender | undefined;
-  /** The store's language for a channel, or the default store's for `null` (RP-17 d). */
-  readonly language: (salesChannelId: string | null) => Promise<string>;
+  /** The store of a channel, or the default store for `null` (RP-17 d): a recipient's language counts while it offers it. */
+  readonly channelOf: (
+    salesChannelId: string | null,
+  ) => Promise<{ readonly languages: readonly string[]; readonly defaultLanguage: string } | null>;
   /** The storefront notification centre, `null` while `customer_notifications` is absent. */
   readonly centre: () => CustomerNotificationRecordPort | null;
   /** The admin bell, `null` while `admin_notifications` is absent. */
@@ -47,7 +50,7 @@ export interface RequestNotificationDeps {
 /** What the outbox row recorded at commit: the routing and state the delivery acts on. */
 export type CommittedRequest = Pick<RelatedPayerRequestOutbox, 'routing' | 'state'>;
 
-type Recipient = Pick<CustomerAccountRecord, 'id' | 'email' | 'organizationId'>;
+type Recipient = Pick<CustomerAccountRecord, 'id' | 'email' | 'organizationId' | 'preferredLanguage'>;
 
 /**
  * `specs/182-related-payers/` T081 (FR-025, FR-042, FR-045, FR-050) — what the request and link
@@ -233,7 +236,7 @@ export class RelatedPayerRequestNotifications {
     message: { variables: Record<string, unknown>; meta: Record<string, string> },
   ): Promise<void> {
     if (recipients.length === 0) return;
-    const language = await this.deps.language(salesChannelId);
+    const channel = await this.deps.channelOf(salesChannelId);
     for (const recipient of recipients) {
       const sender = this.deps.sender();
       if (!sender) return this.deps.log('[related_payers] an e-mail was not sent', { code, reason: 'no_sender' });
@@ -241,7 +244,7 @@ export class RelatedPayerRequestNotifications {
         const outcome = await sender.send({
           code,
           salesChannelId,
-          language,
+          language: accountMessageLanguage(channel, recipient.preferredLanguage),
           to: recipient.email,
           messageId: `${code}:${subjectKey}:${recipient.id}`,
           variables: message.variables,

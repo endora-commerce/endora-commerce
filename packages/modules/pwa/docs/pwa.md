@@ -51,7 +51,8 @@ abstraction.
   organization who may open the request — the same people the Quote Requests
   module e-mails. Each is sent to the devices they subscribed on that sales
   channel. An order notification is written in the language the order was placed
-  in, a quote request notification in the sales channel's default language; when
+  in, a quote request notification in the recipient's own language when the sales
+  channel offers it, else in the channel's default one; when
   that language is not enabled on the Languages screen, both are in English.
 - **Choosing which status changes notify** — in **Settings → PWA**, under the
   push switch, *Notify on order status changes* and *Notify on quote status
