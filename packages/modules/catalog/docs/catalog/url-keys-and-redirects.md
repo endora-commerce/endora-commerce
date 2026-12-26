@@ -147,6 +147,49 @@ not found; write no `x-default` link then. The sitemap leaves it out in the same
 the product detail, grouped and bundle children and product-link tiles is the effective key at the
 request's channel and language.
 
+## Two products at one address {#two-products-at-one-address}
+
+A sales channel has one page per address, but it can hold two products with the same key: one has it
+as its Channel or Channel × language key, the other as its Global key and was assigned to the channel
+later. The page then opens the product whose key was set for the channel. The other product stays in
+the listings, and its link opens the wrong product.
+
+This read-only query lists the cases:
+
+```sql
+select c.code as channel,
+       k.key,
+       a.sku as opens_sku,
+       b.sku as hidden_sku,
+       k.language_code as language_of_the_key
+  from product_url_keys k
+  join products a on a.id = k.product_id and a.deleted_at is null
+  join sales_channels c on c.id = k.sales_channel_id
+  join sales_channel_products ma on ma.product_id = a.id and ma.sales_channel_id = c.id
+  join products b on b.slug = k.key and b.id <> a.id and b.deleted_at is null
+  join sales_channel_products mb on mb.product_id = b.id and mb.sales_channel_id = c.id
+ where exists (
+         select 1
+           from (select c.default_language as code
+                 union
+                 select * from json_array_elements_text(c.languages::json)) l
+          where not exists (select 1 from product_url_keys bk
+                             where bk.product_id = b.id and bk.sales_channel_id = c.id
+                               and (bk.language_code is null or lower(bk.language_code) = lower(l.code)))
+            and (lower(k.language_code) = lower(l.code)
+                 or (k.language_code is null
+                     and not exists (select 1 from product_url_keys ak
+                                      where ak.product_id = a.id and ak.sales_channel_id = c.id
+                                        and lower(ak.language_code) = lower(l.code)))))
+ order by c.code, k.key;
+```
+
+- `opens_sku` is the product whose key was set for the channel, and `hidden_sku` is the one that has
+  no page of its own there.
+- `language_of_the_key` is empty for a Channel key.
+
+To repair a case, give the hidden product its own URL key on that channel. No key is changed for you.
+
 ## Errors
 
 | Code | Status | When |
