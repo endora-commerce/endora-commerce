@@ -17,7 +17,7 @@ import type { OrganizationRole } from '../entities/organization-role.entity.js';
 import type { Command } from '@endora-commerce/platform/commands';
 import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 import { storefrontPagePathFor } from '@endora-commerce/contracts';
-import { buildInvitationEmail } from '../email-templates/invitation.js';
+import { buildInvitationEmail, invitationLinkOf } from '../email-templates/invitation.js';
 import { makeAcceptOrganizationInvitationCommand } from '../commands/organization-invite-accept.command.js';
 import { makeCreateOrganizationInvitationCommand } from '../commands/organization-invitation-create.command.js';
 import { makeRevokeOrganizationInvitationCommand } from '../commands/organization-invitation-revoke.command.js';
@@ -213,9 +213,14 @@ export class InvitationService {
         ? [inviter.firstName, inviter.lastName].filter(Boolean).join(' ').trim() || inviter.email
         : 'Platform support';
       const organizationName = organization?.name ?? 'your organization';
+      const acceptUrl = invitationLinkOf({
+        rawToken,
+        acceptBaseUrl: (await this.deps.acceptBaseUrlFor?.(this.channelId())) ?? 'https://storefront.local',
+        // Feature 167 — the invitee's language is not known: the channel default.
+        pagePath: (path) => storefrontPagePathFor({ path, channel: currentSalesChannel() }),
+      });
       const message = buildInvitationEmail({
         invitationId: invitation.id,
-        rawToken,
         inviteeEmail: invitation.email,
         inviterName,
         organizationName,
@@ -223,11 +228,8 @@ export class InvitationService {
         roleLabel: await this.roleLabel(role, 'en'),
         organizationRoleId: invitation.organizationRoleId,
         expiresAt: invitation.expiresAt,
-        acceptBaseUrl: (await this.deps.acceptBaseUrlFor?.(this.channelId())) ?? 'https://storefront.local',
-        // Feature 167 — the invitee's language is not known: the channel default.
-        pagePath: (path) => storefrontPagePathFor({ path, channel: currentSalesChannel() }),
+        acceptUrl,
       });
-      const acceptUrl = (message.meta as { acceptUrl?: string } | undefined)?.acceptUrl ?? '';
       const sentViaTemplate = await this.templateEmail.trySend({
         code: 'organization_invitation',
         to: invitation.email,

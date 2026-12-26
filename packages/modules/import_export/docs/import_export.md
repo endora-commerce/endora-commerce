@@ -156,8 +156,10 @@ in progress waits for it for up to 5 seconds. A file still waiting is refused as
 in a moment.
 
 The import is one audited change (`catalog.categories.import`); its record counts the keys written
-and the keys refused. Every category whose keys changed is announced once, so the storefront, the
-menus and the sitemaps pick up its new addresses.
+and the keys refused. Every existing category whose keys, name, parent, order or visibility changed is
+announced once, as a save in the category editor is, so the storefront, the menus, the search index and
+the sitemaps pick up the change. Every category the file creates is announced once too. A row that
+repeats what the category already holds announces nothing.
 
 ## The URL redirects import
 

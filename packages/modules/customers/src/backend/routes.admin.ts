@@ -7,6 +7,7 @@
 // the declarations and emits nothing: registering the plugin stays the host's
 // job, exactly as before.
 import type {} from '@fastify/cookie';
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
   blockCustomerRequestSchema,
@@ -757,7 +758,8 @@ export async function registerCustomersAdminRoutes(
           {
             customerId: customer.id,
             to: customer.email,
-            messageId: `admin-pwd-reset.${customer.id}.${rawToken.slice(0, 8)}`,
+            // One message per token, named by its digest: the delivery log keeps the id.
+            messageId: `admin-pwd-reset.${customer.id}.${createHash('sha256').update(rawToken, 'utf8').digest('hex').slice(0, 16)}`,
             resetUrl: link,
             language: channel?.defaultLanguage ?? null,
             salesChannelId: channel?.id ?? null,

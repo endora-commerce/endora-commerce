@@ -8,6 +8,7 @@ import {
   minimumFixtureRun,
   type MinimumProductFixture,
 } from '../../helpers/order-minimum-fixture.js';
+import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { clearValueOverrides } from '../../helpers/product-scope-fixture.js';
 import { seedScopedValues } from '../../helpers/scoped-values.js';
 import {
@@ -117,6 +118,49 @@ describe('174 — order line snapshots at the order (channel, language) [integra
     await sql(`delete from product_packaging_unit_scope_overrides where product_id = ?`, [drill.id]);
     await sql(`delete from stock_levels where product_id = ?`, [drill.id]);
     await teardownBackendServer(h);
+  });
+
+  // Issue #3287 — the names stored on the order, which its page, e-mails and invoice print.
+  it.each([
+    ['pl-PL', { 'x-sales-channel': 'pl_retail' }, 'Odbiór osobisty', 'Przelew bankowy'],
+    // The default channel, which sells in English.
+    ['en-US', {}, 'In-person pickup', 'Bank transfer'],
+  ])('keeps the delivery and payment names in the language of a %s order', async (language, channel, delivery, payment) => {
+    const added = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/cart/items',
+      cookies: BUYER,
+      headers: { ...channel, 'accept-language': language },
+      payload: { productId: SEED_PRODUCT_101_ID, quantity: 1 },
+    });
+    expect(added.statusCode, added.body).toBeLessThan(300);
+    const order = await whenOrderCreatedSettled(h, async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/orders',
+        cookies: BUYER,
+        headers: { ...channel, 'accept-language': language },
+        payload: {
+          deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,
+          billingAddressId: SEED_ADDRESS_BILLING_ID,
+          deliveryMethodId: SEED_DELIVERY_METHOD_ID,
+          paymentMethodId: SEED_PAYMENT_METHOD_ID,
+        },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      return (res.json() as { data: { id: string } }).data;
+    });
+    // Read in the other language: the order keeps the names it was placed with.
+    const read = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/orders/${order.id}`,
+      cookies: BUYER,
+      headers: { 'accept-language': language === 'pl-PL' ? 'en-US' : 'pl-PL' },
+    });
+    expect((read.json() as { data: unknown }).data).toMatchObject({
+      deliveryMethod: { name: delivery },
+      paymentMethod: { name: payment },
+    });
   });
 
   it('snapshots the C×L names on their channel and keeps them after the overrides change (US3 #3)', async () => {
