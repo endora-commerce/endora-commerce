@@ -1,3 +1,4 @@
+import { inspectInvitationResponseSchema } from '@endora-commerce/contracts';
 import type {
   AcceptInvitationResponse,
   CreateOrganizationRoleRequest,
@@ -84,6 +85,48 @@ export async function inviteMember(
  * The token travels in the body, never in the path, so no request log between
  * the storefront and the backend records it.
  */
+/** How long the invitation page waits for {@link inspectInvitation} before it shows the form anyway. */
+export const INSPECT_INVITATION_TIMEOUT_MS = 3_000;
+
+/**
+ * Issue #3411 — whether an invitation link can still be redeemed, asked before the page shows its
+ * form. The token travels in the body, as on accept; the visitor's address is forwarded as
+ * `x-forwarded-for` for the backend's per-visitor limit.
+ *
+ * The question is optional: `null` for anything but a clear answer — a refusal (429 included), an
+ * error, an unreadable answer, or no answer within {@link INSPECT_INVITATION_TIMEOUT_MS} — and the
+ * page then shows the form as before, leaving accept to decide.
+ */
+export async function inspectInvitation(
+  token: string,
+  opts: { forwardedFor?: string | null; ctx?: RequestContext } = {},
+): Promise<boolean | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), INSPECT_INVITATION_TIMEOUT_MS);
+  });
+  const ask = (async (): Promise<boolean | null> => {
+    try {
+      const result = await apiMutate<unknown>({
+        method: 'POST',
+        path: '/api/v1/organizations/invitations/inspect',
+        body: { token },
+        ...(opts.ctx ? { ctx: opts.ctx } : {}),
+        ...(opts.forwardedFor ? { headers: { 'x-forwarded-for': opts.forwardedFor } } : {}),
+      });
+      const parsed = inspectInvitationResponseSchema.safeParse({ data: result.data });
+      return parsed.success ? parsed.data.data.usable : null;
+    } catch {
+      return null;
+    }
+  })();
+  try {
+    return await Promise.race([ask, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function acceptInvitation(
   token: string,
   payload: { password: string; firstName: string; lastName: string },

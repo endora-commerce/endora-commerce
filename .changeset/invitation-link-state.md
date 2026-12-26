@@ -10,3 +10,5 @@ Issue #3411: `POST /api/v1/organizations/invitations/inspect` says whether an in
 - The route is open whatever the sales-channel access rule, and limited to 60 requests per 10 minutes per visitor address (the one the storefront forwards when trusted as a proxy) (`429 RATE_LIMITED`).
 - It only reads, and answers `Cache-Control: no-store`; an inspected invitation stays redeemable.
 - `inspectInvitationRequestSchema` and `inspectInvitationResponseSchema` are new in `@endora-commerce/contracts`.
+
+The storefront's invitation page asks this before it shows its form: a link that can no longer be redeemed shows the "no longer valid" view at once, and any other outcome (a refusal, no answer within 3 seconds, an error) shows the form as before, so accept decides.
