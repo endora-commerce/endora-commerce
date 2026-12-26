@@ -388,8 +388,14 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         subscriberPageUrl: async (subscriberId, path, language) => {
           if (subscriberId === null) return `${await options.storefrontAddressFor(null)}${path}`;
           const subscriber = await options.emFactory().findOne(NewsletterSubscriber, { id: subscriberId });
-          const channelId = subscriber?.salesChannelId ?? (await options.resolveDefaultChannelId());
-          const channel = channelId ? ((await options.resolveChannelUrlFacts?.(channelId)) ?? null) : null;
+          const factsOf = async (id: string | null) => (id ? ((await options.resolveChannelUrlFacts?.(id)) ?? null) : null);
+          let channelId = subscriber?.salesChannelId ?? null;
+          let channel = await factsOf(channelId);
+          if (!channel) {
+            // No channel, or one deleted since: the default channel's shop.
+            channelId = await options.resolveDefaultChannelId();
+            channel = await factsOf(channelId);
+          }
           return `${await options.storefrontAddressFor(channelId)}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}`;
         },
       });
