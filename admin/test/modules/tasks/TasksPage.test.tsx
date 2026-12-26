@@ -186,8 +186,10 @@ describe('TasksPage — the list', () => {
     renderTasks(<TasksPage />, { path: '/tasks', pattern: '/tasks' });
     await screen.findByText('Order the racking');
     await userEvent.click(moreFilters());
+    // A column header is named *Priority* too, and sorts (issue #502).
+    const filters = screen.getByRole('search', { name: en('filter.toolbar') });
     for (const name of [en('filter.priority'), en('filter.tags')]) {
-      const trigger = screen.getByRole('button', { name });
+      const trigger = within(filters).getByRole('button', { name });
       expect(trigger).not.toHaveAttribute('aria-label');
       expect(document.getElementById(trigger.getAttribute('aria-labelledby') ?? '')?.textContent).toBe(name);
     }
@@ -253,6 +255,23 @@ describe('TasksPage — the list', () => {
     });
     await userEvent.selectOptions(screen.getByLabelText(en('list.sort.label')), 'priority:desc');
     await waitFor(() => expect(lastListQuery().get('sort')).toBe('priority'));
+  });
+
+  it('sorts by a column header, the same sort the control and the address carry (issue #502)', async () => {
+    renderTasks(<TasksPage />, { path: '/tasks', pattern: '/tasks' });
+    await screen.findByText('Order the racking');
+    const head = (key: string) => screen.getByRole('columnheader', { name: en(key) });
+    await userEvent.click(within(head('list.col.due')).getByRole('button'));
+    await waitFor(() => expect(lastListQuery().get('sort')).toBe('due'));
+    expect(lastListQuery().get('dir')).toBe('asc');
+    expect(head('list.col.due')).toHaveAttribute('aria-sort', 'ascending');
+    expect(screen.getByLabelText(en('list.sort.label'))).toHaveValue('due:asc');
+    await userEvent.click(within(head('list.col.due')).getByRole('button'));
+    await waitFor(() => expect(lastListQuery().get('dir')).toBe('desc'));
+    // The people, tags and records of a Task have no order the server sorts by.
+    for (const key of ['list.col.assignee', 'list.col.tags', 'list.col.context']) {
+      expect(within(head(key)).queryByRole('button')).toBeNull();
+    }
   });
 
   it('pages forward with the cursor the server answered, and back', async () => {

@@ -89,7 +89,9 @@ ustawione przed przełączeniem zostają.
   którego moduł jest wyłączony, jest nazwany *Niedostępny rekord*, bez
   odnośnika. *Sortuj według* porządkuje listę według chwili utworzenia lub
   ostatniej zmiany, terminu, priorytetu, statusu (w kolejności przebiegu),
-  numeru albo tytułu. Przechodzi się po niej stronami do przodu i do tyłu;
+  numeru albo tytułu. Sortują też nagłówki kolumn z tymi wartościami: naciśnij
+  nagłówek, aby sortować według niego, a drugi raz, aby odwrócić kolejność.
+  Przechodzi się po niej stronami do przodu i do tyłu;
   *Wierszy na stronę* ustala, ile zadań pokazuje strona, najwyżej 100,
   i jest zapamiętywane dla ciebie.
 - **Tablica** ma jedną kolumnę na status, w kolejności przebiegu; każda podaje,
@@ -120,7 +122,8 @@ ustawione przed przełączeniem zostają.
 
 **Moje zadania** (`/tasks/mine`) to twoja otwarta praca: opublikowane zadania
 przypisane do ciebie, które nie są zamknięte, najpierw te z najbliższym
-terminem, na końcu te bez terminu, jako lista albo tablica, z tymi samymi
+terminem, na końcu te bez terminu, dopóki nie wybierzesz innej kolejności,
+jako lista albo tablica, z tymi samymi
 filtrami. Twoich szkiców tu nie ma — znajdziesz je filtrem *Tylko moje
 szkice* na ekranie **Zadania**. Przycisk **Dzienne podsumowanie** w nagłówku
 strony mówi, czy twoje podsumowanie jest włączone i o której godzinie; naciśnij

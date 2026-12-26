@@ -1238,6 +1238,12 @@ const pager = useListPagination({ scope: 'customers', maxPageSize: 100 });
   The checked checkbox stays the sign; the tint only groups the selection (never colour alone). Give
   the select column `primary`, so a phone's card keeps the checkbox beside the name. Pinned in
   `admin/test/kit/kit-responsive-table-selected.test.tsx`; the products list is the first adopter.
+- **A list that sorts by its columns** (issue #502) names a `sortKey` on each such column and passes
+  `ResponsiveTable` the current `sort` (`{ key, dir }`) and `onSortChange`. Those headers become
+  buttons, and the sorted one carries `aria-sort`; the first press sorts ascending, the next turns it
+  round. The table sorts nothing itself: the list asks for its rows again. Without `onSortChange` the
+  headers stay text. A phone shows cards, which have no headers, so keep a *Sort by* control as well.
+  Pinned in `admin/test/kit/kit-responsive-table-sort.test.tsx`; the task lists are the first adopters.
 - Pinned in `admin/test/kit/kit-list-page.test.tsx`, including an axe pass; the three first
   adopters are `CustomersList`, `OrganizationsList` and `CartsList`.
 - **A value edited from the row** (issue #1501, SHELL-14) is a `StatusChangeControl` with
