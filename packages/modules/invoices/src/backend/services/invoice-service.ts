@@ -288,6 +288,26 @@ export class InvoiceService {
         names,
       ),
     );
+    // Issue #876 — less what a settled return refunded of each: a consumer's
+    // withdrawal from the whole sale refunds the delivery and the surcharge, so
+    // the invoice charges only what is left, and a line that reaches 0 drops
+    // out. What is left is a delivery the operator reduced to the standard
+    // price (art. 13(2)), or one a business customer's return kept.
+    // A VAT invoice charges them in full (issue #2787): the correction that
+    // follows it credits what a withdrawal refunded — less what a refused
+    // parcel's case refunded of them, which no correction follows.
+    const charges = returned.length > 0 || !fullValue ? await this.returnRefunds?.refundedChargesFor(orderId) : undefined;
+    const refundedCharges = (fullValue ? charges?.deliveryRefused : charges) ?? { delivery: '0', surcharge: '0' };
+    // Issue #904 — each charge at the rates the order stored it at, one line per
+    // rate; an order placed before that charged them without VAT, and its
+    // documents keep saying so.
+    const parts = chargesLeft({
+      deliveryTotal: order.deliveryTotal ?? 0,
+      paymentSurcharge: order.paymentMethodSnapshot?.additionalPrice ?? 0,
+      chargeLines: order.chargeLines ?? null,
+      refunded: refundedCharges,
+      goods: raw.map((l) => ({ net: l.netValue, rate: l.taxRate })),
+    });
     // Issue #854 (owner ruling of 2026-11-07) — on a proforma, what a settled
     // return withheld is part of the goods' price, at the VAT rate of the line
     // it was withheld from: a `retained` line, quantity 1, naming no order
@@ -302,7 +322,7 @@ export class InvoiceService {
     // after it credit what was refunded, leaving what was withheld charged.
     // Nor does it for a refused parcel, whose goods it leaves off (above).
     const reductions = kind === 'proforma' ? ((await this.returnRefunds?.priceReductionsFor(orderId)) ?? []) : [];
-    for (const adjustment of fullValue ? [] : priceAdjustmentLines(items, returned, reductions)) {
+    for (const adjustment of fullValue ? [] : priceAdjustmentLines(items, returned, reductions, parts)) {
       const product = adjustment.item.productSnapshot?.name ?? names['lines.item'];
       const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
       if (adjustment.kind === 'retained') {
@@ -340,26 +360,6 @@ export class InvoiceService {
     // placed before it was (issue #926) subtracted it on the gross without VAT,
     // so there it is a negative 0 % line.
     // The amounts are read as the decimals they are stored as (issue #417).
-    // Issue #876 — less what a settled return refunded of each: a consumer's
-    // withdrawal from the whole sale refunds the delivery and the surcharge, so
-    // the invoice charges only what is left, and a line that reaches 0 drops
-    // out. What is left is a delivery the operator reduced to the standard
-    // price (art. 13(2)), or one a business customer's return kept.
-    // A VAT invoice charges them in full (issue #2787): the correction that
-    // follows it credits what a withdrawal refunded — less what a refused
-    // parcel's case refunded of them, which no correction follows.
-    const charges = returned.length > 0 || !fullValue ? await this.returnRefunds?.refundedChargesFor(orderId) : undefined;
-    const refundedCharges = (fullValue ? charges?.deliveryRefused : charges) ?? { delivery: '0', surcharge: '0' };
-    // Issue #904 — each charge at the rates the order stored it at, one line per
-    // rate; an order placed before that charged them without VAT, and its
-    // documents keep saying so.
-    const parts = chargesLeft({
-      deliveryTotal: order.deliveryTotal ?? 0,
-      paymentSurcharge: order.paymentMethodSnapshot?.additionalPrice ?? 0,
-      chargeLines: order.chargeLines ?? null,
-      refunded: refundedCharges,
-      goods: raw.map((l) => ({ net: l.netValue, rate: l.taxRate })),
-    });
     raw.push(...chargeDocumentLines(parts, names));
     // Whether anything is left to sell: a product line, an amount withheld on
     // a return (issue #854: part of the goods' price), the delivery or the

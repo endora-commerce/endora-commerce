@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { moneySum, vatByRate } from '@endora-commerce/contracts';
 import { keptDiscount, keptOrderLines, priceAdjustmentLines } from './kept-quantities.js';
 
 /**
@@ -183,5 +184,26 @@ describe('priceAdjustmentLines', () => {
         shape(priceAdjustmentLines(items, [], [complaint('a', '6.15'), complaint('z', '1.00'), complaint('a', '6.15')])),
       ).toEqual([{ id: 'a', kind: 'price_reduction', kept: 3, rate: '0.23', gross: '-12.30', net: '-10.00', exact: true }]);
     });
+  });
+
+  // Issue #3406 — a proforma is the money kept: the goods and charges kept, and what was withheld.
+  it('places what was withheld beside the charges of its rate, so the document adds up to the cent', () => {
+    for (let cents = 1; cents <= 400; cents += 1) {
+      const withheld = (cents / 100).toFixed(2);
+      const charges = [{ kind: 'delivery' as const, gross: '3.09', net: '2.51', rate: '0.23' }];
+      const order = [item('a', 2, '10.03')];
+      const [line] = priceAdjustmentLines(order, [back('a', 1, withheld)], [], charges);
+      const beside = [{ net: '10.03', rate: '0.23' }, ...charges];
+      const before = vatByRate(beside, 'fraction').gross;
+      const after = vatByRate([...beside, { net: line!.net, rate: '0.23' }], 'fraction').gross;
+      if (line!.exact) expect(after, withheld).toBe(moneySum([before, withheld]));
+    }
+  });
+
+  it('places it beside charges left alone at the rate, whose own gross no net gives', () => {
+    // 5.27 charged and 1.00 withheld: 6.27 has a net, 5.10, though 5.27 has none.
+    const charges = [{ kind: 'delivery' as const, gross: '5.27', net: '4.28', rate: '0.23' }];
+    const [line] = priceAdjustmentLines([item('a', 1, '10.00')], [back('a', 1, '1.00')], [], charges);
+    expect(vatByRate([...charges, { net: line!.net, rate: '0.23' }], 'fraction').gross).toBe('6.27');
   });
 });

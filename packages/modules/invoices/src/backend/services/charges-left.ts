@@ -9,6 +9,7 @@ import {
   roundHalfUp,
   type OrderChargeLine,
 } from '@endora-commerce/contracts';
+import { paidGoodsAt } from './kept-quantities.js';
 
 /**
  * `amount` taken out of the parts of one charge, in proportion to what is left
@@ -32,9 +33,12 @@ export function chargeRefundByPart(amount: string | number, left: readonly strin
  * part per kind and rate (issue #904): the parts the order stored, less what
  * was refunded of each charge.
  *
- * A part nothing was refunded of is charged exactly as stored, whatever goods
- * came back: the delivery was supplied with all of them (ruling E-904-2), and
- * nothing recomputes the split. The net of a part refunded in part is what makes
+ * A part nothing was refunded of is charged at the rate and the gross it was
+ * stored with, whatever goods came back: the delivery was supplied with all of
+ * them (ruling E-904-2), and nothing recomputes the split. Its net is the stored
+ * one while paid goods are left at the rate. That net was chosen to make goods
+ * and charges come to the rate's gross together, so once the charges stand there
+ * alone it is found again from their own gross (issue #3406). The net of a part refunded in part is what makes
  * its rate's gross on this document fall by the amount refunded
  * (`grossPartsAtRowTarget`). A part refunded whole is left out.
  *
@@ -46,7 +50,7 @@ export function chargesLeft(input: {
   paymentSurcharge: string | number;
   chargeLines: readonly OrderChargeLine[] | null;
   refunded: { delivery: string; surcharge: string };
-  /** The document's other lines, before the discount. */
+  /** The document's goods, after the discount on them; what was withheld or refunded on them is placed after the charges. */
   goods: ReadonlyArray<{ net: string | number; rate: string | number }>;
 }): OrderChargeLine[] {
   const refundOf = { delivery: input.refunded.delivery, payment_surcharge: input.refunded.surcharge };
@@ -70,19 +74,32 @@ export function chargesLeft(input: {
       p.left = moneyDifference(p.left, taken[i]!);
     });
   }
+  const charged = parts.filter((p) => compareDecimals(p.left, 0) > 0);
+  // The charges alone at their rate, placed together: their row's gross is the sum of theirs.
+  const alone = charged.filter((p) => !paidGoodsAt(input.goods, p.line.rate));
+  const aloneNets = grossPartsAtRowTarget({
+    goods: [],
+    parts: alone.map((p) => ({ gross: p.left, rate: p.line.rate })),
+    unit: 'fraction',
+  });
   const answer: OrderChargeLine[] = [];
-  for (const { line, left } of parts) {
-    if (compareDecimals(left, 0) <= 0) continue;
+  for (const part of charged) {
+    const { line, left } = part;
+    const index = alone.indexOf(part);
+    if (index >= 0) {
+      answer.push({ kind: line.kind, rate: line.rate, gross: left, net: aloneNets[index]!.net });
+      continue;
+    }
     if (compareDecimals(left, line.gross) === 0) {
       answer.push(line);
       continue;
     }
-    const [part] = grossPartsAtRowTarget({
+    const [placed] = grossPartsAtRowTarget({
       goods: [...input.goods, ...answer],
       parts: [{ gross: left, rate: line.rate }],
       unit: 'fraction',
     });
-    answer.push({ kind: line.kind, rate: line.rate, gross: left, net: part!.net });
+    answer.push({ kind: line.kind, rate: line.rate, gross: left, net: placed!.net });
   }
   return answer;
 }

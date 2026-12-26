@@ -23,6 +23,19 @@ describe('chargesLeft', () => {
     expect(left).toEqual(chargeLines);
   });
 
+  // The nets stored beside the goods, 1.74 and 0.78, come to 2.65 on their own (issue #3406).
+  it('finds the nets again once the charges stand alone at a rate, so they come to their gross', () => {
+    const stored = [
+      { kind: 'delivery' as const, rate: '0.05', gross: '1.82', net: '1.74' },
+      { kind: 'payment_surcharge' as const, rate: '0.05', gross: '0.82', net: '0.78' },
+    ];
+    const at = (kept: Array<{ net: string; rate: number }>) =>
+      chargesLeft({ deliveryTotal: '1.82', paymentSurcharge: '0.82', chargeLines: stored, refunded: none, goods: kept });
+    expect(vatByRate(at([{ net: '100.00', rate: 0.23 }]), 'fraction').gross).toBe('2.64');
+    expect(at([{ net: '0.00', rate: 0.05 }]).map((p) => [p.gross, p.net])).toEqual([['1.82', '1.73'], ['0.82', '0.78']]);
+    expect(at([{ net: '22.33', rate: 0.05 }])).toEqual(stored);
+  });
+
   it('leaves out a charge refunded whole', () => {
     expect(
       chargesLeft({ deliveryTotal: '15.99', paymentSurcharge: 0, chargeLines, refunded: { ...none, delivery: '15.99' }, goods: [] }),

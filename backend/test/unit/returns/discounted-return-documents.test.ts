@@ -5,9 +5,11 @@ import {
   lineAmountHalfUp,
   moneyDifference,
   moneySum,
+  netForGrossAtRate,
   vatByRate,
   type OrderReturnedQuantity,
 } from '@endora-commerce/contracts';
+import { chargesLeft } from '../../../../packages/modules/invoices/src/backend/services/charges-left.js';
 import { correctionAmounts, type CreditedLine } from '../../../../packages/modules/invoices/src/backend/services/corrective-invoice.js';
 import { keptGoods } from '../../../../packages/modules/invoices/src/backend/services/kept-quantities.js';
 import { orderTotalsMoney } from '../../../../packages/modules/orders/src/backend/services/order-money.js';
@@ -143,11 +145,24 @@ function returnAll(lines: readonly Line[], cases: ReadonlyArray<Record<string, n
       discount: e.defaultDiscountAmount,
     }));
     const kept = keptGoods(items, returned).map((k) => ({ net: k.net, rate: k.item.taxRate }));
+    const chargesKept = chargesLeft({
+      deliveryTotal: charges.delivery,
+      paymentSurcharge: charges.surcharge,
+      chargeLines: chargeParts,
+      refunded: { delivery: '0', surcharge: '0' },
+      goods: kept,
+    });
+    // A rate with no paid goods left, whose charges come to a gross no net gives.
+    const unreachable = [...new Set(chargeParts.map((c) => c.rate))].filter((rate) => {
+      const own = chargeParts.filter((c) => c.rate === rate).map((c) => c.gross);
+      return kept.every((k) => k.rate !== rate || compareDecimals(k.net, 0) === 0) && !netForGrossAtRate(moneySum(own), rate, 'fraction').exact;
+    }).length;
     return {
       // What is left paid, the charges included: they were supplied with all the goods.
       refunded: moneyDifference(invoiceTotal, moneySum(['0', ...earlier.map((e) => e.defaultRefundAmount)])),
       corrected: moneyDifference(invoiceTotal, creditedBefore),
-      invoicedAfter: grossOf([...kept, ...chargeParts]),
+      invoicedAfter: grossOf([...kept, ...chargesKept]),
+      unreachable,
       charged,
     };
   });
@@ -210,7 +225,7 @@ describe('the documents of a return of a discounted order agree (#3406)', () => 
   });
 
   /** A seeded order with a discount, and all of it returned in random pieces. */
-  function randomReturns(next: (n: number) => number) {
+  function randomReturns(next: (n: number) => number, withDiscount = true) {
     const lines = discounted(
       Array.from({ length: 1 + next(4) }, (_, i) => ({
         id: `l${i}`,
@@ -218,10 +233,10 @@ describe('the documents of a return of a discounted order agree (#3406)', () => 
         rate: ['0.23', '0.08', '0.05', '0'][next(4)]!,
         quantity: 1 + next(4),
       })),
-      ['0', '0.1', '0.35', '0.8', '1'][next(5)]!,
+      withDiscount ? ['0', '0.1', '0.35', '0.8', '1'][next(5)]! : '0',
     );
     // Now and then one line is free by a promotion of its own.
-    const free = next(4) === 0 ? next(lines.length) : -1;
+    const free = withDiscount && next(4) === 0 ? next(lines.length) : -1;
     if (free >= 0) {
       const l = lines[free]!;
       const gross = vatByRate([{ net: lineAmountHalfUp(l.price, l.quantity), rate: l.rate }], 'fraction').gross;
@@ -259,28 +274,49 @@ describe('the documents of a return of a discounted order agree (#3406)', () => 
     }
   });
 
-  const isFree = (l: Line) =>
-    compareDecimals(l.discount, vatByRate([{ net: lineAmountHalfUp(l.price, l.quantity), rate: l.rate }], 'fraction').gross) >= 0;
+  it('a proforma after a return: the charges alone at a rate come to what was charged there', () => {
+    const lines: Line[] = [
+      { id: 'a', price: '111.67', rate: '0.05', quantity: 1, discount: '93.80' },
+      { id: 'b', price: '229.21', rate: '0.08', quantity: 1, discount: '198.04' },
+    ];
+    const states = returnAll(lines, [{ a: 1 }, { b: 1 }], { delivery: '5.55', surcharge: '2.50' });
+    expect(states.map((s) => s.refunded)).toEqual(['57.56', '8.05']);
+    agree(states);
+  });
 
-  // Once no paid goods are left at a rate, its share of the delivery stands alone, and
-  // no net may give its gross: the later document is then a grosz off per such rate.
-  it('random orders with a delivery and a surcharge: the goods are refunded in full, and the charges stay charged', () => {
-    const next = seeded(904);
+  it('a line that costs 0.01 beside a dear one: the refunds of a case still add up, apart and together', () => {
+    for (const price of ['0.01', '0.02']) {
+      const lines: Line[] = [
+        { id: 'tiny', price, rate: '0.23', quantity: 1, discount: price === '0.02' ? '0.01' : '0.00' },
+        { id: 'dear', price: '99.99', rate: '0.23', quantity: 1, discount: '12.35' },
+      ];
+      for (const cases of [[{ tiny: 1 }, { dear: 1 }], [{ dear: 1 }, { tiny: 1 }], [{ tiny: 1, dear: 1 }]] as Array<Array<Record<string, number>>>) {
+        const states = returnAll(lines, cases);
+        agree(states, price);
+        expect(states.at(-1)!.refunded).toBe('0.00');
+      }
+    }
+  });
+
+  // No net gives some gross amounts when the VAT is the net times the rate: at 23 %,
+  // 5.27. Where a rate has only charges left and they come to such an amount, the later
+  // document is a grosz off there. Everywhere else its total is exactly the money kept.
+  it.each([
+    ['with a discount', 904, true],
+    ['without one', 926, false],
+  ])('random orders with a delivery and a surcharge, %s: the goods are refunded in full, and the charges stay charged', (_, seed, withDiscount) => {
+    const next = seeded(seed);
     for (let run = 0; run < 1500; run += 1) {
-      const { lines, cases } = randomReturns(next);
+      const { lines, cases } = randomReturns(next, withDiscount);
       const charges = { delivery: (next(3000) / 100).toFixed(2), surcharge: ['0.00', '2.50'][next(2)]! };
       const states = returnAll(lines, cases, charges);
       const note = JSON.stringify({ lines, cases, charges });
-      const back = new Map<string, number>();
-      states.forEach((state, i) => {
-        for (const [id, q] of Object.entries(cases[i]!)) back.set(id, (back.get(id) ?? 0) + q);
-        const emptied = [...new Set(lines.map((l) => l.rate))].filter((rate) =>
-          lines.every((l) => l.rate !== rate || back.get(l.id) === l.quantity || isFree(l)),
-        );
+      for (const state of states) {
         expect(state.corrected, note).toBe(state.refunded);
         const off = Math.round(Math.abs(Number(state.invoicedAfter) - Number(state.refunded)) * 100);
-        expect(off, note).toBeLessThanOrEqual(emptied.length);
-      });
+        if (state.unreachable === 0) expect(state.invoicedAfter, note).toBe(state.refunded);
+        else expect(off, note).toBeLessThanOrEqual(state.unreachable);
+      }
       expect(states.at(-1)!.refunded, note).toBe(states[0]!.charged);
     }
   });

@@ -6,6 +6,7 @@ import {
   moneyDifference,
   moneySum,
   roundHalfUp,
+  type OrderChargeLine,
   type OrderPriceReduction,
   type OrderReturnedQuantity,
 } from '@endora-commerce/contracts';
@@ -88,6 +89,11 @@ export function keptGoods<T extends DiscountedOrderLine>(
   }));
 }
 
+/** Whether any of the goods at `rate` cost something: a free line leaves the rate's charges on their own. */
+export function paidGoodsAt(goods: ReadonlyArray<{ net: string | number; rate: string | number }>, rate: string | number): boolean {
+  return goods.some((g) => compareDecimals(g.rate, rate) === 0 && compareDecimals(g.net, 0) !== 0);
+}
+
 /**
  * The order-level discount an invoice issued after a return lists (issue #435,
  * product-owner ruling Q3 of 2026-11-07): the order's discount less what the
@@ -116,8 +122,9 @@ export function keptDiscount(orderDiscount: string | number, returned: readonly 
  * zero, no line — which cancels the difference the line ceiling leaves when a
  * complaint already paid part of a line (#1356). `kept` is the quantity of the
  * line the buyer kept. Each net is found by the row-target rule over the kept
- * goods (`grossPartsAtRowTarget`), so the rate's row gross on the invoice is
- * the kept goods' gross plus the adjustments there, wherever a net carries it.
+ * goods and the document's charges (`grossPartsAtRowTarget`), so the rate's row
+ * gross on the invoice is theirs plus the adjustments there, wherever a net
+ * carries it (issue #3406: beside the goods alone it could be a grosz off).
  * The branch is on stored data only — each line's own rate — never on the
  * order's VAT method.
  */
@@ -125,6 +132,7 @@ export function priceAdjustmentLines<T extends DiscountedOrderLine>(
   items: readonly T[],
   returned: readonly OrderReturnedQuantity[],
   reductions: readonly OrderPriceReduction[],
+  charges: readonly OrderChargeLine[] = [],
 ): Array<{ item: T; kind: 'retained' | 'price_reduction'; kept: number; rate: string; gross: string; net: string; exact: boolean }> {
   const withheld = new Map<string, string[]>();
   for (const r of returned) {
@@ -141,11 +149,14 @@ export function priceAdjustmentLines<T extends DiscountedOrderLine>(
   });
   if (from.length === 0) return [];
   const goods = keptLines.map(({ item, net }) => ({ net, rate: item.taxRate }));
+  // Charges alone at their rate were placed by their own gross (`chargesLeft`), so they are placed so here.
+  const beside = charges.filter((c) => paidGoodsAt(goods, c.rate));
+  const alone = charges.filter((c) => !paidGoodsAt(goods, c.rate));
   const parts = grossPartsAtRowTarget({
-    goods,
-    parts: from.map((f) => ({ gross: f.gross, rate: f.item.taxRate })),
+    goods: [...goods, ...beside],
+    parts: [...alone, ...from.map((f) => ({ gross: f.gross, rate: f.item.taxRate }))],
     unit: 'fraction',
-  });
+  }).slice(alone.length);
   return from.map((f, i) => ({
     item: f.item,
     kind: compareDecimals(f.gross, 0) > 0 ? ('retained' as const) : ('price_reduction' as const),
