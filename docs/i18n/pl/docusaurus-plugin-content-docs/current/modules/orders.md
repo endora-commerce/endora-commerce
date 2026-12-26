@@ -455,7 +455,9 @@ modułu.
 pozycji*), `OrderExternalReference` (zob. *Numery z systemów zewnętrznych*) oraz kolumna `organizations.order_confirmation_emails` (właściciel:
 `organizations`, odczyt przez port). `OrderItem` zapisuje kopię produktu, wariantu, ceny
 jednostkowej i stawki podatku z chwili złożenia zamówienia, aby historyczne zamówienia nie zmieniały
-się po zmianach cen i katalogu. Kopiuje też `price_source` pozycji koszyka — `agreed`, `base`,
+się po zmianach cen i katalogu. Tak samo zamówienie zachowuje nazwy metody dostawy i płatności: w
+języku, w którym je złożono, a gdy metoda nie ma nazwy w tym języku — nazwę `default`, potem
+angielską, potem dowolną inną, jak w kasie. `OrderItem` kopiuje też `price_source` pozycji koszyka — `agreed`, `base`,
 `catalogue`, `buyer` albo `sale`, czyli krok wyceny w cennikach (albo uzgodnienie z oferty), który
 ustalił cenę — do `order_items.price_source`; kolumna jest przechowywana na potrzeby raportowania i
 przyszłej reguły promocji i nie wchodzi do odpowiedzi API zamówień.

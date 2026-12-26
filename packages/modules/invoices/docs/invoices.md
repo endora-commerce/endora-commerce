@@ -28,6 +28,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/debit-notes/:id/pdf` | admin (`invoices:read`) | Download the debit note's PDF, rendered on demand |
 | `GET /api/v1/orders/:id/invoices` | customer | The ready invoices of an order the customer may see |
 | `GET /api/v1/orders/:id/invoices/:invoiceId/pdf` | customer | Download one of them; `404 NOT_FOUND` until it is `ready` |
+| `GET /api/v1/orders/:id/transfer-details` | customer | How the buyer pays an order they placed with a bank transfer (see *Transfer details for the buyer*); `null` when it awaits no transfer of theirs |
 | `GET /api/v1/account/organization/invoices` | customer | The Organization's ERP-imported sale documents, with their attachments |
 | `GET /api/v1/orders/:id/invoice` | customer | Single-invoice download, registered by `orders`: the order's newest `ready` document of kind `invoice`, rendered from the invoice template. A proforma or a correction is never served here, so `404 INVOICE_NOT_READY` until an invoice is `ready`. Every other document is at `…/invoices/:invoiceId/pdf` |
 
@@ -54,6 +55,16 @@ quantity rounded half-up to two places once — the order line's own net. The PD
 column shows the unit price with its significant places, up to four (0,0125), and two when the third
 and fourth are zero; the value columns and the totals show two. A Polish invoice may state a unit
 price this precisely: the VAT Act names the unit net price without fixing its decimal places.
+
+### Transfer details for the buyer
+
+After a checkout paid by bank transfer, and on the order's page until it is paid, the shop says how
+to pay. It names the order's proforma when one is ready. Without one it shows the seller's account
+from `invoices.seller.company_data` of the order's sales channel (`bankAccount`, with `bankName` and
+`swift` when they are filled in) and gives the order's number as the title of the transfer. With no
+account filled in it says that the shop sends the details. Only the person who placed the order gets
+them, only while the order awaits payment and is not cancelled, and nothing else of the seller's
+data is in the reply. With this module off, the shop says that it sends the details.
 
 ### What a VAT invoice records as paid, and when it is not issued
 

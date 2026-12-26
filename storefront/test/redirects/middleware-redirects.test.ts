@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NextFetchEvent } from 'next/server';
+import type { BlogRouting } from '@endora-commerce/contracts';
 import type { CompiledRedirectMap, RedirectDecision } from '@endora-commerce/contracts/url-redirect-matcher';
 import type { RobotsPolicyRead } from '../../lib/seo/crawler-policy';
 import type { ReachabilityVerdict } from '../../lib/api/backend-reachability';
@@ -27,7 +28,8 @@ const state: {
   recent?: CompiledRedirectMap | null;
   /** A decision the matcher is made to answer, to hold the middleware's own check on a location. */
   decision: RedirectDecision | null;
-} = { reachability: 'reachable', identity: channel(), policy: { kind: 'none' }, map: null, decision: null };
+  blog: BlogRouting | null;
+} = { reachability: 'reachable', identity: channel(), policy: { kind: 'none' }, map: null, decision: null, blog: null };
 
 vi.mock('../../lib/seo/crawler-policy', async (importActual) => ({
   ...(await importActual<typeof import('../../lib/seo/crawler-policy')>()),
@@ -38,7 +40,7 @@ vi.mock('../../lib/channel/channel-identity', () => ({
 }));
 vi.mock('../../lib/blog/blog-routing', async (importActual) => ({
   ...(await importActual<typeof import('../../lib/blog/blog-routing')>()),
-  readBlogRouting: vi.fn(async () => null),
+  readBlogRouting: vi.fn(async () => state.blog),
 }));
 vi.mock('../../lib/api/backend-reachability', () => ({
   backendReachability: vi.fn(async () => state.reachability),
@@ -70,6 +72,7 @@ beforeEach(() => {
   state.map = null;
   delete state.recent;
   state.decision = null;
+  state.blog = null;
   vi.mocked(readRedirectMap).mockClear();
   vi.mocked(readRecentRedirectMap).mockClear();
   vi.mocked(recordRedirectHit).mockClear();
@@ -332,13 +335,13 @@ describe('automatic rules', () => {
 });
 
 /**
- * A product keeps its former URL keys itself (`catalog`'s `product_url_redirects`), so they are
+ * A product keeps its former URL keys itself (`catalog`'s `product_url_redirects`), as a blog entry does, so they are
  * not rules of the public map: the product page answers them, after the language redirect. An
  * address without a language prefix — the `x-default` a page and the sitemap published — would then
  * take two hops, the first a temporary one. The middleware asks the product resolve in the language
  * the visitor is about to be sent to, and answers its permanent redirect itself: one 308.
  */
-describe('a product key without a language prefix', () => {
+describe('a former key without a language prefix', () => {
   const resolveCalls: Array<{ url: string; headers: Record<string, string> }> = [];
   let resolveAnswer: (key: string) => Response | Promise<Response>;
 
@@ -405,6 +408,38 @@ describe('a product key without a language prefix', () => {
     expect((await answer('/p/%E0%A4%A', { 'accept-language': 'pl' })).status).toBe(307);
     expect((await answer('/p/%C5%BC%C3%B3%C5%82w', { 'accept-language': 'pl' })).status).toBe(307);
     expect(resolveCalls).toHaveLength(0);
+  });
+
+  /** A blog address carries the operator's prefix of the language; the entry's former key is asked about in it. */
+  it('a blog entry’s former key: one permanent hop, also when the prefix is another one now', async () => {
+    state.blog = { defaultPrefix: 'blog', prefixes: { 'en-US': 'news' }, formerPrefixes: [] };
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      resolveCalls.push({ url: String(input), headers: Object.fromEntries(new Headers(init?.headers).entries()) });
+      return redirectTo('/en/news/new-post');
+    }));
+    for (const path of ['/news/old-post', '/blog/old-post']) {
+      const got = await answer(path, { cookie: 'lang=en; b2b_session=abc', 'x-forwarded-for': '203.0.113.7' });
+      expect(got, path).toMatchObject({ status: 308, location: '/en/news/new-post' });
+      expect(got.headers['cache-control']).toBe('private, no-store');
+      expect(got.headers['vary']).toBe('Accept-Language, Cookie');
+    }
+    expect(resolveCalls.map((call) => call.url)).toEqual(Array(2).fill('http://api.test/api/v1/blog/resolve/old-post'));
+    expect(resolveCalls[0]!.headers).toMatchObject({
+      'accept-language': 'en-US',
+      'x-sales-channel': 'b2b',
+      cookie: 'b2b_session=abc',
+      'x-forwarded-for': '203.0.113.7',
+    });
+    // An address that renders asks nothing.
+    resolveCalls.length = 0;
+    expect((await answer('/en/news/old-post')).status).toBe(200);
+    expect(resolveCalls).toHaveLength(0);
+  });
+
+  it('a live blog entry keeps the language redirect', async () => {
+    state.blog = { defaultPrefix: 'blog', prefixes: {}, formerPrefixes: [] };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: { kind: 'entry' } })));
+    expect(await answer('/blog/post', { 'accept-language': 'pl' })).toMatchObject({ status: 307, location: '/pl/blog/post' });
   });
 
   it('asks as the signed-in buyer, whose product may be one an anonymous visitor cannot open', async () => {

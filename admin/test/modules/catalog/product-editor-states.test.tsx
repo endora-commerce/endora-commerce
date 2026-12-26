@@ -99,6 +99,29 @@ describe('redirects (Details, under the URL key)', () => {
     expect(en['productEditor.urlKeys.deleteRedirectBody']).toMatch(/applies immediately/i);
   });
 
+  it('are read again after a Save, which may have made the old key one of them (issue #3220)', async () => {
+    let saved = false;
+    setUpEditorApi({
+      read,
+      extra: (path) =>
+        path === `${BASE}/url-keys`
+          ? urlKeys(saved ? [{ id: REDIRECT_ID, key: 'old-drill', languageCode: null, channelId: null, createdAt: '2026-11-01T00:00:00.000Z' }] : [])
+          : undefined,
+    });
+    api.put.mockImplementation(async (path: string) => {
+      if (!path.endsWith('/scoped-values')) return { data: null };
+      saved = true;
+      const after = read({ level: 'global' });
+      return { ...after, data: { ...after.data, version: '5' }, warnings: [] };
+    });
+    renderEditor(ProductEditor);
+    const section = await screen.findByTestId('product-url-redirects');
+    await within(section).findByText(en['productEditor.urlKeys.redirectsEmpty']!);
+    fireEvent.change(await screen.findByLabelText(en['productEditor.field.name']!), { target: { value: 'New drill' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await within(section).findByText(/old-drill/)).toBeInTheDocument();
+  });
+
   it('show a loading line, then an error with Retry when the read fails', async () => {
     let answer: () => unknown = () => {
       throw new Error('offline');

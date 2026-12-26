@@ -15,6 +15,7 @@ let locale = 'en-US';
 let cart: CartSummary | 'cart-unavailable' = 'cart-unavailable';
 
 let session: string | null = null;
+let displayMode = 'net_only';
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => session,
@@ -44,7 +45,7 @@ vi.mock('../../lib/api/shopping-lists', () => ({
 vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
 vi.mock('../../lib/api/pricing', () => ({
   PRICING_UNAVAILABLE: 'pricing-unavailable',
-  getProductDisplayMode: async () => ({ displayMode: 'net_only' }),
+  getProductDisplayMode: async () => ({ displayMode }),
 }));
 vi.mock('next/navigation', () => ({
   redirect: (to: string) => {
@@ -87,6 +88,7 @@ beforeEach(() => {
   locale = 'en-US';
   cart = 'cart-unavailable';
   session = null;
+  displayMode = 'net_only';
 });
 
 describe('cart page — issue #85', () => {
@@ -161,6 +163,19 @@ describe('cart page — issue #85', () => {
     locale = 'pl-PL';
     cart = summary(Array.from({ length: n }, (_, i) => line(String(i), 1)));
     expect(await render()).toContain(sentence);
+  });
+
+  // Issue #3291 — amounts that carry their VAT have no tax left to calculate.
+  it.each([
+    ['en-US', 'Delivery is calculated at checkout.', 'Taxes and delivery'],
+    ['pl-PL', 'Koszty dostawy zostaną naliczone w następnym kroku.', 'Podatki i koszty'],
+  ])('names only the delivery where gross prices are shown, in %s', async (l, sentence, other) => {
+    locale = l;
+    displayMode = 'gross_only';
+    cart = { ...summary([line('a', 3)]), vat: { net: 30, tax: 6.9, gross: 36.9 } as unknown as NonNullable<CartSummary['vat']> };
+    const html = await render();
+    expect(html).toContain(sentence);
+    expect(html).not.toContain(other);
   });
 
   it('counts one line in English', async () => {

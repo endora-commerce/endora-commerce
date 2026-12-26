@@ -290,6 +290,33 @@ export const orderInvoiceListResponseSchema = z.object({
 export type OrderInvoiceListResponse = z.infer<typeof orderInvoiceListResponseSchema>;
 
 /**
+ * How the buyer pays an order placed with a bank transfer (issue #3291):
+ *
+ * - `proforma`: a proforma of the order is ready, and it says where to pay;
+ * - `account`: no proforma, so the seller's account from the invoice settings of the order's sales
+ *   channel, and the order's number as the title of the transfer;
+ * - `sent_by_shop`: neither, so the shop has to send the details itself.
+ */
+export const orderTransferDetailsSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('proforma'), number: z.string() }),
+  z.object({
+    kind: z.literal('account'),
+    /** Empty when the shop gave none. */
+    bankName: z.string(),
+    bankAccount: z.string().min(1),
+    /** Empty when the shop gave none. */
+    swift: z.string(),
+    title: z.string(),
+  }),
+  z.object({ kind: z.literal('sent_by_shop') }),
+]);
+export type OrderTransferDetails = z.infer<typeof orderTransferDetailsSchema>;
+
+/** `GET /api/v1/orders/:id/transfer-details`; `null` when the order awaits no transfer of this buyer. */
+export const orderTransferDetailsResponseSchema = z.object({ data: orderTransferDetailsSchema.nullable() });
+export type OrderTransferDetailsResponse = z.infer<typeof orderTransferDetailsResponseSchema>;
+
+/**
  * What `invoices` hands the document render port
  * (`specs/152-compare-pdf-template/contracts/invoice-document.md` §1–§2).
  *

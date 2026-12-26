@@ -96,23 +96,23 @@ describe('placeOrder — coupon discount stamped on the order (feature 036)', ()
       },
     );
 
-    const subtotal = Number(order.subtotal);
     // Issue #1350 — 10 % of what the buyer pays for the goods: the gross,
     // net plus the VAT per rate on the nets, not 10 % of the net.
+    // (Seeded goods carry 23 %; the order's own VAT is after the discount since issue #926.)
+    const goodsGross = decimalSum(order.subtotal, percentOfHalfUp(order.subtotal, 23));
     expect(Number(order.taxTotal)).toBeGreaterThan(0);
     const expectedDiscount = Number(
-      percentOfHalfUp(decimalSum(order.subtotal, order.taxTotal), 10),
+      percentOfHalfUp(goodsGross, 10),
     );
 
     expect(order.promotionCode).toBe('CHECKOUT10');
     expect(Number(order.discountTotal)).toBeCloseTo(expectedDiscount, 2);
     expect(expectedDiscount).toBeGreaterThan(0);
 
-    // total = subtotal + tax + delivery + surcharge − discount
+    // total = goods gross + delivery + surcharge − discount
     const expectedTotal =
       Math.round(
-        (subtotal +
-          Number(order.taxTotal) +
+        (Number(goodsGross) +
           Number(order.deliveryTotal) -
           expectedDiscount) *
           100,

@@ -1654,7 +1654,8 @@ export interface OrderReturnContext {
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the
    * stored totals followed the rule of their day; `per_rate_charges` — the same
    * method with delivery and the payment surcharge at the goods' rates — since
-   * issue #904. Decides how a return groups what was paid.
+   * issue #904; `per_rate_discount` — that method with the discount lowering the
+   * VAT of the lines it is on — since issue #926. Decides how a return groups what was paid.
    */
   vatMethod: OrderVatMethod | null;
   /**
