@@ -176,6 +176,10 @@ export function ReturnDetail(): ReactNode {
   const [createCorrectiveInvoice, setCreateCorrectiveInvoice] = useState(true);
   // Issue #2903 — the operator's word that no earlier attempt paid or issued anything.
   const [nothingDoneEarlier, setNothingDoneEarlier] = useState(false);
+  // Issue #2903 — the operator's word that an unconfirmed refund was not made; `settlingAnew`
+  // shows the form in place of the started settlement, for them to give it.
+  const [refundNotMade, setRefundNotMade] = useState(false);
+  const [settlingAnew, setSettlingAnew] = useState(false);
   // Issue #2787 (PR 3) — what each reduced return line withheld, as declared
   // here, and which part the last attempt to settle found missing.
   const [declared, setDeclared] = useState<Record<string, DeclaredDeduction>>({});
@@ -219,6 +223,8 @@ export function ReturnDetail(): ReactNode {
         setDeclared({});
         setDeductionMissing(null);
         setNothingDoneEarlier(false);
+        setRefundNotMade(false);
+        setSettlingAnew(false);
         // Issue #905 (design D1) — a refund to the order's own payment method.
         setResolution(pf.defaultResolution ?? 'refund');
         setPaymentMethodId(pf.defaultRefundPaymentMethodId ?? '');
@@ -659,7 +665,7 @@ export function ReturnDetail(): ReactNode {
       {(rc.acceptedClauses ?? []).length > 0 && <AcceptedClausesCard rc={rc} />}
 
       {/* Settlement (when received); one that was started is only finished (issue #2903). */}
-      {prefill?.decision && (
+      {prefill?.decision && !settlingAnew && (
         <UnfinishedSettlementCard
           caseId={id}
           prefill={prefill}
@@ -680,6 +686,7 @@ export function ReturnDetail(): ReactNode {
             await refresh();
             actionsStatus.show(t('returns.detail.settlement.done'));
           }}
+          onRefundNotMade={() => setSettlingAnew(true)}
           onFailed={async (message) => {
             // Taken back: the case is settled anew, and the refusal says why.
             const reread = await returnsClient.settlementPrefill(id).catch(() => null);
@@ -689,7 +696,7 @@ export function ReturnDetail(): ReactNode {
           }}
         />
       )}
-      {prefill && !prefill.decision && (
+      {prefill && (!prefill.decision || settlingAnew) && (
         <Card>
           <CardHeader>
             <CardTitle>{t('returns.detail.settlement.title')}</CardTitle>
@@ -934,18 +941,40 @@ export function ReturnDetail(): ReactNode {
                     })}
                   </AlertDescription>
                 </Alert>
-                <label className="flex items-center gap-2 text-sm" htmlFor="nothingDoneEarlier">
-                  <Checkbox
-                    id="nothingDoneEarlier"
-                    checked={nothingDoneEarlier}
-                    onChange={(e) => setNothingDoneEarlier(e.target.checked)}
-                  />
-                  {tr('detail.earlierAttempt.confirm')}
+                {prefill.earlierCorrectionIssued ? (
+                  <p className="text-sm">{tr('detail.earlierAttempt.correctionIssued')}</p>
+                ) : (
+                  <label className="flex items-center gap-2 text-sm" htmlFor="nothingDoneEarlier">
+                    <Checkbox
+                      id="nothingDoneEarlier"
+                      checked={nothingDoneEarlier}
+                      onChange={(e) => setNothingDoneEarlier(e.target.checked)}
+                    />
+                    {tr('detail.earlierAttempt.confirm')}
+                  </label>
+                )}
+              </div>
+            )}
+            {prefill.refundUnconfirmed && (
+              // Issue #2903 — only the provider knows whether the refund went out; the operator asks them.
+              <div className="space-y-2">
+                <Alert variant="warning">
+                  <AlertDescription>{tr('detail.refundUnconfirmed.warning')}</AlertDescription>
+                </Alert>
+                <label className="flex items-center gap-2 text-sm" htmlFor="refundNotMade">
+                  <Checkbox id="refundNotMade" checked={refundNotMade} onChange={(e) => setRefundNotMade(e.target.checked)} />
+                  {tr('detail.refundUnconfirmed.confirm')}
                 </label>
+                {settlingAnew && (
+                  <Button size="sm" variant="outline" onClick={() => setSettlingAnew(false)}>
+                    {tr('detail.refundUnconfirmed.back')}
+                  </Button>
+                )}
               </div>
             )}
             <Button
               size="sm"
+              disabled={settlingAnew && !refundNotMade}
               onClick={() =>
                 void (async () => {
                   setError(null);
@@ -1003,6 +1032,7 @@ export function ReturnDetail(): ReactNode {
                       ...(approvedCharges.surcharge !== undefined ? { surchargeRefundAmount: approvedCharges.surcharge } : {}),
                       createCorrectiveInvoice: correctionRequired || createCorrectiveInvoice,
                       ...(prefill.earlierAttemptUnknownTo && nothingDoneEarlier ? { nothingDoneEarlier: true as const } : {}),
+                      ...(prefill.refundUnconfirmed && refundNotMade ? { refundNotMade: true as const } : {}),
                     });
                     // Issue #150 — kept whatever the gateway said, because the
                     // corrective invoice is a separate answer: a settlement can
@@ -1032,7 +1062,11 @@ export function ReturnDetail(): ReactNode {
                     // Issue #2903 — an attempt that got as far as the money is
                     // finished as it was decided, not settled anew.
                     const reread = await returnsClient.settlementPrefill(id).catch(() => null);
-                    if (reread?.decision || reread?.earlierAttemptUnknownTo) setPrefill(reread);
+                    if (reread?.decision || reread?.earlierAttemptUnknownTo || reread?.refundUnconfirmed || prefill.refundUnconfirmed) {
+                      if (reread) setPrefill(reread);
+                      setSettlingAnew(false);
+                      setRefundNotMade(false);
+                    }
                     // A refusal that names a line marks that line's field.
                     const target = deductionRefusalTarget(err);
                     if (target && reducedIds.has(target.itemId)) setDeductionMissing(target);

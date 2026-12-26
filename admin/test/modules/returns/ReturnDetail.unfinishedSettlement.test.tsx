@@ -52,6 +52,10 @@ const BUNDLE = {
     'detail.deduction.damages',
     'detail.earlierAttempt.unknown',
     'detail.earlierAttempt.confirm',
+    'detail.earlierAttempt.correctionIssued',
+    'detail.refundUnconfirmed.settleAnew',
+    'detail.refundUnconfirmed.confirm',
+    'detail.refundUnconfirmed.back',
   ]),
 };
 
@@ -178,6 +182,36 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     await userEvent.click(await screen.findByRole('button', { name: FINISH }));
     expect(await screen.findByText('The gateway did not answer.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: FINISH })).toBeEnabled();
+  });
+
+  it('settles an unconfirmed refund another way only once the operator says that it was not made', async () => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION, refundUnconfirmed: true });
+    api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
+    render();
+    const anew = 'detail.refundUnconfirmed.settleAnew';
+    await userEvent.click(await screen.findByRole('button', { name: anew }));
+    expect(screen.queryByRole('button', { name: FINISH })).toBeNull();
+    expect(screen.getByRole('button', { name: SETTLE })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'detail.refundUnconfirmed.back' }));
+    await userEvent.click(screen.getByRole('button', { name: anew }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'detail.refundUnconfirmed.confirm' }));
+    await userEvent.click(screen.getByRole('button', { name: SETTLE }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0]![1]).toMatchObject({ refundNotMade: true });
+  });
+
+  it('offers no statement about a refund whose answer is known', async () => {
+    stub(RECEIVED, { ...PREFILL, decision: { ...DECISION, moneyState: 'moved' } });
+    render();
+    expect(await screen.findByRole('button', { name: FINISH })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'detail.refundUnconfirmed.settleAnew' })).toBeNull();
+  });
+
+  it('asks for no word that nothing was done when the correction was issued', async () => {
+    stub(RECEIVED, { ...PREFILL, earlierAttemptUnknownTo: ['payments'], earlierCorrectionIssued: true });
+    render();
+    expect(await screen.findByText('detail.earlierAttempt.correctionIssued')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'detail.earlierAttempt.confirm' })).toBeNull();
   });
 
   it('turns the form into the decision when the attempt just made was not finished', async () => {

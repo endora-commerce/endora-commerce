@@ -32,6 +32,7 @@ export function UnfinishedSettlementCard({
   methodLabel,
   onFinished,
   onFailed,
+  onRefundNotMade,
 }: {
   caseId: string;
   prefill: SettlementPrefill;
@@ -41,6 +42,8 @@ export function UnfinishedSettlementCard({
   onFinished: (settled: SettlementResult) => Promise<void>;
   /** The attempt was refused, which can have taken the started settlement back. */
   onFailed: (message: string) => Promise<void>;
+  /** The operator states that the unconfirmed refund was not made: the case is settled anew. */
+  onRefundNotMade: () => void;
 }): ReactNode {
   const t = useTranslation('core');
   const tr = useTranslation('returns');
@@ -150,6 +153,14 @@ export function UnfinishedSettlementCard({
         <Button size="sm" disabled={busy} aria-busy={busy} onClick={() => void finish()}>
           {tr('detail.unfinishedSettlement.finish')}
         </Button>
+        {prefill.refundUnconfirmed && (
+          <div className="space-y-2 border-t pt-3">
+            <p id="refundUnconfirmedHint" className="text-sm">{tr('detail.refundUnconfirmed.check')}</p>
+            <Button size="sm" variant="outline" disabled={busy} aria-describedby="refundUnconfirmedHint" onClick={onRefundNotMade}>
+              {tr('detail.refundUnconfirmed.settleAnew')}
+            </Button>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

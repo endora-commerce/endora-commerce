@@ -33,6 +33,20 @@ describe('what an unfinished settlement left behind (#2903)', () => {
     expect(await attempts({ refund: refund('failed') }).service.withoutDecision('c')).toBeNull();
   });
 
+  it('lets the operator state that a refund was not made only while nothing says that it was', async () => {
+    const ask = (over: Parameters<typeof attempts>[0], decided = false) => attempts(over).service.refundUnconfirmed('c', decided);
+    expect(await ask({ refund: refund('pending') })).toBe(true);
+    expect(await ask({ refund: refund('issued') })).toBe(false);
+    expect(await ask({ refund: refund('pending_manual') })).toBe(false);
+    expect(await ask({})).toBe(false);
+    // Confirmed as not made: nothing to state, unless its decision still stands.
+    expect(await ask({ refund: refund('failed') })).toBe(false);
+    expect(await ask({ refund: refund('failed') }, true)).toBe(true);
+    // The correction is issued after the money, and a switched-off invoices may know of one.
+    expect(await ask({ refund: refund('pending'), correction })).toBe(false);
+    expect(await ask({ refund: refund('pending'), off: ['invoices'] })).toBe(false);
+  });
+
   it('asks nothing of a module that is switched off', async () => {
     const { deps, service } = attempts({ refund: refund('issued'), present: false });
     expect(await service.withoutDecision('c')).toBeNull();

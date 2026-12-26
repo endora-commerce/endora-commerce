@@ -67,6 +67,8 @@ export const settlementDecisionSchema = z.strictObject({
     resolutionStatedByOperator: z.boolean(),
     /** The switched-off modules the operator answered for: nothing was paid or issued earlier. Empty when none was asked. */
     nothingEarlierStatedFor: z.array(settlementWitnessSchema),
+    /** The operator stated that this case's unconfirmed refund was not made. */
+    refundStatedNotMade: z.literal(true).optional(),
   }),
 });
 export type SettlementDecision = z.infer<typeof settlementDecisionSchema>;

@@ -24,7 +24,7 @@ export class SettlementAttempts {
 
   /**
    * What an attempt that stored no decision made, or `null` when nothing
-   * recorded one. A refund the gateway refused moved nothing, so it is none.
+   * recorded one. A refund confirmed as not made is none.
    */
   async withoutDecision(returnCaseId: string): Promise<EarlierAttempt | null> {
     const { isPresent, refundRecords, creditTopups, issuedCorrections } = this.deps;
@@ -58,6 +58,21 @@ export class SettlementAttempts {
     if (!this.deps.isPresent('payments')) return false;
     const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
     return !record || record.state === 'failed';
+  }
+
+  /**
+   * Whether the operator may state that this case's refund was not made: the
+   * gateway was asked, and nothing says that the money moved. A corrective
+   * invoice does, because it is issued only after the money step; so may one a
+   * switched-off `invoices` cannot tell of. `decided`: a refund confirmed as not
+   * made, whose decision could not be taken back, is the operator's to release too.
+   */
+  async refundUnconfirmed(returnCaseId: string, decided: boolean): Promise<boolean> {
+    const { isPresent, isOff, refundRecords, issuedCorrections } = this.deps;
+    if (!isPresent('payments') || isOff('invoices')) return false;
+    const record = await refundRecords.findByIdempotencyKey(returnCaseId);
+    if (record?.state !== 'pending' && !(decided && record?.state === 'failed')) return false;
+    return !isPresent('invoices') || (await issuedCorrections.findByIdempotencyKey(returnCaseId)) === null;
   }
 
   /** What is known of the money of a decided settlement. */

@@ -5,7 +5,7 @@ import { roundHalfUp } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { paymentsErrorCodes } from '../../manifest.js';
-import { decideRefundClaim, type RefundRecordState } from '../domain/refund-claim.js';
+import { confirmedNotMade, decideRefundClaim, type RefundRecordState } from '../domain/refund-claim.js';
 import { Payment } from '../entities/payment.entity.js';
 import { PaymentRefundRecord } from '../entities/payment-refund-record.entity.js';
 
@@ -14,7 +14,15 @@ export type RefundLedgerClaim =
   /** A refund already made for this key: return this, call no gateway. */
   | { kind: 'replay'; result: PaymentRefundResult }
   /** Call the gateway, then {@link RefundLedger.record} its answer on this record. */
-  | { kind: 'dispatch'; recordId: string };
+  | {
+      kind: 'dispatch';
+      recordId: string;
+      /**
+       * Whether an earlier request under this key may have moved money: nothing
+       * the gateway answers now says that it did not (issue #2903).
+       */
+      mayHaveMoved: boolean;
+    };
 
 /**
  * The per-key refund ledger `PaymentRefundProvider` consults around a gateway
@@ -31,6 +39,8 @@ export interface RefundLedger {
   claim(input: PaymentRefundInput): Promise<RefundLedgerClaim>;
   /** Store the gateway's answer to `input` on the record {@link claim} wrote. */
   record(recordId: string, input: PaymentRefundInput, result: PaymentRefundResult): Promise<void>;
+  /** The operator states that the unconfirmed refund under a key was not made; `false` when there is none. */
+  stateNotMade(idempotencyKey: string): Promise<boolean>;
 }
 
 /** The payment statuses a refund is made against: the money was received. */
@@ -42,7 +52,7 @@ const subjectOf = (paymentId: string | null, orderId: string): RefundSubject =>
   paymentId ? { objectType: 'payment', objectId: paymentId } : { objectType: 'order', objectId: orderId };
 
 /**
- * What the two Commands record (`specs/conventions/audit-state.md`): ids, the
+ * What the Commands record (`specs/conventions/audit-state.md`): ids, the
  * key and the record's state. No amount and no gateway text — the payment
  * belongs to an Organization's order, so its money stays off the audit log.
  */
@@ -85,6 +95,29 @@ export class PaymentRefundLedger implements RefundLedger {
     await this.commandBus().run(this.#recordCommand(subjectOf(row.paymentId ?? null, input.orderId), recordId, result));
   }
 
+  async stateNotMade(idempotencyKey: string): Promise<boolean> {
+    const found = await this.emFactory().findOne(PaymentRefundRecord, { idempotencyKey });
+    if (!found) return false;
+    return this.commandBus().run<boolean>({
+      action: 'payment.refund_stated_not_made',
+      ...subjectOf(found.paymentId ?? null, found.orderId),
+      run: async ({ em }) => {
+        const row = await em.findOneOrFail(PaymentRefundRecord, { id: found.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+        const before = row.state;
+        if (before !== 'pending' && before !== 'failed') return { result: false, skipAudit: true };
+        if (confirmedNotMade({ state: before, result: row.result ?? null })) return { result: true, skipAudit: true };
+        row.state = 'failed';
+        row.result = { ...(row.result ?? {}), state: 'failed', nothingMoved: true };
+        await em.flush();
+        return {
+          result: true,
+          before: { refundRecordId: row.id, idempotencyKey, state: before },
+          after: { refundRecordId: row.id, idempotencyKey, state: row.state },
+        };
+      },
+    });
+  }
+
   #claimCommand(paymentId: string | null, input: PaymentRefundInput): Command<RefundLedgerClaim> {
     return {
       action: 'payment.refund_claim',
@@ -116,9 +149,7 @@ export class PaymentRefundLedger implements RefundLedger {
     const paid = payment && PAID_STATUSES.includes(payment.status) ? payment : null;
 
     const record = await em.findOne(PaymentRefundRecord, { idempotencyKey: input.idempotencyKey });
-    const others = paid
-      ? await em.find(PaymentRefundRecord, { paymentId: paid.id, idempotencyKey: { $ne: input.idempotencyKey } })
-      : [];
+    const others = paid ? await this.#othersAgainst(em, paid, input) : [];
     const requested = roundHalfUp(input.amount);
     const decision = decideRefundClaim({
       requested: input.amount,
@@ -131,7 +162,7 @@ export class PaymentRefundLedger implements RefundLedger {
       case 'replay':
         return { written: false, claim: { kind: 'replay', result: decision.result } };
       case 'resume':
-        return { written: false, claim: { kind: 'dispatch', recordId: record!.id } };
+        return { written: false, claim: { kind: 'dispatch', recordId: record!.id, mayHaveMoved: true } };
       case 'amount_changed':
         throw new HttpError(
           422,
@@ -150,11 +181,13 @@ export class PaymentRefundLedger implements RefundLedger {
         const before = record
           ? { refundRecordId: record.id, idempotencyKey: record.idempotencyKey, state: record.state }
           : null;
+        const mayHaveMoved = record != null && !confirmedNotMade({ state: record.state, result: record.result ?? null });
         // A failed record is claimed again in place, so the key stays unique.
         const row =
           record ??
           em.create(PaymentRefundRecord, {
             paymentId: payment?.id ?? null,
+            orderId: input.orderId,
             idempotencyKey: input.idempotencyKey,
             amount: requested,
             currency: input.currency,
@@ -167,9 +200,21 @@ export class PaymentRefundLedger implements RefundLedger {
         row.result = null;
         em.persist(row);
         await em.flush();
-        return { written: true, claim: { kind: 'dispatch', recordId: row.id }, recordId: row.id, before };
+        return { written: true, claim: { kind: 'dispatch', recordId: row.id, mayHaveMoved }, recordId: row.id, before };
       }
     }
+  }
+
+  /**
+   * The order's refunds under other keys that count against `paid`: its own, and
+   * those made while the order had no paid payment. Not those of another paid
+   * payment, which are money of that one.
+   */
+  async #othersAgainst(em: EntityManager, paid: Payment, input: PaymentRefundInput): Promise<PaymentRefundRecord[]> {
+    const rows = await em.find(PaymentRefundRecord, { orderId: input.orderId, idempotencyKey: { $ne: input.idempotencyKey } });
+    const otherPaid = await em.find(Payment, { orderId: input.orderId, id: { $ne: paid.id }, status: { $in: [...PAID_STATUSES] } });
+    const elsewhere = new Set(otherPaid.map((p) => p.id));
+    return rows.filter((r) => !r.paymentId || !elsewhere.has(r.paymentId));
   }
 
   #recordCommand(subject: RefundSubject, recordId: string, result: PaymentRefundResult): Command<void> {

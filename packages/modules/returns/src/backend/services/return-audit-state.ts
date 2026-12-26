@@ -60,6 +60,10 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // unfinished, and whether the operator, not a record, said what that attempt was.
   'earlierAttempt',
   'resolutionStatedByOperator',
+  // Issue #2903: what the operator stated they checked — the switched-off modules by id, and
+  // that the gateway's unconfirmed refund was not made.
+  'nothingEarlierStatedFor',
+  'refundStatedNotMade',
   // Issue #2903, `return.settlement_decision_dropped`: why, by code.
   'cause',
   // `return_case.attachment.add`: the file by id and its type code, never its name.

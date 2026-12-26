@@ -66,6 +66,7 @@
   "errors.RETURN_REFUND_EXCEEDS_PAID.delivery": "The refund of {requested} {currency} for delivery is more than the {maximum} {currency} that can be refunded.",
   "errors.RETURN_REFUND_EXCEEDS_PAID.surcharge": "The refund of {requested} {currency} for the payment surcharge is more than the {maximum} {currency} that can be refunded.",
   "errors.RETURN_REFUND_GATEWAY_FAILED": "The payment gateway refused the refund, so nothing was settled. Try again, or settle the return another way.",
+  "errors.RETURN_REFUND_GATEWAY_FAILED.unconfirmed": "The payment gateway reported a failed refund, but nothing confirms that no money was sent. Check the refund with the payment provider before you settle this return another way.",
   "errors.RETURN_STATUS_CODE_TAKEN": "A status with the code {statusCode} already exists. Choose a different code.",
   "errors.RETURN_STATUS_TERMINAL_HAS_TRANSITIONS": "The status {statusCode} is terminal, so it cannot have outgoing transitions.",
   "errors.RETURN_STATUS_TERMINAL_HAS_TRANSITIONS.mark_terminal": "Outgoing transitions of the status {statusCode}: {outgoingCount}. Remove them before you mark the status as terminal.",
@@ -490,5 +491,11 @@
   "detail.earlierAttempt.module.payments": "Payments",
   "detail.earlierAttempt.module.credit_limits": "Credit limits",
   "detail.earlierAttempt.module.invoices": "Invoices",
-  "detail.earlierAttempt.confirm": "I checked: nothing was paid, credited or issued for this order's unsettled returns."
+  "detail.earlierAttempt.confirm": "I checked: nothing was paid, credited or issued for this order's unsettled returns.",
+  "detail.earlierAttempt.correctionIssued": "This return's corrective invoice was already issued, which happens only after its money moved. Switch the modules on to finish it.",
+  "detail.refundUnconfirmed.check": "If the payment provider confirms that no refund was made, you can settle the return another way.",
+  "detail.refundUnconfirmed.settleAnew": "No refund was made: settle another way",
+  "detail.refundUnconfirmed.warning": "The payment gateway was asked to refund this return, and nothing confirms its answer. The refund may already have gone out. Check with the payment provider before you settle the return another way, or the customer may be paid twice.",
+  "detail.refundUnconfirmed.confirm": "I checked with the payment provider: no refund was made for this return.",
+  "detail.refundUnconfirmed.back": "Back to the started settlement"
 }

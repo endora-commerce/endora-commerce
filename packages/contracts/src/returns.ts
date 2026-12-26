@@ -1026,6 +1026,18 @@ export const settlementPrefillSchema = z.object({
    * on, or until the operator states `nothingDoneEarlier`.
    */
   earlierAttemptUnknownTo: z.array(settlementWitnessSchema).optional(),
+  /**
+   * Issue #2903 — with `earlierAttemptUnknownTo`: this case's corrective invoice
+   * was issued, which happens only after its money moved. The operator cannot
+   * state otherwise; the modules have to be switched on.
+   */
+  earlierCorrectionIssued: z.literal(true).optional(),
+  /**
+   * Issue #2903 — a gateway was asked to refund this case and nothing confirms
+   * its answer. The case is settled another way only once the operator states
+   * `refundNotMade`.
+   */
+  refundUnconfirmed: z.literal(true).optional(),
   currency: z.string().length(3),
   /**
    * Every resolution, always: a client that predates the consent gate keeps
@@ -1155,6 +1167,13 @@ export const settlementRequestSchema = z.object({
    * log, and ignored elsewhere.
    */
   nothingDoneEarlier: z.literal(true).optional(),
+  /**
+   * Issue #2903 — the operator checked with the payment provider that this
+   * case's unconfirmed refund was not made; the case is then settled as this
+   * request says. Kept in the audit log, and ignored where the prefill does not
+   * say `refundUnconfirmed`.
+   */
+  refundNotMade: z.literal(true).optional(),
   /**
    * Whether a refund or a credit issues its corrective invoice; `true` when
    * omitted. Issue #2819 — `false` is refused `422 VALIDATION_FAILED`,
@@ -1393,7 +1412,21 @@ export interface PaymentRefundInput {
 }
 
 export interface PaymentRefundResult {
+  /**
+   * `failed` is a **definite refusal before any money moved**. An unknown result
+   * — a timeout, a lost connection, an error after the gateway accepted the
+   * refund — is not a result: the handler throws, and the refund is asked for
+   * again under the same key (issue #2903).
+   */
   state: 'issued' | 'pending_manual' | 'failed';
+  /**
+   * Set with `failed` when the gateway's own answer says that no money moved for
+   * this key. Without it, or on a repeated request, the refund stays unconfirmed:
+   * the platform allows no other way of paying until it is issued, or the operator
+   * states that it was not made. An answer that the refund was already made, is a
+   * duplicate, or has an expired key does not say it.
+   */
+  nothingMoved?: true;
   externalReference?: string | null;
   providerDetails?: Record<string, unknown>;
   failureReason?: string;
@@ -1413,11 +1446,18 @@ export interface PaymentRefundResult {
  */
 export interface PaymentRefundPort {
   refund(input: PaymentRefundInput): Promise<PaymentRefundResult>;
+  /**
+   * Issue #2903 — the operator checked with the provider that the unconfirmed
+   * refund under this key was not made. It then counts as failed. `false`, with
+   * nothing changed, when no refund is recorded or the gateway has answered.
+   */
+  stateNotMade(idempotencyKey: string): Promise<boolean>;
 }
 
 /**
  * What `payments` recorded of one gateway refund (issue #2903). `pending`: the
- * gateway was asked and its answer is unknown, so the money may have moved.
+ * gateway was asked and nothing confirms its answer, so the money may have
+ * moved. `failed`: it is confirmed that none did.
  */
 export interface PaymentRefundRecordView {
   /** A two-place decimal string, as stored. */

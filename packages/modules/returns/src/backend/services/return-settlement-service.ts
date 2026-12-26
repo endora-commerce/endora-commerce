@@ -261,6 +261,7 @@ export class ReturnSettlementService {
     return {
       ...(decision ? { decision: await this.#decisionView(rc, decision) } : {}),
       ...(decision || rc.resolutionType != null ? {} : await this.#earlierAttemptPrefill(em, rc)),
+      ...(rc.resolutionType == null && (await this.#refundUnconfirmed(rc)) ? { refundUnconfirmed: true as const } : {}),
       currency: rc.currency,
       ...this.#prefillCharges(rc, charges),
       resolutionOptions: ['refund', 'credit', 'replacement', 'repair'],
@@ -306,10 +307,19 @@ export class ReturnSettlementService {
   }
 
   /** Issue #2903 — what the form asks the operator to confirm before the case is settled. */
-  async #earlierAttemptPrefill(em: EntityManager, rc: ReturnCase): Promise<Pick<SettlementPrefill, 'earlierAttemptUnknownTo'>> {
+  async #earlierAttemptPrefill(em: EntityManager, rc: ReturnCase): Promise<Pick<SettlementPrefill, 'earlierAttemptUnknownTo' | 'earlierCorrectionIssued'>> {
     const siblings = await em.find(ReturnCase, { orderId: orderIdOf(rc) });
     const unanswered = this.#unanswered(rc, siblings, await this.deps.graphService.loadGraph());
-    return unanswered.length > 0 ? { earlierAttemptUnknownTo: unanswered } : {};
+    if (unanswered.length === 0) return {};
+    const corrected = (await this.deps.attempts.withoutDecision(rc.id))?.correction != null;
+    return { earlierAttemptUnknownTo: unanswered, ...(corrected ? { earlierCorrectionIssued: true as const } : {}) };
+  }
+
+  /** Issue #2903 — whether a gateway was asked to refund the case, and nothing confirms its answer. */
+  async #refundUnconfirmed(rc: ReturnCase): Promise<boolean> {
+    const decision = readSettlementDecision(rc);
+    if (decision && decision.resolutionType !== 'refund') return false;
+    return this.deps.attempts.refundUnconfirmed(rc.id, decision !== null);
   }
 
   /**
@@ -327,7 +337,8 @@ export class ReturnSettlementService {
       decidedAt: decision.decidedAt,
       resolutionType: decision.resolutionType,
       refundPaymentMethodId: decision.refundPaymentMethodId,
-      createCorrectiveInvoice: decision.createCorrection,
+      // As a repeat applies it: the order may have been invoiced since.
+      createCorrectiveInvoice: decision.createCorrection || (await this.#correctionRule(rc)).correctiveInvoiceRequired,
       totalRefundAmount: Number(decision.total),
       deliveryRefundAmount: Number(decision.delivery.approved),
       surchargeRefundAmount: Number(decision.surcharge.approved),
@@ -517,7 +528,7 @@ export class ReturnSettlementService {
     });
   }
 
-  async #settle(id: string, adminUserId: string, input: SettlementRequest): Promise<SettlementResult> {
+  async #settle(id: string, adminUserId: string, input: SettlementRequest, refundStatedNotMade = false): Promise<SettlementResult> {
     // Read again under the lock: a settlement that waited sees what the one it
     // waited for wrote — the case it may have resolved, the correction it issued.
     const em = this.deps.emFactory();
@@ -557,6 +568,20 @@ export class ReturnSettlementService {
       );
     }
 
+    // Issue #2903 — the operator checked with the provider that the refund
+    // nothing confirms was not made, so the case is settled as if it was not
+    // asked for. The refund's record first: until the decision goes too, the
+    // statement can be made again.
+    if (
+      input.refundNotMade &&
+      !refundStatedNotMade &&
+      (await this.#refundUnconfirmed(rc)) &&
+      (await this.deps.paymentRefund.stateNotMade(rc.id))
+    ) {
+      if (hasUnfinishedSettlement(rc)) await this.#takeBackDecision(rc, 'refund_stated_not_made');
+      return this.#settle(id, adminUserId, input, true);
+    }
+
     const items = await em.find(ReturnCaseItem, { returnCaseId: id });
     // Issue #2903 — a settlement decided earlier is carried out again as it was
     // decided: nothing is recomputed, so the amounts, the dates and the way the
@@ -564,7 +589,7 @@ export class ReturnSettlementService {
     const stored = readSettlementDecision(rc);
     const plan = stored
       ? await this.#repeat(rc, items, stored, input)
-      : await this.#decide(em, rc, items, context, graph, input);
+      : await this.#decide(em, rc, items, context, graph, input, refundStatedNotMade);
     if (stored) {
       await this.#validateAgain(rc, items, plan);
     } else {
@@ -610,6 +635,7 @@ export class ReturnSettlementService {
     context: OrderReturnContext,
     graph: ReturnStatusGraph,
     input: SettlementRequest,
+    refundStatedNotMade: boolean,
   ): Promise<SettlementPlan> {
     // Issue #2903 — what the order has refunded is not known while another of
     // its settlements is unfinished, and every amount below depends on it.
@@ -629,9 +655,10 @@ export class ReturnSettlementService {
       }
     }
     // What a switched-off module would know is the operator's to say, never
-    // taken for "nothing".
+    // taken for "nothing" — unless the case's corrective invoice was issued,
+    // which happens only after its money moved.
     const unanswered = this.#unanswered(rc, cases, graph);
-    if (unanswered.length > 0 && !input.nothingDoneEarlier) throw earlierAttemptUnknown(rc, unanswered);
+    if (unanswered.length > 0 && (!input.nothingDoneEarlier || attempt?.correction)) throw earlierAttemptUnknown(rc, unanswered);
     const movesMoney = input.resolutionType === 'refund' || input.resolutionType === 'credit';
 
     // The approved amounts are computed into a map and **not** assigned: an
@@ -822,6 +849,7 @@ export class ReturnSettlementService {
         // Nothing recorded how the earlier attempt paid, so the operator said it.
         resolutionStatedByOperator: attempt != null && attempt.moved == null,
         nothingEarlierStatedFor: unanswered,
+        ...(refundStatedNotMade ? { refundStatedNotMade: true as const } : {}),
       },
     };
   }
@@ -1039,6 +1067,7 @@ export class ReturnSettlementService {
             ...(decision.audit.nothingEarlierStatedFor.length > 0
               ? { nothingEarlierStatedFor: decision.audit.nothingEarlierStatedFor }
               : {}),
+            ...(decision.audit.refundStatedNotMade ? { refundStatedNotMade: true } : {}),
           },
         };
       },
@@ -1052,25 +1081,32 @@ export class ReturnSettlementService {
    */
   async #dropDecision(rc: ReturnCase, cause: 'gateway_failed' | 'refused_before_payment'): Promise<void> {
     try {
-      await this.deps.commandBus.run<void>({
-        action: 'return.settlement_decision_dropped',
-        objectType: 'return_case',
-        objectId: rc.id,
-        run: async ({ em }) => {
-          const target = await em.findOne(ReturnCase, { id: rc.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
-          if (!target || !hasUnfinishedSettlement(target)) return { result: undefined, skipAudit: true };
-          target.settlementDecision = null;
-          target.settlementDecidedAt = null;
-          await em.flush();
-          return { result: undefined, before: null, after: { cause } };
-        },
-      });
+      await this.#takeBackDecision(rc, cause);
     } catch (error) {
       console.warn('[returns] the settlement decision was not taken back; the case offers only to finish it', {
         returnCaseId: rc.id,
         error: error instanceof Error ? error.message : error,
       });
     }
+  }
+
+  async #takeBackDecision(
+    rc: ReturnCase,
+    cause: 'gateway_failed' | 'refused_before_payment' | 'refund_stated_not_made',
+  ): Promise<void> {
+    await this.deps.commandBus.run<void>({
+      action: 'return.settlement_decision_dropped',
+      objectType: 'return_case',
+      objectId: rc.id,
+      run: async ({ em }) => {
+        const target = await em.findOne(ReturnCase, { id: rc.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+        if (!target || !hasUnfinishedSettlement(target)) return { result: undefined, skipAudit: true };
+        target.settlementDecision = null;
+        target.settlementDecidedAt = null;
+        await em.flush();
+        return { result: undefined, before: null, after: { cause } };
+      },
+    });
   }
 
   /** Steps 2 to 5 — a plan carried out, the first time or again. */
@@ -1119,11 +1155,14 @@ export class ReturnSettlementService {
           }),
         );
         if (gatewayOutcome.state === 'failed') {
-          await this.#dropDecision(rc, 'gateway_failed');
+          // Anything less than a confirmed refusal may have paid: the decision
+          // stays, to be finished or released on the operator's statement.
+          if (gatewayOutcome.nothingMoved) await this.#dropDecision(rc, 'gateway_failed');
           // The gateway's own words travel as `failureReason`, never as the
           // sentence: they are in whatever language the provider writes
           // (issue #625).
           throw new HttpError(502, ERROR_CODES.RETURN_REFUND_GATEWAY_FAILED, 'Payment gateway rejected the refund.', {
+            ...(gatewayOutcome.nothingMoved ? {} : { code: 'unconfirmed' }),
             settlementState: gatewayOutcome.state,
             failureReason: gatewayOutcome.failureReason ?? null,
             providerDetails: gatewayOutcome.providerDetails ?? null,
@@ -1312,6 +1351,7 @@ export class ReturnSettlementService {
       ...(plan.audit.earlierAttempt ? { earlierAttempt: true } : {}),
       ...(plan.audit.resolutionStatedByOperator ? { resolutionStatedByOperator: true } : {}),
       ...(plan.audit.nothingEarlierStatedFor.length > 0 ? { nothingEarlierStatedFor: plan.audit.nothingEarlierStatedFor } : {}),
+      ...(plan.audit.refundStatedNotMade ? { refundStatedNotMade: true } : {}),
       ...chargesAudited,
       // Issue #2787 (PR 3) — the kind of each deduction, by line; never its
       // amount or the operator's reason (#470).
@@ -1330,8 +1370,10 @@ export class ReturnSettlementService {
   /**
    * Asks for the money. A refusal that comes before anything can have moved —
    * the payment cannot refund that much, the module is off — takes back the
-   * decision. On a repeat it does so only when the first attempt is known to
-   * have asked for nothing: its process may have ended right after deciding.
+   * decision, once its owner confirms that nothing was asked for: a gateway may
+   * have been asked before the refusal, or by a first attempt. Only the owner
+   * itself being off as the settlement is decided needs no such word: it
+   * refused the call.
    * Any other failure keeps the decision.
    */
   async #asked<T>(
@@ -1344,7 +1386,9 @@ export class ReturnSettlementService {
       return await ask();
     } catch (error) {
       const refused = error instanceof ModuleDisabledError || (error as { code?: unknown } | null)?.code === REFUND_EXCEEDS_REMAINING;
-      if (refused && (decidedNow || (await this.deps.attempts.noMoneyAsked(rc.id, resolutionType)))) {
+      const owner = resolutionType === 'refund' ? 'payments' : 'credit_limits';
+      const ownerOff = decidedNow && error instanceof ModuleDisabledError && error.moduleId === owner;
+      if (refused && (ownerOff || (await this.deps.attempts.noMoneyAsked(rc.id, resolutionType)))) {
         await this.#dropDecision(rc, 'refused_before_payment');
       }
       throw error;

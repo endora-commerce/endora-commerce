@@ -66,6 +66,7 @@
   "errors.RETURN_REFUND_EXCEEDS_PAID.delivery": "Zwrot {requested} {currency} za dostawę przekracza kwotę {maximum} {currency}, którą można zwrócić.",
   "errors.RETURN_REFUND_EXCEEDS_PAID.surcharge": "Zwrot {requested} {currency} za dopłatę za płatność przekracza kwotę {maximum} {currency}, którą można zwrócić.",
   "errors.RETURN_REFUND_GATEWAY_FAILED": "Bramka płatności odrzuciła zwrot pieniędzy, więc nic nie zostało rozliczone. Spróbuj ponownie albo rozlicz zwrot w inny sposób.",
+  "errors.RETURN_REFUND_GATEWAY_FAILED.unconfirmed": "Bramka płatności zgłosiła nieudany zwrot, ale nic nie potwierdza, że pieniądze nie zostały wysłane. Sprawdź zwrot u operatora płatności, zanim rozliczysz tę sprawę w inny sposób.",
   "errors.RETURN_STATUS_CODE_TAKEN": "Status o kodzie {statusCode} już istnieje. Wybierz inny kod.",
   "errors.RETURN_STATUS_TERMINAL_HAS_TRANSITIONS": "Status {statusCode} jest końcowy, więc nie może mieć przejść wychodzących.",
   "errors.RETURN_STATUS_TERMINAL_HAS_TRANSITIONS.mark_terminal": "Przejścia wychodzące ze statusu {statusCode}: {outgoingCount}. Usuń je, zanim oznaczysz status jako końcowy.",
@@ -490,5 +491,11 @@
   "detail.earlierAttempt.module.payments": "Płatności",
   "detail.earlierAttempt.module.credit_limits": "Limity kredytowe",
   "detail.earlierAttempt.module.invoices": "Faktury",
-  "detail.earlierAttempt.confirm": "Sprawdzono: za nierozliczone zwroty tego zamówienia niczego nie wypłacono, nie przyznano ani nie wystawiono."
+  "detail.earlierAttempt.confirm": "Sprawdzono: za nierozliczone zwroty tego zamówienia niczego nie wypłacono, nie przyznano ani nie wystawiono.",
+  "detail.earlierAttempt.correctionIssued": "Faktura korygująca do tego zwrotu została już wystawiona, a dzieje się to dopiero po ruchu pieniędzy. Włącz te moduły, aby dokończyć rozliczenie.",
+  "detail.refundUnconfirmed.check": "Jeśli operator płatności potwierdzi, że zwrotu nie wykonano, możesz rozliczyć tę sprawę w inny sposób.",
+  "detail.refundUnconfirmed.settleAnew": "Zwrotu nie wykonano: rozlicz inaczej",
+  "detail.refundUnconfirmed.warning": "Bramka płatności dostała prośbę o zwrot pieniędzy w tej sprawie i nic nie potwierdza jej odpowiedzi. Pieniądze mogły już zostać wysłane. Sprawdź to u operatora płatności, zanim rozliczysz sprawę w inny sposób, bo klient może dostać pieniądze dwa razy.",
+  "detail.refundUnconfirmed.confirm": "Sprawdzono u operatora płatności: zwrotu pieniędzy w tej sprawie nie wykonano.",
+  "detail.refundUnconfirmed.back": "Wróć do rozpoczętego rozliczenia"
 }
