@@ -417,6 +417,14 @@ an open that may not be one.
 - `newsletter:write` — manage subscribers, campaigns, automations, blocks,
   consents and the sending provider.
 
+A role with `newsletter:read` and not `newsletter:write` opens campaigns,
+automations and e-mail blocks read-only. The screen says so, the e-mail canvas
+opens read-only (its preview still works) and the fields cannot be changed.
+Save, Send, Activate, Pause, the provider's test message, New and Delete are not
+offered, and leaving asks nothing about unsaved changes. A saved campaign still
+links to its statistics. The e-mail blocks list offers *View* in place of
+*Edit* and *Delete*; it opens the block read-only, with *Back* to the list.
+
 ## Refusals
 
 The admin API refuses a write the current state does not allow with an error
