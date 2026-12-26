@@ -3,8 +3,10 @@ import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import {
+  CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT,
   CUSTOMER_ACCOUNT_ORGANIZATION_ROLE_CHANGED_EVENT,
   createProductTaxRateResolver,
+  type CustomerAccountOrganizationChangedEvent,
   type CustomerAccountOrganizationRoleChangedEventV1,
   type OrganizationPermissionPort,
 } from '@endora-commerce/contracts';
@@ -609,6 +611,12 @@ export function registerModule(ctx: ModuleContext): void {
     await ctx.cradle<CartsCradle>().cartApprovalService.onMemberRoleChanged(event);
   });
 
+  // Issue #3375 — an account that left an Organization takes its open approval request back.
+  ctx.subscribe(CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT, async (payload) => {
+    const event = payload as unknown as CustomerAccountOrganizationChangedEvent;
+    await ctx.cradle<CartsCradle>().cartApprovalService.onMemberLeftOrganization(event);
+  });
+
   /**
    * The default subject and body of the three cart-approval e-mails this
    * module declares in its manifest (issue #651) — a **contribution** hook,
@@ -718,7 +726,14 @@ async function pricingSubjectOf(
   const em = ctx.cradle<{ emFactory: () => EntityManager }>().emFactory();
   const cart = await em.findOne(
     CartEntity,
-    { customerAccountId: actor.customerAccountId, salesChannelId, status: 'active', buyingForTerms: 'payer' },
+    {
+      customerAccountId: actor.customerAccountId,
+      // Issue #3375 — a payer chosen in an Organization the buyer has left prices nothing.
+      organizationId: buyerOrganizationId,
+      salesChannelId,
+      status: 'active',
+      buyingForTerms: 'payer',
+    },
     { fields: ['id', 'buyingForOrganizationId'] },
   );
   const payer = cart?.buyingForOrganizationId ?? null;

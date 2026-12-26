@@ -51,6 +51,8 @@ export const cartAuditActionLabels = defineEnumLabels({
   line_qty_changed: 'carts.audit.actionLabel.line_qty_changed',
   cart_merged_from_anon: 'carts.audit.actionLabel.cart_merged_from_anon',
   lines_restored_from_rejection: 'carts.audit.actionLabel.lines_restored_from_rejection',
+  closed_organization_changed: 'carts.audit.actionLabel.closed_organization_changed',
+  lines_carried_over: 'carts.audit.actionLabel.lines_carried_over',
 });
 
 /**
