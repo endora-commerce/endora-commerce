@@ -1,32 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isValidNip, normalizeTaxId, sameNormalizedTaxId } from './tax-id.js';
+import { normalizeTaxId, sameNormalizedTaxId } from './tax-id.js';
 
 /**
  * Feature 173, FR-002 / research R-17 — one normaliser for the lookup and the
  * ticket check, run before any registry is contacted.
  */
-
-describe('isValidNip', () => {
-  it.each([
-    ['5260250995', true],
-    ['1234563218', true],
-    ['5260250996', false], // last digit off by one
-    ['5260250994', false],
-    ['1234567890', false],
-    ['526025099', false], // nine digits
-    ['52602509951', false], // eleven digits
-    ['52602509a5', false],
-  ])('%s ⇒ %s', (nip, valid) => {
-    expect(isValidNip(nip)).toBe(valid);
-  });
-
-  it('refuses a number whose weighted sum is 10 mod 11', () => {
-    // A 1 under each of the two weight-5 positions ⇒ 10.
-    const digits = '0100001000';
-    expect(digits.slice(0, 9).split('').reduce((s, d, i) => s + Number(d) * [6, 5, 7, 2, 3, 4, 5, 6, 7][i]!, 0) % 11).toBe(10);
-    for (let last = 0; last <= 9; last += 1) expect(isValidNip(`010000100${last}`)).toBe(false);
-  });
-});
 
 describe('normalizeTaxId', () => {
   it('accepts a bare Polish NIP with country PL', () => {

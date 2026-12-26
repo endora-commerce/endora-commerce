@@ -7,6 +7,7 @@ import {
 } from '../../helpers/test-server.js';
 import { Organization } from '../../helpers/package-entities.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/176-command-hooks-outbox/` T029 (FR-015, FR-016, FR-017, SC-002,
@@ -34,7 +35,7 @@ describe('command hooks on organizations’ hookable actions (176 T029)', () => 
   let channel: string;
   const stamp = Date.now().toString().slice(-8);
   let seq = 0;
-  const taxId = (): string => `PL176H${stamp}${(seq++).toString().padStart(2, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
 
   function createBody(name: string): Record<string, unknown> {
     return {

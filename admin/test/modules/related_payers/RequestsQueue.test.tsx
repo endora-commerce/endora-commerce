@@ -20,7 +20,7 @@ import { setMobileViewport } from '../../setup';
 const QUEUED: AdminRelatedPayerRequest = {
   id: '00000000-0000-4000-8000-0000000000d1',
   direction: 'buyer_request',
-  taxId: 'PL1234567890',
+  taxId: 'PL1234563218',
   contactEmail: 'contact@example.com',
   comment: 'Tender 2026/14',
   state: 'pending',
@@ -46,7 +46,7 @@ const NO_ACCOUNT: AdminRelatedPayerRequest = {
   ...QUEUED,
   id: '00000000-0000-4000-8000-0000000000d2',
   senderName: 'Buyer N',
-  taxId: 'PL5550001111',
+  taxId: 'PL5550001119',
   counterpartyOrganizationId: null,
   counterpartyName: null,
   operatorReason: 'no_account',
@@ -70,6 +70,7 @@ const state = vi.hoisted(() => ({
   total: null as number | null,
   failPost: null as string | null,
   failNextGet: false,
+  refuseTaxId: false,
 }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
@@ -98,6 +99,9 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       post: async (url: string, body?: unknown) => {
         state.calls.push({ method: 'POST', url, body });
         if (state.failPost && url.endsWith(state.failPost)) throw refuse(409, 'RELATED_PAYER_REQUEST_DECIDED', 'Already decided.');
+        if (state.refuseTaxId && url.endsWith('/create-organization')) {
+          throw refuse(422, 'ORGANIZATION_TAX_ID_INVALID', 'Check the tax ID: the last digit does not match.');
+        }
         return { data: { id: QUEUED.id, state: 'active' } };
       },
       put: vi.fn(),
@@ -133,6 +137,7 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
     state.rows = [QUEUED];
     state.total = null;
     state.failPost = null;
+    state.refuseTaxId = false;
     state.failNextGet = false;
   });
   afterEach(() => cleanup());
@@ -155,7 +160,7 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
     render();
     const row = await screen.findByRole('row', { name: /Buyer X/ });
     expect(within(row).getByText('Payer Y')).toBeTruthy();
-    expect(within(row).getByText('PL1234567890')).toBeTruthy();
+    expect(within(row).getByText('PL1234563218')).toBeTruthy();
     expect(within(row).getByText('contact@example.com')).toBeTruthy();
     expect(within(row).getByText('related_payers.enums.operatorReason.approval_mode_admin')).toBeTruthy();
     expect(calls).toEqual([{ method: 'GET', url: `${QUEUE}?state=pending&page=1&pageSize=20` }]);
@@ -303,7 +308,7 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
     menu = await openRowMenu(await screen.findByRole('row', { name: /Buyer N/ }));
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'related_payers.queue.actions.createOrganization' }));
     const dialog = await screen.findByRole('dialog');
-    expect((within(dialog).getByLabelText('related_payers.panel.field.taxId') as HTMLInputElement).value).toBe('PL5550001111');
+    expect((within(dialog).getByLabelText('related_payers.panel.field.taxId') as HTMLInputElement).value).toBe('PL5550001119');
     for (const [label, value] of [
       ['related_payers.panel.field.name', 'Investor SA'],
       ['related_payers.panel.field.street', 'Prosta 1'],
@@ -323,7 +328,7 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
         body: {
           organization: {
             name: 'Investor SA',
-            taxId: 'PL5550001111',
+            taxId: 'PL5550001119',
             registeredAddress: { street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
             salesChannelIds: [CHANNEL.id],
           },
@@ -374,5 +379,29 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
     render(MANAGE);
     const row = await screen.findByRole('row', { name: /Buyer X/ });
     expect(within(row).queryByRole('button')).toBeNull();
+  });
+
+  // Review of #3335 — the server's refusal of the new Organization's tax ID lands on its field, and
+  // the dialog stays open with what was typed.
+  it('says the server’s ORGANIZATION_TAX_ID_INVALID at the tax ID field of the create dialog', async () => {
+    state.rows = [NO_ACCOUNT];
+    state.refuseTaxId = true;
+    render(MANAGE);
+    const menu = await openRowMenu(await screen.findByRole('row', { name: /Buyer N/ }));
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'related_payers.queue.actions.createOrganization' }));
+    const dialog = await screen.findByRole('dialog');
+    for (const [label, value] of [
+      ['related_payers.panel.field.name', 'Investor SA'],
+      ['related_payers.panel.field.street', 'Prosta 1'],
+      ['related_payers.panel.field.city', 'Warszawa'],
+      ['related_payers.panel.field.postalCode', '00-001'],
+    ] as const) {
+      fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+    }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'related_payers.queue.create.confirm' }));
+    const taxId = within(dialog).getByLabelText('related_payers.panel.field.taxId');
+    await waitFor(() => expect(taxId).toHaveAccessibleDescription('related_payers.panel.field.taxIdChecksum'));
+    expect(taxId).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 });

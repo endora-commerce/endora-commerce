@@ -9,6 +9,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `PATCH /api/v1/admin/organizations/:id` runs as one Command,
@@ -31,8 +32,7 @@ describe('PATCH /api/v1/admin/organizations/:id — custom-field values through 
   let channelId: string;
   const definitions: string[] = [];
   const stamp = randomUUID().replace(/-/g, '').slice(0, 8);
-  let seq = 0;
-  const taxId = (): string => `PL177P${stamp.replace(/[a-f]/g, '7')}${(seq++).toString().padStart(2, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
 
   beforeAll(async () => {
     h = await setupBackendServer();

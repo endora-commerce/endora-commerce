@@ -426,6 +426,7 @@ Their refusals:
 | `422 VALIDATION_FAILED` | An input outside the limits above (an empty name, a tax ID that is not 8 to 32 characters once normalised, a country code that is not two letters, an empty or repeated channel list, an invalid e-mail), or an `update` key the port does not write |
 | `409 DICTIONARY_ENTRY_NOT_FOUND` / `DICTIONARY_ENTRY_INACTIVE` | A country that is not available. On `update` it is checked only when the country changes |
 | `409 ORGANIZATION_TAX_ID_EXISTS` | `create` with a tax ID the active scope does not allow. Deleted organizations count, so `findByTaxId` can answer `[]` and `create` still refuse |
+| `422 ORGANIZATION_TAX_ID_INVALID` | `create` with a Polish tax ID whose last digit does not match (see *The check digit of a Polish tax ID* below) |
 | `422 UNKNOWN_SALES_CHANNEL` | `create` naming a channel that does not exist |
 | `422 CUSTOM_FIELD_VALUE_INVALID` | `create` with custom-field values the administrator's rules refuse |
 | `422 ORGANIZATION_TREE_INVALID` | `create` under a parent at the maximum tree depth |
@@ -1576,6 +1577,46 @@ The tax ID is entered when the organization is created (or converted).
 `PATCH /api/v1/admin/organizations/:id` does not accept it; a wrong one is
 corrected with **Change tax ID** (see *Correcting a tax ID* below), an audited
 operation of its own.
+
+### The check digit of a Polish tax ID
+
+A Polish tax ID (NIP) has ten digits, and the last one is computed from the
+other nine. A **new** Polish tax ID whose last digit does not match is refused
+before anything is written, with the field named and the sentence *Check the
+tax ID: the last digit does not match.* It is Polish when it starts with `PL`,
+or when it has no two-letter prefix and the registered address is in Poland
+(at checkout: the billing address). Another country's tax ID is accepted as
+before, even with a Polish address.
+
+| Where it is typed | Refusal |
+| --- | --- |
+| Registration (`POST /api/v1/organizations/register`) | `422 ORGANIZATION_TAX_ID_INVALID`, `details: { field: 'organization.taxId', problem: 'tax_id_checksum' }` |
+| *New organization* in the admin, a connector's `create`, a new payer organization created from *Related payers* | `422 ORGANIZATION_TAX_ID_INVALID`, `details: { field: 'taxId', problem: 'tax_id_checksum' }` |
+| *Convert to company* | the same |
+| *Change tax ID* | the same, for a new value only |
+| The billing tax ID typed at checkout | `422 ORDER_BILLING_TAX_ID_INVALID`, `details: { field: 'billingTaxId', problem: 'tax_id_checksum' }` |
+
+A tax ID that is already stored is never checked: an organization registered
+before this check keeps its tax ID, *Change tax ID* re-sent with the stored
+value (written with or without spaces, dashes, dots or the `PL` prefix) changes
+nothing, a branch created under a parent may carry the parent's stored tax ID,
+and the checkout default — the organization's own tax ID — is accepted as it
+is. A named payer's tax ID is never checked at checkout either.
+
+At registration the digit is checked from what was typed alone, before the tax
+ID is looked up, so the reply to a wrong last digit is the same whether a
+company already holds that number or not, and whether joining is switched on.
+**A buyer who cannot register because their company's stored tax ID has a
+wrong last digit** is helped by an operator: correct the company's tax ID (see
+*Correcting a tax ID* below), or invite the buyer to the company. The
+storefront and admin forms run the same rule before they send anything and
+show the sentence at the field. Server code reads the rule from
+`@endora-commerce/contracts` (`taxIdProblem`, `polishTaxIdChecksumValid`,
+`sameTaxId`); the registry lookup uses the same function.
+
+The refusal belongs to the one write that carried the tax ID: a connector that
+creates organizations one `create` call at a time gets it for that organization
+only, and can report it and go on with the rest.
 
 ### Correcting a tax ID
 

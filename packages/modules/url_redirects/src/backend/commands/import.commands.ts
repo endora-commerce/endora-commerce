@@ -34,7 +34,8 @@ import {
  * carries the import's id and its counts, and the `url_redirect_imports` row holds the detail —
  * the undo state of every rule it created, updated, deleted or flattened (`pre_state`). A revert
  * replays that state through {@link ruleRevertHandlers}, the handlers of the single-rule
- * Commands: a rule whose `version` moved since the import is a conflict, left as it is. The hit
+ * Commands: a rule whose content changed since the import is a conflict, left as it is; one that a
+ * later import changed and its undo put back is not. The hit
  * counters are written by a raw update that leaves `version` alone (data-model §1), so a rule
  * whose only change since is its hit count is restored like any other.
  *
@@ -348,6 +349,18 @@ function revertRecordsOf(record: UrlRedirectImport): RevertRecord[] | null {
   return state !== null && typeof state === 'object' && Array.isArray(state.records) ? (state.records as RevertRecord[]) : null;
 }
 
+/** The old address of each rule left as it is: the stored rule's, or the one it had before the import once it is gone. */
+async function sourcesOf(em: EntityManager, records: readonly RevertRecord[], ids: readonly string[]): Promise<Map<string, string>> {
+  const wanted = new Set(ids);
+  const out = new Map<string, string>();
+  for (const rec of records) {
+    const before = rec.before['row'] as Record<string, unknown> | null;
+    if (before !== null && wanted.has(rec.recordId)) out.set(rec.recordId, String(before['sourceDisplay'] ?? ''));
+  }
+  for (const [id, row] of await rulesById(em, ids)) out.set(id, row.sourceDisplay);
+  return out;
+}
+
 /**
  * Undoes a whole import: its created rules are deleted first, so the natural keys they hold are
  * free again, then its updated, deleted and flattened rules are restored. A rule changed since is
@@ -377,14 +390,24 @@ export function makeRevertImportCommand(input: RevertImportInput): Command<UrlRe
       await flushRules(em);
       record.revertedAt = new Date();
       await em.flush();
+      const refused = [...first.conflicts, ...second.conflicts];
+      const names = await sourcesOf(em, records, refused.map((conflict) => conflict.recordId));
       const result: UrlRedirectImportRevertResult = {
         reverted: first.reverted.length + second.reverted.length,
-        conflicts: [...first.conflicts, ...second.conflicts].map((conflict) => ({ ruleId: conflict.recordId, reason: conflict.reason })),
+        conflicts: refused.map((conflict) => ({
+          ruleId: conflict.recordId,
+          sourceDisplay: names.get(conflict.recordId) ?? '',
+          reason: conflict.reason,
+        })),
       };
       return {
         result,
         before: { importId: input.importId, revertedAt: null },
-        after: { importId: input.importId, reverted: result.reverted, conflicts: result.conflicts },
+        after: {
+          importId: input.importId,
+          reverted: result.reverted,
+          conflicts: result.conflicts.map(({ ruleId, reason }) => ({ ruleId, reason })),
+        },
       };
     },
     // The created rules' channels are not kept: every channel recompiles.

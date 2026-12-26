@@ -57,7 +57,7 @@ let server: FixtureServer;
 let h: BackendServerHandle;
 let channel: string;
 let id: string;
-const taxId = taxIdFactory('PL193R');
+const taxId = taxIdFactory();
 
 const patch = (payload: Record<string, unknown>) =>
   h.app.inject({ method: 'PATCH', url: `/api/v1/admin/organizations/${id}`, cookies: ADMIN, payload });
