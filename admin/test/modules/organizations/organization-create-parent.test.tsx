@@ -89,7 +89,7 @@ describe('New organization — parent', () => {
     await waitFor(() => screen.getByRole('checkbox', { name: /Retail/ }));
     const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
     fill(en['create.field.name']!, 'Root Co');
-    fill(en['create.field.taxId']!, 'PL5260001247');
+    fill(en['create.field.taxId']!, 'PL5260001252');
     fill(en['create.field.street']!, 'ul. Krótka 2');
     fill(en['create.field.postalCode']!, '00-001');
     fill(en['create.field.city']!, 'Warszawa');
