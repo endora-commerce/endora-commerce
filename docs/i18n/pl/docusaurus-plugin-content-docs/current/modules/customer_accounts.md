@@ -20,7 +20,7 @@ modułu.
 | `POST /api/v1/auth/customer/logout` | Zakończenie sesji |
 | `POST /api/v1/me/password` | Zmiana hasła (odrzuca błędne `currentPassword`). Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
 | `POST /api/v1/auth/password-reset/request` | Rozpoczęcie resetu hasła. Nowy link unieważnia wszystkie wcześniejsze niewykorzystane, więc działa tylko ten z najnowszej wiadomości. Powtarzane żądania dla jednego adresu są ograniczane (zob. niżej) |
-| `POST /api/v1/auth/password-reset/confirm` | Użycie tokenu resetu hasła. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. |
+| `POST /api/v1/auth/password-reset/confirm` | Użycie tokenu resetu hasła. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. Potwierdza też adres, na który wysłano link. Link działa tylko, dopóki konto ma ten adres; zmiana adresu kończy wszystkie otwarte linki. |
 | `GET /api/v1/admin/customer-groups` | Panel: lista grup klientów (`customer_groups:read`) |
 | `PUT /api/v1/admin/customer-groups/:code` | Panel: utworzenie lub aktualizacja grupy o tym kodzie — `name`, opcjonalnie `description` (`customer_groups:write`) |
 | `DELETE /api/v1/admin/customer-groups/:id` | Panel: usunięcie grupy klientów, `204` (`customer_groups:write`) |
@@ -158,11 +158,16 @@ zwraca je, by wywołujący uruchomił je jako polecenie **podrzędne** przez
 `ctx.run`. Korzysta z tego link weryfikacyjny w module `organizations`:
 oznaczenie konta, zużycie tokenu, przekazanie prośby o dołączenie i ich wpisy
 w dzienniku audytu są zatwierdzane razem, a dwa kliknięcia w ten sam link
-oznaczają konto tylko raz. Konto już zweryfikowane zachowuje pierwszą datę
-i nie zapisuje nic w dzienniku; nieznany identyfikator kończy się kodem
+oznaczają konto tylko raz. Konto już zweryfikowane zachowuje pierwszą datę,
+nie zapisuje nic w dzienniku i odpowiada `alreadyVerified: true`; nieznany identyfikator kończy się kodem
 **404 `NOT_FOUND`**. Polecenie podrzędne przyjmuje też `expectedEmail`, czyli
 adres, którego potwierdzenie ma wywołujący: jeśli konto ma już inny, kończy się
 kodem **400 `TOKEN_INVALID_OR_EXPIRED`** i nie zostaje oznaczone.
+
+`passwordResetService.redeemReset(token, newPassword)` ustawia hasło i zwraca
+`{ customerAccountId, provenEmail }`: adres, na który wysłano link resetu
+(`null` dla linku, który nie wskazuje adresu). Samo nie oznacza konta; robi to `organizations`
+powyższym poleceniem podrzędnym. `confirmReset` robi to samo i nic nie zwraca.
 
 ### Co zawiera dziennik audytu
 
@@ -326,8 +331,9 @@ cyklicznej anonimizacji, `listDueForAnonymization` i `hasDueForAnonymization`, n
 Każde konto może zapisać język, w którym czyta jego właściciel, jako
 `CustomerAccountRecord.preferredLanguage`: jeden znacznik języka, zapisany tak,
 jak zapisuje go kanał sprzedaży, który go przechwycił (`pl-PL`, `en-US`), albo
-`null`, dopóki nie jest znany. W tym języku mają być pisane e-maile tworzone dla
-konta poza żądaniem. Wewnątrz żądania nic się nie zmienia: język odpowiedzi
+`null`, dopóki nie jest znany. Wiadomość o zamówieniu jest pisana w
+języku, w którym złożono zamówienie; język konta jest używany dla zamówienia,
+którego nie złożono na stronie sklepu (zob. moduł `orders`). Wewnątrz żądania nic się nie zmienia: język odpowiedzi
 nadal wynika z nagłówka `Accept-Language` żądania.
 
 **Skąd się bierze.**
@@ -353,8 +359,9 @@ nadal wynika z nagłówka `Accept-Language` żądania.
   zapisany język. Zob. moduł `customers`.
 
 **Odczyt.** `customerAccountReadPort` zwraca to pole w każdym rekordzie. Nadawca
-dopasowuje je do kanału, dla którego tworzy wiadomość:
-`scopeLanguageOf(renderChannel, preferredLanguage)` — dokładnie ten język, w
+dopasowuje je do kanału, dla którego tworzy wiadomość, funkcją
+`accountMessageLanguage(channel, preferredLanguage)` z
+`@endora-commerce/contracts` — dokładnie ten język, w
 przeciwnym razie język o tym samym języku bazowym, a w ostateczności domyślny
 język tego kanału. Język, którego kanał już nie oferuje, prowadzi więc do języka
 zastępczego zamiast do błędu, a gdy kanał wycofuje język, niczego się nie

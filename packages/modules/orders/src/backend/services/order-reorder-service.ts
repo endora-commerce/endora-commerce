@@ -217,6 +217,7 @@ export class OrderReorderService {
         orderId: order.id,
         code: 'reorder_created',
         to: customer.email,
+        buyerLanguage: customer.preferredLanguage,
         messageId: `order_reorder:${order.id}`,
         variables: { order: { sourceBusinessId: order.businessId, id: order.id } },
         meta: { sourceOrderId: order.id, kind: 'order_reorder' },

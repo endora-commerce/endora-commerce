@@ -3,7 +3,6 @@ import type { AssetReadPort, CustomerAccountReadPort, OrderRecord, ReturnCaseCom
 
 import {
   createAssetImageLoader,
-  createChannelLanguageResolver,
   createRecipientEmailResolver,
   createReturnRefundsLookup,
 } from './cross-module-context.js';
@@ -64,42 +63,6 @@ describe('createRecipientEmailResolver', () => {
     await expect(createRecipientEmailResolver(accounts)(ORDER)).rejects.toThrow(
       /MODULE_DISABLED|disabled/,
     );
-  });
-});
-
-describe('createChannelLanguageResolver', () => {
-  function emFactory(defaultLanguage: string | null): {
-    factory: () => never;
-    queries: unknown[];
-  } {
-    const queries: unknown[] = [];
-    const em = {
-      findOne: async (_entity: unknown, where: unknown) => {
-        queries.push(where);
-        return defaultLanguage === null ? null : { defaultLanguage };
-      },
-    };
-    return { factory: (() => em) as unknown as () => never, queries };
-  }
-
-  it('reads the channel’s default language', async () => {
-    const { factory, queries } = emFactory('pl-PL');
-
-    await expect(createChannelLanguageResolver(factory)('ch-1')).resolves.toBe('pl-PL');
-    expect(queries).toEqual([{ id: 'ch-1' }]);
-  });
-
-  it('falls back to en-US for an invoice with no channel, reading nothing', async () => {
-    const { factory, queries } = emFactory('pl-PL');
-
-    await expect(createChannelLanguageResolver(factory)(null)).resolves.toBe('en-US');
-    expect(queries, 'a null channel must not produce a query').toEqual([]);
-  });
-
-  it('falls back to en-US for a channel that is not there', async () => {
-    const { factory } = emFactory(null);
-
-    await expect(createChannelLanguageResolver(factory)('ch-gone')).resolves.toBe('en-US');
   });
 });
 

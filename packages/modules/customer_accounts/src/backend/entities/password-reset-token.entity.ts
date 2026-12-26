@@ -24,6 +24,14 @@ export class PasswordResetToken {
   @Unique()
   tokenHash!: string;
 
+  /**
+   * What binds the token to the address its link was sent to: a digest of the
+   * raw token and the address (`services/reset-token.ts`). `null` on a token
+   * issued before the column existed, which proves no address.
+   */
+  @Property({ type: 'string', length: 64, nullable: true })
+  recipientProof?: string | null;
+
   @Property({ type: 'datetime' })
   @Index()
   expiresAt!: Date;
