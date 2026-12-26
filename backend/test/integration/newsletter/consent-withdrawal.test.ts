@@ -58,7 +58,7 @@ describe('newsletter consent withdrawal and erasure (T087)', () => {
       commandBus,
       ...newsletterConsentDeps(() => db.em()),
     });
-    admin = new NewsletterSubscriberAdminService(() => db.em(), commandBus, { heldByAnother: async () => new Set() });
+    admin = new NewsletterSubscriberAdminService(() => db.em(), commandBus, { runningOf: async () => ({ owned: [], sameAddress: null }) });
     const customerAccounts = customerAccountPortsFor(() => db.em()).read;
     const links = new NewsletterAccountLinkService({ emFactory: () => db.em(), commandBus, customerAccounts });
     self = new NewsletterSelfService(() => db.em(), service, links, customerAccounts);
