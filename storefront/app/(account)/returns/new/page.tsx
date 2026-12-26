@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import type { ReturnFormConfig } from '@endora-commerce/contracts';
 import { listMyOrders } from '../../../../lib/api/orders';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
+import type { RequestContext } from '../../../../lib/api/client';
 import { getReturnFormConfig, getReturnable, listReturnReasons, type ReturnReason } from '../../../../lib/api/returns';
 import { listAddresses, type AddressSummary } from '../../../../lib/api/organization';
 import { RETURN_FORM_LIMITS } from '../../../../lib/returns/attachments';
@@ -33,7 +34,7 @@ import {
 import { ReturnFormLines } from '../../../../components/returns/ReturnFormLines';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
-import { LocalizedLink } from '../../../../lib/i18n/localized-link';
+import { LocalizedForm, LocalizedLink } from '../../../../lib/i18n/localized-link';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -87,7 +88,7 @@ export default async function NewReturnPage({
   }
 
   // 180 §C1 — the toggles, the clauses, the limits. Unreadable: the form as before.
-  const config = await formConfig(session, orderId ? { kind: parseReturnKind(kindParam), orderId } : {});
+  const config = await formConfig(session, orderId ? { kind: parseReturnKind(kindParam), orderId } : {}, ctx);
   const attempt = await readAttempt();
   // The codes travel in the attempt cookie; the address says only that there was a refusal
   // (`refused`, read as the generic failure without the cookie) or `too_large` (D-9).
@@ -97,7 +98,7 @@ export default async function NewReturnPage({
   // 180 US5 — the complaint without an order; while switched off the address falls back to step 1.
   if (params.origin === 'elsewhere' && elsewhere && !orderId) {
     const [elsewhereConfig, reasons, addresses] = await Promise.all([
-      formConfig(session, { kind: 'complaint' }),
+      formConfig(session, { kind: 'complaint' }, ctx),
       listReturnReasons(session).catch((): ReturnReason[] => []),
       listAddresses(session, 'delivery').catch((): AddressSummary[] => []),
     ]);
@@ -226,7 +227,7 @@ export default async function NewReturnPage({
           the API bounds it by what is left (U4). 180 research R-13: the form posts to a route
           handler, so it can carry files without JavaScript, and a post with no line is a
           refusal with an error (D-15). */}
-      <form method="post" action="/returns/submit" encType="multipart/form-data" noValidate className="b2b-auth__form">
+      <LocalizedForm method="post" action="/returns/submit" encType="multipart/form-data" noValidate className="b2b-auth__form">
         <input type="hidden" name="orderId" value={orderId} />
         <input type="hidden" name="kind" value={kind} />
         <input type="hidden" name="submissionKey" value={randomUUID()} />
@@ -257,7 +258,7 @@ export default async function NewReturnPage({
             {t(kind === 'return' ? 'returns.new.submit.return' : 'returns.new.submit.complaint')}
           </button>
         </div>
-      </form>
+      </LocalizedForm>
       <p>
         <LocalizedLink href="/returns/new" className="b2b-account__link b2b-account__link--standalone">{t('returns.new.chooseAnotherOrder')}</LocalizedLink>
       </p>
@@ -288,9 +289,10 @@ function currentPath(params: Record<string, string | undefined>): string {
 async function formConfig(
   session: string,
   query: { kind?: 'return' | 'complaint'; orderId?: string },
+  ctx: RequestContext,
 ): Promise<ReturnFormConfig | null> {
   try {
-    return await getReturnFormConfig(session, query);
+    return await getReturnFormConfig(session, query, ctx);
   } catch {
     return null;
   }

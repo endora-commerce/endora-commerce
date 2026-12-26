@@ -30,6 +30,7 @@ import { refuseDuplicateInvoiceNumber } from './duplicate-number-refusal.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { SellerSettingsResolver } from './seller-settings.js';
 import { buildInvoiceLines, readModelVatSummary, type RawOrderLine } from './invoice-line-builder.js';
+import { correctionWordingOf, reductionAmountOf } from './correction-direction.js';
 import { invoicePaidPosition } from './invoice-paid.js';
 import { keptDiscount, keptOrderLines, priceAdjustmentLines } from './kept-quantities.js';
 import type { OrderReturnsLock } from './order-returns-lock.js';
@@ -691,6 +692,13 @@ export class InvoiceService {
 
     const grossTotal = Number(inv.total);
     const paidTotal = Number(inv.paidTotal);
+    // Issue #3282 — a correction names the invoice it corrects, and one that
+    // lowers the amount asks for no payment.
+    const corrected =
+      inv.kind === 'correction' && inv.originalInvoiceId
+        ? await em.findOne(Invoice, { id: inv.originalInvoiceId })
+        : null;
+    const reduction = reductionAmountOf(inv);
     return {
       id: inv.id,
       orderId: inv.orderId ?? null,
@@ -710,7 +718,7 @@ export class InvoiceService {
       paidTotal,
       // Never negative (issue #428): what was paid above the gross is the
       // overpayment, stated on its own, and nothing is then due.
-      amountDue: Number(maxDecimal(moneyDifference(inv.total, inv.paidTotal), '0.00')),
+      amountDue: reduction !== null ? 0 : Number(maxDecimal(moneyDifference(inv.total, inv.paidTotal), '0.00')),
       overpayment: Number(maxDecimal(moneyDifference(inv.paidTotal, inv.total), '0.00')),
       total: grossTotal,
       originalInvoiceId: inv.originalInvoiceId ?? null,
@@ -723,6 +731,16 @@ export class InvoiceService {
       // Issue #2820 — printed under a correction's header.
       correctionReason: inv.correctionReason ?? null,
       correctionCause: inv.correctionCause ?? null,
+      correctedInvoice: corrected
+        ? {
+            id: corrected.id,
+            number: corrected.number,
+            issuedAt: corrected.issuedAt.toISOString(),
+            ksefReferenceNumber: corrected.ksefReferenceNumber ?? null,
+          }
+        : null,
+      reductionAmount: reduction !== null ? Number(reduction) : null,
+      correctionWording: correctionWordingOf(inv),
       seller: inv.sellerSnapshot ?? {
         legalName: '',
         addressLine1: '',

@@ -801,10 +801,12 @@ względem ceny katalogowej. Są przeliczane przy każdej edycji i przeniesieniu 
 tworzenia nie pokazuje VAT, więc jego sekcje pokazują liczbę pozycji i wartość netto.
 
 **Która stawka VAT.** Oferta przechowuje ceny netto, a nie stawkę VAT. Dopóki nie stanie się
-zamówieniem, pokazuje stawkę, którą naliczyłoby zamówienie złożone teraz: według statusu VAT
-organizacji i reguł podatkowych. Gdy stała się zamówieniem, pokazuje stawki zapisane w pozycjach
+zamówieniem, każda pozycja pokazuje stawkę, którą zamówienie złożone teraz naliczyłoby za jej
+produkt: według statusu VAT i kraju rejestracji organizacji oraz reguł podatkowych, które mogą się
+różnić między typami produktów. Pozycja dodana podczas edycji ma stawkę dopiero po zapisaniu zmiany;
+do tego czasu jej sekcja pokazuje tylko wartość netto. Gdy stała się zamówieniem, pokazuje stawki zapisane w pozycjach
 tego zamówienia, także wtedy, gdy status VAT albo reguła podatkowa zmieni się później: w widoku
-szczegółów i na liście, u kupującego i u administratora, oraz w pliku PDF. Jeżeli zamówienie ma
+szczegółów i na liście, u kupującego i u administratora, oraz w pliku PDF. Jeżeli pozycje mają
 kilka stawek, szczegóły pokazują osobny wiersz VAT dla każdej z nich. Gdy całe zamówienie ma jedną
 stawkę, oferta pokazuje ją także przy produkcie, którego w zamówieniu już nie ma. Jeżeli stawek nie
 da się odczytać — zamówienie nie ma już pozycji, produktu z oferty nie ma w zamówieniu z kilkoma
@@ -1399,8 +1401,9 @@ nie zmienia oferty, jej wersji ani numeru wersji, więc nigdy nie koliduje ze zm
 przez współpracownika. **Zarządzaj szablonami PDF** w oknie prowadzi do szablonów ofert, jeśli
 handlowiec może przeglądać szablony dokumentów.
 
-**Język.** Okno oferuje języki, które ma wybrany szablon, z zaznaczonym domyślnym językiem kanału
-sprzedaży oferty (dla oferty bez kanału — językiem domyślnego kanału systemowego). Według niego
+**Język.** Okno oferuje języki, które ma wybrany szablon, z zaznaczonym językiem osoby, która złożyła
+zapytanie, o ile kanał sprzedaży oferty go oferuje, a w przeciwnym razie z domyślnym językiem tego
+kanału (dla oferty bez kanału — domyślnego kanału systemowego). Według niego
 drukowane są wszystkie teksty, liczby, kwoty i daty; w nim powstaje też e-mail.
 
 **Co drukuje PDF.** **Bieżące** pozycje i ceny oferty, przygotowane dla handlowca, który o PDF prosi:
@@ -1432,8 +1435,8 @@ realizacji* sklepu). Sumy: razem wg cennika, rabaty, razem netto, stawka VAT, VA
   może je drukować, a edytor oznacza każdą kolumnę, wpis szczegółów i sumę, która to robi.
 - **VAT** jest liczony osobno dla każdej stawki, od sumy netto przy tej stawce, a
   `brutto = netto + VAT`, jak na ekranach oferty; kolumna VAT pozycji jest zaokrąglana dla każdej
-  pozycji osobno i może różnić się od sumy VAT o grosz. Oferta, która stała się zamówieniem, drukuje
-  stawki tego zamówienia; *stawka VAT* w sumach nie ma wartości, gdy stawek jest kilka, a gdy nie da
+  pozycji osobno i może różnić się od sumy VAT o grosz. Oferta otwarta drukuje
+  obecną stawkę każdego produktu, a oferta, która stała się zamówieniem, stawki tego zamówienia; *stawka VAT* w sumach nie ma wartości, gdy stawek jest kilka, a gdy nie da
   się ich odczytać, VAT nie jest drukowany.
 - Nazwa produktu, SKU i atrybuty są odczytywane z katalogu w chwili tworzenia PDF. Nazwa to nazwa
   produktu w języku układu w kanale sprzedaży oferty (w kanale domyślnym systemu, gdy oferta nie ma
@@ -1765,8 +1768,9 @@ nie dodaje.
 ### Co niesie każdy kanał
 
 - **E-mail do kupującego** — jeden z dziewięciu e-maili w grupie *Zapytania
-  ofertowe* w **Szablonach e-maili**, w domyślnym języku kanału sprzedaży
-  zapytania (po angielsku dla zapytania złożonego bez kanału). Podaje numer
+  ofertowe* w **Szablonach e-maili**, w języku odbiorcy, o ile kanał sprzedaży zapytania
+  go oferuje, a w przeciwnym razie w domyślnym języku tego kanału (dla zapytania
+  złożonego bez kanału w języku zapisanym na koncie, a bez niego po angielsku). Podaje numer
   zapytania i prowadzi do zapytania w sklepie, gdy kanał ma adres sklepu:
   ustawienie `sales_channels.storefront_url` (*Storefront URL*), a gdy kanał
   pozostawia je puste — zmienną środowiskową `STOREFRONT_BASE_URL`. Bez żadnego
@@ -1778,7 +1782,8 @@ nie dodaje.
   sprzedaży zapytania (we wszystkich kanałach dla zapytania złożonego bez
   kanału). Zobacz stronę modułu *Powiadomienia klientów*.
 - **Push** — to samo zdanie, pod tytułem *Aktualizacja zapytania ofertowego*,
-  w domyślnym języku kanału sprzedaży zapytania (dowolnym języku włączonym
+  w języku odbiorcy według tej samej zasady co e-mail (dla zapytania bez kanału
+  liczy się domyślny kanał systemowy; w dowolnym języku włączonym
   na ekranie *Języki*; po angielsku, gdy ten język nie jest włączony); otwiera
   zapytanie. Wychodzi tylko
   wtedy, gdy w kanale są włączone powiadomienia push i powiadomienia o ofertach

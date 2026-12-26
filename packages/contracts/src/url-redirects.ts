@@ -114,6 +114,12 @@ export const URL_REDIRECT_WARNING_CODES = [
    */
   'BEHIND_REDIRECT_TO_LIVE_PAGE',
   /**
+   * A path target of a language rule that starts with a language prefix, on a channel where the
+   * storefront puts the rule's language in front of it: the visitor would be sent to `/en/en/x`.
+   * `details`: `salesChannelId`, `targetPath` (the target without the prefix) and `languageCode`.
+   */
+  'TARGET_REPEATS_LANGUAGE_PREFIX',
+  /**
    * A path target at which no page is found on any channel the rule covers; the form's check alone
    * answers it, never an import. Never for a target in an
    * area the storefront serves itself, one with `$1`, or a prefix rule that keeps the rest.
@@ -171,6 +177,8 @@ export const urlRedirectHealthSchema = z.enum([
   'not_compiled',
   /** A former key its owner keeps, listed read-only (`origin` `product` or `blog`); no compile of this module holds it. */
   'kept_by_owner',
+  /** A former key its owner keeps and does not redirect at present: `seo` is off. */
+  'kept_by_owner_inactive',
 ]);
 /** The values of {@link UrlRedirectHealth}. */
 export const URL_REDIRECT_HEALTH = urlRedirectHealthSchema.options;
@@ -534,7 +542,7 @@ export type UrlRedirectImportListResponse = z.infer<typeof urlRedirectImportList
 /** What `POST /api/v1/admin/url-redirects/imports/:id/revert` answers: the rules restored, and those changed since. */
 export const urlRedirectImportRevertResultSchema = z.object({
   reverted: z.number().int(),
-  conflicts: z.array(z.object({ ruleId: uuidSchema, reason: z.string() })),
+  conflicts: z.array(z.object({ ruleId: uuidSchema, /** The rule's old address, as typed. */ sourceDisplay: z.string(), reason: z.string() })),
 });
 export type UrlRedirectImportRevertResult = z.infer<typeof urlRedirectImportRevertResultSchema>;
 
@@ -836,6 +844,8 @@ export const urlRedirectChannelStatusSchema = z
   .object({
     salesChannelId: uuidSchema,
     code: z.string(),
+    /** The channel's name by language; a screen names the channel by it, not by the code. */
+    name: z.record(z.string(), z.string()),
     active: z.boolean(),
     anonymousAccess: z.boolean(),
     /** `null` until the channel first compiles. */
@@ -951,6 +961,9 @@ export interface CompiledEntityAddresses {
  * `labels` are optional, and a source that declares `tracksMoves` must implement both tracking
  * methods ({@link parseUrlAddressSource}).
  */
+/** What {@link UrlAddressSource.changedIds} answers: entities, one channel's entities, or all of them. */
+export type ChangedAddresses = readonly string[] | { readonly channelId: string } | '*';
+
 export interface UrlAddressSource {
   readonly entityType: string;
   /** Events after which the map must recompile and the named entities be reconciled. */
@@ -959,10 +972,11 @@ export interface UrlAddressSource {
    * Optional (T089a): which entities of this type one of {@link UrlAddressSource.changeEvents}
    * may have moved, read from the event's payload by the owner, who alone knows its shape. `[]`:
    * the event cannot move an address, and nothing is reconciled for it. Ids: those entities, and
-   * with them their dependents (`addressesOf` with `includeDependents`). `'*'`: every entity of the
-   * type. Without it, every change event reconciles the whole type.
+   * with them their dependents (`addressesOf` with `includeDependents`). A channel: every entity of
+   * the type on that channel, and on no other (issue #2966). `'*'`: every entity of the type on every
+   * channel. Without it, every change event reconciles the whole type.
    */
-  changedIds?(event: string, payload: unknown): readonly string[] | '*';
+  changedIds?(event: string, payload: unknown): ChangedAddresses;
   /** `true` ⇒ `url_redirects` records automatic redirects for this type (research R-8). */
   readonly tracksMoves: boolean;
   /** Per id, its addresses and visibility on the channel; an id not on the channel is absent. */
@@ -989,6 +1003,20 @@ export interface UrlAddressSource {
   missing(ids: readonly string[]): Promise<ReadonlySet<string>>;
   /** Former keys the owner keeps (products, blog); empty for others. */
   formerAddresses(channelId: string | null, cursor: string | null, limit: number): Promise<FormerAddressPage>;
+  /**
+   * Optional: whether the owner answers its former keys with a redirect **now**. Products and blog
+   * do only while `seo` is present; the keys are kept either way. Without it they always redirect.
+   */
+  redirectsFormerKeys?(): boolean;
+  /**
+   * Optional: the entity whose former key each of these pairs is on the channel, for the pairs
+   * {@link UrlAddressSource.classifyPaths} answers `former`. Same key. Without it the redirect
+   * tester names a former key and does not follow it.
+   */
+  formerKeyTargets?(
+    channelId: string,
+    items: readonly { readonly languageCode: string; readonly logicalPath: string }[],
+  ): Promise<ReadonlyMap<string, string>>;
   /** `tracksMoves` only: current addresses of these ids, plus — with `includeDependents` — their dependents'. */
   addressesOf?(ids: readonly string[], options: { readonly includeDependents: boolean }): Promise<readonly TrackedAddress[]>;
   /**
@@ -1020,6 +1048,8 @@ export function parseUrlAddressSource<T extends UrlAddressSource>(source: T): T 
   }
   if (source.labels !== undefined && !isFunction(source.labels)) problems.push('labels (a method when present)');
   if (source.changedIds !== undefined && !isFunction(source.changedIds)) problems.push('changedIds (a method when present)');
+  if (source.redirectsFormerKeys !== undefined && !isFunction(source.redirectsFormerKeys)) problems.push('redirectsFormerKeys (a method when present)');
+  if (source.formerKeyTargets !== undefined && !isFunction(source.formerKeyTargets)) problems.push('formerKeyTargets (a method when present)');
   if (source.tracksMoves) {
     if (!isFunction(source.addressesOf)) problems.push('addressesOf (required with tracksMoves)');
     if (!isFunction(source.listAddresses)) problems.push('listAddresses (required with tracksMoves)');

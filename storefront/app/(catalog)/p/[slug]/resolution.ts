@@ -3,6 +3,7 @@ import type { ProductDetail, ProductPagePaths } from '@endora-commerce/contracts
 import { getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
 import { isClosedToVisitor, StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
 import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
+import { isProductPagePath } from '../../../../lib/redirects/product-key-hop';
 
 /**
  * Feature 163 (`specs/163-product-data-scopes/contracts/url-keys-and-redirects.md`
@@ -75,14 +76,6 @@ export async function productById(productId: string, ctx: RequestContext): Promi
     if (err instanceof StorefrontApiError && (err.status === 404 || err.status === 410)) return await notFoundOrRedirect();
     throw err;
   }
-}
-
-/**
- * `/p/<one segment>` under an optional lower-case language prefix (feature 167),
- * optionally with a query — never `//…`, a scheme or a backslash.
- */
-function isProductPagePath(path: string): boolean {
-  return /^(\/[a-z]{2,3}(-[a-z0-9]{1,8})*)?\/p\/[^/\\?#]+(\?[^\\#]*)?$/.test(path);
 }
 
 /**

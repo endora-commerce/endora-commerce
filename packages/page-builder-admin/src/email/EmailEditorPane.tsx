@@ -14,13 +14,16 @@ import {
   EmailPreviewMessagesProvider,
   filterEmailPaletteByVariables,
   findEmailRowById,
+  isAutomaticProductHref,
   replaceEmailRowInData,
   renderDirectives,
   renderEmailHtml,
   sampleOrderDiscountsText,
   sampleOrderSummaryText,
   useEmailBrandingPreview,
+  withCatalogLinks,
   type EmailBlockRenderers,
+  type EmailCatalogLinks,
   type EmailEmbeds,
   type EmailRenderEmbeds,
   type EmailRowLayoutPresetId,
@@ -195,7 +198,7 @@ function EmbedPreviewHtml({
   const contentLocale = useContentLocale();
   // Issue #2602 — the edited language's tree: exact, primary, English, then any.
   const tree = pickLocalizedEntry(content as Record<string, PuckDataTree>, contentLocale ?? adminLanguage);
-  const raw = renderEmailHtml(tree, { document: false, blockRenderers });
+  const raw = renderEmailHtml(withCatalogLinks(tree, PREVIEW_LINKS), { document: false, blockRenderers });
   const html = renderDirectives(
     raw,
     {
@@ -301,10 +304,9 @@ async function resolveProductForCard(slug: string): Promise<{
   title: string;
   sku: string;
   imageSrc: string;
-  href: string;
 }> {
   if (!slug) {
-    return { productId: '', productSlug: '', title: 'Select a product', sku: '', imageSrc: '', href: '' };
+    return { productId: '', productSlug: '', title: 'Select a product', sku: '', imageSrc: '' };
   }
   const params = new URLSearchParams();
   params.set('q', slug);
@@ -320,7 +322,6 @@ async function resolveProductForCard(slug: string): Promise<{
       title: slug,
       sku: '',
       imageSrc: '',
-      href: toAbsoluteStorefrontUrl(`/p/${slug}`),
     };
   }
   let imageSrc = '';
@@ -347,7 +348,6 @@ async function resolveProductForCard(slug: string): Promise<{
     title: productTitle(product.name, product.slug),
     sku: product.sku,
     imageSrc,
-    href: toAbsoluteStorefrontUrl(`/p/${product.slug}`),
   };
 }
 
@@ -355,11 +355,10 @@ async function resolveCategoryForGrid(slug: string, language: string): Promise<{
   categoryId: string;
   categorySlug: string;
   title: string;
-  href: string;
   imageSrc: string;
 }> {
   if (!slug) {
-    return { categoryId: '', categorySlug: '', title: '', href: '', imageSrc: '' };
+    return { categoryId: '', categorySlug: '', title: '', imageSrc: '' };
   }
   const res = await apiClient.get<{
     data: Array<{
@@ -376,7 +375,6 @@ async function resolveCategoryForGrid(slug: string, language: string): Promise<{
       categoryId: '',
       categorySlug: slug,
       title: slug,
-      href: toAbsoluteStorefrontUrl(`/c/${slug}`),
       imageSrc: '',
     };
   }
@@ -393,10 +391,40 @@ async function resolveCategoryForGrid(slug: string, language: string): Promise<{
     categoryId: category.id,
     categorySlug: category.slug,
     title: pickCategoryName(category.name, category.slug, language),
-    href: toAbsoluteStorefrontUrl(`/c/${category.slug}`),
     imageSrc,
   };
 }
+
+/**
+ * A product card's link as it is stored (issue #3269): the one the author typed, or none for the
+ * product's own page, whose address is built when the e-mail is sent, for its channel and language.
+ * An address the builder wrote before that is dropped. `last` is what the card held before this
+ * change, `null` when the document is opened.
+ */
+function productCardLink(
+  props: Record<string, unknown>,
+  last: Record<string, unknown> | null,
+): { href: string; hrefTyped: boolean } {
+  const href = typeof props['href'] === 'string' ? props['href'] : '';
+  const typed = href !== '' && (props['hrefTyped'] === true || (last !== null && last['href'] !== href));
+  if (isAutomaticProductHref({ ...props, hrefTyped: typed })) return { href: '', hrefTyped: false };
+  return { href: toAbsoluteStorefrontUrl(href), hrefTyped: true };
+}
+
+/** The id a product grid already holds for `slug`, for a product no longer found by that key. */
+function storedProductId(items: unknown, slug: string): string {
+  const stored = (Array.isArray(items) ? (items as Array<Record<string, unknown>>) : []).find(
+    (item) => item?.['productSlug'] === slug,
+  );
+  return typeof stored?.['productId'] === 'string' ? stored['productId'] : '';
+}
+
+/**
+ * Stands for every product and category link in a preview, so the button is drawn as it is in the
+ * message. The real address depends on the sales channel, and a preview opens no link.
+ */
+const PREVIEW_LINK = { get: (): string => '#' };
+const PREVIEW_LINKS: EmailCatalogLinks = { products: PREVIEW_LINK, categories: PREVIEW_LINK };
 
 /** `language` is the one being edited: the category grid names its cards in it. */
 function withEditorFields(base: Config, language: string): Config {
@@ -483,8 +511,9 @@ function withEditorFields(base: Config, language: string): Config {
         ...productCard.fields,
         productSlug: createProductSlugField(),
       },
-      resolveData: async ({ props }) => {
+      resolveData: async ({ props }, { lastData }: { lastData?: { props?: Record<string, unknown> } | null }) => {
         const slug = typeof props.productSlug === 'string' ? props.productSlug : '';
+        const link = productCardLink(props, lastData?.props ?? null);
         if (!slug) {
           return {
             props: {
@@ -493,27 +522,26 @@ function withEditorFields(base: Config, language: string): Config {
               title: 'Select a product',
               sku: '',
               imageSrc: '',
-              href: typeof props.href === 'string' ? props.href : '',
+              ...link,
             },
           };
         }
         try {
           const resolved = await resolveProductForCard(slug);
           const priceOverride = typeof props.price === 'string' ? props.price : '';
-          const hrefOverride = typeof props.href === 'string' ? props.href : '';
+          const sameProduct = !lastData || lastData.props?.['productSlug'] === slug;
           return {
             props: {
               ...props,
               productSlug: slug,
-              productId: resolved.productId,
+              // A product whose key was changed since is no longer found by the stored one.
+              productId: resolved.productId || (sameProduct ? props.productId : '') || '',
               title: resolved.title,
               sku: resolved.sku,
               imageSrc: resolved.imageSrc,
               // Keep author price override when set; otherwise leave blank for B2B.
               price: priceOverride,
-              href: hrefOverride
-                ? toAbsoluteStorefrontUrl(hrefOverride)
-                : resolved.href,
+              ...link,
             },
           };
         } catch {
@@ -545,12 +573,12 @@ function withEditorFields(base: Config, language: string): Config {
               ...props,
               productSlugs: slugs,
               items: items.map((item) => ({
-                productId: item.productId,
+                productId: item.productId || storedProductId(props.items, item.productSlug),
                 productSlug: item.productSlug,
                 title: item.title,
                 sku: item.sku,
                 price: '',
-                href: item.href,
+                href: '',
                 imageSrc: item.imageSrc,
               })),
             },
@@ -583,7 +611,7 @@ function withEditorFields(base: Config, language: string): Config {
             props: {
               ...props,
               categorySlugs: slugs,
-              items,
+              items: items.map((item) => ({ ...item, href: '' })),
             },
           };
         } catch {
@@ -694,12 +722,12 @@ export function buildPreviewHtml(
   orderLabels?: PreviewOrderLabels,
 ): string {
   const language = previewLanguage || 'en-US';
-  const raw = renderEmailHtml((data ?? emptyData) as never, {
+  const raw = renderEmailHtml(withCatalogLinks(data ?? emptyData, PREVIEW_LINKS) as never, {
     document: true,
     language,
     blockRenderers,
     ...(orderLabels ? { orderLabels: { summaryColumns: orderLabels.summaryColumns } } : {}),
-    ...(embedTrees ? { embeds: embedTrees } : {}),
+    ...(embedTrees ? { embeds: withCatalogLinks(embedTrees, PREVIEW_LINKS) } : {}),
   });
   const fromDescriptors = buildSampleVariableContext(
     variables.map((v) => ({ key: v.key, sampleValue: v.sampleValue ?? v.snippet })),

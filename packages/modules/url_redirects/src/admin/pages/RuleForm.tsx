@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Info, RotateCw } from 'lucide-react';
-import type { UrlRedirectCreateBody, UrlRedirectIssue, UrlRedirectRule, UrlRedirectValidateResponse } from '@endora-commerce/contracts';
-import { ApiError, readReturnTo, useAuth, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import type { UrlRedirectChannelStatus, UrlRedirectCreateBody, UrlRedirectIssue, UrlRedirectRule, UrlRedirectValidateResponse } from '@endora-commerce/contracts';
+import { ApiError, readReturnTo, useAdminName, useAuth, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -207,6 +207,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const t = useTranslation('url_redirects');
   const tc = useTranslation('core');
   const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('url_redirects:write');
   const { id } = useParams<{ id: string }>();
@@ -248,7 +249,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   /** Whether a save was asked for while a required field was empty; those fields then say so until filled. */
   const [requiredShown, setRequiredShown] = useState(false);
   const [focusField, setFocusField] = useState<IssueField | null>(null);
-  const [channels, setChannels] = useState<Array<{ id: string; code: string }>>([]);
+  const [channels, setChannels] = useState<readonly UrlRedirectChannelStatus[]>([]);
   /** `null` while being read; `'failed'` when it could not be. */
   const [entityTypes, setEntityTypes] = useState<readonly string[] | 'failed' | null>(null);
   const channelLanguages = useChannelLanguages(draft.languageCode === '' ? undefined : draft.languageCode);
@@ -259,6 +260,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   /** Around the entity picker: which control it renders depends on the entity type. */
   const entityRef = useRef<HTMLDivElement>(null);
   const languageRef = useRef<HTMLSelectElement & HTMLInputElement>(null);
+  const advancedRef = useRef<HTMLDetailsElement>(null);
+  const queryHandlingRef = useRef<HTMLSelectElement>(null);
 
   // A read of the stored rule — the first one, or a reload after a conflict — becomes the draft.
   const [syncedFrom, setSyncedFrom] = useState<UrlRedirectRule | null>(null);
@@ -280,7 +283,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
     let live = true;
     listChannelStatus()
       .then((rows) => {
-        if (live) setChannels(rows.map((row) => ({ id: row.salesChannelId, code: row.code })));
+        if (live) setChannels(rows);
       })
       .catch(() => {
         if (live) setChannels([]);
@@ -365,7 +368,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
 
   // M1: a refusal about a field on screen is that field's error, once; the rest stay with the form.
   const placeOf = (issue: UrlRedirectIssue): IssueField | null => {
-    const field = fieldOfIssue(issue.code);
+    const field = fieldOfIssue(issue);
     if (field === 'target' && (isGone || draft.targetKind === 'entity')) return null;
     if (field === 'entity' && (isGone || draft.targetKind !== 'entity')) return null;
     return field;
@@ -413,6 +416,12 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   useUnsavedChangesPrompt(canWrite && dirty && !saving);
 
+  // A refusal at *Query string* opens the folded section it is in, at the check and again at a save.
+  const queryRefused = fieldErrors.has('queryHandling');
+  useEffect(() => {
+    if ((queryRefused || focusField === 'queryHandling') && advancedRef.current !== null) advancedRef.current.open = true;
+  }, [queryRefused, focusField]);
+
   // A save refused for one field sends focus there, once the field is enabled again.
   useEffect(() => {
     if (focusField === null || saving) return;
@@ -425,7 +434,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
             ? (targetPathRef.current ?? targetUrlRef.current)
             : focusField === 'entity'
               ? entityRef.current?.querySelector<HTMLElement>('input, button')
-              : null;
+              : queryHandlingRef.current;
     target?.focus();
     setFocusField(null);
   }, [focusField, saving]);
@@ -542,7 +551,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   }
 
   const languageOptions = channelLanguages.languages;
-  const channelKnown = draft.salesChannelId === '' || channels.some((channel) => channel.id === draft.salesChannelId);
+  const channelKnown = draft.salesChannelId === '' || channels.some((channel) => channel.salesChannelId === draft.salesChannelId);
   // Folded unless the stored rule already uses it; the operator's own toggling is left alone.
   const advancedOpen = baseline.queryHandling !== 'ignore' || baseline.applies !== 'always';
   const refreshFailed = editing && resource.error !== null && !resource.refreshing;
@@ -581,6 +590,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               required
               error={errorOf('source')}
               hint={check?.normalizedSource ? t('form.hint.normalizedSource', { source: check.normalizedSource }) : t('form.hint.source')}
+              help={t('form.help.source')}
             >
               <Input
                 ref={sourceRef}
@@ -610,8 +620,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               <Select value={draft.salesChannelId} disabled={disabled} onChange={(e) => set('salesChannelId', e.target.value)}>
                 <option value="">{t('form.channel.all')}</option>
                 {channels.map((channel) => (
-                  <option key={channel.id} value={channel.id}>
-                    {channel.code}
+                  <option key={channel.salesChannelId} value={channel.salesChannelId}>
+                    {adminName(channel.name, channel.code)}
                   </option>
                 ))}
                 {channelKnown ? null : <option value={draft.salesChannelId}>{t('channel.unknown')}</option>}
@@ -642,13 +652,18 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
               )}
             </FormField>
           </div>
-          <details className="border-t border-border pt-3" open={advancedOpen}>
+          <details ref={advancedRef} className="border-t border-border pt-3" open={advancedOpen}>
             <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               {t('form.section.advanced')}
             </summary>
             <div className="mt-3 grid gap-4 md:grid-cols-2">
-              <FormField label={t('form.field.queryHandling')} hint={queryHandlingHints.label(t, draft.queryHandling)}>
+              <FormField
+                label={t('form.field.queryHandling')}
+                error={errorOf('queryHandling')}
+                hint={queryHandlingHints.label(t, draft.queryHandling)}
+              >
                 <Select
+                  ref={queryHandlingRef}
                   value={draft.queryHandling}
                   disabled={disabled}
                   onChange={(e) => set('queryHandling', e.target.value as Draft['queryHandling'])}

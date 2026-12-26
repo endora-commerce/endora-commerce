@@ -180,11 +180,12 @@ export class NewsletterCampaignService {
       this.deps.resolveEmailBranding,
       this.deps.resolveDefaultChannelId,
     );
-    return this.deps.content.render({
+    return this.deps.content.renderPreview({
       subject: campaign.subject,
       content: campaign.content,
       ...(branded.accentColor !== undefined ? { accentColor: branded.accentColor } : {}),
       language: campaign.language,
+      salesChannelId: campaign.salesChannelId,
       ...(this.deps.resolveEmbeds ? { embeds: await this.deps.resolveEmbeds(campaign.language) } : {}),
       context: {
         variables: branded.variables,

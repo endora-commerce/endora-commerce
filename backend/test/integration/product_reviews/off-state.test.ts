@@ -80,6 +80,8 @@ describe('product_reviews off-state (Constitution XVII)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
+    // This suite counts whole tables, and an earlier file on the same database may have left rows.
+    await clearProductReviews(h);
     const reviewId = await insertReview(h, { productId: randomUUID(), author, overrides: { display_name: 'Ada' } });
     await insertReport(h, reviewId, author);
     // Past its day, so a maintenance run that did anything would delete it.

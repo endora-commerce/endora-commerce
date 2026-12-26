@@ -26,6 +26,8 @@ export * from './product-summary-text.js';
 export * from './line-groups.js';
 export * from './quote-requests.js';
 export * from './organizations.js';
+// Issue #3292 — the Polish tax id's check digit, shared by the forms and the API.
+export * from './tax-id-check.js';
 export * from './customers.js';
 export * from './carts.js';
 export * from './orders.js';
@@ -433,3 +435,4 @@ export * from './product-reviews.js';
 // The register of consents to e-mails that need one, owned by `customer_accounts`
 // (`specs/215-product-reviews/contracts/communication-consents.md`).
 export * from './communication-consents.js';
+export * from './control-characters.js';

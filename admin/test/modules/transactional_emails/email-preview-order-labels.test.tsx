@@ -82,7 +82,7 @@ describe('e-mail preview — order labels in the edited language (issue #2457)',
     const html = buildPreviewHtml(data, [], '', {}, undefined, 'de-DE', {}, 'email', labels);
     expect(headers(html)).toEqual(['Art.-Nr.', 'Artikel', 'Menge', 'Preis']);
     expect(html).toContain('Zwischensumme: 99.99 PLN');
-    expect(html).toContain('Gesamt: 137.99 PLN');
+    expect(html).toContain('Gesamt: 142.99 PLN');
     expect(html).toContain('  keine');
   });
 
@@ -90,8 +90,8 @@ describe('e-mail preview — order labels in the edited language (issue #2457)',
     const labels = previewOrderLabelsFrom({ 'emailComponents.orderTotals.total': 'Gesamt' });
     const html = buildPreviewHtml(data, [], '', {}, undefined, 'de-DE', {}, 'email', labels);
     expect(headers(html)).toEqual(['SKU', 'Item', 'Qty', 'Price']);
-    expect(html).toContain('Subtotal: 99.99 PLN');
-    expect(html).toContain('Gesamt: 137.99 PLN');
+    expect(html).toContain('Subtotal net: 99.99 PLN');
+    expect(html).toContain('Gesamt: 142.99 PLN');
   });
 
   it('falls back to the code tier when the bundle cannot be fetched', async () => {

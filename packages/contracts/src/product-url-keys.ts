@@ -285,3 +285,38 @@ export interface CatalogProductUrlKeyReadPort {
    */
   effectiveKeys(productIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
 }
+
+// --- Port — catalogStorefrontLinkPort (owner `catalog`, issue #3269) ------------
+
+/**
+ * Container name: `catalogStorefrontLinkPort`. Owner: `catalog`.
+ *
+ * The full addresses of product and category pages in one sales channel's shop, for a message that
+ * leaves the platform: an e-mail stores which product or category it shows, and asks here when it is
+ * sent. `catalog` is non-deactivatable, so the port is always present.
+ */
+export interface CatalogStorefrontLinkPort {
+  /**
+   * Per id, the shop's address, then the page's address in the language: the language prefix and the
+   * effective URL key of the channel. `salesChannelId: null`, or a channel that is gone, reads as the
+   * system default; a language the channel does not offer reads as its default language.
+   *
+   * An id with no page there is absent: a product the channel does not carry or does not show in that
+   * language, a category the channel does not show or that is not reachable, anything deleted. The
+   * publication window and the audience of a product are **not** applied, because the reader, and the
+   * day the message is read, are not known here.
+   */
+  links(input: {
+    readonly productIds: readonly string[];
+    readonly categoryIds: readonly string[];
+    readonly salesChannelId: string | null;
+    readonly language: string | null;
+  }): Promise<CatalogStorefrontLinks>;
+}
+
+export interface CatalogStorefrontLinks {
+  /** productId → address. */
+  readonly products: ReadonlyMap<string, string>;
+  /** categoryId → address. */
+  readonly categories: ReadonlyMap<string, string>;
+}

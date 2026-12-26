@@ -1,4 +1,5 @@
-import type { ChannelMemberEntityType, ChannelUrlFacts } from '@endora-commerce/contracts';
+import { z } from 'zod';
+import type { CatalogStorefrontLinkPort, ChannelMemberEntityType, ChannelUrlFacts } from '@endora-commerce/contracts';
 import type { EmailBlockRendererRegistryPort } from '@endora-commerce/contracts';
 import type { EmailBlockRenderer } from '@endora-commerce/email-components/render/block-renderers';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +8,9 @@ import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT,
   type CustomerAccountAnonymizedEventV1,
+  type CustomerAccountEmailVerifiedEventV1,
   type CustomerAccountReadPort,
   type EmailDefaultsRegistryPort,
   type LanguageReadPort,
@@ -23,6 +26,7 @@ import {
   lazyPort,
   resolvePublicApiBaseUrl,
   deferRequireAdmin,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { newsletterModule, type NewsletterModuleOptions } from './plugin.js';
@@ -47,6 +51,7 @@ import { NewsletterSuppression } from './entities/newsletter-suppression.entity.
 import { NewsletterTag } from './entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberOrganizationMergeParticipant, type NewsletterSubscriberMergeParticipantDeps } from './merge/organization-merge-participant.js';
 import { NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION } from './commands/erase-subscribers-for-account.command.js';
+import { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterErasureService } from './services/erasure.service.js';
 import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js';
 
@@ -83,8 +88,8 @@ import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js'
  *  - `resolveChannelIdByCode` -> `salesChannelCodeIdPort`.
  *  - `publicBaseUrl` -> `resolvePublicApiBaseUrl()`, the platform's helper.
  *  - `storefrontBaseUrl` -> the platform's own registration of that name.
- *  - `loadCustomerEmail` -> `customerAccountReadPort`, already resolved eleven
- *    lines down for `customerAccounts`.
+ *  - `loadCustomerEmail` -> `customerAccountReadPort`, which the services now
+ *    ask themselves.
  *  - `mailer` -> `emailMailer`.
  *  - `emitEvent` -> `eventBus`.
  *  - `resolveCustomerAccountId` -> the platform's `customerAccountIdResolver`,
@@ -119,6 +124,7 @@ export interface NewsletterCradle {
    * account: from the anonymisation event, and from the daily reconciliation.
    */
   readonly newsletterErasureService: NewsletterErasureService;
+  readonly newsletterAccountLinkService: NewsletterAccountLinkService;
   /**
    * The key confirmation and unsubscribe links are signed with. The platform's
    * own registration — `NEWSLETTER_TOKEN_SECRET`, falling back to the session
@@ -209,6 +215,17 @@ export function registerModule(ctx: ModuleContext): void {
   // `newsletter_subscriber.erase_for_account` only with it.
   const erasure = ctx.erasureGrant(NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION);
   ctx.di.register({
+    newsletterAccountLinkService: ctx
+      .asFunction(
+        ({ emFactory, commandBus }: NewsletterCradle) =>
+          new NewsletterAccountLinkService({
+            emFactory,
+            commandBus,
+            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+          }),
+      )
+      .singleton(),
+
     newsletterErasureService: ctx
       .asFunction(
         ({ emFactory, commandBus }: NewsletterCradle) =>
@@ -285,7 +302,10 @@ export function registerModule(ctx: ModuleContext): void {
           // the two origins, and gets a capturing mailer through `emailMailer`.
           tokenSecret: newsletterTokenSecret,
           publicBaseUrl: resolvePublicApiBaseUrl(),
-          storefrontBaseUrl,
+          storefrontAddressFor: createStorefrontAddressResolver(
+            (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            storefrontBaseUrl,
+          ),
           // `lazyPort`, not `cradle().emailMailer`: this factory body runs once,
           // and a cradle read written into it resolves the name there — the
           // captured-registration shape `check:port-dependencies` refuses.
@@ -298,10 +318,7 @@ export function registerModule(ctx: ModuleContext): void {
           resolveChannelIdByCode: (code) => cradle().salesChannelCodeIdPort.idByCode(code),
           resolveChannelUrlFacts: (id) => cradle().salesChannelResolutionPort.getById(id),
           resolveCustomerAccountId: (req) => cradle().customerAccountIdResolver(req),
-          loadCustomerEmail: async (customerAccountId) =>
-            (await lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort').findById(
-              customerAccountId,
-            ))?.email ?? null,
+          accountLinks: cradle().newsletterAccountLinkService,
           emitEvent: (name, payload) =>
             eventBus.emit(name, {
               eventId: randomUUID(),
@@ -337,6 +354,10 @@ export function registerModule(ctx: ModuleContext): void {
                 { block, owner, err: error },
                 'a contributed e-mail block failed to render; the message was rendered without it',
               ),
+            // Issue #3269 — `catalog` is non-deactivatable and reached through
+            // `transactional_emails`, so it needs no manifest line.
+            catalogLinks: (input) =>
+              lazyPort<CatalogStorefrontLinkPort>(ctx, 'catalogStorefrontLinkPort').links(input),
           },
           // Read per call, so a root may contribute branding at any point in
           // its own ordering.
@@ -379,6 +400,19 @@ export function registerModule(ctx: ModuleContext): void {
     await ctx.cradle<NewsletterCradle>().newsletterErasureService.eraseForAccount(customerAccountId);
   });
 
+  /**
+   * Whose an address is, is known once an account has verified it, or was
+   * created with a verified one: the subscriber nobody owned is the account's
+   * from then on. A lost event, or one of a time when the newsletter was off, is
+   * made up for by the daily pass below.
+   */
+  for (const event of [CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, 'customer_account.created.v1']) {
+    ctx.subscribe(event, async (payload) => {
+      const { customerAccountId } = payload as CustomerAccountEmailVerifiedEventV1;
+      await ctx.cradle<NewsletterCradle>().newsletterAccountLinkService.linkForAccount(customerAccountId);
+    });
+  }
+
   // The `newsletter.maintenance` clock (Constitution X): attached where `app.log`
   // exists and through `ctx.worker`, which stops it with the module. Built only
   // where the host says this process consumes queues and offers a connection.
@@ -388,6 +422,7 @@ export function registerModule(ctx: ModuleContext): void {
       deps: {
         isPresent: () => effectiveState.isPresent('newsletter'),
         erasure: cradle.newsletterErasureService,
+        links: cradle.newsletterAccountLinkService,
         log: ctx.log,
       },
       processRunsWorkers: cradle.processRunsWorkers,

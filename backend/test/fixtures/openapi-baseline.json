@@ -5004,6 +5004,15 @@
         }
       }
     },
+    "/api/v1/admin/newsletter/accounts/{customerAccountId}/subscriptions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/newsletter/automations": {
       "get": {
         "responses": {
@@ -10432,6 +10441,15 @@
         }
       }
     },
+    "/api/v1/blog/resolve/{key}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/blog/routing": {
       "get": {
         "responses": {
@@ -11127,6 +11145,15 @@
         }
       }
     },
+    "/api/v1/me/email-verification/resend": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/me/join-request": {
       "get": {
         "responses": {
@@ -11414,6 +11441,15 @@
     },
     "/api/v1/orders/{id}/reorder": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{id}/transfer-details": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

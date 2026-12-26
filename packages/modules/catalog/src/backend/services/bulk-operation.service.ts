@@ -777,7 +777,7 @@ export class BulkOperationService {
     // Issue #501 — an operation still in flight is its own refusal, not "cannot be undone":
     // the admin hides Undo until completion, and the API says why when it is reached anyway.
     if (op.status === 'pending' || op.status === 'running') return { ok: false, code: 'RUNNING' };
-    if (op.status !== 'completed' || !op.reversible || !op.revertState || op.revertState.length === 0) {
+    if (op.status !== 'completed' || !isReversible(op) || !op.revertState || op.revertState.length === 0) {
       return { ok: false, code: 'NOT_REVERSIBLE' };
     }
     if (op.undoStatus === 'reverted') return { ok: false, code: 'ALREADY_REVERTED' };
@@ -940,19 +940,27 @@ export type UndoOutcome =
 /**
  * Field keys of a bulk edit that can be undone by restoring direct product
  * columns. Returns `[]` (⇒ not reversible) when the edit is empty or touches a
- * non-revertible field (the category bridge) — all-or-nothing, never partial.
+ * non-revertible field (the category and channel bridges) — all-or-nothing, never partial.
  *
  * Feature 163 (R30.3) — `archived` (bulk Archive / Restore) is the `archivedAt`
  * column; a `status` edit is the status alone, since a status write no longer
  * touches `archivedAt` (FR-010).
  */
-const NON_REVERTIBLE_BULK_FIELDS = new Set(['categoryIds']);
+const NON_REVERTIBLE_BULK_FIELDS: ReadonlySet<string> = new Set(['categories', 'salesChannels'] satisfies (keyof BulkUpdateProductsRequest['fields'])[]);
 const BULK_FIELD_COLUMN: Readonly<Record<string, string>> = { archived: 'archivedAt' };
 function revertibleFieldKeys(fields: Record<string, unknown>): string[] {
   const keys = Object.keys(fields);
   if (keys.length === 0) return [];
   if (keys.some((k) => NON_REVERTIBLE_BULK_FIELDS.has(k))) return [];
   return [...new Set(keys.map((k) => BULK_FIELD_COLUMN[k] ?? k))];
+}
+
+/**
+ * Whether an undo can put the whole edit back. Read from the edit as well as from the stored flag:
+ * an edit of categories or sales channels was stored as reversible before issue #3353.
+ */
+function isReversible(op: BulkOperation): boolean {
+  return op.reversible && revertibleFieldKeys((op.payload.fields ?? {}) as Record<string, unknown>).length > 0;
 }
 
 /** The revert-record key of a bulk scoped-status edit (FR-052): the status at its one scope. */
@@ -1106,7 +1114,7 @@ function serialize(op: BulkOperation): SerializedBulkOperation {
     createdAt: op.createdAt.toISOString(),
     startedAt: op.startedAt ? op.startedAt.toISOString() : null,
     finishedAt: op.finishedAt ? op.finishedAt.toISOString() : null,
-    reversible: op.reversible,
+    reversible: isReversible(op),
     undoStatus: op.undoStatus,
     undoneAt: op.undoneAt ? op.undoneAt.toISOString() : null,
   };

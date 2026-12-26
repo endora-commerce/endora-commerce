@@ -842,6 +842,13 @@ export const manifest = defineModuleManifest({
         { key: 'verifyUrl', label: 'Verification link', sampleValue: 'https://shop.example/verify?token=…' },
       ],
     },
+    // Issue #3174 — a private customer's address, after registration, on *Send again* and after a change.
+    {
+      code: 'customer_email_verification',
+      name: 'Email verification (customer)',
+      group: 'organizations',
+      variables: [{ key: 'verifyUrl', label: 'Verification link', sampleValue: 'https://shop.example/verify?token=…' }],
+    },
     {
       code: 'organization_invitation',
       name: 'Organization invitation',
@@ -1099,6 +1106,8 @@ export const manifest = defineModuleManifest({
     { code: 'ORGANIZATION_HAS_CHILDREN', tokens: ['has_children'] },
     { code: 'ORGANIZATION_SUSPENDED' },
     { code: 'ORGANIZATION_TAX_ID_EXISTS' },
+    // Issue #3292 — a new Polish tax id whose last digit does not match.
+    { code: 'ORGANIZATION_TAX_ID_INVALID' },
     // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
     { code: 'ORGANIZATION_JOIN_REQUEST_LIMIT' },
     { code: 'ORGANIZATION_JOIN_REQUEST_OPEN' },

@@ -129,6 +129,12 @@ function interpolate(text: string): string {
     'invoice.saleDate': inv.saleDate,
     'invoice.amountDue': money(inv.amountDue),
     'invoice.overpayment': money(inv.overpayment),
+    // Issue #3282 — a correction's own values; the sample is an invoice, so
+    // they are empty here, as on its PDF.
+    'invoice.reduction': '',
+    'invoice.correctedNumber': '',
+    'invoice.correctedIssuedAt': '',
+    'invoice.correctedKsefNumber': '',
     'buyer.name': inv.buyer.name,
     'seller.legalName': inv.seller.legalName,
     'seller.taxId': inv.seller.taxId,

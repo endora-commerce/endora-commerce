@@ -122,6 +122,8 @@ export interface OrderSummary {
   taxTotal: number;
   discountTotal: number;
   deliveryTotal: number;
+  /** The payment method's surcharge, part of `total`; absent on an older backend. */
+  paymentSurcharge?: number;
   total: number;
   currency: string;
   customerNote: string | null;

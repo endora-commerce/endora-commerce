@@ -423,11 +423,11 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
             <TableHeader>
               <TableRow>
                 <TableHead>{t('sitemap.column.channel')}</TableHead>
-                <TableHead className={ADDRESS_CELL}>{t('sitemap.column.address')}</TableHead>
-                <TableHead>{t('sitemap.column.state')}</TableHead>
-                <TableHead>{t('sitemap.column.lastBuilt')}</TableHead>
+                <TableHead className={`${ADDRESS_CELL} ${WIDE_ONLY}`}>{t('sitemap.column.address')}</TableHead>
+                <TableHead className={WIDE_ONLY}>{t('sitemap.column.state')}</TableHead>
+                <TableHead className={WIDE_ONLY}>{t('sitemap.column.lastBuilt')}</TableHead>
                 <TableHead className={`text-right ${WIDE_ONLY}`}>{t('sitemap.column.files')}</TableHead>
-                <TableHead className="text-right">{t('sitemap.column.urls')}</TableHead>
+                <TableHead className={`text-right ${WIDE_ONLY}`}>{t('sitemap.column.urls')}</TableHead>
                 <TableHead className={`text-right ${WIDE_ONLY}`}>{t('sitemap.column.size')}</TableHead>
                 <TableHead className={`text-right ${ACTIONS_CELL}`}>{t('sitemap.column.actions')}</TableHead>
               </TableRow>
@@ -455,7 +455,11 @@ export function SitemapCard(props: { readonly pollMs?: number } = {}): ReactNode
 }
 
 const COLUMNS = 8;
-/** Files and size, shown in the opened row instead while the card is narrower than `@3xl`. */
+/**
+ * While the card is narrower than `@3xl`, a row is the channel and its actions: the table then fits
+ * without scrolling sideways, which nothing on a phone would show (issue #3214). The state and the
+ * last build stand in a line under the channel, the address and the figures in the opened row.
+ */
 const WIDE_ONLY = 'hidden @3xl:table-cell';
 /**
  * Kept at the right edge of a table scrolled sideways, so a row's actions are never off-screen; the
@@ -498,7 +502,6 @@ function SitemapChannelRows(props: {
   const listed = row.advertised === 'yes';
   const hasIndex = listed && row.fileCount > 0;
   const state = row.state as string;
-  const unconfigured = row.storefrontUrlSource === 'fallback';
   // A queued rebuild is not asked for twice; one asked for while building runs after it. A channel
   // that lists no sitemap has nothing to rebuild; the row's notice says why.
   const queued = state === 'queued';
@@ -527,43 +530,22 @@ function SitemapChannelRows(props: {
             </div>
           </div>
         </TableCell>
-        <TableCell className={ADDRESS_CELL}>
-          {unconfigured ? (
-            // No address that works: the badge and the alert say why.
-            '—'
-          ) : (
-            <>
-              <div className="font-mono text-xs [overflow-wrap:anywhere]">
-                <BreakablePath url={row.indexUrl} />
-              </div>
-              <div className="text-xs text-muted-foreground">{storefrontAddressSourceLabels.label(t, row.storefrontUrlSource)}</div>
-              <div className="text-xs text-muted-foreground">{sitemapAdvertisedLabels.label(t, row.advertised)}</div>
-            </>
-          )}
+        <TableCell className={`${ADDRESS_CELL} ${WIDE_ONLY}`}>
+          <RowAddress row={row} t={t} />
         </TableCell>
-        <TableCell>
-          <div className="flex flex-col items-start gap-1">
-            <StateBadge id={stateId} state={state} t={t} />
-            {notices.badges.map((badge) => (
-              <Badge key={badge} variant="destructive" className="gap-1">
-                <AlertTriangle aria-hidden="true" className="h-3 w-3" />
-                {badge}
-              </Badge>
-            ))}
-            {row.failureCode !== null && row.lastFailedAt !== null ? (
-              <span className="text-xs text-muted-foreground">{t('sitemap.failedAt', { time: formatDateTime(row.lastFailedAt, language) })}</span>
-            ) : null}
-          </div>
+        <TableCell className={WIDE_ONLY}>
+          <RowState id={stateId} row={row} badges={notices.badges} t={t} />
         </TableCell>
-        <TableCell>{row.generatedAt ? formatDateTime(row.generatedAt, language) : '—'}</TableCell>
+        <TableCell className={WIDE_ONLY}>{row.generatedAt ? formatDateTime(row.generatedAt, language) : '—'}</TableCell>
         <TableCell className={`whitespace-nowrap text-right ${WIDE_ONLY}`}>{formatNumber(row.fileCount, language)}</TableCell>
-        <TableCell className="whitespace-nowrap text-right">{row.urlCount === null ? '—' : formatNumber(row.urlCount, language)}</TableCell>
+        <TableCell className={`whitespace-nowrap text-right ${WIDE_ONLY}`}>{row.urlCount === null ? '—' : formatNumber(row.urlCount, language)}</TableCell>
         <TableCell className={`whitespace-nowrap text-right ${WIDE_ONLY}`}>{row.byteSize === null ? '—' : formatBytes(row.byteSize, language)}</TableCell>
         <TableCell className={`text-right ${ACTIONS_CELL}`}>
           <div className="flex items-center justify-end gap-1">
             <Button
               size="sm"
               variant="outline"
+              className="max-@3xl:h-auto max-@3xl:min-h-8 max-@3xl:whitespace-normal max-@3xl:py-1"
               aria-disabled={rebuildUnavailable || undefined}
               aria-describedby={rebuildReasons === '' ? undefined : rebuildReasons}
               aria-label={busy === 'rebuild' ? undefined : t('sitemap.rebuildChannel', { channel: row.salesChannelName })}
@@ -582,6 +564,19 @@ function SitemapChannelRows(props: {
               </RowActionMenuItem>
             </RowActionMenu>
           </div>
+        </TableCell>
+      </TableRow>
+      {/* On a narrow card the state and the last build have no column: they take a line of their own. */}
+      <TableRow data-testid={`sitemap-summary-${code}`} className="border-b-0 hover:bg-transparent @3xl:hidden">
+        <TableCell colSpan={COLUMNS} className="pt-0">
+          <RowWide>
+            <RowState row={row} badges={notices.badges} t={t} />
+            {row.generatedAt ? (
+              <span className="text-xs text-muted-foreground">
+                {t('sitemap.column.lastBuilt')}: {formatDateTime(row.generatedAt, language)}
+              </span>
+            ) : null}
+          </RowWide>
         </TableCell>
       </TableRow>
       {/* Always mounted, so a failure said here is announced; empty, it takes no room. */}
@@ -605,6 +600,16 @@ function SitemapChannelRows(props: {
             <RowWide>
               {/* The row's figures the narrow table has no columns for. */}
               <dl data-testid={`sitemap-figures-${code}`} className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-sm @3xl:hidden">
+                <div className="w-full">
+                  <dt className="text-muted-foreground">{t('sitemap.column.address')}</dt>
+                  <dd className="m-0">
+                    <RowAddress row={row} t={t} />
+                  </dd>
+                </div>
+                <div className="flex gap-1.5">
+                  <dt className="text-muted-foreground">{t('sitemap.column.urls')}</dt>
+                  <dd className="m-0">{row.urlCount === null ? '—' : formatNumber(row.urlCount, language)}</dd>
+                </div>
                 <div className="flex gap-1.5">
                   <dt className="text-muted-foreground">{t('sitemap.column.files')}</dt>
                   <dd className="m-0">{formatNumber(row.fileCount, language)}</dd>
@@ -629,6 +634,42 @@ function SitemapChannelRows(props: {
   );
 }
 
+/** A channel's state and its problems by name. `id` goes to the one a row's actions are described by. */
+function RowState(props: { readonly id?: string; readonly row: SitemapChannelStatus; readonly badges: readonly string[]; readonly t: SeoT }): ReactNode {
+  const { id, row, badges, t } = props;
+  const { language } = useTranslationContext();
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <StateBadge id={id} state={row.state as string} t={t} />
+      {badges.map((badge) => (
+        <Badge key={badge} variant="destructive" className="gap-1">
+          <AlertTriangle aria-hidden="true" className="h-3 w-3" />
+          {badge}
+        </Badge>
+      ))}
+      {row.failureCode !== null && row.lastFailedAt !== null ? (
+        <span className="text-xs text-muted-foreground">{t('sitemap.failedAt', { time: formatDateTime(row.lastFailedAt, language) })}</span>
+      ) : null}
+    </div>
+  );
+}
+
+/** A channel's sitemap address, where the storefront address comes from, and whether it is listed. */
+function RowAddress(props: { readonly row: SitemapChannelStatus; readonly t: SeoT }): ReactNode {
+  const { row, t } = props;
+  // No address that works: the badge and the alert say why.
+  if (row.storefrontUrlSource === 'fallback') return '—';
+  return (
+    <>
+      <div className="font-mono text-xs [overflow-wrap:anywhere]">
+        <BreakablePath url={row.indexUrl} />
+      </div>
+      <div className="text-xs text-muted-foreground">{storefrontAddressSourceLabels.label(t, row.storefrontUrlSource)}</div>
+      <div className="text-xs text-muted-foreground">{sitemapAdvertisedLabels.label(t, row.advertised)}</div>
+    </>
+  );
+}
+
 /** An address that wraps after its origin first, and anywhere else only when it must. */
 function BreakablePath(props: { readonly url: string }): ReactNode {
   const cut = props.url.indexOf('/', props.url.indexOf('//') + 2);
@@ -643,7 +684,7 @@ function BreakablePath(props: { readonly url: string }): ReactNode {
 }
 
 /** The state as words with an icon; an unknown one as its text, with no state colour (D-302). */
-function StateBadge(props: { readonly id: string; readonly state: string; readonly t: SeoT }): ReactNode {
+function StateBadge(props: { readonly id: string | undefined; readonly state: string; readonly t: SeoT }): ReactNode {
   const label = sitemapStateLabels.label(props.t, props.state);
   const { id } = props;
   switch (props.state) {
@@ -846,10 +887,10 @@ function SitemapFiles(props: {
         <TableHeader>
           <TableRow>
             <TableHead>{t('sitemap.files.column.name')}</TableHead>
-            <TableHead>{t('sitemap.files.column.type')}</TableHead>
-            <TableHead className="text-right">{t('sitemap.files.column.urls')}</TableHead>
-            <TableHead className="text-right">{t('sitemap.files.column.size')}</TableHead>
-            <TableHead>{t('sitemap.files.column.lastModified')}</TableHead>
+            <TableHead className={WIDE_ONLY}>{t('sitemap.files.column.type')}</TableHead>
+            <TableHead className={`text-right ${WIDE_ONLY}`}>{t('sitemap.files.column.urls')}</TableHead>
+            <TableHead className={`text-right ${WIDE_ONLY}`}>{t('sitemap.files.column.size')}</TableHead>
+            <TableHead className={WIDE_ONLY}>{t('sitemap.files.column.lastModified')}</TableHead>
             <TableHead className={`text-right ${ACTIONS_CELL}`}>{t('sitemap.files.column.actions')}</TableHead>
           </TableRow>
         </TableHeader>
@@ -857,7 +898,12 @@ function SitemapFiles(props: {
           {files.map((file) => (
             <TableRow key={file.name} data-withheld={file.withheld ? 'true' : undefined} className={file.withheld ? 'text-muted-foreground' : undefined}>
               <TableCell>
-                <div className="font-mono text-xs">{file.name}</div>
+                <div className="font-mono text-xs [overflow-wrap:anywhere]">{file.name}</div>
+                <div data-testid={`sitemap-file-summary-${file.name}`} className="mt-1 text-xs text-muted-foreground @3xl:hidden">
+                  <div>{sitemapTypeLabels.label(t, file.type)}</div>
+                  <div>{`${t('sitemap.files.column.urls')}: ${formatNumber(file.urlCount, language)}, ${formatBytes(file.byteSize, language)}`}</div>
+                  <div>{formatDateTime(file.lastModified, language)}</div>
+                </div>
                 {file.withheld ? (
                   <Badge variant="outline" className="mt-1 gap-1 font-normal text-muted-foreground">
                     <EyeOff aria-hidden="true" className="h-3 w-3" />
@@ -865,10 +911,10 @@ function SitemapFiles(props: {
                   </Badge>
                 ) : null}
               </TableCell>
-              <TableCell>{sitemapTypeLabels.label(t, file.type)}</TableCell>
-              <TableCell className="whitespace-nowrap text-right">{formatNumber(file.urlCount, language)}</TableCell>
-              <TableCell className="whitespace-nowrap text-right">{formatBytes(file.byteSize, language)}</TableCell>
-              <TableCell>{formatDateTime(file.lastModified, language)}</TableCell>
+              <TableCell className={WIDE_ONLY}>{sitemapTypeLabels.label(t, file.type)}</TableCell>
+              <TableCell className={`whitespace-nowrap text-right ${WIDE_ONLY}`}>{formatNumber(file.urlCount, language)}</TableCell>
+              <TableCell className={`whitespace-nowrap text-right ${WIDE_ONLY}`}>{formatBytes(file.byteSize, language)}</TableCell>
+              <TableCell className={WIDE_ONLY}>{formatDateTime(file.lastModified, language)}</TableCell>
               <TableCell className={`text-right ${ACTIONS_CELL}`}>
                 <div className="flex justify-end gap-2">
                   <FileActionButton
@@ -1093,9 +1139,11 @@ function EntityPicker(props: {
 }): ReactNode {
   const value = props.value || null;
   const onChange = (v: string | null): void => props.onChange(v ?? '');
+  const tSeo = useTranslation('seo');
   switch (props.type) {
     case 'product':
-      return <ProductPicker mode="select" value={value} onChange={onChange} includeArchived />;
+      // The other two name themselves; without a name here the placeholder is read as one.
+      return <ProductPicker mode="select" value={value} onChange={onChange} ariaLabel={seoEntityTypeLabels.label(tSeo, 'product')} includeArchived />;
     case 'category':
       return <CategorySelect value={value} onChange={onChange} />;
     case 'cms_page':

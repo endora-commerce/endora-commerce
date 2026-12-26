@@ -68,6 +68,9 @@
  * dispatcher's own.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -75,6 +78,7 @@ import {
   DEMO_BUYER_EMAIL,
   DEMO_BUYER_PASSWORD,
 } from '@endora-commerce/demo-composition';
+import type { ObjectStoragePort } from '@endora-commerce/contracts';
 import { cliFailureExitCode, dispatchCli, type CliComposition } from '@endora-commerce/platform/cli';
 import {
   DEMO_FORCE_DELETE_FINANCIAL_RECORDS_FLAG as FORCE,
@@ -83,6 +87,7 @@ import {
 } from '@endora-commerce/platform/demo';
 import { resolvedManifestEntries } from '../../../src/lifecycle/registered-manifests.js';
 import { deploymentRoot } from '../../../src/overlay/overlay-roots.js';
+import { useTemporaryAssetStore } from '../../helpers/crm-attachment-upload.js';
 import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import { promotionServiceFor } from '../../helpers/promotion-service.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
@@ -883,6 +888,7 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
       return_case_item_id: returnItemId,
       organization_id: organizationId,
       customer_account_id: customerAccountId,
+      storage_backend: 'local',
       storage_locator: `returns/${organizationId}/${randomUUID()}`,
     });
     await add('return_shipments', { return_case_id: returnCaseId });
@@ -1419,6 +1425,8 @@ let demoDefaultChannelCode: string;
   let unforced: { run: DemoRun; leftBehind: Record<string, number> };
   let demoRowsAfterUnforcedReset: number;
   let refusedOverEverything: DemoRun;
+  /** Issue #2700 — a demo upload's file in object storage: before, after a refused reset, after the reset. */
+  const uploadStored: boolean[] = [];
   let forced: { run: DemoRun; leftBehind: Record<string, number> };
   let financialRowsAfterForcedReset: number;
 
@@ -1781,8 +1789,28 @@ let demoDefaultChannelCode: string;
     })) {
       await financial.make();
     }
-    refusedOverEverything = await demo('reset');
-    forced = await scanned(() => demo('reset', FORCE));
+    const store = await useTemporaryAssetStore(h);
+    try {
+      const locator = `returns/${last.organizationId}/${randomUUID()}`;
+      const objects = await h.container.resolve<ObjectStoragePort>('objectStoragePort').getForBackend('local');
+      const bytes = Buffer.from('an upload');
+      await objects.put({ locator, mimeType: 'image/png', visibility: 'private', stream: Readable.from([bytes]), sizeBytes: bytes.length });
+      await insert('demo', 'return_case_attachments', {
+        organization_id: last.organizationId,
+        customer_account_id: last.customerAccountId,
+        expires_at: new Date(Date.now() + 86_400_000),
+        storage_backend: 'local',
+        storage_locator: locator,
+      });
+      const stored = () => uploadStored.push(existsSync(join(store.baseDir, locator)));
+      stored();
+      refusedOverEverything = await demo('reset');
+      stored();
+      forced = await scanned(() => demo('reset', FORCE));
+      stored();
+    } finally {
+      await store.undo();
+    }
     financialRowsAfterForcedReset = Number(
       (
         await query<{ n: string }>(
@@ -1911,7 +1939,13 @@ let demoDefaultChannelCode: string;
       expect(reset.out).not.toContain('is not installed');
       // The two switched-off modules included.
       expect(reset.out).toMatch(/^ {2}Sales Opportunities opened for the demo organisation$/m);
-      expect(reset.out).toMatch(/^ {2}return cases of the demo organisation$/m);
+      expect(reset.out).toMatch(/^ {2}return cases of the demo organisation; 1 attachment file to remove from storage: /m);
+    });
+
+    it('names the files it could not remove while `returns` was off (issue #2700)', () => {
+      expect(reset.out).toMatch(
+        /^Files in storage:\n {2}returns — 0 removed, 1 left\n {6}left: local returns\/[0-9a-f-]{36}\/[0-9a-f-]{36} — 'returns' is not present in this instance$/m,
+      );
     });
 
     it('removes the demo organisation', () => {
@@ -2093,6 +2127,14 @@ let demoDefaultChannelCode: string;
       for (const column of Object.keys(forced.leftBehind)) {
         expect(Object.keys(KEPT_REFERENCES), column).toContain(column);
       }
+    });
+  });
+
+  describe('the file of a demo upload (issue #2700)', () => {
+    it('stays through a refused reset and is removed by the one that commits', () => {
+      expect(uploadStored).toEqual([true, true, false]);
+      expect(refusedOverEverything.out).not.toContain('Files in storage');
+      expect(forced.run.out).toMatch(/^Files in storage:\n {2}returns — 1 removed$/m);
     });
   });
 

@@ -72,7 +72,7 @@ async function serve(overrides: Partial<CustomersAdminDeps> = {}, definitions: r
     presenceService: {} as never,
     passwordResetService: {} as never,
     mailer: {} as never,
-    storefrontBaseUrl: 'https://shop.example.test',
+    storefrontAddressFor: async () => 'https://shop.example.test',
     customFieldValues: { validateAndMerge } as never,
     emFactory: () => EM as never,
     schemaExtensionReads: { attach } as never,

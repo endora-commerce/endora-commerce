@@ -30,6 +30,7 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'GET /api/v1/blog/by-channel',
   'GET /api/v1/blog/by-slug',
   'GET /api/v1/blog/posts',
+  'GET /api/v1/blog/resolve/:key',
   'GET /api/v1/blog/routing',
   'GET /api/v1/blog/tag-by-code',
   'GET /api/v1/cart',

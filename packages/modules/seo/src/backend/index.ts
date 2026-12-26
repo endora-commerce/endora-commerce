@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   SEO_META_CHANGED_EVENT,
@@ -65,7 +66,13 @@ import { createSeoMetaOverrideReadPort } from './services/seo-meta-override-read
 import type { SeoPageExistenceLookup } from './services/seo-file-columns.js';
 import { seoPageExistenceLookup } from './services/seo-page-existence.js';
 import { seoMetaChangedHandler, seoPageDirectivesChangedHandler } from './services/storefront-revalidation.js';
-import { DIRECTIVE_TARGET_CHANGE_EVENTS, directiveTargetChangedHandler } from './services/directive-target-changes.js';
+import {
+  CategoryTargetChanges,
+  DIRECTIVE_TARGET_CHANGE_EVENTS,
+  directiveTargetChangedHandler,
+  SEO_CATEGORY_CHANGES_COLLECTED_EVENT,
+  type DirectiveTargetChangeDeps,
+} from './services/directive-target-changes.js';
 import { PageDirectiveResolver } from './services/page-directive-resolver.service.js';
 
 /**
@@ -539,24 +546,33 @@ export function registerModule(ctx: ModuleContext): void {
    * lookup on the target index. The events are the owners' own; with an owner off none arrives. A
    * product event naming `seo` is announced as the product's own directive change instead.
    */
-  for (const event of Object.keys(DIRECTIVE_TARGET_CHANGE_EVENTS)) {
-    ctx.subscribe(
-      event,
-      directiveTargetChangedHandler(event, {
-        namers: (entityType, ids) =>
-          ctx
-            .cradle<SeoCradle>()
-            .emFactory()
-            .find(
-              SeoMetaOverride,
-              { canonicalKind: 'entity', canonicalEntityType: entityType, ...(ids === '*' ? {} : { canonicalEntityId: { $in: [...ids] } }) },
-              { fields: ['entityType', 'entityId'] },
-            ),
-        revalidator: () => ctx.cradle<SeoCradle>().seoStorefrontRevalidator,
-        announce: (event) => ctx.cradle<SeoCradle>().eventBus.emit(SEO_PAGE_DIRECTIVES_CHANGED_EVENT, event as never),
-      }),
-    );
+  const targetChangeDeps: DirectiveTargetChangeDeps = {
+    namers: (entityType, ids) =>
+      ctx
+        .cradle<SeoCradle>()
+        .emFactory()
+        .find(
+          SeoMetaOverride,
+          { canonicalKind: 'entity', canonicalEntityType: entityType, ...(ids === '*' ? {} : { canonicalEntityId: { $in: [...ids] } }) },
+          { fields: ['entityType', 'entityId'] },
+        ),
+    revalidator: () => ctx.cradle<SeoCradle>().seoStorefrontRevalidator,
+    announce: (event) => ctx.cradle<SeoCradle>().eventBus.emit(SEO_PAGE_DIRECTIVES_CHANGED_EVENT, event as never),
+  };
+  // Issue #3312 — a categories import announces one event per category it changed: collected, and
+  // answered once per commit. One signal per event, so that one lost to a switch-off leaves none waiting.
+  const categoryTargetChanges = new CategoryTargetChanges();
+  for (const [event, entityType] of Object.entries(DIRECTIVE_TARGET_CHANGE_EVENTS)) {
+    if (entityType !== 'category') {
+      ctx.subscribe(event, directiveTargetChangedHandler(event, targetChangeDeps));
+      continue;
+    }
+    ctx.subscribe(event, (payload) => {
+      categoryTargetChanges.collect(payload);
+      ctx.cradle<SeoCradle>().eventBus.emit(SEO_CATEGORY_CHANGES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+    });
   }
+  ctx.subscribe(SEO_CATEGORY_CHANGES_COLLECTED_EVENT, () => categoryTargetChanges.drop(targetChangeDeps));
 
   ctx.routes(async (app) => {
     const { seoMetaResolver, seoSitemapServe, seoCrawlerFilePreview, seoStorefrontRevalidator, seoPageDirectives, seoMetaImports, requireAdmin, requireAdminAny } =

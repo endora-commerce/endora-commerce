@@ -88,7 +88,7 @@ export default async function TrackedComplaintPage({
         <span className="b2b-badge">{t('returns.boughtElsewhere')}</span>
       </p>
       <p role="note" className="b2b-auth__notice mb-3">
-        {t('returns.guest.track.anyone')}
+        {t(open ? 'returns.guest.track.anyone' : 'returns.guest.track.anyoneClosed')}
       </p>
       {rc.rejectionReason ? (
         <p className="b2b-auth__notice mb-3">{format(t('account.return.rejectionReason'), { reason: rc.rejectionReason })}</p>

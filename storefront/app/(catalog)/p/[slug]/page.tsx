@@ -24,6 +24,7 @@ import { PdpPriceToggle } from '../../../../components/pricing/PdpPriceToggle';
 import { StockBadge } from '../../../../components/StockBadge';
 import { NotifyWhenAvailableDialog } from '../../../../components/inventory/NotifyWhenAvailableDialog';
 import { BackorderHint } from '../../../../components/inventory/BackorderHint';
+import { OrderCurrencyNotice } from '../../../../components/OrderCurrencyNotice';
 import { ProductBuyActions } from '../../../../components/ProductBuyActions';
 import { AddToShoppingListButton } from '../../../../components/AddToShoppingListButton';
 import { CompareToggle } from '../../../../components/CompareToggle';
@@ -58,6 +59,8 @@ import {
   getOneClickEligibility,
   placeOneClickOrder,
 } from '../../../../lib/api/quick-order';
+import { PageLanguagePathsMarker } from '../../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { alternateLanguages, productById, productIdForKey } from './resolution';
 import { productTabPlan } from '../../../../lib/catalog/product-tabs';
@@ -73,6 +76,7 @@ import { productShareImage, productShareImages } from '../../../../lib/seo/share
 import { productStructuredData } from '../../../../lib/seo/product-json-ld';
 import { categoryTrail } from '../../../../lib/catalog/category-tree';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
+import { justPlacedOrderHref } from '../../../../lib/orders/just-placed';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { pageOrigin } from '../../../../lib/seo/page-origin';
 
@@ -176,7 +180,7 @@ export default async function ProductPage({
   const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const selectedVariantSku = typeof search.variant === 'string' ? search.variant : null;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, currency, defaultCurrency } = await getServerContext();
   const t = tForLocale(locale);
 
   // Feature 163 — which product the key names here, or the permanent redirect to
@@ -285,6 +289,10 @@ export default async function ProductPage({
     buyRowOffered &&
     (buyShowCart || buyShowQuote);
 
+  // Issue #3348 — the page offers a way into the cart, so it says which currency the order is in.
+  const cartOffered =
+    product.type === 'simple' || product.type === 'configurable' ? !isQuoteOnly && buyShowCart : abilities.editCart;
+
   // Industria PDP detail tabs (below the gallery). "Opis" (description) is the
   // lead tab; "Parametry" and "Załączniki" are added only when they have
   // content — mirroring the reference `.tabs`/`.tabpanel` section. Which tabs,
@@ -331,6 +339,7 @@ export default async function ProductPage({
   // T155 (B3)'s own `lang` mark on this element is gone.
   return (
     <div className="mx-auto max-w-[1360px] px-[24px] pt-[18px] pb-[64px] max-md:pb-[96px]">
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
       {/* Feature 049 — GA4 view_item (no-op unless Enhanced Ecommerce is on). */}
       <ViewItemTracker
         item={{
@@ -421,6 +430,16 @@ export default async function ProductPage({
 
           {stock?.backorderEnabled && stock.isOutOfStock ? (
             <BackorderHint label={t('product.backorder.hint')} />
+          ) : null}
+
+          {cartOffered ? (
+            <OrderCurrencyNotice
+              place="product"
+              chosen={currency}
+              channelDefault={defaultCurrency}
+              locale={locale}
+              className="mt-4"
+            />
           ) : null}
 
           <div className="mt-4 flex flex-col items-stretch gap-3">
@@ -737,7 +756,8 @@ async function oneClickAction(
     await localeRedirect(result!.nextAction.url);
     return _prevState;
   }
-  await localeRedirect(`/orders/${result!.order.id}`);
+  // Issue #3286 — the order page thanks only for an order placed a moment ago.
+  await localeRedirect(justPlacedOrderHref(result!.order.id));
   return _prevState;
 }
 

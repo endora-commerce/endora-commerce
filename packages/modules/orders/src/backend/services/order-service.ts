@@ -3,11 +3,15 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   ORDER_PAYMENT_STATUS_CHANGED_EVENT,
+  accountMessageLanguage,
   compareDecimals,
   lineAmountHalfUp,
   moneySum,
+  orderAwaitsTransfer,
   organizationCompanyTaxId,
   resolveScopeLanguage,
+  sameTaxId,
+  taxIdProblem,
   roundHalfUp,
   type CartSnapshot,
   type CustomFieldCarryPort,
@@ -18,6 +22,8 @@ import {
   type OrderCreatedEventPayload,
   type OrderPaymentStatusChangedEventV1,
   type OrderPlaceOrigin,
+  type OrderTransferDetails,
+  type OrderTransferDetailsPort,
   type OriginReference,
   type PlaceOrderRequest,
   type PromotionApplication,
@@ -27,6 +33,8 @@ import {
   type RelatedPayerPolicyPort,
   type UsablePayer,
   isUuidShape,
+  pickMethodName,
+  taxRatesByProductType,
   type CartRecord,
 } from '@endora-commerce/contracts';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
@@ -202,6 +210,7 @@ import type {
 } from '@endora-commerce/contracts';
 import {
   buildOrderConfirmationEmail,
+  ORDER_CONFIRMATION_PROSE_EN,
   resolveOrderConfirmationProse,
   resolveOrderTotalsLabels,
   buildOrderConfirmationVariables,
@@ -354,6 +363,7 @@ export interface OrderServiceNeighbourPorts {
   readonly catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
     'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
+    | 'effectivePackagingUnitNames'
   >;
   /** `null` ⇒ `payment_methods` is not effectively present. */
   readonly paymentMethodRead: () => PaymentMethodReadPort | null;
@@ -404,6 +414,8 @@ export interface OrderServiceNeighbourPorts {
    * operator, and what this module did not do while it wrote the row itself.
    */
   readonly invoicePlacementApply: () => InvoicePlacementApplyPort | null;
+  /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
+  readonly orderTransferDetails: () => OrderTransferDetailsPort | null;
   /**
    * The Quote Request a basket says it was seeded from, read back before the
    * order is stamped with it — `null` when `quote_requests` is not effectively
@@ -530,6 +542,26 @@ function cartApprovalRequired(cart: { id: string; approvalStatus: CartApprovalSt
 }
 
 /**
+ * Issue #3375 — a basket of an Organization the buyer has left is ordered by
+ * nobody. The buyer was moved while the checkout was open: the next cart read
+ * closes that basket and opens one of the current Organization, so the refusal
+ * sends them back to the cart. A basket with no Organization recorded is the
+ * customer account's own.
+ */
+function assertCartOfOrganization(
+  cart: Pick<CartRecord, 'id' | 'organizationId'>,
+  organizationId: string | null | undefined,
+): void {
+  if (!cart.organizationId || !organizationId || cart.organizationId === organizationId) return;
+  throw new HttpError(
+    409,
+    ERROR_CODES.VERSION_CONFLICT,
+    'Your organization changed while you were ordering. Review your cart and place the order again.',
+    { code: 'cart_organization_changed', cartId: cart.id },
+  );
+}
+
+/**
  * Issue #759 — the company data an order's billing snapshot carries. What the
  * buyer typed wins; otherwise a company Organization contributes its legal (or
  * display) name and tax id. A personal (B2C) Organization contributes nothing:
@@ -568,6 +600,31 @@ export function billingCompanyData(
     ...(companyName ? { companyName } : {}),
     ...(taxId ? { taxId } : {}),
   };
+}
+
+/**
+ * Issue #3292 — `422 ORDER_BILLING_TAX_ID_INVALID` when the buyer typed a Polish tax id at checkout
+ * whose check digit does not match (`taxIdProblem`, the rule the checkout form runs too), before
+ * anything is written. Never checked: an empty field (the Organization's default applies), the
+ * Organization's stored id re-sent as that default however it is written, and the id of a named
+ * payer, which is the payer's stored one. The country is the billing address's.
+ */
+export function assertBillingTaxId(
+  org: Pick<OrganizationRecord, 'isPersonal' | 'taxId'>,
+  req: Pick<PlaceOrderRequest, 'billingTaxId'>,
+  payerNamed: boolean,
+  billingCountry: string,
+): void {
+  if (payerNamed) return;
+  const typed = req.billingTaxId?.trim();
+  if (!typed) return;
+  if (sameTaxId(organizationCompanyTaxId(org) ?? null, typed)) return;
+  const problem = taxIdProblem({ taxId: typed, country: billingCountry });
+  if (problem === null) return;
+  throw new HttpError(422, ERROR_CODES.ORDER_BILLING_TAX_ID_INVALID, 'Check the tax ID: the last digit does not match.', {
+    field: 'billingTaxId',
+    problem,
+  });
 }
 
 /** A basket with no claim, or a claim nothing can vouch for: no source, no exemption. */
@@ -757,7 +814,7 @@ export class OrderService {
       translate?: OrdersTranslate;
       /**
        * The `core` bundle (`_i18n`'s `adminI18nService`), from which the order
-       * e-mail takes its totals and address labels in the channel's language
+       * e-mail takes its totals and address labels in the order's language
        * (issue #2457). Absent, `email-components`' English or Polish.
        */
       translateCore?: OrdersTranslate;
@@ -885,6 +942,20 @@ export class OrderService {
     );
   }
 
+  /**
+   * How to pay, for the confirmation e-mail of an order that awaits a bank transfer (issue #3302);
+   * `null` for any other. Every copy of the e-mail carries it. Best effort like the send
+   * itself: with `invoices` off, or unable to answer, the e-mail says that the shop sends the details.
+   */
+  private async confirmationTransferDetails(order: Order): Promise<OrderTransferDetails | null> {
+    if (!orderAwaitsTransfer(order)) return null;
+    try {
+      return (await this.neighbours.orderTransferDetails()?.forOrder(order)) ?? { kind: 'sent_by_shop' };
+    } catch {
+      return { kind: 'sent_by_shop' };
+    }
+  }
+
   private async sendOrderConfirmation(order: Order): Promise<OrderEmailResult> {
     const emailContext = { orderId: order.id, code: 'order_confirmation' };
     if (!this.mailer) return orderEmailNotSent(undefined, emailContext, 'no_transport');
@@ -900,10 +971,14 @@ export class OrderService {
     // admin-editable template; otherwise fall through to the legacy builder.
     const sender = this.getTransactionalEmailSender?.();
     if (sender) {
-      const language = await orderEmailLanguage(em, order);
-      // Issue #2457 — the totals and address labels in the channel's language
+      const language = await orderEmailLanguage(em, order, customer.preferredLanguage);
+      // Issue #2457 — the totals and address labels in the order's language
       // and wording, as the in-code builder's sentences are below.
       const labels = await resolveOrderTotalsLabels(this.translateCore, language, order.salesChannelId);
+      const transfer = await this.confirmationTransferDetails(order);
+      const prose = transfer
+        ? await resolveOrderConfirmationProse(this.translate, language, order.salesChannelId)
+        : ORDER_CONFIRMATION_PROSE_EN;
       const rendererKey =
         this.paymentAdapters?.get(order.paymentMethodSnapshot.adapter ?? '')?.renderers?.email ?? null;
       const deliveryMethod =
@@ -921,6 +996,7 @@ export class OrderService {
             deliveryMethodSnapshot: order.deliveryMethodSnapshot,
             paymentMethodSnapshot: order.paymentMethodSnapshot,
             paymentRendererKey: rendererKey,
+            transfer,
             shippingRendererKey,
             subtotal: order.subtotal,
             taxTotal: order.taxTotal,
@@ -941,10 +1017,11 @@ export class OrderService {
         },
         this.orderConfirmationRenderers(),
         labels,
+        prose,
       );
       const messageId = `order_confirmation:${order.id}`;
       const meta = { kind: 'order_confirmation', orderId: order.id };
-      // The channel language is already resolved above for the variables, so it
+      // The order's language is already resolved above for the variables, so it
       // is handed to the helper rather than read a second time.
       const result = await sendOrderTransactionalEmail(em, sender, order, {
         orderId: order.id,
@@ -954,6 +1031,7 @@ export class OrderService {
         variables,
         meta,
         language,
+        buyerLanguage: customer.preferredLanguage,
       });
       if (this.confirmationRecipients) {
         let extra: string[] = [];
@@ -978,6 +1056,7 @@ export class OrderService {
             variables,
             meta,
             language,
+            buyerLanguage: customer.preferredLanguage,
           });
         }
       }
@@ -992,7 +1071,7 @@ export class OrderService {
       (await this.neighbours.deliveryMethodRead()?.findById(order.deliveryMethodId)) ?? null;
     const shippingRendererKey =
       this.shippingAdapters?.get(deliveryMethod?.adapter ?? '')?.renderers?.email ?? null;
-    const language = await orderEmailLanguage(em, order);
+    const language = await orderEmailLanguage(em, order, customer.preferredLanguage);
     // Spec 206 (FR-008 c) — the buyer's e-mail about an order on a channel:
     // that channel's wording, whatever request (or none) this runs in.
     const prose = await resolveOrderConfirmationProse(this.translate, language, order.salesChannelId);
@@ -1007,6 +1086,7 @@ export class OrderService {
           deliveryMethodSnapshot: order.deliveryMethodSnapshot,
           paymentMethodSnapshot: order.paymentMethodSnapshot,
           paymentRendererKey: rendererKey,
+          transfer: await this.confirmationTransferDetails(order),
           shippingRendererKey,
           subtotal: order.subtotal,
           taxTotal: order.taxTotal,
@@ -1380,20 +1460,11 @@ export class OrderService {
     // refused; the refusal is loud, and an audit six months later is not.
     const resolveTaxRate = this.resolveTaxRate;
     if (!resolveTaxRate) throw new MissingTaxAuthorityError();
-    const rateByType = new Map<string, number>();
-    for (const productType of new Set(
+    const rateByType = await taxRatesByProductType(
+      { vatStatus: input.vatStatus, country: input.taxCountry },
       items.map((it) => productById.get(it.productId)?.type ?? 'simple'),
-    )) {
-      const rate =
-        input.vatStatus === 'vat_payer'
-          ? await resolveTaxRate({
-              country: input.taxCountry,
-              productType,
-              vatStatus: input.vatStatus,
-            })
-          : 0;
-      rateByType.set(productType, rate);
-    }
+      resolveTaxRate,
+    );
     // Every product type in `items` seeded the map above, so a miss here is a
     // programming error rather than an unpriced line — and 0 is the only value
     // that cannot be mistaken for a resolved rate.
@@ -1623,8 +1694,9 @@ export class OrderService {
     // customer account and the status alone; `Cart` is `@CustomerScoped`, so
     // the tenant guard is on the customer and not on the organisation, and
     // `carts.organization_id` is nullable for a customer account that has none.
-    // Narrowing it would be a real change of behaviour for those rows and is
-    // not this conversion's to make.
+    // A basket of another Organization than the buyer's is not left out by the
+    // query but refused below by name (`assertCartOfOrganization`, issue #3375):
+    // left out, it would read as an empty cart.
     //
     // The basket previewed is the one of the channel previewed
     // (`specs/154-sales-channel-access/`), resolved the way placement resolves
@@ -1646,6 +1718,7 @@ export class OrderService {
     if (!cart || items.length === 0) {
       throw new HttpError(409, ERROR_CODES.CART_EMPTY, 'Cart is empty.');
     }
+    assertCartOfOrganization(cart, ctx.organizationId);
     // `specs/182-related-payers/` — the payer, vouched for as placement will (FR-064).
     const payer = req.payerOrganizationId
       ? await this.#vouchPayer(ctx, req.payerOrganizationId, req.billingAddressId, basketChannelId, cart)
@@ -2085,6 +2158,12 @@ export class OrderService {
        */
       atChannelDefaultLanguage?: boolean | undefined;
       /**
+       * Issue #3346 — the channel language an API request asked for: the one the order
+       * records and names its lines and methods in, without judging the lines in it (the
+       * API intake judges them at the channel's default). `languageTag` wins over it.
+       */
+      askedLanguage?: string | undefined;
+      /**
        * `specs/202-product-visibility-rules/` FR-091 (Q3 a) — admit every basket line whose
        * product only the channel's website rule leaves out, judged as if it were on the channel
        * (`ProductAvailabilityScope.admitRuleExcluded`). This module's own admin create path only.
@@ -2278,6 +2357,7 @@ export class OrderService {
         if (!cart || items.length === 0) {
           throw new HttpError(409, ERROR_CODES.CART_EMPTY, 'Cart is empty.');
         }
+        assertCartOfOrganization(cart, ctx.organizationId);
         // Defence in depth: by construction the read above answers this channel's
         // basket, so this refuses only a basket handed over from elsewhere. Its
         // assortment, its line prices and its promotions were all answered for
@@ -2352,6 +2432,18 @@ export class OrderService {
           },
           options?.languageTag ?? (options?.atChannelDefaultLanguage ? undefined : options?.language),
         );
+        // Issue #3346 — the language the order is placed in: recorded on it, and the one its
+        // products' and methods' names are stored in. The storefront request's; without one (an
+        // operator, an API key that asks for none, a job) the buyer's account language when the
+        // channel offers it, else the channel's default. Not always the language above, which the
+        // lines are judged in: an operator's order is judged at the channel's default (N2).
+        const placedLanguage = options?.languageTag
+          ? orderLanguage
+          : (options?.askedLanguage ??
+            accountMessageLanguage(
+              orderChannel,
+              (await this.neighbours.customerAccountRead.findById(ctx.customerAccountId))?.preferredLanguage,
+            ));
         //
         // `specs/202-product-visibility-rules/` FR-090 — the quote source is vouched **before** the
         // catalogue read, because the vouched quote decides which lines that read admits: a product
@@ -2388,8 +2480,31 @@ export class OrderService {
         const namesAtOrder = await this.#namesAt(
           catalogue.products.map((p) => p.id),
           orderChannel.id,
-          orderLanguage,
+          placedLanguage,
         );
+        // Issue #2556 — the same names in the channel's other languages, frozen beside them, and
+        // the packaging units'.
+        const channelLanguages = [...new Set([...orderChannel.languages, orderChannel.defaultLanguage])];
+        const unitIds = [...new Set(items.flatMap((item) => item.packagingUnitId ?? []))];
+        const unitNamesByLanguage = new Map<string, ReadonlyMap<string, string | null>>();
+        const namesByLanguage = new Map<string, ReadonlyMap<string, string>>();
+        for (const language of channelLanguages) {
+          if (unitIds.length > 0) {
+            unitNamesByLanguage.set(
+              language,
+              await this.neighbours.catalogProductAvailability.effectivePackagingUnitNames(unitIds, {
+                channelId: orderChannel.id,
+                languageCode: language,
+              }),
+            );
+          }
+          namesByLanguage.set(
+            language,
+            language === placedLanguage
+              ? namesAtOrder
+              : await this.#namesAt(catalogue.products.map((p) => p.id), orderChannel.id, language),
+          );
+        }
         // Issue #167 — owner ruling of 2026-11-02: a basket priced at a quote
         // whose validity has ended cannot be ordered; a new quote must be issued.
         // Before the minimums, because it is the buyer's real obstacle: a lapsed
@@ -2425,6 +2540,7 @@ export class OrderService {
         if (!delivery || !billing) {
           throw new HttpError(403, ERROR_CODES.ADDRESS_NOT_OWNED, 'Address does not belong to the caller organization.');
         }
+        assertBillingTaxId(org, req, payer !== null, billing.country);
 
         // The Organization's method allow-lists. The storefront catalogues list
         // only the allowed methods; this is the refusal behind that listing, for
@@ -2803,6 +2919,7 @@ export class OrderService {
           organizationId: ctx.organizationId,
           placedByCustomerAccountId: ctx.customerAccountId,
           salesChannelId: channel.id,
+          language: placedLanguage,
           // In the row the transaction commits, so every subscriber of
           // `order.created.v1` that re-reads the Order after the commit — the
           // quote desk's completion and CRM's linking both do — sees it at the
@@ -2868,13 +2985,16 @@ export class OrderService {
           deliveryMethodId: deliveryMethod.id,
           deliveryMethodSnapshot: {
             code: deliveryMethod.code,
-            name: this.anyValue(deliveryMethod.name),
+            name: pickMethodName(deliveryMethod.name, placedLanguage),
             cost: Number(deliveryMethod.cost),
           },
           paymentMethodId: paymentMethod.id,
           paymentMethodSnapshot: {
             code: paymentMethod.code,
-            name: this.anyValue(paymentMethod.name),
+            name: pickMethodName(paymentMethod.name, placedLanguage),
+            names: Object.fromEntries(
+              channelLanguages.map((language) => [language, pickMethodName(paymentMethod.name, language)]),
+            ),
             kind: paymentMethod.kind,
             adapter: paymentMethod.adapter,
             additionalPrice: paymentSurcharge,
@@ -3018,10 +3138,21 @@ export class OrderService {
               name: snapshotName,
               primaryAssetUrl: null,
             },
+            productNames: product
+              ? Object.fromEntries(
+                  [...namesByLanguage].map(([language, names]) => [language, names.get(product.id) || product.name]),
+                )
+              : null,
             ...(item.packagingUnitName && item.packagingUnitBaseQuantity != null
               ? {
                   packagingUnitSnapshot: {
                     name: item.packagingUnitName,
+                    names: Object.fromEntries(
+                      [...unitNamesByLanguage].map(([language, names]) => [
+                        language,
+                        (item.packagingUnitId && names.get(item.packagingUnitId)) || item.packagingUnitName!,
+                      ]),
+                    ),
                     baseQuantity: item.packagingUnitBaseQuantity,
                   },
                 }
@@ -3585,11 +3716,6 @@ export class OrderService {
       languageCode,
     });
     return new Map([...texts].map(([id, text]) => [id, text.name]));
-  }
-
-  private anyValue(blob: Record<string, string>): string {
-    const k = Object.keys(blob)[0];
-    return k ? (blob[k] ?? '') : '';
   }
 }
 

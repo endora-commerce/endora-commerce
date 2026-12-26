@@ -28,6 +28,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/debit-notes/:id/pdf` | admin (`invoices:read`) | Download the debit note's PDF, rendered on demand |
 | `GET /api/v1/orders/:id/invoices` | customer | The ready invoices of an order the customer may see |
 | `GET /api/v1/orders/:id/invoices/:invoiceId/pdf` | customer | Download one of them; `404 NOT_FOUND` until it is `ready` |
+| `GET /api/v1/orders/:id/transfer-details` | customer | How the buyer pays an order they placed with a bank transfer (see *Transfer details for the buyer*); `null` when it awaits no transfer of theirs |
 | `GET /api/v1/account/organization/invoices` | customer | The Organization's ERP-imported sale documents, with their attachments |
 | `GET /api/v1/orders/:id/invoice` | customer | Single-invoice download, registered by `orders`: the order's newest `ready` document of kind `invoice`, rendered from the invoice template. A proforma or a correction is never served here, so `404 INVOICE_NOT_READY` until an invoice is `ready`. Every other document is at `…/invoices/:invoiceId/pdf` |
 
@@ -43,7 +44,8 @@ manual issuance available. Issuance snapshots the order's lines into
 emits `invoice.corrected.v1`). With `invoices.email.send_on_issue` on (off by
 default) the invoice e-mail goes out, carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
-`attachment`). The PDF is not stored: every download is rendered from the
+`attachment`). The e-mail is written in the language of the order
+(`orderEmailLanguagePort` of `orders`). The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
 ### Unit prices and line values
@@ -54,6 +56,16 @@ quantity rounded half-up to two places once — the order line's own net. The PD
 column shows the unit price with its significant places, up to four (0,0125), and two when the third
 and fourth are zero; the value columns and the totals show two. A Polish invoice may state a unit
 price this precisely: the VAT Act names the unit net price without fixing its decimal places.
+
+### Transfer details for the buyer
+
+After a checkout paid by bank transfer, and on the order's page until it is paid, the shop says how
+to pay. It names the order's proforma when one is ready. Without one it shows the seller's account
+from `invoices.seller.company_data` of the order's sales channel (`bankAccount`, with `bankName` and
+`swift` when they are filled in) and gives the order's number as the title of the transfer. With no
+account filled in it says that the shop sends the details. Only the person who placed the order gets
+them, only while the order awaits payment and is not cancelled, and nothing else of the seller's
+data is in the reply. With this module off, the shop says that it sends the details.
 
 ### What a VAT invoice records as paid, and when it is not issued
 
@@ -373,6 +385,23 @@ difference as the **overpayment** (`overpayment` in the API, the
 *Overpayment* row on the admin screen, *Nadpłata* on the PDF — the label is a
 setting of the totals block, and the row can be hidden there).
 
+A correction that lowers the amount asks for no payment (issue #3282): its amount
+due is 0, and `reductionAmount` states by how much it lowers the amount, gross.
+Every correction the platform issues is one; an imported correction is one when its
+total is negative, and with a positive total it raises the amount and keeps its
+amount due. `correctedInvoice` names the corrected invoice: its number, issue date
+and, once recorded, its KSeF number. The admin screen links it and shows the
+reduction in place of *Paid* and *Amount due*. The stored amounts keep their
+values and signs.
+
+The PDF of such a correction prints, in the document's language, *Dotyczy faktury:
+… z dnia …* under the title, *Numer KSeF faktury korygowanej* once that number is
+recorded, and *Kwota zmniejszenia (na korzyść nabywcy)* in place of the paid,
+amount due, overpayment and total rows. The totals block's switches and labels for
+those rows do not apply to it. The wording says nothing of whether the money was
+already returned, so the document reads the same on every day. A correction issued
+before this wording keeps the print it was issued with (`correctionWording: null`).
+
 ## Orders paid by a related payer {#orders-paid-by-a-related-payer}
 
 An order placed with a related payer (the *Related payers* module) carries the payer's billing
@@ -526,7 +555,12 @@ nothing from a web address: a template that names its logo by URL is refused
 when it is saved, and one stored before that prints without a logo until the
 image is picked from the library.
 
-The KSeF number is printed exactly once: by a placed block that prints it, or
+A notes or footer block can print a correction's own values, with
+`{{var invoice.correctedNumber}}`, `{{var invoice.correctedIssuedAt}}`,
+`{{var invoice.correctedKsefNumber}}` and `{{var invoice.reduction}}`. They are empty
+on every other document and on a correction that keeps the earlier print.
+
+The document's own KSeF number is printed exactly once: by a placed block that prints it, or
 otherwise by the header.
 
 The former invoice-template administration API (`/api/v1/admin/invoice-templates*`)

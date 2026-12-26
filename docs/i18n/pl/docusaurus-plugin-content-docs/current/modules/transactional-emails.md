@@ -96,6 +96,13 @@ Edytor e-maili transakcyjnych (i newslettera) korzysta ze wspólnego `EmailEdito
   confirmation**). Potwierdzenie zamówienia udostępnia też opisane bloki szczegółów: Order ID,
   Billing/Shipping address, Summary, Applied discounts, Delivery method, Payment method (każdy
   dostępny tylko wtedy, gdy istnieje jego zmienna szablonu).
+- **Linki do produktów i kategorii.** `EmailProductCard`, `EmailProductGrid` i
+  `EmailCategoryGrid` zapisują produkt albo kategorię. Link powstaje przy wysyłce e-maila, dla
+  jego kanału sprzedaży i języka: z adresu *Storefront URL* kanału, prefiksu języka i klucza URL
+  w tym kanale. E-mail lub kampania bez kanału sprzedaży prowadzi do sklepu kanału domyślnego.
+  Produkt lub kategoria bez strony w tym sklepie jest pokazywana bez linku. Aby karta produktu
+  prowadziła gdzie indziej, wpisz pełny adres w polu **Link (override)**; puste pole oznacza
+  stronę tego produktu.
 - Bloki treści obejmują układ (`EmailSection`, `EmailRow`/`EmailColumn`, tabelę, odstęp, separator),
   tekst (`EmailText`, `EmailRichText`, nagłówki, wyróżnienie, stopkę i informacje prawne), media
   (`EmailImage`, `EmailLogo`), handel (`EmailProductCard`, `EmailOrderSummary` i opisane wyżej bloki
@@ -203,8 +210,8 @@ usuwa treści, nadpisań ani dostosowań dla kanałów. Wyłączony e-mail w chw
 `{ status: 'deactivated' }` i **nie jest wysyłana żadna wiadomość zastępcza**.
 
 E-maili potrzebnych do założenia konta lub odzyskania do niego dostępu w ogóle nie można wyłączyć:
-obecnie są to `email_verification`, `organization_invitation`, `customer_password_reset` i
-`customer_password_reset_by_admin`. Nie można też wyłączyć `newsletter_confirmation`, bez którego nie
+obecnie są to `email_verification`, `customer_email_verification`, `organization_invitation`,
+`customer_password_reset` i `customer_password_reset_by_admin`. Nie można też wyłączyć `newsletter_confirmation`, bez którego nie
 da się dokończyć zapisu do newslettera z podwójnym potwierdzeniem.
 Deklaracja znajduje się we wpisie
 rejestru modułu, do którego należy e-mail (`EmailDefaults.nonDeactivatable`), a nie na liście
@@ -245,6 +252,11 @@ konta, porównywany bez rozróżniania wielkości liter: odbiorca zostaje zastą
 anonimizacji, a temat, koperta i treść błędu serwera pocztowego są usuwane; identyfikator
 wiadomości, kod e-maila, status, powód, kanał sprzedaży, odwołanie do dokumentu i czas próby
 zostają. Każdy wyczyszczony zapis dostaje jeden wpis audytu `email_delivery.anonymized`.
+
+Zapis nie przechowuje ani wiadomości, ani jej linków i tokenów: nadawca wpisuje do koperty
+identyfikatory, a tam, gdzie jeden link to jedna wiadomość, nazywa ją skrótem. Inaczej działa
+sterownik konsolowy: zapisuje w logu serwera całe wiadomości, razem z linkami, więc nadaje się tylko
+do sklepu lokalnego albo demo bez prawdziwych danych klientów.
 
 ## Uprawnienia
 

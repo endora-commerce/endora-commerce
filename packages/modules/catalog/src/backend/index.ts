@@ -48,6 +48,7 @@ import type {
   CatalogQuickSearchPort,
   CatalogProductAvailabilityPort,
   CatalogProductUrlKeyReadPort,
+  CatalogStorefrontLinkPort,
   SeoProductMetaPort,
   SeoMetaOverrideReadPort,
   SeoProductMetaWritePort,
@@ -71,6 +72,7 @@ import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import {
   lazyEntityExtensionReads,
+  createStorefrontAddressResolver,
   lazyPort,
   type EntityExtensionReads,
   deferRequireAdmin,
@@ -107,6 +109,7 @@ import { ProductChannelScope } from './entities/product-channel-scope.entity.js'
 import { ProductContentValue } from './entities/product-content-value.entity.js';
 import { ProductUrlKey } from './entities/product-url-key.entity.js';
 import { CategoryUrlKey } from './entities/category-url-key.entity.js';
+import { CategoryFormerSlug } from './entities/category-former-slug.entity.js';
 import { CategoryUpgradeSlugRename } from './entities/category-upgrade-slug-rename.entity.js';
 import { ProductUrlRedirect } from './entities/product-url-redirect.entity.js';
 import { ProductEditorPreference } from './entities/product-editor-preference.entity.js';
@@ -123,6 +126,7 @@ import type { CustomFieldDefinitionApplyApi } from './commands/attribute-command
 import { CatalogAdminService } from './services/catalog-admin.service.js';
 import { CatalogBulkImportService } from './services/catalog-bulk-import.service.js';
 import { ProductAvailabilityService, type RuleExcludedSource } from './services/product-availability.service.js';
+import { StorefrontLinkService } from './services/storefront-link.service.js';
 import { ProductUrlKeyReadService } from './services/url-key-resolution.service.js';
 import {
   PRODUCT_PAGE_CHANGE_EVENTS,
@@ -1286,6 +1290,26 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  /** Issue #3269 — full product and category addresses in a channel's shop, for e-mails. */
+  ctx.di.providePort<CatalogStorefrontLinkPort>(
+    'catalogStorefrontLinkPort',
+    ctx
+      .asFunction(({ storefrontBaseUrl }: { storefrontBaseUrl: string }) => {
+        const settings = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
+        return new StorefrontLinkService({
+          channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+          urlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
+          availability: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
+          categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+          storefrontAddress: createStorefrontAddressResolver(
+            (salesChannelId) => settings.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            storefrontBaseUrl,
+          ),
+        });
+      })
+      .singleton(),
+  );
+
   ctx.di.providePort<CatalogPromoAttributePort>(
     'catalogPromoAttributePort',
     ctx
@@ -1801,6 +1825,7 @@ export function registerModule(ctx: ModuleContext): void {
    * Spec 202 (owner ruling 2026-11-30, FR-059, FR-061) — a membership change on a
    * channel a website rule governs also drops the listing and search reads
    * (`catalog:products`) once per batch; any other channel keeps their 60 s window.
+   * Issue #3212 — so does a change of a product's URL keys, at most once in 30 s.
    *
    * Feature 172 (FR-035) — a saved content attribute value announces
    * `product.content.updated.v1`, which joins the list: the next product page
@@ -1999,6 +2024,7 @@ export const entities = [
   BundleSlotOption,
   BundleSlot,
   Category,
+  CategoryFormerSlug,
   CategoryUpgradeSlugRename,
   CategoryUrlKey,
   GalleryItemLabel,

@@ -60,6 +60,8 @@ vi.mock('../../lib/api/orders', async () => {
   );
   return { ...actual, getMyOrder: async () => currentOrder };
 });
+const getOrderTransferDetails = vi.fn(async (): Promise<unknown> => ({ kind: 'sent_by_shop' }));
+vi.mock('../../lib/api/invoices', () => ({ getOrderTransferDetails }));
 vi.mock('../../components/analytics/EcommerceTrackers', () => ({
   PurchaseTracker: ({
     order: payload,
@@ -79,6 +81,30 @@ async function renderSuccessPage(): Promise<string> {
   });
   return renderToString(element as React.ReactElement);
 }
+
+describe('checkout success page — how to pay by transfer (issue #3291)', () => {
+  beforeEach(() => {
+    currentOrder = order;
+    getOrderTransferDetails.mockClear();
+  });
+
+  it('shows the account the API answers for the order', async () => {
+    getOrderTransferDetails.mockResolvedValueOnce({ kind: 'account', bankName: '', bankAccount: '00 1111', swift: '', title: 'ORD-4001-2026' });
+    expect(await renderSuccessPage()).toContain('00 1111');
+    expect(getOrderTransferDetails).toHaveBeenCalledWith('session-cookie', order.id);
+  });
+
+  it('says nothing of a transfer when the order awaits none', async () => {
+    getOrderTransferDetails.mockResolvedValueOnce(null);
+    expect(await renderSuccessPage()).not.toContain('bank transfer');
+  });
+
+  it('asks for nothing when the order is paid another way', async () => {
+    currentOrder = { ...order, paymentMethod: { id: 'p2', code: 'cod', name: {}, kind: 'pickup' } };
+    await renderSuccessPage();
+    expect(getOrderTransferDetails).not.toHaveBeenCalled();
+  });
+});
 
 describe('checkout success page — GA4 purchase conversion (issue #277)', () => {
   beforeEach(() => {

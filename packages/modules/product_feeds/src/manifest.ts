@@ -293,14 +293,42 @@ export const manifest = defineModuleManifest({
    * VALIDATION_FAILED` with an English `field: message` literal the envelope
    * never replaces. They are this module's first declared codes: the five older
    * `PRODUCT_FEED_*` codes stay with `catalog`, where the deleted prefix chain
-   * routed them, and this module raises them with no sentence. No tokens: each
-   * code is one refusal, and its values travel as scalar `details`.
+   * routed them, and this module raises them with no sentence. Those three
+   * carry no tokens: each is one refusal, and its values travel as scalar
+   * `details`.
    */
   errorCodes: [
     { code: 'PRODUCT_FEED_CURRENCY_NOT_OFFERED' },
     { code: 'PRODUCT_FEED_LANGUAGE_INACTIVE' },
     { code: 'PRODUCT_FEED_SLUG_TAKEN' },
     { code: 'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID' },
+    /**
+     * Issue #3271 — a feed schedule that can never run. Every raise carries the
+     * problem as its token (`CronExpressionProblemCode`), so the sentence names
+     * the field that is wrong.
+     */
+    {
+      code: 'PRODUCT_FEED_SCHEDULE_INVALID',
+      tokens: [
+        'invalid_cron_expression',
+        'minute_out_of_range',
+        'hour_out_of_range',
+        'day_of_month_out_of_range',
+        'month_out_of_range',
+        'weekday_out_of_range',
+        'minute_step_below_one',
+        'hour_step_below_one',
+        'day_of_month_step_below_one',
+        'month_step_below_one',
+        'weekday_step_below_one',
+        'minute_range_reversed',
+        'hour_range_reversed',
+        'day_of_month_range_reversed',
+        'month_range_reversed',
+        'weekday_range_reversed',
+        'date_never_occurs',
+      ],
+    },
   ],
   permissions: [
     {

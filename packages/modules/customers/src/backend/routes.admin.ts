@@ -7,6 +7,7 @@
 // the declarations and emits nothing: registering the plugin stays the host's
 // job, exactly as before.
 import type {} from '@fastify/cookie';
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
   blockCustomerRequestSchema,
@@ -52,7 +53,7 @@ import type { CustomerDeletionService } from './services/customer-deletion-servi
 import type { CustomerPresenceService } from './services/customer-presence-service.js';
 import type { AddressBookRetirementService } from './services/address-book-retirement-service.js';
 import type { ChannelUrlFacts, CustomerPasswordResetPort } from '@endora-commerce/contracts';
-import { storefrontPagePathFor } from '@endora-commerce/contracts';
+import { accountMessageLanguage, storefrontPagePathFor } from '@endora-commerce/contracts';
 import {
   serializeCustomerAddress,
   serializeOrganizationAddress,
@@ -156,6 +157,9 @@ export type ResolveModerationActor = (
   isPlatformAdmin: boolean;
 }>;
 
+/** The sales channel a storefront link is composed for. */
+export type CustomerLinkChannel = ChannelUrlFacts & { readonly id: string };
+
 export interface CustomersAdminDeps {
   /**
    * Feature 075 — `customer_accounts`' published read and lifecycle write,
@@ -208,12 +212,13 @@ export interface CustomersAdminDeps {
   mailer: EmailMailerPort;
   /** Issue #1295 — the reset e-mail's template sender; {@link mailer} is its fallback. */
   templateEmail?: TemplateEmailPort;
-  storefrontBaseUrl: string;
+  /** Where links to a channel's shop start (issue #3206). */
+  storefrontAddressFor: (salesChannelId: string | null) => Promise<string>;
   /**
-   * Feature 167 (FR-034) — the channel an admin-sent storefront link is composed for:
-   * a customer belongs to no channel, so the system-default one. Absent: no prefix.
+   * Feature 167 (FR-034), issue #3206 — the channel an admin-sent storefront link is composed
+   * for: the one `organizations` writes this Organization's e-mails on. Absent: no prefix.
    */
-  linkChannel?: () => Promise<ChannelUrlFacts | null>;
+  linkChannel?: (organizationId: string) => Promise<CustomerLinkChannel | null>;
   /**
    * Feature 055 — validates Customer custom-field values. It no longer
    * persists them: `customer_accounts` owns the row, so its lifecycle port
@@ -735,27 +740,32 @@ export async function registerCustomersAdminRoutes(
       // operator from the TenantContext, in one transaction. Counted in the
       // customer's reset throttle as a request by address is, so a 429 reaches
       // the operator from here and nothing is minted or sent.
-      const { rawToken } = await deps.passwordResetService.issueResetTokenForAccount(customer.id);
+      const { rawToken, recipientEmail } = await deps.passwordResetService.issueResetTokenForAccount(customer.id);
       if (rawToken) {
         // Feature 167 — the storefront's real reset page (`/password-reset/confirm`;
         // `/reset-password` was served by nothing), under the prefix of the
-        // channel's default language. Issue #1295 — the e-mail is the
-        // `customer_password_reset_by_admin` template, written in that same
-        // language, so the message and the page it opens agree.
-        const channel = deps.linkChannel ? await deps.linkChannel() : null;
+        // e-mail's language. Issue #1295 — the e-mail is the
+        // `customer_password_reset_by_admin` template. Both are in the customer's
+        // language while the channel offers it, else the channel's default
+        // (issue #3346), so the message and the page it opens agree.
+        const channel = deps.linkChannel ? await deps.linkChannel(customer.organizationId) : null;
+        const language = accountMessageLanguage(channel, customer.preferredLanguage);
         const path = storefrontPagePathFor({
           path: `/password-reset/confirm?token=${encodeURIComponent(rawToken)}`,
           channel,
+          requestedLanguage: language,
         });
-        const link = `${deps.storefrontBaseUrl.replace(/\/+$/, '')}${path}`;
+        const link = `${await deps.storefrontAddressFor(channel?.id ?? null)}${path}`;
         const sent = await sendAdminPasswordResetEmail(
           { templateEmail: deps.templateEmail, mailer: deps.mailer },
           {
             customerId: customer.id,
-            to: customer.email,
-            messageId: `admin-pwd-reset.${customer.id}.${rawToken.slice(0, 8)}`,
+            to: recipientEmail ?? customer.email,
+            // One message per token, named by its digest: the delivery log keeps the id.
+            messageId: `admin-pwd-reset.${customer.id}.${createHash('sha256').update(rawToken, 'utf8').digest('hex').slice(0, 16)}`,
             resetUrl: link,
-            language: channel?.defaultLanguage ?? null,
+            language,
+            salesChannelId: channel?.id ?? null,
           },
         );
         // Only the transport's refusal is named here. `logged` (issue #186) is the

@@ -350,6 +350,12 @@ export const ERROR_CODES = {
 
   // Organizations / customer accounts
   ORGANIZATION_TAX_ID_EXISTS: 'ORGANIZATION_TAX_ID_EXISTS',
+  /**
+   * Issue #3292 — 422, a new Polish tax id whose check digit does not match (`taxIdProblem`).
+   * `details: { field: 'taxId' | 'organization.taxId', problem: 'tax_id_checksum' }`. A stored id
+   * re-sent unchanged is never refused.
+   */
+  ORGANIZATION_TAX_ID_INVALID: 'ORGANIZATION_TAX_ID_INVALID',
   // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
   // 429 — the target's daily limit of join requests is reached.
   ORGANIZATION_JOIN_REQUEST_LIMIT: 'ORGANIZATION_JOIN_REQUEST_LIMIT',
@@ -516,6 +522,12 @@ export const ERROR_CODES = {
   ORGANIZATION_SUSPENDED: 'ORGANIZATION_SUSPENDED',
   ORDER_NOT_FOUND: 'ORDER_NOT_FOUND',
   ORDER_NOT_CANCELLABLE: 'ORDER_NOT_CANCELLABLE',
+  /**
+   * Issue #3292 — 422, a Polish tax id typed at checkout whose check digit does not match.
+   * `details: { field: 'billingTaxId', problem: 'tax_id_checksum' }`. The Organization's stored id,
+   * re-sent as the default, and a payer's id are never refused.
+   */
+  ORDER_BILLING_TAX_ID_INVALID: 'ORDER_BILLING_TAX_ID_INVALID',
   // Issue #86 — order-path refusals raised as `VALIDATION_FAILED` with an
   // English sentence until then.
   /**
@@ -755,6 +767,14 @@ export const ERROR_CODES = {
   RELATED_PAYER_REQUEST_LIMIT: 'RELATED_PAYER_REQUEST_LIMIT',
   /** 409 — the request was already decided, or decided concurrently (FR-045). */
   RELATED_PAYER_REQUEST_DECIDED: 'RELATED_PAYER_REQUEST_DECIDED',
+  /** 422 — the request or invitation names the sender's own tax ID. */
+  RELATED_PAYER_OWN_TAX_ID: 'RELATED_PAYER_OWN_TAX_ID',
+  /**
+   * 422 — issue #3292: a payer request or an invitation names a Polish tax ID whose last digit does
+   * not match the other nine. Checked from what was sent alone, before the daily limit and the tax-ID
+   * lookup, so it reveals nothing about who holds the number. `details: { field: 'taxId', problem }`.
+   */
+  RELATED_PAYER_TAX_ID_INVALID: 'RELATED_PAYER_TAX_ID_INVALID',
 
   // Staff announcements — `specs/212-staff-announcements/` (contracts/admin-api.md). The
   // spellings of `STAFF_ANNOUNCEMENT_ERROR_CODES`, declared by the module's manifest.
@@ -1457,6 +1477,14 @@ export const ERROR_CODES = {
   PRODUCT_FEED_SLUG_TAKEN: 'PRODUCT_FEED_SLUG_TAKEN',
   /** 422 — `product_feeds.taxonomy_fetch_cron` was given a value that is not a 5-field cron expression. */
   PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID: 'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID',
+  /**
+   * 400 — a feed's schedule can never run (issue #3271): a field out of range,
+   * a step below 1, a reversed range, a day no chosen month has, or not five
+   * numeric fields. `details.field` is `schedule.cron`, `details.code` the
+   * `CronExpressionProblemCode` naming what is wrong, `details.cronField`
+   * the cron field it is in.
+   */
+  PRODUCT_FEED_SCHEDULE_INVALID: 'PRODUCT_FEED_SCHEDULE_INVALID',
 
   /**
    * A price binding named a price list that does not exist. Named after the

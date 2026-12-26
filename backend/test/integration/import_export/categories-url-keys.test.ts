@@ -169,7 +169,19 @@ describe('214 T046 — the categories file writes URL keys through the one write
     expect(kept.name['en-US']).toBe('B renamed');
     await settle();
     expect(eventsFor(a)).toEqual(['category.updated.v1', 'category.url_keys.updated.v1']);
-    expect(eventsFor(b)).toEqual([]);
+    // Its key was refused; its name and order changed.
+    expect(eventsFor(b)).toEqual(['category.updated.v1']);
+  });
+
+  it('two categories swap keys in one file, through a third: each old key means its present holder (issue #3088)', async () => {
+    const a = await create(k('swap-x'));
+    const b = await create(k('swap-y'));
+    const { report } = await importCsv(['id,slug,parent_slug,sort_order,name_en', `${a},${k('swap-tmp')},,1,A`, `${b},${k('swap-x')},,1,B`, `${a},${k('swap-y')},,1,A`]);
+    expect(report.errors).toEqual([]);
+    expect(report.fieldErrors ?? []).toEqual([]);
+    expect([(await categoryBySlug(k('swap-y')))!.id, (await categoryBySlug(k('swap-x')))!.id]).toEqual([a, b]);
+    const former = await conn().execute(`select "slug", "category_id"::text from "category_former_slugs" where "slug" like ?`, [`${k('swap')}%`]);
+    expect(former).toEqual([{ slug: k('swap-tmp'), category_id: a }]);
   });
 
   it('an unknown id is a row error and the file applies nothing', async () => {
@@ -207,7 +219,7 @@ describe('214 T046 — the categories file writes URL keys through the one write
     expect(await categoryBySlug(k('alias'))).not.toBeNull();
   });
 
-  it('one audit entry with the key counts; category.url_keys.updated.v1 once per touched category', async () => {
+  it('one audit entry with the key counts; each event once per category whose keys and fields changed', async () => {
     const p = await create(k('ev-p'));
     const q = await create(k('ev-q'));
     await create(k('ev-holder'), [{ channelId: channel.id, key: k('ev-taken') }]);
@@ -223,8 +235,8 @@ describe('214 T046 — the categories file writes URL keys through the one write
     const entry = await lastImportEntry();
     expect(entry!.stateAfter).toMatchObject({ rows: 2, created: 0, updated: 2, urlKeys: { written: 3, skipped: 1 } });
     await settle();
-    expect(eventsFor(p)).toEqual(['category.url_keys.updated.v1']);
-    expect(eventsFor(q)).toEqual(['category.url_keys.updated.v1']);
+    expect(eventsFor(p)).toEqual(['category.updated.v1', 'category.url_keys.updated.v1']);
+    expect(eventsFor(q)).toEqual(['category.updated.v1', 'category.url_keys.updated.v1']);
   });
 
   it('more than 1 000 new keys in one file: the keys beyond the 1 000th are limit_reached field errors', async () => {

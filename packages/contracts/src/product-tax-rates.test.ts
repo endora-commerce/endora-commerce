@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { OrganizationTaxProfilePort } from './organizations.js';
 import type { TaxResolutionInput, TaxServicePort } from './taxes.js';
-import { createProductTaxRateResolver } from './product-tax-rates.js';
+import { createProductTaxRateResolver, createProductTypeRateReader, taxRatesByProductType } from './product-tax-rates.js';
 
 /**
  * Issue #436 — a basket's rates, resolved as placement resolves an order's.
@@ -66,5 +66,32 @@ describe('product tax rates', () => {
     const rates = await createProductTaxRateResolver(p)({ organizationId: ORG, productTypes: [] });
     expect(rates.size).toBe(0);
     expect(p.taxProfiles.taxProfileOf).not.toHaveBeenCalled();
+  });
+});
+
+/** Issue #3290 — placement asks the same rule with a buyer it already knows. */
+describe('taxRatesByProductType', () => {
+  it('asks once per class with the country it is given, and `PL` without one', async () => {
+    const p = ports(null);
+    const rateOf = createProductTypeRateReader(p.taxes);
+    const lines = ['simple', 'virtual', 'simple'];
+    expect([...(await taxRatesByProductType({ vatStatus: 'vat_payer', country: 'DE' }, lines, rateOf))]).toEqual([
+      ['simple', 0.23],
+      ['virtual', 0.08],
+    ]);
+    expect(p.taxRateFor.mock.calls.map(([input]) => input.country)).toEqual(['DE', 'DE']);
+    await taxRatesByProductType({ vatStatus: 'vat_payer', country: null }, ['simple'], rateOf);
+    expect(p.taxRateFor).toHaveBeenLastCalledWith({ country: 'PL', productType: 'simple', vatStatus: 'vat_payer' });
+  });
+
+  it('is 0 for every class of a buyer who is not a VAT payer, without asking', async () => {
+    const p = ports(null);
+    const rates = await taxRatesByProductType(
+      { vatStatus: 'vat_exempt', country: 'PL' },
+      ['simple', 'virtual'],
+      createProductTypeRateReader(p.taxes),
+    );
+    expect([...rates.values()]).toEqual([0, 0]);
+    expect(p.taxRateFor).not.toHaveBeenCalled();
   });
 });

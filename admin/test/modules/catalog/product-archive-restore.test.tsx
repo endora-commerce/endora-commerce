@@ -426,7 +426,7 @@ describe('ProductsBulkEditDialog — Set status and bulk Archive / Restore (FR-0
         fields: { archived: true },
       }),
     );
-    expect(onApplied).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onApplied).toHaveBeenCalledTimes(1));
     const heading = await screen.findByRole('heading', { name: tr('productsList.bulkEdit.archive.done', { count: 2 }) });
     // The confirm button unmounted with its step; focus moves to the outcome.
     await waitFor(() => expect(document.activeElement).toBe(heading));

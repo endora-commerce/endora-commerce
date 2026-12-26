@@ -26,7 +26,9 @@ import {
   AddressReconcileService,
   PENDING_ALL,
   ReconcileBaselineTracker,
+  RedisReconcileState,
   knownKey,
+  pendingChannel,
   type KnownAddressStore,
   type ReconcileState,
 } from './address-reconcile.js';
@@ -646,6 +648,73 @@ describe('address reconcile — the fast path and a deferred page (213 T086, S4)
     busy = false;
     await h.service.drain(TYPE);
     expect(h.automaticRules().map((r) => [r.sourcePath, r.targetEntityId])).toEqual([['/a', E1]]);
+  });
+
+  it('reads one channel when a change names it, once however many name it, and an inactive one not at all (issue #2966)', async () => {
+    const h = harness();
+    h.move(E1, address(E1, '/a'), address(E1, '/a', B));
+    h.move(E2, address(E2, '/b'));
+    await h.service.periodic();
+    h.move(E1, address(E1, '/a2'), address(E1, '/a2', B));
+    h.move(E2, address(E2, '/b2'));
+    await h.state.addPending(TYPE, [E2, pendingChannel(B), pendingChannel('gone')]);
+    h.calls.length = 0;
+    await h.service.drain(TYPE);
+    expect(h.calls).toEqual([`addressesOf:${E2}:true`, `listAddresses:${B}`]);
+    expect(h.automaticRules().map((r) => [r.salesChannelId, r.sourcePath])).toEqual([[A, '/b'], [B, '/a']]);
+    expect(h.state.pending.get(TYPE)?.size ?? 0).toBe(0);
+  });
+
+  it('reads two channels once each, and the whole type alone when it is asked for beside a channel (issue #2966)', async () => {
+    const h = harness();
+    h.move(E1, address(E1, '/a'));
+    await h.state.addPending(TYPE, [pendingChannel(A), pendingChannel(B)]);
+    await h.service.drain(TYPE);
+    expect(h.calls).toEqual([`listAddresses:${A}`, `listAddresses:${B}`]);
+    await h.state.addPending(TYPE, [pendingChannel(B), PENDING_ALL]);
+    h.calls.length = 0;
+    await h.service.drain(TYPE);
+    expect(h.calls).toEqual([`listAddresses:${A}`, `listAddresses:${B}`]);
+  });
+
+  it('puts back the channels a failed drain has not read, whichever read failed (issue #2966)', async () => {
+    const h = harness();
+    const list = h.source.listAddresses!;
+    h.source.listAddresses = async (channelId, cursor, limit) => {
+      if (channelId === B) throw new Error('owner read failed');
+      return list(channelId, cursor, limit);
+    };
+    await h.state.addPending(TYPE, [pendingChannel(A), pendingChannel(B)]);
+    await expect(h.service.drain(TYPE)).rejects.toThrow('owner read failed');
+    expect([...(h.state.pending.get(TYPE) ?? [])]).toEqual([pendingChannel(B)]);
+    h.source.addressesOf = async () => {
+      throw new Error('owner read failed');
+    };
+    await h.state.addPending(TYPE, [E1]);
+    await expect(h.service.drain(TYPE)).rejects.toThrow('owner read failed');
+    expect([...(h.state.pending.get(TYPE) ?? [])].sort()).toEqual([E1, pendingChannel(B)].sort());
+  });
+
+  it('keeps the channels apart in Redis: a worker of the release before reads every pending member as an id (issue #2966)', async () => {
+    const sets = new Map<string, Set<string>>();
+    const redis = {
+      sadd: async (key: string, ...members: string[]) => {
+        sets.set(key, new Set([...(sets.get(key) ?? []), ...members]));
+        return members.length;
+      },
+      spop: async (key: string, count: number) => {
+        const out = [...(sets.get(key) ?? [])].slice(0, count);
+        for (const member of out) sets.get(key)!.delete(member);
+        return out;
+      },
+    };
+    const state = new RedisReconcileState(redis as unknown as ConstructorParameters<typeof RedisReconcileState>[0], 't:');
+    await state.addPending(TYPE, [E1, pendingChannel(A), PENDING_ALL]);
+    expect([...sets.get(`t:reconcile-pending:${TYPE}`)!].sort()).toEqual([PENDING_ALL, E1]);
+    expect([...sets.get(`t:reconcile-pending-channels:${TYPE}`)!]).toEqual([A]);
+    expect((await state.popPending(TYPE, 10)).sort()).toEqual([PENDING_ALL, E1]);
+    expect(await state.popPending(TYPE, 10)).toEqual([pendingChannel(A)]);
+    expect(await state.popPending(TYPE, 10)).toEqual([]);
   });
 
   it('puts the popped ids back when a drain fails otherwise', async () => {

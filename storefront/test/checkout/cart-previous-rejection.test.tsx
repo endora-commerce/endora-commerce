@@ -166,3 +166,24 @@ describe('cart page — the rejection of the previous basket (issue #650)', () =
     expect(html).not.toContain('role="alert"');
   });
 });
+
+describe('cart page — the buyer changed organization (issue #3375)', () => {
+  const skipped = [{ productId: 'p-gone', productName: 'Retired bolt', reason: 'not_purchasable' as const }];
+  it.each([
+    ['en-US', 1, false, 'We moved the products in your cart; the prices and availability are those of your new organization.'],
+    ['pl-PL', 1, false, 'Produkty z koszyka przenieśliśmy; obowiązują dla nich ceny i dostępność nowej organizacji.'],
+    ['en-US', 0, false, 'The products in your previous cart cannot be bought there.'],
+    ['pl-PL', 0, false, 'Produktów z poprzedniego koszyka nie można w niej kupić.'],
+    ['en-US', 0, true, 'Your previous cart was made from a quote for your previous organization, so it was not moved.'],
+    ['pl-PL', 0, true, 'Poprzedni koszyk powstał z oferty dla poprzedniej organizacji, dlatego nie został przeniesiony.'],
+  ])('says in %s what came along (%i lines, quote: %s)', async (l, carriedLineCount, quoteLeftBehind, sentence) => {
+    locale = l;
+    cart = {
+      ...summary(carriedLineCount > 0 ? [line('1', 1)] : []),
+      previousOrganization: { carriedLineCount, quoteLeftBehind, skippedLines: quoteLeftBehind ? [] : skipped },
+    };
+    const html = await render();
+    expect(html).toContain(sentence);
+    expect(html.includes('Retired bolt')).toBe(!quoteLeftBehind);
+  });
+});

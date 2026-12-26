@@ -147,7 +147,8 @@ export function Imports(): ReactNode {
     },
     {
       id: 'undo',
-      header: <span className="sr-only">{t('imports.column.undo')}</span>,
+      header: t('imports.column.undo'),
+      headerHidden: true,
       className: 'text-right',
       render: (entry) => undoCell(entry),
     },
@@ -177,7 +178,7 @@ export function Imports(): ReactNode {
                     {result.conflicts.map((conflict) => (
                       <li key={conflict.ruleId}>
                         <Link to={`/url-redirects/${conflict.ruleId}`} className="font-mono text-xs text-primary hover:underline">
-                          {conflict.ruleId}
+                          {conflict.sourceDisplay}
                         </Link>
                       </li>
                     ))}

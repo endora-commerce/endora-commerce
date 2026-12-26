@@ -89,11 +89,33 @@ export function authorizedText(
   return tr('detail.authorizedBy', { at, name: rc.authorizedBy.name });
 }
 
+/**
+ * Whether the page offers the settlement form: for goods received, and for an
+ * off-platform case from its authorization until it is closed, whether or not
+ * goods were received (180 D-5).
+ */
+function isSettledHere(
+  rc: Pick<ReturnCaseDetail, 'statusCode' | 'offPlatform' | 'authorizedAt' | 'resolutionType'>,
+  terminal: boolean,
+): boolean {
+  return (
+    rc.statusCode === 'received' ||
+    (rc.offPlatform === true && rc.authorizedAt != null && rc.resolutionType == null && !terminal)
+  );
+}
+
 /** Returns / RMA case detail (feature 046, US2/US4/US5/US6). */
 export function ReturnDetail(): ReactNode {
   const t = useTranslation('core');
   const tr = useTranslation('returns');
   const { language } = useTranslationContext();
+  // Issue #3338 — every write of this screen answers to `returns:write`, and a link is
+  // offered only to an operator who may open what it leads to.
+  const { hasPermission } = useAuth();
+  const { isPresent } = useModulePresence();
+  const canWrite = hasPermission('returns:write');
+  const canOpenOrder = hasPermission('orders:read');
+  const canOpenInvoice = hasPermission('invoices:read') && isPresent('invoices');
   const consentHintId = useId();
   const correctionRequiredHintId = useId();
   const refundWarningId = useId();
@@ -128,6 +150,7 @@ export function ReturnDetail(): ReactNode {
   // Issue #311 — the rejection reason is asked for in a dialog, not `window.prompt()`.
   const [rejecting, setRejecting] = useState(false);
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
+  const actionsCardRef = useRef<HTMLDivElement>(null);
 
   const [commentBody, setCommentBody] = useState('');
   // `specs/180-off-platform-complaints/` D-16 — a new comment is internal until the
@@ -182,11 +205,7 @@ export function ReturnDetail(): ReactNode {
       const terminal = graph.statuses.some((s) => s.code === detail.statusCode && s.isTerminal);
       setStatusIsTerminal(terminal);
       setShipments(ship);
-      // 180 D-5 — an off-platform case is settled from its authorization until it
-      // is closed, whether or not goods were received.
-      const offPlatformOpen =
-        detail.offPlatform === true && detail.authorizedAt != null && detail.resolutionType == null && !terminal;
-      if (detail.statusCode === 'received' || offPlatformOpen) {
+      if (canWrite && isSettledHere(detail, terminal)) {
         const pf = await returnsClient.settlementPrefill(id);
         setPrefill(pf);
         // Feature 155 (owner ruling R1) — the stored approved amount, not the
@@ -208,14 +227,14 @@ export function ReturnDetail(): ReactNode {
       if (err instanceof ApiError) setError(err.envelope.error.message);
       else setLoadFailed(true);
     }
-  }, [id]);
+  }, [id, canWrite]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
   // Issue #1472 — the order by its number. Best effort: the order belongs to `orders`.
-  const orderId = rc?.orderId ?? null;
+  const orderId = canOpenOrder ? (rc?.orderId ?? null) : null;
   useEffect(() => {
     if (!orderId) return undefined;
     let live = true;
@@ -233,6 +252,8 @@ export function ReturnDetail(): ReactNode {
   }, [orderId]);
 
   useEffect(() => {
+    // Only the settlement form reads them.
+    if (!canWrite) return undefined;
     let live = true;
     returnsClient
       .refundPaymentMethods()
@@ -245,7 +266,7 @@ export function ReturnDetail(): ReactNode {
     return (): void => {
       live = false;
     };
-  }, []);
+  }, [canWrite]);
 
   const run = useCallback(
     async (fn: () => Promise<unknown>, ok: string, status: InlineStatusState): Promise<void> => {
@@ -275,7 +296,19 @@ export function ReturnDetail(): ReactNode {
     );
   }
 
-  const isNew = rc.statusCode === 'new';
+  // Issue #3338 — like *Move to …*, *Authorize* and *Reject* follow the configured graph.
+  const mayMoveTo = (code: string): boolean => transitions.some((transition) => transition.toStatusCode === code);
+  const canAuthorize = rc.statusCode === 'new' && mayMoveTo('authorized');
+  const canReject = mayMoveTo('rejected');
+  // A rejection is made with *Reject*, which asks for the reason, and a case the
+  // settlement form is open for is resolved by settling it: a plain move to
+  // `resolved` refunds nothing, tells the customer nothing and leaves no way back.
+  const settledHere = isSettledHere(rc, statusIsTerminal);
+  const plainMoves = transitions.filter(
+    ({ toStatusCode }) => toStatusCode !== 'rejected' && !(toStatusCode === 'resolved' && settledHere),
+  );
+  const hasGuestActions =
+    rc.guest && !rc.personalDataErasedAt && (canWrite || hasPermission('returns:erase_personal_data'));
   // Issue #1815 — the case's status in the admin's language; the read's `statusLabel`
   // is the default name, kept for a status the graph no longer holds.
   const currentStatus = statuses.find((s) => s.code === rc.statusCode);
@@ -452,7 +485,7 @@ export function ReturnDetail(): ReactNode {
               </Badge>
               {tr('detail.noOrder')}
             </span>
-          ) : rc.orderId ? (
+          ) : rc.orderId && canOpenOrder ? (
             <Link to={`/orders/${rc.orderId}`} className="underline underline-offset-2">
               {orderNumber ? tr('detail.order', { number: orderNumber }) : tr('detail.orderUnnamed')}
             </Link>
@@ -465,21 +498,24 @@ export function ReturnDetail(): ReactNode {
           <AlertDescription>{error ?? tr('detail.loadFailed')}</AlertDescription>
         </Alert>
       )}
-      {/* Actions */}
-      <Card data-actions-card="">
+      {/* Actions — none of them for an operator who may only read the case (#3338). */}
+      {(canWrite || hasGuestActions) && (
+      <Card data-actions-card="" ref={actionsCardRef} tabIndex={-1} className="focus:outline-none">
         <CardHeader>
           <CardTitle>{tr('detail.actions')}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-2">
-          {isNew && (
+          {canWrite && canAuthorize && (
             <Button size="sm" onClick={() => void run(() => returnsClient.authorize(id), tr('detail.authorizedInfo'), actionsStatus)}>
               {tr('detail.authorize')}
             </Button>
           )}
-          <Button ref={rejectButtonRef} variant="destructive" size="sm" onClick={() => setRejecting(true)}>
-            {tr('reject.action')}
-          </Button>
-          {transitions.map((transition) => {
+          {canWrite && canReject && (
+            <Button ref={rejectButtonRef} variant="destructive" size="sm" onClick={() => setRejecting(true)}>
+              {tr('reject.action')}
+            </Button>
+          )}
+          {canWrite && plainMoves.map((transition) => {
             const target = statuses.find((s) => s.code === transition.toStatusCode);
             const status = target ? returnStatusName(target, language) : transition.toStatusCode;
             return (
@@ -499,7 +535,10 @@ export function ReturnDetail(): ReactNode {
               </Button>
             );
           })}
-          {rc.guest && !rc.personalDataErasedAt && (
+          {canWrite && transitions.length === 0 && !hasGuestActions && (
+            <p className="text-sm text-muted-foreground">{tr('detail.noActions')}</p>
+          )}
+          {hasGuestActions && (
             <GuestCaseActions
               rc={rc}
               onDone={async (message) => {
@@ -512,6 +551,7 @@ export function ReturnDetail(): ReactNode {
           <InlineStatus {...actionsStatus.props} />
         </CardContent>
       </Card>
+      )}
 
       {rejecting && (
         <RejectReturnDialog
@@ -523,6 +563,10 @@ export function ReturnDetail(): ReactNode {
             setError(null);
             await refresh();
             actionsStatus.show(tr('reject.rejectedInfo'));
+            // A rejected case is not rejected again: its button is gone, so focus stays on the card.
+            requestAnimationFrame(() => {
+              if (!rejectButtonRef.current) actionsCardRef.current?.focus();
+            });
           }}
         />
       )}
@@ -975,16 +1019,20 @@ export function ReturnDetail(): ReactNode {
             ) : settlement?.correctiveInvoice?.issued ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{t('returns.detail.correctiveInvoice.issued')}</Badge>
-                <Button asChild variant="outline" size="sm">
-                  <Link to={`/invoices/${settlement.correctiveInvoice.invoiceId}`}>
-                    {settlement.correctiveInvoice.number}
-                  </Link>
-                </Button>
+                {canOpenInvoice ? (
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={`/invoices/${settlement.correctiveInvoice.invoiceId}`}>
+                      {settlement.correctiveInvoice.number}
+                    </Link>
+                  </Button>
+                ) : (
+                  <span>{settlement.correctiveInvoice.number}</span>
+                )}
               </div>
             ) : rc.correctiveInvoice?.outcome === 'issued' ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{t('returns.detail.correctiveInvoice.issued')}</Badge>
-                {rc.correctiveInvoice.invoiceId && (
+                {rc.correctiveInvoice.invoiceId && canOpenInvoice && (
                   <Button asChild variant="outline" size="sm">
                     <Link to={`/invoices/${rc.correctiveInvoice.invoiceId}`}>
                       {t('returns.detail.correctiveInvoice.open')}
@@ -1058,7 +1106,7 @@ export function ReturnDetail(): ReactNode {
                     <TableCell>{tr(`shipments.status.${s.status}`)}</TableCell>
                     <TableCell>{s.externalReference ?? '—'}</TableCell>
                     <TableCell className="text-right">
-                      {s.status === 'pending' && s.direction === 'inbound' && (
+                      {canWrite && s.status === 'pending' && s.direction === 'inbound' && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -1073,6 +1121,7 @@ export function ReturnDetail(): ReactNode {
               </TableBody>
             </Table>
           )}
+          {canWrite && (
           <div className="flex flex-wrap items-center gap-3">
             <Button
               variant="outline"
@@ -1083,6 +1132,7 @@ export function ReturnDetail(): ReactNode {
             </Button>
             <InlineStatus {...shipmentsStatus.props} />
           </div>
+          )}
         </CardContent>
       </Card>
 
@@ -1115,6 +1165,8 @@ export function ReturnDetail(): ReactNode {
             </ul>
           )}
           {rc.comments.length === 0 && <p className="text-sm text-muted-foreground">{tr('comments.none')}</p>}
+          {canWrite && (
+          <>
           <div className="space-y-1">
             <Label htmlFor={commentBoxId}>{tr('comments.newComment')}</Label>
             <Textarea
@@ -1173,6 +1225,8 @@ export function ReturnDetail(): ReactNode {
             </Button>
             <InlineStatus {...commentsStatus.props} />
           </div>
+          </>
+          )}
         </CardContent>
       </Card>
     </div>

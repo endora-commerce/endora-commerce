@@ -204,6 +204,12 @@ interface FileShadowCandidate {
   address: NewlyLiveCategoryAddress;
 }
 
+/** The fields besides the URL keys a categories file can change, as one comparable text. */
+function announcedFields(category: Category): string {
+  const name = Object.entries(category.name).sort(([a], [b]) => (a < b ? -1 : 1));
+  return JSON.stringify([name, category.parentCategoryId ?? null, category.sortOrder, category.isActive]);
+}
+
 /**
  * Ruling OQ-4a (`contracts/csv-format.md` § *Warnings*) — the report's `url_key_shadows_redirect`
  * warnings: each candidate a rule sits at, unless its cell was not written (a `fieldErrors` entry)
@@ -556,6 +562,11 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
         const keyCounts = { written: 0, skipped: 0, fresh: 0 };
         /** Category id → whether its Global key changed, for every category whose keys changed. */
         const touched = new Map<string, boolean>();
+        /**
+         * What each existing category the file names held before it, for the comparison after the rows;
+         * `null` once somebody else is found to have changed it meanwhile (issue #3326).
+         */
+        const heldBefore = new Map<Category, string | null>(plans.flatMap(({ target }) => (target ? [[target, announcedFields(target)] as const] : [])));
         const keyOptions = () => ({
           mode: 'integration' as const,
           limit: Math.max(0, CATEGORY_URL_KEYS_PER_RUN_MAX - keyCounts.fresh),
@@ -582,6 +593,7 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
           if (writes.length > 0) {
             // Keys first: the writer re-reads the category under its lock, so the row's other fields
             // are assigned after it.
+            const held = announcedFields(category);
             let effects;
             try {
               effects = await this.categoryUrlKeys.lockAndCheck(em, category.id, writes, keyOptions());
@@ -592,6 +604,9 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
               return refuse(index, `${error.code}: ${error.message}`, error.code);
             }
             record(index, writes, effects.outcomes);
+            // The re-read differs: a save landed after the file was read, so what the file held then
+            // no longer tells whether it changes the category. It is announced whatever the rows do.
+            if (heldBefore.has(category) && announcedFields(category) !== held) heldBefore.set(category, null);
             if (effects.changed) touched.set(category.id, (touched.get(category.id) ?? false) || effects.slugChanged);
             // A later row naming the category reads its keys as this row left them.
             ownKeys.set(
@@ -642,12 +657,24 @@ export class CatalogBulkImportService implements CatalogBulkImportPort {
           }
         }
 
-        // Feature 214 (`contracts/ports-and-events.md` §5) — once per category whose keys changed,
-        // buffered by the bus to the commit; `category.updated.v1` too beside a Global key change.
+        const payloadOf = (categoryId: string) => ({ eventId: randomUUID(), occurredAt: new Date().toISOString(), categoryId });
+        // Issue #3319 — `category.created.v1` once per category the file created, as
+        // `category.create` announces it. Later rows on it are part of the creation. Like every
+        // event here it is buffered by the bus to the commit.
+        for (const categoryId of createdIds) this.scoped?.eventBus?.emit('category.created.v1', payloadOf(categoryId));
+        // Feature 214 (`contracts/ports-and-events.md` §5) — once per category whose keys changed;
+        // `category.updated.v1` too beside a Global key change.
         for (const [categoryId, slugChanged] of touched) {
-          const payload = () => ({ eventId: randomUUID(), occurredAt: new Date().toISOString(), categoryId });
-          this.scoped?.eventBus?.emit('category.url_keys.updated.v1', payload());
-          if (slugChanged) this.scoped?.eventBus?.emit('category.updated.v1', payload());
+          this.scoped?.eventBus?.emit('category.url_keys.updated.v1', payloadOf(categoryId));
+          if (slugChanged) this.scoped?.eventBus?.emit('category.updated.v1', payloadOf(categoryId));
+        }
+        // Issue #3312 — and `category.updated.v1` once per existing category whose name, parent,
+        // order or visibility the file changed, as an edit in the admin panel announces it. Compared
+        // with what the category held before the first row, so a row that changes nothing is silent;
+        // a category somebody else saved during the run is always announced (issue #3326).
+        for (const [category, before] of heldBefore) {
+          if (touched.get(category.id) === true || announcedFields(category) === before) continue;
+          this.scoped?.eventBus?.emit('category.updated.v1', payloadOf(category.id));
         }
 
         return {

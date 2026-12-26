@@ -191,8 +191,8 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
     try {
       locale = 'pl-PL';
       const pl = await renderDetail();
-      // Widget × 2: requested 10, agreed 9, line total 18 — every figure as money.
-      expect(pl).toMatch(/Widget 2 10,00\s*zł 9,00\s*zł 18,00\s*zł/);
+      // Widget × 2: requested 10, agreed 9, line total 18 — every figure as money, first the line a narrow table shows.
+      expect(pl).toMatch(/Widget\s*2 × 9,00\s*zł netto\s*Cena żądana netto: 10,00\s*zł 2 10,00\s*zł 9,00\s*zł 18,00\s*zł/);
       expect(pl).toContain('· Opiekun handlowy');
       expect(pl).toContain('· Administrator platformy');
       // A role an operator named is their own wording and passes through.
@@ -203,7 +203,7 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
       locale = 'en-US';
       const en = await renderDetail();
       // Issue #3222 — amounts in the page's language.
-      expect(en).toMatch(/Widget 2 PLN\s*10\.00 PLN\s*9\.00 PLN\s*18\.00/);
+      expect(en).toMatch(/Widget\s*2 × PLN\s*9\.00 net\s*Requested price net: PLN\s*10\.00 2 PLN\s*10\.00 PLN\s*9\.00 PLN\s*18\.00/);
       expect(en).toContain('· Sales representative');
       expect(en).toContain('· Platform administrator');
     } finally {

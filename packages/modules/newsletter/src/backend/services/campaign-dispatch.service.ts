@@ -169,11 +169,12 @@ export class NewsletterCampaignDispatchService {
       this.deps.resolveEmailBranding,
       this.deps.resolveDefaultChannelId,
     );
-    const rendered = this.deps.content.render({
+    const rendered = await this.deps.content.render({
       subject: campaign.subject,
       content: campaign.content,
       ...(branded.accentColor !== undefined ? { accentColor: branded.accentColor } : {}),
       language: campaign.language,
+      salesChannelId: campaign.salesChannelId,
       ...(this.deps.resolveEmbeds ? { embeds: await this.deps.resolveEmbeds(campaign.language) } : {}),
       context: {
         variables: branded.variables,

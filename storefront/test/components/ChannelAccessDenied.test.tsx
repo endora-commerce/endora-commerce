@@ -113,7 +113,8 @@ for (const path of [
 }
 const nothing = (): null => null;
 const through = ({ children }: { children?: ReactNode }): ReactNode => children;
-vi.mock('../../components/Header', () => ({ Header: nothing }));
+const header = vi.fn((_props: { signInRequired?: boolean }): ReactNode => null);
+vi.mock('../../components/Header', () => ({ Header: (props: { signInRequired?: boolean }) => header(props) }));
 const footer = vi.fn((_props: { newsletter?: ReactNode }): ReactNode => null);
 vi.mock('../../components/Footer', () => ({ Footer: (props: { newsletter?: ReactNode }) => footer(props) }));
 vi.mock('../../components/mobile/MobileTabBar', () => ({ MobileTabBar: nothing }));
@@ -126,7 +127,7 @@ vi.mock('../../components/RouteTransition', () => ({ RouteTransition: through })
 vi.mock('../../components/NavigationFeedback', () => ({ NavigationFeedback: nothing }));
 vi.mock('../../components/CartMergeToast', () => ({ CartMergeToast: nothing }));
 vi.mock('../../components/checkout/CheckoutHeader', () => ({ CheckoutHeader: nothing }));
-vi.mock('../../components/HeaderSwitch', () => ({ HeaderSwitch: nothing }));
+vi.mock('../../components/HeaderSwitch', () => ({ HeaderSwitch: ({ full }: { full: ReactNode }) => full }));
 vi.mock('../../components/BlockRenderScope', () => ({ BlockRenderScope: through }));
 vi.mock('../../lib/dictionary/DictionaryProvider', () => ({ DictionaryProvider: through }));
 vi.mock('../../components/analytics/GoogleAnalytics', () => ({ GoogleAnalytics: nothing }));
@@ -270,6 +271,27 @@ describe('the root layout', () => {
     expect(await renderLayout()).not.toContain('PUSH-OPT-IN');
     state.anonymousAccess = true;
     expect(await renderLayout()).toContain('PUSH-OPT-IN');
+  });
+
+  // Issue #3270 — the header then leaves out the comparison read the store would refuse.
+  it('tells the header that a visitor of a closed store has to sign in, and nobody else', async () => {
+    const required = async (): Promise<unknown> => {
+      await renderLayout();
+      return header.mock.calls.at(-1)![0].signInRequired;
+    };
+    expect(await required()).toBe(false);
+    state.session = null;
+    expect(await required()).toBe(true);
+    state.anonymousAccess = true;
+    expect(await required()).toBe(false);
+  });
+
+  it('counts a session that has ended as signed out', async () => {
+    state.me = async () => {
+      throw new StorefrontApiError(401, 'UNAUTHENTICATED', 'expired');
+    };
+    await renderLayout();
+    expect(header.mock.calls.at(-1)![0].signInRequired).toBe(true);
   });
 
   describe('hands the footer its newsletter form', () => {

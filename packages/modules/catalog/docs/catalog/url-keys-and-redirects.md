@@ -34,6 +34,11 @@ product only while `seo` is on. A key replaced in one language only is different
 language of the channel still uses it, it leads to the product's address in the requested language,
 as a temporary redirect, with `seo` on or off.
 
+Once every language of the channel has a key of its own, no page answers at the Channel key any
+more. Like a replaced Global key, it is then a former address and leads to the product in every
+language of the channel while `seo` is on, whether the languages were changed together or one after
+another. The Channel key itself stays the product's, so no other product of the channel can use it.
+
 A rule of *URL redirects* (`url_redirects`) on a product's old address answers
 before the product's own redirect, because the storefront applies those rules before any page. The
 rule list shows the products' redirects read-only, as *Kept by products and blog*. The two are
@@ -109,6 +114,29 @@ language:
 - a key of no product there, and a product that is not available to the caller there, answer the
   same `404 PRODUCT_NOT_FOUND`; an archived product answers `410 PRODUCT_ARCHIVED`.
 
+Some product addresses are first redirected to a language. On a sales channel whose default language
+carries a path prefix, an address without one — such as the `x-default` address `/p/<key>` — is sent
+to a language chosen from the visitor's language cookie or `Accept-Language`. On a channel whose
+default language carries none, `/pl/p/<key>` with that language's prefix is sent to `/p/<key>`. An
+address with `?lang=`, a prefix in upper case and a prefix that several languages of the channel
+share are redirected too. Before each such redirect the reference storefront asks the resolve about
+the key in the language it leads to: when the answer is a redirect with `permanent: true`, the visitor goes
+straight to the product's address in that language with one **308**, rather than to the language first
+and then to the product. This answer is never kept by a shared cache. Any other answer, or none
+within half a second, leaves the language redirect as it was. An address that needs no language
+redirect is not asked about here.
+
+The storefront remembers for a minute that a key has no such redirect for anonymous visitors, so a
+key renamed in that minute takes two redirects until it is over. After three failures in a row it does
+not ask for five seconds. While `seo` is off, a former key is sent to the language, where it is not
+found.
+
+Categories, search results and the home page link a product's new address as soon as its key is
+changed. During an import that changes many keys the storefront reads these lists again at most once
+in 30 seconds, and once more after the import ends. This needs `STOREFRONT_BASE_URL` and
+`REVALIDATE_SECRET` in every backend process that writes products. Without them a list keeps the old
+address for a minute, and its first visitor after that can still get it.
+
 `GET /api/v1/catalog/products/:idOrSlug` accepts an id, a current key at the request's channel and
 language, or a product's Global key — never a redirect. The product detail carries
 `paths: { canonical, alternates, xDefault }`: the page's URL at the request's channel and language,
@@ -181,7 +209,7 @@ before, one per parent — and equals no other category's Channel or Channel × 
 Channel or Channel × language key belongs to at most one category per sales channel, across all
 the channel's languages, and never equals another category's Global key. A key is lower-case kebab
 case, at most 160 characters; it is normalised (Unicode NFC, then lower case) before it is checked.
-A deleted category releases all of its keys.
+A deleted category releases all of its keys, its earlier Global keys included.
 
 **Upgrading.** The upgrade that introduced these rules renamed any live category whose slug broke
 them: a duplicate that the storefront could not reach became `<parent slug>-<slug>` (or `-2`, `-3`
@@ -354,8 +382,8 @@ sales channel and in every language, because the slug was served everywhere befo
   category by its old spelling, and are not rewritten. The category tree lists a category's former
   spellings as `formerSlugs`, and the category blocks, `filter[category]` and the editors' category
   pickers accept them, exactly spelled. **Disable** below does not change that: it stops the old
-  address, not the choice an editor made. A category whose Global key you change yourself is a
-  different case: a block that chose it by the earlier key loses it.
+  address, not the choice an editor made. A Global key you change yourself is kept in the same way;
+  see [When a category key changes](#when-a-category-key-changes).
 
 The editor lists them under **Former spellings (upgrade)**, each with the address it leads to on
 every channel. With `catalog:write`, **Disable** switches one off at once, without Save, after a
@@ -386,6 +414,25 @@ before keep working. A sales channel that stops showing the category, or shows i
 
 Such a rule is a rule at the old address like any other: giving that address to another category
 asks first, as the next section describes, and the new category is then served there.
+
+**Blocks keep the category.** Page Builder pages and e-mails store a category by its Global key.
+When that key changes — in the editor, through the API, by an import or by an integration — the
+catalog records the earlier one, in the same transaction, whether URL redirects is on or off. The
+category tree lists it in `formerSlugs`, and the category blocks, `filter[category]` and the
+editors' category pickers keep finding the category by it.
+
+- An earlier key is **not an address**: what `/c/<earlier key>` answers is described above and does
+  not change.
+- A key that a category has now always wins. When another category takes an earlier key, or the
+  category takes its own back, the record goes, and the key means the category that has it.
+- Deleting a category removes its earlier keys; a block that names one then shows what it shows for
+  a missing category.
+- Only the Global key is recorded. Blocks never store a Channel or Channel × language key.
+- Changes made **before the upgrade to 0.118.0** are not covered: nothing recorded those keys. In
+  the Page Builder, the category field of such a block shows the bare old key where the category's
+  name should be. Choose the category again there; or, if many blocks name the same old key and no
+  other category has it, set the category's Global key back to it, save, and then set the new key
+  again. The second change records the old key, and all of those blocks find the category.
 
 ### A new key at a redirect rule's address {#a-new-key-at-a-redirect-rules-address}
 

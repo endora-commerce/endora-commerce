@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { tForLocale } from '../../lib/i18n/messages';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
+import { format } from '../../lib/i18n/format';
 
 /**
  * Checkout Success Page panel (feature 036, US1). Presentational + pure so it
@@ -16,6 +17,13 @@ export interface SuccessPanelProps {
   paymentKind: 'bank_transfer' | 'pickup' | 'credit_limit' | 'gateway' | string;
   /** Active storefront locale; resolves the PL/EN copy. */
   locale: string;
+  /** How to pay by bank transfer (`TransferDetails`), for an order that awaits one. */
+  transfer?: ReactNode;
+  /**
+   * The related payer's name when one pays for the order (`order.payer`): its credit limit is
+   * the one drawn on, not the buyer's (issue #3382). `null` when the buyer pays.
+   */
+  payerName?: string | null;
 }
 
 export function SuccessPanel({
@@ -23,6 +31,8 @@ export function SuccessPanel({
   orderId,
   paymentKind,
   locale,
+  transfer = null,
+  payerName = null,
 }: SuccessPanelProps): ReactNode {
   const t = tForLocale(locale);
   return (
@@ -33,10 +43,14 @@ export function SuccessPanel({
         <strong>{businessId}</strong>. {t('checkout.success.confirmationSent')}
       </p>
 
-      {paymentKind === 'bank_transfer' ? <p>{t('checkout.success.bankTransferHint')}</p> : null}
+      {transfer}
       {paymentKind === 'pickup' ? <p>{t('checkout.success.pickupHint')}</p> : null}
       {paymentKind === 'credit_limit' ? (
-        <p>{t('checkout.success.creditLimitHint')}</p>
+        <p>
+          {payerName
+            ? format(t('checkout.success.payerCreditLimitHint'), { payer: payerName })
+            : t('checkout.success.creditLimitHint')}
+        </p>
       ) : null}
 
       <p className="b2b-auth__hint">

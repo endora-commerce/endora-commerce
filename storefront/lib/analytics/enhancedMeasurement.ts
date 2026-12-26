@@ -1,6 +1,6 @@
 'use client';
 
-import { trackGaEvent } from './gtag';
+import { pageLocationOf, trackGaEvent } from './gtag';
 
 /**
  * GA4 **Enhanced Measurement** replicated for pure server-side mode (feature
@@ -107,7 +107,7 @@ function formParams(form: HTMLFormElement): Record<string, string> {
   return {
     form_id: form.id || '',
     form_name: form.getAttribute('name') || '',
-    form_destination: form.action || '',
+    form_destination: form.action ? pageLocationOf(form.action) : '',
   };
 }
 

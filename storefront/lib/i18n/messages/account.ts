@@ -185,6 +185,8 @@ export const account = defineMessages({
     'account.payers.scope.one': 'One billing address',
     'account.payers.terms.buyer': 'Our prices',
     'account.payers.terms.payer': 'The payer’s prices',
+    'account.payers.payeeTerms.buyer': 'The buyer’s prices',
+    'account.payers.payeeTerms.payer': 'Our prices',
     'account.payers.requestState.pending': 'Pending',
     'account.payers.requestState.active': 'Accepted',
     'account.payers.requestState.rejected': 'Rejected',
@@ -196,7 +198,10 @@ export const account = defineMessages({
     'account.payers.done.rejected': 'The request was rejected.',
     'account.payers.done.revoked': 'The payer link was revoked.',
     'account.payers.error.limit': 'Your organization has sent as many requests as it may today. Try again tomorrow.',
+    'account.payers.error.taxIdChecksum': 'Check the tax ID: the last digit does not match.',
     'account.payers.error.decided': 'This has already been decided.',
+    'account.payers.error.linked': 'These two companies are already linked, so there is nothing to accept. You can reject the request.',
+    'account.payers.error.ownTaxId': 'This is the tax ID of your own company. Enter the tax ID of the other company.',
     'account.payers.error.invalid': 'Check the tax ID and the e-mail address and try again.',
     'account.payers.error.failed': 'That did not work. Try again.',
     'account.payers.incomingInvitations.heading': 'Payers offering to pay for our orders',
@@ -237,6 +242,12 @@ export const account = defineMessages({
     'account.profile.heading': 'Your profile',
     'account.profile.verified': '(verified)',
     'account.profile.unverified': '(unverified)',
+    'account.profile.verification.hint':
+      'Open the link in our verification email to confirm this address. You can use your account in the meantime.',
+    'account.profile.verification.resend': 'Send again',
+    'account.profile.verification.sent':
+      'We are sending a new link to {email}. If it does not arrive, check your spam folder. Only the newest link works. After several requests, wait at least an hour before the next one.',
+    'account.profile.verification.error': 'The message could not be sent. Try again.',
     'account.profile.twoFactor': 'Two-step verification',
     'account.profile.twoFactorEnabled': 'Enabled',
     'account.profile.twoFactorDisabled': 'Disabled',
@@ -340,6 +351,7 @@ export const account = defineMessages({
     'account.members.manageRoles': 'Manage roles',
     'account.members.invited': 'Invitation sent.',
     'account.members.revoked': 'Invitation revoked.',
+    'account.members.roleChanged': 'Role changed.',
     'account.members.removed': 'Member removed.',
     'account.members.remove.title': 'Remove this member?',
     'account.members.remove.body':
@@ -490,6 +502,7 @@ export const account = defineMessages({
     'account.orgCart.done.approved': 'The cart was approved. Its owner can now place the order.',
     'account.orgCart.done.rejected': 'The cart was rejected. Its owner will see the reason in their cart.',
     'account.orgCart.error.CART_APPROVAL_NOT_PENDING': 'This cart is no longer awaiting approval: it has already been answered.',
+    'account.orgCart.error.CART_APPROVAL_WITHDRAWN': 'This cart is no longer waiting for approval. It was changed, or its owner no longer needs approval here.',
     'account.orgCart.error.CART_APPROVAL_SELF_APPROVE': 'You cannot approve or reject your own cart.',
     'account.orgCart.error.ORGANIZATION_PERMISSION_REQUIRED': 'Your role does not allow approving or rejecting carts.',
     'account.orgCart.error.NOT_FOUND': 'This cart does not exist or is not in your organization.',
@@ -537,6 +550,19 @@ export const account = defineMessages({
     /** Double opt-in: the sign-up waits for the link. */
     'account.newsletter.pending':
       'Almost there: check your inbox and confirm your subscription with the link we sent. No e-mail? Subscribe again to get a new one.',
+    /** The account has not verified its address: the page says nothing about the address. */
+    'account.newsletter.verifyFirst':
+      'Verify your email address to see and manage your newsletter subscription here. Open the link in our verification email.',
+    'account.newsletter.verifyFirst.unsubscribe':
+      'You can end the newsletter at any time without this: use the unsubscribe link in any newsletter email.',
+    /** The answer to a sign-up by such an account; it depends on the shop's opt-in setting alone. */
+    'account.newsletter.signedUp.pending': 'Check your inbox and confirm your subscription with the link we send you.',
+    'account.newsletter.signedUp.active': 'Thank you for subscribing.',
+    'account.newsletter.earlierAddress': 'The newsletter still goes to an email address you used before.',
+    'account.newsletter.earlierAddress.end': 'Stop sending to that address',
+    /** The account's own subscription of the address it has now and has to verify. */
+    'account.newsletter.unverifiedAddress':
+      'The newsletter goes to your current email address. You can end it here without verifying the address.',
     'account.newsletter.tags': 'Tags: {tags}',
     'account.newsletter.reason': 'Reason (optional)',
     'account.newsletter.unsubscribe': 'Unsubscribe',
@@ -563,8 +589,6 @@ export const account = defineMessages({
     'account.order.notFound.body': 'We couldn’t find that order.',
     'account.order.heading': 'Thank you — order placed',
     'account.order.received': 'Order {number} has been received.',
-    'account.order.bankTransfer':
-      'Pay by bank transfer using the reference printed on the proforma invoice we’ll email shortly. We’ll update the order once the payment clears.',
     'account.order.reorderToCart': 'Order again → cart',
     'account.order.reorderToQuote': 'Order again → quote request',
     'account.order.downloadInvoice': 'Download invoice {number}',
@@ -578,6 +602,7 @@ export const account = defineMessages({
     'account.order.totals.tax': 'Tax',
     'account.order.totals.discount': 'Discount',
     'account.order.totals.delivery': 'Delivery',
+    'account.order.totals.paymentSurcharge': 'Payment surcharge',
     'account.order.awaitingPayment': 'This order is awaiting payment.',
     'account.order.awaitingTransfer': 'Use the bank-transfer details above to pay.',
     'account.order.completePayment': 'Complete the payment to proceed.',
@@ -668,10 +693,12 @@ export const account = defineMessages({
     'returns.attachments.choose': 'Choose files',
     'returns.attachments.chooseOne': 'Choose a file',
     'returns.attachments.noFile': 'No file chosen',
-    'returns.attachments.documentIcon': 'PDF',
     'returns.attachments.concerns': 'Concerns',
     'returns.attachments.wholeCase': 'The whole complaint',
     'returns.attachments.waitForUploads': 'Wait until your files are uploaded, then send the form.',
+    'returns.attachments.failed': '{name} was not uploaded.',
+    'returns.attachments.retry': 'Try again',
+    'returns.attachments.retryName': 'Try again: {name}',
     'returns.attachments.refused.too_large': '{name} is {size}; files can be up to 10 MB.',
     'returns.attachments.refused.type_not_accepted': '{name} isn’t a JPEG, PNG, WebP or PDF file.',
     'returns.attachments.refused.too_many': 'You can attach up to 10 files to a complaint.',
@@ -804,6 +831,7 @@ export const account = defineMessages({
     'returns.guest.submitted.another': 'File another complaint',
     'returns.guest.submitted.done': 'Done – end session',
     'returns.guest.track.anyone': 'Anyone with this link can see this complaint and add messages to it. Don’t share it.',
+    'returns.guest.track.anyoneClosed': 'Anyone with this link can see this complaint. Don’t share it.',
     'returns.guest.track.closed': 'This complaint is closed. This page stays available until {date}.',
     'returns.guest.track.closedTail': 'Messages and files can no longer be added.',
     'returns.guest.track.questions': 'Questions?',
@@ -962,6 +990,7 @@ export const account = defineMessages({
     'account.creditLimit.col.order': 'Order',
     'account.creditLimit.col.reserved': 'Reserved',
     'account.creditLimit.col.since': 'Since',
+    'account.creditLimit.placedBy': 'Placed by {name}',
     // ── issue #745: what `/quote-requests/:id?error=` and `/orders/:id?error=` say
     // (`lib/quote-requests/quote-request-errors.ts`, `lib/orders/order-errors.ts`).
     'account.quoteRequest.convertFailed': 'Could not turn the quote into an order.',
@@ -1181,6 +1210,8 @@ export const account = defineMessages({
     'account.payers.scope.one': 'Jeden adres rozliczeniowy',
     'account.payers.terms.buyer': 'Nasze ceny',
     'account.payers.terms.payer': 'Ceny płatnika',
+    'account.payers.payeeTerms.buyer': 'Ceny kupującego',
+    'account.payers.payeeTerms.payer': 'Nasze ceny',
     'account.payers.requestState.pending': 'Oczekuje',
     'account.payers.requestState.active': 'Przyjęta',
     'account.payers.requestState.rejected': 'Odrzucona',
@@ -1192,7 +1223,10 @@ export const account = defineMessages({
     'account.payers.done.rejected': 'Prośba została odrzucona.',
     'account.payers.done.revoked': 'Powiązanie z płatnikiem zostało odwołane.',
     'account.payers.error.limit': 'Wasza organizacja wysłała dziś tyle próśb, ile może. Spróbuj jutro.',
+    'account.payers.error.taxIdChecksum': 'Sprawdź numer NIP: ostatnia cyfra się nie zgadza.',
     'account.payers.error.decided': 'To zostało już rozpatrzone.',
+    'account.payers.error.linked': 'Te dwie firmy są już powiązane, więc nie ma czego przyjmować. Możesz odmówić.',
+    'account.payers.error.ownTaxId': 'To NIP Waszej własnej firmy. Podajcie NIP drugiej firmy.',
     'account.payers.error.invalid': 'Sprawdź NIP i adres e-mail i spróbuj ponownie.',
     'account.payers.error.failed': 'Nie udało się. Spróbuj ponownie.',
     'account.payers.incomingInvitations.heading': 'Płatnicy proponujący opłacanie naszych zamówień',
@@ -1230,6 +1264,12 @@ export const account = defineMessages({
     'account.profile.heading': 'Twój profil',
     'account.profile.verified': '(zweryfikowany)',
     'account.profile.unverified': '(niezweryfikowany)',
+    'account.profile.verification.hint':
+      'Otwórz link z naszej wiadomości weryfikacyjnej, aby potwierdzić ten adres. Do tego czasu możesz korzystać z konta.',
+    'account.profile.verification.resend': 'Wyślij ponownie',
+    'account.profile.verification.sent':
+      'Wysyłamy nowy link na adres {email}. Jeśli nie dotrze, sprawdź folder ze spamem. Działa tylko najnowszy link. Po kilku prośbach odczekaj co najmniej godzinę przed następną.',
+    'account.profile.verification.error': 'Nie udało się wysłać wiadomości. Spróbuj ponownie.',
     'account.profile.twoFactor': 'Weryfikacja dwuetapowa',
     'account.profile.twoFactorEnabled': 'Włączone',
     'account.profile.twoFactorDisabled': 'Wyłączone',
@@ -1326,6 +1366,7 @@ export const account = defineMessages({
     'account.members.manageRoles': 'Zarządzaj rolami',
     'account.members.invited': 'Zaproszenie zostało wysłane.',
     'account.members.revoked': 'Zaproszenie zostało cofnięte.',
+    'account.members.roleChanged': 'Rola została zmieniona.',
     'account.members.removed': 'Członek organizacji został usunięty.',
     'account.members.remove.title': 'Usunąć tego członka organizacji?',
     'account.members.remove.body':
@@ -1476,6 +1517,7 @@ export const account = defineMessages({
     'account.orgCart.done.approved': 'Koszyk został zaakceptowany. Jego właściciel może teraz złożyć zamówienie.',
     'account.orgCart.done.rejected': 'Koszyk został odrzucony. Jego właściciel zobaczy powód w swoim koszyku.',
     'account.orgCart.error.CART_APPROVAL_NOT_PENDING': 'Ten koszyk nie oczekuje już na akceptację: decyzja już zapadła.',
+    'account.orgCart.error.CART_APPROVAL_WITHDRAWN': 'Ten koszyk nie oczekuje już na akceptację. Został zmieniony albo jego właściciel nie potrzebuje już tu akceptacji.',
     'account.orgCart.error.CART_APPROVAL_SELF_APPROVE': 'Nie możesz zaakceptować ani odrzucić własnego koszyka.',
     'account.orgCart.error.ORGANIZATION_PERMISSION_REQUIRED': 'Twoja rola nie pozwala akceptować ani odrzucać koszyków.',
     'account.orgCart.error.NOT_FOUND': 'Ten koszyk nie istnieje albo nie należy do Twojej organizacji.',
@@ -1520,6 +1562,16 @@ export const account = defineMessages({
     'account.newsletter.notSubscribed': 'Nie subskrybujesz naszego newslettera.',
     'account.newsletter.pending':
       'Jeszcze jeden krok: sprawdź skrzynkę i potwierdź subskrypcję linkiem, który wysłaliśmy. Nie ma e-maila? Zapisz się ponownie, aby dostać nowy.',
+    'account.newsletter.verifyFirst':
+      'Potwierdź swój adres e-mail, aby widzieć tu subskrypcję newslettera i nią zarządzać. Otwórz link z naszej wiadomości weryfikacyjnej.',
+    'account.newsletter.verifyFirst.unsubscribe':
+      'Bez tego też możesz w każdej chwili zakończyć subskrypcję: użyj linku do wypisania w dowolnym e-mailu z newsletterem.',
+    'account.newsletter.signedUp.pending': 'Sprawdź skrzynkę i potwierdź subskrypcję linkiem, który wyślemy.',
+    'account.newsletter.signedUp.active': 'Dziękujemy za zapis.',
+    'account.newsletter.earlierAddress': 'Newsletter nadal przychodzi na adres e-mail, którego używano wcześniej na tym koncie.',
+    'account.newsletter.earlierAddress.end': 'Zakończ wysyłkę na tamten adres',
+    'account.newsletter.unverifiedAddress':
+      'Newsletter przychodzi na Twój obecny adres e-mail. Możesz z niego zrezygnować tutaj bez weryfikacji adresu.',
     'account.newsletter.tags': 'Tagi: {tags}',
     'account.newsletter.reason': 'Powód (opcjonalnie)',
     'account.newsletter.unsubscribe': 'Wypisz się',
@@ -1542,8 +1594,6 @@ export const account = defineMessages({
     'account.order.notFound.body': 'Nie udało się znaleźć tego zamówienia.',
     'account.order.heading': 'Dziękujemy — zamówienie zostało złożone',
     'account.order.received': 'Otrzymaliśmy zamówienie {number}.',
-    'account.order.bankTransfer':
-      'Zapłać przelewem, podając w tytule numer z faktury proforma, którą wkrótce wyślemy e-mailem. Zaktualizujemy zamówienie po zaksięgowaniu wpłaty.',
     'account.order.reorderToCart': 'Zamów ponownie → koszyk',
     'account.order.reorderToQuote': 'Zamów ponownie → zapytanie ofertowe',
     'account.order.downloadInvoice': 'Pobierz fakturę {number}',
@@ -1557,6 +1607,7 @@ export const account = defineMessages({
     'account.order.totals.tax': 'Podatek',
     'account.order.totals.discount': 'Rabat',
     'account.order.totals.delivery': 'Dostawa',
+    'account.order.totals.paymentSurcharge': 'Dopłata za płatność',
     'account.order.awaitingPayment': 'To zamówienie oczekuje na płatność.',
     'account.order.awaitingTransfer': 'Zapłać przelewem, korzystając z danych podanych powyżej.',
     'account.order.completePayment': 'Dokończ płatność, aby kontynuować.',
@@ -1646,10 +1697,12 @@ export const account = defineMessages({
     'returns.attachments.choose': 'Wybierz pliki',
     'returns.attachments.chooseOne': 'Wybierz plik',
     'returns.attachments.noFile': 'Nie wybrano pliku',
-    'returns.attachments.documentIcon': 'PDF',
     'returns.attachments.concerns': 'Dotyczy',
     'returns.attachments.wholeCase': 'Całej reklamacji',
     'returns.attachments.waitForUploads': 'Poczekaj, aż pliki się wyślą, a potem wyślij formularz.',
+    'returns.attachments.failed': 'Nie udało się wysłać pliku {name}.',
+    'returns.attachments.retry': 'Spróbuj ponownie',
+    'returns.attachments.retryName': 'Spróbuj ponownie: {name}',
     'returns.attachments.refused.too_large': 'Plik {name} ma {size}; pliki mogą mieć do 10 MB.',
     'returns.attachments.refused.type_not_accepted': 'Plik {name} nie jest plikiem JPEG, PNG, WebP ani PDF.',
     'returns.attachments.refused.too_many': 'Do reklamacji możesz dołączyć do 10 plików.',
@@ -1782,6 +1835,7 @@ export const account = defineMessages({
     'returns.guest.submitted.another': 'Złóż kolejną reklamację',
     'returns.guest.submitted.done': 'Gotowe – zakończ sesję',
     'returns.guest.track.anyone': 'Każdy, kto ma ten link, może zobaczyć tę reklamację i dodać do niej wiadomość. Nie przekazuj go innym.',
+    'returns.guest.track.anyoneClosed': 'Każdy, kto ma ten link, może zobaczyć tę reklamację. Nie przekazuj go innym.',
     'returns.guest.track.closed': 'Reklamacja jest zamknięta. Strona będzie dostępna do {date}.',
     'returns.guest.track.closedTail': 'Nie można już dodawać wiadomości ani plików.',
     'returns.guest.track.questions': 'Pytania?',
@@ -1935,6 +1989,7 @@ export const account = defineMessages({
     'account.creditLimit.col.order': 'Zamówienie',
     'account.creditLimit.col.reserved': 'Zarezerwowano',
     'account.creditLimit.col.since': 'Od',
+    'account.creditLimit.placedBy': 'Złożone przez {name}',
     // ── issue #745
     'account.quoteRequest.convertFailed': 'Nie udało się zamienić oferty na zamówienie.',
     'account.quoteRequest.error.RFQ_EXPIRED':

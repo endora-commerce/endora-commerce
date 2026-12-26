@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EMAIL_VERIFICATION_DEFAULT, ORGANIZATION_INVITATION_DEFAULT, PASSWORD_RESET_DEFAULT } from './transactional-defaults.js';
+import { CUSTOMER_EMAIL_VERIFICATION_DEFAULT } from './customer-verification.js';
 import { JOIN_REQUEST_EMAIL_CONFIRMATION_CODE, JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT } from './join-request-defaults.js';
 import { REGISTRATION_TAX_ID_REGISTERED_DEFAULT, REGISTRATION_TAX_ID_REGISTERED_EMAIL_CODE } from './registration-outcome-defaults.js';
 
@@ -19,6 +20,7 @@ const PROTECTED: Record<string, { nonDeactivatable: { reason: string } }> = {
   email_verification: EMAIL_VERIFICATION_DEFAULT,
   organization_invitation: ORGANIZATION_INVITATION_DEFAULT,
   customer_password_reset: PASSWORD_RESET_DEFAULT,
+  customer_email_verification: CUSTOMER_EMAIL_VERIFICATION_DEFAULT,
   // `specs/191-membership-join-requests/` — without it the address is never confirmed.
   [JOIN_REQUEST_EMAIL_CONFIRMATION_CODE]: JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT,
   // The registrant's only answer when the tax ID already has a business account.

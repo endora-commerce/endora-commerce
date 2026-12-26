@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CustomerAccountRecord,
@@ -17,9 +17,10 @@ import type { RegistrationValidationRow } from '../registry-lookup/registration-
 import { ORGANIZATION_CREATED_FIELDS, presentFields } from '../services/organization-audit-state.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 import { predefinedRoleIdOn } from '../services/organization-role-store.js';
-import { organizationWriteError, taxIdExistsRefusal } from '../services/organization-write.js';
+import { assertTaxIdAcceptable, organizationWriteError, taxIdExistsRefusal } from '../services/organization-write.js';
 import { TaxIdLookupService } from '../services/tax-id-lookup-service.js';
 import type { OrganizationEventBus } from '../services/registration-service.js';
+import { newVerificationToken } from '../services/verification-token.js';
 
 /**
  * `organization.register` — a business registers on the storefront
@@ -141,6 +142,11 @@ export function makeRegisterOrganizationCommand(
       status: result.organization.status,
     }),
     run: async (ctx) => {
+      // Issue #3292 — before anything is read or written.
+      assertTaxIdAcceptable(
+        { taxId: request.organization.taxId, country: request.organization.registeredAddress.country },
+        'organization.taxId',
+      );
       const { em } = ctx;
       if (!ctx.run) throw new Error('organization.register runs its account as a child Command; run it on the bus.');
       // `specs/177-tax-id-scope/` FR-024 — through the one tax-ID lookup, on this
@@ -187,10 +193,11 @@ export function makeRegisterOrganizationCommand(
 
       if (input.lookupRow) await persistLookupRow(em, organization, input.lookupRow);
 
-      const verificationToken = randomBytes(32).toString('base64url');
+      const verification = newVerificationToken(customerAccount.email);
       const token = em.create(EmailVerificationToken, {
         customerAccountId: customerAccount.id,
-        tokenHash: createHash('sha256').update(verificationToken, 'utf8').digest('hex'),
+        tokenHash: verification.tokenHash,
+        recipientProof: verification.recipientProof,
         expiresAt: new Date(Date.now() + TOKEN_TTL_HOURS * 60 * 60 * 1_000),
       });
       await em.persist(token).flush();
@@ -206,7 +213,7 @@ export function makeRegisterOrganizationCommand(
       });
 
       return {
-        result: { organization, customerAccount, verificationToken },
+        result: { organization, customerAccount, verificationToken: verification.rawToken },
         before: null,
         after: {
           status: organization.status,

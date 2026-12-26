@@ -19,8 +19,8 @@ export type PaymentAdapterType = PaymentMethodKind;
 
 /**
  * Localised name: a non-empty record of `lang → label`. A surface in language
- * `xx` uses `name[xx]` when present; otherwise the `default` key, otherwise the
- * first available value (see the backend name-resolver). Kept as an open record
+ * `xx` uses `name[xx]` when present; otherwise the `default` key, English, then the
+ * first available value (`pickMethodName`). Kept as an open record
  * for compatibility with the existing locale-keyed payloads (`en-US`, `pl-PL`).
  */
 export const paymentMethodNameSchema = z

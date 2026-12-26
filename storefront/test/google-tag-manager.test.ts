@@ -293,6 +293,13 @@ describe('the commerce dataLayer vocabulary (US2)', () => {
     ]);
   });
 
+  it('reports the page of an e-mailed link without its token', () => {
+    const page = (globalThis as unknown as { window: { location: { href: string } } }).window.location;
+    page.href = 'https://shop.test/pl/invitations/tok_abc/accept';
+    sendGtmPageView('/pl/invitations/[token]');
+    expect(dataLayer).toEqual([expect.objectContaining({ page_location: 'https://shop.test/pl/invitations/[token]' })]);
+  });
+
   it('pushes page_view once, with the documented params', () => {
     sendGtmPageView('/p/widget-9');
     expect(dataLayer).toEqual([

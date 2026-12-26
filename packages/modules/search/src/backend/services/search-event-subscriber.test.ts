@@ -22,15 +22,16 @@ function harness(mark: (...args: unknown[]) => Promise<void> = async () => undef
   const markFn = vi.fn(mark);
   const onError = vi.fn();
   const categorySubtreeProductIds = vi.fn(async (): Promise<string[]> => ['p-1', 'p-2', 'p-3']);
+  const categoriesSubtreeProductIds = vi.fn(async (): Promise<string[]> => ['p-1', 'p-2']);
   const syncProducts = vi.fn(async () => ({ channels: [], written: 0, deleted: 0 }));
   const categoryChannelIds = vi.fn(async (): Promise<string[]> => []);
   const subscriber = new SearchEventSubscriber({
     emFactory: () => ({}) as EntityManager,
-    indexer: { categorySubtreeProductIds, syncProducts, categoryChannelIds } as unknown as SearchIndexer,
+    indexer: { categorySubtreeProductIds, categoriesSubtreeProductIds, syncProducts, categoryChannelIds } as unknown as SearchIndexer,
     indexSync: { mark: markFn },
     onError,
   });
-  return { subscriber, mark: markFn, onError, categorySubtreeProductIds, syncProducts };
+  return { subscriber, mark: markFn, onError, categorySubtreeProductIds, categoriesSubtreeProductIds, syncProducts };
 }
 
 afterEach(() => {
@@ -76,9 +77,25 @@ describe('SearchEventSubscriber — every per-product handler marks', () => {
 
   it('category.updated.v1 marks every product of the subtree', async () => {
     const h = harness();
-    await h.subscriber.onCategoryUpdated('cat-1');
+    await h.subscriber.onCategoriesUpdated(['cat-1']);
     expect(h.categorySubtreeProductIds).toHaveBeenCalledWith('cat-1');
     expect(h.mark.mock.calls).toEqual([[['p-1', 'p-2', 'p-3']]]);
+  });
+
+  it('the category updates of a commit are read and marked once (issue #3312)', async () => {
+    const h = harness();
+    for (const id of ['cat-1', 'cat-2', 'cat-1']) h.subscriber.collectCategoryUpdate({ categoryId: id });
+    await h.subscriber.handleCollectedCategoryChanges();
+    await h.subscriber.handleCollectedCategoryChanges();
+    expect(h.categoriesSubtreeProductIds.mock.calls).toEqual([[['cat-1', 'cat-2']]]);
+    expect(h.mark).toHaveBeenCalledTimes(1);
+  });
+
+  it('a category update that names no category is skipped, and the others are still marked', async () => {
+    const h = harness();
+    expect([{}, null, { categoryId: '' }, { categoryId: 'cat-1' }].map((payload) => h.subscriber.collectCategoryUpdate(payload))).toEqual([false, false, false, true]);
+    await h.subscriber.handleCollectedCategoryChanges();
+    expect(h.mark).toHaveBeenCalledTimes(1);
   });
 
   it('category.deleted.v1 marks every product of the subtree (issue #1971)', async () => {
@@ -98,7 +115,7 @@ describe('SearchEventSubscriber — every per-product handler marks', () => {
   it('marks nothing for an empty subtree or list', async () => {
     const h = harness();
     h.categorySubtreeProductIds.mockResolvedValueOnce([]);
-    await h.subscriber.onCategoryUpdated('cat-empty');
+    await h.subscriber.onCategoriesUpdated(['cat-empty']);
     await h.subscriber.markProducts([], 'organization.merge');
     expect(h.mark).not.toHaveBeenCalled();
   });
@@ -118,7 +135,7 @@ describe('SearchEventSubscriber — every per-product handler marks', () => {
   it.each([
     ['product.updated.v1', (h: ReturnType<typeof harness>) => h.subscriber.onProductUpserted('product-1', 'product.updated.v1'), ['product-1']],
     ['product.deleted.v1', (h: ReturnType<typeof harness>) => h.subscriber.onProductRemoved('product-1', 'product.deleted.v1'), ['product-1']],
-    ['category.updated.v1', (h: ReturnType<typeof harness>) => h.subscriber.onCategoryUpdated('cat-1'), ['p-1', 'p-2', 'p-3']],
+    ['category.updated.v1', (h: ReturnType<typeof harness>) => h.subscriber.onCategoriesUpdated(['cat-1']), ['p-1', 'p-2', 'p-3']],
     ['organization.merge', (h: ReturnType<typeof harness>) => h.subscriber.markProducts(['p-9'], 'organization.merge'), ['p-9']],
   ] as const)('a failed mark of %s is reported as one, with the ids it lost', async (eventName, run, productIds) => {
     const h = harness(async () => {
@@ -133,7 +150,7 @@ describe('SearchEventSubscriber — every per-product handler marks', () => {
   it('a failed subtree read is not reported as a failed mark', async () => {
     const h = harness();
     h.categorySubtreeProductIds.mockRejectedValueOnce(new Error('catalog read failed'));
-    await h.subscriber.onCategoryUpdated('cat-1');
+    await h.subscriber.onCategoriesUpdated(['cat-1']);
     expect(h.onError.mock.calls).toHaveLength(1);
     expect(h.onError.mock.calls[0]![2]).toBeUndefined();
   });

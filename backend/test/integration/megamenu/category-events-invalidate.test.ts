@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CatalogBulkImportPort } from '@endora-commerce/contracts';
+import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import type { MegamenuCache } from '../../../../packages/modules/megamenu/src/backend/services/megamenu-cache.js';
 
@@ -118,6 +120,22 @@ describe('214 T029 — category events drop the cached menus', () => {
     await seedCache();
     await membership.removeFromChannel(channelId, 'category', categoryId);
     await expectDropped();
+  });
+
+  // Issue #3196 — an import announces one event per category; the menus are dropped once for them all.
+  it('a bulk import of categories drops the menus once', async () => {
+    const port = (h.container.cradle as unknown as Record<string, unknown>)['catalogBulkImportPort'] as CatalogBulkImportPort;
+    await seedCache();
+    const slugs = Array.from({ length: 20 }, (_, i) => k(`bulk-${i}`));
+    const report = await withSystemScope('#3196 — categories bulk import', () =>
+      port.importCategories(slugs.map((slug) => ({ slug, name: { 'en-US': slug } }))),
+    );
+    const created = await h.em().fork().getConnection().execute<Array<{ id: string }>>(`select "id" from "categories" where "slug" like ?`, [k('bulk-%')]);
+    categories.push(...created.map((row) => row.id));
+    expect(report.errors).toEqual([]);
+    expect(created).toHaveLength(20);
+    await expectDropped();
+    expect(posted).toHaveLength(1);
   });
 });
 

@@ -455,7 +455,9 @@ modułu.
 pozycji*), `OrderExternalReference` (zob. *Numery z systemów zewnętrznych*) oraz kolumna `organizations.order_confirmation_emails` (właściciel:
 `organizations`, odczyt przez port). `OrderItem` zapisuje kopię produktu, wariantu, ceny
 jednostkowej i stawki podatku z chwili złożenia zamówienia, aby historyczne zamówienia nie zmieniały
-się po zmianach cen i katalogu. Kopiuje też `price_source` pozycji koszyka — `agreed`, `base`,
+się po zmianach cen i katalogu. Tak samo zamówienie zachowuje nazwy metody dostawy i płatności: w
+języku, w którym je złożono, a gdy metoda nie ma nazwy w tym języku — nazwę `default`, potem
+angielską, potem dowolną inną, jak w kasie. `OrderItem` kopiuje też `price_source` pozycji koszyka — `agreed`, `base`,
 `catalogue`, `buyer` albo `sale`, czyli krok wyceny w cennikach (albo uzgodnienie z oferty), który
 ustalił cenę — do `order_items.price_source`; kolumna jest przechowywana na potrzeby raportowania i
 przyszłej reguły promocji i nie wchodzi do odpowiedzi API zamówień.
@@ -893,7 +895,13 @@ wyświetlania; integracja, która je pomija, działa dalej.
 **Netto i brutto na zamówieniu kupującego.** Cena jednostkowa i suma częściowa są netto,
 wartość pozycji i suma do zapłaty są brutto, i każda z tych kwot jest tak podpisana,
 niezależnie od tego, w których cenach sklep pokazuje swoją ofertę. Tak samo wygląda
-zamówienie, za które płaci organizacja kupującego, oraz zamówienie bez VAT.
+zamówienie, za które płaci organizacja kupującego, oraz zamówienie bez VAT. Tak samo podpisuje je
+e-mail z potwierdzeniem zamówienia.
+
+**Dopłata za płatność.** Gdy metoda płatności miała *Dodatkową opłatę*, zamówienie kupującego,
+zamówienie opłacane przez inną organizację, zamówienie w panelu i e-mail z potwierdzeniem pokazują
+dopłatę w osobnym wierszu, więc wiersze sumują się do kwoty końcowej. Bez dopłaty wiersza nie ma.
+Każda odpowiedź API z zamówieniem podaje ją w polu `paymentSurcharge` (`0`, gdy jej nie ma).
 
 **Co nie przenosi grup.** Faktury, zwroty, ponowne zamówienie (wypełnia koszyk), *zamów ponownie
 jako zapytanie ofertowe*, koszyk i checkout, e-maile, webhooki i przyjmowanie zamówień przez
@@ -1011,6 +1019,43 @@ pobraniu), zastosowane rabaty, podsumowanie wartości zamówienia oraz adresy do
 Wiersz płatności jest generowany przez rejestr szablonów e-mail płatności
 (`payments/services/payment-email-renderer.ts`) — klucz `renderers.email` adaptera zastępuje domyślny
 szablon platformy.
+
+Zamówienie, które czeka na przelew, ma pod metodą płatności informację, jak zapłacić: numer gotowej
+proformy, a bez niej konto sprzedawcy z ustawień faktur kanału sprzedaży zamówienia i numer
+zamówienia jako tytuł przelewu, a gdy konta nie ma — że dane do przelewu prześle sklep. Odpowiada na
+to moduł `invoices` przez `orderTransferDetailsPort`; gdy jest wyłączony, e-mail mówi, że dane
+prześle sklep. Informacja jest częścią `order.paymentLine`, więc pokazuje ją także zmieniony szablon,
+który ma blok metody płatności albo tę zmienną. Jest w każdej kopii e-maila.
+
+## Język zamówienia {#order-language}
+
+Zamówienie zapisuje język, w którym je złożono (`orders.language`, `OrderRecord.language`): język
+stron sklepu przy składaniu zamówienia. W tym języku są zapisane nazwy produktów oraz metody
+dostawy i płatności, i w nim jest pisana każda wiadomość o zamówieniu — potwierdzenie, e-maile o
+komentarzach, płatnościach, przesyłkach i fakturach, e-maile do płatnika oraz powiadomienia push.
+
+- **Zamówienie, którego nie składa strona sklepu** — złożone przez operatora, integrację albo
+  zadanie w tle — dostaje język konta kupującego (`preferredLanguage`, zob. `customer_accounts`),
+  jeśli kanał sprzedaży zamówienia go oferuje, a w przeciwnym razie domyślny język kanału.
+- **Zamówienie z zewnętrznego API** dostaje język, o który żądanie prosi w `Accept-Language`, jeśli
+  oferuje go kanał klucza. Bez tego nagłówka, z `*` albo z językami, których kanał nie oferuje,
+  działa powyższa zasada dla konta przypisanego do klucza. Język nie zmienia żadnej odmowy: pozycje
+  są nadal sprawdzane w domyślnym języku kanału.
+- **Zamówienie złożone, zanim język był zapisywany,** ma `null`. Powyższa zasada działa wtedy przy
+  każdej wysyłce, według stanu konta i kanału w tej chwili. Zapisane na nim nazwy się nie zmieniają.
+
+Oprócz jednej nazwy, którą pokazuje pozycja zamówienia, zapisuje ona nazwę produktu w każdym języku
+kanału sprzedaży zamówienia (`order_items.product_names`, `OrderItemRecord.productNames`), taką jak
+przy składaniu zamówienia. Późniejsza zmiana nazwy albo usunięcie produktu jej nie zmienia. Język bez
+tłumaczenia ma nazwę, którą sklep pokazywał zamiast niego, a pozycja złożona wcześniej ma `null`.
+Tak samo zapisywana jest nazwa jednostki opakowania (`packagingUnitSnapshot.names`), której
+`product_names` nie zawiera, i nazwa metody płatności (`paymentMethodSnapshot.names`). Metoda dostawy
+ma nazwę tylko w języku zamówienia. Dla języka, którego kanał nie oferuje, nazwy tu nie ma:
+zamówienie z wyłącznie angielskiego sklepu polskiego sprzedawcy nie ma polskich nazw.
+
+Moduł, który pisze do kupującego o zamówieniu, pyta `orderEmailLanguagePort.languageOf(order)`,
+które stosuje te zasady. Dla wiadomości, która nie dotyczy zamówienia, użyj
+`accountMessageLanguage(channel, preferredLanguage)` z `@endora-commerce/contracts`.
 
 ## Dane firmy do rozliczenia
 
@@ -1175,8 +1220,9 @@ zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
   roboczy wskazany w `options.workingBasketId` zostaje usunięty.
 - **Uprawnienia nie są sprawdzane**, a kontekst klienta jest przyjmowany tak, jak go podajesz: Twój
   kod ręczy, że konto klienta należy do tej organizacji i może w jej imieniu zamawiać.
-- `options` przyjmuje `language` (język, w którym odmowa nazywa produkt), `languageTag`
-  i `workingBasketId` obok opcji opisanych niżej.
+- `options` przyjmuje `language` (język, w którym odmowa nazywa produkt), `languageTag` (język
+  żądania ze sklepu, zapisywany jako [język zamówienia](#order-language)) i `workingBasketId` obok
+  opcji opisanych niżej.
 
 `orderPlacementPort.placeOrder` jest przestarzałe od 0.114.0 i wywołuje `place`; przejdź na
 `orderCommandPort.place(ctx, request, options)` (zob. uwagi o aktualizacji do 0.114.0).

@@ -49,6 +49,7 @@ import {
   createSendWorker,
   createAutomationStepWorker,
 } from './services/queues/newsletter-queues.js';
+import type { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterSelfService } from './services/self.service.js';
 import { NewsletterConsentCatalog } from './services/consent-catalog.service.js';
 import { readPrivacyPolicyUrl } from './services/privacy-policy-link.js';
@@ -87,7 +88,8 @@ export interface NewsletterModuleOptions {
   resolveDefaultChannelId: () => Promise<string | null>;
   resolveChannelIdByCode: (code: string) => Promise<string | null>;
   publicBaseUrl: string;
-  storefrontBaseUrl: string;
+  /** Where links to a channel's shop start; `null` is the deployment's storefront (issue #3206). */
+  storefrontAddressFor: (salesChannelId: string | null) => Promise<string>;
   /** Feature 167 — a channel's URL-language facts, for the prefixed storefront redirects. */
   resolveChannelUrlFacts?: (salesChannelId: string) => Promise<ChannelUrlFacts | null>;
   requireAdmin: (permission?: string) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -99,19 +101,16 @@ export interface NewsletterModuleOptions {
   requireCustomer: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
   /** Resolve the signed-in customer's account id (org-less). */
   resolveCustomerAccountId: (req: FastifyRequest) => string;
-  /** Resolve a customer account's email (cross-module lookup). */
-  loadCustomerEmail: (customerAccountId: string) => Promise<string | null>;
   /**
-   * `customerAccountReadPort`, owned by `customer_accounts` — the organisation
-   * a subscriber's account belongs to (feature 087 Group B, D-187).
-   *
-   * Required, like the two settings ports above it and unlike `mailer`:
-   * `newsletter_subscribers_organization_attribution_chk` refuses an owned row
-   * with no organisation, so a composition that cannot answer this question
-   * cannot write the table at all. Typed as the published contract rather than
-   * by naming `customer_accounts`' own service class (Principle I).
+   * `customerAccountReadPort`, owned by `customer_accounts` — which account has
+   * verified an address, and so owns its subscriber, with the organisation the
+   * row has to carry (feature 087 Group B, D-187). Typed as the published
+   * contract rather than by naming `customer_accounts`' own service class
+   * (Principle I).
    */
   customerAccounts: CustomerAccountReadPort;
+  /** Gives a subscriber nobody owns to the account that has verified its address. */
+  accountLinks: NewsletterAccountLinkService;
   /**
    * `emailMailer`, owned by `email` — the container's registration, contributed
    * here by a root. Typed as the published contract (feature 075, Phase C)
@@ -286,7 +285,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     consentCatalog,
   });
 
-  const self = new NewsletterSelfService(options.emFactory, subscribers);
+  const self = new NewsletterSelfService(options.emFactory, subscribers, options.accountLinks, options.customerAccounts);
 
   const consentDefinitions = new NewsletterConsentDefinitionService({
     emFactory: options.emFactory,
@@ -383,20 +382,26 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         consentCatalog,
         resolveChannelIdByCode: options.resolveChannelIdByCode,
         resolveDefaultChannelId: options.resolveDefaultChannelId,
-        storefrontBaseUrl: options.storefrontBaseUrl,
-        // Feature 167 (FR-034) — under the subscriber's channel language prefix.
-        subscriberPagePath: async (subscriberId, path, language) => {
-          if (subscriberId === null || !options.resolveChannelUrlFacts) return path;
+        // Issue #3206, feature 167 (FR-034) — the host and the language prefix are one channel's.
+        subscriberPageUrl: async (subscriberId, path, language) => {
+          if (subscriberId === null) return `${await options.storefrontAddressFor(null)}${path}`;
           const subscriber = await options.emFactory().findOne(NewsletterSubscriber, { id: subscriberId });
-          const channelId = subscriber?.salesChannelId ?? (await options.resolveDefaultChannelId());
-          const channel = channelId ? await options.resolveChannelUrlFacts(channelId) : null;
-          return storefrontPagePathFor({ path, channel, requestedLanguage: language });
+          const factsOf = async (id: string | null) => (id ? ((await options.resolveChannelUrlFacts?.(id)) ?? null) : null);
+          let channelId = subscriber?.salesChannelId ?? null;
+          let channel = await factsOf(channelId);
+          if (!channel) {
+            // No channel, or one deleted since: the default channel's shop.
+            channelId = await options.resolveDefaultChannelId();
+            channel = await factsOf(channelId);
+          }
+          return `${await options.storefrontAddressFor(channelId)}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}`;
         },
       });
       await registerNewsletterAdminRoutes(scoped, {
         campaigns,
         subscribers,
         subscriberAdmin,
+        customerAccounts: options.customerAccounts,
         tags,
         customFields,
         automations,
@@ -418,7 +423,6 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         self,
         requireCustomer: options.requireCustomer,
         resolveCustomerAccountId: options.resolveCustomerAccountId,
-        loadCustomerEmail: options.loadCustomerEmail,
       });
     });
   };

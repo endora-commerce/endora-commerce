@@ -115,7 +115,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
         state.calls.push({ method: 'GET', url });
         if (url.startsWith('/api/v1/admin/url-redirects/channels')) {
           if (state.channelsFail) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
-          return { data: [{ salesChannelId: CHANNEL_A, code: 'retail' }] };
+          return { data: [{ salesChannelId: CHANNEL_A, code: 'retail', name: { en: 'Retail shop', pl: 'Sklep detaliczny' } }] };
         }
         if (url.startsWith('/api/v1/admin/url-redirects/target-entity-types')) {
           if (state.entityTypes === 'fail') throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
@@ -334,6 +334,14 @@ describe('RuleForm (T065)', () => {
     expect(screen.getByText(k('form.hint.applies.if_not_found'))).toBeInTheDocument();
   });
 
+  it('says in the help of the old address how it is normalised, and in the hint only its shape', async () => {
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    expect(descriptionOf(field('form.field.source'))).toContain(k('form.hint.source'));
+    fireEvent.click(screen.getByLabelText(k('form.field.source'), { exact: false, selector: 'button' }));
+    expect(await screen.findByText(k('form.help.source'))).toBeInTheDocument();
+  });
+
   it('says that a rule without a language covers one address, not every language', async () => {
     render('/url-redirects/new');
     await screen.findByRole('heading', { name: k('pages.newRule.title') });
@@ -448,6 +456,17 @@ describe('RuleForm (T065)', () => {
     clickSave();
     await waitFor(() => expect(saves()).toHaveLength(1));
     expect(saves()[0]?.body).toMatchObject({ confirmShadowing: true });
+  });
+
+  it('tells a chain once, and explains a former key of a product (issue #3210)', async () => {
+    const chain = (ids: (string | null)[]) => ({ code: 'URL_REDIRECT_CHAIN', details: { chain: ids } });
+    const former = { code: 'URL_REDIRECT_CHAIN', details: { code: 'former_key', formerKey: true, chain: [null] } };
+    state.validate = { refusals: [chain([null, RULE_ID]), chain([RULE_ID, null, RULE_ID]), former], warnings: [], normalizedSource: '/old', resolvedTarget: [] };
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    await fillPathRule();
+    expect(await screen.findAllByText(k('errors.URL_REDIRECT_CHAIN'))).toHaveLength(1);
+    expect(screen.getByText(k('errors.URL_REDIRECT_CHAIN.former_key'))).toBeInTheDocument();
   });
 
   it('offers to flatten a chain, and offers nothing for a chain no flattening removes', async () => {
@@ -636,6 +655,30 @@ describe('RuleForm (T065)', () => {
         expect(within(check).queryByText(k(`errors.${code}`))).toBeNull();
         expect(screen.getAllByText(k(`errors.${code}`))).toHaveLength(1);
       }
+    });
+
+    it.each(['query_without_match', 'match_without_query'])('shows %s at Query string, in the opened advanced section (#3349)', async (reason) => {
+      state.validate = { ...NO_ISSUES, refusals: [{ code: 'URL_REDIRECT_SOURCE_INVALID', details: { reason } }], normalizedSource: null };
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      expect(document.querySelector('details')).not.toHaveAttribute('open');
+      await fillPathRule();
+      const query = field('form.field.queryHandling');
+      await waitFor(() => expect(query).toHaveAttribute('aria-invalid', 'true'));
+      expect(descriptionOf(query)).toContain(k(`errors.URL_REDIRECT_SOURCE_INVALID.${reason}`));
+      // An effect opens the section, after the render that marks the field.
+      await waitFor(() => expect(document.querySelector('details')).toHaveAttribute('open'));
+      expect(field('form.field.source')).not.toHaveAttribute('aria-invalid', 'true');
+    });
+
+    it('moves focus to Query string when a save is refused for it, though its section is folded (#3349)', async () => {
+      state.refuseSave = { status: 422, code: 'URL_REDIRECT_SOURCE_INVALID', details: { reason: 'query_without_match' } };
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      await fillPathRule();
+      await userEvent.click(screen.getByRole('button', { name: k('form.save') }));
+      await waitFor(() => expect(field('form.field.queryHandling')).toHaveFocus());
+      expect(document.querySelector('details')).toHaveAttribute('open');
     });
 
     it('M1: shows a missing entity at the entity picker', async () => {
@@ -831,6 +874,12 @@ describe('RuleForm (T065)', () => {
       fireEvent.change(picker(), { target: { value: 'spring' } });
       await waitFor(() => expect(descriptionOf(picker())).toContain(k('form.entity.searchFailed')), { timeout: 2000 });
       expect(picker()).toHaveAttribute('aria-invalid', 'true');
+    });
+
+    it('offers the channels by their names, not their codes (issue #3214)', async () => {
+      render('/url-redirects/new');
+      await screen.findByRole('option', { name: 'Retail shop' });
+      expect((field('form.field.channel') as HTMLSelectElement).textContent).not.toContain('retail');
     });
 
     it('names a channel it cannot read as unknown, never by its id', async () => {

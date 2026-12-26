@@ -27,6 +27,7 @@ Trasy administracyjne są chronione własnymi kodami modułu: `invoices:read` do
 | `GET /api/v1/admin/debit-notes/:id/pdf` | administrator (`invoices:read`) | Pobranie PDF noty księgowej, renderowanego na żądanie |
 | `GET /api/v1/orders/:id/invoices` | klient | Gotowe faktury zamówienia, które klient może zobaczyć |
 | `GET /api/v1/orders/:id/invoices/:invoiceId/pdf` | klient | Pobranie jednej z nich; `404 NOT_FOUND`, dopóki nie jest `ready` |
+| `GET /api/v1/orders/:id/transfer-details` | klient | Jak kupujący płaci za złożone przez siebie zamówienie opłacane przelewem (zob. *Dane do przelewu dla kupującego*); `null`, gdy zamówienie nie czeka na jego przelew |
 | `GET /api/v1/account/organization/invoices` | klient | Dokumenty sprzedaży organizacji zaimportowane z ERP, wraz z załącznikami |
 | `GET /api/v1/orders/:id/invoice` | klient | Pobieranie pojedynczej faktury, rejestrowane przez moduł `orders`: najnowszy dokument zamówienia rodzaju `invoice` w stanie `ready`, renderowany z szablonu faktury. Proforma ani korekta nie są tu nigdy zwracane, więc `404 INVOICE_NOT_READY`, dopóki żadna faktura nie jest `ready`. Pozostałe dokumenty są pod `…/invoices/:invoiceId/pdf` |
 
@@ -40,7 +41,8 @@ i pozostawia możliwość wystawienia ręcznego. Wystawienie zapisuje kopię poz
 `invoice_lines`, pobiera numer i emituje `invoice.issued.v1` (korekta emituje
 `invoice.corrected.v1`). Przy włączonym `invoices.email.send_on_issue` (domyślnie wyłączone) wysyłany
 jest e-mail z fakturą, z plikiem PDF w załączniku albo z linkiem do panelu klienta
-(`invoices.email.delivery_mode`, domyślnie `attachment`). Plik PDF nie jest przechowywany: każde
+(`invoices.email.delivery_mode`, domyślnie `attachment`). E-mail jest pisany w języku zamówienia
+(`orderEmailLanguagePort` modułu `orders`). Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).
 
 ### Ceny jednostkowe i wartości pozycji
@@ -52,6 +54,17 @@ pozycji zamówienia. Kolumna *Cena netto* w PDF pokazuje cenę jednostkową z je
 do czterech (0,0125), a z dwoma, gdy trzecie i czwarte są zerami; kolumny wartości i sumy mają dwa
 miejsca. Polska faktura może podawać cenę jednostkową z taką dokładnością: ustawa o VAT wymienia
 cenę jednostkową netto, nie określając liczby miejsc po przecinku.
+
+### Dane do przelewu dla kupującego
+
+Po złożeniu zamówienia opłacanego przelewem oraz na stronie zamówienia, dopóki nie jest opłacone,
+sklep mówi, jak zapłacić. Gdy gotowa jest proforma zamówienia, podaje jej numer. Bez niej pokazuje
+konto sprzedawcy z ustawienia `invoices.seller.company_data` kanału sprzedaży zamówienia
+(`bankAccount` oraz `bankName` i `swift`, jeśli są wypełnione), a jako tytuł przelewu podaje numer
+zamówienia. Gdy konto nie jest wypełnione, mówi, że dane do przelewu prześle sklep. Dane dostaje
+tylko osoba, która złożyła zamówienie, i tylko dopóki czeka ono na płatność i nie jest anulowane,
+a w odpowiedzi nie ma żadnych innych danych sprzedawcy. Gdy ten moduł jest wyłączony, sklep mówi, że
+dane do przelewu prześle sam.
 
 ### Co faktura VAT zapisuje jako zapłacone i kiedy nie jest wystawiana
 
@@ -325,6 +338,21 @@ zapłacono więcej niż kwota brutto, do zapłaty jest 0, a faktura podaje róż
 (`overpayment` w API, wiersz *Nadpłata* na ekranie panelu i na PDF — etykieta jest ustawieniem
 bloku podsumowania i tam można ten wiersz ukryć).
 
+Korekta, która zmniejsza kwotę, nie wzywa do zapłaty (zgłoszenie #3282): jej kwota do zapłaty wynosi
+0, a `reductionAmount` podaje, o ile zmniejsza ona kwotę brutto. Taka jest każda korekta wystawiona
+przez platformę; korekta zaimportowana jest taka, gdy jej suma jest ujemna, a przy sumie dodatniej
+zwiększa kwotę i zachowuje kwotę do zapłaty. `correctedInvoice` wskazuje korygowaną fakturę: jej
+numer, datę wystawienia i, gdy jest zapisany, numer KSeF. Ekran panelu podaje odnośnik do niej
+i pokazuje zmniejszenie zamiast wierszy *Zapłacono* i *Do zapłaty*. Zapisane kwoty zachowują wartości
+i znaki.
+
+PDF takiej korekty drukuje, w języku dokumentu, *Dotyczy faktury: … z dnia …* pod tytułem, *Numer KSeF
+faktury korygowanej*, gdy ten numer jest zapisany, oraz *Kwota zmniejszenia (na korzyść nabywcy)*
+zamiast wierszy zapłacono, do zapłaty, nadpłata i razem. Przełączniki i etykiety tych wierszy w bloku
+podsumowania jej nie dotyczą. Treść nie mówi, czy pieniądze już zwrócono, więc dokument brzmi tak samo
+każdego dnia. Korekta wystawiona przed wprowadzeniem tej treści zachowuje wydruk, z którym została
+wystawiona (`correctionWording: null`).
+
 ## Zamówienia opłacane przez płatnika powiązanego {#orders-paid-by-a-related-payer}
 
 Zamówienie złożone z płatnikiem powiązanym (moduł *Related payers*) ma migawkę danych rozliczeniowych
@@ -464,7 +492,12 @@ Blok logo drukuje obraz wybrany z biblioteki zasobów. PDF nie wczytuje niczego 
 internetowego: szablon, który wskazuje logo adresem URL, jest odrzucany przy zapisie, a szablon
 zapisany wcześniej drukuje się bez logo, dopóki obraz nie zostanie wybrany z biblioteki.
 
-Numer KSeF jest drukowany dokładnie raz: przez umieszczony blok, który go drukuje, a w przeciwnym razie
+Blok uwag albo stopki może wydrukować wartości korekty przez `{{var invoice.correctedNumber}}`,
+`{{var invoice.correctedIssuedAt}}`, `{{var invoice.correctedKsefNumber}}` i
+`{{var invoice.reduction}}`. Na każdym innym dokumencie i na korekcie z wcześniejszym wydrukiem są
+puste.
+
+Własny numer KSeF dokumentu jest drukowany dokładnie raz: przez umieszczony blok, który go drukuje, a w przeciwnym razie
 przez nagłówek.
 
 Dawne API administracji szablonami faktur (`/api/v1/admin/invoice-templates*`) zostało wycofane;

@@ -26,6 +26,7 @@ const CHANNELS = [
   {
     salesChannelId: CHANNEL,
     code: 'retail',
+    name: { en: 'Retail shop', pl: 'Sklep detaliczny' },
     active: true,
     anonymousAccess: true,
     revision: 1,
@@ -68,7 +69,7 @@ const SIMULATED: UrlRedirectSimulateResponse['data'] = {
       finalStatus: null,
       outcome: 'not_an_address',
       chain: [],
-      formerKey: { entityType: 'product' },
+      formerKey: { entityType: 'product', redirects: false },
     },
     {
       rowNumber: 3,
@@ -178,6 +179,14 @@ function render(permissions: string[] = ['url_redirects:read', 'url_redirects:wr
 async function enterList(text: string): Promise<void> {
   const area = await screen.findByLabelText(k('tester.field.addresses'));
   fireEvent.change(area, { target: { value: text } });
+  await runReady();
+}
+
+/** The run waits for the channels: until they are read, its button is disabled. */
+async function runReady(): Promise<HTMLElement> {
+  const button = await screen.findByRole('button', { name: k('tester.run') });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
 }
 
 describe('Tester (T106)', () => {
@@ -194,7 +203,7 @@ describe('Tester (T106)', () => {
 
   it('simulates a pasted list against the channel’s rules and shows the per-row report', async () => {
     render();
-    expect(await screen.findByRole('option', { name: 'retail' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Retail shop' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: k('tester.mode.simulate') })).toBeChecked();
     await enterList('url,expected\n/old,/new\n');
     fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
@@ -208,7 +217,7 @@ describe('Tester (T106)', () => {
     expect(rows).toHaveLength(4);
     expect(within(rows[1]!).getByText('/old')).toBeInTheDocument();
     expect(within(rows[1]!).getByText(k('tester.outcome.pass'))).toBeInTheDocument();
-    expect(within(rows[2]!).getByText(k('tester.formerKey'))).toBeInTheDocument();
+    expect(within(rows[2]!).getByText(k('tester.formerKey.inactive'))).toBeInTheDocument();
     expect(within(rows[2]!).getByText(k('tester.outcome.not_an_address'))).toBeInTheDocument();
     expect(within(rows[3]!).getByText(k('tester.outcome.loop'))).toBeInTheDocument();
     expect(screen.getByText(k('tester.summary'))).toBeInTheDocument();
@@ -216,7 +225,7 @@ describe('Tester (T106)', () => {
 
   it('says at the field that a live test needs the storefront address, and keeps the last report', async () => {
     render();
-    expect(await screen.findByRole('option', { name: 'retail' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Retail shop' })).toBeInTheDocument();
     await enterList('/old\n');
     fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
     await screen.findByRole('table', { name: k('tester.report') });
@@ -325,7 +334,7 @@ describe('Tester (T106)', () => {
 
   it('asks for at least one address before running', async () => {
     render();
-    fireEvent.click(await screen.findByRole('button', { name: k('tester.run') }));
+    fireEvent.click(await runReady());
     expect(await screen.findByText(k('tester.empty'))).toBeInTheDocument();
     expect(state.calls.filter((c) => c.method === 'POST')).toEqual([]);
   });

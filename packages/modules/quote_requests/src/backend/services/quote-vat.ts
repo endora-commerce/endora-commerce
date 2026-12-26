@@ -1,10 +1,10 @@
-import type { OrderReadPort, QuoteTaxRateStatus } from '@endora-commerce/contracts';
+import type { CatalogProductReadPort, OrderReadPort, ProductTaxRateResolver, ProductType, QuoteTaxRateStatus } from '@endora-commerce/contracts';
 
 /**
  * The VAT a quote shows (issue #3166).
  *
- * A quote stores net prices and no rate. Until it becomes an order it shows the
- * buyer's present rate, the one an order placed now would charge. Once it has
+ * A quote stores net prices and no rate. Until it becomes an order each line shows
+ * the rate an order placed now would charge for its product (issue #3290). Once it has
  * become one, it shows the rate stored on that order's lines: a later change of
  * the Organization's VAT status or of a tax rule changes neither the order nor
  * what its quote says about it.
@@ -25,8 +25,10 @@ export interface QuoteVatSource {
 
 export interface QuoteVatDeps {
   readonly orders: Pick<OrderReadPort, 'listItemsForOrders'>;
-  /** The Organization's present rate, a fraction. */
-  readonly currentRate: (organizationId: string) => Promise<number>;
+  /** The products' classes, for the present rates. */
+  readonly products: Pick<CatalogProductReadPort, 'findByIds'>;
+  /** The Organization's present rate of each product class. */
+  readonly productTaxRates: ProductTaxRateResolver;
 }
 
 export const singleRateVat = (taxRate: number): QuoteVat => ({ status: 'single', taxRate, rateOf: () => taxRate });
@@ -60,15 +62,21 @@ export function vatOfOrderedQuote(
     if (known?.size !== 1) return UNKNOWN_VAT;
     rateByProduct.set(productId, [...known][0]!);
   }
-  const quoted = new Set(rateByProduct.values());
-  if (quoted.size === 0) return UNKNOWN_VAT;
-  if (quoted.size === 1) return singleRateVat([...quoted][0]!);
+  return rateByProduct.size === 0 ? UNKNOWN_VAT : vatOfRates(rateByProduct);
+}
+
+/** One rate on every product is the quote's rate; several are each line's own. */
+function vatOfRates(rateByProduct: ReadonlyMap<string, number>): QuoteVat {
+  const rates = new Set(rateByProduct.values());
+  if (rates.size === 1) return singleRateVat([...rates][0]!);
   return { status: 'mixed', taxRate: 0, rateOf: (productId) => rateByProduct.get(productId) ?? 0 };
 }
 
 /**
- * The VAT of each quote, by its id: one read of the order lines for all of
- * them, and the present rate once per Organization that still needs it.
+ * The VAT of each quote, by its id: one read of the order lines and one of the
+ * products for all of them, and the present rates once per Organization that
+ * still needs them. A product `catalog` no longer has takes the `simple` class,
+ * as placement does; so does a quote with no line, which has one rate to show.
  */
 export async function readQuoteVat(
   deps: QuoteVatDeps,
@@ -84,19 +92,37 @@ export async function readQuoteVat(
     else linesByOrder.set(line.orderId, [line]);
   }
 
-  const currentRates = new Map<string, number>();
+  const open = quotes.filter((quote) => !quote.convertedOrderId);
+  const openProductIds = [...new Set(open.flatMap((quote) => productIdsOf(quote.id)))];
+  const products = openProductIds.length > 0 ? await deps.products.findByIds(openProductIds) : [];
+  const typeById = new Map(products.map((product) => [product.id, product.type]));
+  const typeOf = (productId: string): ProductType => typeById.get(productId) ?? 'simple';
+  const typesByOrganization = new Map<string, Set<ProductType>>();
+  for (const quote of open) {
+    const types = typesByOrganization.get(quote.organizationId) ?? new Set<ProductType>();
+    const productIds = productIdsOf(quote.id);
+    for (const type of productIds.length > 0 ? productIds.map(typeOf) : (['simple'] as const)) types.add(type);
+    typesByOrganization.set(quote.organizationId, types);
+  }
+  const currentRates = new Map<string, Map<ProductType, number>>();
+  for (const [organizationId, types] of typesByOrganization) {
+    currentRates.set(organizationId, await deps.productTaxRates({ organizationId, productTypes: [...types] }));
+  }
+
   const result = new Map<string, QuoteVat>();
   for (const quote of quotes) {
     if (quote.convertedOrderId) {
       result.set(quote.id, vatOfOrderedQuote(productIdsOf(quote.id), linesByOrder.get(quote.convertedOrderId) ?? []));
       continue;
     }
-    let rate = currentRates.get(quote.organizationId);
-    if (rate === undefined) {
-      rate = await deps.currentRate(quote.organizationId);
-      currentRates.set(quote.organizationId, rate);
-    }
-    result.set(quote.id, singleRateVat(rate));
+    const rateOf = (type: ProductType): number => currentRates.get(quote.organizationId)!.get(type) ?? 0;
+    const productIds = productIdsOf(quote.id);
+    result.set(
+      quote.id,
+      productIds.length > 0
+        ? vatOfRates(new Map(productIds.map((id) => [id, rateOf(typeOf(id))])))
+        : singleRateVat(rateOf('simple')),
+    );
   }
   return result;
 }

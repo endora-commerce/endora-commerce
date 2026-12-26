@@ -377,6 +377,18 @@ describe('url_redirects rules API (213 T019)', () => {
     expect(await warned(body(`/nowhere-${tag}`, to(`/no-page-${tag}`)))).toEqual({ refusals: ['URL_REDIRECT_LOOP'], warnings: [] });
   });
 
+  it('says why a language rule\'s target with the language prefix leads nowhere, once (issue #3263)', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `${BASE}/rules/validate`,
+      cookies: READER,
+      payload: body(`/prefixed-${tag}`, { kind: 'path', path: `/en/nowhere-${tag}` }, { languageCode: 'en-US' }),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const answer = urlRedirectValidateResponseSchema.parse(res.json().data);
+    expect(answer.warnings.map((w) => w.code)).toEqual(['TARGET_REPEATS_LANGUAGE_PREFIX']);
+  });
+
   it('refuses an "always" rule over a live page until confirmed', async () => {
     // A language rule: its source is the logical path the source classifies (the default channel
     // prefixes its default language, so a raw path is not any language's address).

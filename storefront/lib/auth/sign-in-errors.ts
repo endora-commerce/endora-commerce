@@ -67,6 +67,8 @@ const SIGN_IN_OWN_ERROR_KEYS = {
   MFA_SETUP_FAILED: 'auth.mfaSetup.failed',
   // The store has no two-step verification, so the step cannot be finished (issue #3221).
   MFA_NOT_SET_UP: 'auth.login.twoStepNotSetUp',
+  // The storefront cannot seal the setup's cookie, so the setup cannot start (issue #3248).
+  MFA_UNAVAILABLE: 'auth.mfa.unavailable',
   // The invitation page's redirect when its form arrives without a token (issue #808).
   INVITATION_INVALID: 'auth.invitation.invalidLink',
   // The invitation's account exists, but its sign-in did not finish there: refused, or a second

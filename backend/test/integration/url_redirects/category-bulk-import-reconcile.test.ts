@@ -6,24 +6,24 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { confineReconcile } from './helpers.js';
 
 /**
- * `specs/213-url-redirects/` T041c — a categories bulk import ends in one whole-type pass of the
- * category reconcile, not one per category.
+ * `specs/213-url-redirects/` T041c — a categories bulk import ends in one pass of the category
+ * reconcile over the channel it touched, not one per category.
  *
  * Every category the import creates under a parent takes the parent's channels
  * (`copyMemberships`), so each emits a category `sales_channels.membership_changed`, for which the
- * category source's `changedIds` answers `'*'`. Each of them asks for the type's drain, but the
- * pending set holds one `'*'` and every drain job carries the type's one de-duplication id, so the
- * queue holds one job (and at most one more queued behind a running one, `keepLastIfActive`). The
- * test records the jobs and runs each distinct one the way the worker would, then counts the
- * whole-type passes: the category source's `listAddresses` asked for a first page of the file's
- * channel.
+ * category source's `changedIds` answers that channel (issue #2966). The module collects them and asks once per commit
+ * for the type's drain and for a compile (issue #3196); every drain job carries the
+ * type's one de-duplication id, so the queue holds one job (and at most one more queued behind a
+ * running one, `keepLastIfActive`). The test records the jobs and runs each distinct one the way the
+ * worker would, then counts the passes: the category source's `listAddresses` asked for a
+ * first page of the file's channel.
  *
  * The reconcile is confined to this file's channel and categories (`confineReconcile`).
  */
 
 const ROWS = 200;
 
-describe('213 T041c — a categories bulk import ends in one whole-type category pass', () => {
+describe('213 T041c — a categories bulk import ends in one category pass over its channel', () => {
   let h: BackendServerHandle;
   const jobs: Array<{ name: string; data: { entityType: string }; options: { deduplication?: { id: string } } }> = [];
   const queue = {
@@ -77,7 +77,7 @@ describe('213 T041c — a categories bulk import ends in one whole-type category
     await teardownBackendServer(h);
   });
 
-  it(`${ROWS} categories: every created category asks for the whole type, and the drain runs one pass`, async () => {
+  it(`${ROWS} categories: the import asks once for its channel and once for a compile, and the drain runs one pass, on that channel alone`, async () => {
     const cradle = h.container.cradle as unknown as Record<string, unknown>;
     const scheduler = cradle['urlRedirectReconcileScheduler'] as { changed(entityType: string, ids?: readonly string[]): Promise<void> };
     const reconcile = cradle['urlRedirectReconcileService'] as { drain(entityType: string): Promise<unknown> };
@@ -88,17 +88,24 @@ describe('213 T041c — a categories bulk import ends in one whole-type category
     await reconcile.drain('category');
     jobs.length = 0;
 
-    // Count the whole-type asks, and the passes: a first page of this channel.
-    let wholeTypeAsks = 0;
+    // Count the asks, and the passes: a first page of a channel.
+    const asks: Array<readonly string[] | undefined> = [];
     const changed = scheduler.changed.bind(scheduler);
     scheduler.changed = async (entityType, ids) => {
-      if (entityType === 'category' && ids?.includes('*') === true) wholeTypeAsks += 1;
+      if (entityType === 'category') asks.push(ids);
       return changed(entityType, ids);
     };
-    let passes = 0;
+    const compiler = cradle['urlRedirectCompileScheduler'] as { schedule(channelIds: readonly string[] | null): Promise<void> };
+    const compileAsks: Array<readonly string[] | null> = [];
+    const schedule = compiler.schedule.bind(compiler);
+    compiler.schedule = async (channelIds) => {
+      compileAsks.push(channelIds);
+      return schedule(channelIds);
+    };
+    const passes: string[] = [];
     const list = source.listAddresses!.bind(source);
     (source as { listAddresses: typeof list }).listAddresses = async (channelId, cursor, limit) => {
-      if (channelId === channel.id && cursor === null) passes += 1;
+      if (cursor === null) passes.push(channelId);
       return list(channelId, cursor, limit);
     };
 
@@ -114,20 +121,26 @@ describe('213 T041c — a categories bulk import ends in one whole-type category
       expect(created).toHaveLength(ROWS);
       for (const row of created) mine.add(row.id);
 
-      // Every created category's membership change asks for the whole type, after the commit.
-      await vi.waitFor(() => expect(wholeTypeAsks).toBeGreaterThanOrEqual(ROWS), { timeout: 10_000 });
-      const pending = await h.redis.smembers(`${prefix}reconcile-pending:category`);
-      expect(pending.filter((member) => member === '*')).toHaveLength(1);
+      // Every created category announces its membership change; the commit asks once for all of them.
+      await vi.waitFor(() => expect(compileAsks.length).toBeGreaterThan(0), { timeout: 10_000 });
+      expect(asks).toHaveLength(1);
+      expect(asks[0]).toContain(`channel:${channel.id}`);
+      expect(asks[0]).not.toContain('*');
+      // Every channel, as for a category created in the admin panel (issue #3319): a channel that no
+      // category is assigned to shows all of them, so a new one concerns it too.
+      expect(compileAsks).toEqual([null]);
+      expect(await h.redis.smembers(`${prefix}reconcile-pending-channels:category`)).toEqual([channel.id]);
+      expect(await h.redis.sismember(`${prefix}reconcile-pending:category`, '*')).toBe(0);
       const drainJobs = jobs.filter((job) => job.name === 'drain' && job.data.entityType === 'category');
-      expect(drainJobs.length).toBeGreaterThanOrEqual(ROWS);
+      expect(drainJobs).toHaveLength(1);
       expect(new Set(drainJobs.map((job) => job.options.deduplication?.id))).toEqual(new Set(['reconcile:category']));
 
       // The queue holds one job for the type, and at most one more behind a running one: run both.
       await reconcile.drain('category');
       await reconcile.drain('category');
-      expect(passes).toBe(1);
+      expect(passes).toEqual([channel.id]);
       console.warn(
-        `[213 T041c bulk import] rows=${ROWS} wholeTypeAsks=${wholeTypeAsks} drainJobs=${drainJobs.length} pendingStars=1 passes=${passes}`,
+        `[213 T041c bulk import] rows=${ROWS} asks=${asks.length} drainJobs=${drainJobs.length} passes=${passes.length}`,
       );
 
       // The pass observed every imported category on the channel, in both languages.
@@ -139,6 +152,7 @@ describe('213 T041c — a categories bulk import ends in one whole-type category
       expect(await sql(`select 1 from url_redirect_rules where origin = 'automatic' and sales_channel_id = ?`, [channel.id])).toEqual([]);
     } finally {
       scheduler.changed = changed;
+      compiler.schedule = schedule;
       (source as { listAddresses: typeof list }).listAddresses = list;
     }
   });

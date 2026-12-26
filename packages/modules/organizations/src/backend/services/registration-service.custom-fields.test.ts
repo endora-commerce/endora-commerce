@@ -73,7 +73,7 @@ function request(
   return {
     organization: {
       name: 'Acme',
-      taxId: 'PL1234567890',
+      taxId: 'PL1234563218',
       registeredAddress: { street: 'Main 1', city: 'Warsaw', postalCode: '00-001', country: 'PL' },
       ...(organizationValues !== undefined ? { customFieldValues: organizationValues } : {}),
     },
@@ -136,7 +136,7 @@ function harness(values?: RegistrationCustomFieldValues, steps: string[] = []) {
             steps.push('account.create');
             accountInputs.push({ ...input, ...target });
             return {
-              result: { id: ACCOUNT_ID, organizationId: ORGANIZATION_ID, customFieldValues: input.customFieldValues ?? {} } as CustomerAccountRecord,
+              result: { id: ACCOUNT_ID, email: 'ola@example.test', organizationId: ORGANIZATION_ID, customFieldValues: input.customFieldValues ?? {} } as CustomerAccountRecord,
               skipAudit: true,
             };
           },
