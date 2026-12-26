@@ -3,6 +3,8 @@ import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  SALES_CHANNEL_TIME_ZONE_SETTING,
+  salesChannelTimeZoneFor,
   ORGANIZATION_POLICY_POINTS,
   ORGANIZATION_WEBHOOK_EVENT_TYPES,
   LANGUAGE_FALLBACK,
@@ -1057,6 +1059,12 @@ export function registerModule(ctx: ModuleContext): void {
             // above is used.
             readChannelStorefrontUrl: (salesChannelId) =>
               cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            // Issue #2991 — the zone an invitation names its last day in.
+            channelTimeZone: (salesChannelId) =>
+              salesChannelTimeZoneFor(
+                (id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+                salesChannelId,
+              ),
             // Issue #1422 — resolved per call, so the registration the
             // container holds when a request arrives is the one used.
             passwordResetRequests: {

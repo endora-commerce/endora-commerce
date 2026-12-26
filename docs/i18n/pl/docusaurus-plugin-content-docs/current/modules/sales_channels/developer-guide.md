@@ -258,6 +258,11 @@ wyliczenie jest w `@endora-commerce/contracts`:
 `urlLanguageAliases`, więc storefront headless nigdy ich nie wylicza sam. Kształty kanału w
 panelu mają `prefixDefaultLanguage`; zapisuje je audytowana komenda tożsamości kanału.
 
+Ta sama odpowiedź zawiera `timeZone` — nazwę IANA strefy, w której kanał pokazuje daty. Moment
+pokazywany klientowi zapisuj funkcją `formatMoment(value, language, timeZone, options)`
+z `@endora-commerce/contracts`. W module strefę odczytuje `salesChannelTimeZoneFor(read, channelId)`,
+która obsługuje też rekord bez kanału.
+
 ## Testowanie kodu zależnego od kanału
 
 Korzystaj z istniejącego środowiska `setupBackendServer()` — uruchamia ono cały stos ze świeżym

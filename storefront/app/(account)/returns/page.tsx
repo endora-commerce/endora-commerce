@@ -15,6 +15,7 @@ import { filedByColleague, mayStartReturn } from '../../../lib/returns/returnFor
 import { signedOutReturnsTarget } from '../../../lib/returns/guest';
 import { getGuestAvailability } from '../../../lib/api/returns-guest';
 import { TableScroll } from '../../../components/TableScroll';
+import { formatDay } from '../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -37,7 +38,7 @@ export default async function ReturnsListPage(): Promise<ReactNode> {
     const { ctx } = await getServerContext();
     return await localeRedirect(signedOutReturnsTarget('/returns', await getGuestAvailability({ ctx })));
   }
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, timeZone } = await getServerContext();
   const [cases, me] = await Promise.all([listMyReturns(session, ctx), getMe(session).catch(() => null)]);
   const viewerId = me?.customerAccount.id;
   const mayStart = mayStartReturn(memberSession(me));
@@ -69,7 +70,7 @@ export default async function ReturnsListPage(): Promise<ReactNode> {
             <tbody>
               {cases.map((c) => (
                 <tr key={c.id}>
-                  <td>{new Date(c.submittedAt).toLocaleDateString(locale)}</td>
+                  <td>{formatDay(c.submittedAt, locale, timeZone)}</td>
                   <td>
                     {/* 180 D-4, R-3.7 — the reference names the case, never a dash. */}
                     <LocalizedLink href={`/returns/${c.id}`} className="b2b-account__link">{c.reference ?? c.rmaNumber ?? t('account.common.open')}</LocalizedLink>

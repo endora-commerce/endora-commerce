@@ -3,6 +3,8 @@ import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import {
+  SALES_CHANNEL_TIME_ZONE_SETTING,
+  salesChannelTimeZoneFor,
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   CUSTOMER_ACCOUNT_ORGANIZATION_CHANGED_EVENT,
   ORGANIZATION_HOOKABLE_ACTIONS,
@@ -282,6 +284,8 @@ export function registerJoinRequests(ctx: ModuleContext): JoinRequestsCompositio
         (channelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', channelId, z.string()),
         cradle().storefrontBaseUrl,
       )(salesChannelId),
+    timeZone: (salesChannelId) =>
+      salesChannelTimeZoneFor((id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()), salesChannelId),
     // Both owners are switchable and only degrade this module: presence is
     // asked in front of each port, never caught behind it (D-60).
     centre: () =>

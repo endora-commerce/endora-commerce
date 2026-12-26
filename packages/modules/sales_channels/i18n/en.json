@@ -138,6 +138,13 @@
   "categoryChannels.notAssignedOn": "Not assigned on: {channels}",
   "settingLabels.sales_channels.storefront_url.name": "Storefront URL",
   "settingLabels.sales_channels.storefront_url.description": "Public base URL of this channel's storefront, used in sitemaps and links. Empty: STOREFRONT_BASE_URL.",
+  "timeZone.title": "Time zone",
+  "timeZone.label": "Time zone of dates",
+  "timeZone.help": "Customers see dates in this zone: on the store's pages, in e-mails, and in quote and comparison PDFs.",
+  "timeZone.error.load": "The time zone could not be read.",
+  "timeZone.error.save": "The time zone was not saved.",
+  "settingLabels.sales_channels.time_zone.name": "Time zone",
+  "settingLabels.sales_channels.time_zone.description": "The IANA time zone (e.g. Europe/Warsaw) in which this channel shows dates to customers.",
   "module.name": "Sales channels",
   "module.description": "Multi-channel storefront resolver and channel registry.",
   "module.nonDeactivatableReason": "Channel scoping is structural: every scoped read resolves the request's channel and there is no unscoped path to fall back to."

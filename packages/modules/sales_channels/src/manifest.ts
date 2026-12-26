@@ -1,4 +1,6 @@
 import {
+  DEFAULT_SALES_CHANNEL_TIME_ZONE,
+  SALES_CHANNEL_TIME_ZONE_SETTING,
   defineModuleManifest,
   defineModuleSettingsManifest,
 } from '@endora-commerce/contracts';
@@ -26,6 +28,17 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'sales_channels',
       valueType: 'string',
       defaultValue: '',
+    },
+    {
+      // Issue #2991 — one zone per channel for the pages, the e-mails and the quote and
+      // comparison PDFs. Edited on the channel's own page; `returns.time_zone` overrides
+      // it for counting return days.
+      code: SALES_CHANNEL_TIME_ZONE_SETTING,
+      name: 'Time zone',
+      description: 'The IANA time zone (e.g. Europe/Warsaw) in which this channel shows dates to customers.',
+      groupCode: 'sales_channels',
+      valueType: 'string',
+      defaultValue: DEFAULT_SALES_CHANNEL_TIME_ZONE,
     },
   ],
 });

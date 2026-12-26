@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import type { CustomerNotification } from '@endora-commerce/contracts';
 import { getSessionCookie } from '../../../../lib/session';
 import { getServerContext } from '../../../../lib/server-context';
+import { formatDay } from '../../../../lib/i18n/moment';
 import { getMe } from '../../../../lib/api/account';
 import { StorefrontApiError } from '../../../../lib/api/client';
 import {
@@ -46,7 +47,7 @@ export default async function NotificationsPage({
 }: {
   searchParams: Promise<{ cursor?: string; marked?: string; markError?: string }>;
 }): Promise<ReactNode> {
-  const { locale, ctx, modules } = await getServerContext();
+  const { locale, ctx, modules, timeZone } = await getServerContext();
   if (!modules.isPresent('customer_notifications')) notFound();
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/account/notifications');
@@ -145,7 +146,7 @@ export default async function NotificationsPage({
               item={item}
               cursor={cursor}
               impersonating={impersonating}
-              date={dateOf(item.createdAt, now, locale, relative)}
+              date={dateOf(item.createdAt, now, locale, timeZone, relative)}
               t={t}
             />
           ))}
@@ -257,10 +258,10 @@ function NotificationRow({
 }
 
 /** "2 hr. ago" under seven days, the date in the reader's format from then on. */
-function dateOf(iso: string, now: number, locale: string, relative: Intl.RelativeTimeFormat): string {
+function dateOf(iso: string, now: number, locale: string, timeZone: string, relative: Intl.RelativeTimeFormat): string {
   const at = new Date(iso);
   const age = now - at.getTime();
-  if (age >= RELATIVE_FOR_MS || age < 0) return at.toLocaleDateString(locale);
+  if (age >= RELATIVE_FOR_MS || age < 0) return formatDay(iso, locale, timeZone);
   const minutes = Math.floor(age / 60_000);
   if (minutes < 60) return relative.format(-minutes, 'minute');
   const hours = Math.floor(minutes / 60);

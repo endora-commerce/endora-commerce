@@ -181,6 +181,8 @@ export class QuoteDocumentDataBuilder {
     readonly proposals?: ReadonlyMap<string, number | null>;
     /** Spec 208 — the quote's stored separators; those of a section with no line are not printed (FR-023). */
     readonly separators?: readonly QuoteRequestSeparator[];
+    /** Issue #3423 — when the quote's current revision was made; `null` for a quote with no revision. */
+    readonly revisedAt: Date | null;
   }): Promise<QuoteRequestDocumentData> {
     const { quote, language } = input;
     // Feature 159 (FR-011) — the one display order; only groups holding a line
@@ -266,6 +268,7 @@ export class QuoteDocumentDataBuilder {
         businessId: quote.businessId,
         status: quote.status,
         revisionNumber: quote.currentRevisionNumber,
+        issuedAt: (input.revisedAt ?? quote.submittedAt ?? quote.createdAt).toISOString(),
         createdAt: quote.createdAt.toISOString(),
         submittedAt: quote.submittedAt?.toISOString() ?? null,
         approvedAt: quote.approvedAt?.toISOString() ?? null,

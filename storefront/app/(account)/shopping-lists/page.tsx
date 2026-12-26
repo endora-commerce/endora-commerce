@@ -16,6 +16,7 @@ import { getServerContext } from '../../../lib/server-context';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { shoppingListDisplayName } from '../../../lib/shopping-list-name';
 import { TableScroll } from '../../../components/TableScroll';
+import { formatDayAndTime } from '../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -44,7 +45,7 @@ export default async function ShoppingListsPage({
   const lists = await listShoppingLists(session);
   const params = await searchParams;
   const { editShoppingLists: canEdit } = await getCommerceAbilitiesAction();
-  const { locale } = await getServerContext();
+  const { locale, timeZone } = await getServerContext();
   const t = tForLocale(locale);
 
   return (
@@ -102,7 +103,7 @@ export default async function ShoppingListsPage({
                     <LocalizedLink href={`/shopping-lists/${l.id}`} className="b2b-account__link">{shoppingListDisplayName(l, t)}</LocalizedLink>
                   </td>
                   <td>{l.items.length}</td>
-                  <td>{new Date(l.updatedAt).toLocaleString(locale)}</td>
+                  <td>{formatDayAndTime(l.updatedAt, locale, timeZone)}</td>
                   <td>
                     {l.isDefault ? (
                       <span className="industria-status industria-status--paid">{t('account.shoppingLists.isDefault')}</span>

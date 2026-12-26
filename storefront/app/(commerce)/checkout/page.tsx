@@ -89,7 +89,7 @@ export default async function CheckoutPage(_props: {
   const jar: CartCookieJar = await readJar();
   // Feature 036 (T039) — resolve the active locale so checkout components
   // can render their copy in PL/EN.
-  const { locale, ctx, modules, defaultCurrency } = await getServerContext();
+  const { locale, ctx, modules, defaultCurrency, timeZone } = await getServerContext();
 
   let loaded: [
     Awaited<ReturnType<typeof getCart>>,
@@ -340,7 +340,7 @@ export default async function CheckoutPage(_props: {
             moderationMessage={me?.organization?.moderationMessage ?? null}
             quoteRequestsPresent={modules.isPresent('quote_requests')}
             creditLimit={creditLimit ? { availableAmount: creditLimit.availableAmount, currency: creditLimit.currency } : null}
-            creditSummary={creditLimit ? <CreditLimitWidget limit={creditLimit} locale={locale} /> : null}
+            creditSummary={creditLimit ? <CreditLimitWidget limit={creditLimit} locale={locale} timeZone={timeZone} /> : null}
             linesGross={linesGross}
             buyerCreditMethodIds={paymentMethods.filter((method) => method.kind === 'credit_limit').map((method) => method.id)}
           />

@@ -17,6 +17,7 @@ const context = (language: string): DocumentRenderContext => ({
   salesChannelId: null,
   preview: false,
   pageWidth: 760,
+  timeZone: 'Europe/Warsaw',
 });
 const interpolate = (text: string): string => text;
 const prepared: ComparisonPrepared = { images: new Map([['00000000-0000-4000-8000-00000000c010', 'data:image/png;base64,AA']]) };
@@ -26,8 +27,9 @@ function render(
   props: Record<string, unknown>,
   data: ComparisonDocumentData = sampleComparisonData('en-US'),
   language = 'en-US',
+  timeZone = 'Europe/Warsaw',
 ) {
-  return block.render({ props, data, prepared, language, context: context(language), interpolate }) as Record<string, unknown>;
+  return block.render({ props, data, prepared, language, context: { ...context(language), timeZone }, interpolate }) as Record<string, unknown>;
 }
 
 const flat = (node: unknown): string => JSON.stringify(node);
@@ -118,6 +120,12 @@ describe('ComparisonHeader', () => {
     const pl = flat(render(comparisonHeaderBlock, { modeLabelAll: 'Wszystkie' }, sampleComparisonData('pl-PL'), 'pl-PL'));
     expect(pl).toContain('17 października 2026');
     expect(pl).toContain('Wszystkie');
+  });
+  it('dates the document in the zone of its channel (issue #2991)', () => {
+    // Already 18 October in Warsaw, still the 17th in New York.
+    const data = { ...sampleComparisonData('en-US'), generatedAt: '2026-10-17T22:30:00.000Z' };
+    expect(flat(render(comparisonHeaderBlock, {}, data))).toContain('October 18, 2026');
+    expect(flat(render(comparisonHeaderBlock, {}, data, 'en-US', 'America/New_York'))).toContain('October 17, 2026');
   });
   it('omits what is switched off', () => {
     const out = flat(render(comparisonHeaderBlock, { showDate: false, showDisplayMode: false, showPricedFor: false }));

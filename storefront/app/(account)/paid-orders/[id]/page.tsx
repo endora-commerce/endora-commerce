@@ -21,7 +21,7 @@ export default async function PaidOrderPage({ params }: { params: Promise<{ id: 
   const { id } = await params;
   const session = await getSessionCookie();
   if (!session) return await localeRedirect(`/login?next=/paid-orders/${id}`);
-  const { locale, ctx, modules } = await getServerContext();
+  const { locale, ctx, modules, timeZone } = await getServerContext();
   if (!modules.isPresent('related_payers')) notFound();
   const order = await getPaidOrder(session, ctx, id);
   if (!order) notFound();
@@ -30,7 +30,7 @@ export default async function PaidOrderPage({ params }: { params: Promise<{ id: 
   return (
     <div className="b2b-auth max-w-[820px]">
       <h1>{format(t('account.paidOrders.heading.detail'), { number: order.businessId })}</h1>
-      <PaidOrderDetailView order={order} locale={locale} />
+      <PaidOrderDetailView order={order} locale={locale} timeZone={timeZone} />
     </div>
   );
 }

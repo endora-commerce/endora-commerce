@@ -179,6 +179,11 @@ hand — the derivation lives in `@endora-commerce/contracts`:
 `urlLanguageAliases`, so a headless storefront never re-derives them. The admin channel
 shapes carry `prefixDefaultLanguage`; it is written by the audited identity Command.
 
+The same answer carries `timeZone`, the IANA name of the zone in which the channel shows
+dates. Write a moment for a customer with `formatMoment(value, language, timeZone, options)`
+from `@endora-commerce/contracts`. In a module, read the zone with
+`salesChannelTimeZoneFor(read, channelId)`, which also covers a record without a channel.
+
 ## Testing your channel-aware code
 
 Use the existing `setupBackendServer()` test harness — it boots the full stack with a fresh `default` channel reconciled against the test seed (`en-US` / `PLN`). For raw-DB-level tests, use `setupTestDb()` and call `DefaultChannelReconciler.run()` yourself, optionally overriding the bootstrap defaults if your test seeds different language/currency codes.

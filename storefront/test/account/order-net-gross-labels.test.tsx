@@ -115,7 +115,7 @@ describe('the order table names net and gross (issue #3222)', () => {
       invoices: [],
       placedAt: '2026-11-18T10:00:00.000Z',
     } as unknown as PaidOrderDetail;
-    expect(rows(<PaidOrderDetailView order={paid} locale="pl-PL" />).slice(-9)).toEqual(table(order, 'pl-PL'));
+    expect(rows(<PaidOrderDetailView timeZone="Europe/Warsaw" order={paid} locale="pl-PL" />).slice(-9)).toEqual(table(order, 'pl-PL'));
   });
 
   it('in a narrow table folds the quantity and the unit price into a line under the product (issue #3286)', () => {

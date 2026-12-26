@@ -74,7 +74,7 @@ export default async function AccountProfilePage({
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login');
   const sp = await searchParams;
-  const { locale, ctx, modules, urlState } = await getServerContext();
+  const { locale, ctx, modules, urlState, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   // The push section (`specs/149-pwa-order-status-push/`) is read beside the
   // profile: the public config says what the channel offers, the preferences
@@ -134,7 +134,7 @@ export default async function AccountProfilePage({
       ) : null}
       {creditLimit ? (
         <div className="mb-[16px]">
-          <CreditLimitWidget limit={creditLimit} locale={locale} showReservations paidOrdersLinked={showsPaidOrders(me, modules)} />
+          <CreditLimitWidget limit={creditLimit} locale={locale} timeZone={timeZone} showReservations paidOrdersLinked={showsPaidOrders(me, modules)} />
         </div>
       ) : null}
       <TableScroll label={t('account.profile.heading')}>

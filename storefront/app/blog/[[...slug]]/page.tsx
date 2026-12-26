@@ -188,7 +188,7 @@ export default async function BlogCatchAllPage({
 }: PageProps): Promise<ReactNode> {
   const slug = (await params).slug?.map(routeSegment);
   const sp = await searchParams;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, timeZone } = await getServerContext();
   const language = ctx.locale ?? locale ?? 'en-US';
 
   // /blog → index
@@ -196,7 +196,7 @@ export default async function BlogCatchAllPage({
     const payload = await getBlogIndex(ctx, readPage(sp));
     if (!payload) return notFoundOrRedirect();
     if (pastLastPage(payload.posts?.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
-    return <BlogIndexPage payload={payload} locale={locale} />;
+    return <BlogIndexPage payload={payload} locale={locale} timeZone={timeZone} />;
   }
 
   // /blog/tag/<code> → tag view
@@ -204,7 +204,7 @@ export default async function BlogCatchAllPage({
     const payload = await getBlogTagByCode(slug[1] as string, ctx, readPage(sp));
     if (!payload) return notFoundOrRedirect();
     if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
-    return <BlogTagPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
+    return <BlogTagPage payload={payload} locale={locale} timeZone={timeZone} origin={(await pageOrigin()).toString()} />;
   }
 
   // /blog/<slug> → category | post (one slug only at v1)
@@ -218,7 +218,7 @@ export default async function BlogCatchAllPage({
       return (
         <>
           <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
-          <BlogCategoryPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />
+          <BlogCategoryPage payload={payload} locale={locale} timeZone={timeZone} origin={(await pageOrigin()).toString()} />
         </>
       );
     }
@@ -232,6 +232,7 @@ export default async function BlogCatchAllPage({
           payload={payload}
           language={language}
           locale={locale}
+          timeZone={timeZone}
           relatedProducts={relatedProducts}
           salesChannelCode={ctx.salesChannelCode}
           presence={moduleActionPresence(modules)}

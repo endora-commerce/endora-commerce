@@ -17,6 +17,7 @@ import {
   ChannelIdentityForm,
   type ChannelIdentityFormValue,
 } from '../components/ChannelIdentityForm.js';
+import { ChannelTimeZone } from '../components/ChannelTimeZone.js';
 import { DefaultChannelBadge } from '../components/DefaultChannelBadge.js';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -417,6 +418,7 @@ function ChannelEditSection({
         }}
         after={
           <div ref={zoneRef} style={{ marginTop: 24 }}>
+            <ChannelTimeZone channelCode={channel.code} saveSession={session.handle} />
             {/* Feature 091 / P7c — the place below this screen's identity form.
                 `inventory` contributes its warehouse routing panel here; this screen
                 used to import that panel out of `admin/src/modules/warehouses/`. The

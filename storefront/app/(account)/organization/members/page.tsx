@@ -21,6 +21,7 @@ import { RevokeInvitationButton } from '../../../../components/account/RevokeInv
 import { changeRoleAction, inviteAction, removeAction, revokeAction } from './actions';
 import { approveJoinRequestAction, loadJoinRequestPlacementsAction, rejectJoinRequestAction } from './join-request-actions';
 import { TableScroll } from '../../../../components/TableScroll';
+import { formatDay } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -74,7 +75,7 @@ export default async function MembersPage({
   const me = await getMe(session);
   const access = organizationAreaAccess(me, 'members');
   if (access === 'absent') return await localeRedirect('/account');
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   if (access === 'refused') {
     return (
@@ -150,6 +151,7 @@ export default async function MembersPage({
             pending={lists[0].data as CompanyJoinRequestView[]}
             decided={lists[1].data as CompanyJoinRequestView[]}
             locale={locale}
+            timeZone={timeZone}
             loadPlacements={loadJoinRequestPlacementsAction}
             approveAction={approveJoinRequestAction}
             rejectAction={rejectJoinRequestAction}
@@ -260,8 +262,8 @@ export default async function MembersPage({
                   <tr key={inv.id}>
                     <td>{inv.email}</td>
                     <td>{inv.organizationRole.name}</td>
-                    <td>{new Date(inv.createdAt).toLocaleDateString(locale)}</td>
-                    <td>{new Date(inv.expiresAt).toLocaleDateString(locale)}</td>
+                    <td>{formatDay(inv.createdAt, locale, timeZone)}</td>
+                    <td>{formatDay(inv.expiresAt, locale, timeZone)}</td>
                     <td>
                       <RevokeInvitationButton
                         invitationId={inv.id}

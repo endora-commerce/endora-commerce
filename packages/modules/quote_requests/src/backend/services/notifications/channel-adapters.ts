@@ -250,6 +250,8 @@ export interface ChannelAdapterDeps {
    * is configured, and the customer e-mail then carries no link.
    */
   storefrontUrl: (salesChannelId: string) => Promise<string | null>;
+  /** The time zone the request's channel writes its dates in, the platform's for none (issue #2991). */
+  timeZone: (salesChannelId: string | null) => Promise<string>;
   /**
    * The Admin UI's base address, read per send; `null` when it is not
    * configured, and the operator e-mail then carries no link. The platform's
@@ -323,13 +325,14 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
     const { em, rfq, sourceEvent } = context;
     const payload = sourceEvent.payload;
     const previousId = typeof payload['sourceRfqId'] === 'string' ? payload['sourceRfqId'] : null;
-    const [organization, actor, previous, revision] = await Promise.all([
+    const [organization, actor, previous, revision, timeZone] = await Promise.all([
       deps.organizations.findById(rfq.organizationId),
       sourceEvent.actorCustomerAccountId
         ? deps.customerAccounts.findById(sourceEvent.actorCustomerAccountId)
         : Promise.resolve(null),
       previousId ? em.findOne(QuoteRequest, { id: previousId }) : Promise.resolve(null),
       sourceEvent.revisionId ? em.findOne(QuoteRequestRevision, { id: sourceEvent.revisionId }) : Promise.resolve(null),
+      deps.timeZone(rfq.salesChannelId ?? null),
     ]);
     return {
       organizationName: organization?.name ?? '',
@@ -338,7 +341,7 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
       previousNumber: previous ? quoteRequestNumber(previous) : '',
       revisionNumber: String(revision?.revisionNumber ?? rfq.currentRevisionNumber),
       reason: typeof payload['reason'] === 'string' ? payload['reason'] : '',
-      validUntil: formatQuoteDate(rfq.expiresAt?.toISOString() ?? null, language),
+      validUntil: formatQuoteDate(rfq.expiresAt?.toISOString() ?? null, language, timeZone),
     };
   };
 

@@ -1405,6 +1405,10 @@ handlowiec może przeglądać szablony dokumentów.
 sprzedaży oferty (dla oferty bez kanału — językiem domyślnego kanału systemowego). Według niego
 drukowane są wszystkie teksty, liczby, kwoty i daty; w nim powstaje też e-mail.
 
+**Data oferty.** PDF podaje dzień utworzenia bieżącej wersji oferty; dla oferty bez wersji — dzień
+złożenia, a w jego braku dzień utworzenia. Ponowne pobranie PDF innego dnia jej nie zmienia. Data
+oferty i *Ważna do* to dni w strefie czasowej kanału sprzedaży oferty.
+
 **Co drukuje PDF.** **Bieżące** pozycje i ceny oferty, przygotowane dla handlowca, który o PDF prosi:
 nagłówek (numer, data, data ważności, wersja), organizację nabywcy z NIP i adresem (dla
 Organizacji osobistej (B2C) tylko imię i nazwisko osoby: jej NIP to wewnętrzny symbol zastępczy, a

@@ -80,8 +80,7 @@ import {
   RETURN_STATUS_ENTERED_DEFAULT,
   RETURN_SUBMITTED_DEFAULT,
 } from './email-templates/transactional-defaults.js';
-import { RETURNS_DEFAULT_TIME_ZONE, RETURNS_SETTING_CODES } from '../manifest.js';
-import { isKnownTimeZone } from './services/time-zone-validator.js';
+import { createChannelTimeZoneResolver } from './services/time-zone-validator.js';
 import { createAdminBell } from './services/notifications/admin-bell.js';
 import { createGuestLinks, type GuestLinkSeal, type GuestLinks } from './services/guest/guest-tracking-link.js';
 import { createGuestAvailability, type GuestAvailability } from './services/guest/guest-availability.js';
@@ -406,16 +405,8 @@ export function registerModule(ctx: ModuleContext): void {
           customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           language: createChannelLanguageResolver(emFactory),
-          // The zone the filing date is shown in; an unknown value falls back to the
-          // manifest default, as the return windows do.
-          timeZone: async (salesChannelId) => {
-            try {
-              const value = await settings.get(RETURNS_SETTING_CODES.TIME_ZONE, salesChannelId, z.string());
-              return isKnownTimeZone(value) ? value : RETURNS_DEFAULT_TIME_ZONE;
-            } catch {
-              return RETURNS_DEFAULT_TIME_ZONE;
-            }
-          },
+          // The zone the storefront shows the same date in, not `returns.time_zone`.
+          timeZone: createChannelTimeZoneResolver(settings),
           newCaseRecipients: createNewCaseRecipientResolver({ settings }),
           bell: createAdminBell({
             // `degrades-without` (R-3): asked first, never caught as a refusal.
