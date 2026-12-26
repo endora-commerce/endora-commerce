@@ -230,6 +230,42 @@ describe('price surface — a changed category', () => {
     await expectOrderIsLive(ids);
   });
 
+  it('several categories moved by one import are answered together', async () => {
+    const { hidden, shown, both, ids } = await contested();
+    const second = [await category(null, 3), await category(null, 4)] as const;
+    const other = await product(70, [...second]);
+    await setMode(second[0], 'none');
+    await setMode(second[1], 'both');
+    await rebuild();
+    const slugs = new Map(
+      (await sql<{ id: string; slug: string }>('select "id", "slug" from "categories"')).map((row) => [row.id, row.slug]),
+    );
+    const row = (id: string, sortOrder: number) => ({ slug: slugs.get(id)!, parentSlug: null, sortOrder });
+    const report = await system(() =>
+      resolve<CatalogBulkImportPort>('catalogBulkImportPort').importCategories([
+        row(hidden, 9),
+        row(shown, 0),
+        row(second[0], 9),
+        row(second[1], 0),
+      ]),
+    );
+    expect(report).toMatchObject({ imported: 4, errors: [] });
+    expect(await marked()).toEqual([both, other].sort());
+    await settlePriceSurface(h);
+    await expectOrderIsLive([...ids, other]);
+  });
+
+  it('a lookup that fails marks every profile', async () => {
+    const { parent, shown, ids } = await contested();
+    const reads = resolve<{ ancestorsOf(id: string): Promise<unknown> }>('catalogCategoryReadPort');
+    vi.spyOn(reads, 'ancestorsOf').mockRejectedValue(new Error('no answer'));
+    await system(() => categories.move(shown, { parentId: parent }));
+    vi.restoreAllMocks();
+    expect(await marked()).toEqual(['whole']);
+    await settlePriceSurface(h);
+    await expectOrderIsLive(ids);
+  });
+
   it('a display mode on a parent does not reach a product assigned to its child only', async () => {
     const parent = await category();
     const child = await category(parent);
