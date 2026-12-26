@@ -61,9 +61,6 @@ describe('quote request admin routes — the read code (issue #3238)', () => {
     const reads = [
       `${QR}/custom-field-filters`,
       QR,
-      `${QR}/create-defaults`,
-      `${QR}/party-candidates`,
-      `${QR}/branch-search`,
       `${QR}/:id`,
       `${QR}/:id/derivation-draft`,
       `${QR}/:id/line-catalog`,
@@ -76,6 +73,15 @@ describe('quote request admin routes — the read code (issue #3238)', () => {
       const route = routes.find((r) => r.method === 'GET' && r.url === url);
       expect(route, url).toBeDefined();
       expect(route?.gates, url).toEqual([READ_OR_HANDLE]);
+    }
+  });
+
+  it('keeps the create screen\'s three GETs on rfqs:handle: that screen only serves a write', async () => {
+    const routes = await registeredRoutes();
+    for (const url of [`${QR}/create-defaults`, `${QR}/party-candidates`, `${QR}/branch-search`]) {
+      const route = routes.find((r) => r.method === 'GET' && r.url === url);
+      expect(route, url).toBeDefined();
+      expect(route?.gates, url).toEqual([HANDLE]);
     }
   });
 

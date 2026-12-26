@@ -63,9 +63,6 @@ describe('quote requests — the read-only role (issue #3238)', () => {
     const reads = [
       `${QR}/custom-field-filters`,
       `${QR}?page=1&pageSize=25`,
-      `${QR}/create-defaults`,
-      `${QR}/party-candidates?organizationId=${TEST_ORGANIZATION_ID}`,
-      `${QR}/branch-search?q=a`,
       `${QR}/${quoteId}`,
       `${QR}/${quoteId}/derivation-draft`,
       `${QR}/${quoteId}/line-catalog`,
@@ -80,6 +77,20 @@ describe('quote requests — the read-only role (issue #3238)', () => {
       expect(read.statusCode, `${url}: ${read.body}`).not.toBe(403);
       expect(read.statusCode, url).toBe(handle.statusCode);
       expect((await get(url, NONE)).statusCode, url).toBe(403);
+    }
+  });
+
+  it('refuses the create screen\'s GETs to the read-only role and answers them to the handler', async () => {
+    const createScreen = [
+      `${QR}/create-defaults`,
+      `${QR}/party-candidates?organizationId=${TEST_ORGANIZATION_ID}`,
+      `${QR}/branch-search?q=a`,
+    ];
+    for (const url of createScreen) {
+      const read = await get(url, READ);
+      expect(read.statusCode, `${url}: ${read.body}`).toBe(403);
+      const handle = await get(url, HANDLE);
+      expect(handle.statusCode, `${url}: ${handle.body}`).not.toBe(403);
     }
   });
 
