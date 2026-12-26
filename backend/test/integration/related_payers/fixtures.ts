@@ -21,7 +21,7 @@ export async function makeOrganization(
     const org = em.create(Organization, {
       id,
       name: `${label} ${id.slice(0, 8)}`,
-      taxId: options.isPersonal ? null : (options.taxId ?? `PL18${id.replace(/\D/g, '').slice(0, 8).padEnd(8, '0')}`),
+      taxId: options.isPersonal ? null : (options.taxId ?? `PL${uniqueNip()}`),
       status: options.status ?? 'active',
       vatStatus: 'vat_payer',
       isPersonal: options.isPersonal ?? false,
