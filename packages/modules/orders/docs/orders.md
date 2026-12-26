@@ -1118,6 +1118,13 @@ e-mails and the push notifications.
   a message is sent, with the account and the channel as they are at that moment. The names stored
   on it stay as they were.
 
+Beside the one name an order line shows, it keeps the product's name in every language of the
+order's sales channel (`order_items.product_names`, `OrderItemRecord.productNames`), as it stood when
+the order was placed. A later rename or removal of the product does not change it. A language with no
+translation holds the name the shop showed in its place, and a line placed before this holds `null`.
+The names are without the packaging unit, whose own name is kept in the order's language only, as
+are the names of the delivery and the payment method.
+
 A module that writes to the buyer about an order asks `orderEmailLanguagePort.languageOf(order)`,
 which applies all of this. For a message that is not about an order, use `accountMessageLanguage(channel,
 preferredLanguage)` of `@endora-commerce/contracts`.

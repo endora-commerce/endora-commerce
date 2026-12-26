@@ -2431,6 +2431,16 @@ export class OrderService {
           orderChannel.id,
           placedLanguage,
         );
+        // Issue #2556 — the same names in the channel's other languages, frozen beside them.
+        const namesByLanguage = new Map<string, ReadonlyMap<string, string>>();
+        for (const language of new Set([...orderChannel.languages, orderChannel.defaultLanguage])) {
+          namesByLanguage.set(
+            language,
+            language === placedLanguage
+              ? namesAtOrder
+              : await this.#namesAt(catalogue.products.map((p) => p.id), orderChannel.id, language),
+          );
+        }
         // Issue #167 — owner ruling of 2026-11-02: a basket priced at a quote
         // whose validity has ended cannot be ordered; a new quote must be issued.
         // Before the minimums, because it is the buyer's real obstacle: a lapsed
@@ -3060,6 +3070,11 @@ export class OrderService {
               name: snapshotName,
               primaryAssetUrl: null,
             },
+            productNames: product
+              ? Object.fromEntries(
+                  [...namesByLanguage].map(([language, names]) => [language, names.get(product.id) || product.name]),
+                )
+              : null,
             ...(item.packagingUnitName && item.packagingUnitBaseQuantity != null
               ? {
                   packagingUnitSnapshot: {

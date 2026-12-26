@@ -1494,6 +1494,12 @@ export interface OrderItemRecord {
   orderId: string;
   productId: string;
   productSnapshot: { sku: string; name: string; slug?: string | null };
+  /**
+   * Issue #2556 — the product's name in every language of the order's channel, by language tag, as
+   * it stood at placement, without a packaging unit's name. `null` on a line placed before it was
+   * recorded, whose only name is the snapshot's. Always present on a record of `orders` itself.
+   */
+  productNames?: Record<string, string> | null;
   variantId: string | null;
   variantSnapshot: { sku: string; label: string } | null;
   packagingUnitSnapshot: { name: string; baseQuantity: number } | null;

@@ -164,6 +164,19 @@ describe('the language of an order and of the messages about it (issue #3346)', 
     }
   }
 
+  it('a line keeps the product’s name in every language of the channel, as it stood (issue #2556)', async () => {
+    const orderId = await checkout('en-US');
+    await h.em().nativeUpdate(Product, { id: productId }, { name: `Renamed ${run}` });
+    const read = h.container.resolve<OrderReadPort>('orderReadPort');
+    const [line] = await enterSystemScope('test: read the order line', () => read.listItems(orderId));
+    expect(line).toMatchObject({ productSnapshot: { name: names['en-US'] }, productNames: names });
+    await h.em().nativeUpdate(Product, { id: productId }, { name: names['en-US'] });
+
+    await sql('update "order_items" set "product_names" = null where "order_id" = ?', [orderId]);
+    const [older] = await enterSystemScope('test: read the order line', () => read.listItems(orderId));
+    expect(older!.productNames).toBeNull();
+  });
+
   it.each([
     ['an English account on Polish pages', 'en-US', 'pl-PL'],
     ['a Polish account on English pages', 'pl-PL', 'en-US'],
