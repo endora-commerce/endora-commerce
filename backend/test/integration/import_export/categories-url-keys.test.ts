@@ -173,6 +173,17 @@ describe('214 T046 — the categories file writes URL keys through the one write
     expect(eventsFor(b)).toEqual(['category.updated.v1']);
   });
 
+  it('two categories swap keys in one file, through a third: each old key means its present holder (issue #3088)', async () => {
+    const a = await create(k('swap-x'));
+    const b = await create(k('swap-y'));
+    const { report } = await importCsv(['id,slug,parent_slug,sort_order,name_en', `${a},${k('swap-tmp')},,1,A`, `${b},${k('swap-x')},,1,B`, `${a},${k('swap-y')},,1,A`]);
+    expect(report.errors).toEqual([]);
+    expect(report.fieldErrors ?? []).toEqual([]);
+    expect([(await categoryBySlug(k('swap-y')))!.id, (await categoryBySlug(k('swap-x')))!.id]).toEqual([a, b]);
+    const former = await conn().execute(`select "slug", "category_id"::text from "category_former_slugs" where "slug" like ?`, [`${k('swap')}%`]);
+    expect(former).toEqual([{ slug: k('swap-tmp'), category_id: a }]);
+  });
+
   it('an unknown id is a row error and the file applies nothing', async () => {
     const before = await importAudits();
     const { report } = await importCsv(['id,slug,parent_slug,sort_order,name_en', `,${k('never-1')},,1,N`, `${randomUUID()},${k('never-2')},,1,N`]);
