@@ -326,8 +326,9 @@ cyklicznej anonimizacji, `listDueForAnonymization` i `hasDueForAnonymization`, n
 Każde konto może zapisać język, w którym czyta jego właściciel, jako
 `CustomerAccountRecord.preferredLanguage`: jeden znacznik języka, zapisany tak,
 jak zapisuje go kanał sprzedaży, który go przechwycił (`pl-PL`, `en-US`), albo
-`null`, dopóki nie jest znany. W tym języku mają być pisane e-maile tworzone dla
-konta poza żądaniem. Wewnątrz żądania nic się nie zmienia: język odpowiedzi
+`null`, dopóki nie jest znany. Wiadomość o zamówieniu jest pisana w
+języku, w którym złożono zamówienie; język konta jest używany dla zamówienia,
+którego nie złożono na stronie sklepu (zob. moduł `orders`). Wewnątrz żądania nic się nie zmienia: język odpowiedzi
 nadal wynika z nagłówka `Accept-Language` żądania.
 
 **Skąd się bierze.**
@@ -353,8 +354,9 @@ nadal wynika z nagłówka `Accept-Language` żądania.
   zapisany język. Zob. moduł `customers`.
 
 **Odczyt.** `customerAccountReadPort` zwraca to pole w każdym rekordzie. Nadawca
-dopasowuje je do kanału, dla którego tworzy wiadomość:
-`scopeLanguageOf(renderChannel, preferredLanguage)` — dokładnie ten język, w
+dopasowuje je do kanału, dla którego tworzy wiadomość, funkcją
+`accountMessageLanguage(channel, preferredLanguage)` z
+`@endora-commerce/contracts` — dokładnie ten język, w
 przeciwnym razie język o tym samym języku bazowym, a w ostateczności domyślny
 język tego kanału. Język, którego kanał już nie oferuje, prowadzi więc do języka
 zastępczego zamiast do błędu, a gdy kanał wycofuje język, niczego się nie

@@ -1424,6 +1424,13 @@ export interface OrderRecord {
   placedByCustomerAccountId: string;
   placedOnBehalfByAdminUserId: string | null;
   salesChannelId: string;
+  /**
+   * Issue #3346 — the channel language (a BCP-47 tag) the order was placed in, in which its
+   * products' and methods' names are stored. `null` on an order placed before the column
+   * existed; ask `orderEmailLanguagePort` for the language to write to the buyer in. Always
+   * filled by `orders`; optional on the type only so a record built before it still compiles.
+   */
+  language?: string | null;
   status: string;
   paymentStatus: OrderPaymentStatus;
   deliveryAddress: OrderAddressSnapshot;
@@ -1500,9 +1507,12 @@ export interface OrderItemRecord {
 /**
  * Container name: `orderEmailLanguagePort`. Owner: `orders`.
  *
- * The language (a BCP-47 tag) of the buyer's e-mails about an order. The order
- * confirmation asks the same rule, so an e-mail another module sends about the
- * order — a payment, a shipment — comes in the language of its confirmation.
+ * The language (a BCP-47 tag) of the messages about an order: the one the order
+ * was placed in ({@link OrderRecord.language}). An order that records none gets
+ * the buyer's `preferredLanguage` when its channel offers it, else the channel's
+ * default (`accountMessageLanguage`, issue #3346). The order confirmation asks the
+ * same rule, so a message another module sends about the order — a payment, a
+ * shipment, an invoice — comes in the language of its confirmation.
  */
 export interface OrderEmailLanguagePort {
   languageOf(order: OrderRecord): Promise<string>;
@@ -1834,9 +1844,11 @@ export interface OrderPlacementPort {
    * resolved against that channel's own languages) — the language the same
    * request's `CartWritePort.addItems` judged them in, so a line it admitted
    * is not refused here for being off in the channel's default language.
-   * Absent: the language `options.language` names on the channel, else the
-   * channel's default, as before — the answer for a caller with no storefront
-   * request (an API-key order, an operator naming a customer's channel). The
+   * Absent: the lines are judged at the language `options.language` names on
+   * the channel, else the channel's default, as before — the answer for a caller
+   * with no storefront request — and the order is recorded and named in the
+   * buyer's account language when the channel offers it, else the channel's
+   * default (issue #3346). The
    * field is additive: an implementation outside this repository may ignore it
    * and keep that behaviour.
    *
@@ -2095,9 +2107,12 @@ export interface OrderPlaceOptions extends AggregateCommandOptions {
   /**
    * The buyer request's scope language (issue #1308): the basket's lines are
    * judged for availability, and the order's lines named, at the order's
-   * channel with this tag resolved against that channel's languages. Absent:
-   * the language `language` names on the channel, else the channel's default —
-   * the answer for a caller with no storefront request.
+   * channel with this tag resolved against that channel's languages. It is the
+   * language the order records ({@link OrderRecord.language}). Absent — a caller
+   * with no storefront request — the lines are judged at the language `language`
+   * names on the channel, else the channel's default, and the order is recorded
+   * and named in the buyer's account language when the channel offers it, else
+   * the channel's default (issue #3346).
    */
   readonly languageTag?: string;
   /**

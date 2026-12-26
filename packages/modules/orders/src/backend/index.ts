@@ -952,7 +952,15 @@ export function registerModule(ctx: ModuleContext): void {
     'orderEmailLanguagePort',
     ctx
       .asFunction(({ emFactory }: OrdersCradle) => ({
-        languageOf: (order: OrderRecord) => orderEmailLanguage(emFactory(), order),
+        languageOf: async (order: OrderRecord) =>
+          orderEmailLanguage(
+            emFactory(),
+            order,
+            order.language
+              ? null
+              : (await lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort').findById(order.placedByCustomerAccountId))
+                  ?.preferredLanguage,
+          ),
       }))
       .singleton(),
   );
