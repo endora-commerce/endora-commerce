@@ -205,7 +205,8 @@ describe('RfqDetail — a read-only role', () => {
     await screen.findByRole('tablist');
     expect(await screen.findByText('Head Office SA')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: core('rfq.detail.approve') })).toBeNull();
-    expect(within(headerGroup()).queryByRole('button', { name: core('common.action.more') })).toBeNull();
+    expect(screen.queryByRole('button', { name: core('common.action.more') })).toBeNull();
+    expect(document.querySelector('[data-slot="detail-header-actions"]')).toBeNull();
     expect(screen.queryByRole('tab', { name: core('rfq.detail.tabs.modify') })).toBeNull();
     expect(screen.queryByRole('button', { name: quote('parties.change') })).toBeNull();
     expect(customFieldPanelProps.length).toBeGreaterThan(0);

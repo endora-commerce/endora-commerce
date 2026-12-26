@@ -988,7 +988,9 @@ export function RfqDetail(): ReactNode {
                   : ''}
           </span>
         }
-        actions={headerActions}
+        // Issue #3238 — a reader is offered nothing here, and its status line only ever answers an
+        // action: no empty action area is drawn for them.
+        {...(canHandle ? { actions: headerActions } : {})}
         // The unshared line below sits close under the header; the header owns the gap.
         {...(shareAhead ? { className: 'mb-2' } : {})}
       />
