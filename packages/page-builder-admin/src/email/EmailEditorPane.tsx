@@ -160,6 +160,62 @@ export interface EmailEditorPaneProps {
   onListTemplatesForApply?: () => Promise<Array<{ id: string; label: string }>>;
   /** Load a template layout to replace the canvas. */
   onResolveTemplateLayout?: (templateId: string) => Data | Promise<Data>;
+  /**
+   * Issue #3238 — opens the e-mail for an operator who may read it and not
+   * change it. The canvas still renders and the preview still opens; nothing
+   * else that changes the document is offered or reaches the host: no block
+   * palette, no drag and drop, no field edits, no row layout actions, no
+   * template or Clear canvas entries, no undo or redo shortcuts, and no
+   * `onChange` or `onLoadNormalized` call, so a host has nothing to save.
+   */
+  readOnly?: boolean;
+}
+
+/** What Puck lets a read-only operator do to a block: nothing. */
+const READ_ONLY_PERMISSIONS = { drag: false, duplicate: false, delete: false, edit: false, insert: false } as const;
+
+/** Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y — Puck's undo and redo shortcuts. */
+function isHistoryShortcut(event: KeyboardEvent): boolean {
+  return (event.ctrlKey || event.metaKey) && (event.code === 'KeyZ' || event.code === 'KeyY');
+}
+
+/**
+ * Keeps the undo and redo shortcuts from Puck while the pane is read-only.
+ * Puck listens on the page's document and on the canvas frame's, so the
+ * shortcut is stopped on the way down, at each window, before either sees it.
+ */
+function useBlockedHistoryShortcuts(active: boolean, container: React.RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    if (!active) return undefined;
+    const stop = (event: KeyboardEvent): void => {
+      if (!isHistoryShortcut(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const windows = new Set<Window>();
+    const attach = (target: Window | null | undefined): void => {
+      if (!target || windows.has(target)) return;
+      windows.add(target);
+      target.addEventListener('keydown', stop, true);
+    };
+    const attachFrames = (): void => {
+      container.current?.querySelectorAll('iframe').forEach((frame) => {
+        attach(frame.contentWindow);
+        frame.addEventListener('load', () => attach(frame.contentWindow));
+      });
+    };
+    attach(window);
+    attachFrames();
+    const observer =
+      typeof MutationObserver === 'undefined' || !container.current
+        ? null
+        : new MutationObserver(attachFrames);
+    if (observer && container.current) observer.observe(container.current, { childList: true, subtree: true });
+    return () => {
+      observer?.disconnect();
+      windows.forEach((target) => target.removeEventListener('keydown', stop, true));
+    };
+  }, [active, container]);
 }
 
 const PREVIEW_PLACEHOLDER_LOGO = 'https://placehold.co/160x48?text=Logo';
@@ -773,6 +829,7 @@ export function EmailEditorPane({
   onSaveAsTemplate,
   onListTemplatesForApply,
   onResolveTemplateLayout,
+  readOnly = false,
 }: EmailEditorPaneProps): React.ReactElement {
   const { variables } = useEmailVariables();
   // `core`, not `cms` — the page-builder chrome this pane renders owns no module
@@ -843,6 +900,9 @@ export function EmailEditorPane({
     if (rowLayoutPickerForId !== null) setRowLayoutPickerForId(null);
   }
 
+  const canvasRef = useRef<HTMLDivElement>(null);
+  useBlockedHistoryShortcuts(readOnly, canvasRef);
+
   const loadCompletion = useLoadCompletionFilter(`${editorKey}:${canvasEpoch}`);
 
   const applyCanvasData = (next: Data): void => {
@@ -855,6 +915,8 @@ export function EmailEditorPane({
 
   const handleEditorChange = useCallback(
     (next: Data) => {
+      // Issue #3238 — a read-only pane reports nothing: there is nothing to save.
+      if (readOnly) return;
       if (hasInvalidColumnPlacement(next)) {
         // Remount to last good tree — EmailColumn must stay inside EmailRow.
         setCanvasEpoch((n) => n + 1);
@@ -882,7 +944,7 @@ export function EmailEditorPane({
         window.setTimeout(() => setRowLayoutPickerForId(rowId), 0);
       }
     },
-    [onChange, onLoadNormalized, loadCompletion],
+    [onChange, onLoadNormalized, loadCompletion, readOnly],
   );
 
   const handlePuckAction = useCallback((action: PuckAction, appState: { data: Data; ui: { itemSelector?: unknown } }): PuckAction | false => {
@@ -1151,7 +1213,7 @@ export function EmailEditorPane({
            <EmailPreviewMessagesProvider value={previewCoreMessages ?? NO_PREVIEW_MESSAGES}>
             <EmailEmbedsProvider value={embeds}>
              <EmailBlockRenderersProvider value={composed.blockRenderers}>
-              <div className="email-builder-pane" data-preview-width={CANVAS_WIDTH}>
+              <div ref={canvasRef} className="email-builder-pane" data-preview-width={CANVAS_WIDTH}>
                 {/* Issue #1684 — what the builder seeds into the e-mail is in its language. */}
                 <PageBuilderContentLocaleProvider locale={previewLanguage} contentDefault={contentDefault}>
                 <Puck
@@ -1160,11 +1222,14 @@ export function EmailEditorPane({
                   data={data ?? emptyData}
                   onChange={handleEditorChange}
                   onAction={handlePuckAction}
+                  {...(readOnly ? { permissions: READ_ONLY_PERMISSIONS } : {})}
                   dictionary={chrome.dictionary}
                   plugins={plugins}
                   viewports={viewports}
                   dnd={PUCK_LEGACY_DND}
                   overrides={{
+                    // Issue #3238 — a read-only pane offers no blocks to add.
+                    ...(readOnly ? { drawer: () => <></> } : {}),
                     drawerItem: ({
                       name,
                       children,
@@ -1176,7 +1241,7 @@ export function EmailEditorPane({
                       label?: string;
                       children: ReactNode;
                       parentAction: ReactNode;
-                    }) => <EmailBuilderActionBar {...props} />,
+                    }) => <EmailBuilderActionBar {...props} readOnly={readOnly} />,
                     componentOverlay: (props: {
                       children: ReactNode;
                       hover: boolean;
@@ -1192,10 +1257,10 @@ export function EmailEditorPane({
                         fullscreen={fullscreen}
                         onToggleFullscreen={(): void => setFullscreen((f) => !f)}
                         currentData={data ?? emptyData}
-                        onClearCanvas={(): void => applyCanvasData(emptyData)}
-                        {...(onSaveAsTemplate ? { onSaveAsTemplate } : {})}
-                        {...(onListTemplatesForApply ? { onListTemplatesForApply } : {})}
-                        {...(onResolveTemplateLayout
+                        {...(readOnly ? {} : { onClearCanvas: (): void => applyCanvasData(emptyData) })}
+                        {...(!readOnly && onSaveAsTemplate ? { onSaveAsTemplate } : {})}
+                        {...(!readOnly && onListTemplatesForApply ? { onListTemplatesForApply } : {})}
+                        {...(!readOnly && onResolveTemplateLayout
                           ? {
                               onApplyTemplate: async (templateId: string): Promise<void> => {
                                 const next = await onResolveTemplateLayout(templateId);
