@@ -62,7 +62,8 @@ import type { RefundLedger } from './payment-refund-ledger.js';
  *
  * The handler is called after that transaction has committed, never under the
  * lock, and its answer is stored on the record. A gateway order with no paid
- * payment row has nothing to cap against and is dispatched as before.
+ * payment row has nothing to cap against: it is claimed and recorded without
+ * the cap (issue #2903), so its retry is recognised as well.
  */
 export class PaymentRefundProvider implements PaymentRefundPort {
   /**
@@ -91,7 +92,7 @@ export class PaymentRefundProvider implements PaymentRefundPort {
         const result = await handler.refund(input);
         // A throw above leaves the record `pending`: the next attempt asks the
         // gateway again with the same key rather than capping it.
-        if (claim.kind === 'dispatch') await this.ledger.record(claim.recordId, result);
+        await this.ledger.record(claim.recordId, input, result);
         return result;
       }
       // Two different situations behind one empty `resolve`, and only one of

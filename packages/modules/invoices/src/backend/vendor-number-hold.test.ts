@@ -6,6 +6,7 @@ import type { InvoiceDetail, OrderItemRecord, OrderReadPort, OrderRecord } from 
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { Invoice } from './entities/invoice.entity.js';
+import { InvoiceDeferredIssue } from './entities/invoice-deferred-issue.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
 import { registerInvoicesAdminRoutes } from './routes.admin.js';
 import type {
@@ -14,7 +15,7 @@ import type {
 } from './routes.admin.js';
 import { InvoiceService } from './services/invoice-service.js';
 
-const OWN_ENTITIES: readonly unknown[] = [Invoice, InvoiceLine];
+const OWN_ENTITIES: readonly unknown[] = [Invoice, InvoiceLine, InvoiceDeferredIssue];
 
 function ownEntitiesOnly(): () => EntityManager {
   const guard = (entity: unknown): void => {
@@ -42,6 +43,7 @@ function ownEntitiesOnly(): () => EntityManager {
     create,
     persist: () => ({ flush: async () => {} }),
     flush: async () => {},
+    nativeDelete: async () => 0,
   };
   const em = {
     create,
@@ -326,6 +328,7 @@ describe('invoices — send-on-issue skips a pending vendor hold', () => {
       // answers "no administrator" — the same value the route reads when the
       // request carries no admin session.
       resolveAdminUserId: () => null,
+      deferredInvoices: { find: async () => null },
       debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); } },
       debitNoteProse: { language: 'en' },
     };

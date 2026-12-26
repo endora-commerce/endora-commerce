@@ -307,6 +307,7 @@ import { Migration20261116T204304InvoicesInvoiceLineKindRetained } from '@endora
 import { Migration20261221T135630InvoicesDebitNotes } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261222T073820InvoicesCorrectionReason } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261225T205321InvoicesCorrectionWording } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T085709InvoicesDeferredIssues } from '@endora-commerce/mod-invoices/migrations';
 
 // ── languages ───────────────────────────────────────────────────────────────
 import { Migration20260425T161557LanguagesCurrenciesInit } from '@endora-commerce/mod-languages/migrations';
@@ -406,6 +407,7 @@ import { Migration20260912T094631PaymentMethodsSalesChannelPaymentMethods } from
 import { Migration20260925T115728PaymentsRefundedAmount } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261114T001851PaymentsProcessColumns } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261213T153842PaymentsRefundRecords } from '@endora-commerce/mod-payments/migrations';
+import { Migration20261226T104239PaymentsRefundRecordWithoutPayment } from '@endora-commerce/mod-payments/migrations';
 
 // ── pim_connector ───────────────────────────────────────────────────────────
 import { Migration20260826T153500PimConnectorInit } from '@endora-commerce/mod-pim-connector/migrations';
@@ -520,6 +522,7 @@ import { Migration20261218T200247ReturnsLineForeignKeys } from '@endora-commerce
 import { Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261221T093810ReturnsCaseDeliveryRefused } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261221T133825ReturnsDeductionKindAndDebitNote } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261226T082347ReturnsSettlementDecision } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -848,6 +851,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('invoices', Migration20261221T135630InvoicesDebitNotes),
   migration('invoices', Migration20261222T073820InvoicesCorrectionReason),
   migration('invoices', Migration20261225T205321InvoicesCorrectionWording),
+  migration('invoices', Migration20261226T085709InvoicesDeferredIssues),
 
   // ── languages ───────────────────────────────────────────────────────────────
   migration('languages', Migration20260425T161557LanguagesCurrenciesInit),
@@ -947,6 +951,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('payments', Migration20260925T115728PaymentsRefundedAmount),
   migration('payments', Migration20261114T001851PaymentsProcessColumns),
   migration('payments', Migration20261213T153842PaymentsRefundRecords),
+  migration('payments', Migration20261226T104239PaymentsRefundRecordWithoutPayment),
 
   // ── pim_connector ───────────────────────────────────────────────────────────
   migration('pim_connector', Migration20260826T153500PimConnectorInit),
@@ -1061,6 +1066,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting),
   migration('returns', Migration20261221T093810ReturnsCaseDeliveryRefused),
   migration('returns', Migration20261221T133825ReturnsDeductionKindAndDebitNote),
+  migration('returns', Migration20261226T082347ReturnsSettlementDecision),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

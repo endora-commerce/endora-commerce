@@ -81,7 +81,7 @@ export const returnsClient = {
     id: string,
     body: {
       resolutionType: string;
-      lines: Array<{ returnCaseItemId: string; approvedRefundAmount: number }>;
+      lines: Array<{ returnCaseItemId: string; approvedRefundAmount: number; deductionKind?: 'fee' | 'damages'; deductionReason?: string }>;
       refundPaymentMethodId?: string;
       createCorrectiveInvoice?: boolean;
       /** Issue #876 — the delivery and surcharge refunds of a consumer's completing withdrawal. */

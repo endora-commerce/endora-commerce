@@ -143,6 +143,9 @@ describe('the committed platform’s transitive tenancy chains', () => {
         'DebitNote',
         'FormEntryNote',
         'Invoice',
+        // Issue #2903 — an order's automatic invoice that waits for a return,
+        // scoped by its order as the invoice will be.
+        'InvoiceDeferredIssue',
         'InvoiceExternalAttachment',
         'NewsletterSubscriberConsent',
         'OrderAppliedPromotion',

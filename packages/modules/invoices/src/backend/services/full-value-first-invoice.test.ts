@@ -28,7 +28,7 @@ function recordingEm(): { emFactory: () => EntityManager; lines: Array<Record<st
     invoice = { id: '00000000-0000-4000-8000-278700000001', ...data };
     return invoice;
   };
-  const tx = { create, persist: () => ({ flush: async () => {} }), flush: async () => {} };
+  const tx = { create, persist: () => ({ flush: async () => {} }), flush: async () => {}, nativeDelete: async () => 0 };
   const em = {
     create,
     findOne: async (_entity: unknown, where: Record<string, unknown>) => (where['id'] === undefined ? null : invoice),
@@ -118,6 +118,8 @@ const allBack = (refunds: OrderReturnRefund[]): ReturnRefundsLookup => ({
   ],
   refundedChargesFor: async () => ({ delivery: '10.00', surcharge: '2.00' }),
   priceReductionsFor: async () => [{ orderItemId: 'oi-1', gross: '3.00' }],
+  unfinishedSettlementFor: async () => null,
+  returnsTimeZoneFor: async () => 'UTC',
   issuePendingCorrections: async () => ({ issued: [], failed: [] }),
 });
 
@@ -213,6 +215,8 @@ describe('invoices — a refused parcel stays off the first VAT invoice (#2787)'
       deliveryRefused: { delivery: '10.00', surcharge: '0.00' },
     }),
     priceReductionsFor: async () => [],
+    unfinishedSettlementFor: async () => null,
+    returnsTimeZoneFor: async () => 'UTC',
     issuePendingCorrections: async () => ({ issued: [], failed: [] }),
     ...over,
   });
@@ -273,6 +277,8 @@ describe('invoices — nothing withheld on a refused parcel is charged on the VA
         deliveryRefused: { delivery: '10.00', surcharge: '0.00' },
       }),
       priceReductionsFor: async () => [],
+      unfinishedSettlementFor: async () => null,
+      returnsTimeZoneFor: async () => 'UTC',
       issuePendingCorrections: async () => ({ issued: [], failed: [] }),
     };
     const { lines } = await issued('invoice', withheld);

@@ -155,4 +155,14 @@ describe('decideRefundClaim', () => {
       }),
     ).toEqual({ kind: 'exceeds', maximum: '50.00' });
   });
+
+  it('claims without a cap when there is no paid payment, and still recognises the key (#2903)', () => {
+    const ask = { requested: '500.00', payment: null, others: [] };
+    expect(decideRefundClaim({ ...ask, record: null })).toEqual({ kind: 'claim' });
+    expect(decideRefundClaim({ ...ask, record: { amount: '500.00', state: 'pending', result: null } })).toEqual({ kind: 'resume' });
+    expect(decideRefundClaim({ ...ask, record: { amount: '500.00', state: 'issued', result: { state: 'issued' } } })).toEqual({
+      kind: 'replay',
+      result: { state: 'issued' },
+    });
+  });
 });

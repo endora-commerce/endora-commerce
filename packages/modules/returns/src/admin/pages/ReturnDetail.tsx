@@ -8,6 +8,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
+import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
 import {
@@ -173,6 +174,8 @@ export function ReturnDetail(): ReactNode {
   // did; the control exists because "not requested" is one of the three
   // outcomes below and an operator has to be able to reach it deliberately.
   const [createCorrectiveInvoice, setCreateCorrectiveInvoice] = useState(true);
+  // Issue #2903 — the operator's word that no earlier attempt paid or issued anything.
+  const [nothingDoneEarlier, setNothingDoneEarlier] = useState(false);
   // Issue #2787 (PR 3) — what each reduced return line withheld, as declared
   // here, and which part the last attempt to settle found missing.
   const [declared, setDeclared] = useState<Record<string, DeclaredDeduction>>({});
@@ -215,6 +218,7 @@ export function ReturnDetail(): ReactNode {
         setApprovedCharges({});
         setDeclared({});
         setDeductionMissing(null);
+        setNothingDoneEarlier(false);
         // Issue #905 (design D1) — a refund to the order's own payment method.
         setResolution(pf.defaultResolution ?? 'refund');
         setPaymentMethodId(pf.defaultRefundPaymentMethodId ?? '');
@@ -654,8 +658,38 @@ export function ReturnDetail(): ReactNode {
       <AttachmentsCard rc={rc} />
       {(rc.acceptedClauses ?? []).length > 0 && <AcceptedClausesCard rc={rc} />}
 
-      {/* Settlement (when received) */}
-      {prefill && (
+      {/* Settlement (when received); one that was started is only finished (issue #2903). */}
+      {prefill?.decision && (
+        <UnfinishedSettlementCard
+          caseId={id}
+          prefill={prefill}
+          decision={prefill.decision}
+          methodLabel={(methodId) =>
+            refundMethodChoices({
+              methods: paymentMethods ?? [],
+              orderMethodId: null,
+              chosenId: methodId,
+              language,
+              orderMethodLabel: (name) => name,
+              orderMethodUnnamedLabel: '',
+            }).find((choice) => choice.id === methodId)!.label
+          }
+          onFinished={async (settled) => {
+            setError(null);
+            setSettlement(settled);
+            await refresh();
+            actionsStatus.show(t('returns.detail.settlement.done'));
+          }}
+          onFailed={async (message) => {
+            // Taken back: the case is settled anew, and the refusal says why.
+            const reread = await returnsClient.settlementPrefill(id).catch(() => null);
+            if (!reread || reread.decision) return;
+            await refresh();
+            setError(message);
+          }}
+        />
+      )}
+      {prefill && !prefill.decision && (
         <Card>
           <CardHeader>
             <CardTitle>{t('returns.detail.settlement.title')}</CardTitle>
@@ -890,6 +924,26 @@ export function ReturnDetail(): ReactNode {
                 )}
               </div>
             )}
+            {prefill.earlierAttemptUnknownTo && (
+              // Issue #2903 — nobody can say whether an earlier attempt paid; the operator does.
+              <div className="space-y-2">
+                <Alert variant="warning">
+                  <AlertDescription>
+                    {tr('detail.earlierAttempt.unknown', {
+                      modules: prefill.earlierAttemptUnknownTo.map((m) => tr(`detail.earlierAttempt.module.${m}`)).join(', '),
+                    })}
+                  </AlertDescription>
+                </Alert>
+                <label className="flex items-center gap-2 text-sm" htmlFor="nothingDoneEarlier">
+                  <Checkbox
+                    id="nothingDoneEarlier"
+                    checked={nothingDoneEarlier}
+                    onChange={(e) => setNothingDoneEarlier(e.target.checked)}
+                  />
+                  {tr('detail.earlierAttempt.confirm')}
+                </label>
+              </div>
+            )}
             <Button
               size="sm"
               onClick={() =>
@@ -948,6 +1002,7 @@ export function ReturnDetail(): ReactNode {
                       ...(approvedCharges.delivery !== undefined ? { deliveryRefundAmount: approvedCharges.delivery } : {}),
                       ...(approvedCharges.surcharge !== undefined ? { surchargeRefundAmount: approvedCharges.surcharge } : {}),
                       createCorrectiveInvoice: correctionRequired || createCorrectiveInvoice,
+                      ...(prefill.earlierAttemptUnknownTo && nothingDoneEarlier ? { nothingDoneEarlier: true as const } : {}),
                     });
                     // Issue #150 — kept whatever the gateway said, because the
                     // corrective invoice is a separate answer: a settlement can
@@ -974,6 +1029,10 @@ export function ReturnDetail(): ReactNode {
                         ? err.envelope.error.message
                         : t('returns.detail.actionFailed')),
                     );
+                    // Issue #2903 — an attempt that got as far as the money is
+                    // finished as it was decided, not settled anew.
+                    const reread = await returnsClient.settlementPrefill(id).catch(() => null);
+                    if (reread?.decision || reread?.earlierAttemptUnknownTo) setPrefill(reread);
                     // A refusal that names a line marks that line's field.
                     const target = deductionRefusalTarget(err);
                     if (target && reducedIds.has(target.itemId)) setDeductionMissing(target);

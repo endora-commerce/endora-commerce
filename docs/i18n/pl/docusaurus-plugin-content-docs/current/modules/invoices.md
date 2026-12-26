@@ -20,6 +20,7 @@ Trasy administracyjne są chronione własnymi kodami modułu: `invoices:read` do
 | `GET /api/v1/admin/invoices/:id` | administrator (`invoices:read`) | Szczegóły faktury |
 | `GET /api/v1/admin/invoices/:id/pdf` | administrator (`invoices:read`) | Pobranie pliku PDF renderowanego na żądanie |
 | `POST /api/v1/admin/orders/:orderId/invoices` | administrator (`invoices:write`) | Wystawienie faktury VAT albo proformy (`kind`, opcjonalnie `saleDate`, `paymentDueDate`); `201` z fakturą i wynikiem wysyłki e-maila |
+| `GET /api/v1/admin/orders/:orderId/deferred-invoice` | administrator (`invoices:read`) | Automatyczna faktura VAT zamówienia, która czeka na zwrot (`returnCaseId`, `returnReference`, `since`), z powodem odmowy, gdy żaden zwrot już nie przeszkadza (`refusalCode`), albo `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | administrator (`invoices:write`) | Ponowne renderowanie, które ujawnia błąd szablonu; niczego nie zapisuje |
 | `POST /api/v1/admin/invoices/:id/send-email` | administrator (`invoices:write`) | (Ponowna) wysyłka e-maila z fakturą, opcjonalnie z wyborem `mode` (`attachment` / `link`) |
 | `GET /api/v1/admin/debit-notes` | administrator (`invoices:read`) | Lista not księgowych z `filter[orderId]` i `filter[returnCaseId]`; domyślny limit 50, maksymalnie 200; od najnowszych, stronicowana przez `pagination.cursor` (zob. *Noty księgowe*) |
@@ -127,6 +128,22 @@ kupujący zatrzymał: każdą pozycję zamówienia w zamówionej ilości pomniej
 rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i dopłatę pomniejszone o to,
 co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
 jest odrzucana dla zamówienia zwróconego w całości.
+
+**Pierwsza faktura VAT zamówienia czeka na rozliczany zwrot** (zgłoszenie #2903). Gdy rozliczenie
+zwrotu do zamówienia rozpoczęto i nie dokończono, nie jest pewne, ile zwrócono, więc
+`409 INVOICE_RETURN_UNFINISHED` odrzuca fakturę i wskazuje zwrot, który trzeba najpierw dokończyć
+(`details.reference`, `details.returnCaseId`). Faktura proforma nie jest odrzucana. Faktura
+automatyczna nie przepada: zamówienie jest zapisywane jako czekające (`invoice_deferred_issues`),
+strona zamówienia mówi, na który zwrot czeka, a po jego zakończeniu faktura wystawia się i wysyła
+e-mailem sama, niezależnie od tego, co wtedy mówi `invoices.auto_issue.trigger_status`. Sprawdzenie co
+piętnaście minut (`invoices.deferred.sweep`), od najdłużej czekającej, obejmuje usuniętą decyzję i
+nieudaną próbę. Faktura odrzucona z innego powodu czeka dalej: strona zamówienia pokazuje powód, a
+dziennik zdarzeń podaje go raz. Kiedykolwiek zostanie wystawiona, sama czy przez operatora, jej **datą
+sprzedaży jest dzień, w którym miała powstać**, w strefie czasowej zwrotów zamówienia
+(`returns.time_zone`), więc czekanie przez koniec miesiąca nie przenosi sprzedaży na następny; datą
+wystawienia jest dzień wystawienia. Operator,
+który wystawi fakturę wcześniej, kończy czekanie; kończy je też zamówienie, za które zwrócono całość.
+Gdy moduł `returns` jest wyłączony, nic nie czeka.
 
 **Kwota zatrzymana przy zwrocie** — operator zatwierdził mniej niż domyślny zwrot — jest opłatą
 albo odszkodowaniem, zależnie od tego, jak operator określi ją na pozycji zwrotu (zob. *Zwroty*).
@@ -370,6 +387,9 @@ od statusu `ready`, zmieniana wyłącznie korektą).
 `DebitNote` i `DebitNoteLine` (nota księgowa i jej pozycje, niezmienne od wystawienia; zob. *Noty
 księgowe*).
 
+`InvoiceDeferredIssue` (`invoice_deferred_issues`: zamówienie, którego automatyczna faktura VAT czeka
+na zwrot; usuwane razem z wystawieniem faktury).
+
 `InvoiceLine` (niezmienny zapis jednej pozycji z chwili wystawienia). Jej `lineKind`
 mówi, czym jest pozycja: `goods`, `delivery`, `payment_surcharge`, `discount`,
 `retained` (kwota zatrzymana przy zwrocie) na fakturze i fakturze proforma lub `price_reduction`
@@ -464,6 +484,11 @@ wykonano operację: tego, kto wystawił fakturę, tego, kto rozliczył zwrot, do
 korekta, albo tego, czyja zmiana statusu zamówienia uruchomiła automatyczne wystawienie.
 Wystawienie bez operatora, na przykład po zmianie statusu wykonanej przez zadanie w tle, zapisuje
 wpis bez operatora.
+
+Automatyczna faktura, która zaczyna czekać na zwrot, to `invoice.auto_issue_deferred` z
+identyfikatorami zamówienia i zwrotu albo z kodem tego, co ją odrzuca, gdy żaden zwrot już nie
+przeszkadza; czekanie zakończone bez faktury to
+`invoice.auto_issue_withdrawn` z kodem przyczyny.
 
 Wystawienie noty księgowej to jeden wpis, `debit_note.issued`, z numerem noty, zamówieniem, sprawą
 zwrotu, kanałem sprzedaży i liczbą pozycji, nigdy z kwotą ani powodem.

@@ -1,0 +1,211 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+
+/**
+ * Issue #2903 — a settlement that was started and not finished: the case page
+ * shows what it decided, read-only, and offers only to finish it. When the
+ * gateway's answer is not known it says that the refund may already have gone
+ * out.
+ */
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  return {
+    ...actual,
+    apiClient: {
+      get: (...args: unknown[]) => api.get(...args),
+      post: (...args: unknown[]) => api.post(...args),
+      put: (...args: unknown[]) => api.put(...args),
+      patch: (...args: unknown[]) => api.patch(...args),
+      delete: (...args: unknown[]) => api.delete(...args),
+    },
+  };
+});
+
+const { ReturnDetail } = await import('../../../../packages/modules/returns/src/admin/pages/ReturnDetail');
+
+const SETTLE = 'returns.detail.settlement.settle';
+const FINISH = 'detail.unfinishedSettlement.finish';
+const MAY_HAVE_GONE_OUT = 'detail.unfinishedSettlement.unknown.refund';
+
+const BUNDLE = {
+  ...passthroughBundle('core', [
+    'returns.detail.settlement.title',
+    'returns.detail.settlement.paymentMethodId',
+    'returns.detail.resolution.refund',
+    SETTLE,
+    'returns.detail.settlement.done',
+    'returns.detail.actionFailed',
+  ]),
+  ...passthroughBundle('returns', [
+    FINISH,
+    MAY_HAVE_GONE_OUT,
+    'detail.unfinishedSettlement.moved.refund',
+    'detail.unfinishedSettlement.not_recorded.refund',
+    'detail.deduction.damages',
+    'detail.earlierAttempt.unknown',
+    'detail.earlierAttempt.confirm',
+  ]),
+};
+
+const RECEIVED = {
+  id: 'r1',
+  rmaNumber: 'RMA-1',
+  kind: 'return',
+  orderId: '00000000-0000-4000-8000-000000000001',
+  statusCode: 'received',
+  statusLabel: 'Received',
+  totalRefundAmount: 12.3,
+  currency: 'PLN',
+  submittedAt: '2026-12-01T10:00:00Z',
+  salesChannelId: '00000000-0000-4000-8000-000000000001',
+  customerAccountId: '00000000-0000-4000-8000-000000000002',
+  organizationId: '00000000-0000-4000-8000-000000000003',
+  returnDeliveryMethodId: null,
+  appliedReturnCost: 0,
+  returnCostBearer: 'customer',
+  freeReturnEligible: false,
+  resolutionType: null,
+  rejectionReason: null,
+  comments: [],
+  correctiveInvoice: null,
+  items: [
+    {
+      id: 'it1',
+      orderItemId: '00000000-0000-4000-8000-000000000004',
+      productId: '00000000-0000-4000-8000-000000000005',
+      productName: 'Widget',
+      quantity: 1,
+      reasonId: '00000000-0000-4000-8000-000000000006',
+      description: null,
+      defaultRefundAmount: 12.3,
+      approvedRefundAmount: 12.3,
+    },
+  ],
+};
+
+const PREFILL = {
+  currency: 'PLN',
+  resolutionOptions: ['refund', 'credit', 'replacement', 'repair'],
+  items: [{ returnCaseItemId: 'it1', productName: 'Widget', quantity: 1, defaultRefundAmount: 12.3, approvedRefundAmount: 12.3 }],
+};
+
+function stub(detail: Record<string, unknown>, ...prefills: Array<Record<string, unknown>>): void {
+  let read = 0;
+  api.get.mockImplementation((path: string) => {
+    if (path === '/api/v1/admin/returns/r1') return Promise.resolve({ data: detail });
+    if (path === '/api/v1/admin/returns/statuses') return Promise.resolve({ data: { statuses: [], transitions: [] } });
+    if (path === '/api/v1/admin/returns/r1/settlement') {
+      const prefill = prefills[Math.min(read, prefills.length - 1)];
+      read += 1;
+      return Promise.resolve({ data: prefill });
+    }
+    return Promise.resolve({ data: [] });
+  });
+}
+
+function render(): void {
+  renderWithI18n(
+    withSession(
+      <MemoryRouter initialEntries={['/returns/r1']}>
+        <Routes>
+          <Route path="/returns/:id" element={<ReturnDetail />} />
+        </Routes>
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['returns:read', 'returns:write'] }), presence: modulePresence({ present: ['returns'] }) },
+    ),
+    BUNDLE,
+  );
+}
+
+beforeEach(() => {
+  for (const fn of Object.values(api)) fn.mockReset();
+});
+
+const DECISION = {
+  decidedAt: '2026-12-25T10:00:00.000Z',
+  resolutionType: 'refund',
+  refundPaymentMethodId: '00000000-0000-4000-8000-0000000000aa',
+  createCorrectiveInvoice: true,
+  totalRefundAmount: 10,
+  deliveryRefundAmount: 0,
+  surchargeRefundAmount: 0,
+  items: [{ returnCaseItemId: 'it1', approvedRefundAmount: 10, deduction: { kind: 'damages', amount: 2.3, reason: 'Scratched' } }],
+  moneyState: 'unknown',
+};
+
+describe('ReturnDetail — a settlement started and not finished (#2903)', () => {
+  it('shows the decision without a form, warns that the refund may have gone out, and sends it back to finish', async () => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION });
+    api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
+    render();
+
+    expect(await screen.findByText(MAY_HAVE_GONE_OUT)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SETTLE })).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: FINISH }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/returns/r1/settlement', {
+      resolutionType: 'refund',
+      refundPaymentMethodId: DECISION.refundPaymentMethodId,
+      lines: [{ returnCaseItemId: 'it1', approvedRefundAmount: 10, deductionKind: 'damages' }],
+      deliveryRefundAmount: 0,
+      surchargeRefundAmount: 0,
+      createCorrectiveInvoice: true,
+    });
+  });
+
+  it.each(['moved', 'not_recorded'])('says what is known of the money: %s', async (moneyState) => {
+    stub(RECEIVED, { ...PREFILL, decision: { ...DECISION, moneyState } });
+    render();
+    expect(await screen.findByText(`detail.unfinishedSettlement.${moneyState}.refund`)).toBeInTheDocument();
+    expect(screen.queryByText(MAY_HAVE_GONE_OUT)).toBeNull();
+  });
+
+  it('shows why finishing was refused, and lets it be tried again', async () => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION });
+    api.post.mockRejectedValue(new ApiError(502, { error: { code: 'INTERNAL', message: 'The gateway did not answer.', requestId: 'r' } } as never));
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: FINISH }));
+    expect(await screen.findByText('The gateway did not answer.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: FINISH })).toBeEnabled();
+  });
+
+  it('turns the form into the decision when the attempt just made was not finished', async () => {
+    stub(RECEIVED, PREFILL, { ...PREFILL, decision: DECISION });
+    api.post.mockRejectedValue(new ApiError(500, { error: { code: 'INTERNAL', message: 'Internal server error.', requestId: 'r' } } as never));
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: SETTLE }));
+    expect(await screen.findByRole('button', { name: FINISH })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SETTLE })).toBeNull();
+  });
+
+  it('offers the form again, with the reason, when the refusal took the started settlement back', async () => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION }, PREFILL);
+    api.post.mockRejectedValue(new ApiError(422, { error: { code: 'X', message: 'The payment cannot refund that much.', requestId: 'r' } } as never));
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: FINISH }));
+    expect(await screen.findByRole('button', { name: SETTLE })).toBeInTheDocument();
+    expect(screen.getByText('The payment cannot refund that much.')).toBeInTheDocument();
+  });
+
+  it('asks whether an earlier attempt paid when nobody can say, and sends the answer', async () => {
+    stub(RECEIVED, { ...PREFILL, defaultRefundPaymentMethodId: DECISION.refundPaymentMethodId, earlierAttemptUnknownTo: ['payments', 'invoices'] });
+    api.post.mockResolvedValue({ data: { totalRefundAmount: 12.3 } });
+    render();
+    expect(await screen.findByText(/detail\.earlierAttempt\.unknown/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'detail.earlierAttempt.confirm' }));
+    await userEvent.click(screen.getByRole('button', { name: SETTLE }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0]![1]).toMatchObject({ nothingDoneEarlier: true });
+  });
+});

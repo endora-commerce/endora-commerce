@@ -43,6 +43,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `payments` | nie | degrades-without `paymentReadPort` — Wystawiona faktura zapisuje jako zapłaconą zapisaną sumę zamówienia, gdy zamówienie jest opłacone, a w przeciwnym razie nic. |
 | `returns` | nie | degrades-without `returnCaseCommandPort` — Po wystawionej fakturze VAT nie następuje żadna faktura korygująca: żadna reklamacja nie może na nią czekać. |
 | `returns` | nie | degrades-without `returnRefundReadPort` — Wystawiona faktura odejmuje od zapłaconej kwoty tylko zwroty zapisane przez moduł płatności; zwrot rozliczony ręcznie albo uznaniem limitu kredytowego nie jest odejmowany. |
+| `returns` | nie | degrades-without `unfinishedSettlementReadPort` — Faktura VAT jest wystawiana bez pytania, czy zwrot do zamówienia jest jeszcze rozliczany: żaden nie może być. |
 
 ## Uprawnienia
 

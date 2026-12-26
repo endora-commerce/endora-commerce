@@ -160,7 +160,8 @@ Zlecenie i jego wynik trafiają do dziennika audytu jako `payment.refund_claim` 
 `payment.refund_record`, z identyfikatorem zapisu, kluczem i stanem, bez kwoty.
 
 Zamówienie opłacone przez bramkę bez opłaconego wiersza płatności nie ma czego ograniczać: jego zwrot
-trafia do bramki jak dotąd i nic nie jest zapisywane.
+trafia do bramki bez ograniczenia. Mimo to jest zapisywany, więc ponowienie z tym samym kluczem zostaje
+rozpoznane.
 
 ## Emitowane zdarzenia
 

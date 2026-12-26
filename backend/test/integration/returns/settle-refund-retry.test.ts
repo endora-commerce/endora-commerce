@@ -94,6 +94,8 @@ describe('returns — a settlement retried after its gateway refund (#1630)', ()
     return { id: detail.id, itemId: detail.items[0]!.id, orderId, paymentId };
   }
 
+  /** One method for both attempts: another one would be another decision (#2903). */
+  const refundPaymentMethodId = randomUUID();
   const settle = (id: string, itemId: string) =>
     h.app.inject({
       method: 'POST',
@@ -102,7 +104,7 @@ describe('returns — a settlement retried after its gateway refund (#1630)', ()
       payload: {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 100 }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId,
         createCorrectiveInvoice: true,
       },
     });

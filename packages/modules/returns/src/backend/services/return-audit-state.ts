@@ -56,6 +56,12 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // debit note's outcome code and the note by id — never its number.
   'debitNote',
   'debitNoteId',
+  // Issue #2903, `return.settled`: the settlement finished an attempt an older version left
+  // unfinished, and whether the operator, not a record, said what that attempt was.
+  'earlierAttempt',
+  'resolutionStatedByOperator',
+  // Issue #2903, `return.settlement_decision_dropped`: why, by code.
+  'cause',
   // `return_case.attachment.add`: the file by id and its type code, never its name.
   'attachmentId',
   'type',

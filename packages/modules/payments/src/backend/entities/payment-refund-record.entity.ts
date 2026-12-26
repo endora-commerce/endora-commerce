@@ -19,14 +19,15 @@ import type { RefundRecordState } from '../domain/refund-claim.js';
 @GlobalEntity()
 @Entity({ tableName: 'payment_refund_records' })
 export class PaymentRefundRecord {
-  [OptionalProps]?: 'id' | 'createdAt' | 'updatedAt' | 'result';
+  [OptionalProps]?: 'id' | 'paymentId' | 'createdAt' | 'updatedAt' | 'result';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
 
-  @Property({ type: 'uuid' })
+  /** The payment it is claimed against; `null` when the order has no payment row (issue #2903). */
+  @Property({ type: 'uuid', nullable: true })
   @Index()
-  paymentId!: string;
+  paymentId?: string | null = null;
 
   /** The caller's key — a return settlement passes its return case id. */
   @Property({ type: 'string', length: 255 })

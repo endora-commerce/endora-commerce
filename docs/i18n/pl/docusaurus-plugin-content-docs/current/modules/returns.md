@@ -686,16 +686,12 @@ Czego wymagają ekran i API:
   pieniędzy i po korekcie. Jeśli wtedy się nie uda, rozliczenie pozostaje, a sprawa pokazuje notę
   jako nieudaną. Gdy moduł `invoices` jest wyłączony, rozliczenie ostrzega, przechodzi mimo to i
   zapisuje notę jako *Nie wystawiono: faktury były wyłączone*.
-- **Ponowienie zachowuje kwoty noty.** Rozliczenie niczego nie zapisuje na sprawie aż do ostatniego
-  kroku, więc jeśli ten krok się nie uda, sprawa pozostaje *przyjęta* i można ją rozliczyć ponownie.
-  Nota wystawiona przez nieudaną próbę pozostaje wystawiona. Rozliczona ponownie z tymi samymi kwotami
-  odszkodowania na każdej pozycji, sprawa przyjmuje tę notę. Z innymi kwotami albo bez żadnego
-  odszkodowania (każda pozycja zwrócona w całości albo kwota zatrzymana jako opłata) rozliczenie jest
-  odrzucane z `422 DEBIT_NOTE_AMOUNT_CHANGED`, zanim cokolwiek zostanie wystawione lub zwrócone, a
-  strona sprawy podaje kwoty wystawionej noty: jej numer, sumę i kwotę każdej pozycji. Rozlicz zwrot
-  z tymi kwotami (zgłoszenie #2903). Gdy moduł `invoices` jest wyłączony, nie można o nic zapytać:
-  rozliczenie z odszkodowaniem zapisuje notę jako *Nie wystawiono*, jak wyżej, a rozliczenie bez
-  odszkodowania przechodzi jak dotąd, nawet jeśli wcześniejsza próba wystawiła notę.
+- **Ponowienie zachowuje kwoty noty.** Rozliczenie, którego ostatni krok się nie udał, jest kończone
+  tak, jak o nim zdecydowano, razem z odszkodowaniem (zob. *Rozliczenie rozpoczęte i niedokończone*).
+  W sprawie pozostawionej przez wcześniejszą wersję decyduje wystawiona nota: rozliczenie z innym
+  odszkodowaniem albo bez niego jest odrzucane z `422 DEBIT_NOTE_AMOUNT_CHANGED`, zanim cokolwiek
+  zostanie wystawione lub zwrócone, a strona sprawy podaje numer wystawionej noty, jej sumę i kwotę
+  każdej pozycji. Rozlicz zwrot z tymi kwotami (zgłoszenie #2903).
 - **Wystawienie później.** Na sprawie, której nota się nie udała albo czekała na moduł `invoices`,
   operator z `returns:write` wybiera na stronie sprawy *Wystaw notę księgową*
   (`POST /api/v1/admin/returns/:id/debit-note`). Odpowiedź podaje identyfikator i numer noty. Dopóki
@@ -756,6 +752,58 @@ za zwrócony towar, częściowego albo pełnego, reklamacji rozliczonej zwrotem 
   rozliczenia.*): nic jej nie migruje i nie jest dla niej wystawiana korekta.
   Przejrzyj takie sprawy w zamówieniach zafakturowanych przez platformę ze swoim księgowym.
 
+## Rozliczenie rozpoczęte i niedokończone {#unfinished-settlement}
+
+Rozliczenie wypłaca pieniądze i wystawia fakturę korygującą oraz notę księgową, zanim zamknie sprawę.
+Jeśli po drodze coś zawiedzie — baza danych, proces, odpowiedź bramki — sprawa pozostaje otwarta,
+choć pieniądze mogły już zostać wysłane. Od zgłoszenia #2903 rozliczenie zwrotem pieniędzy albo
+środkami zapisuje więc swoją decyzję (`return_cases.settlement_decision`) po wszystkich sprawdzeniach,
+tuż przed wypłatą: rozwiązanie, metodę płatności, kwotę i potrącenie każdej pozycji, opłaty, sumę, to,
+czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa ten zapis.
+
+- **Można je tylko dokończyć.** Strona sprawy pokazuje decyzję zamiast formularza i jedną akcję,
+  *Dokończ rozliczenie*. Dokończenie powtarza zapisane kwoty i dzień i niczego nie liczy od nowa:
+  wysłany zwrot nie jest wysyłany ponownie, wystawiona faktura korygująca i nota zostają takie, jakie
+  są, a powstaje to, czego brakuje. Każdy inny wybór — środki zamiast zwrotu pieniędzy, inna metoda
+  płatności, inna kwota, brak faktury korygującej — jest odrzucany z `409 RETURN_SETTLEMENT_DECIDED`.
+  Powód potrącenia nie jest porównywany; używany jest zapisany.
+- **Co strona mówi o pieniądzach.** Że zostały wysłane; że zwrot nie jest odnotowany, więc
+  dokończenie może wysłać go przez bramkę; albo — gdy odpowiedź
+  bramki nie jest znana — że zwrot mógł już zostać wysłany.
+- **Co czeka.** Dopóki rozliczenie jest otwarte, `409 RETURN_SETTLEMENT_UNFINISHED` odrzuca
+  rozliczenie innej sprawy tego zamówienia, przejście sprawy do innego statusu, zmianę oznaczenia
+  odmowy przyjęcia przesyłki i zgody konsumenta oraz usunięcie przejścia, którego sprawa potrzebuje do
+  zamknięcia (albo statusu `resolved`). Czeka też pierwsza faktura VAT zamówienia; jeśli miała zostać
+  wystawiona automatycznie, wystawi się potem sama (zob. *Faktury*).
+- **Kiedy decyzja jest usuwana.** Jeśli pieniądze na pewno nie zostały wysłane — bramka odrzuciła zwrot
+  albo moduł `payments` odrzucił go przed zapytaniem bramki — decyzja jest usuwana i sprawę rozlicza
+  się od nowa. Dotyczy to także ponowionej próby, gdy moduł `payments` albo `credit_limits`
+  potwierdza, że wcześniej o pieniądze nie proszono. Dopóki pieniądze nie są odnotowane, ponowiona
+  próba przed ich wysłaniem sprawdza też ponownie fakturę korygującą; decyzja o środkach, dla której
+  korekty nie można już wystawić, jest usuwana. Rozpoczęty zwrot pieniędzy zostaje wtedy zachowany, bo
+  mógł zostać wypłacony ręcznie. Dwie próby w tym samym czasie nie wypłacą pieniędzy dwa razy: druga czeka na pierwszą,
+  a potem odczytuje jej decyzję.
+- **Decyzja, której nie da się odczytać** — na przykład zapisana przez nowszą wersję — jest odrzucana
+  z `409 RETURN_SETTLEMENT_DECISION_UNREADABLE` i nigdy nie jest liczona od nowa. Dokończ taką sprawę
+  w wersji, która ją rozpoczęła.
+- **Sprawy pozostawione przez wcześniejszą wersję** nie mają decyzji. Gdy dla takiej sprawy znajdzie
+  się zwrot pieniędzy, przyznane środki albo faktura korygująca, sprawa jest rozliczana z ich kwotami:
+  wpisane kwoty muszą zgadzać się z fakturą korygującą z dokładnością do jednego grosza na pozycji, a
+  zapisywane są kwoty faktury. Zapisany zwrot albo środki przesądzają o rozwiązaniu. Zwrot wypłacony
+  ręcznie nie zostawił zapisu; wtedy to operator podaje, jak sprawa jest rozliczana, a dziennik audytu
+  to odnotowuje. Nie da się rozpoznać pieniędzy wysłanych przez próbę, po której nie został ani
+  zapis, ani faktura korygująca. Dopóki taka sprawa jest otwarta i może kryć dawną próbę, inne sprawy
+  zamówienia są odrzucane z `409 RETURN_SETTLEMENT_UNFINISHED`, aż zostanie dokończona.
+- **Gdy moduł, który by to wiedział, jest wyłączony.** Dawnej próby szuka się w modułach `payments`,
+  `credit_limits` i `invoices`. Jeśli któryś jest wyłączony, rozliczenie w zamówieniu z otwartą sprawą
+  zgłoszoną przed aktualizacją jest odrzucane z `409 RETURN_EARLIER_ATTEMPT_UNKNOWN`, z nazwą modułu.
+  Włącz go albo potwierdź na stronie sprawy, że niczego nie wypłacono, nie przyznano ani nie
+  wystawiono (`nothingDoneEarlier: true` w żądaniu); dziennik audytu zapisuje to oświadczenie i moduły
+  (`nothingEarlierStatedFor`). Zamówienia, których wszystkie otwarte sprawy zgłoszono po aktualizacji,
+  niczego nie wymagają, podobnie jak moduł, którego nigdy nie zainstalowano.
+
+Usunięcie danych osobowych klienta usuwa powody z otwartej decyzji; rozliczenie nadal można dokończyć.
+
 ## Odmowy
 
 Każda odmowa poniżej ma własny kod i zdanie po angielsku i po polsku, które wymienia wartości z
@@ -772,6 +820,10 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_CASE_CLOSED` | `409` | `POST /api/v1/returns/:id/select-delivery-method`, `POST /api/v1/returns/:id/attachments` lub `POST /api/v1/returns/track/attachments` dla sprawy w statusie końcowym | `returnCaseId`, `statusCode` |
 | `RETURN_DELIVERY_METHOD_UNAVAILABLE` | `422` | ta sama trasa — metoda dostawy zwrotu nie jest oferowana | `returnDeliveryMethodId` |
 | `RETURN_SETTLEMENT_IN_PROGRESS` | `409` | `POST /api/v1/admin/returns/:id/settlement` — trwa rozliczanie innego zwrotu z tego zamówienia; spróbuj ponownie | `orderId` |
+| `RETURN_SETTLEMENT_DECIDED` | `409` | ta sama trasa — rozliczenie rozpoczęto z innymi wyborami, które podaje `details`; dokończ je z tamtymi | `code` (`refund`, `credit` albo `correction` dla sprawy pozostawionej przez wcześniejszą wersję), `resolutionType`, `total`, `currency` oraz `lines`, opłaty, `refundPaymentMethodId` i `createCorrectiveInvoice` decyzji albo `number`, `correctionId` i `lineAmounts` korekty |
+| `RETURN_SETTLEMENT_UNFINISHED` | `409` | rozliczenie innej sprawy zamówienia albo zmiana sprawy lub przepływu, którego potrzebuje, gdy rozliczenie jest otwarte | `reference`, `returnCaseId` |
+| `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | trasa rozliczenia — zapisanej decyzji nie da się odczytać | `reference`, `returnCaseId` |
+| `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone | `settlementState`, `failureReason` (słowa bramki), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — inny status ma już ten kod | `statusCode` |
@@ -789,7 +841,8 @@ Rozliczenie zwrotu pieniędzy dla zamówienia opłaconego przez bramkę może te
 można jeszcze zwrócić z płatności zamówienia (`maximum` podaje, ile można), oraz
 `422 PAYMENT_REFUND_AMOUNT_CHANGED`, gdy ponowione rozliczenie prosi o inną kwotę niż zwrot już
 wykonany dla sprawy. Rozliczenie ponowione po tym, jak zwrot przeszedł — na przykład gdy nie powiodła
-się faktura korygująca — kończy się bez drugiego zwrotu. Oba przypadki opisuje strona modułu
+się faktura korygująca — kończy się bez drugiego zwrotu (zob. *Rozliczenie rozpoczęte i
+niedokończone*). Oba przypadki opisuje strona modułu
 *Płatności*.
 
 ## Liczenie terminów
@@ -971,7 +1024,11 @@ Każdy wpis zapisuje Command Bus razem z zapisem, którego dotyczy, więc zapis 
 nieudany nie zostawia żadnego wpisu. Wpis administratora wskazuje administratora i zawiera adres IP
 oraz user agenta żądania. Własny zapis klienta — złożenie sprawy, jej wycofanie, wybór metody
 dostawy zwrotu — wskazuje klienta i nie zawiera żadnego z nich. Rozliczenie zapisuje dwa wpisy:
-`return.status_changed` sprawy do statusu `resolved` oraz `return.settled`.
+`return.status_changed` sprawy do statusu `resolved` oraz `return.settled`. Rozliczenie, które
+wypłaca pieniądze, zapisuje wcześniej `return.settlement_decided`, a gdy decyzja jest usuwana,
+`return.settlement_decision_dropped` z przyczyną (`cause`); oba zawierają identyfikatory i kody, nigdy
+kwotę ani powód. W sprawie pozostawionej przez wcześniejszą wersję wpis ma `earlierAttempt: true`
+oraz `resolutionStatedByOperator: true`, gdy sposób rozliczenia podał wskazany w nim operator.
 
 ## Interfejsy między modułami
 
@@ -1001,6 +1058,11 @@ importy wnętrza innych modułów:
   opcjonalny: bez modułu `invoices` nota czeka (zob. *Opłata albo odszkodowanie potrącone na
   pozycji zwrotu*).
 - `CreditTopupPort` (credit_limits) — zasilenie limitu kredytowego organizacji.
+- `PaymentRefundRecordReadPort` (payments), `CreditTopupReadPort` (credit_limits) i
+  `IssuedCorrectionReadPort` (invoices) — co zrobiło już niedokończone rozliczenie; każdy jest pytany
+  tylko wtedy, gdy jego moduł jest włączony.
+- `UnfinishedSettlementReadPort` — udostępniany przez ten moduł: sprawa zamówienia, której
+  rozliczenie rozpoczęto i nie dokończono.
 - `ShipmentService` (shipments) — opcjonalna przesyłka z towarem na wymianę.
 - `TransactionalEmailSender` (transactional_emails) — wszystkie wiadomości tego modułu.
 - `CustomerAccountReadPort` (customer_accounts) — adres i imię oraz nazwisko składającego sprawę.
@@ -1096,6 +1158,11 @@ oraz `return_cases.debit_note_outcome`, `debit_note_id` i `debit_note_number`, w
 każdego istniejącego wiersza (zob. *Opłata albo odszkodowanie potrącone na pozycji zwrotu*). Jej
 wycofanie usuwa sześć kolumn wraz z zapisanymi rodzajami, powodami i wynikami; noty księgowe
 zostają w module `invoices`.
+
+Migracja `20261226T082347_returns_settlement_decision.ts` dodaje `return_cases.settlement_decision` i
+`settlement_decided_at`, `null` dla każdej istniejącej sprawy, oraz `filed_before_decisions`, `true`
+dla spraw do zamówień otwartych w chwili aktualizacji (zob. *Rozliczenie rozpoczęte i niedokończone*).
+Jej wycofanie usuwa trzy kolumny: najpierw dokończ otwarte rozliczenia.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
