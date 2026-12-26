@@ -148,6 +148,7 @@ export class OrderCommentService {
         orderId: order.id,
         code: 'order_comment',
         to: customer.email,
+        buyerLanguage: customer.preferredLanguage,
         messageId: message.messageId,
         variables: { order: { businessId: order.businessId }, comment: { body } },
         meta: { orderId: order.id, kind: 'order_comment' },

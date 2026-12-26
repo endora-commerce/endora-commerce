@@ -3,6 +3,7 @@ import { formatDateTime } from '@endora-commerce/admin-kit/lib';
 import {
   SCHEDULE_PRESETS,
   builderFromCron,
+  cronExpressionProblem,
   describeCronExpression,
   isValidCronExpression,
   presetForCron,
@@ -31,6 +32,13 @@ import { CronBuilderField } from './CronBuilderField.js';
  *    schedule" before the server has computed one. Occurrence times come from
  *    BullMQ via `nextRunAt`; nothing here evaluates cron, because DST
  *    arithmetic belongs to one implementation and it is not this one.
+ *
+ * An error names the field that is wrong ("The hour must be between 0 and
+ * 23."), from the same sentences the API answers with (issue #3271). A feed
+ * stored before the API refused such schedules may hold one that can never
+ * run: it opens with that error already shown, and with the sentence saying it
+ * never runs in place of the next run, so the operator learns why nothing is
+ * generated without being stopped from saving anything else.
  */
 
 export interface FeedScheduleValue {
@@ -47,6 +55,8 @@ export interface SchedulePresetFieldProps {
   tooTight?: boolean;
   disabled?: boolean;
   disabledTitle?: string | undefined;
+  /** The server's refusal of the schedule, already in the operator's language. */
+  serverError?: string | null;
 }
 
 const NEVER = 'never';
@@ -69,14 +79,17 @@ export function defaultTimezone(): string {
 }
 
 export function SchedulePresetField(props: SchedulePresetFieldProps): ReactNode {
-  const { value, onChange, nextRunAt = null, tooTight = false, disabled = false } = props;
+  const { value, onChange, nextRunAt = null, tooTight = false, disabled = false, serverError = null } = props;
   const t = useTranslation('product_feeds');
   const { language } = useTranslationContext();
 
   const activePreset = value === null ? NEVER : (presetForCron(value.cron) ?? CUSTOM);
   const [mode, setMode] = useState<string>(activePreset);
   const [draftCron, setDraftCron] = useState(value?.cron ?? '');
-  const [showError, setShowError] = useState(false);
+  // A stored schedule that can never run is shown as wrong from the start:
+  // there is no typing to wait for, and it is the reason the feed is idle.
+  const storedInvalid = value !== null && !isValidCronExpression(value.cron);
+  const [showError, setShowError] = useState(storedInvalid);
   /**
    * Which half of *Custom* is showing. Seeded from the schedule already saved:
    * an expression the builder cannot represent (a step, a list, a range) opens
@@ -90,7 +103,8 @@ export function SchedulePresetField(props: SchedulePresetFieldProps): ReactNode 
   const timezone = value?.timezone ?? defaultTimezone();
   const zones = useMemo(() => timezoneOptions(timezone), [timezone]);
 
-  const customValid = draftCron.trim() === '' || isValidCronExpression(draftCron);
+  const problem = draftCron.trim() === '' ? null : cronExpressionProblem(draftCron);
+  const customValid = problem === null;
   const echo = describeCronExpression(draftCron);
 
   const selectPreset = (next: string): void => {
@@ -230,8 +244,8 @@ export function SchedulePresetField(props: SchedulePresetFieldProps): ReactNode 
                 }
                 role={showError && !customValid ? 'alert' : undefined}
               >
-                {showError && !customValid
-                  ? t('feeds.schedule.invalid')
+                {showError && problem !== null
+                  ? t(`errors.PRODUCT_FEED_SCHEDULE_INVALID.${problem.code}`)
                   : (echo ?? t('feeds.schedule.customHint'))}
               </p>
             </div>
@@ -239,12 +253,20 @@ export function SchedulePresetField(props: SchedulePresetFieldProps): ReactNode 
         </div>
       )}
 
-      <p className="text-sm text-muted-foreground">
+      {serverError !== null && (
+        <p className="text-sm text-destructive" role="alert">
+          {serverError}
+        </p>
+      )}
+
+      <p className={storedInvalid ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
         {mode === NEVER
           ? t('feeds.schedule.nextRun.manual')
-          : nextRunAt
-            ? t('feeds.schedule.nextRun', { when: formatDateTime(nextRunAt, language) })
-            : t('feeds.schedule.nextRun.unknown')}
+          : storedInvalid
+            ? t('feeds.schedule.storedInvalid')
+            : nextRunAt
+              ? t('feeds.schedule.nextRun', { when: formatDateTime(nextRunAt, language) })
+              : t('feeds.schedule.nextRun.unknown')}
       </p>
 
       {tooTight && (

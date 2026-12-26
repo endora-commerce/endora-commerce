@@ -450,7 +450,13 @@ export async function registerOrganizationsPublicRoutes(
     { schema: { body: passwordResetConfirmSchema }, config: { salesChannelAccess: 'open' } },
     async (request, reply) => {
       const body = passwordResetConfirmSchema.parse(request.body);
-      await passwordResetService.confirmReset(body.token, body.newPassword);
+      const reset = await passwordResetService.redeemReset(body.token, body.newPassword);
+      // Issue #3174 — the link was opened in the mailbox it was sent to, which
+      // verifies the address. The password is set by now, so a failure here is
+      // logged and the customer can still use their verification e-mail.
+      await verificationService.verifyFromPasswordReset(reset).catch((err: unknown) => {
+        request.log.error({ err }, '[organizations] the password reset did not verify the e-mail address');
+      });
       return reply.status(200).send({ data: { ok: true } });
     },
   );

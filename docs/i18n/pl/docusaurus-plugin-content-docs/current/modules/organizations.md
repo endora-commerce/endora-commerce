@@ -25,7 +25,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `POST /api/v1/auth/customer/login` | anonimowy | Logowanie klienta → ustawia ciasteczko `b2b_session`; łączy koszyk anonimowy |
 | `POST /api/v1/auth/customer/logout` | klient | Zakończenie sesji |
 | `POST /api/v1/auth/password-reset/request` | anonimowy | Zawsze pusta odpowiedź 202 (ochrona przed sprawdzaniem, czy konto istnieje). Po sprawdzeniu limitu żądanie trafia do kolejki dla każdego adresu i w samym żądaniu nic więcej się nie dzieje; proces roboczy wyszukuje adres i, gdy należy on do konta, tworzy token i wysyła e-mail `customer_password_reset` z linkiem do resetu hasła — w sklepie kanału sprzedaży, z którego przyszło żądanie, pod prefiksem jego języka |
-| `POST /api/v1/auth/password-reset/confirm` | anonimowy | Użycie tokenu resetu z e-maila. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. |
+| `POST /api/v1/auth/password-reset/confirm` | anonimowy | Użycie tokenu resetu z e-maila. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. Potwierdza też adres, na który wysłano link, i działa tylko, dopóki konto ma ten adres (patrz *Weryfikacja adresu e-mail klienta* niżej). |
 | `GET /api/v1/me` | klient | Bieżący klient (z `organizationRole`, `permissions` i `preferredLanguage`, `null`, dopóki nieznany) i jego organizacja oraz `impersonation: { impersonatorAdminUserId }`, gdy administrator działa jako kupujący |
 | `POST /api/v1/me/password` | klient | Zmiana hasła (odrzucana przy błędnym `currentPassword`). Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
 | `GET /api/v1/organizations/mine/members` | administrator organizacji | Lista członków, każdy z `organizationRole` |
@@ -145,6 +145,16 @@ Odpowiedź jest taka sama niezależnie od tego, czy e-mail wychodzi, a strona m�
 E-mail wychodzi z kolejki `organizations.email_verification.request` w procesie roboczym, w najwyżej
 pięciu próbach. Zadanie zawiera konto, kanał sprzedaży i język, nigdy adres, token ani link.
 
+Dokończony reset hasła także weryfikuje adres, bo jego link otwarto w tej samej
+skrzynce: konto zostaje zweryfikowane tak jak linkiem weryfikacyjnym, a prośba
+o dołączenie do firmy, która czeka na potwierdzenie adresu, zostaje zgłoszona.
+Dotyczy to resetu zamówionego przez klienta i rozpoczętego przez administratora.
+Weryfikacja konta jest zapisywana raz, z jednym zdarzeniem `organization.verified.v1`;
+otwarty później link weryfikacyjny nadal odpowiada, że adres jest zweryfikowany.
+Link resetu ustawia hasło tylko raz i działa tylko, dopóki konto ma adres, na który go wysłano: gdy konto ma
+już inny, link kończy się kodem `400 TOKEN_INVALID_OR_EXPIRED`, a strona pozwala
+poprosić o nowy.
+
 **Niezweryfikowany klient prywatny może wszystko to, co zweryfikowany**: logować się, zamawiać i
 korzystać z konta. Konta niezweryfikowane przed tą wersją nie dostają e-maila same z siebie; ich
 właściciele używają *Wyślij ponownie*. Pierwsze logowanie przez zewnętrznego dostawcę tożsamości,
@@ -164,8 +174,10 @@ który zweryfikował adres, tworzy konto od razu zweryfikowane.
   sprzedaży, dla którego powstaje e-mail do klienta, gdy nie wskazuje go żądanie: kanał rejestracji
   organizacji, jeśli nadal jest z nim połączona i kanał jest aktywny, w przeciwnym razie jedyny
   aktywny kanał, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, domyślny.
-- **Link w zaproszeniu** — zaproszenie otwiera sklep kanału sprzedaży, z którego je wysłano: adres
-  z `sales_channels.storefront_url` tego kanału, a bez niego `STOREFRONT_BASE_URL`.
+- **Kanał zaproszenia** — zaproszenie od administratora firmy dotyczy kanału sprzedaży, z którego je
+  wysłał, a wysłane z panelu administracyjnego — kanału tej firmy, według powyższej reguły. E-mail
+  korzysta z szablonu i domyślnego języka tego kanału, a link otwiera jego sklep: adres
+  z `sales_channels.storefront_url`, a bez niego `STOREFRONT_BASE_URL`.
 - **Wysyłka resetu hasła** — samodzielne żądanie resetu wysyła szablon `customer_password_reset`
   w języku kanału sprzedaży, z którego przyszło żądanie, z linkiem do `/password-reset/confirm`
   pod adresem `sales_channels.storefront_url` tego kanału (w przeciwnym razie
@@ -1791,7 +1803,7 @@ faktycznie ma — aby sklep mógł ukryć to, czego członek nie może zrobić. 
 - **Zaproszenia.** Zaproszenie wskazuje rolę organizacji — rolę Członek, gdy
   żądanie nie wskazuje żadnej; rola innej organizacji daje `404`. E-mail
   z zaproszeniem pokazuje etykietę roli w języku e-maila — domyślnym języku
-  domyślnego kanału sprzedaży systemu, o ile jego język główny jest włączony na
+  jego kanału sprzedaży, o ile jego język główny jest włączony na
   ekranie Języki, a w przeciwnym razie po angielsku (rola własna — swoją
   nazwę). Lista oczekujących pomija zaproszenia przyjęte, unieważnione
   i wygasłe.

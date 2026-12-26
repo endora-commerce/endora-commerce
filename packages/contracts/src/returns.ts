@@ -1351,6 +1351,35 @@ export interface PaymentRefundPort {
 }
 
 /**
+ * What `payments` recorded of one gateway refund (issue #2903). `pending`: the
+ * gateway was asked and its answer is unknown, so the money may have moved.
+ */
+export interface PaymentRefundRecordView {
+  /** A two-place decimal string, as stored. */
+  amount: string;
+  currency: string;
+  state: 'pending' | 'issued' | 'pending_manual' | 'failed';
+}
+
+/**
+ * Container name: `paymentRefundRecordReadPort`. Owner: `payments`.
+ *
+ * What became of a refund asked of `paymentRefundPort` under a key, so a
+ * settlement left unfinished can tell whether its money moved (issue #2903).
+ *
+ * `null` means no record, never "no refund": an order paid offline (bank
+ * transfer, cash on delivery), and a gateway order with no paid payment,
+ * record none, and their refund is answered without one.
+ *
+ * **Owner off:** the seam fails closed — resolving this port throws
+ * `ModuleDisabledError`. A reader that may degrade decides presence first.
+ */
+export interface PaymentRefundRecordReadPort {
+  /** The record under the key a refund was asked with; a return settlement's is its case id. */
+  findByIdempotencyKey(idempotencyKey: string): Promise<PaymentRefundRecordView | null>;
+}
+
+/**
  * One money-moving resolution a settled return case recorded for an order
  * (issue #428): a refund (`resolutionType: 'refund'`) or a credit-limit top-up
  * (`'credit'`), its two-place amount, and whether it was issued.
@@ -1596,6 +1625,29 @@ export interface CreditTopupResult {
  */
 export interface CreditTopupPort {
   creditFromReturn(input: CreditTopupInput): Promise<CreditTopupResult>;
+}
+
+/** The credit a return case's settlement gave (issue #2903). */
+export interface ReturnCreditTopup {
+  /** A two-place decimal string, as stored. */
+  amount: string;
+  currency: string;
+}
+
+/**
+ * Container name: `creditTopupReadPort`. Owner: `credit_limits`.
+ *
+ * Whether `creditTopupPort` already credited a return case, so a settlement
+ * left unfinished can tell (issue #2903). It answers whichever Organization
+ * was credited — a related payer's too, which the reader may not reach — and
+ * so names none. The caller has judged the case itself.
+ *
+ * **Owner off:** the seam fails closed — resolving this port throws
+ * `ModuleDisabledError`. A reader that may degrade decides presence first.
+ */
+export interface CreditTopupReadPort {
+  /** `null`: the case was credited nothing, an Organization without a credit limit included. */
+  findForReturnCase(returnCaseId: string): Promise<ReturnCreditTopup | null>;
 }
 
 export interface OrderReturnContextLine {
@@ -1860,4 +1912,42 @@ export interface CorrectiveInvoicePort {
    * correction that cannot be made never follows a refund that was made.
    */
   validateCorrection(input: CorrectiveInvoiceInput): Promise<void>;
+}
+
+/** One line of an issued correction (issue #2903). */
+export interface IssuedCorrectionLine {
+  kind: 'goods' | 'delivery' | 'payment_surcharge' | 'discount';
+  /** The order line credited; `null` on any line but `goods`. */
+  orderItemId: string | null;
+  /** The units credited; 0 on a price reduction. */
+  quantity: number;
+  /** The gross credited, as a two-place decimal string; negative on a `discount` line. */
+  gross: string;
+}
+
+/** A corrective invoice as it was issued (issue #2903). */
+export interface IssuedCorrection {
+  invoiceId: string;
+  number: string;
+  currency: string;
+  /** The gross credited, as a two-place decimal string. */
+  total: string;
+  issuedAt: Date;
+  /** In the document's order. */
+  lines: IssuedCorrectionLine[];
+}
+
+/**
+ * Container name: `issuedCorrectionReadPort`. Owner: `invoices`.
+ *
+ * What the correction issued under a key credits, line by line, so a
+ * settlement left unfinished is finished with the document's own figures
+ * (issue #2903).
+ *
+ * **Owner off:** the seam fails closed — resolving this port throws
+ * `ModuleDisabledError`. A reader that may degrade decides presence first.
+ */
+export interface IssuedCorrectionReadPort {
+  /** The key `correctiveInvoicePort.createCorrection` was called with; a return settlement's is its case id. */
+  findByIdempotencyKey(idempotencyKey: string): Promise<IssuedCorrection | null>;
 }

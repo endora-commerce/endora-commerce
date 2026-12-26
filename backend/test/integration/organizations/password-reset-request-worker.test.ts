@@ -131,8 +131,15 @@ describe('organizations — the password-reset request consumer on a real queue 
         timeout: 15_000,
         interval: 100,
       });
-      const [stored] = await inspect.getJobs(['completed']);
-      expect(stored, 'the completed job is kept').toBeDefined();
+      // The queue marks the job as completed after the e-mail has gone out.
+      const stored = await vi.waitFor(
+        async () => {
+          const [job] = await inspect.getJobs(['completed']);
+          expect(job, 'the completed job is kept').toBeDefined();
+          return job;
+        },
+        { timeout: 5_000, interval: 50 },
+      );
       expect(Object.keys(stored!.data as object).sort()).toEqual([
         'language',
         'normalizedEmail',
