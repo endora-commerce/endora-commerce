@@ -325,9 +325,9 @@ export function SettingRowEditor({
               ) : setting.code === SELLER_COMPANY_DATA_CODE ? (
                 <SellerCompanyDataInput value={draft.text} onChange={setText} />
               ) : isAssetIdSetting(setting) ? (
-                <AssetIdSettingInput value={draft.text} onChange={setText} />
+                <AssetIdSettingInput value={draft.text} onChange={setText} readOnly={readOnly} />
               ) : isImageUrlSetting(setting) ? (
-                <ImageSettingInput value={draft.text} onChange={setText} />
+                <ImageSettingInput value={draft.text} onChange={setText} readOnly={readOnly} />
               ) : setting.valueType === 'credential_ref' ? (
                 <ConfigurationReferenceInput
                   control={control}
