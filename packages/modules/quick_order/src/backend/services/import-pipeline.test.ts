@@ -11,6 +11,12 @@ import {
 } from './import-pipeline.js';
 import type { VariantLike } from './variant-resolver.js';
 
+/** Issue #3410 — the stub compares SKUs as the catalog port does: exactly unless asked otherwise. */
+function skuMatches(sku: string, skus: string[], options?: { matchCase?: 'exact' | 'insensitive' }): boolean {
+  if (options?.matchCase !== 'insensitive') return skus.includes(sku);
+  return skus.some((requested) => requested.toLowerCase() === sku.toLowerCase());
+}
+
 /** In-memory catalog stub — no DB. */
 function lookupOf(opts: {
   products?: ProductLike[];
@@ -23,8 +29,9 @@ function lookupOf(opts: {
   const variantsBySku = opts.variantsBySku ?? [];
   const variantsByParent = opts.variantsByParent ?? [];
   return {
-    findProductsBySku: async (skus) => products.filter((p) => skus.includes(p.sku)),
-    findVariantsBySku: async (skus) => variantsBySku.filter((v) => skus.includes(v.sku)),
+    findProductsBySku: async (skus, _audience, _channel, options) => products.filter((p) => skuMatches(p.sku, skus, options)),
+    findVariantsBySku: async (skus, _audience, _channel, options) =>
+      variantsBySku.filter((v) => skuMatches(v.sku, skus, options)),
     findVariantsByParent: async (ids) =>
       variantsByParent.filter((v) => ids.includes(v.parentProductId)),
     channelMinimums: async (ids, _audience, salesChannelId) => {
@@ -583,5 +590,137 @@ describe('QuickOrderImportPipeline — the visibility filter (FR-104)', () => {
       ['pH', null],
       ['pC', 'vBlue'],
     ]);
+  });
+});
+
+/**
+ * Issue #3410 — a SKU is matched regardless of letter case when only one product matches.
+ *
+ * An exact match wins. Without one, the SKUs still unmatched are asked again ignoring letter case,
+ * and a single candidate — product or variant — counts, the row showing its real SKU. Two or more
+ * candidates stay `product_not_found` with `ambiguousLetterCase: true`. Only candidates the
+ * requester may see are counted.
+ */
+describe('QuickOrderImportPipeline — SKU letter case (issue #3410)', () => {
+  const UPPER = ACTIVE('pU', 'DEMO-X');
+  const LOWER = ACTIVE('pL', 'demo-x');
+  const BOLTS = ACTIVE('pB', 'DEMO-BOLTS-0193');
+
+  it('an exact match wins over a product whose SKU differs only in letter case', async () => {
+    const result = await new QuickOrderImportPipeline(lookupOf({ products: [UPPER, LOWER] })).run(
+      parseCsvRows('sku,quantity\nDEMO-X,1\ndemo-x,2'),
+      { maxRows: 100, audience: AUDIENCE },
+    );
+    expect(result.recognized.map((r) => [r.line, r.sku, r.productId, r.quantity])).toEqual([
+      [2, 'DEMO-X', 'pU', 1],
+      [3, 'demo-x', 'pL', 2],
+    ]);
+    expect(result.rejected).toEqual([]);
+  });
+
+  it('matches the one product whose SKU differs only in letter case, showing its real SKU', async () => {
+    const result = await new QuickOrderImportPipeline(lookupOf({ products: [BOLTS] })).run(
+      parseCsvRows('sku,quantity\ndemo-bolts-0193,3'),
+      { maxRows: 100, audience: AUDIENCE },
+    );
+    expect(result.recognized).toEqual([
+      { line: 2, sku: 'DEMO-BOLTS-0193', productId: 'pB', variantId: null, resolvedVariantSku: null, quantity: 3 },
+    ]);
+    expect(result.summary).toMatchObject({ recognizedCount: 1, rejectedCount: 0 });
+  });
+
+  it('matches the one variant whose SKU differs only in letter case', async () => {
+    const result = await new QuickOrderImportPipeline(
+      lookupOf({ variantsBySku: [{ id: 'vR', sku: 'SHIRT-RED', parentProductId: 'pS' }] }),
+    ).run(parseCsvRows('sku,quantity\nshirt-red,2'), { maxRows: 100, audience: AUDIENCE });
+    expect(result.recognized.map((r) => [r.sku, r.productId, r.variantId, r.resolvedVariantSku])).toEqual([
+      ['SHIRT-RED', 'pS', 'vR', 'SHIRT-RED'],
+    ]);
+  });
+
+  it('two candidates stay product_not_found, saying that the SKU is ambiguous in letter case', async () => {
+    const result = await new QuickOrderImportPipeline(
+      lookupOf({
+        products: [UPPER, LOWER, ACTIVE('pP', 'PART-1')],
+        variantsBySku: [{ id: 'vP', sku: 'part-1', parentProductId: 'pQ' }],
+      }),
+    ).run(parseCsvRows('sku,quantity\nDemo-X,1\nPart-1,1\nNOPE,1'), { maxRows: 100, audience: AUDIENCE });
+    expect(result.recognized).toEqual([]);
+    expect(result.rejected).toEqual([
+      { line: 2, raw: 'Demo-X,1', reason: 'product_not_found', ambiguousLetterCase: true },
+      { line: 3, raw: 'Part-1,1', reason: 'product_not_found', ambiguousLetterCase: true },
+      { line: 4, raw: 'NOPE,1', reason: 'product_not_found' },
+    ]);
+  });
+
+  it('judges a single case-insensitive candidate as any match: archived, variants, merging', async () => {
+    const result = await new QuickOrderImportPipeline(
+      lookupOf({
+        products: [
+          { id: 'pA', sku: 'OLD-1', status: 'active', deletedAt: null, archivedAt: new Date() },
+          ACTIVE('pC', 'CFG-1'),
+          BOLTS,
+        ],
+        variantsByParent: [
+          { id: 'vRed', sku: 'CFG-1-RED', parentProductId: 'pC', variantAttributeValues: { color: 'Red' } },
+          { id: 'vBlue', sku: 'CFG-1-BLUE', parentProductId: 'pC', variantAttributeValues: { color: 'Blue' } },
+        ],
+      }),
+    ).run(parseCsvRows('sku,quantity,color\nold-1,1,\ncfg-1,2,Red\nDEMO-BOLTS-0193,1,\ndemo-bolts-0193,4,'), {
+      maxRows: 100,
+      audience: AUDIENCE,
+    });
+    expect(result.rejected.map((r) => [r.line, r.reason])).toEqual([[2, 'product_archived']]);
+    expect(result.recognized.map((r) => [r.sku, r.variantId, r.resolvedVariantSku, r.quantity, r.mergedFromLines])).toEqual([
+      ['CFG-1', 'vRed', 'CFG-1-RED', 2, undefined],
+      ['DEMO-BOLTS-0193', null, null, 5, [5]],
+    ]);
+  });
+
+  it('asks exactly first, then ignoring letter case only for the SKUs still unmatched', async () => {
+    const lookup = lookupOf({ products: [UPPER, BOLTS] });
+    const products = vi.spyOn(lookup, 'findProductsBySku');
+    const variants = vi.spyOn(lookup, 'findVariantsBySku');
+    await new QuickOrderImportPipeline(lookup).run(parseCsvRows('sku,quantity\nDEMO-X,1\ndemo-bolts-0193,1'), {
+      maxRows: 100,
+      audience: AUDIENCE,
+      salesChannelId: 'ch-1',
+    });
+    expect(products.mock.calls).toEqual([
+      [['DEMO-X', 'demo-bolts-0193'], AUDIENCE, 'ch-1'],
+      [['demo-bolts-0193'], AUDIENCE, 'ch-1', { matchCase: 'insensitive' }],
+    ]);
+    expect(variants.mock.calls).toEqual([
+      [['DEMO-X', 'demo-bolts-0193'], AUDIENCE, 'ch-1'],
+      [['demo-bolts-0193'], AUDIENCE, 'ch-1', { matchCase: 'insensitive' }],
+    ]);
+  });
+
+  it('asks nothing more when every SKU matched as written', async () => {
+    const lookup = lookupOf({ products: [UPPER, LOWER] });
+    const products = vi.spyOn(lookup, 'findProductsBySku');
+    await new QuickOrderImportPipeline(lookup).run(parseCsvRows('sku,quantity\nDEMO-X,1\ndemo-x,1'), {
+      maxRows: 100,
+      audience: AUDIENCE,
+    });
+    expect(products).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts only the candidates a restricted administrator may see; a hidden exact match is as absent', async () => {
+    const visibility: QuickOrderImportVisibility = {
+      filterVisible: vi.fn(async (ids: { productIds: readonly string[]; variantIds: readonly string[] }) => ({
+        productIds: new Set(ids.productIds.filter((id) => id !== 'pU')),
+        variantIds: new Set(ids.variantIds),
+      })),
+    };
+    const result = await new QuickOrderImportPipeline(lookupOf({ products: [UPPER, LOWER] })).run(
+      parseCsvRows('sku,quantity\nDemo-X,1\nDEMO-X,2'),
+      { maxRows: 100, audience: 'unrestricted', visibility },
+    );
+    // `DEMO-X` is hidden: the one visible candidate answers both rows, as if `DEMO-X` did not exist.
+    expect(result.recognized.map((r) => [r.sku, r.productId, r.quantity, r.mergedFromLines])).toEqual([
+      ['demo-x', 'pL', 3, [3]],
+    ]);
+    expect(result.rejected).toEqual([]);
   });
 });
