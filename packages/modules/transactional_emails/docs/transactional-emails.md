@@ -213,7 +213,7 @@ override and no per-channel customization. A deactivated email answers
 `{ status: 'deactivated' }` at send time and **no fallback mail goes out**.
 
 Emails required to create an account or to get back into one may not be switched
-off at all: today `email_verification`, `organization_invitation`,
+off at all: today `email_verification`, `customer_email_verification`, `organization_invitation`,
 `customer_password_reset` and `customer_password_reset_by_admin`. Nor may
 `newsletter_confirmation`, without which a newsletter signup under double opt-in
 cannot be completed. The declaration lives on the owning module's registry entry
@@ -256,6 +256,12 @@ anonymised marker and the subject, the envelope and the transport's error text
 are cleared, while the message id, email code, status, reason, sales channel,
 document reference and attempt time stay. Each scrubbed record gets one
 `email_delivery.anonymized` audit entry.
+
+The record keeps neither the message nor its links and tokens: a sender puts ids
+into the envelope, and names a message by a digest where one link means one
+message. The console driver is different: it writes whole messages, links
+included, to the server log, so it fits only a local or demo shop that holds no
+real customer data.
 
 ## Permissions
 

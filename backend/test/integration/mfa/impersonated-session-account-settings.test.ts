@@ -113,6 +113,12 @@ describe('account sign-in settings are refused in a session opened on the custom
     await teardownBackendServer(h);
   });
 
+  it('refuses asking for the verification e-mail again (#3174)', async () => {
+    const res = await h.app.inject({ method: 'POST', url: '/api/v1/me/email-verification/resend', cookies: onBehalf });
+    expect(res.statusCode, res.body).toBe(403);
+    expect((res.json() as { error: { code: string } }).error.code).toBe(REFUSAL);
+  });
+
   it('refuses starting two-step verification setup', async () => {
     const before = await historyActions();
     const res = await h.app.inject({ method: 'POST', url: '/api/v1/account/mfa/setup', cookies: onBehalf });

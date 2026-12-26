@@ -4,12 +4,13 @@ import {
   csvCell,
   neutraliseSpreadsheetCell,
   URL_REDIRECT_TEST_RESULTS_CSV_COLUMNS,
+  type UrlRedirectChannelStatus,
   type UrlRedirectSimulatedRow,
   type UrlRedirectSimulateResponse,
   type UrlRedirectTestResult,
   type UrlRedirectTestRun,
 } from '@endora-commerce/contracts';
-import { ApiError, apiBaseUrl, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -136,10 +137,11 @@ const fromLive = (row: UrlRedirectTestResult): ReportRow => ({ ...row, formerKey
 
 export function Tester(): ReactNode {
   const t = useTranslation('url_redirects');
+  const adminName = useAdminName();
   const canWrite = useAuth().hasPermission('url_redirects:write');
   useBreadcrumbTrail([{ label: t('pages.tester.title') }]);
 
-  const [channels, setChannels] = useState<Array<{ id: string; code: string }>>([]);
+  const [channels, setChannels] = useState<readonly UrlRedirectChannelStatus[]>([]);
   const [channelId, setChannelId] = useState('');
   const [mode, setMode] = useState<Mode>('simulate');
   const [baseUrl, setBaseUrl] = useState('');
@@ -159,7 +161,7 @@ export function Tester(): ReactNode {
     listChannelStatus()
       .then((listed) => {
         if (!live) return;
-        setChannels(listed.map((channel) => ({ id: channel.salesChannelId, code: channel.code })));
+        setChannels(listed);
         setChannelId((current) => (current === '' ? (listed[0]?.salesChannelId ?? '') : current));
       })
       .catch(() => {
@@ -263,8 +265,8 @@ export function Tester(): ReactNode {
           <FormField label={t('tester.field.channel')}>
             <Select value={channelId} disabled={busy} onChange={(e) => setChannelId(e.target.value)}>
               {channels.map((channel) => (
-                <option key={channel.id} value={channel.id}>
-                  {channel.code}
+                <option key={channel.salesChannelId} value={channel.salesChannelId}>
+                  {adminName(channel.name, channel.code)}
                 </option>
               ))}
             </Select>

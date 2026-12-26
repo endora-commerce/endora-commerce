@@ -70,9 +70,10 @@ describe('Registration e-mail language from Accept-Language (issue #1011)', () =
     });
     expect(res.statusCode, res.body).toBe(202);
     const message = mailer.sent.find((m) => m.to === email);
-    const verifyUrl = (message?.meta as { verifyUrl?: string } | undefined)?.verifyUrl;
-    expect(verifyUrl, 'the verification e-mail carries its link').toEqual(expect.any(String));
-    return new URL(verifyUrl!).pathname;
+    expect(message, 'the verification e-mail was sent').toBeDefined();
+    const link = /https?:\/\/\S+\/verify\?token=\S+/.exec(message!.text!);
+    expect(link, 'the verification e-mail carries its link').not.toBeNull();
+    return new URL(link![0]).pathname;
   }
 
   it('honours the q-weights: `en;q=0.2, pl-PL;q=0.9` is Polish', async () => {

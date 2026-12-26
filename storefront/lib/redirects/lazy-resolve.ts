@@ -206,10 +206,13 @@ const resolver = createLazyResolver({
  * answers the address, otherwise the plain 404, reported to the channel's not-found log. Never
  * returns.
  *
+ * `onlyPageNumber`: the address holds a list and only its `page` does not exist. The log keeps no
+ * query, so it would list a page that exists: such a 404 is not reported (issue #3262).
+ *
  * The address is the one the visitor sent, rebuilt from what the middleware handed the render:
  * the language prefix and the logical path (`x-pathname`), and the query (`x-search`).
  */
-export async function notFoundOrRedirect(): Promise<never> {
+export async function notFoundOrRedirect(cause: { readonly onlyPageNumber?: boolean } = {}): Promise<never> {
   const requestHeaders = await headers();
   const jar = await cookies();
   const logicalPath = requestHeaders.get('x-pathname') ?? '/';
@@ -228,6 +231,6 @@ export async function notFoundOrRedirect(): Promise<never> {
     if (outcome.status === 308) permanentRedirect(outcome.location);
     redirect(outcome.location);
   }
-  reportNotFound(requestHeaders, after);
+  if (cause.onlyPageNumber !== true) reportNotFound(requestHeaders, after);
   notFound();
 }

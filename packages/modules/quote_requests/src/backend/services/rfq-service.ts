@@ -236,12 +236,12 @@ export interface RfqServiceDeps {
    */
   businessId?: QuoteRequestBusinessIdGenerator;
   /**
-   * Resolves the VAT rate (fraction, e.g. `0.23`) applied to the quote's net
-   * prices for the given Organization. Mirrors the Orders flow.
+   * Resolves the VAT rate (fraction, e.g. `0.23`) of each product class for the
+   * given Organization, by the rule an order is charged by (issue #3290).
    *
-   * Required since issue #124 — see `QuoteRequestsModuleOptions.resolveTaxRate`.
+   * Required since issue #124 — see `QuoteRequestsModuleOptions.productTaxRates`.
    */
-  resolveTaxRate: (organizationId: string) => Promise<number>;
+  productTaxRates: QuoteVatDeps['productTaxRates'];
   /** `orders`' lines, for the VAT of a quote that became an order (issue #3166). */
   orders: QuoteVatDeps['orders'];
   /**
@@ -502,27 +502,20 @@ export class RfqService {
     return this.deps.businessId ? this.deps.businessId.generate(em) : undefined;
   }
 
-  /** The VAT each quote shows, by its id (issue #3166): its order's once it has one, else the present rate. */
+  /**
+   * The VAT each quote shows, by its id (issue #3166): its order's once it has one, else the rates
+   * an order placed now would charge. No unwired branch (issue #124): an absent `taxes` surfaces as
+   * `MODULE_DISABLED` rather than as a quote silently shown at 0% VAT.
+   */
   async vatOfQuotes(
     quotes: readonly QuoteVatSource[],
     productIdsOf: (quoteId: string) => readonly string[],
   ): Promise<Map<string, QuoteVat>> {
     return readQuoteVat(
-      { orders: this.deps.orders, currentRate: (organizationId) => this.taxRateForOrganization(organizationId) },
+      { orders: this.deps.orders, products: this.deps.catalogProducts, productTaxRates: this.deps.productTaxRates },
       quotes,
       productIdsOf,
     );
-  }
-
-  /**
-   * Resolves the present VAT rate applied to a quote's net prices for an Organization.
-   *
-   * No unwired branch (issue #124): the resolver is required, and an absent
-   * `taxes` module surfaces through it as `MODULE_DISABLED` rather than as a
-   * quote silently priced at 0% VAT.
-   */
-  async taxRateForOrganization(organizationId: string): Promise<number> {
-    return this.deps.resolveTaxRate(organizationId);
   }
 
   // -------------------------------------------------------------------------
@@ -593,7 +586,7 @@ export class RfqService {
     const requesters = await this.deps.customerAccounts.findByIds(requesterIds);
     const requesterById = new Map(requesters.map((r) => [r.id, r]));
 
-    // The present rate once per Organization, the ordered quotes' order lines in one read.
+    // The present rates once per Organization, the products and the ordered quotes' order lines in one read each.
     const vatByRfq = await this.vatOfQuotes(rfqs, (id) => (itemsByRfq.get(id) ?? []).map((it) => it.productId));
     return rfqs.map((rfq) => {
       const rfqItems = itemsByRfq.get(rfq.id) ?? [];

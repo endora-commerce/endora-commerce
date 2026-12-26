@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import Link from 'next/link';
-import { OrderItemRows } from '../../components/orders/OrderItemRows';
+import { FOLDED_ON_PHONE, OrderItemRows } from '../../components/orders/OrderItemRows';
 import { orderSectionTotals } from '../../components/line-groups/GroupedLineRows';
 import type { OrderItem, OrderSummary } from '../../lib/api/orders';
 import { formatMoney } from '../../lib/i18n/money';
@@ -64,17 +64,22 @@ describe('storefront order detail — line groups (T066)', () => {
         <tbody>
           {items.map((it) => (
             <tr key={it.id}>
-              <td>
+              <td className="[overflow-wrap:anywhere]">
                 {/* Since issue #1214 the product link carries the shared account link style. */}
-                <Link href={`/p/${it.productSlug}`} className="b2b-account__link">
+                <Link href={`/p/${it.productSlug}`} className="b2b-account__link max-[720px]:my-0">
                   {it.productSnapshot.name}
                 </Link>
                 <br />
                 {/* Keyed since issue #85: one catalogue sentence, so no text-node separator. */}
                 <small className="text-subtle">{`SKU: ${it.variantSnapshot?.sku ?? it.productSnapshot.sku}`}</small>
+                {/* Since issue #3286 a phone reads the quantity and the unit price here, their columns folded. */}
+                <small aria-hidden="true" className="mt-1 block text-fg-soft min-[721px]:hidden">
+                  {`${it.quantity} × `}
+                  {`${formatMoney(it.unitPrice, 'PLN', 'en-US')} net`}
+                </small>
               </td>
-              <td>{it.quantity}</td>
-              <td>{formatMoney(it.unitPrice, 'PLN', 'en-US')}</td>
+              <td className={FOLDED_ON_PHONE}>{it.quantity}</td>
+              <td className={FOLDED_ON_PHONE}>{formatMoney(it.unitPrice, 'PLN', 'en-US')}</td>
               <td className="text-right">{formatMoney(it.lineTotal, 'PLN', 'en-US')}</td>
             </tr>
           ))}

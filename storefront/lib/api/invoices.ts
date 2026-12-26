@@ -1,4 +1,4 @@
-import type { OrderInvoiceListItem } from '@endora-commerce/contracts';
+import type { OrderInvoiceListItem, OrderTransferDetails } from '@endora-commerce/contracts';
 import { apiGetAuthed } from './mutations';
 import { publicApiBaseUrl } from '../env.mjs';
 
@@ -25,4 +25,23 @@ export async function listMyOrderInvoices(
     path: `/api/v1/orders/${orderId}/invoices`,
     sessionCookie,
   });
+}
+
+/**
+ * How the buyer pays an order placed with a bank transfer (issue #3291); `null` when it awaits no
+ * transfer of theirs. With invoices switched off, or on any failure, the answer is the one that
+ * promises nothing the shop may not have: it sends the details itself.
+ */
+export async function getOrderTransferDetails(
+  sessionCookie: string,
+  orderId: string,
+): Promise<OrderTransferDetails | null> {
+  try {
+    return await apiGetAuthed<OrderTransferDetails | null>({
+      path: `/api/v1/orders/${orderId}/transfer-details`,
+      sessionCookie,
+    });
+  } catch {
+    return { kind: 'sent_by_shop' };
+  }
 }

@@ -8,6 +8,7 @@ import type {
   CustomerAccountMemberCommandPort,
   CustomerAccountCommandPort,
   CustomerAccountReadPort,
+  CustomerEmailVerificationPort,
   CustomerAuthPort,
   CustomerPasswordResetPort,
   CustomerAccountRoleCommandPort,
@@ -58,6 +59,7 @@ import type { ModuleTranslate } from './services/moderation-evaluation-reads.js'
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
 import type { PasswordResetRequestProducer } from './workers/password-reset-request-worker.js';
 import type { PasswordResetThrottleNotices } from './services/password-reset-throttle-notices.js';
+import type { EmailVerificationResendLimit } from './services/email-verification-resend-limit.js';
 import type { InvitationCreateLimit } from './services/invitation-create-limit.js';
 
 /**
@@ -184,6 +186,9 @@ export interface OrganizationsModuleOptions {
    * a deployment spends one budget per Organization.
    */
   invitationCreateLimit: Pick<InvitationCreateLimit, 'take'>;
+  /** Issue #3174 — the request for a verification e-mail, and *Send again*'s budgets. */
+  emailVerification: CustomerEmailVerificationPort;
+  emailVerificationResendLimit: Pick<EmailVerificationResendLimit, 'admits'>;
   /** Required when `requireAdmin` is set — audit trail for admin org mutations. */
   auditLogService?: AuditPort;
   /**
@@ -361,6 +366,8 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     await registerOrganizationsCustomerRoutes(app, {
       customerAuthService,
       addressService,
+      emailVerification: options.emailVerification,
+      emailVerificationResendLimit: options.emailVerificationResendLimit,
       customerAccountRead: options.customerAccountRead,
       requireCustomer: options.requireCustomer,
       resolveCustomerContext: options.resolveCustomerContext,
@@ -437,6 +444,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
         organizationRoles: options.organizationRoles,
         commandBus: options.commandBus,
         auditLogService: options.auditLogService,
+        emailVerification: options.emailVerification,
         salesRepScope: options.salesRepScope,
         eventBus: options.eventBus as OrganizationEventBus,
         addressService,

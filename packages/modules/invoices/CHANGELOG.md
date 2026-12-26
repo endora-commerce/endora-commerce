@@ -1,5 +1,208 @@
 # @endora-commerce/mod-invoices
 
+## 0.117.0
+
+### Minor Changes
+
+- b478396: Issue #2787: the invoices module issues debit notes for damages withheld on returns.
+
+  - A debit note documents damages, or a contractual penalty, outside VAT: no rate, no net, no VAT summary. One per return case, one line per order line naming the RMA number, the product and the operator's reason; on a refused parcel _Odszkodowanie za nieodebranie przesyłki — zwrot RMA-…: product_ (damages for not taking delivery), without the reason. The note's lines, like its PDF, are in Polish. A note issued after the customer's data was erased, which leaves no reason, names the line with the generic `debitNote.reasonGeneric` (_związane ze zwrotem towaru_). It records the seller, the buyer, the order, the case, the day it was settled, and the VAT invoice and correction when they exist, and states that it was settled by set-off against the refund.
+  - Published as `debitNotePort`: `validateForReturn` is asked before any money moves, `issueForReturn` after the refund and the correction; asked again for a case, it answers the note already issued. A note with no amount is refused with `422 DEBIT_NOTE_EMPTY`.
+  - Numbered in a series of its own, `invoices.numbering.debit_note.pattern`, default `NK {seq}/{channel}/{YYYY}`; the system-default channel starts as `NK {seq}/{YYYY}`.
+  - `GET /api/v1/admin/debit-notes` (with `filter[orderId]` and `filter[returnCaseId]`), `GET /api/v1/admin/debit-notes/:id` and `GET /api/v1/admin/debit-notes/:id/pdf`, under `invoices:read` and the caller's reach. The PDF is a fixed layout, printed in Polish.
+  - _Debit notes_ is a tab of Invoices and a command-palette action, `open-debit-notes`. A note is never in the invoice list, the order's documents, the storefront or `invoiceReadPort`, and issuing it emits no event. Its audit entry, `debit_note.issued`, names the note and holds no amount.
+  - A VAT invoice records as paid what was received less what was refunded less the damages of the order's returns, so the invoice less its corrections is what was paid less the refunds less the damages.
+  - A fee the operator gave a reason for is named with that reason on the correction's line only. The correction's `correctionReason`, and the `invoice.corrected.v1` payload, state the fee in the generic wording (`lines.returnFeeReason`). A correction whose return withheld damages names no fee: its reason and cause are the return's, or the refusal's.
+  - Migration `20261221T135630_invoices_debit_notes` creates `debit_notes` and `debit_note_lines`.
+
+- ca55f0e: Issue #2787: the order's first VAT invoice documents the sale as delivered.
+
+  - The first VAT invoice carries every line at its ordered quantity, the whole discount, the delivery and the payment surcharge, whatever came back before it. A return settled before it no longer takes its goods off it; the returns module corrects each such return straight after the invoice. Invoices issued before the upgrade are not changed.
+  - `POST /api/v1/admin/orders/:orderId/invoices` no longer answers `422 INVOICE_ORDER_REFUNDED` with `details.reason` `returned_in_full`: an order returned in full is invoiced and corrected to zero. `refunded_in_full` still refuses an order whose payments were refunded in full outside any return.
+  - A VAT invoice no longer carries a _Retained on return_ line (`line_kind` `retained`); a proforma still does.
+  - An order whose payment status is `refunded` no longer counts every amount received as refunded when the refunds are documented by corrections: the invoice states paid what it charges.
+  - A correction line for a return reads _Zwrot towaru (zwrot RMA-… z dnia …)_ in Polish and _Returned goods (return RMA-… of …)_ in English, from `CorrectiveInvoiceInput.returnedOn`. With `includedComplaints` it reads _Zwrot towaru po reklamacji (reklamacja RMA-… uzgodniona …; zwrot RMA-… z dnia …)_; with `fee` it adds _potrącono `{kwota}` `{waluta}` brutto: opłata związana ze zwrotem towaru_. A withheld amount is never named a price reduction. A correction built without these fields is named as before.
+
+- bc7b1e9: Issue #2787: a parcel refused and never delivered stays off the order's first VAT invoice.
+
+  - The first VAT invoice leaves off the quantities of return cases marked _Parcel refused — never delivered_, with the discount they carried and the delivery and surcharge their refusal refunded. Nothing withheld on a refused parcel is charged on the VAT invoice, which never carries a _Retained on return_ line. Every other return is still corrected after the invoice.
+  - An order whose every parcel was refused is not invoiced: `422 INVOICE_ORDER_REFUNDED` with `details.reason` `returned_in_full`.
+  - A correction of a refused parcel names it, _Delivery refused (return RMA-… of …): product_ in English and its Polish equivalent in Polish, from the new keys `lines.deliveryRefused` and `lines.deliveryRefusedUnreferenced`.
+  - A corrective invoice with no line and no charge is refused at the port, from `validateCorrection` and `createCorrection`, before a number is drawn: `422 INVOICE_CORRECTION_EMPTY` with `details.originalInvoiceId`. An order with no invoice still answers `order_not_invoiced`.
+
+- 8976fb5: A corrective invoice states, once for the whole document, why it corrects and what caused it.
+
+  - A new correction stores `correctionReason`: the reason of its lines without the product, from the same wording and in the invoice's language, such as _Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)_. Lines that state different reasons give each reason once, joined with `; `. A text longer than 256 characters first lists fewer of the complaints a returned line folds in, ending the list with `…` and always keeping the return and its day; still too long, it keeps as many whole reasons as fit and ends with `; …`. A correction that credits only the delivery or the surcharge states its return. A caller that sends no return day gets the same wording without the day, such as _Zwrot towaru (zwrot RMA-…)_, so every new correction has a reason; the line names of such a caller stay the bare product names.
+  - It also stores `correctionCause`: `return`, `complaint`, `refused_parcel`, or `mixed` when more than one applies, such as a line returned in full after the complaints it folds in.
+  - Both are on `GET /api/v1/admin/invoices/:id`, on the `invoiceReadPort` record and on the `invoice.corrected.v1` payload. They are `null` on any other kind of invoice and on a correction issued before this release. Migration `20261222T073820_invoices_correction_reason` adds the two nullable columns and fills in nothing.
+  - The correction PDF prints the reason under the title, labelled by the new key `pdf.label.correctionReason` (_Przyczyna korekty_ in Polish, _Reason for correction_ in English).
+  - A complaint's price reduction is named _Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny: product_ in Polish and _Accepted complaint (RMA-… agreed 2026-12-10) – price reduction: product_ in English (`lines.priceReductionAgreed`, and `lines.priceReductionAgreedUnreferenced` without the RMA number). Lines already issued keep their name.
+
+### Patch Changes
+
+- f0e033f: Issue #2819: `InvoiceRecord`, the shape `invoiceReadPort` returns, carries `origin` (`platform` or `erp_import`), so a module reading an order's invoices can tell a VAT invoice the platform issued from one imported from an ERP. An implementation of `invoiceReadPort` outside this repository has to set it; one that only reads the records needs no change.
+- 28f1de2: Issue #2903: a return settlement retried with other damages than the debit note already issued for the case, or with no damages at all, is refused.
+
+  - `ERROR_CODES.DEBIT_NOTE_AMOUNT_CHANGED` (422): a debit note asked again for a return case with other line amounts or another total than the note issued for it, or a settlement of the case that withholds no damages while its note stands.
+  - `DebitNotePort.validateNoNoteForReturn(returnCaseId)`: refuses with `DEBIT_NOTE_AMOUNT_CHANGED`, `requestedTotal` `0.00` and no `requestedLines`, when a note is already issued for the case; a case with no note answers nothing. A first note with no line stays `DEBIT_NOTE_EMPTY`.
+  - `debitNotePort.validateForReturn` and `issueForReturn` compare the note already issued for the case with the input: the same amount on each order line and the same total answer that note, as before; other amounts are refused with `422 DEBIT_NOTE_AMOUNT_CHANGED` and nothing is issued. `details` carry the issued note's `debitNoteId`, `number`, `currency`, `total`, `lines` and `lineAmounts`, beside `requestedTotal` and `requestedLines`, with `returnCaseId`. The English and Polish sentences name the note's number, total and amount on each line.
+  - A settlement whose last step failed after the note was issued can be settled again. With the same damages it takes that note; with other damages, or with none (every line refunded in full, or the amount withheld as a fee), it is refused before the refund and the correction, and the case page shows the sentence. While `invoices` is off nothing is asked, and a settlement without damages settles as before.
+
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [836f7f8]
+- Updated dependencies [3ec0362]
+- Updated dependencies [54e30a6]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [789e861]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [6916ca9]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [3aa2bd8]
+- Updated dependencies [8221ec4]
+- Updated dependencies [32a4c01]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+  - @endora-commerce/page-builder-admin@0.117.0
+  - @endora-commerce/page-builder-core@0.117.0
+  - @endora-commerce/email-components@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

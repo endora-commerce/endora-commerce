@@ -55,6 +55,7 @@ import {
 import { uuidArrayLiteral } from './sql-id-arrays.js';
 import type { ProductCountListing, ProductCountOutcome } from './product-count-cache.js';
 import { findCurrentKeyHolder, loadEffectiveKeys } from './url-key-resolution.service.js';
+import { cannotBeAKey } from './url-key-text.js';
 import { effectiveCategoryKeysAt } from './category-storefront-paths.js';
 import {
   ANONYMOUS_PRODUCT_AUDIENCE,
@@ -2298,6 +2299,7 @@ export class CatalogQueryService {
    * redirect: the storefront resolves a URL through `resolve` and reads by id.
    */
   async getProductByIdOrSlug(idOrSlug: string, ctx: CatalogQueryContext): Promise<ProductDetail> {
+    if (cannotBeAKey(idOrSlug)) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
     const em = this.emFactory();
     const channel = ctx.resolvedChannel;
 

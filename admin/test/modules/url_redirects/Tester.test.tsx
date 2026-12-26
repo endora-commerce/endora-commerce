@@ -26,6 +26,7 @@ const CHANNELS = [
   {
     salesChannelId: CHANNEL,
     code: 'retail',
+    name: { en: 'Retail shop', pl: 'Sklep detaliczny' },
     active: true,
     anonymousAccess: true,
     revision: 1,
@@ -194,7 +195,7 @@ describe('Tester (T106)', () => {
 
   it('simulates a pasted list against the channel’s rules and shows the per-row report', async () => {
     render();
-    expect(await screen.findByRole('option', { name: 'retail' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Retail shop' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: k('tester.mode.simulate') })).toBeChecked();
     await enterList('url,expected\n/old,/new\n');
     fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
@@ -216,7 +217,7 @@ describe('Tester (T106)', () => {
 
   it('says at the field that a live test needs the storefront address, and keeps the last report', async () => {
     render();
-    expect(await screen.findByRole('option', { name: 'retail' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Retail shop' })).toBeInTheDocument();
     await enterList('/old\n');
     fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
     await screen.findByRole('table', { name: k('tester.report') });

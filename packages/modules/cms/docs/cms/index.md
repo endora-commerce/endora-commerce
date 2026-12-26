@@ -62,7 +62,7 @@ When the delete is refused, the dialog stays open, says why and tells you what t
 
 On the page list the menu also holds **Archive**, or **Unarchive** for an archived page, before **Delete**. Neither asks for confirmation, as in the page editor: archiving takes the page off the storefront and can be undone. **Unarchive** makes the page a draft, so it comes back to the storefront only when you publish it again. The row's status badge changes in place, the result is shown next to **New page**, and focus stays on the row's menu. When the list is filtered by a status the page no longer has, the page leaves the list and focus moves to the next row. If the change does not go through, the list says so and the page keeps its status.
 
-Without `cms.write` the lists are read-only: no row menu and no **New** button. A page opens read-only too: the editor says why, every field and block is locked, and neither **Save** nor **Publish** is offered. A list with no records shows what it is for and, for an administrator who may create one, the **New** button.
+Without `cms.write` the lists are read-only: no row menu and no **New** button. A page, a block and a template open read-only too: the editor says why, every field and block is locked, and neither **Save** nor **Publish** is offered. A list with no records shows what it is for and, for an administrator who may create one, the **New** button.
 
 ### Duplicating a page, block or template
 
@@ -443,6 +443,16 @@ On the storefront:
   and served in the visitor's language. When the address asked for is not the
   page's address in that language — a visitor switched language on the page —
   the storefront answers a permanent (308) redirect to the right one.
+- **A page asked for in a language it does not have leads to the version it
+  has**, with a temporary (307) redirect: `/en/o-nas` to `/pl/o-nas` while there
+  is no English version. The version in the channel's default language comes
+  first, then the channel's other languages in their order. A page that has none
+  of the channel's languages is served as it is, without `hreflang` links. So is
+  one whose existing version is behind a redirect rule that always applies, because
+  the rule may lead straight back.
+- **The language switcher leads to the home page** in a language the page does
+  not have. So it does on a product, a category or a blog entry that is not
+  shown in that language.
 - **Two pages cannot share an address in one channel and one language.** The
   same slug may be one page's in Polish and another page's in English. A save
   that breaks this is refused with `409 CMS_SLUG_CONFLICT` (`details.language`

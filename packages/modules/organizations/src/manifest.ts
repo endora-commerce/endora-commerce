@@ -842,6 +842,13 @@ export const manifest = defineModuleManifest({
         { key: 'verifyUrl', label: 'Verification link', sampleValue: 'https://shop.example/verify?token=…' },
       ],
     },
+    // Issue #3174 — a private customer's address, after registration, on *Send again* and after a change.
+    {
+      code: 'customer_email_verification',
+      name: 'Email verification (customer)',
+      group: 'organizations',
+      variables: [{ key: 'verifyUrl', label: 'Verification link', sampleValue: 'https://shop.example/verify?token=…' }],
+    },
     {
       code: 'organization_invitation',
       name: 'Organization invitation',

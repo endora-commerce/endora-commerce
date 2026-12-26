@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
 import { Organization, type OrganizationStatus } from '../entities/organization.entity.js';
+import { recipientProofOf } from './verification-token.js';
 import { EmailVerificationService, type EmailVerificationJoinRequests } from './email-verification-service.js';
 
 /**
@@ -27,6 +28,7 @@ const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const ACCOUNT_ID = '22222222-2222-2222-2222-222222222222';
 const TOKEN_ID = '33333333-3333-3333-3333-333333333333';
 const RAW_TOKEN = 'raw-token';
+const EMAIL = 'ola@example.test';
 
 interface RunRecord {
   readonly command: Command<unknown>;
@@ -51,6 +53,7 @@ function harness(
     id: TOKEN_ID,
     tokenHash: createHash('sha256').update(RAW_TOKEN, 'utf8').digest('hex'),
     customerAccountId: ACCOUNT_ID,
+    recipientProof: recipientProofOf(RAW_TOKEN, EMAIL) as string | null,
     consumedAt: null as Date | null,
     expiresAt: new Date(Date.now() + 60_000),
   } as unknown as EmailVerificationToken;
@@ -70,6 +73,7 @@ function harness(
     async flush(): Promise<void> {},
   };
   const runs: RunRecord[] = [];
+  const stampInputs: object[] = [];
   const submitted: Array<{ customerAccountId: string; sameEm: boolean }> = [];
   const order: string[] = [];
   // The bus as far as this service sees it: one `run`, a context on one `em`
@@ -92,12 +96,15 @@ function harness(
     },
   };
   const commands: Pick<CustomerAccountMemberCommandPort, 'markEmailVerifiedCommand'> = {
-    markEmailVerifiedCommand: (customerAccountId, input) => ({
-      action: 'customer_account.email_verified',
-      objectType: 'customer_account',
-      objectId: customerAccountId,
-      run: async () => ({ result: { customerAccountId, emailVerifiedAt: input.verifiedAt } }),
-    }),
+    markEmailVerifiedCommand: (customerAccountId, input) => {
+      stampInputs.push(input);
+      return {
+        action: 'customer_account.email_verified',
+        objectType: 'customer_account',
+        objectId: customerAccountId,
+        run: async () => ({ result: { customerAccountId, emailVerifiedAt: input.verifiedAt } }),
+      };
+    },
   };
   const joinRequests: EmailVerificationJoinRequests = {
     submitOpenWithin: async (ctx, customerAccountId) => {
@@ -112,7 +119,7 @@ function harness(
     accounts: {
       read: {
         async findById() {
-          return { id: ACCOUNT_ID, organizationId: ORG_ID, emailVerifiedAt: options.emailVerifiedAt ?? null };
+          return { id: ACCOUNT_ID, organizationId: ORG_ID, email: EMAIL, emailVerifiedAt: options.emailVerifiedAt ?? null };
         },
       } as unknown as Pick<CustomerAccountReadPort, 'findById'>,
       commands,
@@ -120,7 +127,7 @@ function harness(
     ...(options.withoutJoinRequests ? {} : { joinRequests }),
   });
   const lockedReads = () => reads.filter((read) => (read.options as { lockMode?: LockMode } | undefined)?.lockMode !== undefined);
-  return { service, organization, token, runs, submitted, order, reads, lockedReads };
+  return { service, organization, token, stampInputs, runs, submitted, order, reads, lockedReads };
 }
 
 const STAMP = new Date('2026-12-01T10:00:00Z');
@@ -208,6 +215,42 @@ describe('EmailVerificationService.verify — one Command (issue #2128)', () => 
     await expect(h.service.verify(RAW_TOKEN)).rejects.toThrow('submit failed');
     // No outcome reached the bus: nothing recorded, no event to dispatch.
     expect(h.runs).toEqual([]);
+  });
+});
+
+describe('EmailVerificationService.verify — the address the link was sent to (issue #3174)', () => {
+  it('names the proven address to the stamp, which compares it under its lock', async () => {
+    const h = harness('active');
+    const { verifiedAt } = await h.service.verify(RAW_TOKEN);
+    expect(h.stampInputs).toEqual([{ verifiedAt, expectedEmail: EMAIL }]);
+  });
+
+  it.each([
+    ['sent to another address', recipientProofOf(RAW_TOKEN, 'old@example.test')],
+    ['issued before tokens named one', null],
+  ])('refuses a link %s, and opens no Command', async (_which, recipientProof) => {
+    const h = harness('active');
+    Object.assign(h.token, { recipientProof });
+
+    await expect(h.service.verify(RAW_TOKEN)).rejects.toMatchObject({ statusCode: 400, code: 'TOKEN_INVALID_OR_EXPIRED' });
+
+    expect(h.runs).toEqual([]);
+    expect(h.token.consumedAt).toBeNull();
+  });
+});
+
+describe('EmailVerificationService.verify — a link that a newer one retired (issue #3174)', () => {
+  it('is refused while the address is not verified', async () => {
+    const h = harness('active');
+    Object.assign(h.token, { consumedAt: new Date() });
+    await expect(h.service.verify(RAW_TOKEN)).rejects.toMatchObject({ statusCode: 400, code: 'TOKEN_INVALID_OR_EXPIRED' });
+    expect(h.runs).toEqual([]);
+  });
+
+  it('is refused when it was sent to another address, though the account is verified', async () => {
+    const h = harness('active', { emailVerifiedAt: STAMP });
+    Object.assign(h.token, { consumedAt: new Date(), recipientProof: recipientProofOf(RAW_TOKEN, 'old@example.test') });
+    await expect(h.service.verify(RAW_TOKEN)).rejects.toMatchObject({ statusCode: 400, code: 'TOKEN_INVALID_OR_EXPIRED' });
   });
 });
 

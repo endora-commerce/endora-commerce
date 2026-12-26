@@ -190,6 +190,11 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
   // The channel, with its languages in its order: what a version may be written in.
   const channel = references.channels.find((candidate) => candidate.id === draft.salesChannelId);
   const offered = channel ?? null;
+  // Until the channels are first read, a stored page's tabs could only follow the order its versions
+  // are stored in, and would move into the channel's order a moment later: they wait instead. A
+  // channel list that could not be read leaves the stored order.
+  const [channelsSettled, setChannelsSettled] = useState(false);
+  if (!channelsSettled && references.read.channels !== 'loading') setChannelsSettled(true);
 
   // A new page opens with a version in the channel's default language.
   useEffect(() => {
@@ -201,12 +206,13 @@ export function FilterLandingPageEditor({ checkDelayMs = DEFAULT_CHECK_DELAY_MS 
   }, [editing, offered, draft.versions.length]);
 
   const tabLanguages = useMemo(() => {
+    if (!channelsSettled) return [];
     const list = [...(offered?.languages ?? [])];
     for (const version of draft.versions) {
       if (!list.some((code) => code.toLowerCase() === version.languageCode.toLowerCase())) list.push(version.languageCode);
     }
     return list;
-  }, [offered, draft.versions]);
+  }, [channelsSettled, offered, draft.versions]);
   // Until a tab is chosen: the first language, in the tabs' order, the page has a version in.
   const shownLanguage =
     activeLanguage !== null && tabLanguages.includes(activeLanguage)

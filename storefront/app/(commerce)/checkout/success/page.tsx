@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { getMyOrder } from '../../../../lib/api/orders';
+import { getOrderTransferDetails } from '../../../../lib/api/invoices';
+import { TransferDetails } from '../../../../components/checkout/TransferDetails';
 import { getSessionCookie } from '../../../../lib/session';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
@@ -93,6 +95,7 @@ export default async function CheckoutSuccessPage({
   // a claim the platform hands out once — see
   // `lib/analytics/purchase-conversion.ts`.
   const purchase = purchaseTrackingPayload(order);
+  const transfer = order.paymentMethod.kind === 'bank_transfer' ? await getOrderTransferDetails(session, order.id) : null;
   return (
     <>
       {/* Feature 049 — GA4 purchase (no-op unless Enhanced Ecommerce is on). */}
@@ -102,6 +105,7 @@ export default async function CheckoutSuccessPage({
         orderId={order.id}
         paymentKind={order.paymentMethod.kind}
         locale={locale}
+        transfer={transfer ? <TransferDetails details={transfer} total={order.total} currency={order.currency} locale={locale} /> : null}
       />
     </>
   );

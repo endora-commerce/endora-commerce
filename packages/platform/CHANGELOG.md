@@ -1,5 +1,161 @@
 # @endora-commerce/platform
 
+## 0.117.0
+
+### Minor Changes
+
+- 334a426: `SettingsReadPort.getMany` takes an optional third argument, `options?: SettingsReadOptions` (exported from `@endora-commerce/platform/kernel`). With `options.em`, a MikroORM `EntityManager` such as the caller's write transaction, the read is made on that entity manager, past the settings cache, and nothing it reads is cached. `settings` drops its cache only after a write commits, so a caller that has waited for that write under a lock reads the committed value this way rather than the value the cache may still hold.
+
+  Additive: without the argument `getMany` reads through the cache as before, and an implementation of the port that ignores it still type-checks.
+
+- f4367cd: `BACKEND_RATE_LIMIT_MAX` and `BACKEND_RATE_LIMIT_DISABLED` now work on every instance. They were documented, but an instance made with `endora new instance` did not read them, so its limit was always 1000 requests a minute from one client address.
+
+  - `@endora-commerce/platform`: `buildServer` reads both variables itself when its caller passes neither `rateLimitMax` nor `disableRateLimit`; a passed option still wins. An instance needs no change in its own code. An unset or empty limit stays 1000. A limit that is not a positive whole number is reported by a warning at start, and 1000 applies. `true` and `1` switch the limiter off, as before; any other value except `false` and `0` is reported and leaves it on.
+  - `@endora-commerce/cli`: the `compose.prod.yml` and `.env.prod.example` of a new instance carry `BACKEND_RATE_LIMIT_MAX`.
+
+  An instance that already sets one of the variables gets it applied from this release on: check the value before the upgrade. All pages the storefront renders count as one client, so a shop with much traffic sets a higher limit; the deployment checklist says how to pick it.
+
+- 8febbec: Postgres deadlock (`40P01`) and serialization failure (`40001`) map to a
+  retryable `409 TRANSACTION_CONFLICT` at the HTTP error boundary, with EN/PL
+  sentences, logged once at `warn` instead of as an unhandled error. Lock order
+  stays the primary fix; the Command Bus does not retry.
+
+### Patch Changes
+
+- d7985b1: Issue #2741 — `buildServer` now passes a named path parameter of up to 320 characters to its route,
+  measured after percent-decoding, instead of Fastify's default of 100. A route parameter longer than
+  100 characters used to be answered `414 FST_ERR_MAX_PARAM_LENGTH` before any hook or handler ran, so
+  `GET /api/v1/catalog/products/resolve/:key` could not resolve a product URL key of 101–160 characters.
+  A 160-character key now reaches the route in any script, and the length of its percent-encoded form
+  does not count. A parameter longer than 320 characters is still refused with `414`.
+- 394b053: `module:status` and the other `module:*` commands of an instance print the refusal of a malformed overlay migration as one message and exit 1, as the API and `migrate` do. They used to print the error with its stack trace.
+- ecd6d55: `endora new module`, run inside an instance, lists `pnpm -C backend run build` before `pnpm run module:install`. Every `module:*` command refuses an overlay module that was never compiled, so the first command the scaffold used to print always stopped with exit code 65. The step that translates `i18n/pl.json` now comes before the build too, because the build is what copies the translations to where the installation reads them. That refusal now names the same command, in place of `pnpm run build`: the root build goes on to the admin and stops there while `divergence.ts` has no reason for the port or the screen a new module adds.
+- 7978be2: The server and the worker can be started at the same moment on the first start after an upgrade. Both register the modules the release adds, and before this the slower one could stop with a duplicate key on `module_registrations_pkey`. The slower one now leaves the row it finds as it is and reads its state. The seed of the system CMS hooks is fixed the same way.
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/contracts@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

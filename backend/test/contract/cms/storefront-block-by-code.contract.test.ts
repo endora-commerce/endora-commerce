@@ -115,4 +115,10 @@ describe('storefront CMS block-by-code contract (T052)', () => {
     expect(res.statusCode).toBe(404);
     expect(res.json()).toMatchObject({ error: { code: ERROR_CODES.CMS_BLOCK_NOT_FOUND } });
   });
+
+  it.each(['%00', 'a%00b', '%01', 'a%0Ab', '%7F'])('a block code with a control character (%s) is not found', async (value) => {
+    const res = await h.app.inject({ method: 'GET', url: `/api/v1/cms/blocks/by-code?code=${value}` });
+    expect(res.statusCode, res.body).toBe(404);
+    expect(res.json()).toMatchObject({ error: { code: ERROR_CODES.CMS_BLOCK_NOT_FOUND } });
+  });
 });

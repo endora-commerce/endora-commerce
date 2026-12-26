@@ -40,14 +40,15 @@ export const seoImportUndoStateLabels = defineEnumLabels<SeoImportUndoState>({
 
 /**
  * The sitemap's content types (`specs/217-sitemap-index/contracts/admin-api.md` §6). Copy, not a
- * list of types (FR-082): a type is a string a module registered, and one with no label here —
- * spec 218's `landing` until it gets one — is shown by its code.
+ * list of types (FR-082): a type is a string a module registered, and one with no label here is
+ * shown by its code.
  */
 export const sitemapTypeLabels = defineEnumLabels({
   products: 'sitemap.type.products',
   categories: 'sitemap.type.categories',
   cms: 'sitemap.type.cms',
   blog: 'sitemap.type.blog',
+  landing: 'sitemap.type.landing',
 });
 
 /** A channel sitemap's state. An unknown value is shown as itself (D-302). */

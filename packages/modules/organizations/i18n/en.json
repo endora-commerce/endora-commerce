@@ -406,6 +406,8 @@
   "settingLabels.organizations.join_requests.time_zone.description": "IANA time zone (e.g. Europe/Warsaw) whose midnight resets the daily limit of requests to join a company.",
   "transactionalEmails.email_verification.name": "Email verification",
   "transactionalEmails.email_verification.reason": "Required to create or regain access to an account — switching it off leaves the recipient with no way to complete the flow, and no fallback email is sent.",
+  "transactionalEmails.customer_email_verification.name": "Email verification (customer)",
+  "transactionalEmails.customer_email_verification.reason": "Required to verify an email address — switching it off leaves customers with no way to verify theirs, and no fallback email is sent.",
   "transactionalEmails.organization_invitation.name": "Organization invitation",
   "transactionalEmails.organization_invitation.reason": "Required to create or regain access to an account — switching it off leaves the recipient with no way to complete the flow, and no fallback email is sent.",
   "transactionalEmails.customer_password_reset.name": "Password reset (customer)",

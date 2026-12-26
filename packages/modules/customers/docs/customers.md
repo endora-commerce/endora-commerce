@@ -27,7 +27,9 @@ switched off by a special case.
   new account is logged in automatically. While the setting is off, the
   storefront's `/register-customer` page shows a notice with a link to the
   organization registration instead of the form, so a visitor does not fill
-  it in only to be refused.
+  it in only to be refused. The new account is asked to verify its e-mail
+  address; it can order and use the account meanwhile (see *Verifying a
+  customer's e-mail address* in the `organizations` module).
 - A first sign-in through an external identity provider (for example Google)
   creates an account under the same setting, read for the sales channel the
   sign-in was started on. Where the setting is off for that channel, no

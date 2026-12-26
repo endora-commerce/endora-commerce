@@ -265,7 +265,8 @@ never set them:
 - **Storefront side**: `storefront/lib/redirects/telemetry.ts`, one aggregator per runtime.
   The middleware's hit counts flush through `event.waitUntil` (`NextFetchEvent`); the not-found
   reporter, called by `notFoundOrRedirect()` right before `notFound()`, once per request and only
-  when `x-endora-not-found-log` is present, flushes through `after()` from `next/server`. Not by
+  when `x-endora-not-found-log` is present, and never for a 404 only the page number of a list caused
+  (the log keeps no query, so it would list a page that exists), flushes through `after()` from `next/server`. Not by
   `app/not-found.tsx`: Next renders it into the payload of every page, the found ones included. Flush at most every 60 s; a failure drops the batch (counts
   are approximate, FR-035).
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import { renderToString } from 'react-dom/server';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -18,6 +19,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('../../lib/dictionary/DictionaryProvider', () => ({ useDictionary: () => ({ languages: [] }) }));
 
 const { LocaleSwitcher } = await import('../../components/HeaderPreferenceSwitchers');
+const { PageLanguagePathsMarker } = await import('../../components/PageLanguagePathsMarker');
 const { LocalePathProvider } = await import('../../lib/i18n/localized-link');
 
 const languages = [
@@ -34,7 +36,7 @@ function show(path: string, paths: Record<string, string>): void {
   act(() =>
     root.render(
       <LocalePathProvider value={{ languages, aliases: [], current: 'en-US' }}>
-        <LocaleSwitcher label="Language" paths={paths} />
+        <LocaleSwitcher label="Language" homeLabel="Home" paths={paths} />
       </LocalePathProvider>,
     ),
   );
@@ -50,6 +52,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   document.head.innerHTML = '';
+  document.querySelector('[data-page-language-paths]')?.remove();
 });
 
 it('drops the first page\'s addresses on the next page, and takes them again on the way back', () => {
@@ -72,4 +75,32 @@ it('follows new addresses the server sends for the page it renders again', () =>
   show('/en/c/drill-drivers', drills);
   show('/en/p/drill', { 'pl-PL': '/pl/p/wiertarka' });
   expect(polish()).toBe('/pl/p/wiertarka');
+});
+
+/** What the next page's own HTML holds. */
+function pageNames(paths: Record<string, string>): void {
+  const page = document.createElement('div');
+  page.innerHTML = renderToString(<PageLanguagePathsMarker paths={paths} />);
+  document.body.append(...page.childNodes);
+}
+
+it('leads to the home page in a language the next page does not have (issue #3040)', () => {
+  show('/en/c/drill-drivers', drills);
+  pageNames({ 'en-US': '/en/p/drill' });
+  show('/en/p/drill', drills);
+  expect(polish()).toBe('/pl');
+});
+
+it('takes an address the head leaves out from the page itself', () => {
+  show('/en/c/drill-drivers', drills);
+  pageNames({ 'pl-PL': '/pl/p/wiertarka', 'en-US': '/en/p/drill' });
+  show('/en/p/drill', drills);
+  expect(polish()).toBe('/pl/p/wiertarka');
+});
+
+it('swaps the prefix on a page whose marker cannot be read', () => {
+  show('/en/c/drill-drivers', drills);
+  document.body.insertAdjacentHTML('beforeend', '<span data-page-language-paths="{"></span>');
+  show('/en/cart', drills);
+  expect(polish()).toBe('/pl/cart');
 });

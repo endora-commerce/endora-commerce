@@ -1,5 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { ERROR_CODES, blogPostsListQuerySchema, requestScopeLanguage } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  blogPostsListQuerySchema,
+  blogSlugSchema,
+  hasControlCharacter,
+  requestScopeLanguage,
+} from '@endora-commerce/contracts';
 import { z } from 'zod';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
@@ -77,7 +83,7 @@ export async function registerBlogStorefrontRoutes(
   app.get('/api/v1/blog/by-slug', async (request) => {
     const query = bySlugQuerySchema.parse(request.query ?? {});
     const { language } = readContext(request);
-    const resolved = await deps.storefrontResolver.getBySlug(query.slug, {
+    const resolved = hasControlCharacter(query.slug) ? null : await deps.storefrontResolver.getBySlug(query.slug, {
       resolvedChannel: resolvedChannel(request),
       ...(language !== undefined ? { language } : {}),
       ...(query.page !== undefined ? { page: query.page } : {}),
@@ -92,10 +98,33 @@ export async function registerBlogStorefrontRoutes(
     return { data: resolved };
   });
 
+  /**
+   * Issue #3205 — whether a key moved, without the entry's content: the storefront middleware asks it
+   * before it sends a blog address to a language. A key no entry can have is one of no entry.
+   */
+  app.get<{ Params: { key: string } }>('/api/v1/blog/resolve/:key', async (request) => {
+    const key = blogSlugSchema.safeParse(request.params.key);
+    const { language } = readContext(request);
+    const resolved = key.success
+      ? await deps.storefrontResolver.resolveKey(key.data, {
+          resolvedChannel: resolvedChannel(request),
+          ...(language !== undefined ? { language } : {}),
+        })
+      : null;
+    if (!resolved) {
+      throw new HttpError(
+        404,
+        ERROR_CODES.BLOG_POST_NOT_FOUND,
+        'No blog Post or Category at that key, or the blog is disabled in this scope.',
+      );
+    }
+    return { data: resolved };
+  });
+
   app.get('/api/v1/blog/tag-by-code', async (request) => {
     const query = tagByCodeQuerySchema.parse(request.query ?? {});
     const { language } = readContext(request);
-    const resolved = await deps.storefrontResolver.getTagByCode(query.code, {
+    const resolved = hasControlCharacter(query.code) ? null : await deps.storefrontResolver.getTagByCode(query.code, {
       resolvedChannel: resolvedChannel(request),
       ...(language !== undefined ? { language } : {}),
       ...(query.page !== undefined ? { page: query.page } : {}),

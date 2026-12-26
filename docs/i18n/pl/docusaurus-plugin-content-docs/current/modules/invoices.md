@@ -27,6 +27,7 @@ Trasy administracyjne są chronione własnymi kodami modułu: `invoices:read` do
 | `GET /api/v1/admin/debit-notes/:id/pdf` | administrator (`invoices:read`) | Pobranie PDF noty księgowej, renderowanego na żądanie |
 | `GET /api/v1/orders/:id/invoices` | klient | Gotowe faktury zamówienia, które klient może zobaczyć |
 | `GET /api/v1/orders/:id/invoices/:invoiceId/pdf` | klient | Pobranie jednej z nich; `404 NOT_FOUND`, dopóki nie jest `ready` |
+| `GET /api/v1/orders/:id/transfer-details` | klient | Jak kupujący płaci za złożone przez siebie zamówienie opłacane przelewem (zob. *Dane do przelewu dla kupującego*); `null`, gdy zamówienie nie czeka na jego przelew |
 | `GET /api/v1/account/organization/invoices` | klient | Dokumenty sprzedaży organizacji zaimportowane z ERP, wraz z załącznikami |
 | `GET /api/v1/orders/:id/invoice` | klient | Pobieranie pojedynczej faktury, rejestrowane przez moduł `orders`: najnowszy dokument zamówienia rodzaju `invoice` w stanie `ready`, renderowany z szablonu faktury. Proforma ani korekta nie są tu nigdy zwracane, więc `404 INVOICE_NOT_READY`, dopóki żadna faktura nie jest `ready`. Pozostałe dokumenty są pod `…/invoices/:invoiceId/pdf` |
 
@@ -52,6 +53,17 @@ pozycji zamówienia. Kolumna *Cena netto* w PDF pokazuje cenę jednostkową z je
 do czterech (0,0125), a z dwoma, gdy trzecie i czwarte są zerami; kolumny wartości i sumy mają dwa
 miejsca. Polska faktura może podawać cenę jednostkową z taką dokładnością: ustawa o VAT wymienia
 cenę jednostkową netto, nie określając liczby miejsc po przecinku.
+
+### Dane do przelewu dla kupującego
+
+Po złożeniu zamówienia opłacanego przelewem oraz na stronie zamówienia, dopóki nie jest opłacone,
+sklep mówi, jak zapłacić. Gdy gotowa jest proforma zamówienia, podaje jej numer. Bez niej pokazuje
+konto sprzedawcy z ustawienia `invoices.seller.company_data` kanału sprzedaży zamówienia
+(`bankAccount` oraz `bankName` i `swift`, jeśli są wypełnione), a jako tytuł przelewu podaje numer
+zamówienia. Gdy konto nie jest wypełnione, mówi, że dane do przelewu prześle sklep. Dane dostaje
+tylko osoba, która złożyła zamówienie, i tylko dopóki czeka ono na płatność i nie jest anulowane,
+a w odpowiedzi nie ma żadnych innych danych sprzedawcy. Gdy ten moduł jest wyłączony, sklep mówi, że
+dane do przelewu prześle sam.
 
 ### Co faktura VAT zapisuje jako zapłacone i kiedy nie jest wystawiana
 

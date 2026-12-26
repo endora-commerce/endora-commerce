@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import type { ReturnFormConfig } from '@endora-commerce/contracts';
 import { listMyOrders } from '../../../../lib/api/orders';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
+import type { RequestContext } from '../../../../lib/api/client';
 import { getReturnFormConfig, getReturnable, listReturnReasons, type ReturnReason } from '../../../../lib/api/returns';
 import { listAddresses, type AddressSummary } from '../../../../lib/api/organization';
 import { RETURN_FORM_LIMITS } from '../../../../lib/returns/attachments';
@@ -87,7 +88,7 @@ export default async function NewReturnPage({
   }
 
   // 180 §C1 — the toggles, the clauses, the limits. Unreadable: the form as before.
-  const config = await formConfig(session, orderId ? { kind: parseReturnKind(kindParam), orderId } : {});
+  const config = await formConfig(session, orderId ? { kind: parseReturnKind(kindParam), orderId } : {}, ctx);
   const attempt = await readAttempt();
   // The codes travel in the attempt cookie; the address says only that there was a refusal
   // (`refused`, read as the generic failure without the cookie) or `too_large` (D-9).
@@ -97,7 +98,7 @@ export default async function NewReturnPage({
   // 180 US5 — the complaint without an order; while switched off the address falls back to step 1.
   if (params.origin === 'elsewhere' && elsewhere && !orderId) {
     const [elsewhereConfig, reasons, addresses] = await Promise.all([
-      formConfig(session, { kind: 'complaint' }),
+      formConfig(session, { kind: 'complaint' }, ctx),
       listReturnReasons(session).catch((): ReturnReason[] => []),
       listAddresses(session, 'delivery').catch((): AddressSummary[] => []),
     ]);
@@ -288,9 +289,10 @@ function currentPath(params: Record<string, string | undefined>): string {
 async function formConfig(
   session: string,
   query: { kind?: 'return' | 'complaint'; orderId?: string },
+  ctx: RequestContext,
 ): Promise<ReturnFormConfig | null> {
   try {
-    return await getReturnFormConfig(session, query);
+    return await getReturnFormConfig(session, query, ctx);
   } catch {
     return null;
   }

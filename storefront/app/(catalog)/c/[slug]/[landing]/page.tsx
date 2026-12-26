@@ -26,6 +26,8 @@ import { localizedPath } from '../../../../../lib/i18n/navigation';
 import { tForLocale } from '../../../../../lib/i18n/messages';
 import { notFoundOrRedirect } from '../../../../../lib/redirects/lazy-resolve';
 import { readProductRatings } from '../../../../../lib/reviews/product-reviews-read';
+import { PageLanguagePathsMarker } from '../../../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../../lib/server-context';
 import type { ResolvedCategory } from '../resolution';
 import { landingAddress, landingAlternateLanguages, landingAttributeFilters, type LandingAddress, type LandingPage } from './resolution';
@@ -109,7 +111,7 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   const { ctx, locale, modules, urlState } = await getServerContext();
   const search = await searchParams;
   const pageRequest = readListingPageRequest(search, { textQuery: false, landingPage: true });
-  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect();
+  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect({ onlyPageNumber: true });
   const pageRedirect = pageRequest.param.kind === 'redirect' ? pageRequest.param : null;
 
   const address = await landingAddress(routeSegment(slug), segment, ctx, modules);
@@ -156,47 +158,50 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   ]);
   const node = categoryNodeById(tree, category.categoryId);
   if (!node) return await notFoundOrRedirect();
-  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect({ onlyPageNumber: true });
   const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   // As on a category page: past the first page the visitor is paging through products.
   const firstPage = chrome.cursor === undefined && page === 1;
   return (
-    <CategoryListing
-      locale={locale}
-      origin={(await pageOrigin()).toString()}
-      urlState={urlState}
-      salesChannelCode={ctx.salesChannelCode}
-      modules={modules}
-      heading={landing.heading}
-      productCount={null}
-      // Issue #3213 — every category above the page's category, as on the category page.
-      trail={[
-        ...categoryAncestorCrumbs(tree, node.id),
-        { href: categoryPath, label: node.name },
-        { href: landing.paths.canonical, label: landing.heading },
-      ]}
-      products={products}
-      ratings={ratings}
-      filters={filters}
-      selected={selected}
-      chrome={chrome}
-      price={chrome.sort ? { sort: chrome.sort } : {}}
-      basePath={landing.paths.canonical}
-      filterPath={categoryPath}
-      formAction={await localizedPath(categoryPath)}
-      landingHref={landingHrefOf(siblings)}
-      count={count}
-      intro={firstPage ? <CategoryContent content={landing.introContent} language={landing.languageCode} /> : null}
-      links={<LandingPageLinks pages={siblings.filter((page) => page.id !== landing.id)} locale={locale} />}
-      footer={
-        firstPage ? (
-          <div className="mt-8">
-            <CategoryContent content={landing.footerContent} language={landing.languageCode} />
-          </div>
-        ) : null
-      }
-    />
+    <>
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
+      <CategoryListing
+        locale={locale}
+        origin={(await pageOrigin()).toString()}
+        urlState={urlState}
+        salesChannelCode={ctx.salesChannelCode}
+        modules={modules}
+        heading={landing.heading}
+        productCount={null}
+        // Issue #3213 — every category above the page's category, as on the category page.
+        trail={[
+          ...categoryAncestorCrumbs(tree, node.id),
+          { href: categoryPath, label: node.name },
+          { href: landing.paths.canonical, label: landing.heading },
+        ]}
+        products={products}
+        ratings={ratings}
+        filters={filters}
+        selected={selected}
+        chrome={chrome}
+        price={chrome.sort ? { sort: chrome.sort } : {}}
+        basePath={landing.paths.canonical}
+        filterPath={categoryPath}
+        formAction={await localizedPath(categoryPath)}
+        landingHref={landingHrefOf(siblings)}
+        count={count}
+        intro={firstPage ? <CategoryContent content={landing.introContent} language={landing.languageCode} /> : null}
+        links={<LandingPageLinks pages={siblings.filter((page) => page.id !== landing.id)} locale={locale} />}
+        footer={
+          firstPage ? (
+            <div className="mt-8">
+              <CategoryContent content={landing.footerContent} language={landing.languageCode} />
+            </div>
+          ) : null
+        }
+      />
+    </>
   );
 }
 

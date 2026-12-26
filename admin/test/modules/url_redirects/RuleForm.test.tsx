@@ -115,7 +115,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
         state.calls.push({ method: 'GET', url });
         if (url.startsWith('/api/v1/admin/url-redirects/channels')) {
           if (state.channelsFail) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
-          return { data: [{ salesChannelId: CHANNEL_A, code: 'retail' }] };
+          return { data: [{ salesChannelId: CHANNEL_A, code: 'retail', name: { en: 'Retail shop', pl: 'Sklep detaliczny' } }] };
         }
         if (url.startsWith('/api/v1/admin/url-redirects/target-entity-types')) {
           if (state.entityTypes === 'fail') throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
@@ -332,6 +332,14 @@ describe('RuleForm (T065)', () => {
     expect(screen.getByText(k('form.hint.applies.always'))).toBeInTheDocument();
     fireEvent.change(field('form.field.applies'), { target: { value: 'if_not_found' } });
     expect(screen.getByText(k('form.hint.applies.if_not_found'))).toBeInTheDocument();
+  });
+
+  it('says in the help of the old address how it is normalised, and in the hint only its shape', async () => {
+    render('/url-redirects/new');
+    await screen.findByRole('heading', { name: k('pages.newRule.title') });
+    expect(descriptionOf(field('form.field.source'))).toContain(k('form.hint.source'));
+    fireEvent.click(screen.getByLabelText(k('form.field.source'), { exact: false, selector: 'button' }));
+    expect(await screen.findByText(k('form.help.source'))).toBeInTheDocument();
   });
 
   it('says that a rule without a language covers one address, not every language', async () => {
@@ -831,6 +839,12 @@ describe('RuleForm (T065)', () => {
       fireEvent.change(picker(), { target: { value: 'spring' } });
       await waitFor(() => expect(descriptionOf(picker())).toContain(k('form.entity.searchFailed')), { timeout: 2000 });
       expect(picker()).toHaveAttribute('aria-invalid', 'true');
+    });
+
+    it('offers the channels by their names, not their codes (issue #3214)', async () => {
+      render('/url-redirects/new');
+      await screen.findByRole('option', { name: 'Retail shop' });
+      expect((field('form.field.channel') as HTMLSelectElement).textContent).not.toContain('retail');
     });
 
     it('names a channel it cannot read as unknown, never by its id', async () => {

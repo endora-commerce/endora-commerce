@@ -58,6 +58,7 @@ import type {
   PricingGenerationPublisher,
   PricingGenerationSubscriber,
 } from './services/pricing-generation.js';
+import { CategoryUpdateBatch } from './services/category-update-batch.js';
 import type { SurfaceChange } from './services/surface-change.js';
 import { PriceListReadService } from './services/price-list-read-port.js';
 import { createPriceBookWritePort } from './services/price-book-write-port.js';
@@ -121,6 +122,9 @@ import {
  * non-admin caller and the harness substitutes its test admin. That is a
  * composition's answer to "who is acting", not the module's.
  */
+
+/** This module's own signal: the category changes of a commit are collected (issue #3312). Nothing else may subscribe to it. */
+const CATEGORY_UPDATES_COLLECTED_EVENT = 'price_lists.category_updates_collected.v1';
 
 /** What `price_lists` resolves from the container, and the names it owns. */
 export interface PriceListsCradle {
@@ -522,13 +526,6 @@ export function registerModule(ctx: ModuleContext): void {
     ['product.archived.v1', product],
     ['product.deleted.v1', product],
     [
-      'category.updated.v1',
-      (p: Payload): SurfaceChange => {
-        const id = text(p['categoryId']);
-        return id ? { kind: 'categories', categoryIds: [id] } : { kind: 'all' };
-      },
-    ],
-    [
       'attribute.updated.v1',
       (p: Payload): SurfaceChange => {
         const key = text(p['attributeKey']);
@@ -544,6 +541,23 @@ export function registerModule(ctx: ModuleContext): void {
       await ctx.cradle<PriceListsCradle>().priceLists.handle.pricingGeneration.bump(change);
     });
   }
+
+  /**
+   * Issue #3312 — `category.updated.v1` too, collected: a categories import announces one per
+   * category it changed, and each bump recomputes the prices of the category's products. The bus
+   * dispatches the signal after the commit's own events, so it bumps once for all of them. One
+   * signal per event, so that one lost to a switch-off leaves no change waiting.
+   */
+  const updatedCategories = new CategoryUpdateBatch((change) =>
+    ctx.cradle<PriceListsCradle>().priceLists.handle.pricingGeneration.bump(change),
+  );
+  ctx.subscribe('category.updated.v1', (payload) => {
+    updatedCategories.collect(text((payload as unknown as Payload)['categoryId']));
+    ctx
+      .cradle<PriceListsCradle>()
+      .eventBus.emit(CATEGORY_UPDATES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+  });
+  ctx.subscribe(CATEGORY_UPDATES_COLLECTED_EVENT, () => updatedCategories.markCollected());
 
   /**
    * Feature 161 (G15) — a catalogue variant delete cascades its price rows

@@ -892,6 +892,11 @@ are optional inputs for a route that is itself kept out of search. Keep *Default
 `head.robots` is not `null`; a crawler applies the most restrictive of them. The shared test vectors
 are `PAGE_HEAD_VECTORS` in `@endora-commerce/contracts/seo-page-head.vectors`.
 
+Pass the alternates through the channel's public URL redirect map before you pass them as `own`:
+leave out every language whose address a public rule covers, and the `x-default` together with the
+default language, as the reference storefront does in `lib/seo/hreflang-redirects.ts`. The sitemap
+leaves those languages out too; the *URL redirects* module page, *Sitemaps*, describes the rule.
+
 ## Meta-tag resolution
 
 ### Products: Global, Channel, Channel × language
@@ -1190,8 +1195,9 @@ a sitemap keeps answering "not built yet" (`503`). The index stays available: on
 answers `503` for that file. With *URL redirects* switched off there are no rules to read, and the
 build succeeds.
 
-The redirects that products, categories and blog posts keep from their former URL keys follow this module's
-switch; the rules of *URL redirects* do not. Switching `seo` off does not stop
+The redirects that products and blog posts keep from their former URL keys follow this module's
+switch; the rules of *URL redirects* do not. A category's former spellings answer whatever this
+switch says: they belong to the category, not to `seo`. Switching `seo` off does not stop
 those rules, and switching URL redirects off does not stop the redirects from former keys: the two
 switches are independent.
 

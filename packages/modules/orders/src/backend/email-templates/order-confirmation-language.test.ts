@@ -82,7 +82,7 @@ describe('order confirmation — the language is a parameter (issue #95)', () =>
       'Dziękujemy za zamówienie.\n\nZamówienie: ORD-1042\n\nProdukty:\n  2 × Widget (SKU-1) — 98.40 PLN' +
         '\n\nMetoda dostawy: Kurier — 12.00 PLN\nMetoda płatności: Za pobraniem (+5.00 PLN)' +
         '\n\nZastosowane rabaty:\n  SAVE10: -10.00 PLN' +
-        '\n\nPodsumowanie:\n  Suma częściowa: 100.00 PLN\n  VAT: 23.00 PLN\n  Dostawa: 12.00 PLN\n  Rabat: -10.00 PLN\n  Razem: 130.00 PLN' +
+        '\n\nPodsumowanie:\n  Suma częściowa netto: 100.00 PLN\n  VAT: 23.00 PLN\n  Dostawa: 12.00 PLN\n  Dopłata za płatność: 5.00 PLN\n  Rabat: -10.00 PLN\n  Razem brutto: 130.00 PLN' +
         ADDRESSES_PL,
     );
     expect(buildOrderConfirmationEmail(input('pl-PL', false), renderers, prose).text).toContain(

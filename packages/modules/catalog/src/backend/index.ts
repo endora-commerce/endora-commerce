@@ -1801,6 +1801,7 @@ export function registerModule(ctx: ModuleContext): void {
    * Spec 202 (owner ruling 2026-11-30, FR-059, FR-061) — a membership change on a
    * channel a website rule governs also drops the listing and search reads
    * (`catalog:products`) once per batch; any other channel keeps their 60 s window.
+   * Issue #3212 — so does a change of a product's URL keys, at most once in 30 s.
    *
    * Feature 172 (FR-035) — a saved content attribute value announces
    * `product.content.updated.v1`, which joins the list: the next product page

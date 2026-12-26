@@ -3,6 +3,7 @@ import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import {
   PRODUCT_PAGE_CHANGE_EVENTS,
   ProductPageRevalidation,
+  LISTINGS_DROP_INTERVAL_MS,
   REVALIDATION_DEBOUNCE_MS,
   REVALIDATION_MAX_PENDING,
   REVALIDATION_MAX_CHANNELS,
@@ -226,11 +227,134 @@ describe('product page change subscriptions', () => {
 
   it('hand the payload’s productId to productChanged', () => {
     const productChanged = vi.fn();
-    const handler = productPageChangeHandler(() => ({ productChanged }));
+    const addressChanged = vi.fn();
+    const handler = productPageChangeHandler(() => ({ productChanged, addressChanged }));
     handler({ productId: P1, attributeKey: 'buying_guide' });
     handler({ attributeKey: 'no_product' });
     handler(null);
     expect(productChanged.mock.calls).toEqual([[P1]]);
+    expect(addressChanged).not.toHaveBeenCalled();
+  });
+
+  it('call addressChanged for a product whose URL keys changed, and for no other change', () => {
+    const productChanged = vi.fn();
+    const addressChanged = vi.fn();
+    const handler = productPageChangeHandler(() => ({ productChanged, addressChanged }));
+    handler({ productId: P1, changedFields: ['name', 'status'] });
+    handler({ productId: P1, changedFields: 'urlKeys' });
+    expect(addressChanged).not.toHaveBeenCalled();
+    handler({ productId: P2, changedFields: ['name', 'urlKeys'] });
+    expect(addressChanged.mock.calls).toEqual([[P2]]);
+    expect(productChanged.mock.calls).toEqual([[P1], [P1]]);
+  });
+});
+
+/**
+ * Issue #3212 — a listing kept linking a renamed product's old address: Next answers the first
+ * visitor after the 60 s window from the old copy, however long ago the rename was. So a changed
+ * address drops the listing reads, at most once per {@link LISTINGS_DROP_INTERVAL_MS}: an import
+ * that renames thousands of products goes on for minutes.
+ */
+describe('listing reads after a product address change', () => {
+  const LISTINGS = 'catalog:products';
+  const drops = (revalidate: ReturnType<typeof vi.fn>): number => tagsOf(revalidate).filter((t) => t === LISTINGS).length;
+
+  it('drops the listing reads at once, beside the product’s own', async () => {
+    const { revalidation, revalidate } = rig({ [P1]: ['new', 'old'] });
+    revalidation.addressChanged(P1);
+    await settle(revalidation);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(tagsOf(revalidate)).toEqual([LISTINGS, tag(P1), tag('new'), tag('old')].sort());
+  });
+
+  it('drops them once more after the interval for a change made within it, and then no more', async () => {
+    const { revalidation, revalidate } = rig();
+    revalidation.addressChanged(P1);
+    await settle(revalidation);
+    revalidation.addressChanged(P2);
+    await settle(revalidation);
+    expect(drops(revalidate)).toBe(1);
+    expect(tagsOf(revalidate)).toContain(tag(P2));
+
+    await vi.advanceTimersByTimeAsync(LISTINGS_DROP_INTERVAL_MS + REVALIDATION_DEBOUNCE_MS);
+    await revalidation.idle();
+    expect(drops(revalidate)).toBe(2);
+    expect(revalidate.mock.calls.at(-1)).toEqual([[LISTINGS]]);
+
+    await vi.advanceTimersByTimeAsync(LISTINGS_DROP_INTERVAL_MS * 3);
+    expect(drops(revalidate)).toBe(2);
+  });
+
+  it('an import renaming a product every 50 ms for five minutes drops them once per interval, and once after its end', async () => {
+    const { revalidation, revalidate } = rig();
+    const minutes = 5;
+    const renames = (minutes * 60_000) / 50;
+    for (let i = 0; i < renames; i += 1) {
+      revalidation.addressChanged(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    const during = drops(revalidate);
+    expect(during).toBeLessThanOrEqual((minutes * 60_000) / LISTINGS_DROP_INTERVAL_MS + 1);
+    const calls = revalidate.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(LISTINGS_DROP_INTERVAL_MS + 2_000);
+    expect(drops(revalidate)).toBe(during + 1);
+    expect(revalidate.mock.calls.slice(calls).flatMap(([tags]) => tags)).toContain(LISTINGS);
+  });
+
+  it('past the pending cap, drops the shared tag and the listing reads once', async () => {
+    const { revalidation, revalidate } = rig();
+    for (let i = 0; i <= REVALIDATION_MAX_PENDING; i += 1) {
+      revalidation.addressChanged(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    }
+    await settle(revalidation);
+    expect(tagsOf(revalidate)).toEqual(['catalog:product', LISTINGS].sort());
+  });
+
+  it('leaves them to their window after any other change', async () => {
+    const { revalidation, revalidate } = rig();
+    revalidation.productChanged(P1);
+    await settle(revalidation);
+    await vi.advanceTimersByTimeAsync(LISTINGS_DROP_INTERVAL_MS * 2);
+    expect(drops(revalidate)).toBe(0);
+  });
+
+  it('a change made while a batch is in flight still drops them', async () => {
+    let release: () => void = () => undefined;
+    const revalidate = vi.fn((_tags: string[]) => new Promise<void>((resolve) => (release = resolve)));
+    const revalidation = new ProductPageRevalidation({ revalidator: { enabled: true, revalidate }, keysOf: async () => [] });
+    revalidation.productChanged(P1);
+    await vi.advanceTimersByTimeAsync(REVALIDATION_DEBOUNCE_MS * 2);
+    revalidation.addressChanged(P2);
+    await vi.advanceTimersByTimeAsync(REVALIDATION_DEBOUNCE_MS * 2);
+    expect(drops(revalidate)).toBe(0);
+    release();
+    await vi.advanceTimersByTimeAsync(REVALIDATION_DEBOUNCE_MS * 2);
+    expect(drops(revalidate)).toBe(1);
+    release();
+  });
+
+  it('a waiting drop whose time comes while a batch is in flight is still made', async () => {
+    const releases: Array<() => void> = [];
+    const revalidate = vi.fn((_tags: string[]) => new Promise<void>((resolve) => releases.push(resolve)));
+    const revalidation = new ProductPageRevalidation({ revalidator: { enabled: true, revalidate }, keysOf: async () => [] });
+    revalidation.addressChanged(P1);
+    await vi.advanceTimersByTimeAsync(REVALIDATION_DEBOUNCE_MS);
+    releases.shift()!();
+    revalidation.addressChanged(P2);
+    await vi.advanceTimersByTimeAsync(LISTINGS_DROP_INTERVAL_MS + REVALIDATION_DEBOUNCE_MS * 2);
+    expect(drops(revalidate)).toBe(1);
+    releases.shift()!();
+    await vi.advanceTimersByTimeAsync(REVALIDATION_DEBOUNCE_MS * 2);
+    expect(drops(revalidate)).toBe(2);
+    releases.shift()!();
+  });
+
+  it('does nothing while the storefront revalidator is not configured', async () => {
+    const revalidate = vi.fn(async (_tags: string[]) => undefined);
+    const revalidation = new ProductPageRevalidation({ revalidator: { enabled: false, revalidate }, keysOf: async () => [] });
+    revalidation.addressChanged(P1);
+    await vi.advanceTimersByTimeAsync(LISTINGS_DROP_INTERVAL_MS * 2);
+    expect(revalidate).not.toHaveBeenCalled();
   });
 });
 

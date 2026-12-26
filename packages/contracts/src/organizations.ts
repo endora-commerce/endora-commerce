@@ -505,6 +505,32 @@ export interface CustomerSignInCompletionPort {
   complete(input: CustomerSignInCompletionInput): Promise<CustomerSignInCompletion>;
 }
 
+/** Which account is asked to prove its e-mail address, and where the message comes from. */
+export interface CustomerEmailVerificationRequest {
+  readonly customerAccountId: string;
+  /** The channel the message goes out on, and whose shop its link opens; `null`: the account's Organization's own. */
+  readonly salesChannelId: string | null;
+  /** The language of the message and of the page its link opens; `null`: the one the account prefers. */
+  readonly language: string | null;
+}
+
+/**
+ * Container name: `customerEmailVerificationPort`. Owner: `organizations`.
+ *
+ * Asks an account to prove its e-mail address (issue #3174): queues the message
+ * whose link stamps the account's `emailVerifiedAt`. It is sent to the address
+ * the account has when the job runs, and to nobody when the account is gone,
+ * blocked or verified by then. Call it after the write it follows has
+ * committed. Resolves once the request is queued; a rejection means that it is
+ * not, and a caller logs it rather than failing its own answer. Not limited:
+ * a route that lets a person ask counts first.
+ *
+ * Consumer: `customers`' private registration.
+ */
+export interface CustomerEmailVerificationPort {
+  request(input: CustomerEmailVerificationRequest): Promise<void>;
+}
+
 /** What a {@link CustomerSignInStep} is told about the sign-in that has just completed. */
 export interface CustomerSignInStepInput {
   readonly customerAccountId: string;

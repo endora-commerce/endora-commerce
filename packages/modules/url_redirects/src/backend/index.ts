@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Queue } from 'bullmq';
 import type { FastifyRequest } from 'fastify';
@@ -46,6 +47,7 @@ import {
   URL_REDIRECTS_COMPILE_QUEUE,
   type CompileQueue,
 } from './services/compile-service.js';
+import { ChangeBatch, URL_REDIRECTS_CHANGES_COLLECTED_EVENT } from './services/change-batch.js';
 import { createUrlRedirectMapPort, RedirectMapStore } from './services/map-store.js';
 import { createUrlRedirectSettingsValidator, URL_REDIRECT_SETTING_CODES } from './services/host-list-validator.js';
 import { createCaseSensitivityValidator, type CaseVariantGroup } from './services/case-sensitivity-validator.js';
@@ -190,6 +192,13 @@ export function registerModule(ctx: ModuleContext): void {
   const schedule = (channelIds: readonly string[] | null): Promise<void> =>
     ctx.cradle<UrlRedirectsCradle>().urlRedirectCompileScheduler.schedule(channelIds);
 
+  // Issue #3196 — one compile and one reconcile per commit, not per event ({@link ChangeBatch}).
+  const collected = new ChangeBatch();
+  const signalCollected = (): void =>
+    ctx
+      .cradle<UrlRedirectsCradle>()
+      .eventBus.emit(URL_REDIRECTS_CHANGES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+
   /**
    * Each source's `changeEvents` ask for a compile of every channel — the event does not say
    * which channels the entity is on — and, for every present source that tracks moves and names
@@ -208,15 +217,16 @@ export function registerModule(ctx: ModuleContext): void {
     for (const event of entry.source.changeEvents) {
       if (subscribedEvents.has(event)) continue;
       subscribedEvents.add(event);
-      ctx.subscribe(event, async (payload: unknown) => {
+      ctx.subscribe(event, (payload: unknown) => {
         const cradle = ctx.cradle<UrlRedirectsCradle>();
         const tracking = cradle.urlAddressSourceRegistry
           .list()
           .filter((e) => e.source.tracksMoves && e.source.changeEvents.includes(event));
         for (const { source } of tracking) {
-          await cradle.urlRedirectReconcileScheduler.changed(source.entityType, pendingMembers(source, event, payload));
+          collected.reconcile(source.entityType, pendingMembers(source, event, payload));
         }
-        if (!COMPILED_PER_CHANNEL.has(event)) await schedule(null);
+        if (!COMPILED_PER_CHANNEL.has(event)) collected.compile(null);
+        signalCollected();
       });
     }
   };
@@ -594,8 +604,15 @@ export function registerModule(ctx: ModuleContext): void {
   }
   ctx.subscribe('sales_channels.membership_changed', (payload) => {
     const channelId = (payload as { channelId?: unknown }).channelId;
-    return schedule(typeof channelId === 'string' ? [channelId] : null);
+    collected.compile(typeof channelId === 'string' ? [channelId] : null);
+    signalCollected();
   });
+  ctx.subscribe(URL_REDIRECTS_CHANGES_COLLECTED_EVENT, () =>
+    collected.flush({
+      schedule,
+      reconcile: (entityType, ids) => ctx.cradle<UrlRedirectsCradle>().urlRedirectReconcileScheduler.changed(entityType, ids),
+    }),
+  );
   ctx.subscribe('settings.value_changed', (payload) => {
     const change = payload as SettingsValueChangedPayload;
     if (!COMPILE_SETTING_CODES.has(change.settingCode)) return;

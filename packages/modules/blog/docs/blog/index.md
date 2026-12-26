@@ -274,6 +274,20 @@ languages it is in — which the storefront writes as `hreflang` links and uses 
 language switcher. Every key write is one audited command (`blog.url_keys.update`,
 `blog.url_redirect.delete`).
 
+An old address takes one redirect, also without a language prefix. On a sales channel whose default
+language carries a path prefix, `/<prefix>/<key>` is first sent to a language. Before that redirect
+the reference storefront asks `GET /api/v1/blog/resolve/:key` in the language it leads to:
+
+- `{ kind: "redirect", path, permanent: true }` — a former key: the visitor goes straight to the
+  entry's address in that language with one **308**, also when the blog's prefix changed;
+- `permanent: false` — the key is the entry's current key in another language of the channel, so the
+  address is a live one: the language redirect is sent as before;
+- `{ kind: "entry" }`, a current key, or `404 BLOG_POST_NOT_FOUND`: the language redirect as before.
+
+The question has the same limits as the one about products: it waits half a second at most, a
+negative answer for an anonymous visitor is remembered for a minute, and after three failures in a
+row nothing is asked for five seconds. While the SEO module is off, a former key is not a redirect.
+
 ## Authors
 
 A post can name one **author**: an administrator, chosen in the editor among the active
@@ -307,6 +321,7 @@ array if it has drifted.
 | ------ | ------------------------------------- | -------------------------------------------------------- |
 | GET    | `/api/v1/blog/by-channel?page=…`      | `BlogIndexResponse` — a page of posts (`posts.data`, `posts.pagination`) by `posts_per_page`, first-level Categories on page 1 |
 | GET    | `/api/v1/blog/by-slug?slug=…`         | Discriminated `BlogBySlugResponse` (category / post)     |
+| GET    | `/api/v1/blog/resolve/:key`           | `BlogKeyResolution` — whether a key is current or moved, without the entry's content |
 | GET    | `/api/v1/blog/tag-by-code?code=…`     | `BlogTagByCodeResponse` — paginated posts for the Tag    |
 | GET    | `/api/v1/blog/posts?page=…&perPage=…&categorySlug=…&tagCode=…&authorId=…` | `{ data: BlogPostCard[], pagination }` — published posts, newest first, page by page |
 | GET    | `/api/v1/blog/routing`                | `BlogRoutingResponse` — the channel's prefix per language and its former prefixes; `404 BLOG_DISABLED` when the blog is disabled in the channel. Answers on a channel closed to anonymous visitors too |

@@ -458,7 +458,8 @@ export default async function CartPage({
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
-              <span>{strings.taxesNote}</span>
+              {/* Issue #3291 — amounts shown with their VAT have no tax left to calculate. */}
+              <span>{displayMode !== 'net_only' && cart.vat ? strings.deliveryNote : strings.taxesNote}</span>
             </div>
           </aside>
         </div>
@@ -744,6 +745,7 @@ function STRINGS(locale: string): {
   itemCount: (n: number) => string;
   continueShopping: string;
   taxesNote: string;
+  deliveryNote: string;
   breadcrumbs: { label: string; home: string; cart: string };
   summary: { heading: string };
   line: Parameters<typeof CartLine>[0]['strings'];
@@ -781,6 +783,7 @@ function STRINGS(locale: string): {
     itemCount: (n: number) => t.plural('lineGroups.summary.items', n),
     continueShopping: t('commerce.common.continueShopping'),
     taxesNote: t('commerce.cart.taxesNote'),
+    deliveryNote: t('commerce.cart.deliveryNote'),
     breadcrumbs: { label: t('commerce.common.breadcrumb'), home: t('nav.home'), cart: t('nav.cart') },
     summary: { heading: t('commerce.common.summary') },
     line: {

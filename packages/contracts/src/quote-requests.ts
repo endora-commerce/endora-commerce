@@ -85,10 +85,11 @@ export type BaseQuoteOnShare = z.infer<typeof baseQuoteOnShareSchema>;
 
 /**
  * How to read a quote's `taxRate` (issue #3166). A quote stores net prices and
- * no VAT; one that became an order shows the VAT its order was placed with.
+ * no VAT; an open one shows the VAT an order placed now would charge (issue
+ * #3290), one that became an order the VAT its order was placed with.
  *
  * - `single` — `taxRate` holds for every line. An absent status reads as this.
- * - `mixed` — the order charged the quote's lines at different rates: `taxRate`
+ * - `mixed` — the quote's lines are charged at different rates: `taxRate`
  *   is `0` and says nothing, each line carries its own.
  * - `unknown` — the quote became an order whose rate for these lines cannot be
  *   read: every rate is `0` and none is one. Show net amounts and no VAT.
@@ -117,8 +118,8 @@ export const quoteRequestItemSchema = z.object({
   discountPercent: z.number().finite().min(0).max(100).nullable(),
   /**
    * The VAT rate applied to this line's net unit price, as a fraction
-   * (e.g. `0.23` for 23%). Resolved at read time from the Organization's
-   * VAT status and the tax rules (mirrors the Orders flow). `0` when the
+   * (e.g. `0.23` for 23%). Resolved at read time from the product's type, the
+   * Organization's VAT status and the tax rules, as placement resolves it. `0` when the
    * Organization is VAT-exempt / reverse-charge or no tax rule applies.
    */
   taxRate: z.number().finite().nonnegative().default(0),
@@ -946,10 +947,13 @@ export const quoteRequestSummarySchema = z.object({
   status: rfqStatusSchema,
   awaitingCustomerRevisionAcceptance: z.boolean(),
   lineCount: z.number().int().nonnegative(),
-  /** Net totals (tax-exclusive). Gross = total × (1 + `taxRate`). */
+  /**
+   * Net totals (tax-exclusive). Gross = total × (1 + `taxRate`) on a `single`
+   * quote only: a `mixed` one's VAT needs the lines, which the detail carries.
+   */
   totalAtCustomerPrice: z.number().nullable(),
   totalAtAgreedPrice: z.number().nullable(),
-  /** Flat VAT rate (fraction) applied to this quote's net totals. */
+  /** The VAT rate (fraction) of a `single` quote, `0` otherwise; see {@link quoteTaxRateStatusSchema}. */
   taxRate: z.number().finite().nonnegative().default(0),
   taxRateStatus: quoteTaxRateStatusSchema.optional(),
   currency: z.string().length(3),

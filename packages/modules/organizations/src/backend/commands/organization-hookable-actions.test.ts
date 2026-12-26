@@ -233,7 +233,7 @@ describe('organization.register is hookable', () => {
     action: 'customer_account.create',
     objectType: 'customer_account',
     objectId: ACCOUNT_ID,
-    run: async () => ({ result: { id: ACCOUNT_ID } as CustomerAccountRecord, after: { changedFields: ['email'] } }),
+    run: async () => ({ result: { id: ACCOUNT_ID, email: 'ola@example.test' } as CustomerAccountRecord, after: { changedFields: ['email'] } }),
   };
   const input = {
     request: {

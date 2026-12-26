@@ -26,6 +26,7 @@ import type {
   InventoryStockReadPort,
   InvoicePdfPort,
   InvoiceReadPort,
+  OrderTransferDetailsPort,
   OrderCommandPort,
   OrderExternalReferencePort,
   OrderListPort,
@@ -45,13 +46,13 @@ import type {
   QuoteRequestReadPort,
   PromptActionToolRegistryPort,
   AdminSearchProviderRegistryPort,
-  ResolvedTax,
+  TaxServicePort,
   SalesChannelAttributionRegistryPort,
   SettingWriteValidatorRegistryPort,
   ShippingEmailRendererPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { createProductTypeRateReader, ERROR_CODES } from '@endora-commerce/contracts';
 import { createMinOrderValueValidator } from './services/min-order-value-write-validator.js';
 /**
  * Two owners' own published interfaces, each on that owner's `./ports` subpath
@@ -230,11 +231,10 @@ export interface OrdersCradle {
   readonly promotionUsageFinalizer: NonNullable<OrdersModuleOptions['promotionUsageFinalizer']>;
   readonly rfqService: NonNullable<ReturnType<NonNullable<OrdersModuleOptions['getRfqService']>>>;
   /**
-   * `ResolvedTax` rather than `{ rate: number }` (issue #124): the narrower
-   * hand-written shape was a structural lie the moment the resolver grew an
-   * answer that carries no rate, and `tsc` had no way to say so.
+   * The published port rather than a hand-written shape (issue #124): the
+   * resolver has an answer that carries no rate, and `tsc` must be able to say so.
    */
-  readonly taxService: { taxRateFor(input: TaxRateInput): Promise<ResolvedTax> };
+  readonly taxService: TaxServicePort;
   readonly salesChannelMembershipPort: NonNullable<OrdersModuleOptions['salesChannelMembership']>;
   /**
    * The two method modules' registrations, as the container holds them. The
@@ -301,12 +301,6 @@ export interface OrdersCradle {
    */
   readonly promptActionToolRegistry: PromptActionToolRegistryPort;
 }
-
-type TaxRateInput = {
-  country: string;
-  productType: 'simple' | 'configurable' | 'grouped' | 'bundle' | 'virtual';
-  vatStatus: 'vat_payer' | 'vat_exempt' | 'reverse_charge';
-};
 
 export function registerModule(ctx: ModuleContext): void {
   const cradle = (): OrdersCradle => ctx.cradle<OrdersCradle>();
@@ -668,6 +662,10 @@ export function registerModule(ctx: ModuleContext): void {
               effectiveState.isPresent('invoices')
                 ? lazyPort<InvoicePdfPort>(ctx, 'invoicePdfPort')
                 : null,
+            orderTransferDetails: () =>
+              effectiveState.isPresent('invoices')
+                ? lazyPort<OrderTransferDetailsPort>(ctx, 'orderTransferDetailsPort')
+                : null,
             // The proforma placement opens (feature 080, T048). Presence is
             // asked here for the same reason the two reads above ask it — the
             // module is switchable and this one is not — and the consequence is
@@ -838,18 +836,7 @@ export function registerModule(ctx: ModuleContext): void {
             // `taxes` being switched off — and a flat 23% invented for either is
             // a tax figure on a real order, printed on a real invoice, that no
             // rule in the deployment supports.
-            resolveTaxRate: async ({ country, productType, vatStatus }) => {
-              const resolved = await cradle().taxService.taxRateFor({
-                country: country ?? 'PL',
-                productType: productType as TaxRateInput['productType'],
-                vatStatus: vatStatus as TaxRateInput['vatStatus'],
-              });
-              // Narrowed rather than read (issue #124): the `none` arm carries
-              // no `rate`, and this closure is typed against the cradle's own
-              // structural declaration, so reading it would compile and hand
-              // `undefined` to the totals as a rate.
-              return resolved.source === 'none' ? 0 : resolved.rate;
-            },
+            resolveTaxRate: (input) => createProductTypeRateReader(cradle().taxService)(input),
 
             exposeOrderService: (service) => {
               exposed.orderService = service;

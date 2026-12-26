@@ -77,6 +77,7 @@ vi.mock('../../lib/api/orders', async () => {
 });
 vi.mock('../../lib/api/returns', () => ({ getReturnable: async () => ({ eligible: false }) }));
 vi.mock('../../lib/api/invoices', () => ({
+  getOrderTransferDetails: async () => null,
   listMyOrderInvoices: async () => [],
   invoiceDownloadUrl: () => '#',
 }));

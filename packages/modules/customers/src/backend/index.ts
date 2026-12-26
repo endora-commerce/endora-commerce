@@ -38,6 +38,7 @@ import type {
   OrganizationDetailsPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
+  CustomerEmailVerificationPort,
   CustomerSignInCompletionPort,
   PersonalOrganizationPort,
   RfqCustomerPort,
@@ -338,6 +339,7 @@ export function registerModule(ctx: ModuleContext): void {
               'organizationDetailsPort',
             ),
             customerSignInCompletionPort: lazyPort<CustomerSignInCompletionPort>(ctx, 'customerSignInCompletionPort'),
+            customerEmailVerificationPort: lazyPort<CustomerEmailVerificationPort>(ctx, 'customerEmailVerificationPort'),
             personalOrganizationPort: lazyPort<PersonalOrganizationPort>(
               ctx,
               'personalOrganizationPort',

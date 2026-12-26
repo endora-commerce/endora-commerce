@@ -37,10 +37,10 @@ export default async function ReturnsListPage(): Promise<ReactNode> {
     const { ctx } = await getServerContext();
     return await localeRedirect(signedOutReturnsTarget('/returns', await getGuestAvailability({ ctx })));
   }
-  const [cases, me] = await Promise.all([listMyReturns(session), getMe(session).catch(() => null)]);
+  const { locale, ctx } = await getServerContext();
+  const [cases, me] = await Promise.all([listMyReturns(session, ctx), getMe(session).catch(() => null)]);
   const viewerId = me?.customerAccount.id;
   const mayStart = mayStartReturn(memberSession(me));
-  const { locale } = await getServerContext();
   const t = tForLocale(locale);
 
   return (
@@ -101,7 +101,7 @@ export default async function ReturnsListPage(): Promise<ReactNode> {
                         <span className="sr-only">{t('returns.list.notApplicable')}</span>
                       </>
                     ) : (
-                      formatMoney(c.totalRefundAmount, c.currency)
+                      formatMoney(c.totalRefundAmount, c.currency, locale)
                     )}
                   </td>
                 </tr>

@@ -83,6 +83,27 @@ const MODULE_DISABLED: Answer = {
 /** Past the freshness window and past the failure back-off. */
 const STALE = REDIRECT_MAP_FRESH_FOR_MS + 10_000;
 
+describe('readKnown', () => {
+  it('tells a channel without redirects from a map that could not be read', async () => {
+    expect(await harness(ok(MAP_A)).reader.readKnown('b2b')).toEqual({ kind: 'map', map: MAP_A });
+    expect(await harness(MODULE_DISABLED).reader.readKnown('b2b')).toEqual({ kind: 'none' });
+    expect(await harness({ status: 502 }).reader.readKnown('b2b')).toEqual({ kind: 'unknown' });
+  });
+
+  it('counts a backend without the redirects module, which has no such route, as one without redirects', async () => {
+    const h = harness({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'Not found.' } } });
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'none' });
+    h.advance(STALE);
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'none' });
+    h.advance(STALE);
+    h.answerWith(ok(MAP_A));
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'map', map: MAP_A });
+    h.advance(STALE);
+    h.answerWith({ status: 404 });
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'map', map: MAP_A });
+  });
+});
+
 describe('a readable map', () => {
   it('is the map the backend answered, asked for on the request channel', async () => {
     const h = harness(ok(MAP_A));

@@ -19,6 +19,7 @@ import type {
   InvoicePaidHostPort,
   InvoiceLedgerRoutingPort,
   InvoicePdfPort,
+  OrderTransferDetailsPort,
   InvoiceReadPort,
   OrderReadPort,
   OrganizationPermissionPort,
@@ -385,6 +386,12 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(({ emFactory }: InvoicesCradle) => new ErpSaleDocumentWritePortService(emFactory))
       .singleton(),
+  );
+
+  // Issue #3302 — how a buyer pays by bank transfer, for `orders`' confirmation e-mail.
+  ctx.di.providePort<OrderTransferDetailsPort>(
+    'orderTransferDetailsPort',
+    ctx.asFunction(({ invoices }: InvoicesCradle) => invoices.handle.transferDetails).singleton(),
   );
 
   ctx.di.providePort<InvoicePdfPort>(

@@ -348,6 +348,19 @@ describe('what a render reports', () => {
     expect(new Headers(fetch.mock.calls[0]![1]!.headers).get('x-sales-channel')).toBe('b2b');
   });
 
+  it('a 404 only the page number caused: nothing, though a rule may still answer it (issue #3262)', async () => {
+    const { notFoundOrRedirect } = await import('../../lib/redirects/lazy-resolve');
+    visit('/c/drills', { 'x-search': '?page=999' });
+    await expect(notFoundOrRedirect({ onlyPageNumber: true })).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(scheduled).toHaveLength(0);
+    expect(await reported()).toEqual([]);
+
+    session.cookie = 'signed-in';
+    fetch.mockImplementation(async () => Response.json({ kind: 'redirect', status: 301, location: '/c/tools' }));
+    visit('/c/drills', { 'x-search': '?page=998' });
+    await expect(notFoundOrRedirect({ onlyPageNumber: true })).rejects.toThrow('NEXT_REDIRECT 308 /c/tools');
+  });
+
   it('one request whose metadata and page both answer not-found: one', async () => {
     visit('/p/gone');
     await expect(answerNotFound()).rejects.toThrow('NEXT_NOT_FOUND');

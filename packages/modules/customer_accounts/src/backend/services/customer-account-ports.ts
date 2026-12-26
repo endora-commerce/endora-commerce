@@ -550,9 +550,9 @@ export function createCustomerAccountMemberCommandPort(
     // child, which inherits a bound root's claim and needs none of its own.
     prepareCreate: (input) =>
       prepareCustomerAccountCreate(input, { toRecord: newAccountRecord, personalMembership: deps.personalMembership }),
-    markEmailVerifiedCommand: (customerAccountId, { verifiedAt }) =>
+    markEmailVerifiedCommand: (customerAccountId, { verifiedAt, expectedEmail }) =>
       makeMarkCustomerAccountEmailVerifiedCommand(
-        { customerAccountId, verifiedAt },
+        { customerAccountId, verifiedAt, ...(expectedEmail !== undefined ? { expectedEmail } : {}) },
         // Set by now: the Command stamped it, or found the first stamp and kept it.
         (account): CustomerAccountEmailVerifiedResult => ({ customerAccountId: account.id, emailVerifiedAt: account.emailVerifiedAt! }),
       ),

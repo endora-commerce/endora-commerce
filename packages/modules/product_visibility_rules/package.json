@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-product-visibility-rules",
-  "version": "0.116.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "Limits which products an administrator role sees by the products’ catalogue prices, and lets a sales channel’s products follow a configurable rule.",

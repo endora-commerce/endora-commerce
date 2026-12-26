@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Ban, CheckCircle2, Plus, Signpost, Trash2, Undo2, X } from 'lucide-react';
-import type { UrlRedirectIssue, UrlRedirectRule, UrlRedirectUndoConflict } from '@endora-commerce/contracts';
-import { ApiError, formatDateTime, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
+import type { UrlRedirectChannelStatus, UrlRedirectIssue, UrlRedirectRule, UrlRedirectUndoConflict } from '@endora-commerce/contracts';
+import { ApiError, formatDateTime, useAdminName, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, InlineStatus, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import {
@@ -118,6 +118,7 @@ export function RulesList(): ReactNode {
   const t = useTranslation('url_redirects');
   const tc = useTranslation('core');
   const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const number = useMemo(() => new Intl.NumberFormat(adminLanguageToLocale(language)), [language]);
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('url_redirects:write');
@@ -143,7 +144,7 @@ export function RulesList(): ReactNode {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [acting, setActing] = useState<BulkAction | null>(null);
   const [refusal, setRefusal] = useState<UrlRedirectIssue | null>(null);
-  const [channels, setChannels] = useState<Array<{ id: string; code: string }>>([]);
+  const [channels, setChannels] = useState<readonly UrlRedirectChannelStatus[]>([]);
   const [channelsRead, setChannelsRead] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
@@ -162,7 +163,7 @@ export function RulesList(): ReactNode {
     let live = true;
     listChannelStatus()
       .then((list) => {
-        if (live) setChannels(list.map((row) => ({ id: row.salesChannelId, code: row.code })));
+        if (live) setChannels(list);
       })
       .catch(() => {
         if (live) setChannels([]);
@@ -352,8 +353,11 @@ export function RulesList(): ReactNode {
   const ruleHref = (id: string): string =>
     location.search === '' ? `${LIST_PATH}/${id}` : withReturnTo(`${LIST_PATH}/${id}`, `${LIST_PATH}${location.search}`);
 
-  const channelName = (id: string): string | null =>
-    channels.find((c) => c.id === id)?.code ?? (channelsRead ? t('channel.unknown') : null);
+  const channelName = (id: string): string | null => {
+    const channel = channels.find((c) => c.salesChannelId === id);
+    if (channel !== undefined) return adminName(channel.name, channel.code);
+    return channelsRead ? t('channel.unknown') : null;
+  };
 
   const columns = ((): ResponsiveColumn<UrlRedirectRule>[] => {
     const list: ResponsiveColumn<UrlRedirectRule>[] = [];
@@ -413,12 +417,11 @@ export function RulesList(): ReactNode {
       {
         id: 'channel',
         header: t('list.column.channel'),
-        hideOnMobile: true,
         render: (row) =>
           row.salesChannelId === null ? (
             <span className="text-muted-foreground">{t('form.channel.all')}</span>
-          ) : channels.some((c) => c.id === row.salesChannelId) ? (
-            <code className="font-mono text-xs">{channelName(row.salesChannelId)}</code>
+          ) : channels.some((c) => c.salesChannelId === row.salesChannelId) ? (
+            channelName(row.salesChannelId)
           ) : (
             <span className="text-muted-foreground">{channelName(row.salesChannelId)}</span>
           ),
@@ -463,15 +466,15 @@ export function RulesList(): ReactNode {
     <ListToolbar
       className="min-w-0 flex-1"
       label={t('list.toolbar')}
-      search={<ListToolbarSearch ref={firstFilterRef} label={t('list.search')} value={search} onValueChange={setSearch} />}
+      search={<ListToolbarSearch ref={firstFilterRef} label={t('list.search')} placeholder={t('list.search')} value={search} onValueChange={setSearch} />}
       filters={
         <>
           <Select aria-label={t('list.filter.channel')} className="w-auto" value={filters.channelId} onChange={(e) => setFilter('channelId', e.target.value)}>
             <option value="">{t('list.filter.channel.any')}</option>
             <option value="all">{t('list.filter.channel.allOnly')}</option>
             {channels.map((channel) => (
-              <option key={channel.id} value={channel.id}>
-                {channel.code}
+              <option key={channel.salesChannelId} value={channel.salesChannelId}>
+                {adminName(channel.name, channel.code)}
               </option>
             ))}
           </Select>

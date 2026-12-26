@@ -31,6 +31,7 @@ import {
   type AdminRegistryEntry,
 } from './lib/module-registry/index.js';
 import type { Bundle, TranslationLanguage } from '@endora-commerce/admin-kit/i18n';
+import { useReportNotFound } from './lib/not-found-context.js';
 import { HomePage } from './modules/home/HomePage.js';
 import { ModulesPage as PlatformModulesPage } from './modules/platform/ModulesPage.js';
 import { ApiDescriptionPage } from './modules/platform/ApiDescriptionPage.js';
@@ -41,6 +42,7 @@ import { ProfilePage } from './modules/profile/ProfilePage.js';
 
 function NotFoundPage(): ReactNode {
   const t = useTranslation('core');
+  useReportNotFound();
   return (
     <div className="rounded-md border border-amber-500/40 bg-amber-50 p-4 text-amber-900">
       {t('app.notFound')}
