@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
+import { BuyRowQuantityProvider } from './BuyRowQuantity';
 import { addRfqDraftItem } from '../lib/rfqDraft';
 import { trackAddToCart, trackAddToQuoteRequest, type GaLineItem } from '../lib/analytics/ecommerce';
 import { ADD_TO_CART_IDLE, type AddToCartResult } from '../lib/cartAddState';
@@ -256,7 +257,8 @@ export function ProductBuyActions({
           on mobile (matching the cart CTA), a compact row on desktop. */}
       {leadingAction || compareAction || showQuote ? (
         <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
-          {leadingAction ?? null}
+          {/* Issue #3379 — the shopping-list button adds the pieces chosen above. */}
+          <BuyRowQuantityProvider value={resultingPieces ?? qty}>{leadingAction ?? null}</BuyRowQuantityProvider>
           {compareAction ?? null}
           {showQuote ? (
             <button
