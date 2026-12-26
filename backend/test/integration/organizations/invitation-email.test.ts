@@ -65,7 +65,7 @@ describe('InvitationService dispatches invitation email', () => {
       },
       commandBus: (h.container.cradle as unknown as { commandBus: InvitationServiceDeps['commandBus'] }).commandBus,
       ...(options.mailer ? { mailer: options.mailer } : {}),
-      acceptBaseUrl: 'https://shop.test.example',
+      acceptBaseUrlFor: async () => 'https://shop.test.example',
       ...(templateSends
         ? {
             templateEmail: {

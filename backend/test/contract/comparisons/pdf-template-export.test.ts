@@ -209,6 +209,19 @@ describe('comparison PDF through document templates (spec 152)', () => {
     expect(bad.statusCode).toBe(400);
   });
 
+  it('links the share page on STOREFRONT_BASE_URL for a channel with no address, and nowhere without both (issue #3206)', async () => {
+    const cookie = await mint();
+    const shareUrl = async () => ((await exportPdf(cookie, { language: 'pl-PL' })).call?.data as { shareUrl?: string | null } | undefined)?.shareUrl;
+    try {
+      vi.stubEnv('STOREFRONT_BASE_URL', 'https://env.example.test/shop/');
+      expect(await shareUrl()).toMatch(/^https:\/\/env\.example\.test\/shop\/(?:pl\/)?compare\/share\//);
+      vi.stubEnv('STOREFRONT_BASE_URL', '');
+      expect(await shareUrl()).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('refuses an empty comparison as before (FR-036)', async () => {
     const em = h.em();
     const channel = await em.findOneOrFail(SalesChannel, { code: 'pl_retail' });
