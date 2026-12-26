@@ -23,7 +23,7 @@ function fakeWorker(name: string): Worker {
   return {
     name,
     pause: vi.fn(async () => {}),
-    resume: vi.fn(),
+    resume: vi.fn(async () => {}),
     isPaused: vi.fn(() => false),
     processFn: async () => undefined,
     on: vi.fn(),

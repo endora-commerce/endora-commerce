@@ -1440,8 +1440,8 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     to: 'product_feeds',
     reason:
       'Minted by issue #3271 for a feed schedule that can never run: a field out of range, a ' +
-      'step below 1, a reversed range, a day no chosen month has, or not five numeric fields ' +
-      '(`details.code`). It was `VALIDATION_FAILED` with an English literal the envelope never ' +
+      'step below 1, a reversed range, a value named twice in one field (issue #2950), a day no ' +
+      'chosen month has, or not five numeric fields (`details.code`). It was `VALIDATION_FAILED` with an English literal the envelope never ' +
       'replaces; the sentence has to name the field that is wrong, in the reader\'s language. ' +
       'The raise sites are the module\'s admin routes and `product-feed.service.ts`.',
   },
@@ -1688,6 +1688,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'accepted, rejected, withdrawn or expired — including the loser of two concurrent decisions. ' +
       'The request is `related_payers`\' own row. `VERSION_CONFLICT` is not reused: re-reading does ' +
       'not help, the request is closed.',
+  },
+  RELATED_PAYER_OWN_TAX_ID: {
+    to: 'related_payers',
+    reason:
+      'Minted for issue #3381: a payer request or an invitation that names the sender\'s own tax ID. ' +
+      'Raised by the request service before the tax ID is looked up; the sender knows its own number, ' +
+      'so the refusal reveals nothing about another company (FR-041). `VALIDATION_FAILED` is not ' +
+      'reused: the number is well formed, and the sentence has to say whose it is.',
   },
   STAFF_ANNOUNCEMENT_INCOMPLETE: {
     to: 'staff_announcements',

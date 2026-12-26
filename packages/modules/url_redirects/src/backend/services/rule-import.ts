@@ -34,6 +34,7 @@ import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import { makeImportRulesCommand, makeRevertImportCommand, type ImportRecheck } from '../commands/import.commands.js';
 import type { RuleRewrite, RuleWriteGuard } from '../commands/rule.commands.js';
 import type { AddressSourceEntry, UrlAddressSourceRegistry } from './address-source-registry.js';
+import { redirectsFormerKeys } from './former-key-lookup.js';
 import type { FlattenedTarget, GraphReport, GraphRule } from './graph-check.js';
 import { hopLanguages } from './hop-language.js';
 import { pagesAtSource, pageToCheck } from './source-page.js';
@@ -758,7 +759,7 @@ export class RuleImportService {
         if (owner === undefined || owner.outcome === 'refused') continue;
         const ids = [chain.ruleId, ...chain.via];
         if (chain.formerKey) {
-          refuse(owner, { code: 'URL_REDIRECT_CHAIN', details: { formerKey: true, chain: ids.map(name), lines: lines(ids) } });
+          refuse(owner, { code: 'URL_REDIRECT_CHAIN', details: { code: 'former_key', formerKey: true, chain: ids.map(name), lines: lines(ids) } });
         } else if (chain.unflattenable !== undefined) {
           refuse(owner, {
             code: 'URL_REDIRECT_CHAIN',
@@ -954,7 +955,7 @@ export class RuleImportService {
     const visible = items.filter((item) => !hidden.has(`${item.entityType}\n${item.entityId}`));
     const next: ExportCursor | null = page.next !== null ? { p: 'f', s: at.s, c: page.next } : at.s + 1 < formerOwners.length ? { p: 'f', s: at.s + 1, c: null } : null;
     return {
-      rows: visible.map((item) => formerRow(item, entry.origin, codeOf)),
+      rows: visible.map((item) => formerRow(item, entry.origin, codeOf, redirectsFormerKeys(entry.entry.source))),
       omittedNotVisible: items.length - visible.length,
       next: next === null ? null : encodeExportCursor(next),
     };
@@ -971,14 +972,15 @@ export class RuleImportService {
     return where as FilterQuery<UrlRedirectRule>;
   }
 
-  /** The sources of the former keys the filter lets through: none for an all-channels or off-only export. */
+  /** The sources of the former keys the filter lets through: none for an all-channels export, and by whether the owner redirects them now. */
   private formerOwners(filter: UrlRedirectExportFilter): Array<{ entry: AddressSourceEntry; origin: 'product' | 'blog' }> {
-    if (filter.channelId === 'all' || filter.enabled === false) return [];
+    if (filter.channelId === 'all') return [];
     const origins = (Object.keys(FORMER_KEY_OWNERS) as Array<'product' | 'blog'>).filter((origin) => filter.origin === undefined || filter.origin === origin);
     return origins.flatMap((origin) =>
       this.deps.registry
         .list()
         .filter((entry) => entry.contributorModuleId === FORMER_KEY_OWNERS[origin])
+        .filter((entry) => filter.enabled === undefined || filter.enabled === redirectsFormerKeys(entry.source))
         .map((entry) => ({ entry, origin })),
     );
   }
@@ -1078,7 +1080,7 @@ function ruleRow(rule: UrlRedirectRule, codeOf: ReadonlyMap<string, string>): Ur
 }
 
 /** A former key an owner keeps, as a read-only row: it re-imports as `skipped_read_only`. */
-function formerRow(item: FormerAddress, origin: 'product' | 'blog', codeOf: ReadonlyMap<string, string>): UrlRedirectCsvRow {
+function formerRow(item: FormerAddress, origin: 'product' | 'blog', codeOf: ReadonlyMap<string, string>, redirects: boolean): UrlRedirectCsvRow {
   return {
     action: 'upsert',
     channel: item.salesChannelId === null ? '' : (codeOf.get(item.salesChannelId) ?? item.salesChannelId),
@@ -1091,7 +1093,7 @@ function formerRow(item: FormerAddress, origin: 'product' | 'blog', codeOf: Read
     target_type: item.entityType,
     target: item.entityId,
     keep_remainder: 'false',
-    enabled: 'true',
+    enabled: redirects ? 'true' : 'false',
     note: '',
     origin,
     id: formerKeyId(item),

@@ -11,13 +11,14 @@ import {
   toScopeChannel,
   type AddressClass,
   type AdminViewerContext,
+  type ChangedAddresses,
   type CompiledEntityAddresses,
   type FormerAddress,
   type PermissionReadPort,
   type TrackedAddress,
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
-import type { SalesChannelMembershipPort, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, type SalesChannelMembershipPort, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { SYSTEM_PRODUCT_SCOPE, type CatalogAdminProductVisibility } from './admin-product-visibility.js';
 import { categoriesShownInChannel } from './category-channel-scope.js';
 import {
@@ -59,6 +60,8 @@ export interface ProductAddressSourceDeps {
   /** `admin_roles`' `permissionService`, resolved per call. */
   readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
   readonly now?: () => Date;
+  /** Whether `seo` is present: only then does the product page redirect former keys. Default: the effective state. */
+  readonly seoPresent?: () => boolean;
 }
 
 /** The key a `/p/<encoded key>` logical path names, or `null` for any other path. */
@@ -232,6 +235,16 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
       return out;
     },
 
+    redirectsFormerKeys: deps.seoPresent ?? (() => effectiveState.isPresent('seo')),
+
+    async formerKeyTargets(channelId, items) {
+      const out = new Map<string, string>();
+      const channel = await scopeChannel(channelId);
+      if (channel === null) return out;
+      for (const [key, held] of await productsAtPaths(deps.emFactory(), channel, items)) if (held.class === 'former') out.set(key, held.entityId);
+      return out;
+    },
+
     async resolveKeys(keys, viewer) {
       const out = new Map<string, string>();
       if (keys.length === 0 || !(await mayRead(viewer))) return out;
@@ -361,19 +374,21 @@ const MAX_CATEGORY_DEPTH = 1_000;
  *   payload names; the url_redirects drain adds its descendants (`addressesOf` with
  *   `includeDependents`), whose reachability and shown state follow it. `'*'` for a payload that
  *   names none.
- * - A category's `sales_channels.membership_changed`, and `category.deleted.v1`: `'*'`. Besides the
- *   category's subtree on that channel, the change can flip the channel's category scope — its
- *   first live assignment restricts it, removing its last one (or deleting the category that held
- *   it) shows every category again — and a flip moves every category of the channel. Telling a flip
- *   apart needs the channel's previous scope and a database read; this answer is synchronous and
- *   reads only the payload, and the contract has no "every id on this channel" answer, so the whole
- *   type is re-read. One drain takes a burst of these together (the pending set keeps one `'*'`).
+ * - A category's `sales_channels.membership_changed`: the channel it names, every category on it
+ *   (issue #2966). Besides the category's subtree, the change can flip the channel's category scope —
+ *   its first live assignment restricts it, removing its last one shows every category again — and a
+ *   flip moves every category of the channel. Telling a flip apart needs the channel's previous scope
+ *   and a database read; this answer is synchronous and reads only the payload. One drain takes a
+ *   burst of these together. `'*'` for a payload that names no channel.
+ * - `category.deleted.v1`: `'*'`. The category may have been a channel's last assigned one, and the
+ *   payload names no channel.
  * - Another member type's `sales_channels.membership_changed`: `[]`, no category moved.
  */
-export function changedCategoryIds(event: string, payload: unknown): readonly string[] | '*' {
+export function changedCategoryIds(event: string, payload: unknown): ChangedAddresses {
   if (event === MEMBERSHIP_CHANGED_EVENT) {
-    const entityType = typeof payload === 'object' && payload !== null ? (payload as { readonly entityType?: unknown }).entityType : undefined;
-    return typeof entityType === 'string' && entityType !== 'category' ? [] : '*';
+    const { entityType, channelId } = (typeof payload === 'object' && payload !== null ? payload : {}) as { readonly entityType?: unknown; readonly channelId?: unknown };
+    if (typeof entityType === 'string' && entityType !== 'category') return [];
+    return typeof channelId === 'string' && channelId !== '' ? { channelId } : '*';
   }
   if (!CATEGORY_SUBTREE_EVENTS.has(event) || typeof payload !== 'object' || payload === null) return '*';
   const categoryId = (payload as { readonly categoryId?: unknown }).categoryId;

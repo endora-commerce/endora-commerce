@@ -38,7 +38,7 @@ interface AdminCategory {
   parentCategoryId: string | null;
   name: Record<string, string>;
   slug: string;
-  /** The slugs the 0.117.0 upgrade replaced (issue #3087). */
+  /** The slugs it had before (issues #3087, #3088). */
   formerSlugs?: string[];
   sortOrder: number;
 }
