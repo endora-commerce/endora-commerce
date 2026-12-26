@@ -8,6 +8,7 @@ import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  CUSTOMER_ACCOUNT_CREATED_EVENT,
   CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT,
   type CustomerAccountAnonymizedEventV1,
   type CustomerAccountEmailVerifiedEventV1,
@@ -406,7 +407,7 @@ export function registerModule(ctx: ModuleContext): void {
    * from then on. A lost event, or one of a time when the newsletter was off, is
    * made up for by the daily pass below.
    */
-  for (const event of [CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, 'customer_account.created.v1']) {
+  for (const event of [CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, CUSTOMER_ACCOUNT_CREATED_EVENT]) {
     ctx.subscribe(event, async (payload) => {
       const { customerAccountId } = payload as CustomerAccountEmailVerifiedEventV1;
       await ctx.cradle<NewsletterCradle>().newsletterAccountLinkService.linkForAccount(customerAccountId);
