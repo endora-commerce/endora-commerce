@@ -98,8 +98,10 @@ switched off by a special case.
   describes the rule.
 - Admin-triggered password reset (emails a set-password link). The e-mail is the
   `customer_password_reset_by_admin` transactional e-mail, which a store edits under
-  **Transactional emails** like any other; it is sent in the language of the default sales
-  channel, and its link opens the reset page under that language's prefix. It cannot be
+  **Transactional emails** like any other; it is written for the sales channel the
+  customer's organization registered on, while it is still connected to it, else for the only
+  active channel it is connected to, else for the default one: in that channel's default language, with a link to the reset
+  page of that channel's shop (its **Storefront URL**, else `STOREFRONT_BASE_URL`). It cannot be
   switched off, because it is how the customer gets back into the account.
 - NIP/VAT validation (VIES / Biała lista port).
 - Organization assign, and detach-from-organization, which moves the customer to

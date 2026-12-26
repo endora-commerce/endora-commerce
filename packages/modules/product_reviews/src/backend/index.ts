@@ -8,7 +8,6 @@ import {
   PRODUCT_REVIEWS_SETTING_CODES,
   PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS,
   createDegradingAdminProductVisibility,
-  pickStorefrontAddress,
   type AdminI18nTranslatePort,
   type AdminNotificationRecordPort,
   type AdminProductVisibilityPort,
@@ -38,6 +37,7 @@ import {
   type RequireCustomerGuard,
   type SalesChannelResolutionPort,
   type SettingsReadPort,
+  storefrontAddressFor,
 } from '@endora-commerce/platform/kernel';
 import { PRODUCT_REVIEW_ERASE_PERSONAL_DATA_ACTION } from './commands/review-erasure.command.js';
 import { REVIEW_REQUEST_EMAIL_CODE, REVIEW_REQUEST_EMAIL_DEFAULT } from './email-templates/transactional-defaults.js';
@@ -467,14 +467,8 @@ export function registerModule(ctx: ModuleContext): void {
             isPresent: () => effectiveState.isPresent('product_reviews'),
             requestsOffered: (channelId) => productReviewsScope.requestsOffered(channelId),
             channels: () => productReviewsPorts.salesChannels,
-            storefrontAddress: async (channelId) => {
-              const address = pickStorefrontAddress({
-                setting: await productReviewsPorts.settings.get('sales_channels.storefront_url', channelId, z.string()),
-                env: process.env['STOREFRONT_BASE_URL'],
-              });
-              // The last rung is a developer's own machine, which no customer can open.
-              return address.source === 'fallback' ? null : address.url;
-            },
+            storefrontAddress: (channelId) =>
+              storefrontAddressFor((id) => productReviewsPorts.settings.get('sales_channels.storefront_url', id, z.string()), channelId),
             consents: () => productReviewsPorts.communicationConsents,
             orders: () => productReviewsPorts.orders,
             customerAccounts: () => productReviewsPorts.customerAccounts,

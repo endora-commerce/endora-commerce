@@ -16,8 +16,6 @@ const EXCEPTIONS: Record<string, string> = {
   // (a 308 to the effective key where a narrower key exists).
   'packages/cms-components/src/utils/link-href.ts': 'stored link: Global key',
   'packages/cms-components/src/components/button-link.ts': 'stored link: Global key',
-  // An e-mail is read outside any channel and language: the Global key is the one that answers.
-  'packages/page-builder-admin/src/email/EmailEditorPane.tsx': 'e-mail link: Global key',
 };
 
 // The roots span the storefront and two packages, so the guard lives in the backend's unit

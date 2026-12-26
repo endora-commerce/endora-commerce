@@ -725,10 +725,11 @@ export class PriceBookReads {
       const variant = row.variantId ? variantById.get(row.variantId) : undefined;
       const category = row.categoryId ? categoryById.get(row.categoryId) : undefined;
       const attribute = row.attributeKey ? attributeByKey.get(row.attributeKey) : undefined;
-      const targetDeleted =
-        (row.productId !== null && (!product || product.deletedAt !== null)) ||
-        (row.variantId !== null && !variant) ||
-        (row.categoryId !== null && (!category || category.deletedAt !== null));
+      const productDeleted =
+        (row.productId !== null && (!product || product.deletedAt !== null)) || (row.variantId !== null && !variant);
+      // Issue #3325 — a deleted category's row goes on pricing: its products stay assigned to it, and
+      // the resolver matches the assignment. Only a deleted product or variant leaves nothing to price.
+      const targetDeleted = productDeleted || (row.categoryId !== null && (!category || category.deletedAt !== null));
       const labels: PriceBookRowLabels = {
         // Feature 174 (FR-031) — an operator list: the Global name.
         productName: product ? product.name : null,
@@ -763,7 +764,7 @@ export class PriceBookReads {
         minQuantity: row.minQuantity,
         maxQuantity: row.maxQuantity,
         price: priceOfStored(row),
-        inactiveReason: targetDeleted
+        inactiveReason: productDeleted
           ? 'target_deleted'
           : reason === 'attribute_not_found'
             ? 'attribute_deleted'

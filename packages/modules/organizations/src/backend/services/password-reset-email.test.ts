@@ -5,9 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { EmailMailerPort, EmailMailerSendInput } from '@endora-commerce/contracts';
-import { SettingNotRegistered } from '@endora-commerce/platform/kernel';
 import { PASSWORD_RESET_EMAIL_CODE, sendPasswordResetEmail } from './password-reset-email.js';
-import { createStorefrontOriginResolver } from './storefront-origin.js';
 import type { OrgTemplateEmail } from './org-template-email.js';
 import { PASSWORD_RESET_DEFAULT } from '../email-templates/transactional-defaults.js';
 import { manifest } from '../../manifest.js';
@@ -117,36 +115,5 @@ describe('sendPasswordResetEmail (issue #1371)', () => {
 
   it('may not be switched off: it is how the customer regains access to the account', () => {
     expect(PASSWORD_RESET_DEFAULT.nonDeactivatable?.reason).toBeTruthy();
-  });
-});
-
-describe('createStorefrontOriginResolver (issue #1371)', () => {
-  const FALLBACK = 'https://fallback.example/';
-
-  it("answers the channel's configured storefront URL, without its trailing slash", async () => {
-    const resolve = createStorefrontOriginResolver(async () => ' https://pl.shop.example/ ', FALLBACK);
-    expect(await resolve(CHANNEL)).toBe('https://pl.shop.example');
-  });
-
-  it('falls back to the deployment URL with no channel, a blank value or a non-http value', async () => {
-    expect(await createStorefrontOriginResolver(async () => 'https://x.example', FALLBACK)(null)).toBe(
-      'https://fallback.example',
-    );
-    expect(await createStorefrontOriginResolver(async () => '  ', FALLBACK)(CHANNEL)).toBe('https://fallback.example');
-    expect(await createStorefrontOriginResolver(async () => 'javascript:alert(1)', FALLBACK)(CHANNEL)).toBe(
-      'https://fallback.example',
-    );
-  });
-
-  it('treats an unregistered setting as not configured, and rethrows any other failure', async () => {
-    const unregistered = createStorefrontOriginResolver(async () => {
-      throw new SettingNotRegistered('sales_channels.storefront_url');
-    }, FALLBACK);
-    expect(await unregistered(CHANNEL)).toBe('https://fallback.example');
-
-    const broken = createStorefrontOriginResolver(async () => {
-      throw new Error('database down');
-    }, FALLBACK);
-    await expect(broken(CHANNEL)).rejects.toThrow('database down');
   });
 });

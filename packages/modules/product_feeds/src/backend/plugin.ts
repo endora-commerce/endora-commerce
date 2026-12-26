@@ -22,7 +22,7 @@ import {
   type TaxServicePort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { rethrowIfModuleDisabled, SalesChannel } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, SalesChannel, storefrontAddressFor } from '@endora-commerce/platform/kernel';
 import type { PlatformLogger, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { ArtefactStore, type ArtefactStorePort } from './services/artefact-store.js';
 import {
@@ -199,7 +199,8 @@ export interface ProductFeedsSettingsReader {
 /** The four typed reads this module makes of its own settings. */
 export interface ProductFeedsSettingsAccess {
   getNumber(code: string, fallback: number): Promise<number>;
-  getStringForChannel(code: string, salesChannelId: string, fallback: string): Promise<string>;
+  /** Where links to the channel's shop start; empty when no usable address is configured. */
+  storefrontAddress(salesChannelId: string): Promise<string>;
   getBoolean(code: string, fallback: boolean): Promise<boolean>;
   getString(code: string, fallback: string): Promise<string>;
 }
@@ -209,7 +210,7 @@ export interface ProductFeedsSettingsAccess {
  *
  * Three of the four are **platform-wide** (`null`): a run's page size, its
  * concurrency and its artefact retention are properties of the job runner, not
- * of a storefront. Only `getStringForChannel` names a channel, and it is the
+ * of a storefront. Only `storefrontAddress` names a channel, and it is the
  * one that genuinely varies per feed.
  *
  * The three used to pass the nil UUID — a well-formed id that addresses no row,
@@ -244,18 +245,16 @@ export function productFeedsSettingsAccess(
         return fallback;
       }
     },
-    async getStringForChannel(
-      code: string,
-      salesChannelId: string,
-      fallback: string,
-    ): Promise<string> {
-      try {
-        const value = await settings.get(code, salesChannelId, z.string());
-        return value.trim() !== '' ? value.trim() : fallback;
-      } catch (error) {
-        rethrowIfModuleDisabled(error);
-        return fallback;
-      }
+    async storefrontAddress(salesChannelId: string): Promise<string> {
+      const address = await storefrontAddressFor(async (id) => {
+        try {
+          return await settings.get('sales_channels.storefront_url', id, z.string());
+        } catch (error) {
+          rethrowIfModuleDisabled(error);
+          return null;
+        }
+      }, salesChannelId);
+      return address ?? '';
     },
     async getBoolean(code: string, fallback: boolean): Promise<boolean> {
       try {
@@ -919,12 +918,7 @@ export function productFeedsModule(
       }));
     },
     loadTaxonomyResolution: (providerCode) => taxonomies.resolutionContext(providerCode),
-    storefrontOriginFor: (salesChannelId) =>
-      settings.getStringForChannel(
-        'sales_channels.storefront_url',
-        salesChannelId,
-        process.env['STOREFRONT_BASE_URL'] ?? '',
-      ),
+    storefrontOriginFor: (salesChannelId) => settings.storefrontAddress(salesChannelId),
   });
 
   // Producer + consumer. With no Redis the producer is a no-op: the route still
