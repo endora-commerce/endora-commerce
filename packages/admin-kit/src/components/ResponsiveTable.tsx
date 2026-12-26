@@ -12,6 +12,12 @@ import { useViewportTier } from './hooks/useViewportTier.js';
 export interface ResponsiveColumn<T> {
   id: string;
   header: ReactNode;
+  /**
+   * Keeps the header for a screen reader only, for a column whose cells need no
+   * caption (buttons, a checkbox): the table hides its text, and a card on a
+   * phone shows neither the text nor the colon after it.
+   */
+  headerHidden?: boolean;
   /** Shown in the card headline on mobile. At least one column must be primary. */
   primary?: boolean;
   /** Omitted from the card headline; still shown in the desktop table. */
@@ -81,7 +87,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
           <TableRow>
             {columns.map((col) => (
               <TableHead key={col.id} className={col.className}>
-                {col.header}
+                {col.headerHidden ? <span className="sr-only">{col.header}</span> : col.header}
               </TableHead>
             ))}
             {renderActions ? <TableHead className="w-[1%]" /> : null}
@@ -150,7 +156,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
             .filter((c) => !c.primary && !c.hideOnMobile)
             .map((col) => (
               <div key={col.id} className="text-sm text-muted-foreground">
-                <span className="font-medium text-foreground">{col.header}: </span>
+                <span className={col.headerHidden ? 'sr-only' : 'font-medium text-foreground'}>{col.header}: </span>
                 {col.render(row)}
               </div>
             ))}

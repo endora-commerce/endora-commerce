@@ -89,6 +89,21 @@ export function authorizedText(
   return tr('detail.authorizedBy', { at, name: rc.authorizedBy.name });
 }
 
+/**
+ * Whether the page offers the settlement form: for goods received, and for an
+ * off-platform case from its authorization until it is closed, whether or not
+ * goods were received (180 D-5).
+ */
+function isSettledHere(
+  rc: Pick<ReturnCaseDetail, 'statusCode' | 'offPlatform' | 'authorizedAt' | 'resolutionType'>,
+  terminal: boolean,
+): boolean {
+  return (
+    rc.statusCode === 'received' ||
+    (rc.offPlatform === true && rc.authorizedAt != null && rc.resolutionType == null && !terminal)
+  );
+}
+
 /** Returns / RMA case detail (feature 046, US2/US4/US5/US6). */
 export function ReturnDetail(): ReactNode {
   const t = useTranslation('core');
@@ -190,11 +205,7 @@ export function ReturnDetail(): ReactNode {
       const terminal = graph.statuses.some((s) => s.code === detail.statusCode && s.isTerminal);
       setStatusIsTerminal(terminal);
       setShipments(ship);
-      // 180 D-5 — an off-platform case is settled from its authorization until it
-      // is closed, whether or not goods were received.
-      const offPlatformOpen =
-        detail.offPlatform === true && detail.authorizedAt != null && detail.resolutionType == null && !terminal;
-      if (canWrite && (detail.statusCode === 'received' || offPlatformOpen)) {
+      if (canWrite && isSettledHere(detail, terminal)) {
         const pf = await returnsClient.settlementPrefill(id);
         setPrefill(pf);
         // Feature 155 (owner ruling R1) — the stored approved amount, not the
@@ -289,6 +300,13 @@ export function ReturnDetail(): ReactNode {
   const mayMoveTo = (code: string): boolean => transitions.some((transition) => transition.toStatusCode === code);
   const canAuthorize = rc.statusCode === 'new' && mayMoveTo('authorized');
   const canReject = mayMoveTo('rejected');
+  // A rejection is made with *Reject*, which asks for the reason, and a case the
+  // settlement form is open for is resolved by settling it: a plain move to
+  // `resolved` refunds nothing, tells the customer nothing and leaves no way back.
+  const settledHere = isSettledHere(rc, statusIsTerminal);
+  const plainMoves = transitions.filter(
+    ({ toStatusCode }) => toStatusCode !== 'rejected' && !(toStatusCode === 'resolved' && settledHere),
+  );
   const hasGuestActions =
     rc.guest && !rc.personalDataErasedAt && (canWrite || hasPermission('returns:erase_personal_data'));
   // Issue #1815 — the case's status in the admin's language; the read's `statusLabel`
@@ -497,7 +515,7 @@ export function ReturnDetail(): ReactNode {
               {tr('reject.action')}
             </Button>
           )}
-          {canWrite && transitions.map((transition) => {
+          {canWrite && plainMoves.map((transition) => {
             const target = statuses.find((s) => s.code === transition.toStatusCode);
             const status = target ? returnStatusName(target, language) : transition.toStatusCode;
             return (
