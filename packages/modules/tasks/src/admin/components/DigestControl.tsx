@@ -116,7 +116,8 @@ export function useDigestDisclosure(): { trigger: ReactNode; panel: ReactNode } 
     <Button
       type="button"
       variant="ghost"
-      className="min-h-11 sm:min-h-9"
+      // The sentence wraps where it is longer than the screen (issue #3277).
+      className="h-auto min-h-11 max-w-full whitespace-normal text-left sm:min-h-9"
       aria-expanded={open}
       aria-controls={panelId}
       onClick={(): void => setOpen((current) => !current)}

@@ -11,4 +11,6 @@
 - Quick order reports the line as `refused` with this code and adds the others.
 - A shopping list, a reorder and a quote turned into a cart leave the line out with the new reason `composite_product`; `CartWritePort.replaceItemsForCustomer` answers the reason `composite`.
 
+A buyer whose role in their new organization does not allow creating a cart is told so on the cart page: `previousOrganization` has a new field `creationNotAllowed` (issue #3375).
+
 Issue #3376.

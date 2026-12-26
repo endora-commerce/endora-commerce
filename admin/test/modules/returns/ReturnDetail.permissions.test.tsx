@@ -39,19 +39,22 @@ const BUNDLE = {
     'returns.detail.correctiveInvoice.issued',
     'returns.detail.correctiveInvoice.open',
   ]),
-  ...passthroughBundle('returns', [
-    'detail.items',
-    'detail.authorize',
-    'detail.noActions',
-    'detail.orderUnnamed',
-    'reject.action',
-    'shipments.recordInbound',
-    'shipments.markReceived',
-    'comments.newComment',
-    'comments.add',
-    'consent.none',
-    'consent.record',
-  ]),
+  returns: {
+    'detail.moveTo': 'Move to {status}',
+    ...passthroughBundle('returns', [
+      'detail.items',
+      'detail.authorize',
+      'detail.noActions',
+      'detail.orderUnnamed',
+      'reject.action',
+      'shipments.recordInbound',
+      'shipments.markReceived',
+      'comments.newComment',
+      'comments.add',
+      'consent.none',
+      'consent.record',
+    ]).returns,
+  },
 };
 
 const PREFILL = {
@@ -123,6 +126,37 @@ describe('ReturnDetail — the actions follow the status graph (#3338)', () => {
     rc = { ...rc, statusCode: 'closed' };
     await show(WRITER);
     expect(screen.getByText('detail.noActions')).toBeInTheDocument();
+  });
+});
+
+describe('ReturnDetail — one button per outcome', () => {
+  const move = (status: string): HTMLElement | null => button(`Move to ${status}`);
+
+  it.each(['new', 'received'])('rejects a case in %s with Reject only, which asks for the reason', async (statusCode) => {
+    rc = { ...rc, statusCode };
+    await show(WRITER);
+    expect(button('reject.action')).toBeInTheDocument();
+    expect(move('rejected')).not.toBeInTheDocument();
+  });
+
+  it('resolves a received case by settling it only', async () => {
+    rc = { ...rc, statusCode: 'received' };
+    transitions = [
+      { fromStatusCode: 'received', toStatusCode: 'resolved' },
+      { fromStatusCode: 'received', toStatusCode: 'inspected' },
+    ];
+    await show(WRITER);
+    expect(await screen.findByRole('button', { name: 'returns.detail.settlement.settle' })).toBeInTheDocument();
+    expect(move('resolved')).not.toBeInTheDocument();
+    expect(move('inspected')).toBeInTheDocument();
+  });
+
+  it('keeps the move to resolved where the page offers no settlement', async () => {
+    rc = { ...rc, statusCode: 'inspected' };
+    transitions = [{ fromStatusCode: 'inspected', toStatusCode: 'resolved' }];
+    await show(WRITER);
+    expect(button('returns.detail.settlement.settle')).not.toBeInTheDocument();
+    expect(move('resolved')).toBeInTheDocument();
   });
 });
 

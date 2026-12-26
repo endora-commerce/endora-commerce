@@ -184,7 +184,7 @@ export function TaskFilters(props: TaskFiltersProps): ReactNode {
               </Select>
             )}
             {/* The due range is one group: two dates read as one filter, under one visible word. */}
-            <div role="group" aria-labelledby={id('due-label')} className="flex items-center gap-1.5">
+            <div role="group" aria-labelledby={id('due-label')} className="flex flex-wrap items-center gap-1.5">
               <span id={id('due-label')} className="text-sm text-muted-foreground">
                 {t('filter.due')}
               </span>
@@ -196,17 +196,20 @@ export function TaskFilters(props: TaskFiltersProps): ReactNode {
                 max={params.get('dueTo') ?? undefined}
                 onChange={(picked): void => set('dueFrom', picked || null)}
               />
-              <span aria-hidden="true" className="text-muted-foreground">
-                –
+              {/* The dash wraps with the second date: a phone has no room for both (issue #3277). */}
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="text-muted-foreground">
+                  –
+                </span>
+                <DateInput
+                  id={id('due-to')}
+                  aria-label={t('filter.dueTo')}
+                  className="w-auto"
+                  value={params.get('dueTo') ?? ''}
+                  min={params.get('dueFrom') ?? undefined}
+                  onChange={(picked): void => set('dueTo', picked || null)}
+                />
               </span>
-              <DateInput
-                id={id('due-to')}
-                aria-label={t('filter.dueTo')}
-                className="w-auto"
-                value={params.get('dueTo') ?? ''}
-                min={params.get('dueFrom') ?? undefined}
-                onChange={(picked): void => set('dueTo', picked || null)}
-              />
             </div>
             <FilterChip
               pressed={params.get('overdue') === 'true'}

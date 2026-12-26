@@ -1,5 +1,5 @@
 import { MEGAMENU_STOREFRONT_CACHE_TAG, type ResolvedMegamenu } from '@endora-commerce/contracts';
-import { apiGetForViewer, StorefrontApiError, type RequestContext } from './client';
+import { apiGetForViewer, isSignInRequired, StorefrontApiError, type RequestContext } from './client';
 
 /**
  * Storefront client for the megamenu module — feature 015. Resolves the
@@ -27,6 +27,8 @@ export async function getActiveMegamenu(ctx: RequestContext): Promise<ResolvedMe
     return out.data;
   } catch (err) {
     if (err instanceof StorefrontApiError && err.status === 404) return null;
+    // A closed channel serves no menu before sign-in: its answer to every visitor, not a fault.
+    if (isSignInRequired(err)) return null;
     // Megamenu must not break a page render. Log and fall back to no-menu.
     console.warn('[storefront] megamenu fetch failed', err);
     return null;

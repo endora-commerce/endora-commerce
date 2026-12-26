@@ -646,6 +646,29 @@ describe('RuleForm (T065)', () => {
       }
     });
 
+    it.each(['query_without_match', 'match_without_query'])('shows %s at Query string, in the opened advanced section (#3349)', async (reason) => {
+      state.validate = { ...NO_ISSUES, refusals: [{ code: 'URL_REDIRECT_SOURCE_INVALID', details: { reason } }], normalizedSource: null };
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      expect(document.querySelector('details')).not.toHaveAttribute('open');
+      await fillPathRule();
+      const query = field('form.field.queryHandling');
+      await waitFor(() => expect(query).toHaveAttribute('aria-invalid', 'true'));
+      expect(descriptionOf(query)).toContain(k(`errors.URL_REDIRECT_SOURCE_INVALID.${reason}`));
+      expect(document.querySelector('details')).toHaveAttribute('open');
+      expect(field('form.field.source')).not.toHaveAttribute('aria-invalid', 'true');
+    });
+
+    it('moves focus to Query string when a save is refused for it, though its section is folded (#3349)', async () => {
+      state.refuseSave = { status: 422, code: 'URL_REDIRECT_SOURCE_INVALID', details: { reason: 'query_without_match' } };
+      render('/url-redirects/new');
+      await screen.findByRole('heading', { name: k('pages.newRule.title') });
+      await fillPathRule();
+      await userEvent.click(screen.getByRole('button', { name: k('form.save') }));
+      await waitFor(() => expect(field('form.field.queryHandling')).toHaveFocus());
+      expect(document.querySelector('details')).toHaveAttribute('open');
+    });
+
     it('M1: shows a missing entity at the entity picker', async () => {
       state.validate = { refusals: [{ code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND' }], warnings: [], normalizedSource: '/old', resolvedTarget: [] };
       state.stored = { ...STORED, target: { kind: 'entity', entityType: 'landing_page', entityId: LANDING } };

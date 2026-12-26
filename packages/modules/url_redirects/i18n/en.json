@@ -35,6 +35,8 @@
   "adminRoles.permission.url_redirects:write": "Create, import and delete URL redirects; run the tester against a storefront",
   "errors.URL_REDIRECT_RULE_NOT_FOUND": "This redirect does not exist.",
   "errors.URL_REDIRECT_SOURCE_INVALID": "The old address is not a valid storefront path. Enter a path such as /old-page, without \".\" or \"..\" segments and at most 2048 characters long.",
+  "errors.URL_REDIRECT_SOURCE_INVALID.query_without_match": "The old address has a query (the part after \"?\"). Choose the match type Exact and set Query string to Require these parameters, or remove the query from the old address.",
+  "errors.URL_REDIRECT_SOURCE_INVALID.match_without_query": "Require these parameters needs an old address with a query, such as /old-page?id=7. Add the query, or choose another setting.",
   "errors.URL_REDIRECT_SOURCE_PROTECTED": "The storefront itself needs this address, as it does the cart, the checkout and the sign-in, so it cannot be redirected. Choose another old address.",
   "errors.URL_REDIRECT_SOURCE_TAKEN": "Another redirect already has this old address.",
   "errors.URL_REDIRECT_SOURCE_REGEX_NOT_SUPPORTED": "Regular expressions are not supported. Use * for one path segment and ** at the end for the rest of the path, and percent-encode a literal special character (for example %28 for \"(\").",

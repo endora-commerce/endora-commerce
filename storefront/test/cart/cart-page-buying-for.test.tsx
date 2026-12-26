@@ -15,6 +15,7 @@ let locale = 'en-US';
 let cart: CartSummary;
 let payers: CheckoutPayer[] = [];
 let permissions: string[] = [];
+let currency: string | undefined;
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'session',
@@ -22,7 +23,7 @@ vi.mock('../../lib/session', () => ({
   setAnonCartCookie: async () => undefined,
 }));
 vi.mock('../../lib/server-context', () => ({
-  getServerContext: async () => ({ locale, ctx: {}, modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
+  getServerContext: async () => ({ locale, currency, defaultCurrency: 'PLN', ctx: {}, modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
 }));
 vi.mock('../../lib/api/cart', () => ({
   CART_UNAVAILABLE: 'cart-unavailable',
@@ -100,6 +101,7 @@ async function render(searchParams: Record<string, string> = {}): Promise<string
 
 beforeEach(() => {
   locale = 'en-US';
+  currency = undefined;
   cart = summary(1);
   payers = [BETA];
   permissions = ['carts.create', 'related_payers.order_with_payer'];
@@ -141,5 +143,26 @@ describe('cart page — Paid by (FR-110, US9-1, RP-22)', () => {
   it('says why the cart returned to the buyer\'s own prices (FR-116)', async () => {
     cart = summary(1, { buyingForReset: { reason: 'terms_changed' } });
     expect(await render()).toContain('back on your own prices');
+  });
+});
+
+/** Issue #3348 — the cart is in the channel's currency (PLN here), whatever the buyer chose. */
+describe('cart page — the currency of the order (#3348)', () => {
+  it('says that the cart is in the channel’s currency when the buyer chose another', async () => {
+    currency = 'EUR';
+    expect(await render()).toContain('The cart and the order are in PLN');
+    locale = 'pl-PL';
+    expect(await render()).toContain('Koszyk i zamówienie są w walucie PLN');
+  });
+
+  it.each([undefined, 'PLN', '<b>'])('says nothing when the buyer chose %s', async (chosen) => {
+    currency = chosen;
+    expect(await render()).not.toContain('order-currency-notice');
+  });
+
+  it('says nothing above an empty cart', async () => {
+    currency = 'EUR';
+    cart = summary(0);
+    expect(await render()).not.toContain('order-currency-notice');
   });
 });
