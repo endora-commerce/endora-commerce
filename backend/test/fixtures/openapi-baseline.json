@@ -9367,6 +9367,15 @@
         }
       }
     },
+    "/api/v1/admin/tasks/lookups/context-filters": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/tasks/lookups/contexts": {
       "get": {
         "responses": {

@@ -451,6 +451,7 @@ export function registerModule(ctx: ModuleContext): void {
       personLookupService: cradle.tasksPersonLookupService,
       recordLinkService: cradle.tasksRecordLinkService,
       contexts: cradle.taskContextRegistry,
+      visibility: cradle.tasksVisibility,
       cardFields: cradle.tasksBoardCardFieldService,
       requireAdmin: cradle.requireAdmin,
     });
