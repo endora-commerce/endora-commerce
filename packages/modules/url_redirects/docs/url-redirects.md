@@ -428,6 +428,7 @@ entity: `url_redirects:read` exports, `url_redirects:write` imports. One row is 
 `target` is required unless the status is `410`. `target_type` may be left out, the whole column
 too: a target beginning with `/` is then a path, and one beginning with `http://` or `https://` a
 full address, so a two-column list of old and new addresses from another shop imports as it is.
+An old address with a query, such as `/old.php?id=7`, needs `match` in the `query` column.
 Any other target needs its `target_type`, and a row without it is refused. A `target_type` that is
 given always counts. An entity target may be its
 id or its business key: a product SKU, a category slug path such as `tools/drills` or a bare

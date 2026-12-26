@@ -324,6 +324,8 @@
   "import.refusal.DUPLICATE_IN_FILE": "Another row of the file has the same old address; only the first one is used.",
   "import.refusal.TARGET_TYPE_REQUIRED": "The new address is neither a path beginning with / nor a full address beginning with http:// or https://. Name its kind in the target_type column: {types}.",
   "import.refusal.UNKNOWN_SALES_CHANNEL": "No sales channel has this code.",
+  "import.refusal.URL_REDIRECT_SOURCE_INVALID.query_without_match": "The old address has a query (the part after \"?\"). Write match in the query column and leave the match column empty or write exact in it, or remove the query from the old address.",
+  "import.refusal.URL_REDIRECT_SOURCE_INVALID.match_without_query": "The query column says match, which needs an old address with a query, such as /old-page?id=7. Add the query, or write ignore or pass in the column.",
   "warnings.CHAIN_FLATTENED": "The redirect chained with another one, so it now points at the final page.",
   "warnings.URL_REDIRECT_SHADOWS_LIVE_PAGE": "A page lives at this address; the imported redirect hides it.",
   "warnings.BEHIND_REDIRECT_TO_LIVE_PAGE": "The storefront sends this address on to a page that exists, so the redirect does nothing until that page is gone.",
