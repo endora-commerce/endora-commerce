@@ -325,6 +325,12 @@ export const urlRedirectValidateResponseSchema = z.object({
 });
 export type UrlRedirectValidateResponse = z.infer<typeof urlRedirectValidateResponseSchema>;
 
+/**
+ * On `dropped_loop`: the other rules of the loop, by their source as written and their language, as
+ * the rules are stored now (#3280). Empty for a rule that leads back to itself; absent when unknown.
+ */
+const loopWithSchema = z.array(z.object({ source: z.string(), languageCode: z.string().nullable() }));
+
 /** A rule as the admin API answers it (`urlRedirectRuleSchema`). */
 export const urlRedirectRuleSchema = z.object({
   id: uuidSchema,
@@ -349,6 +355,7 @@ export const urlRedirectRuleSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   health: urlRedirectHealthSchema,
+  loopWith: loopWithSchema.optional(),
   /**
    * The entity's name, never its address, from its owner's `UrlAddressSource.labels`; present only
    * when the caller may see the entity under the owner's admin read rule (`admin-api.md` §1, T159).
@@ -868,6 +875,7 @@ export const urlRedirectChannelStatusSchema = z
           code: z.string(),
           sourceDisplay: z.string().nullable(),
           languageCode: z.string().nullable(),
+          loopWith: loopWithSchema.optional(),
         })
         .strict(),
     ),

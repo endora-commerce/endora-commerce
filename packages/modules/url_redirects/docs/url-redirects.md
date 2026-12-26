@@ -139,6 +139,14 @@ target leads back to itself — `/shop/*` → `/shop/$1` — is a loop; any othe
 may reach is the warning `PATTERN_TARGET_MAY_CHAIN`, because the real addresses are only known
 when visited.
 
+A loop can also form without a save, for example when a product moves to another address. The next
+compile then leaves out one rule of the loop and keeps the others in force. It is chosen in this
+order: a rule that only applies to signed-in buyers; a rule at the address of a live page, so the
+page is shown; an automatic rule before one an operator wrote; a single address before a pattern, and
+a pattern before a prefix; the rule changed last. The rule list marks it *Dropped: loop* and names the
+redirects it loops with, up to five; so does **Status per channel**. Change or delete one of them. When
+the loop holds no live page, the redirects that stay end at a page not found.
+
 An `always` rule whose source is a live page would hide that page, and is refused with
 `URL_REDIRECT_SHADOWS_LIVE_PAGE` until the save confirms it with `confirmShadowing`. An
 `if_not_found` rule over a live page is saved with the warning `SHADOWED_BY_LIVE_PAGE`: it applies
@@ -473,7 +481,7 @@ address another redirect now uses in other capital letters on a channel that ign
 import can be undone once. The undo checks neither loops nor the per-channel limits: a rule it puts
 back may close a loop with a redirect saved after the import — the import changed `/a` → `/b` to
 `/a` → `/c`, a later save added `/b` → `/a`, and the undo puts `/a` → `/b` back — and then the next
-compile leaves every rule of that loop out and lists them as warnings under **Status per channel**.
+compile leaves one rule of that loop out (see *Chains, loops and live pages*).
 Rules it puts back may also take a channel past its limit when it was filled meanwhile; every rule
 is still served, and a new redirect on that channel is refused until enough are deleted.
 

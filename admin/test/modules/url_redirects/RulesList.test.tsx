@@ -245,6 +245,17 @@ describe('RulesList (T064)', () => {
     expect(within(rowOf('/drill')).getByText(k('health.disabled'))).toBeInTheDocument();
   });
 
+  it('names the redirects a dropped one loops with, or says it leads to itself (#3280)', async () => {
+    state.rows = [
+      rule({ health: 'dropped_loop', tier: 'none', loopWith: [{ source: '/drills', languageCode: null }, { source: '/tools', languageCode: 'de' }] }),
+      rule({ id: RULE_2, sourceDisplay: '/self', health: 'dropped_loop', tier: 'none', loopWith: [] }),
+    ];
+    render();
+    await screen.findByText('/self');
+    expect(rowOf('/old-drill.html').textContent).toContain(`${k('loop.with')} /drills, /tools (German)`);
+    expect(within(rowOf('/self')).getByText(k('loop.self'))).toBeInTheDocument();
+  });
+
   it('shows an entity target by its address, the one the operator may not see included, never by its id', async () => {
     state.rows = [
       ROWS[1],

@@ -18,6 +18,7 @@ const A = '21300000-0000-4000-8000-0000000000a1';
 const B = '21300000-0000-4000-8000-0000000000b1';
 const C = '21300000-0000-4000-8000-0000000000c1';
 const ALLOWED = ['a.example', 'partner.example'];
+const OWN = ['a.example'];
 
 function channel(id: string, overrides: Partial<CompilerChannel> = {}): CompilerChannel {
   return {
@@ -36,6 +37,7 @@ function channel(id: string, overrides: Partial<CompilerChannel> = {}): Compiler
 let seq = 0;
 function rule(id: string, source: string, target: string | null, overrides: Partial<CompilerRule> = {}): CompilerRule {
   seq += 1;
+  const createdAt = new Date(Date.UTC(2026, 0, 1, 0, 0, seq));
   const kind = target === null ? 'none' : target.startsWith('https://') ? 'url' : 'path';
   return {
     id,
@@ -56,7 +58,8 @@ function rule(id: string, source: string, target: string | null, overrides: Part
     keepRemainder: false,
     enabled: true,
     origin: 'manual',
-    createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, seq)),
+    createdAt,
+    updatedAt: createdAt,
     ...overrides,
   };
 }
@@ -131,6 +134,7 @@ async function compile(rules: CompilerRule[], options: { channel?: CompilerChann
     channel: options.channel ?? channel(A),
     rules,
     allowedHosts: ALLOWED,
+    ownHosts: OWN,
     sources: options.sources ?? productSources(),
     previous: previous === null ? null : { revision: previous.revision, publicHash: previous.publicHash, lazyHash: previous.lazyHash },
   });
@@ -430,25 +434,155 @@ describe('compileChannel — dropped rules and flags (213 T033)', () => {
     expect(codesOf(result, 'two')).toEqual(['channel_inactive']);
   });
 
-  it('drops the members of a loop, and a loop a dropped member exposed', async () => {
-    const result = await compile([
-      rule('l1', '/l1', '/l2'),
-      rule('l2', '/l2', '/l3'),
-      rule('l3', '/l3', '/l1'),
-      rule('outside', '/feeder', '/l1'),
-      rule('fine', '/fine', '/elsewhere'),
-    ]);
-    for (const id of ['l1', 'l2', 'l3']) expect(codesOf(result, id)).toEqual(['dropped_loop']);
-    expect(publicIds(result).sort()).toEqual(['fine', 'outside']);
+  describe('a loop: one rule is left out, the others stay (#3280, T147)', () => {
+    const late = (n: number) => ({ updatedAt: new Date(Date.UTC(2026, 5, 1, 0, 0, n)) });
+    const droppedOf = (result: CompileResult) => result.warnings.filter((w) => w.code === 'dropped_loop').map((w) => w.ruleId).sort();
+    /** A registry whose live addresses are given beside the products. */
+    const withLive = (...live: string[]) => registry(fakeSource('product', { ...PRODUCTS, live: live.map((path) => addressClassKey('en-US', path)) }));
 
-    // N1: C masks /b for Y; X → /b → Y → /a is a loop only once C is out (here: disabled).
-    const exposed = await compile([
-      rule('x', '/a', '/b'),
-      rule('y', '/b', '/a', { matchType: 'prefix' }),
-      rule('c', '/b', '/c', { enabled: false }),
-    ]);
-    expect(codesOf(exposed, 'x')).toEqual(['dropped_loop']);
-    expect(codesOf(exposed, 'y')).toEqual(['dropped_loop']);
+    it('leaves out the rule changed last and names the others', async () => {
+      const result = await compile([
+        rule('l1', '/l1', '/l2'),
+        rule('l2', '/l2', '/l3', late(1)),
+        rule('l3', '/l3', '/l1'),
+        rule('outside', '/feeder', '/l1'),
+        rule('fine', '/fine', '/elsewhere'),
+      ]);
+      expect(result.warnings.filter((w) => w.code === 'dropped_loop')).toEqual([{ ruleId: 'l2', code: 'dropped_loop', loopWith: ['l3', 'l1'] }]);
+      expect(publicIds(result).sort()).toEqual(['fine', 'l1', 'l3', 'outside']);
+    });
+
+    it('leaves out a single address before a pattern, and a pattern before a prefix, whatever changed last', async () => {
+      const pattern = await compile([rule('exact', '/a/x', '/b/x'), rule('pattern', '/b/*', '/a/$1', { matchType: 'pattern', ...late(1) })]);
+      expect(droppedOf(pattern)).toEqual(['exact']);
+      const prefix = await compile([
+        rule('pattern', '/a/*', '/b/$1', { matchType: 'pattern' }),
+        rule('prefix', '/b', '/a', { matchType: 'prefix', keepRemainder: true, ...late(1) }),
+      ]);
+      expect(droppedOf(prefix)).toEqual(['pattern']);
+    });
+
+    it('finds a loop a disabled rule was hiding', async () => {
+      const result = await compile([
+        rule('x', '/a', '/b'),
+        rule('y', '/b', '/a', { matchType: 'prefix' }),
+        rule('c', '/b', '/c', { enabled: false }),
+      ]);
+      expect(droppedOf(result)).toEqual(['x']);
+    });
+
+    it('leaves out the rule at the address of a live page first, so the page is shown', async () => {
+      // The product moved from /p/old to /p/public-key; an older rule sends its new address back.
+      const rules = [
+        rule('manual', '/p/public-key', 'https://a.example/p/old'),
+        entityRule('automatic', '/p/old', 'product', 'p-public', { origin: 'automatic', languageCode: 'en-US', ...late(1) }),
+      ];
+      const result = await compile(rules, { sources: withLive('/p/public-key') });
+      expect(droppedOf(result)).toEqual(['manual']);
+      expect(publicIds(result)).toEqual(['automatic']);
+    });
+
+    it('leaves out the automatic rule before one an operator wrote, when no page is live', async () => {
+      const result = await compile([
+        rule('manual', '/p/public-key', 'https://a.example/p/old', late(9)),
+        entityRule('automatic', '/p/old', 'product', 'p-public', { origin: 'automatic', languageCode: 'en-US' }),
+      ]);
+      expect(droppedOf(result)).toEqual(['automatic']);
+    });
+
+    it('finds a loop a moved record closes through a pattern with a capture', async () => {
+      const rules = [
+        entityRule('entity', '/old', 'product', 'p-public'),
+        rule('pattern', '/p/*', '/moved/$1', { matchType: 'pattern' }),
+        rule('back', '/moved/public-key', '/old'),
+      ];
+      expect(droppedOf(await compile(rules, { sources: withLive('/p/public-key') }))).toEqual(['pattern']);
+      expect(droppedOf(await compile(rules, { sources: withLive() }))).toEqual(['back']);
+    });
+
+    it('decides within the part for signed-in buyers alone, and the public map does not change with it', async () => {
+      const publicRule = rule('public', '/p/secret-key', '/old-secret', late(9));
+      const result = await compile([publicRule, entityRule('lazy', '/old-secret', 'product', 'p-restricted')]);
+      expect(droppedOf(result)).toEqual(['lazy']);
+      expect(result.publicHash).toBe((await compile([publicRule])).publicHash);
+    });
+
+    it('sees a loop on a closed channel, where every record is a non-public target', async () => {
+      const result = await compile([rule('path', '/p/public-key', '/old'), entityRule('entity', '/old', 'product', 'p-public')], {
+        channel: channel(A, { anonymousAccess: false }),
+      });
+      expect(droppedOf(result)).toEqual(['entity']);
+    });
+
+    it('sees no loop through a record that has no address', async () => {
+      const result = await compile([rule('path', '/p/elsewhere', '/old'), entityRule('entity', '/old', 'product', 'p-elsewhere')]);
+      expect(droppedOf(result)).toEqual([]);
+    });
+
+    it('finds the loops of captures and of a kept rest, a growing address included', async () => {
+      const self = await compile([rule('self', '/shop/*', '/shop/$1', { matchType: 'pattern' })]);
+      expect(self.warnings).toEqual([{ ruleId: 'self', code: 'dropped_loop', loopWith: [] }]);
+      const swap = await compile([
+        rule('ab', '/a/*/*', '/b/$2/$1', { matchType: 'pattern' }),
+        rule('ba', '/b/*/*', '/a/$2/$1', { matchType: 'pattern' }),
+      ]);
+      expect(droppedOf(swap)).toEqual(['ba']);
+      const growing = await compile([rule('grow', '/a', '/a/x', { matchType: 'prefix', keepRemainder: true })]);
+      expect(droppedOf(growing)).toEqual(['grow']);
+    });
+
+    it('is no loop when a pattern answers twice on the way to an end', async () => {
+      const result = await compile([rule('start', '/start', '/p/p/end'), rule('strip', '/p/**', '/$1', { matchType: 'pattern' })]);
+      expect(droppedOf(result)).toEqual([]);
+    });
+
+    it('follows an absolute address of its own channel and no other host', async () => {
+      const loop = (host: string) => compile([rule('one', '/a', `https://${host}/b`), rule('two', '/b', '/a')]);
+      expect(droppedOf(await loop('a.example'))).toEqual(['two']);
+      expect(droppedOf(await loop('partner.example'))).toEqual([]);
+    });
+
+    it('finds a loop only visitors of the second language meet', async () => {
+      const result = await compile([rule('pl', '/x', '/y', { languageCode: 'pl-PL' }), rule('back', '/pl/y', '/x')], {
+        channel: channel(A, { prefixDefaultLanguage: true }),
+      });
+      expect(droppedOf(result)).toEqual(['back']);
+    });
+
+    it('leaves out one rule for two loops that share it: the second is decided on what the first left', async () => {
+      // `shared` sends to an address without a language, which both `en` and `pl` answer.
+      const rules = [
+        rule('en', '/t', 'https://a.example/s', { languageCode: 'en-US', ...late(1) }),
+        rule('shared', '/s', '/t', late(2)),
+        rule('pl', '/t', 'https://a.example/s', { languageCode: 'pl-PL', ...late(3) }),
+      ];
+      // The loop of `en` comes first and loses `shared`. The loop of `pl`, alone, would lose `pl`.
+      const prefixed = { channel: channel(A, { prefixDefaultLanguage: true }) };
+      const result = await compile(rules, prefixed);
+      expect(droppedOf(result)).toEqual(['shared']);
+      expect(droppedOf(await compile([rules[1]!, rules[2]!], prefixed))).toEqual(['pl']);
+    });
+
+    it('answers the same in any order of the rules', async () => {
+      const rules = [
+        rule('one', '/m/one', '/k/one'),
+        rule('two', '/m/two', '/k/two'),
+        rule('shared', '/k/*', '/m/$1', { matchType: 'pattern' }),
+      ];
+      const live = withLive('/k/one', '/k/two');
+      const result = await compile(rules, { sources: live });
+      expect(droppedOf(result)).toEqual(['shared']);
+      const shuffled = await compile([rules[2]!, rules[1]!, rules[0]!], { sources: live });
+      expect(droppedOf(shuffled)).toEqual(['shared']);
+      expect(shuffled.publicHash).toBe(result.publicHash);
+    });
+
+    it('leaves an all-channels rule out only where it loops', async () => {
+      const shared = rule('all', '/a', '/b', { salesChannelId: null, ...late(1) });
+      const own = rule('own', '/b', '/a');
+      expect(droppedOf(await compile([shared, own]))).toEqual(['all']);
+      expect(publicIds(await compile([shared, own], { channel: channel(B) }))).toEqual(['all']);
+    });
   });
 
   it('drops a rule whose target fails the safety check', async () => {

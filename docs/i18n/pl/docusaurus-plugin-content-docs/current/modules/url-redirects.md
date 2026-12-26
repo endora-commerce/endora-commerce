@@ -146,6 +146,15 @@ Reguła ze wzorcem, której cel prowadzi z powrotem do niej samej — `/shop/*` 
 każda inna reguła, do której może prowadzić jej cel, daje ostrzeżenie `PATTERN_TARGET_MAY_CHAIN`,
 bo rzeczywiste adresy są znane dopiero przy odwiedzinach.
 
+Pętla może też powstać bez zapisu, na przykład gdy produkt przejdzie pod inny adres. Następna
+kompilacja pomija wtedy jedną regułę pętli, a pozostałe działają dalej. Wybiera ją w tej kolejności:
+reguła dotycząca tylko zalogowanych kupujących; reguła pod adresem działającej strony, żeby strona się
+pokazała; reguła automatyczna przed regułą zapisaną przez operatora; pojedynczy adres przed wzorcem, a
+wzorzec przed prefiksem; reguła zmieniona najpóźniej. Lista reguł oznacza ją jako *Pominięte: pętla* i
+wymienia do pięciu przekierowań, z którymi tworzy pętlę; tak samo zakładka **Stan w kanałach**. Zmień
+lub usuń jedno z nich. Gdy w pętli nie ma działającej strony, pozostałe przekierowania kończą się
+stroną „nie znaleziono”.
+
 Reguła `always`, której źródłem jest działająca strona, ukryłaby tę stronę, więc jest odrzucana z
 kodem `URL_REDIRECT_SHADOWS_LIVE_PAGE`, dopóki zapis nie potwierdzi jej przez `confirmShadowing`.
 Reguła `if_not_found` nad działającą stroną zostaje zapisana z ostrzeżeniem
@@ -491,8 +500,8 @@ teraz inne przekierowanie zapisane innymi wielkimi literami w kanale, który nie
 liter. Import można cofnąć raz. Cofanie nie
 sprawdza ani pętli, ani limitów kanału: przywrócona reguła może zamknąć pętlę z przekierowaniem
 zapisanym po imporcie — import zmienił `/a` → `/b` na `/a` → `/c`, późniejszy zapis dodał
-`/b` → `/a`, a cofnięcie przywraca `/a` → `/b` — i wtedy następna kompilacja pomija wszystkie reguły
-tej pętli i wymienia je jako ostrzeżenia w zakładce **Stan w kanałach**. Przywrócone reguły mogą też
+`/b` → `/a`, a cofnięcie przywraca `/a` → `/b` — i wtedy następna kompilacja pomija jedną regułę
+tej pętli (zobacz *Łańcuchy, pętle i działające strony*). Przywrócone reguły mogą też
 przekroczyć limit kanału, jeśli w międzyczasie go zapełniono; wszystkie reguły nadal działają, a
 nowe przekierowanie w tym kanale jest odrzucane, dopóki odpowiednio wielu się nie usunie.
 

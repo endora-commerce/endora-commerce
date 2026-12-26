@@ -42,7 +42,7 @@ import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-
 import { checkRuleGraph, type GraphChannel, type GraphReport, type GraphRule, type GraphRuleStore } from './graph-check.js';
 import { loopRefusal, refusalError, throwFirstRefusal } from './issues.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel } from './rule-validator.js';
-import { ruleStanding, type CompileSnapshot, type RuleHealth, type RuleTier } from './rule-standing.js';
+import { loopWithOf, ruleStanding, type CompileSnapshot, type RuleStanding } from './rule-standing.js';
 
 export interface RuleServiceDeps {
   readonly emFactory: () => EntityManager;
@@ -61,7 +61,7 @@ interface RespondScope {
   /** `false` for a save: the rule just changed, so no compile has seen it. */
   readonly standing: boolean;
   /** Standings already read in this request — the health filter's — so the compile is read once. */
-  readonly standings?: ReadonlyMap<string, { tier: RuleTier; health: RuleHealth }>;
+  readonly standings?: ReadonlyMap<string, RuleStanding>;
   /** The channel the list is filtered by, on which an all-channels rule is read. */
   readonly channelId?: string | undefined;
   /** Give an entity target its address (`resolvedTarget`, T156): list rows and the single read. */
@@ -496,8 +496,8 @@ export class RuleService {
   private async standings(
     rows: readonly Pick<UrlRedirectRule, 'id' | 'salesChannelId' | 'enabled' | 'updatedAt'>[],
     scope: RespondScope,
-  ): Promise<Map<string, { tier: RuleTier; health: RuleHealth }>> {
-    const out = new Map<string, { tier: RuleTier; health: RuleHealth }>();
+  ): Promise<Map<string, RuleStanding>> {
+    const out = new Map<string, RuleStanding>();
     if (rows.length === 0) return out;
     const shared = rows.some((row) => row.salesChannelId == null && row.enabled) ? (scope.channelId ?? (await this.deps.defaultChannelId())) : null;
     const channelOf = (row: Pick<UrlRedirectRule, 'salesChannelId'>) => row.salesChannelId ?? shared;
@@ -895,15 +895,22 @@ export class RuleService {
    * admin read rule.
    */
   private async respond(rows: readonly UrlRedirectRule[], viewer: AdminViewerContext, scope: RespondScope): Promise<UrlRedirectRuleResponse[]> {
-    const standings = scope.standings ?? (scope.standing ? await this.standings(rows, scope) : new Map<string, { tier: RuleTier; health: RuleHealth }>());
+    const standings = scope.standings ?? (scope.standing ? await this.standings(rows, scope) : new Map<string, RuleStanding>());
     const entities = rows.filter((row) => row.targetKind === 'entity').map((row) => entityTargetOf(row));
     const addresses = scope.addresses === true ? await this.entityAddresses(entities, scope.channelId) : new Map<string, ResolvedTarget[]>();
     const labels = scope.labelLanguage === undefined ? new Map<string, string>() : await this.entityLabels(entities, viewer, scope.labelLanguage);
+    const loopIds = [...new Set(rows.flatMap((row) => standings.get(row.id)?.loopWith ?? []))];
+    const loopRules =
+      loopIds.length === 0
+        ? []
+        : await this.deps.emFactory().find(UrlRedirectRule, { id: { $in: loopIds } }, { fields: ['id', 'sourceDisplay', 'languageCode'], disableIdentityMap: true });
+    const loopRulesById = new Map(loopRules.map((rule) => [rule.id, rule]));
     return rows.map((row) => {
       const response = toResponse(row, standings.get(row.id));
+      const loopWith = loopWithOf(standings.get(row.id)?.loopWith, loopRulesById);
       const resolved = addresses.get(row.id);
       const label = labels.get(row.id);
-      return { ...response, ...(label === undefined ? {} : { targetLabel: label }), ...(resolved === undefined ? {} : { resolvedTarget: resolved }) };
+      return { ...response, ...(loopWith === undefined ? {} : { loopWith }), ...(label === undefined ? {} : { targetLabel: label }), ...(resolved === undefined ? {} : { resolvedTarget: resolved }) };
     });
   }
 
@@ -1036,7 +1043,7 @@ function resolvedTarget(row: UrlRedirectRule): Array<{ languageCode: string | nu
 }
 
 /** A stored rule as the admin API answers it (`urlRedirectRuleSchema`). */
-export function toResponse(row: UrlRedirectRule, standing?: { tier: RuleTier; health: RuleHealth }): UrlRedirectRuleResponse {
+export function toResponse(row: UrlRedirectRule, standing?: RuleStanding): UrlRedirectRuleResponse {
   const target: UrlRedirectRuleResponse['target'] =
     row.targetKind === 'path'
       ? { kind: 'path', path: row.targetPath ?? '/', ...(row.keepRemainder ? { keepRemainder: true } : {}) }
