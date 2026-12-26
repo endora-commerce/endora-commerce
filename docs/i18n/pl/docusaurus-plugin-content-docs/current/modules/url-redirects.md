@@ -303,6 +303,11 @@ skompilowaniu mapy przekierowań kanału. Reguła odpowiada, zanim sklep zrobi z
 innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, własne przekierowania bloga
 — więc stary adres prowadzi do celu jednym przekierowaniem.
 
+Tak samo kompilowana jest zmiana celu, jeśli może przenieść jego adres albo zmienić to, kto go
+widzi: zmiana klucza URL, statusu, kanałów sprzedaży lub grupy odbiorców. Zmiana tekstów, zdjęć,
+stanu magazynowego ani cen produktu niczego nie kompiluje. Początek lub koniec okresu publikacji
+produktu, który nadchodzi sam, jest zauważany w ciągu około pięciu minut.
+
 - **Przekierowania.** Reguła `301`, `302`, `307` albo `308` odpowiada tym statusem i celem jako
   `Location`. Odpowiedź stałą pamięć podręczna może przechowywać przez godzinę, osobno dla każdego
   kanału (`Vary: X-Sales-Channel`); tymczasowej nie przechowuje, podobnie jak przekierowania

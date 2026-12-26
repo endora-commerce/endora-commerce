@@ -291,6 +291,11 @@ channel's map is compiled. A rule answers before anything else the storefront do
 — the language redirect, the sign-in page of a closed shop, the blog's own redirects — so an old
 address takes one redirect to its target.
 
+A change to a target is compiled the same way when it can move the target's address or change who
+may see it: its URL key, status, sales channels or audience. A change to a product's texts, images,
+stock or prices compiles nothing. A product whose publication period begins or ends by itself is
+noticed within about five minutes.
+
 - **Redirects.** A `301`, `302`, `307` or `308` rule answers with that status and the target as
   `Location`. A permanent answer may be kept by a cache for an hour, per channel
   (`Vary: X-Sales-Channel`); a temporary one is not kept, and neither is an automatic redirect (see
