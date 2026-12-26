@@ -183,7 +183,11 @@ export default async function MembersPage({
         </LocalizedLink>
       </div>
       {tabs}
-      {statusKey ? <p className="b2b-auth__success">{t(statusKey)}</p> : null}
+      {statusKey ? (
+        <p className="b2b-auth__success" role="status">
+          {t(statusKey)}
+        </p>
+      ) : null}
       {errorKey ? (
         <p className="b2b-auth__error" role="alert">
           {t(errorKey)}

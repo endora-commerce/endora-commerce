@@ -21,6 +21,7 @@
   "onBehalf.preview.summary": "rozpoznano: {recognized}, odrzucono: {rejected}",
   "onBehalf.preview.truncated": "przycięto",
   "onBehalf.preview.empty": "Żaden wiersz nie pasuje do katalogu.",
+  "onBehalf.preview.missingHeader": "Pierwszy wiersz musi zawierać nazwy kolumn sku i quantity, rozdzielone tak samo jak Twoje wiersze. Dodaj go nad wierszami i spróbuj ponownie.",
   "onBehalf.column.line": "Wiersz",
   "onBehalf.column.sku": "SKU",
   "onBehalf.column.variant": "Wariant",

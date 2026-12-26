@@ -117,6 +117,8 @@ export const auth = defineMessages({
     'auth.invitation.invalidLink': 'Invitation link is invalid.',
     'auth.invitation.signInToContinue': 'Account created. Please sign in to continue.',
     'auth.invitation.failed': 'Could not accept invitation. Try again.',
+    'auth.invitation.noLongerValid': 'This invitation is no longer valid. If you already have an account,',
+    'auth.invitation.noLongerValidSignIn': 'sign in.',
     // Password reset — request.
     'auth.passwordReset.sent.heading': 'Check your inbox',
     'auth.passwordReset.sent.expiry': 'The link expires in 1 hour.',
@@ -338,6 +340,8 @@ export const auth = defineMessages({
     'auth.invitation.invalidLink': 'Link z zaproszeniem jest nieprawidłowy.',
     'auth.invitation.signInToContinue': 'Konto zostało utworzone. Zaloguj się, aby kontynuować.',
     'auth.invitation.failed': 'Nie udało się przyjąć zaproszenia. Spróbuj ponownie.',
+    'auth.invitation.noLongerValid': 'To zaproszenie jest już nieważne. Jeśli masz już konto,',
+    'auth.invitation.noLongerValidSignIn': 'zaloguj się.',
     'auth.passwordReset.sent.heading': 'Sprawdź skrzynkę odbiorczą',
     'auth.passwordReset.sent.expiry': 'Link wygasa po godzinie.',
     'auth.passwordReset.sent.backToSignIn': 'Wróć do logowania',

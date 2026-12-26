@@ -124,6 +124,11 @@ export const quickOrderImportSummarySchema = z.object({
   truncated: z.boolean(),
   /** Feature 155 — operator's import only: recognised rows carrying a `warning`. */
   warningCount: z.number().int().nonnegative().optional(),
+  /**
+   * Issue #3384 — `true` when the file has no usable `sku,quantity` header row; its rows, if any,
+   * are each rejected as `malformed_row`. Absent otherwise.
+   */
+  missingHeader: z.boolean().optional(),
 });
 export type QuickOrderImportSummary = z.infer<typeof quickOrderImportSummarySchema>;
 

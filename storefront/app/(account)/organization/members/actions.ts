@@ -56,7 +56,7 @@ export async function changeRoleAction(formData: FormData): Promise<void> {
   } catch (err) {
     return await refused(err, 'ROLE_FAILED');
   }
-  return await localeRedirect(PAGE);
+  return await localeRedirect(`${PAGE}?status=role_changed`);
 }
 
 export async function removeAction(formData: FormData): Promise<void> {
