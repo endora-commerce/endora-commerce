@@ -144,7 +144,7 @@
   "timeZone.error.load": "The time zone could not be read.",
   "timeZone.error.save": "The time zone was not saved.",
   "settingLabels.sales_channels.time_zone.name": "Time zone",
-  "settingLabels.sales_channels.time_zone.description": "The IANA time zone (e.g. Europe/Warsaw) in which this channel shows dates to customers and dates its invoices, corrections and debit notes.",
+  "settingLabels.sales_channels.time_zone.description": "The IANA time zone (e.g. Europe/Warsaw) of the dates customers see, and of the issue date of invoices and notes.",
   "module.name": "Sales channels",
   "module.description": "Multi-channel storefront resolver and channel registry.",
   "module.nonDeactivatableReason": "Channel scoping is structural: every scoped read resolves the request's channel and there is no unscoped path to fall back to."

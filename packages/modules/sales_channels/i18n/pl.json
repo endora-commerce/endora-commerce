@@ -146,7 +146,7 @@
   "timeZone.error.load": "Nie udało się odczytać strefy czasowej.",
   "timeZone.error.save": "Nie zapisano strefy czasowej.",
   "settingLabels.sales_channels.time_zone.name": "Strefa czasowa",
-  "settingLabels.sales_channels.time_zone.description": "Strefa czasowa IANA (np. Europe/Warsaw), w której ten kanał pokazuje klientom daty i datuje faktury, korekty oraz noty księgowe.",
+  "settingLabels.sales_channels.time_zone.description": "Strefa czasowa IANA (np. Europe/Warsaw) dat, które widzą klienci, oraz daty wystawienia faktur i not.",
   "module.name": "Kanały sprzedaży",
   "module.description": "Rozpoznawanie kanału sklepu i rejestr kanałów sprzedaży.",
   "module.nonDeactivatableReason": "Zakres kanału jest częścią struktury: każdy odczyt w kanale rozpoznaje kanał żądania i nie ma ścieżki bez kanału, na którą można by się cofnąć."
