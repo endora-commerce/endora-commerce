@@ -418,6 +418,13 @@ export const issueInvoiceRequestSchema = z.object({
 });
 export type IssueInvoiceRequest = z.infer<typeof issueInvoiceRequestSchema>;
 
+/**
+ * `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue`: whether the order's sales channel
+ * e-mails a document to the customer when it is issued (`invoices.email.send_on_issue`).
+ */
+export const invoiceEmailOnIssueResponseSchema = z.object({ data: z.object({ enabled: z.boolean() }) });
+export type InvoiceEmailOnIssueResponse = z.infer<typeof invoiceEmailOnIssueResponseSchema>;
+
 /** Body for (re)sending the invoice email. */
 export const sendInvoiceEmailRequestSchema = z.object({
   mode: invoiceDeliveryModeSchema.optional(),
