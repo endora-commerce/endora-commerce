@@ -65,9 +65,9 @@ export default async function NotificationsPage({
 
   const head = (
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-      <h2 id={HEADING_ID} tabIndex={-1} className="focus:outline-none">
+      <h1 id={HEADING_ID} tabIndex={-1} className="focus:outline-none">
         {t('account.notifications.heading')}
-      </h2>
+      </h1>
       <div role="status" className="text-[13px] text-muted">{marked ? t('account.notifications.allMarked') : ''}</div>
       {marked ? <FocusOnMount targetId={HEADING_ID} /> : null}
     </div>

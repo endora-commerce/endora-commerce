@@ -311,6 +311,7 @@ import { Migration20261116T204304InvoicesInvoiceLineKindRetained } from '@endora
 import { Migration20261221T135630InvoicesDebitNotes } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261222T073820InvoicesCorrectionReason } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261225T205321InvoicesCorrectionWording } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T013200InvoicesInvoiceLineDiscount } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261226T085709InvoicesDeferredIssues } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261226T120551InvoicesTwoLanguages } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261226T132415InvoicesDebitNoteTwoLanguages } from '@endora-commerce/mod-invoices/migrations';
@@ -374,6 +375,7 @@ import { Migration20261118T162646OrdersPayerOnOrder } from '@endora-commerce/mod
 import { Migration20261217T180424OrdersChildForeignKeys } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261222T202120OrdersOrderItemsProductOrderIdx } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261223T082202OrdersSourceQuoteRequestIndex } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261226T013100OrdersOrderItemDiscounts } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261226T081306OrdersOrderLanguage } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261226T101502OrdersOrderItemProductNames } from '@endora-commerce/mod-orders/migrations';
 
@@ -534,6 +536,7 @@ import { Migration20261221T093810ReturnsCaseDeliveryRefused } from '@endora-comm
 import { Migration20261221T133825ReturnsDeductionKindAndDebitNote } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261226T082347ReturnsSettlementDecision } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261226T091959ReturnsCaseLanguage } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261226T151200ReturnsRefundCreditDebtLowered } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -867,6 +870,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('invoices', Migration20261221T135630InvoicesDebitNotes),
   migration('invoices', Migration20261222T073820InvoicesCorrectionReason),
   migration('invoices', Migration20261225T205321InvoicesCorrectionWording),
+  migration('invoices', Migration20261226T013200InvoicesInvoiceLineDiscount),
   migration('invoices', Migration20261226T085709InvoicesDeferredIssues),
   migration('invoices', Migration20261226T120551InvoicesTwoLanguages),
   migration('invoices', Migration20261226T132415InvoicesDebitNoteTwoLanguages),
@@ -930,6 +934,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261217T180424OrdersChildForeignKeys),
   migration('orders', Migration20261222T202120OrdersOrderItemsProductOrderIdx),
   migration('orders', Migration20261223T082202OrdersSourceQuoteRequestIndex),
+  migration('orders', Migration20261226T013100OrdersOrderItemDiscounts),
   migration('orders', Migration20261226T081306OrdersOrderLanguage),
   migration('orders', Migration20261226T101502OrdersOrderItemProductNames),
 
@@ -1090,6 +1095,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261221T133825ReturnsDeductionKindAndDebitNote),
   migration('returns', Migration20261226T082347ReturnsSettlementDecision),
   migration('returns', Migration20261226T091959ReturnsCaseLanguage),
+  migration('returns', Migration20261226T151200ReturnsRefundCreditDebtLowered),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

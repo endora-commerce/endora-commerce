@@ -23,7 +23,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   return {
     ...actual,
     apiClient: { get: (...a: unknown[]) => getSpy(...a), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
-    useAuth: () => ({ me: { role: { code: 'platform_admin' } } }),
+    useAuth: () => ({ me: { role: { code: 'platform_admin' } }, hasPermission: () => true }),
     usePageSizePreference: () => ({ pageSize: 20 as const, setPageSize: vi.fn() }),
   };
 });

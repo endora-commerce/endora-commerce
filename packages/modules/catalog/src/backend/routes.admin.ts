@@ -1180,6 +1180,8 @@ export async function registerCatalogAdminRoutes(
             // Spec 208 (`contracts/catalog.md` §3) — additive: the admin list attribute filter groups on
             // the variant axis and offers a choice attribute's options.
             isVariantAxis: r.isVariantAxis,
+            // Issue #1336 (feature 175 FR-036) — additive: the bulk edit dialog offers only `edit`.
+            adminAccess: r.adminAccess ?? 'edit',
             ...(r.valueType === 'select' || r.valueType === 'multiselect' || r.valueType === 'enum'
               ? {
                   options: [...r.options]

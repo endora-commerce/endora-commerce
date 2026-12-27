@@ -89,7 +89,7 @@ const LINKABLE_LIMIT = 20;
  *   (`OpportunityListQuerySchema`, `crm:read`);
  * - `GET /quote-requests?organizationId=` — the Organization filter only: the
  *   route reads no `q` and answers the Organization's whole list
- *   (`rfqs:handle`), so the number is matched here. No global search needed.
+ *   (`rfqs:read` or `rfqs:handle`), so the number is matched here. No global search needed.
  */
 /** `catalog`'s own Product list, behind `catalog:read` — the `@@@` search (CRM's precedent). */
 const PRODUCTS_BASE = '/api/v1/admin/catalog/products';

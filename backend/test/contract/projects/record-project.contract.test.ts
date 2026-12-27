@@ -155,6 +155,32 @@ describe('projects (contract) — the Project of a record', () => {
     }
   });
 
+  it('issue #3238 — a Quote Request answers to rfqs:read as to rfqs:handle; linking one still asks for rfqs:handle', async () => {
+    const quoteViewer = await seedCrmAdmin(h.em(), 'record-quote-viewer', ['projects:read', 'projects:write', 'rfqs:read']);
+    try {
+      const response = await callProjects(h, 'GET', path('quote_request', quoteRequest.id), { cookies: quoteViewer.cookies });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(ProjectSummaryResponseSchema.parse(response.json()).data).toMatchObject({ id: project.id });
+
+      // The Project's links show the Quote Request to the same role.
+      const links = await callProjects(h, 'GET', `/${project.id}/links`, { cookies: quoteViewer.cookies });
+      expect(links.statusCode, links.body).toBe(200);
+      const rows = (links.json() as { data: Array<{ kind: string; recordId: string; available: boolean }> }).data;
+      expect(rows.find((row) => row.kind === 'quote_request' && row.recordId === quoteRequest.id)).toMatchObject({
+        available: true,
+      });
+
+      const another = await submitCrmQuoteRequest(h);
+      const refused = await callProjects(h, 'POST', `/${project.id}/links`, {
+        cookies: quoteViewer.cookies,
+        payload: { kind: 'quote_request', recordId: another.id },
+      });
+      expect(refused.statusCode, refused.body).toBe(403);
+    } finally {
+      quoteViewer.undo();
+    }
+  });
+
   it('403 without projects:read, whatever else is held', async () => {
     const other = await seedCrmAdmin(h.em(), 'record-no-projects', ['orders:read']);
     try {

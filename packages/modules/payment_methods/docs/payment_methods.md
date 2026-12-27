@@ -49,8 +49,9 @@ holder reaches the shared list any more.
 ## Entities
 
 `PaymentMethod` — `code`, `kind`, **`adapter`** (registry key), default +
-per-language `name`, `status`, **`additionalPrice`** (flat surcharge), **`currency`**
-(the surcharge's denomination, or `null` for a free method), and the three Order-status references
+per-language `name`, `status`, **`additionalPrice`** (flat surcharge, a gross
+amount whose VAT follows the goods), **`currency`** (the surcharge's denomination,
+or `null` for a free method), and the three Order-status references
 **`statusOnPending` / `statusOnSuccess` / `statusOnFailure`**. Sales-channel
 scoping via `sales_channel_payment_methods`; per-Organization availability via
 `organization_payment_methods`.

@@ -8,6 +8,7 @@ import {
   useSurfaceVisibility,
   cn,
   type GatedSurface,
+  type PermissionRequirement,
 } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
@@ -76,7 +77,7 @@ interface Kpi extends GatedSurface {
    * restricted role spent a request per page load collecting a 403, then read a
    * permanent "—" on a tile linking to a list it cannot open.
    */
-  requiredPermission?: string;
+  requiredPermission?: PermissionRequirement;
   /** The endpoint the number is read from. */
   path: (context: KpiContext) => string;
   /**
@@ -105,7 +106,8 @@ const KPIS: readonly Kpi[] = [
     labelKey: 'home.kpi.pendingQuotes',
     tone: 'warn',
     to: '/quote-requests?status=Pending&scope=all',
-    requiredPermission: 'rfqs:handle',
+    // Issue #3238 — the list answers either code.
+    requiredPermission: ['rfqs:read', 'rfqs:handle'],
     module: 'quote_requests',
     // Count only Pending requests (matching this KPI's drill-down link).
     // `submitted` is not a valid RFQ status, so the backend rejected the
