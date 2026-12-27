@@ -278,6 +278,8 @@ export const core = defineMessages({
       'Something went wrong while placing your order. Your cart has been kept, so you can try again.',
     'checkout.failure.cartKept':
       'Your cart is unchanged — nothing was charged and no order was created.',
+    'checkout.failure.alreadyOrderedTitle': 'Your order is already placed',
+    'checkout.failure.viewOrders': 'View your orders',
     'checkout.failure.tryAgain': 'Try again',
     'checkout.failure.backToCart': 'Back to cart',
     // Issue #287 — the failure page's second reader: a buyer whose order exists
@@ -896,6 +898,8 @@ export const core = defineMessages({
       'Coś poszło nie tak przy składaniu zamówienia. Twój koszyk został zachowany, możesz spróbować ponownie.',
     'checkout.failure.cartKept':
       'Twój koszyk pozostał bez zmian — nic nie zostało obciążone, zamówienie nie zostało utworzone.',
+    'checkout.failure.alreadyOrderedTitle': 'Twoje zamówienie jest już złożone',
+    'checkout.failure.viewOrders': 'Zobacz swoje zamówienia',
     'checkout.failure.tryAgain': 'Spróbuj ponownie',
     'checkout.failure.backToCart': 'Wróć do koszyka',
     // Issue #287 — the buyer whose order exists.

@@ -2005,7 +2005,8 @@ export class OrderService {
    * order: the quotes' advisory locks, in id order (only for a basket that
    * relies on a quote), then the `stock_levels` row locks
    * (`lockStockForPlacement`), then the business-id sequence and its own
-   * rows. A share that closes a quote takes the same advisory lock
+   * rows, then the row of the basket's cart (`closeForOrder`, issue #3526), and
+   * after it the payment and the credit reservation. A share that closes a quote takes the same advisory lock
    * (`lockForSupersession`) and only then the quote rows, which placement never
    * locks. An ordinary basket never takes an advisory lock, and no placement
    * takes one after a row lock, so no transaction waits for an advisory lock

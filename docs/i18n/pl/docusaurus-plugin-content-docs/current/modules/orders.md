@@ -192,9 +192,10 @@ pokazuje aktualny koszyk, a kupujący może złożyć zamówienie ponownie.
 - **Produkt dodany w tym czasie** nie zatrzymuje zamówienia. Trafia do następnego koszyka kupującego,
   z ceną z chwili dodania; tamten koszyk jest sprawdzany i wyceniany osobno.
 - **Dwa zamówienia z jednego koszyka** złożone jednocześnie dają jedno zamówienie i jedną płatność.
-  Drugie jest odrzucane.
-- **Zmiana wykonana w chwili rozpoczynania płatności** czeka na zamówienie, najwyżej 10 sekund. Dodany
-  produkt trafia wtedy do następnego koszyka. Po 10 sekundach zmiana jest odrzucana
+  Drugie jest odrzucane z `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`). Sklep informuje,
+  że zamówienie jest już złożone, i prowadzi do listy zamówień kupującego.
+- **Zmiana wykonana przez kupującego lub operatora w chwili rozpoczynania płatności** czeka na
+  zamówienie, najwyżej 10 sekund. Dodany produkt trafia wtedy do następnego koszyka. Po 10 sekundach zmiana jest odrzucana
   z `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) i nic nie zostaje zapisane. Odczyt koszyka
   nigdy nie czeka.
 

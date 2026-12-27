@@ -126,7 +126,8 @@ export interface CartPlacementApplyPort {
    * first. When a judged line, the coupon, the payer, the approval, the quote
    * mark or the status is another by now, or the cart is gone, this throws
    * `409 VERSION_CONFLICT` (`details.code: 'cart_changed'`) and the caller lets
-   * its transaction roll back. A line added since is no part of the order: it
+   * its transaction roll back. A cart another order was placed from is refused
+   * the same way with `details.code: 'cart_ordered'`. A line added since is no part of the order: it
    * moves to the buyer's next active cart.
    *
    * The caller runs it once the order row exists and **before anything with an

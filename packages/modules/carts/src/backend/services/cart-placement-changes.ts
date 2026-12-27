@@ -25,6 +25,21 @@ export class CartChangedWhileOrdering extends HttpError {
   }
 }
 
+/**
+ * `409 VERSION_CONFLICT` (`cart_ordered`): another order was placed from the
+ * cart. It carries no order id, only that there is an order.
+ */
+export class CartAlreadyOrdered extends HttpError {
+  constructor(cartId: string) {
+    super(
+      409,
+      ERROR_CODES.VERSION_CONFLICT,
+      'The order from this cart has already been placed. You will find it in your orders.',
+      { code: 'cart_ordered', cartId },
+    );
+  }
+}
+
 /** What an order is allowed and priced on, of the cart itself. */
 const JUDGED_OF_CART = [
   'status',

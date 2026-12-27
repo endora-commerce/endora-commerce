@@ -14,7 +14,7 @@ import { CartItem } from '../entities/cart-item.entity.js';
 import type { CartLinePriceDrift, CartPlacementApplyPort } from '../../ports/index.js';
 import { toCartItemRecord, toCartRecord } from './cart-read-port.js';
 import { agreementOf, storedPriceDiffers, storeLinePrices, type CartLineAgreement, type CartLinePricing } from './cart-line-pricing.js';
-import { CartChangedWhileOrdering, changedCart, changedLine, moveToNextCart } from './cart-placement-changes.js';
+import { CartAlreadyOrdered, CartChangedWhileOrdering, changedCart, changedLine, moveToNextCart } from './cart-placement-changes.js';
 import { discardWorkingBasketOn } from './working-basket.js';
 import { basketAwaitsApproval, type CartApprovalPolicyReads } from './cart-approval-policy.js';
 import { approvedContentsFingerprint } from './cart-approval-contents.js';
@@ -154,6 +154,8 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     const { cart: judged, items: judgedItems } = input.judged;
     // Read again: the manager still holds the rows placement read at its start.
     const cart = await lockCart(em, { id: judged.id }, { refresh: true });
+    // A cart is `completed` by a quote request too, and that is no order.
+    if (cart?.completedOrderId) throw new CartAlreadyOrdered(cart.id);
     if (!cart || changedCart(judged, toCartRecord(cart))) throw new CartChangedWhileOrdering(judged.id);
     const items = await em.find(
       CartItem,

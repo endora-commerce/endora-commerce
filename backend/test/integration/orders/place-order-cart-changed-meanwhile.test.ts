@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { EventBus } from '@endora-commerce/platform/events';
 import { OrderService, type OrderEventBus } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
@@ -5,6 +6,7 @@ import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_met
 import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import type { CartService } from '../../../../packages/modules/carts/src/backend/services/cart-service.js';
+import type { CartAbandonmentWorker } from '../../../../packages/modules/carts/src/backend/services/cart-abandonment-worker.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { emptyCustomerBasket } from '../../helpers/customer-basket.js';
 import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
@@ -85,6 +87,7 @@ describe('placeOrder — a cart changed meanwhile', () => {
     );
   const openCart = async () => (await openCarts())[0]!;
   const setColumns = (set: string) => async () => sql(`update "carts" set ${set} where "id" = ?`, [(await openCart()).id]);
+  const ordered409 = { statusCode: 409, code: 'VERSION_CONFLICT', details: { code: 'cart_ordered' } };
   const changed = { statusCode: 409, code: 'VERSION_CONFLICT', details: { code: 'cart_changed' } };
 
   beforeAll(async () => {
@@ -168,8 +171,14 @@ describe('placeOrder — a cart changed meanwhile', () => {
     meanwhile = async () => {
       first = await place();
     };
-    await expect(place()).rejects.toMatchObject(changed);
+    await expect(place()).rejects.toMatchObject(ordered409);
     expect(started).toEqual([first!.id]);
+  });
+
+  it('does not tell of an order when the cart was closed by something else', async () => {
+    meanwhile = setColumns(`"status" = 'completed'`);
+    await expect(place()).rejects.toMatchObject(changed);
+    expect(started).toEqual([]);
   });
 
   it('while the payment is being started the cart is read and opened at once, and an add goes into the next cart', async () => {
@@ -198,4 +207,52 @@ describe('placeOrder — a cart changed meanwhile', () => {
     });
     expect(await openCarts()).toMatchObject([{ id, products: [SEED_PRODUCT_101_ID] }]);
   }, 30_000);
+
+  it('an order that waits longer than the bound for its cart is refused and changes nothing', async () => {
+    const [orders, cart] = [await ordersPlaced(), await openCart()];
+    await h.em().fork().transactional(async (holder) => {
+      await holder.execute(`select "id" from "carts" where "id" = ? for update`, [cart.id]);
+      await expect(place()).rejects.toMatchObject({ statusCode: 409, code: 'VERSION_CONFLICT', details: { code: 'cart_busy' } });
+    });
+    expect(started).toEqual([]);
+    expect(await ordersPlaced()).toBe(orders);
+    expect(await openCarts()).toEqual([cart]);
+  }, 30_000);
+
+  it('an order that fails after a line moved to the next cart leaves the one cart open with every line', async () => {
+    const orders = await ordersPlaced();
+    let before: OpenCart | null = null;
+    meanwhile = async () => {
+      await add(SEED_PRODUCT_102_ID);
+      before = await openCart();
+    };
+    whilePaying = () => Promise.reject(new Error('the provider failed'));
+    await expect(place()).rejects.toThrow('the provider failed');
+    expect(started).toHaveLength(1);
+    expect(await ordersPlaced()).toBe(orders);
+    expect(before!.products).toEqual([SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID]);
+    expect(await openCarts()).toEqual([before]);
+  });
+
+  it('the abandonment sweep leaves a cart that is being ordered from and marks the others', async () => {
+    const { id } = await openCart();
+    const other = randomUUID();
+    // Long ago, so that this sweep reaches these two carts and no other.
+    await sql(`update "carts" set "last_activity_at" = '2000-01-01' where "id" = ?`, [id]);
+    await sql(
+      `insert into "carts" ("id", "anonymous_cart_token", "sales_channel_id", "status", "approval_status", "last_activity_at", "version", "created_at", "updated_at")
+       values (?, ?, ?, 'active', 'not_required', '2000-01-01', 1, now(), now())`,
+      [other, `sweep-${other}`, channelId],
+    );
+    let swept: unknown;
+    whilePaying = async () => {
+      swept = await h.container.resolve<CartAbandonmentWorker>('cartAbandonmentWorker').sweep(new Date('2000-03-01'));
+    };
+    const order = await place();
+    expect(swept).toMatchObject({ abandonedCount: 1 });
+    expect(await sql(`select "status" from "carts" where "id" = ?`, [other])).toEqual([{ status: 'abandoned' }]);
+    expect(await sql(`select "status", "completed_order_id"::text as "order" from "carts" where "id" = ?`, [id])).toEqual([
+      { status: 'completed', order: order.id },
+    ]);
+  });
 });
