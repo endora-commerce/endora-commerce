@@ -196,6 +196,7 @@ import { Migration20260425T063333CreditLimitsInit } from '@endora-commerce/mod-c
 import { Migration20260817T201111CreditLimitsReturnTopups } from '@endora-commerce/mod-credit-limits/migrations';
 import { Migration20260818T081252CreditLimitsCreditLimitReservationOrderFk } from '@endora-commerce/mod-credit-limits/migrations';
 import { Migration20260821T140323CreditLimitsReservationReservingOrganization } from '@endora-commerce/mod-credit-limits/migrations';
+import { Migration20261226T131417CreditLimitsReturnsLowerTheDebt } from '@endora-commerce/mod-credit-limits/migrations';
 
 // ── crm ─────────────────────────────────────────────────────────────────────
 import { Migration20261005T132439CrmInit } from '@endora-commerce/mod-crm/migrations';
@@ -747,6 +748,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('credit_limits', Migration20260817T201111CreditLimitsReturnTopups),
   migration('credit_limits', Migration20260818T081252CreditLimitsCreditLimitReservationOrderFk),
   migration('credit_limits', Migration20260821T140323CreditLimitsReservationReservingOrganization),
+  migration('credit_limits', Migration20261226T131417CreditLimitsReturnsLowerTheDebt),
 
   // ── crm ─────────────────────────────────────────────────────────────────────
   migration('crm', Migration20261005T132439CrmInit),

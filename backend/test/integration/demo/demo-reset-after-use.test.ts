@@ -900,6 +900,7 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
     await add('credit_limit_return_topups', {
       organization_id: organizationId,
       return_case_id: returnCaseId,
+      resolution: 'credit',
     });
 
     // ── the integration surface ────────────────────────────────────────────

@@ -7,7 +7,7 @@
  * the package outright when it is absent — *"the `./migrations` export of
  * @endora-commerce/mod-credit-limits exports no 'migrations' array"* (D-168).
  *
- * **Four classes, listed in ascending timestamp, which orders this module's own
+ * **The classes, listed in ascending timestamp, which orders this module's own
  * migrations and nothing else** (feature 081). Where this block sits relative
  * to every other module's is decided by the manifest `dependencies` graph:
  * `credit_limits` declares `orders`, and
@@ -35,12 +35,14 @@ import { Migration20260425T063333CreditLimitsInit } from './20260425T063333_cred
 import { Migration20260817T201111CreditLimitsReturnTopups } from './20260817T201111_credit_limits_return_topups.js';
 import { Migration20260818T081252CreditLimitsCreditLimitReservationOrderFk } from './20260818T081252_credit_limits_credit_limit_reservation_order_fk.js';
 import { Migration20260821T140323CreditLimitsReservationReservingOrganization } from './20260821T140323_credit_limits_reservation_reserving_organization.js';
+import { Migration20261226T131417CreditLimitsReturnsLowerTheDebt } from './20261226T131417_credit_limits_returns_lower_the_debt.js';
 
 export const migrations = [
   Migration20260425T063333CreditLimitsInit,
   Migration20260817T201111CreditLimitsReturnTopups,
   Migration20260818T081252CreditLimitsCreditLimitReservationOrderFk,
   Migration20260821T140323CreditLimitsReservationReservingOrganization,
+  Migration20261226T131417CreditLimitsReturnsLowerTheDebt,
 ];
 
 export {
@@ -48,4 +50,5 @@ export {
   Migration20260817T201111CreditLimitsReturnTopups,
   Migration20260818T081252CreditLimitsCreditLimitReservationOrderFk,
   Migration20260821T140323CreditLimitsReservationReservingOrganization,
+  Migration20261226T131417CreditLimitsReturnsLowerTheDebt,
 };
