@@ -10,7 +10,7 @@ import type {
   ReentryPolicy,
 } from '@endora-commerce/contracts';
 import { cn, isDraftEqual, randomUUID, useAuth } from '@endora-commerce/admin-kit/lib';
-import { UnsavedChangesHint, useChannelLanguages, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { UnsavedChangesHint, useChannelLanguages, useSalesChannelOptions, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -37,6 +37,7 @@ import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { automationReentryHintKeys, automationReentryLabels, automationTriggerLabels } from '../lib/labels.js';
 import { StrayVariables } from '../components/StrayVariables.js';
+import { SalesChannelField } from '../components/SalesChannelField.js';
 import { TagChoice } from '../components/TagChoice.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
@@ -77,6 +78,7 @@ function fromApiSteps(steps: AutomationStep[]): LocalStep[] {
 interface AutomationDraft {
   name: string;
   language: string;
+  salesChannelId: string | null;
   triggerType: AutomationTriggerType;
   triggerTagIds: string[];
   reentryPolicy: ReentryPolicy;
@@ -86,6 +88,7 @@ interface AutomationDraft {
 const blankDraft: AutomationDraft = {
   name: '',
   language: 'en-US',
+  salesChannelId: null,
   triggerType: 'all',
   triggerTagIds: [],
   reentryPolicy: 'once',
@@ -97,6 +100,7 @@ function draftOf(detail: AutomationDetail | null): AutomationDraft {
   return {
     name: detail.name,
     language: detail.language,
+    salesChannelId: detail.salesChannelId,
     triggerType: detail.triggerType,
     triggerTagIds: detail.triggerTagIds,
     reentryPolicy: detail.reentryPolicy,
@@ -119,6 +123,8 @@ export function AutomationBuilder(): React.ReactElement {
   const [customFields, setCustomFields] = useState<NewsletterCustomField[]>([]);
   const [name, setName] = useState('');
   const [language, setLanguage] = useState('en-US');
+  const [salesChannelId, setSalesChannelId] = useState<string | null>(null);
+  const channels = useSalesChannelOptions('/api/v1/admin/newsletter/sales-channels', hasPermission('newsletter:read'));
   const { languages } = useChannelLanguages(language);
   const [triggerType, setTriggerType] = useState<AutomationTriggerType>('all');
   const [triggerTagIds, setTriggerTagIds] = useState<string[]>([]);
@@ -141,6 +147,7 @@ export function AutomationBuilder(): React.ReactElement {
           setDetail(a);
           setName(a.name);
           setLanguage(a.language || 'en-US');
+          setSalesChannelId(a.salesChannelId);
           setTriggerType(a.triggerType);
           setTriggerTagIds(a.triggerTagIds);
           setReentryPolicy(a.reentryPolicy);
@@ -172,8 +179,8 @@ export function AutomationBuilder(): React.ReactElement {
         steps: toApiSteps(steps),
       };
       const saved = isNew
-        ? await newsletterClient.createAutomation(payload)
-        : await newsletterClient.updateAutomation(id!, { ...payload, expectedVersion: detail!.version });
+        ? await newsletterClient.createAutomation({ ...payload, ...(salesChannelId ? { salesChannelId } : {}) })
+        : await newsletterClient.updateAutomation(id!, { ...payload, salesChannelId, expectedVersion: detail!.version });
       setDetail(saved);
       status.show(t('common.saved'));
       if (isNew) navigate(`/newsletter/automations/${saved.id}`, { replace: true });
@@ -199,7 +206,7 @@ export function AutomationBuilder(): React.ReactElement {
   // Issue #1461 (CONTENT-02) — the fields and every step against the last saved automation.
   const dirty =
     (isNew || detail !== null) &&
-    !isDraftEqual({ name, language, triggerType, triggerTagIds, reentryPolicy, steps }, draftOf(detail));
+    !isDraftEqual({ name, language, salesChannelId, triggerType, triggerTagIds, reentryPolicy, steps }, draftOf(detail));
   // A "Saved" that outlives the next edit would contradict the unsaved hint beside it.
   const { clear: clearStatus } = status;
   useEffect(() => {
@@ -212,6 +219,7 @@ export function AutomationBuilder(): React.ReactElement {
       const saved = draftOf(detail);
       setName(saved.name);
       setLanguage(saved.language);
+      setSalesChannelId(saved.salesChannelId);
       setTriggerType(saved.triggerType);
       setTriggerTagIds(saved.triggerTagIds);
       setReentryPolicy(saved.reentryPolicy);
@@ -276,6 +284,14 @@ export function AutomationBuilder(): React.ReactElement {
             {languages.map((code) => <option key={code} value={code}>{code}</option>)}
           </Select>
         </FormField>
+        <SalesChannelField
+          options={channels}
+          value={salesChannelId}
+          onChange={setSalesChannelId}
+          hint={t('automation.field.salesChannel.hint')}
+          disabled={!canWrite}
+          t={t}
+        />
         <FormField label={t('automation.field.trigger')} className="max-w-xs">
           <Select
             value={triggerType}
@@ -362,6 +378,7 @@ export function AutomationBuilder(): React.ReactElement {
               </div>
             ))}
           </dl>
+          {detail.runs.cancelled > 0 ? <p className="text-sm text-muted-foreground">{t('automation.runs.cancelledHint')}</p> : null}
           {detail.runs.expired > 0 ? <p className="text-sm text-muted-foreground">{t('automation.runs.expiredHint')}</p> : null}
         </EditorSection>
       ) : null}

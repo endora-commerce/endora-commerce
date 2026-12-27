@@ -39,7 +39,7 @@ export class NewsletterAutomationRun {
   @Property({ type: 'integer', fieldName: 'current_step' })
   currentStep: number = 0;
 
-  /** `cancelled`: the subscriber left the newsletter. `expired`: a step was more than seven days late (issue #3185). */
+  /** `cancelled`: the subscriber left the newsletter, or consented only in other sales channels. `expired`: a step was more than seven days late (issue #3185). */
   @Property({ type: 'string', length: 16 })
   status: 'active' | 'completed' | 'cancelled' | 'expired' = 'active';
 

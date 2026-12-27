@@ -60,7 +60,8 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   whatever the audience and the filters say. What counts is the campaign's sales
   channel, or the default one when it has none. A subscriber with no marketing
   consent recorded, or with one whose sales channel is not known, gets the campaign
-  unless the channel filter is on.
+  unless the channel filter is on. A deleted sales channel counts as another one:
+  whoever gave their consent only there gets no campaign until they sign up again.
 - **Audience filters** — two switches in the campaign editor narrow any audience,
   a manual group too. Both are off unless you switch them on.
   - **By sales channel** — only subscribers with an active marketing consent given
@@ -83,7 +84,7 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   after it was scheduled, nothing is sent, the campaign ends **Failed**, and its
   page says why. When nobody passes any more at its time, it ends **Sent** without an
   e-mail, and its page says so. Right before each e-mail the consent and the filters are asked
-  again. Automations ask neither.
+  again.
 - **Automation** — a linear `send` / `wait N days` sequence triggered by
   all/tag/tag-list. Send steps use the same email Page Builder. The step model
   is designed to extend to conditional branching later without rework. An
@@ -95,6 +96,23 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   - `tag` / `tag_list` — when an active subscriber carries one of the
     trigger's tags (any of them): on becoming active with the tag already
     set, or when a later sign-up adds the tag.
+
+  The **sales channel** in the *Trigger* card is the one the automation writes for:
+  its e-mails carry that channel's branding, and a subscriber whose active
+  marketing consents were all given in other sales channels neither enters it nor
+  gets another e-mail from it. Without a sales channel the default one counts; a
+  shop with one channel has nothing to choose. The consent is asked for again right
+  before each e-mail, and when it no longer allows it, the subscriber's run ends. A
+  subscriber with no marketing consent recorded, or with one whose sales channel
+  is not known, is written to. The filters of a campaign do not exist here: the
+  language of a subscriber is not asked for.
+
+  An active subscriber who signs up in the automation's sales channel later, having
+  consented only in others so far, newly matches it then: `all` enrols them, and
+  `tag` / `tag_list` when they carry one of the tags. So a shop with a welcome
+  automation per channel welcomes them in each. Nobody who was in the automation
+  before enters it again this way, whatever its re-entry policy, and a consent an
+  operator enters starts nothing by itself.
 
   Activating an automation does **not** enrol subscribers who already match
   it; only matches from then on are enrolled. Re-submitting the sign-up form
@@ -138,7 +156,7 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   subscriber, and under **Once per subscriber** they do not enter again. The time
   of a pause does not count. *Subscribers in this automation* on the automation's
   page counts the runs that wait, were completed, ended because the subscriber
-  left the newsletter, or ended this way. Beside *Activate* of a paused automation
+  may not be written to any more, or ended this way. Beside *Activate* of a paused automation
   stands the number of subscribers who get their next message at once.
 
   Every step has an `id`, so the steps of a paused automation can be changed

@@ -484,7 +484,7 @@ export const automationRunCountsSchema = z.object({
   /** Waiting for a step. */
   active: z.number().int(),
   completed: z.number().int(),
-  /** Ended because the subscriber left the newsletter. */
+  /** Ended because the subscriber left the newsletter, or their marketing consents are for other sales channels alone. */
   cancelled: z.number().int(),
   /** Ended because a step was more than seven days late (issue #3185). */
   expired: z.number().int(),
@@ -521,6 +521,8 @@ export const createAutomationRequestSchema = z.object({
 export type CreateAutomationRequest = z.infer<typeof createAutomationRequestSchema>;
 
 export const updateAutomationRequestSchema = createAutomationRequestSchema.partial().extend({
+  /** `null` takes the sales channel off the automation. */
+  salesChannelId: z.string().uuid().nullable().optional(),
   expectedVersion: z.number().int(),
 });
 export type UpdateAutomationRequest = z.infer<typeof updateAutomationRequestSchema>;

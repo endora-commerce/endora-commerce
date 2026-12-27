@@ -52,6 +52,7 @@ vi.mock('../../../../packages/modules/newsletter/src/admin/api/newsletter-client
   },
 }));
 
+const { apiClient } = await import('@endora-commerce/admin-kit/lib');
 const { AutomationBuilder } = await import('../../../../packages/modules/newsletter/src/admin/pages/AutomationBuilder');
 
 const ID = '22222222-2222-4222-8222-222222222222';
@@ -90,6 +91,7 @@ const BUNDLE = {
 };
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   auth.canWrite = true;
   client.getAutomation.mockReset().mockResolvedValue(STORED);
   client.createAutomation.mockReset().mockResolvedValue({ ...STORED, id: NEW_ID, reentryPolicy: 'once' });
@@ -218,5 +220,43 @@ describe('AutomationBuilder — the subscribers in it (#3185)', () => {
     cleanup();
     renderBuilder('/newsletter/automations/new');
     expect(screen.queryByText('automation.runs.title')).toBeNull();
+  });
+});
+
+describe('AutomationBuilder — the sales channel (#3590)', () => {
+  const B2B = '55555555-5555-4555-8555-555555555555';
+  const GONE = '66666666-6666-4666-8666-666666666666';
+  const channel = (id: string, name: string) => ({ id, code: name, name: { en: name }, active: true });
+  const picker = () => screen.findByRole('combobox', { name: 'campaign.field.salesChannel' });
+
+  function channels(...data: object[]): void {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({ data });
+  }
+
+  it('saves the channel chosen, and takes it off', async () => {
+    channels(channel(NEW_ID, 'Main'), channel(B2B, 'B2B'));
+    client.updateAutomation.mockResolvedValue({ ...STORED, salesChannelId: B2B, version: 2 });
+    await renderStored();
+    expect(await picker()).toHaveValue('');
+    expect(await picker()).toHaveAccessibleDescription('automation.field.salesChannel.hint');
+    await userEvent.selectOptions(await picker(), B2B);
+    expect(screen.getByText('form.unsavedChanges.hint')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'common.action.save' }));
+    await waitFor(() => expect(client.updateAutomation).toHaveBeenLastCalledWith(ID, expect.objectContaining({ salesChannelId: B2B })));
+    await waitFor(() => expect(screen.queryByText('form.unsavedChanges.hint')).toBeNull());
+    await userEvent.selectOptions(await picker(), '');
+    await userEvent.click(screen.getByRole('button', { name: 'common.action.save' }));
+    await waitFor(() => expect(client.updateAutomation).toHaveBeenLastCalledWith(ID, expect.objectContaining({ salesChannelId: null })));
+  });
+
+  it('is not shown in a shop with one channel, unless the automation names a channel', async () => {
+    channels(channel(NEW_ID, 'Main'));
+    await renderStored();
+    expect(screen.queryByRole('combobox', { name: 'campaign.field.salesChannel' })).toBeNull();
+    cleanup();
+    client.getAutomation.mockResolvedValue({ ...STORED, salesChannelId: GONE });
+    await renderStored();
+    expect(await picker()).toHaveValue(GONE);
+    expect(await screen.findByRole('option', { name: 'campaign.field.salesChannel.missing' })).toBeInTheDocument();
   });
 });

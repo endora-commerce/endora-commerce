@@ -4,6 +4,7 @@
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { MikroORM } from '@mikro-orm/postgresql';
+import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import {
   defineModuleErrorCodes,
@@ -13,6 +14,7 @@ import {
 } from '@endora-commerce/contracts';
 import { CommandBus, CommandHookRefusal } from '@endora-commerce/platform/commands';
 import { AuditLogService } from '@endora-commerce/platform/composition';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
@@ -25,6 +27,7 @@ import { manifest } from '../../../../packages/modules/newsletter/src/manifest.j
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterContentService } from '../../../../packages/modules/newsletter/dist/backend/services/content.service.js';
+import { NewsletterAudienceResolver } from '../../../../packages/modules/newsletter/dist/backend/services/audience-resolver.js';
 import { NewsletterAutomationService } from '../../../../packages/modules/newsletter/dist/backend/services/automation.service.js';
 import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
 import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/dist/backend/services/provider/console-provider.js';
@@ -72,6 +75,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
   let settings: FakeSettings;
   let enqueued: Array<{ runId: string; stepIndex: number; delayMs: number }>;
   let automations: NewsletterAutomationService;
+  let provider: InMemoryNewsletterProvider;
   const stamp = Date.now().toString(36);
   let seq = 0;
   const email = (): string => `e1833-${stamp}-${(seq += 1)}@example.test`;
@@ -90,9 +94,11 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     settings = new FakeSettings();
     enqueued = [];
     const optIn = new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('s'));
-    const provider = new InMemoryNewsletterProvider();
+    provider = new InMemoryNewsletterProvider();
     automations = new NewsletterAutomationService({
       emFactory: () => db.em(),
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => db.systemDefaultChannelId),
+      resolveDefaultChannelId: async () => db.systemDefaultChannelId,
       commandBus: newsletterTestCommandBus(() => db.em()),
       content: new NewsletterContentService(),
       optIn,
@@ -120,6 +126,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
       confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn, new InMemoryMailer()),
       commandBus,
       enrolAutomations: (transition) => automations.enrolMatching(transition),
+      automationsClosedTo: (subscriberId) => automations.closedTo(subscriberId),
     });
   }
 
@@ -157,7 +164,11 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     return { id: tag.id, code };
   }
 
-  async function activeAutomation(triggerType: AutomationTriggerType, triggerTagIds: string[] = []): Promise<string> {
+  async function activeAutomation(
+    triggerType: AutomationTriggerType,
+    triggerTagIds: string[] = [],
+    more: Partial<Parameters<NewsletterAutomationService['create']>[0]> = {},
+  ): Promise<string> {
     const created = await automations.create({
       name: `#1833 ${triggerType}`,
       triggerType,
@@ -165,6 +176,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
       language: 'en-US',
       reentryPolicy: 'once',
       steps: STEPS,
+      ...more,
     });
     await automations.activate(created.id, created.version);
     return created.id;
@@ -311,5 +323,178 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     expect(await db.em().findOne(NewsletterSubscriber, { email: address })).toBeNull();
     expect(await runsOf(automationId)).toEqual([]);
     expect(enqueued).toEqual([]);
+  });
+
+  /** Issue #3590 — a marketing consent is given in one sales channel, and an automation writes in one. */
+  describe('the sales channel of the consent', () => {
+    let here: string;
+    let there: string;
+    let service: NewsletterSubscriberService;
+    beforeEach(async () => {
+      [here, there] = [await channel(), await channel()];
+      service = subscriberService();
+    });
+
+    async function channel(): Promise<string> {
+      const code = `c-${randomUUID().slice(0, 8)}`;
+      const created = db.em().create(SalesChannel, {
+        code, name: { en: code }, defaultLanguage: 'en', defaultCurrency: 'EUR', languages: ['en'], currencies: ['EUR'],
+        active: true, systemDefault: false, version: 1,
+      });
+      await db.em().persist(created).flush();
+      return created.id;
+    }
+    const signUp = async (address: string, salesChannelId: string | null, more: object = {}): Promise<string> => {
+      await service.subscribe({ email: address, salesChannelId, consents: GIVES_MARKETING_CONSENT, ...more });
+      return idOf(address);
+    };
+    /** Ends the consent of one channel, as its unbinding from the subscriber would. */
+    const withdraw = (subscriberId: string, salesChannelId: string) =>
+      db.em().execute(
+        `update newsletter_subscriber_consents set withdrawn_at = now() where subscriber_id = ? and sales_channel_id = ? and withdrawn_at is null`,
+        [subscriberId, salesChannelId],
+      );
+    const statusOf = async (automationId: string) =>
+      (await db.em().find(NewsletterAutomationRun, { automationId }, { refresh: true })).map((run) => run.status);
+    const step = async (index: number) => {
+      db.em().clear();
+      await automations.processStep(enqueued.at(-1)!.runId, index);
+    };
+
+    it('enrols nobody who consented only in another channel, whatever the trigger', async () => {
+      const offers = await seedTag('channel-offers');
+      const all = await activeAutomation('all', [], { salesChannelId: here });
+      const byTag = await activeAutomation('tag', [offers.id], { salesChannelId: here });
+      const inside = await signUp(email(), here, { tags: [offers.code] });
+      await signUp(email(), there, { tags: [offers.code] });
+      expect(await runsOf(all)).toEqual([inside]);
+      expect(await runsOf(byTag)).toEqual([inside]);
+    });
+
+    it('goes by the default channel when the automation has none', async () => {
+      const id = await activeAutomation('all');
+      const inside = await signUp(email(), db.systemDefaultChannelId);
+      await signUp(email(), there);
+      expect(await runsOf(id)).toEqual([inside]);
+    });
+
+    it('treats a subscriber with no marketing consent recorded as before', async () => {
+      const id = await activeAutomation('all', [], { salesChannelId: here });
+      const reader = await signUp(email(), there, { entry: 'operator', consents: { codes: [], source: 'api', enforce: false } });
+      expect(await runsOf(id)).toEqual([reader]);
+    });
+
+    it('enrols an active subscriber once they give their consent in its channel', async () => {
+      const offers = await seedTag('opened');
+      const all = await activeAutomation('all', [], { salesChannelId: here });
+      const byTag = await activeAutomation('tag', [offers.id], { salesChannelId: here });
+      const otherTag = await activeAutomation('tag', [(await seedTag('opened-other')).id], { salesChannelId: here });
+      const address = email();
+      const reader = await signUp(address, there, { tags: [offers.code] });
+      expect(await runsOf(all)).toEqual([]);
+      await signUp(address, here);
+      expect(await runsOf(all)).toEqual([reader]);
+      expect(await runsOf(byTag)).toEqual([reader]);
+      expect(await runsOf(otherTag)).toEqual([]);
+    });
+
+    it('does so under double opt-in only when the link is followed', async () => {
+      settings.mode = 'double';
+      const id = await activeAutomation('all', [], { salesChannelId: here });
+      const address = email();
+      const reader = await signUp(address, there);
+      await service.confirm(reader, await waitingId(address));
+      await signUp(address, here);
+      expect(await runsOf(id)).toEqual([]);
+      await service.confirm(reader, await waitingId(address));
+      expect(await runsOf(id)).toEqual([reader]);
+    });
+
+    it.each(['once', 'every_trigger'] as const)('starts nobody again who withdraws the consent and gives it anew (%s)', async (reentryPolicy) => {
+      const id = await activeAutomation('all', [], { salesChannelId: here, reentryPolicy });
+      const address = email();
+      const reader = await signUp(address, here);
+      await signUp(address, there);
+      await step(0);
+      expect(await statusOf(id)).toEqual(['completed']);
+      await withdraw(reader, here);
+      await signUp(address, here);
+      expect(await statusOf(id)).toEqual(['completed']);
+    });
+
+    it.each(['completed', 'cancelled', 'expired', 'active'] as const)(
+      'starts nobody again who was in it before, whatever their consent (%s)',
+      async (status) => {
+        const id = await activeAutomation('all', [], { salesChannelId: here, reentryPolicy: 'every_trigger' });
+        const address = email();
+        const reader = await signUp(address, there);
+        db.em().create(NewsletterAutomationRun, { automationId: id, subscriberId: reader, status });
+        await db.em().flush();
+        await signUp(address, here);
+        expect(await statusOf(id)).toEqual([status]);
+      },
+    );
+
+    it('starts nobody without a new consent in the channel', async () => {
+      const address = [email(), email()] as const;
+      await signUp(address[0], there);
+      await signUp(address[1], here);
+      const id = await activeAutomation('all', [], { salesChannelId: here });
+      // Neither the consent they had before, nor another one elsewhere, is a new match.
+      await signUp(address[0], there);
+      await signUp(address[1], here);
+      await signUp(address[1], there);
+      expect(await runsOf(id)).toEqual([]);
+    });
+
+    it('is not opened by an operator, who enters many at a time', async () => {
+      const id = await activeAutomation('all', [], { salesChannelId: here });
+      const address = email();
+      const reader = await signUp(address, there);
+      await signUp(address, here, { entry: 'operator' });
+      const [{ n }] = (await db.em().execute(
+        `select count(*)::int as n from newsletter_subscriber_consents where subscriber_id = ? and sales_channel_id = ?`,
+        [reader, here],
+      )) as [{ n: number }];
+      expect(n).toBe(1);
+      expect(await runsOf(id)).toEqual([]);
+    });
+
+    it('asks again before each e-mail, and ends the run of one who no longer passes', async () => {
+      const id = await activeAutomation('all', [], { salesChannelId: here, steps: [STEPS[0]!, STEPS[0]!] });
+      const address = email();
+      const reader = await signUp(address, here);
+      await signUp(address, there);
+      await step(0);
+      expect(provider.sent).toHaveLength(1);
+      await withdraw(reader, here);
+      await step(1);
+      expect(provider.sent).toHaveLength(1);
+      expect(await statusOf(id)).toEqual(['cancelled']);
+      expect((await automations.get(id)).runs).toMatchObject({ active: 0, cancelled: 1 });
+    });
+
+    it('does not count them among those who get their next message on activation', async () => {
+      const id = await activeAutomation('all', [], { salesChannelId: here });
+      const address = email();
+      const reader = await signUp(address, here);
+      await signUp(address, there);
+      await signUp(email(), here);
+      const { version } = await automations.get(id);
+      expect((await automations.pause(id, version)).sendsOnActivation).toBe(2);
+      await withdraw(reader, here);
+      expect((await automations.get(id)).sendsOnActivation).toBe(1);
+    });
+
+    it('takes only a channel the platform has, and `null` takes it off', async () => {
+      const unknown = { statusCode: 422, code: 'VALIDATION_FAILED', details: [{ path: 'salesChannelId', issue: 'unknown_channel' }] };
+      const draft = { name: 'A', triggerType: 'all' as const, language: 'en-US', reentryPolicy: 'once' as const, steps: STEPS };
+      await expect(automations.create({ ...draft, salesChannelId: randomUUID() })).rejects.toMatchObject(unknown);
+      const { id } = await automations.create({ ...draft, salesChannelId: here });
+      await expect(automations.update(id, { expectedVersion: 1, salesChannelId: randomUUID() })).rejects.toMatchObject(unknown);
+      await db.em().nativeDelete(SalesChannel, { id: here });
+      expect(await automations.update(id, { expectedVersion: 1, name: 'B', salesChannelId: here })).toMatchObject({ salesChannelId: here });
+      expect(await automations.update(id, { expectedVersion: 2, salesChannelId: null })).toMatchObject({ salesChannelId: null });
+    });
   });
 });

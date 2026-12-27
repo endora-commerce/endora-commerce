@@ -247,6 +247,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
 
   const automations = new NewsletterAutomationService({
     emFactory: options.emFactory,
+    audience,
     content,
     optIn,
     links,
@@ -303,6 +304,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     // through this module's own routes, which the lifecycle gates, so a
     // switched-off newsletter enrols nobody.
     enrolAutomations: (transition) => automations.enrolMatching(transition),
+    automationsClosedTo: (subscriberId) => automations.closedTo(subscriberId),
     consentCatalog,
   });
 

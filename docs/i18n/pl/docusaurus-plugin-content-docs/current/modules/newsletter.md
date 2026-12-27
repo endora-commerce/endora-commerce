@@ -74,7 +74,7 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   kanału, który usunięto lub wyłączono; jeśli stanie się to po zaplanowaniu, nic nie zostanie wysłane,
   kampania skończy ze statusem **Nieudana**, a jej strona poda powód. Gdy o swojej godzinie nikt już nie spełnia
   filtrów, kampania kończy jako **Wysłana** bez żadnego e-maila, a jej strona o tym mówi. Tuż przed każdym e-mailem zgoda i filtry
-  są sprawdzane jeszcze raz. Automatyzacje nie sprawdzają ani jednego, ani drugiego.
+  są sprawdzane jeszcze raz.
 - **Automatyzacja** — liniowa sekwencja kroków `send` / `wait N days`, uruchamiana dla odbiorców
   all / tag / tag-list. Kroki wysyłki korzystają z tego samego edytora e-maili. Model kroków
   zaprojektowano tak, by później można było dodać rozgałęzienia warunkowe bez przebudowy.
@@ -85,6 +85,20 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
     potwierdził zapisu, nie jest zapisywany.
   - `tag` / `tag_list` — gdy aktywny subskrybent ma jeden z tagów warunku (dowolny z nich): przy
     aktywacji z już nadanym tagiem albo gdy kolejny zapis dodaje ten tag.
+
+  **Kanał sprzedaży** na karcie *Wyzwalacz* to kanał, w którego imieniu pisze automatyzacja: jej
+  e-maile mają jego branding, a subskrybent, którego wszystkie aktywne zgody marketingowe dano w innych
+  kanałach sprzedaży, nie wchodzi do niej ani nie dostaje z niej kolejnego e-maila. Bez kanału liczy się
+  kanał domyślny; sklep z jednym kanałem nie ma tu czego wybierać. Zgoda jest sprawdzana jeszcze raz tuż
+  przed każdym e-mailem, a gdy już na niego nie pozwala, przebieg subskrybenta się kończy. Do subskrybenta
+  bez zapisanej zgody marketingowej albo ze zgodą, której kanał nie jest znany, automatyzacja pisze.
+  Filtrów kampanii tu nie ma: język subskrybenta nie jest sprawdzany.
+
+  Aktywny subskrybent, który dotąd dał zgodę tylko w innych kanałach, a później zapisze się w kanale
+  sprzedaży automatyzacji, wtedy nowo spełnia jej warunek: `all` go zapisuje, a `tag` / `tag_list` wtedy,
+  gdy ma jeden z tagów. Sklep z osobną automatyzacją powitalną w każdym kanale wita go więc w każdym
+  z nich. Kto był już w automatyzacji, nie wejdzie w ten sposób do niej ponownie, bez względu na ustawienie
+  ponownego uruchomienia, a zgoda wpisana przez operatora sama niczego nie uruchamia.
 
   Aktywacja automatyzacji **nie** zapisuje subskrybentów, którzy już spełniają jej warunek —
   zapisywani są tylko ci, którzy spełnią go od tej chwili. Ponowne wysłanie formularza bez żadnej
@@ -125,7 +139,7 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   dni nie jest już wysyłany: przebieg tego subskrybenta się kończy, a przy ustawieniu **raz na
   subskrybenta** nie wchodzi on ponownie. Czas wstrzymania się nie liczy. Sekcja **Subskrybenci w tej
   automatyzacji** na stronie automatyzacji pokazuje, ile przebiegów czeka, zostało ukończonych,
-  skończyło się, bo subskrybent opuścił newsletter, albo skończyło się w ten sposób. Obok **Aktywuj**
+  skończyło się, bo do subskrybenta nie wolno już pisać, albo skończyło się w ten sposób. Obok **Aktywuj**
   przy wstrzymanej automatyzacji widać, ilu subskrybentów od razu dostanie kolejną wiadomość.
 
   Każdy krok ma `id`, więc kroki wstrzymanej automatyzacji można zmieniać i nikt nie traci swojego

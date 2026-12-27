@@ -133,6 +133,8 @@ export interface SubscriberServiceDeps {
    * Absent, nothing is enrolled.
    */
   enrolAutomations?: (transition: SubscriberEnrolmentTransition) => Promise<unknown>;
+  /** The automations a sign-up could open to a subscriber (issue #3590) — `NewsletterAutomationService.closedTo`. */
+  automationsClosedTo?: (subscriberId: string) => Promise<string[]>;
   /**
    * Feature 196 — resolves a submission's consents for its channel and
    * language (`specs/196-newsletter-consents/` research R-6). Required: a
@@ -296,6 +298,8 @@ export class NewsletterSubscriberService {
     const tagIdsBefore = existing
       ? (await em.find(NewsletterSubscriberTag, { subscriberId: existing.id })).map((link) => link.tagId)
       : [];
+    // Only the person's own sign-up opens an automation: an operator's entries, however many, start none by it.
+    const closedBefore = existing && input.entry !== 'operator' ? await this.#closedTo(existing.id) : [];
     const { subscriber, applied, confirmation } = await this.deps.commandBus.run(
       makeSubscribeSubscriberCommand({
         subscriberId: existing?.id ?? randomUUID(),
@@ -317,7 +321,7 @@ export class NewsletterSubscriberService {
     // A sign-up that waits for its link has subscribed nobody to anything yet:
     // `confirm` enrols the address and emits the event.
     if (applied) {
-      await this.#enrol({ ...subscriber, tagIdsBefore });
+      await this.#enrol({ ...subscriber, tagIdsBefore, closedBefore });
       this.#emitSubscribed(subscriber, email);
     }
 
@@ -347,11 +351,12 @@ export class NewsletterSubscriberService {
       subscriber.status === 'active'
         ? (await em.find(NewsletterSubscriberTag, { subscriberId })).map((link) => link.tagId)
         : null;
+    const closedBefore = await this.#closedTo(subscriberId);
     const { subscriber: confirmed, applied } = await this.deps.commandBus.run(
       makeConfirmSubscriberCommand({ subscriberId, signupId }),
     );
     if (!applied) return { ok: confirmed.status === 'active' };
-    await this.#enrol({ ...confirmed, tagIdsBefore: tagIdsBefore ?? confirmed.tagIds });
+    await this.#enrol({ ...confirmed, tagIdsBefore: tagIdsBefore ?? confirmed.tagIds, closedBefore });
     // A subscriber who was pending had the event with the sign-up.
     if (confirmed.previousStatus === 'active') this.#emitSubscribed(confirmed, subscriber.email);
     return { ok: true };
@@ -361,13 +366,28 @@ export class NewsletterSubscriberService {
     this.deps.emitEvent?.('newsletter.subscribed.v1', { subscriberId, email, status });
   }
 
+  /** A failure to ask is named and does not stop the sign-up, as one to enrol does not. */
+  async #closedTo(subscriberId: string): Promise<string[]> {
+    try {
+      return (await this.deps.automationsClosedTo?.(subscriberId)) ?? [];
+    } catch (err) {
+      console.warn('[newsletter] the automations a sign-up could open were not read', {
+        subscriberId,
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return [];
+    }
+  }
+
   /**
    * Automation enrolment after a committed subscribe or confirmation (issue
    * #1833). The subscriber write has already committed, so a failure to enrol
    * is named and does not turn the visitor's successful sign-up into an
    * error — the same treatment as the confirmation e-mail.
    */
-  async #enrol(written: NewsletterSubscriberHookData & { tagIdsBefore: readonly string[] }): Promise<void> {
+  async #enrol(
+    written: NewsletterSubscriberHookData & Pick<SubscriberEnrolmentTransition, 'tagIdsBefore' | 'closedBefore'>,
+  ): Promise<void> {
     if (!this.deps.enrolAutomations) return;
     try {
       await this.deps.enrolAutomations({
@@ -376,6 +396,7 @@ export class NewsletterSubscriberService {
         status: written.status,
         tagIdsBefore: written.tagIdsBefore,
         tagIdsAfter: written.tagIds,
+        closedBefore: written.closedBefore,
       });
     } catch (err) {
       console.warn('[newsletter] automation enrolment failed after a committed subscriber write', {
