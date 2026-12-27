@@ -26,7 +26,8 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   wyborem odbiorców.
 - **Zgoda (opt-in)** — ustawiana dla każdego kanału sprzedaży w `newsletter.opt_in_mode`
   (`single` | `double`). Podwójna zgoda wysyła podpisany link potwierdzający o ograniczonej
-  ważności; niepotwierdzeni subskrybenci `pending` wygasają po `newsletter.confirm_ttl_hours`.
+  ważności, który wygasa po `newsletter.confirm_ttl_hours`; po wygaśnięciu linku subskrybent
+  pozostaje oczekujący (`pending`).
 - **Tagi i pola niestandardowe** — definiuje je operator; tagi decydują o odbiorcach kampanii i
   uruchamiają automatyzacje, a pola niestandardowe uzupełniają dane subskrybentów (ustawiane przez
   API, panel administracyjny lub formularz zapisu) i służą jako kryteria automatyzacji. Wartość
@@ -257,10 +258,10 @@ serwer odrzucił na stałe (status SMTP 5xx). Nie wysyła nic, jeśli zapis
 w tym czasie potwierdzono, zakończono albo zastąpiono nowym. Kupujący, do którego e-mail mimo to nie
 dotarł, zapisuje się ponownie. Bez Redisa e-mail próbuje wysłać API, jeden raz.
 
-Codzienne zadanie porządkowe usuwa znaczniki czasu wysłania potwierdzenia starsze niż 24 godziny.
-Usuwa też propozycję zapisu po upływie zapisanego terminu ważności linku potwierdzającego. Oczekujący
-subskrybent zachowuje ten sam identyfikator zapisu, więc porządkowanie go nie zastępuje. Starsze
-propozycje bez zapisanego terminu ważności pozostają bez zmian.
+Codzienne zadanie porządkowe usuwa znaczniki czasu wysłania potwierdzenia, które mają co najmniej
+24 godziny. Czyści propozycję zapisu tylko wtedy, gdy zapisano termin ważności linku potwierdzającego
+i ten termin upłynął. Oczekujący subskrybent pozostaje w stanie `pending` i zachowuje ten sam
+identyfikator zapisu. Propozycje bez zapisanego terminu ważności pozostają bez zmian.
 
 Adres dodany przez operatora przez `POST /api/v1/admin/newsletter/subscribers` nie wymaga
 drugiego potwierdzenia, jeśli raz go potwierdzono.

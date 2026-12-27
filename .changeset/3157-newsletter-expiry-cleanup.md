@@ -2,4 +2,4 @@
 '@endora-commerce/mod-newsletter': patch
 ---
 
-Daily newsletter maintenance now clears expired signup proposals and trims confirmation-send timestamps older than 24 hours. Pending signups keep their ID, and proposals without a recorded expiry remain unchanged.
+Daily newsletter maintenance clears proposals only after their recorded confirmation-link expiry, keeps pending signups and their IDs, and leaves proposals without a stored expiry untouched. It removes confirmation-send timestamps aged 24 hours or more.

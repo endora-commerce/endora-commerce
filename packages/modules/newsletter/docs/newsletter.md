@@ -25,9 +25,9 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   (unsubscribe / bounce / complaint), keyed by email, survives deletion and
   overrides all targeting.
 - **Opt-in** — per Sales Channel via Settings `newsletter.opt_in_mode`
-  (`single` | `double`). Double opt-in issues a signed, TTL-bounded confirmation
-  link; unconfirmed `pending` subscribers expire after
-  `newsletter.confirm_ttl_hours`.
+  (`single` | `double`). Double opt-in issues a signed confirmation link that
+  expires after `newsletter.confirm_ttl_hours`; the subscriber remains pending
+  when the link expires.
 - **Tags & custom fields** — operator-defined; tags drive campaign targeting and
   automation triggers, custom fields enrich subscribers (set via API, Admin UI,
   or signup) and feed automation criteria. A custom-field value is stored only
@@ -282,10 +282,10 @@ again. It sends nothing for a signup that was confirmed, ended or replaced in th
 meantime. A buyer who still does not get the e-mail signs up again. Without Redis
 the e-mail is tried once, by the API.
 
-The daily maintenance pass removes confirmation-send timestamps older than 24
-hours. It also clears a signup proposal after its recorded confirmation-link
-expiry has passed. A pending subscriber keeps the same signup ID, so cleanup
-does not replace the signup. Older proposals without a stored expiry are left
+The daily maintenance pass removes confirmation-send timestamps aged 24 hours
+or more. It clears a signup proposal only when the proposal has a recorded
+confirmation-link expiry and that expiry has passed. A pending subscriber stays
+pending and keeps the same signup ID. Proposals without a stored expiry are left
 untouched.
 
 An address an operator adds through `POST /api/v1/admin/newsletter/subscribers`
