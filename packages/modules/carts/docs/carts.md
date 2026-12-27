@@ -98,9 +98,10 @@ so a `pending` cart was always submitted from `not_required`.
 A change and a decision about the same cart wait for each other: whether the
 change moves the approval is decided on the cart as it is when it is written. A
 cart approved a moment earlier goes back to `pending`, and an approval that waited
-for a change is refused, because the cart is no longer `pending`. If an order was
-placed from the cart, or it was rejected, in the meantime, the change is refused
-with `409 VERSION_CONFLICT` and nothing is saved.
+for a change is refused, because the cart is no longer `pending`. Once an order has
+closed the cart, or it was rejected, a product being added goes into the buyer's
+next cart; every other change is refused with `409 VERSION_CONFLICT` and nothing is
+saved.
 
 ### Approval by role
 
@@ -378,18 +379,21 @@ price for the line's **current** quantity:
   `taxes` module) for the product's tax class, the organization's VAT status
   and its registered country — 0 % for a VAT-exempt or reverse-charge
   organization — and the VAT is worked out **per rate, on the sum of the line
-  nets at that rate, rounded half-up once**; gross = net + VAT. The discount
-  comes off the gross. `vat` carries one row per rate (`taxRate`, `net`, `vat`,
-  `gross`), `vatTotal`, `subtotalGross` and `grandTotalGross`; each line
+  nets at that rate, rounded half-up once**; gross = net + VAT. `vat`
+  carries one row per rate (`taxRate`, `net`, `vat`, `gross`) and `vatTotal`, of
+  the goods before the discount, and `subtotalGross`, `discountNet` and
+  `grandTotalGross`; each line
   carries its `taxRate` and `lineGross`, its own rounding of its gross, which
   is informational — the line grosses can add up to a cent more or less than
   the total. The storefront shows these figures and computes no VAT of its own;
   where the read carries none (`vat: null`), it shows net amounts.
-- **`grandTotal` is a net figure**: `subtotal − discount`, never below zero.
-  The discount is a gross amount, taken off untaxed, as the order and the
-  invoice book it (one 0 % discount line). Where the discount is larger than
-  the net subtotal — a fixed amount is capped at the gross — `grandTotal` reads
-  0. What the buyer pays is `vat.grandTotalGross`.
+- **`grandTotal` is a net figure**: the goods' net after the discount,
+  `subtotal − vat.discountNet`. `discount.amount` is gross, what the coupon or
+  promotion promises; `vat.discountNet` is what it takes off the net, because
+  the discount lowers the goods' VAT as on the order. What the buyer pays is
+  `vat.grandTotalGross`, `vat.subtotalGross − discount.amount`. The cart page
+  shows the discount net to a buyer who sees net prices, with the coupon's
+  gross amount beside its code, and gross to one who sees gross prices.
 - **The cart's VAT is an estimate until checkout; placement is the authority.**
   The cart resolves its rates for the organization's **registered country**,
   because no billing address has been chosen yet. Placement resolves them for

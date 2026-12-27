@@ -125,6 +125,17 @@ export function UnfinishedSettlementCard({
           )}
           <dt className="text-muted-foreground">{tr('detail.unfinishedSettlement.total')}</dt>
           <dd className="font-medium tabular-nums">{money(decision.totalRefundAmount)}</dd>
+          {decision.creditDebt && (
+            <>
+              <dt className="text-muted-foreground">{tr('detail.creditDebt.label')}</dt>
+              <dd>
+                {tr(`detail.creditDebt.done.${decision.resolutionType}`, {
+                  lowered: money(decision.creditDebt.lowered),
+                  rest: money(decision.creditDebt.rest),
+                })}
+              </dd>
+            </>
+          )}
           <dt className="text-muted-foreground">{t('returns.detail.correctiveInvoice.title')}</dt>
           <dd>{tr(`detail.unfinishedSettlement.correction.${decision.createCorrectiveInvoice ? 'yes' : 'no'}`)}</dd>
         </dl>

@@ -31,6 +31,7 @@ import {
   type EngagementTrackingSwitches,
   type NewsletterTrackingLinks,
 } from './engagement-tracking.js';
+import { unsubscribeHeaders } from './unsubscribe-headers.js';
 
 /** What a campaign send needs to add the open pixel and the click redirects. */
 export interface CampaignEngagementTracking {
@@ -276,7 +277,7 @@ export class NewsletterCampaignDispatchService {
         html,
         text: rendered.text,
         messageId: record.id,
-        headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>` },
+        headers: unsubscribeHeaders(unsubscribeUrl),
       },
     };
   }

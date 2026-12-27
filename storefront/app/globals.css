@@ -948,11 +948,29 @@
   .b2b-account__nav { @apply flex flex-col gap-[2px]; }
   .b2b-account__nav a { @apply rounded-sm px-[12px] py-[8px] text-[13px] text-fg-soft; }
   .b2b-account__nav a:hover { @apply bg-surface-alt; }
+  .b2b-account__nav a[aria-current] { @apply bg-surface-alt font-semibold text-fg; }
+  /* Issue #3224 — on a phone, where the menu stands above the page, its links are
+     folded behind this button; the same width at which `.b2b-account` is one column. */
+  .b2b-account__menu { @apply flex flex-col gap-[2px] max-[720px]:hidden; }
+  .b2b-account__menu[data-open='true'] { @apply max-[720px]:flex; }
+  .b2b-account__menu a { @apply max-[720px]:flex max-[720px]:min-h-touch max-[720px]:items-center max-[720px]:text-[14px]; }
+  .b2b-account__menu .b2b-account__logout { @apply max-[720px]:min-h-touch; }
+  .b2b-account__menu-toggle { @apply mt-2 hidden min-h-touch w-full cursor-pointer items-center justify-between gap-3 rounded-md border border-line-strong bg-surface px-[12px] py-[8px] text-left text-[14px] font-medium text-fg max-[720px]:flex; }
+  .b2b-account__menu-toggle:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
+  /* The button needs script; without it the links stay in view. */
+  @media (scripting: none) {
+    .b2b-account__menu { @apply max-[720px]:flex; }
+    .b2b-account__menu-toggle { @apply max-[720px]:hidden; }
+  }
+  .b2b-account__menu-current { @apply block text-[13px] font-normal text-muted [overflow-wrap:anywhere]; }
   .b2b-account__logout { @apply mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-line bg-surface-alt px-[12px] py-[8px] text-center text-[13px] font-medium text-fg-soft transition-[background-color,border-color,color] duration-150; }
   .b2b-account__logout:hover { @apply border-line-strong bg-surface text-[color:var(--ink-900)]; }
   .b2b-account__logout:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
   .b2b-account__panel { @apply rounded-lg border border-line bg-surface p-[22px]; }
-  .b2b-account__panel h2 { @apply mt-0; }
+  /* Issue #3224 — a page's own heading, then its sections: each level a step smaller. */
+  .b2b-account__panel h1 { @apply text-[24px]; }
+  .b2b-account__panel h2 { @apply mt-0 text-[18px]; }
+  .b2b-account__panel h3 { @apply text-[15px]; }
   /* `components/TableScroll.tsx`: a table wider than the screen scrolls inside its own frame. The
      ring is drawn inside the frame, which would clip it. */
   .table-scroll { @apply overflow-x-auto; }

@@ -78,6 +78,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 const { SettingsPage } = await import(
   '../../../../packages/modules/settings/src/admin/pages/SettingsPage'
 );
+const { adminSession, withSession } = await import('../../helpers/render-with-session');
 
 const bundle = passthroughBundle('settings', [
   'page.title',
@@ -97,9 +98,13 @@ const bundle = passthroughBundle('settings', [
 describe('SettingsPage — activation moved to /platform/modules', () => {
   it('renders the activation row as a pointer, not as a control', async () => {
     renderWithI18n(
-      <MemoryRouter>
-        <SettingsPage />
-      </MemoryRouter>,
+      // The screen reads the session for `settings:write` (issue #3238).
+      withSession(
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['*'] }) },
+      ),
       bundle,
     );
     await waitFor(() => expect(screen.getByText('Blog enabled')).toBeInTheDocument());

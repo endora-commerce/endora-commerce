@@ -48,7 +48,7 @@ export default async function OrganizationPage({
   const editable = customFields.filter((field) => field.editable);
   return (
     <>
-      <h2>{o.name}</h2>
+      <h1>{o.name}</h1>
       <TableScroll label={o.name}>
         <table className="b2b-account__table">
           <tbody>
@@ -81,7 +81,7 @@ export default async function OrganizationPage({
       </TableScroll>
       {customFields.length > 0 ? (
         <section aria-labelledby="organization-custom-fields">
-          <h3 id="organization-custom-fields">{t('account.organization.customFields.heading')}</h3>
+          <h2 id="organization-custom-fields">{t('account.organization.customFields.heading')}</h2>
           {saved ? (
             <p className="b2b-auth__success" role="status">
               {t('account.organization.customFields.saved')}

@@ -135,7 +135,7 @@ tags. *Create task* publishes it; *Save as draft* keeps it to yourself.
 anyone else already chosen off, and says whom. A task created here belongs to no
 record: a task of a project is added on the project's *Tasks* tab, into one of
 its stages. Started from a record's *Tasks* panel, the task is linked to that
-record, and *Back* returns to that record; once the task is created you are back
+record, which the form names if you may see it, and *Back* returns to that record; once the task is created you are back
 on the record, whose *Tasks* panel says which task was created and lists it (a
 draft opens instead, to be finished).
 Started from a task's *Add sub-task*, it is that task's sub-task.
@@ -283,8 +283,11 @@ tasks. Two tasks can be linked as **related**: the link shows on both and can
 be removed from either; it needs the permission to change both.
 
 **Linked records.** A task can be linked to up to twenty opportunities, orders
-and quote requests — each by somebody who may read it — besides the one
-record it may belong to. Linking a record twice keeps one link. A linked record
+and quote requests — each by somebody who may read it; a quote request by somebody
+who holds `rfqs:handle`, since `rfqs:read` reads one and does not link it — besides the
+one record it may belong to. On a quote request's *Tasks* panel, *Add task* is offered
+only with `rfqs:handle` for that reason; filtering the task list by a linked quote request is
+reading it, so `rfqs:read` is enough there. Linking a record twice keeps one link. A linked record
 you may not see, one that is gone, or one whose module is switched off is shown
 as *Unavailable record*; the link is kept, and shows the record again when its
 module is back.
@@ -391,7 +394,8 @@ are unique whatever their letter case, up to 64 characters. Deleting a tag asks
 for confirmation and removes it from every task that carries it; the deletion is
 recorded once, on the tag, with how many tasks carried it.
 
-**General** (`/tasks/settings/general`). The **time zone** in which
+**General** (`/tasks/settings/general`). The **time zone**, found by any part
+of its name (*new york*, *warsaw*), in which
 Tasks counts "today": when a task with a due date alone becomes overdue, when a
 reminder before such a date fires, and the hour of the daily digest.
 Changing it moves what was counted in the old zone within a minute or two: a
@@ -493,7 +497,7 @@ does not exist.
 | `PUT`, `DELETE /:id/relations/:otherId` | `tasks:write` on both | `204`, idempotent both ways. |
 | `POST /:id/links`; `DELETE /:id/links/:linkId` | `tasks:write` | `{ kind, id }` → `201` a new link, `200` the existing one; `422` `TASK_LINK_INVALID`. |
 | `GET`, `POST /:id/reminders`; `DELETE /:id/reminders/:reminderId` | `tasks:read` to list, `tasks:write` to add | `{ remindAt }` or `{ offsetMinutes }`, and `recipientIds`; `422` `TASK_REMINDER_INVALID`. Its creator, or a holder of `tasks:write`, removes one. |
-| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`, `records`: `tasks:read`) | The pickers: assignees, people to mention, the `@@` document list (groups `order`, `quote_request`, `task`, `opportunity`, `project`, each for its readers while its module is on), link targets (`?kind=` with `?q=`, or with `?id=` for one; empty for a kind the caller may not read), and projects with their stages. |
+| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`, `records`: `tasks:read`) | The pickers: assignees, people to mention, the `@@` document list (groups `order`, `quote_request`, `task`, `opportunity`, `project`, each for its readers while its module is on), link targets (`?kind=` with `?q=`, or with `?id=` for one; `?purpose=link`, the default, offers what the caller may link, `?purpose=filter` what the list may be filtered by, which is what the caller may read — for a quote request `rfqs:handle` and either `rfqs:read` or `rfqs:handle` respectively; empty for a kind the caller may not use so), and projects with their stages. |
 | `GET /lookups/context-filters` | `tasks:read` | The records whose tasks the list may be narrowed to: `?q=`, or `?contextType=` with `?contextId=` for one. The answer of `/lookups/contexts`, for what the caller may see rather than change, by the list's own visibility. |
 | `GET /lookups/people` | `tasks:read` | Whom the list may be filtered by: `?q=` (part of a name) or `?id=` (at most 20, not both) → `{ data: { id, name }[] }`, at most 20 — the creators and assignees of the tasks the caller may see. Never an e-mail address: somebody without a name gets a neutral label, and an id that is not among them is left out. |
 | `GET /custom-field-filters` | `tasks:read` | The task custom fields usable as list filters. |

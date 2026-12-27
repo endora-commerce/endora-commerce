@@ -15,6 +15,7 @@ export interface RoleEditorPermissionRow {
   label: string;
   owners: string[];
   requires?: string[];
+  requiresAnyOf?: string[][];
 }
 
 export interface PermissionGroup {

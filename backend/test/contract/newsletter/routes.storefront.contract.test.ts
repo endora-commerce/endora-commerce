@@ -170,6 +170,59 @@ describe('Newsletter storefront routes (feature 048)', () => {
       expect((await row(email)).status).toBe('pending');
     });
 
+    describe('the one-click unsubscribe of a mail program (issue #3175)', () => {
+      const FORM = 'application/x-www-form-urlencoded';
+      const MULTIPART =
+        '--b\r\nContent-Disposition: form-data; name="List-Unsubscribe"\r\n\r\nOne-Click\r\n--b--\r\n';
+      const address = (token: string) => `/api/v1/newsletter/unsubscribe?token=${encodeURIComponent(token)}`;
+      const press = (token: string, contentType = FORM, payload = 'List-Unsubscribe=One-Click') =>
+        h.app.inject({ method: 'POST', url: address(token), headers: { 'content-type': contentType }, payload });
+      const active = async (name: string) => {
+        const email = await signedUp(name);
+        await followConfirmationLink(h, email);
+        return { email, token: mint('unsubscribe', { id: (await row(email)).id }) };
+      };
+
+      it.each([
+        ['a form', FORM, 'List-Unsubscribe=One-Click'],
+        ['a multipart form', 'multipart/form-data; boundary=b', MULTIPART],
+      ])('ends the subscription for %s, and answers a repeat the same', async (_name, contentType, payload) => {
+        const { email, token } = await active(`one-click-${contentType.length}`);
+        const first = await press(token, contentType, payload);
+        expect(first.statusCode, first.body).toBe(200);
+        expect((await row(email)).status).toBe('unsubscribed');
+        const again = await press(token, contentType, payload);
+        expect([again.statusCode, again.body]).toEqual([200, first.body]);
+      });
+
+      it('answers an unknown and an expired link, and one of a deleted subscriber, as a valid one', async () => {
+        const { email, token } = await active('one-click-neutral');
+        const expired = new NewsletterTokenHelper(HARNESS_NEWSLETTER_TOKEN_SECRET).mint('unsubscribe', { id: (await row(email)).id }, -1);
+        const refused = [await press('not-a-token'), await press(expired), await press(mint('unsubscribe', { id: randomUUID() }))];
+        expect((await row(email)).status).toBe('active');
+        const valid = await press(token);
+        for (const answer of refused) expect([answer.statusCode, answer.body]).toEqual([valid.statusCode, valid.body]);
+      });
+
+      it('changes nothing when the same address is only opened', async () => {
+        const { email, token } = await active('one-click-get');
+        expect((await h.app.inject({ method: 'GET', url: address(token) })).statusCode).toBe(302);
+        expect((await row(email)).status).toBe('active');
+      });
+
+      it('writes neither the token nor the address of the person into the audit log', async () => {
+        const { email, token } = await active('one-click-audit');
+        const { id } = await row(email);
+        await press(token);
+        const rows = (await h.em().getConnection().execute('select * from audit_log_entries where object_id = ?', [id])) as Array<{
+          action: string;
+        }>;
+        expect(rows.map((entry) => entry.action)).toContain('newsletter_subscriber.unsubscribe');
+        expect(JSON.stringify(rows)).not.toContain(token);
+        expect(JSON.stringify(rows)).not.toContain(email);
+      });
+    });
+
     it('a click is counted', async () => {
       const email = await signedUp('signed-in-click');
       const { id } = await row(email);

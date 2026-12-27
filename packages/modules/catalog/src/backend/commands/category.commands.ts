@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -321,6 +322,12 @@ export function makeCreateCategoryCommand(
   });
 }
 
+/** The sorted custom-field keys whose value differs between two bags; `null` and absent are one. */
+function changedCustomFieldKeys(before: Readonly<Record<string, unknown>>, after: Readonly<Record<string, unknown>>): string[] {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].filter((key) => !isDeepStrictEqual(before[key] ?? null, after[key] ?? null)).sort();
+}
+
 /** {@link makeUpdateCategoryCommand}'s input. */
 export interface UpdateCategoryCommandInput {
   readonly categoryId: string;
@@ -419,9 +426,13 @@ export function makeUpdateCategoryCommand(
         }
         cat.mainImageAssetId = patch.mainImageAssetId;
       }
+      let changedCustomFields: string[] = [];
       if (input.customFields !== undefined) {
-        // A copy, so a merge that mutates its argument cannot rewrite the stored bag in place.
+        // Copies, so a merge that mutates its argument can rewrite neither the stored bag in place
+        // nor, at any depth, the values its answer is compared with.
+        const stored = structuredClone(cat.customFieldValues ?? {});
         cat.customFieldValues = await input.customFields({ ...(cat.customFieldValues ?? {}) });
+        changedCustomFields = changedCustomFieldKeys(stored, cat.customFieldValues ?? {});
       }
       await em.flush();
       const after = {
@@ -431,7 +442,10 @@ export function makeUpdateCategoryCommand(
         sortOrder: cat.sortOrder,
         isActive: cat.isActive,
       };
-      if (!effects) return { result: cat, before, after };
+      // Issue #1972 — a write of custom-field values alone leaves the columns equal, so the entry
+      // names the fields that changed (`specs/conventions/audit-state.md`: names, never values).
+      const named = changedCustomFields.length > 0 ? { changedCustomFields } : {};
+      if (!effects) return { result: cat, before, after: { ...after, ...named } };
       // Feature 214 (data-model §6) — a key write records the key lists and names what changed.
       const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
         (field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]),
@@ -440,7 +454,7 @@ export function makeUpdateCategoryCommand(
       return {
         result: cat,
         before: { ...before, urlKeys: effects.before.urlKeys },
-        after: { ...after, urlKeys: effects.after.urlKeys, changedFields: changedFields.sort(), ...confirmedShadowsOf(options) },
+        after: { ...after, urlKeys: effects.after.urlKeys, changedFields: changedFields.sort(), ...named, ...confirmedShadowsOf(options) },
       };
     },
     // Feature 068 — the subtree's products carry this category's slug and

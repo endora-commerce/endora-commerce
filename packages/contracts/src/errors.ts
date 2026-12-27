@@ -107,6 +107,8 @@ export const ERROR_CODES = {
   URL_KEY_TAKEN: 'URL_KEY_TAKEN',
   URL_KEY_REDIRECT_TAKEOVER_REQUIRED: 'URL_KEY_REDIRECT_TAKEOVER_REQUIRED',
   URL_REDIRECT_NOT_FOUND: 'URL_REDIRECT_NOT_FOUND',
+  // Issue #3268 — a sales channel's new language would give two products one address there.
+  CHANNEL_LANGUAGE_URL_KEY_CONFLICTS: 'CHANNEL_LANGUAGE_URL_KEY_CONFLICTS',
 
   // Catalog 174 — the three-level scope model and the one write encoding (owned by `catalog`)
   FIELD_NOT_AT_SCOPE: 'FIELD_NOT_AT_SCOPE',
@@ -749,6 +751,13 @@ export const ERROR_CODES = {
    * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
    */
   RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
+  /**
+   * 422 — issue #3395: the request expects a refund to pay out another amount
+   * than the customer has paid of the return's value. The rest of it lowers what
+   * is still owed for the order on a credit limit. `requested`, `payable`,
+   * `lowered`, `currency`.
+   */
+  RETURN_PAYOUT_MISMATCH: 'RETURN_PAYOUT_MISMATCH',
   /**
    * 409 — issue #2787: the case's correction cannot be issued by the platform,
    * because the order's VAT invoice was issued before 0.117.0 without the line

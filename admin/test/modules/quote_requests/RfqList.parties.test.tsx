@@ -27,7 +27,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
   return {
     ...actual,
-    useAuth: () => ({ me: { role: { code: 'platform_admin' } } }),
+    useAuth: () => ({ me: { role: { code: 'platform_admin' } }, hasPermission: () => true }),
     apiClient: {
       get: (...args: unknown[]) => api.get(...args),
       post: (...args: unknown[]) => api.post(...args),

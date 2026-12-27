@@ -312,7 +312,7 @@ describe('no member override: the response and its ETag are what they were (T065
 
   for (const fixture of FIXTURES) {
     it(fixture.name, async () => {
-      const registry = new FormRegistry({ operatorLayer: () => ({ listAll: () => Promise.resolve(fixture.rows) }) });
+      const registry = new FormRegistry({ permissionChecker: () => undefined, operatorLayer: () => ({ listAll: () => Promise.resolve(fixture.rows) }) });
       const { writers: _writers, formats: _formats, ...input } = sealInput(fixture.overrides);
       registry.seal(input);
       const { response, etag } = await registry.effectiveForms();

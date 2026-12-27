@@ -255,7 +255,9 @@ not finish.
 **For engineers.** The route reads its parameters with `parseListingFilterQuery`, as the listing
 and the facet counts do. `CatalogQueryService.prepareProductCount` builds the count. It is
 `count(*)` over the listing's own narrowing, with the availability condition in its joined form
-(`product-availability.sql.ts`), because it reads every matching row. `ProductCountCache`
+(`product-availability.sql.ts`), because it reads every matching row. With an attribute
+filter the products are narrowed first, in a part of the statement of its own, because Postgres
+otherwise chooses a join that takes seconds in a large catalogue. `ProductCountCache`
 (`src/backend/services/product-count-cache.ts`) keeps it in Redis under
 `b2b:catalog:product-count:v1:<sha-256>`. The hash is taken over the channel, the language, the
 audience, the sorted category ids and the sorted attribute filters. Concurrent requests for a
@@ -967,8 +969,9 @@ The outbox row carries `productId` and `changedFields` only, never a value. A
 product belongs to no Organization, so its handler runs in system scope.
 
 - **A `product.update` that changes nothing** still commits the product's
-  editor version, so its hooks run once with `changedFields: []`, and an
-  `afterCommit` handler gets a row with `changedFields: []`. The two scoped
+  editor version, so its `beforeCommit` hooks run once with
+  `changedFields: []`. An `afterCommit` handler is told only when such a hook
+  noted a write of its own. The two scoped
   writes roll a write that changes nothing back, and their hooks do not run.
 - **A bulk edit is not hookable.** Each product a bulk edit writes, on the
   inline and the queued path, runs as `product.bulk_update.item` (a restore from

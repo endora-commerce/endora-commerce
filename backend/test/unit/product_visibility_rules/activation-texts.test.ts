@@ -20,8 +20,8 @@ import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifest
  */
 
 const ON = {
-  en: 'Switching it on applies at once: a role that handles quote requests and is not mapped sees no products until it is mapped.',
-  pl: 'Włączenie działa od razu: rola obsługująca zapytania ofertowe, która nie ma przypisania, nie widzi żadnych produktów, dopóki nie zostanie przypisana.',
+  en: 'Switching it on applies at once: a role that views or handles quote requests and is not mapped sees no products until it is mapped.',
+  pl: 'Włączenie działa od razu: rola oglądająca lub obsługująca zapytania ofertowe, która nie ma przypisania, nie widzi żadnych produktów, dopóki nie zostanie przypisana.',
 } as const;
 
 const OFF = {

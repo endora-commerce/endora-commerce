@@ -61,6 +61,7 @@ import { CorrectiveInvoiceProvider } from './services/corrective-invoice.js';
 import { ErpSaleDocumentWritePortService } from './services/erp-sale-document-write-port.js';
 import { InvoicePdfBlockRegistry } from './services/invoice-pdf-block-registry.js';
 import { InvoiceAttachmentFetchRegistry } from './services/invoice-attachment-fetch-registry.js';
+import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
 import { InvoicePlacementApplyService } from './services/invoice-placement-apply-port.js';
 import { InvoiceCopyHostService } from './services/invoice-copy-host.service.js';
 import { IssuedCorrectionReadService } from './services/issued-correction-read-port.js';
@@ -453,7 +454,17 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<InvoicePlacementApplyPort>(
     'invoicePlacementApplyPort',
-    ctx.asFunction(() => new InvoicePlacementApplyService()).singleton(),
+    ctx
+      .asFunction(() => 
+        new InvoicePlacementApplyService(
+          { translate },
+          createInvoiceLanguagesResolver(
+            lazyPort<InvoicesModuleOptions['settingsService']>(ctx, 'settingsReadPort'),
+            (order) => lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort').languageOf(order),
+          ),
+        ),
+      )
+      .singleton(),
   );
 
   /**
@@ -503,6 +514,7 @@ export function registerModule(ctx: ModuleContext): void {
             },
             // A line is named in the languages of the invoice it corrects (issues #885, #2556).
             { translate },
+            lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
           ),
       )
       .singleton(),

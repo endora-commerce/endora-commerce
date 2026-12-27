@@ -4,8 +4,7 @@ import {
   cartLineAmount,
   cartShortfall,
   cartSubtotal,
-  cartTotalAfterDiscount,
-  cartTotalGross,
+  cartTotals,
   cartTotalsByCart,
   cartVatMoney,
 } from './cart-money.js';
@@ -28,11 +27,6 @@ describe('cart money', () => {
       { unitPrice: '0.20', quantity: 1 },
     ])).toBe('0.30');
     expect(cartSubtotal([])).toBe('0.00');
-  });
-
-  it('subtracts a discount and never goes below zero', () => {
-    expect(cartTotalAfterDiscount('0.30', 0.1)).toBe(0.2);
-    expect(cartTotalAfterDiscount('5.00', 7.5)).toBe(0);
   });
 
   it('answers what is missing to a minimum, exactly, or null when the minimum is met', () => {
@@ -69,29 +63,30 @@ describe('cartGoodsGross', () => {
   });
 });
 
-/** Issue #1396 — the admin cart detail's gross total beside its net one. */
-describe('cartTotalGross', () => {
-  it('is the gross per rate on the net sum, less the discount, never below zero', () => {
+/** Issues #1396, #926 — the admin cart detail's totals after the discount. */
+describe('cartTotals', () => {
+  it('is the net and the gross after the discount, never below zero', () => {
     const lines = [
       { unitPrice: '29.50', quantity: 2, taxRate: 0.23 },
       { unitPrice: '10.00', quantity: 1, taxRate: 0.08 },
     ];
     // 72.57 + 10.80 = 83.37.
-    expect(cartTotalGross(lines, 0)).toBe(83.37);
-    expect(cartTotalGross(lines, '3.37')).toBe(80);
-    expect(cartTotalGross(lines, 500)).toBe(0);
+    expect(cartTotals(lines, 0)).toEqual({ net: 69, gross: 83.37 });
+    expect(cartTotals(lines, 83.37)).toEqual({ net: 0, gross: 0 });
+    expect(cartTotals(lines, 500)).toEqual({ net: 0, gross: 0 });
+    expect(cartTotals(lines, 10.8, [0, 10.8])).toEqual({ net: 59, gross: 72.57 });
   });
 
-  it('is null when a line rate is unresolved', () => {
+  it('answers no gross when a line rate is unresolved', () => {
     expect(
-      cartTotalGross(
+      cartTotals(
         [
           { unitPrice: '29.50', quantity: 1, taxRate: 0.23 },
           { unitPrice: '10.00', quantity: 1, taxRate: undefined },
         ],
         0,
       ),
-    ).toBeNull();
+    ).toEqual({ net: 39.5, gross: null });
   });
 });
 
@@ -145,12 +140,25 @@ describe('cart VAT per rate', () => {
     expect(36.29 + 20.3).not.toBe(56.58);
   });
 
-  it('subtracts the discount from the gross, untaxed, as the order does', () => {
-    expect(cartVatMoney(MIXED, '5.00').grandTotalGross).toBe(91.9);
-    expect(cartVatMoney(MIXED, 0.1).grandTotalGross).toBe(96.8);
+  it('takes the discount off the lines, so the net and the VAT fall with it (issue #926)', () => {
+    const lines = [
+      { unitPrice: '100.00', quantity: 1, taxRate: 0.23 },
+      { unitPrice: '50.00', quantity: 1, taxRate: 0.05 },
+    ];
+    // The goods' rows stay before the discount.
+    expect(cartVatMoney(lines, 17.55)).toMatchObject({ vatTotal: 25.5, subtotalGross: 175.5, discountNet: 15, grandTotalNet: 135, grandTotalGross: 157.95 });
+    expect(cartVatMoney(lines, 52.5, [0, 52.5])).toMatchObject({ discountNet: 50, grandTotalNet: 100, grandTotalGross: 123 });
+    expect(cartVatMoney(lines, 500)).toMatchObject({ discountNet: 150, grandTotalNet: 0, grandTotalGross: 0 });
+  });
+
+  it('adds up in gross where no net gives a rate’s gross', () => {
+    for (let discount = 0; discount < 300; discount += 1) {
+      const vat = cartVatMoney([{ unitPrice: '100.00', quantity: 1, taxRate: 0.23 }], discount / 100);
+      expect(Math.round((vat.subtotalGross - discount / 100) * 100)).toBe(Math.round(vat.grandTotalGross * 100));
+    }
   });
 
   it('answers no rows and zero totals for no lines', () => {
-    expect(cartVatMoney([], 0)).toEqual({ rows: [], lines: [], vatTotal: 0, subtotalGross: 0, grandTotalGross: 0 });
+    expect(cartVatMoney([], 0)).toEqual({ rows: [], lines: [], vatTotal: 0, subtotalGross: 0, discountNet: 0, grandTotalNet: 0, grandTotalGross: 0 });
   });
 });

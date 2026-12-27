@@ -26,8 +26,8 @@ czego przygotowywać. Jedna odmowa dostarczana obok niego nie należy do tego mo
 niezależnie od tego, czy jest włączony: kontekst klienta wywołujący port poleceń zapytań ofertowych
 jest odrzucany (zob. [Kontekst klienta w porcie zapytań ofertowych](#quote-port-customer-context)).
 
-**Skonfiguruj go zaraz po pierwszym włączeniu.** Od tej chwili każda rola, która obsługuje zapytania
-ofertowe (ma `rfqs:handle`), nie jest przypisana i nie ma żadnego z
+**Skonfiguruj go zaraz po pierwszym włączeniu.** Od tej chwili każda rola, która ogląda lub obsługuje
+zapytania ofertowe (ma `rfqs:handle` albo `rfqs:read` — tylko do odczytu), nie jest przypisana i nie ma żadnego z
 [uprawnień znoszących ograniczenie](#self-lifting-permissions), **nie widzi żadnych produktów**,
 dopóki nie zostanie przypisana. Administratorzy, którzy konfigurują moduł, mają
 `product_visibility:manage`, więc przez cały czas widzą wszystko. Ekran konfiguracji pokazuje role
@@ -37,7 +37,7 @@ w tym stanie jako „Brak kategorii — nie widzi żadnych produktów”.
 
 Przełącznik aktywacji jest na **Platforma → Moduły**. Jego opis mówi, co robi przełącznik:
 
-> Włączenie działa od razu: rola obsługująca zapytania ofertowe, która nie ma przypisania, nie widzi
+> Włączenie działa od razu: rola oglądająca lub obsługująca zapytania ofertowe, która nie ma przypisania, nie widzi
 > żadnych produktów, dopóki nie zostanie przypisana. Wyłączenie znosi wszystkie ograniczenia
 > produktów: każda ograniczona rola widzi wszystkie produkty, dopóki moduł jest wyłączony.
 > Konfiguracja zostaje zachowana.
@@ -77,13 +77,18 @@ skutków, pokazywany w sekcji **Role** ekranu konfiguracji, na liście ról i w 
 | --- | --- | --- |
 | Kategoria: *nazwa* | rola jest przypisana do kategorii widoczności | tylko produkty spełniające jeden z warunków kategorii |
 | Wszystkie produkty (przypisanie: bez ograniczeń) | rola jest przypisana do **bez ograniczeń** | wszystko, także produkty bez ceny katalogowej |
-| Brak kategorii — nie widzi żadnych produktów | nieprzypisana, ma `rfqs:handle`, nie ma uprawnienia znoszącego ograniczenie | nic; lista produktów mówi, że rola nie ma kategorii widoczności produktów |
-| Wszystkie produkty | nieprzypisana i nie ma `rfqs:handle` | wszystko, jak dotąd |
+| Brak kategorii — nie widzi żadnych produktów | nieprzypisana, ma `rfqs:handle` albo `rfqs:read`, nie ma uprawnienia znoszącego ograniczenie | nic; lista produktów mówi, że rola nie ma kategorii widoczności produktów |
+| Wszystkie produkty | nieprzypisana i nie ma ani `rfqs:handle`, ani `rfqs:read` | wszystko, jak dotąd |
 | Wszystkie produkty — bez ograniczeń, nie można przypisać | `platform_admin` lub rola z uprawnieniem znoszącym ograniczenie | wszystko |
 | Wszystkie produkty — uprawnienia roli znoszą ograniczenie | przypisana rola, która później dostała uprawnienie znoszące ograniczenie | wszystko; zapisane przypisanie nie działa, a ekran to oznacza |
 
 *Ograniczona* na tej stronie znaczy: rola przypisana do kategorii albo nieprzypisana rola, która nie
 widzi żadnych produktów.
+
+Edytor ról mówi o tym tam, gdzie ma to znaczenie: gdy tylko zostanie zaznaczone `rfqs:read` albo
+`rfqs:handle`, obok uprawnień pokazuje „Gdy reguły widoczności produktów są włączone, rola, której
+tam nie przypisano, nie widzi żadnych produktów.”. Pokazuje to także dla nowej roli, zanim zostanie
+zapisana.
 
 ### Uprawnienia znoszące ograniczenie {#self-lifting-permissions}
 
@@ -102,7 +107,7 @@ która wymienia swoje uprawnienia jawnie i nie ma żadnego z czterech powyższyc
 Administracja rolami nie pyta tego modułu. Przypisana rola, która dostanie jedno z tych uprawnień,
 jest bez ograniczeń od następnego żądania jej użytkowników, a ekran konfiguracji oznacza jej
 przypisanie jako niedziałające. Rola, która straci ostatnie z nich, jest oceniana od nowa od
-następnego żądania: według zapisanego przypisania, a bez przypisania i z `rfqs:handle` — nie widzi
+następnego żądania: według zapisanego przypisania, a bez przypisania i z `rfqs:handle` albo `rfqs:read` — nie widzi
 żadnych produktów.
 
 ## Konfiguracja {#configuring}
@@ -161,8 +166,8 @@ odrzucane kodem `409 VISIBILITY_CATEGORY_IN_USE` z nazwami ról.
 ### Przypisania ról {#role-mappings}
 
 Przypisz każdą rolę do jednej kategorii, do **bez ograniczeń** albo do niczego. Usunięcie
-przypisania roli obsługującej zapytania ofertowe (z uprawnieniem `rfqs:handle`) najpierw pyta: „Ta
-rola obsługuje zapytania ofertowe. Dopóki nie zostanie ponownie przypisana, nie będzie widzieć
+przypisania roli oglądającej lub obsługującej zapytania ofertowe (z uprawnieniem `rfqs:handle` albo `rfqs:read`) najpierw pyta: „Ta
+rola ogląda lub obsługuje zapytania ofertowe. Dopóki nie zostanie ponownie przypisana, nie będzie widzieć
 żadnych produktów.” Usunięcie przypisania każdej innej roli działa od razu. Przypisanie działa od
 następnego żądania jej użytkowników; nikt nie musi logować się ponownie.
 
@@ -366,7 +371,8 @@ istnieje** — ten sam status, ten sam kod błędu — nigdy jako „zabronione�
 | Wiersz, który już jest w ofercie | **Akceptowany**: zostaje, jego ilość i cenę można zmienić, można go usunąć | użytkownik już ma ten wiersz |
 | Szybkie zamówienie w imieniu klienta, jego import `POST /api/v1/admin/quick-order/import` | **Zawężany**: SKU, którego produktu lub wariantu użytkownik nie widzi — własny SKU albo SKU wariantu — dostaje odpowiedź jak nieznany SKU (`product_not_found`, liczony jak nieznany); kolumny atrybutów wskazujące ukryty wariant dostają odpowiedź jak kombinacja, której nie ma żaden wariant (`variant_not_resolved`) | zwraca identyfikatory produktów i wariantów dla wklejonych SKU |
 | Szybkie zamówienie w imieniu klienta, jego budowanie `POST /api/v1/admin/quick-order/build`, do koszyka klienta lub nowego zapytania ofertowego | **Odrzucane** według wierszy kodem `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY` ze wskazaniem wierszy; wiersz wskazujący brakujący produkt jest odrzucany tak samo; nic nie jest zapisywane (zob. [Wiersze zamówień i ofert](#line-checks)) | użytkownik dodałby do koszyka lub oferty produkt, którego nie widzi |
-| Wewnętrzny port składania zamówienia `orderCommandPort.place` | **Oceniany według tego, kto działa; bramką jest wywołujący**: klient działa jako kupujący; administrator podszywający się pod klienta działa jako ten klient; klucz API, proces w tle lub system działa w zakresie systemowym; administrator bez podszywania się **nie jest sprawdzany** przez ten moduł | port składa wiersze, które koszyk już zawiera; żadna dostarczona trasa panelu nie składa przez niego zamówień, a każde wejście administratora, które wybiera wiersze koszyka, jest sprawdzane |
+| Wewnętrzny port składania zamówienia `orderCommandPort.place` | **Oceniany według tego, kto działa**: klient działa jako kupujący; administrator podszywający się pod klienta działa jako ten klient; klucz API, proces w tle lub system działa w zakresie systemowym; administrator bez podszywania się dostaje **odmowę** `403 FORBIDDEN`, także przy wyłączonym tym module | port składa zamówienie z wierszy, które koszyk już zawiera, i żadnego nie sprawdza; administrator zamawia za klienta przez `POST /api/v1/admin/orders`, które sprawdza każdy wiersz |
+| Wewnętrzny port zapisu koszyka `cartWritePort` | **Bramką jest wywołujący**: moduł, który zapisuje wiersze w imieniu administratora bez podszywania się, najpierw sprawdza je przez `adminProductVisibilityPort.assertLinesInCategory` | port nie odróżnia wywołania sprawdzonego od niesprawdzonego. Każde dostarczone z platformą wejście administratora, które wybiera wiersze koszyka, jest sprawdzane; wiersze zaakceptowanej oferty sprawdzono przy dodawaniu do niej |
 | Produkt, który tylko reguła witryny trzyma poza kanałem zamówienia: tworzenie zamówienia w panelu i jego podgląd, ponowienie zamówienia i klonowanie do zapytania ofertowego przez operatora | **Akceptowany** dla administratora, który może widzieć produkt (zob. [Ścieżki zakupu zespołu sprzedaży](#sales-team-paths)) | zespół sprzedaży sprzedaje to, czego sklep nie pokazuje |
 | Wiersze listy produktów, szczegóły produktu i wiersze oferty w panelu | zawierają `noFixedPrice: true` dla produktu, który użytkownik widzi tylko przy cenie 0 (zob. [Oznaczenie „brak ustalonej ceny”](#no-fixed-price)) | mówi użytkownikowi, że produkt nie ma dla niego ustalonej ceny |
 | Feedy produktowe: tworzenie, duplikowanie, wymiana tokena, pobranie pliku (opublikowanego pliku i pliku z generowania), zmiana celu dostarczania | **Odrzucane** kodem `403` (zob. [Odmowy dla ograniczonego administratora](#restricted-refusals)) | plik feedu zawiera każdy produkt jego wyboru, razem z cenami, niezależnie od kategorii użytkownika |

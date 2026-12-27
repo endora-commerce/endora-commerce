@@ -258,6 +258,14 @@ wyliczenie jest w `@endora-commerce/contracts`:
 `urlLanguageAliases`, więc storefront headless nigdy ich nie wylicza sam. Kształty kanału w
 panelu mają `prefixDefaultLanguage`; zapisuje je audytowana komenda tożsamości kanału.
 
+## Udział w zapisie kanału {#channel-update-hook}
+
+`SALES_CHANNEL_HOOKABLE_ACTIONS.update` (`sales_channel.update`, `beforeCommit`) działa w transakcji,
+która zapisuje tożsamość kanału. Jego dane to `channelId` oraz języki i język domyślny przed zapisem
+(`before`) i po nim (`after`). Hak odrzuca zapis, rzucając błąd. `catalog` pilnuje w ten sposób, aby
+jeden klucz URL miał jeden produkt, a przekierowania odpowiadały językom. Utworzenie kanału nie ma
+haka: kanał nie ma jeszcze żadnych rekordów.
+
 ## Testowanie kodu zależnego od kanału
 
 Korzystaj z istniejącego środowiska `setupBackendServer()` — uruchamia ono cały stos ze świeżym

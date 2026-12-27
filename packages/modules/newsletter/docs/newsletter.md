@@ -138,6 +138,10 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   line with one at its end, in Polish when the campaign or automation is in
   Polish, otherwise in English. The preview shows it. The page the link opens
   is in the language of the email, when the subscriber's channel has it.
+- **Unsubscribe button of the mail program** — every campaign and automation email
+  carries `List-Unsubscribe` and `List-Unsubscribe-Post`, so a mail program can offer
+  its own button that unsubscribes with one click (RFC 8058). See
+  [One-click unsubscribe](#one-click-unsubscribe).
 - **Variables** — newsletter catalogue includes `subscriber.email`,
   `customFields.*`, `unsubscribeUrl`, `channel.id`, plus branding
   keys; the admin **Insert variable** picker works on subject and content.
@@ -517,6 +521,14 @@ an open that may not be one.
 - `newsletter:write` — manage subscribers, campaigns, automations, blocks,
   consents and the sending provider.
 
+A role with `newsletter:read` and not `newsletter:write` opens campaigns,
+automations and e-mail blocks read-only. The screen says so, the e-mail canvas
+opens read-only (its preview still works) and the fields cannot be changed.
+Save, Send, Activate, Pause, the provider's test message, New and Delete are not
+offered, and leaving asks nothing about unsaved changes. A saved campaign still
+links to its statistics. The e-mail blocks list offers *View* in place of
+*Edit* and *Delete*; it opens the block read-only, with *Back* to the list.
+
 ## Refusals
 
 The admin API refuses a write the current state does not allow with an error
@@ -567,6 +579,27 @@ that subscriber has been deleted, `POST /api/v1/newsletter/unsubscribe` answers
 `ok: false`, and the page says that the link is no longer valid and points to the one in
 the latest e-mail. The answer is the same whether or not the address signed up again.
 
+### One-click unsubscribe
+
+The button of a mail program sends a `POST` to the address of the unsubscribe link, with
+the token in the query string (`/api/v1/newsletter/unsubscribe?token=…`) and the form body
+of RFC 8058. It needs no session, works on a channel closed to visitors too, and ends the
+same subscription as the page behind the link. The answer is an empty `200`, also for a
+repeated click and for a link that is no longer valid. Opening the address with `GET`
+changes nothing: it leads to the page.
+
+- **The e-mail has to be signed.** Mail programs show the button only for a message with a
+  DKIM signature that covers both headers. The mail service you send through signs it;
+  check there that `List-Unsubscribe` and `List-Unsubscribe-Post` are among the signed
+  headers.
+- **The API address has to start with `https`** (`PUBLIC_API_BASE_URL`). Otherwise the
+  e-mail carries `List-Unsubscribe` alone, as the RFC asks.
+- **Many clicks at once.** A mail provider sends the clicks of all its users from a few
+  addresses, so this route has its own limit of 6000 requests a minute for one address.
+- **While the module is off** the address answers `503 MODULE_DISABLED` with `Retry-After`,
+  so the mail program does not report an unsubscribe that did not happen. No newsletter is
+  sent in that time, and the link works again once the module is on.
+
 **Consents on every signup.** Every first-party signup shows the consents of
 the *Consents* screen that apply to the page's sales channel, with their text in
 the page language (the platform's default language where a consent has no text
@@ -581,6 +614,8 @@ language:
 - **The account's Newsletter page** shows them above *Subscribe*, the required
   ones required. A refusal comes back to the page with an error at each consent
   that was missing.
+  The account menu of the storefront leads to this page while the module is on, and
+  a customer who signs in from it comes back to it.
 - **The reusable signup form** shows them under the e-mail field, the required
   ones required.
 - **The contact form's newsletter opt-in** (`cms.ContactForm`) shows them in

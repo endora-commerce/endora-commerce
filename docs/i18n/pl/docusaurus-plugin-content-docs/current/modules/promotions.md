@@ -52,7 +52,9 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
 
 ## Od czego liczony jest rabat
 
-Rabat to kwota, której kupujący nie płaci, odejmowana od sumy brutto.
+Rabat to kwota, której kupujący nie płaci: kwota **brutto**, razem z VAT.
+Zamówienie odejmuje ją od towarów pozycja po pozycji, więc obniża ona ich VAT
+(zob. *Rabat na zamówieniu* w dokumentacji zamówień).
 
 - **Akcje procentowe** — `percentage_off_cart`, `buy_x_units_percent_off`,
   `spend_x_percent_off`, `every_nth_product_percent_off` i dawny rodzaj
@@ -81,6 +83,26 @@ każdej pozycji, żeby otrzymać rabat, jaki naliczy zamówienie. Do zmiany z
 issue #1350 akcje procentowe i z gratisem liczyły rabat od cen netto; do zmiany
 z issue #1396 progi porównywały sumę netto, a kwoty stałe były do niej
 ograniczone.
+
+**Do których pozycji należy rabat.** Promocja na wybrane produkty albo dająca
+sztukę gratis odejmuje rabat od pozycji z tymi sztukami. Promocja na cały koszyk
+dzieli go na wszystkie pozycje, proporcjonalnie do tego, ile kupujący jeszcze za
+każdą płaci, więc 10 % na koszyk to 10 % na każdej pozycji. Kwoty sumują się do
+rabatu co do grosza: grosze, które zostają z podziału, trafiają do pozycji z
+największą resztą, a przy równych resztach do wcześniejszej. Żadna pozycja nie
+traci więcej, niż kosztuje.
+
+Rabat nigdy nie wychodzi poza pozycje, których dotyczy. Jeśli wcześniejsza promocja
+odjęła już część ich ceny, kolejna odejmuje tylko to, co tam zostało, a jej kwota w
+`appliedPromotions` to kwota faktycznie odjęta. Gdy nie zostało nic, promocja nie jest
+naliczana i nie liczy się jako wykorzystana. `PromotionApplication` podaje to jako
+`lineDiscounts`: jedną kwotę brutto na pozycję, w kolejności pozycji. Własny
+silnik promocji, który tego pola nie podaje, działa dalej: zamówienie dzieli
+wtedy cały rabat proporcjonalnie do kwot brutto pozycji.
+
+Akcja wskazuje pozycje przez `lineWeights` (jaka część rabatu przypada na każdą
+z nich). Odpowiedź akcji w `perLine`, według produktu, jest dzielona na pozycje
+tego produktu według ich kwot brutto, a bez obu pól — na cały koszyk.
 
 ## Zapisywanie wykorzystania (odporne na wyścigi)
 
@@ -127,6 +149,8 @@ architektury *Command Bus*.
 | `promotion.update` | `PROMOTION_HOOKABLE_ACTIONS.update` | `PUT /api/v1/admin/promotions/:id` oraz `POST /api/v1/admin/promotions` z kodem, który już istnieje | podsumowanie promocji, `changedFields`, `activationChange` |
 | `coupon.create_single` | `PROMOTION_HOOKABLE_ACTIONS.createCoupon` | `POST /api/v1/admin/promotions/:id/coupons` | `promotionId`, `couponId`, `code`, `limitScope` |
 | `coupon.generate_batch` | `PROMOTION_HOOKABLE_ACTIONS.generateCouponBatch` | `POST /api/v1/admin/promotions/:id/coupon-batches` | `promotionId`, `batchId`, `generated`, `limitScope`, `codes` |
+| `promotion.delete` | `PROMOTION_HOOKABLE_ACTIONS.delete` | `DELETE /api/v1/admin/promotions/:id` | `promotionId`, `kind`, `actionType`, `couponCount` |
+| `coupon.set_active_bulk` | `PROMOTION_HOOKABLE_ACTIONS.setCouponsActive` | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | `promotionId`, `isActive`, `count`, `couponIds` |
 
 Podsumowanie promocji to jej identyfikatory, kody i typ — nigdy nazwa, opis, kwoty ani ustawienia
 akcji. Zawiera `promotionId`, `code`, `kind`, `actionType`, `isActive`, `ruleId`, identyfikatory
@@ -142,28 +166,38 @@ Promocję utworzoną od razu jako aktywną zgłasza wyłącznie `promotion.creat
 więc obsłużyć obie akcje: `promotion.create` z `isActive: true` oraz `promotion.update` z
 `activationChange: 'activated'`.
 
-Wszystkie cztery akcje oferują obie fazy. Odbiorca `afterCommit` jest obsługiwany przez kolejkę
+Hook akcji `promotion.delete` działa po usunięciu, w tej samej transakcji. Promocji, jej kuponów ani
+ich partii nie da się już w niej odczytać, więc moduł, który potrzebuje więcej niż dane hooka,
+przechowuje własny zapis według `promotionId`. Odrzucenie zapisu przywraca wszystko. `couponCount` to
+liczba kuponów usuniętych razem z promocją. Usunięcie promocji, która nie istnieje, niczego nie
+zapisuje i nie uruchamia hooka.
+
+`coupon.set_active_bulk` to jeden zapis i jedno wywołanie hooka na całe zaznaczenie. `count` i
+`couponIds` obejmują wszystkie zaznaczone kupony tej promocji, także te, które już były w tym stanie.
+
+Każda akcja oferuje obie fazy. Odbiorca `afterCommit` jest obsługiwany przez kolejkę
 dostarczeń platformy po zatwierdzeniu zapisu, co najmniej raz. Jego `data` zawiera tylko
 identyfikatory i kody z zamkniętego zbioru:
 
 - dla promocji `promotionId`, `kind`, `actionType`, `isActive`, `ruleId` i `usageLimitScopes`, a przy
   aktualizacji także `changedFields` i `activationChange`;
 - dla kuponu `promotionId`, `couponId` i `limitScope`;
-- dla partii `promotionId`, `batchId`, `generated` i `limitScope`.
+- dla partii `promotionId`, `batchId`, `generated` i `limitScope`;
+- dla usunięcia promocji `promotionId`, `kind`, `actionType` i `couponCount`;
+- dla zbiorczego włączenia lub wyłączenia kuponów `promotionId`, `isActive` i `count`, bez
+  identyfikatorów kuponów.
 
 Kod promocji lub kuponu to dowolny tekst, więc nigdy nie trafia do kolejki dostarczeń. Zmiany
 zgłoszone przez hook trafiają do jedynego wpisu audytu zapisu jako nazwy, w
-`extensions.<moduleId>.changedFields`. Oba zapisy kuponów są rejestrowane wobec swojej promocji
+`extensions.<moduleId>.changedFields`. Zapisy kuponów są rejestrowane wobec swojej promocji
 (`objectType: 'promotion'`), tak jak przed przejściem na polecenia. Żadne ciało żądania HTTP nie
 przenosi jeszcze danych rozszerzeń (`extensions`).
 
 Niedostępne dla hooków:
 
-- `promotion.delete`, `coupon.set_active_bulk` i zapisy nazwanych reguł (`promotion_rule.create`,
-  `.update` i `.delete`). Każdy z nich działa jako polecenie, więc zapis i jego jedyny wpis audytu są
-  zatwierdzane razem, ale żaden nie przyjmuje hooka (zgłoszenie #1886). Zbiorcze włączenie lub
-  wyłączenie kuponów zapisuje jeden wpis na zaznaczenie, wobec promocji, z flagą i liczbą zmienionych
-  kuponów; usunięcie promocji lub reguły, która nie istnieje, niczego nie zapisuje;
+- zapisy nazwanych reguł (`promotion_rule.create`, `.update` i `.delete`). Każdy z nich działa jako
+  polecenie, więc zapis i jego jedyny wpis audytu są zatwierdzane razem, ale żaden nie przyjmuje hooka.
+  Usunięcie reguły, która nie istnieje, niczego nie zapisuje;
 - realizacja kuponu, którą złożenie zamówienia zapisuje we własnej transakcji. Można na nią reagować
   przez zdarzenie wewnątrzprocesowe `promotion.used.v1` emitowane przy składaniu zamówienia
   (zgłoszenie #1887).

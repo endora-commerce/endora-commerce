@@ -265,7 +265,9 @@ liczenia, które się nie skończyło.
 **Dla programistów.** Trasa czyta parametry przez `parseListingFilterQuery`, tak jak lista i
 liczniki filtrów. Liczenie przygotowuje `CatalogQueryService.prepareProductCount`. To `count(*)`
 po zawężeniu samej listy, z warunkiem dostępności w postaci złączenia (`joined`,
-`product-availability.sql.ts`), bo czyta każdy pasujący wiersz. `ProductCountCache`
+`product-availability.sql.ts`), bo czyta każdy pasujący wiersz. Z filtrem
+atrybutu produkty są najpierw zawężane w osobnej części zapytania, bo inaczej Postgres wybiera
+złączenie, które w dużym katalogu trwa kilka sekund. `ProductCountCache`
 (`src/backend/services/product-count-cache.ts`) przechowuje wynik w Redis pod
 `b2b:catalog:product-count:v1:<sha-256>`. Skrót jest liczony z kanału, języka, grupy odbiorców,
 posortowanych identyfikatorów kategorii i posortowanych filtrów atrybutów. Równoczesne żądania o
@@ -960,8 +962,8 @@ Wiersz outboxu zawiera wyłącznie `productId` i `changedFields`, nigdy wartośc
 do żadnej Organizacji, więc jego handler działa w zakresie systemowym.
 
 - **`product.update`, który niczego nie zmienia**, mimo to zatwierdza wersję edytora produktu,
-  więc jego hooki działają raz z `changedFields: []`, a handler `afterCommit` dostaje wiersz z
-  `changedFields: []`. Oba zapisy zakresów wycofują zapis, który niczego nie zmienia, i ich hooki
+  więc jego hooki `beforeCommit` działają raz z `changedFields: []`. Handler `afterCommit` dostaje
+  powiadomienie tylko wtedy, gdy taki hook zgłosił własny zapis. Oba zapisy zakresów wycofują zapis, który niczego nie zmienia, i ich hooki
   nie działają.
 - **Edycja masowa nie jest dostępna dla hooków.** Każdy produkt zapisywany przez edycję masową,
   w trybie bezpośrednim i w kolejce, przechodzi jako `product.bulk_update.item` (przywrócenie z

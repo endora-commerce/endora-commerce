@@ -26,6 +26,12 @@ interface Props {
   presence: ModulePresence;
   t: (key: string, params?: Record<string, string | number>) => string;
   onError: (message: string) => void;
+  /**
+   * Issue #3238 — set when the reader may not switch modules (the write needs
+   * `platform.modules.activate`): the switch still shows the state, stays
+   * focusable, carries this reason as its description and tooltip, and does nothing.
+   */
+  disabledReason?: string | undefined;
 }
 
 /**
@@ -98,6 +104,7 @@ export function ModuleActivationControl({
   presence,
   t,
   onError,
+  disabledReason,
 }: Props): ReactNode {
   const { refresh } = useModulePresence();
   const [pending, setPending] = useState(false);
@@ -138,7 +145,8 @@ export function ModuleActivationControl({
         <Switch
           checked={activated}
           busy={pending}
-          onCheckedChange={() => void toggle()}
+          onCheckedChange={disabledReason === undefined ? () => void toggle() : () => {}}
+          {...(disabledReason === undefined ? {} : { disabledReason })}
           aria-label={t('platform.modules.activation.switchLabel', { name: moduleName })}
           data-testid={`module-activation-${moduleId}`}
         />

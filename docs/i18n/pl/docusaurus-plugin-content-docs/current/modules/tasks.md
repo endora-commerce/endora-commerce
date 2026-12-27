@@ -152,7 +152,8 @@ osobami przypisanymi, ogranicza je do ciebie: włączenie go usuwa każdego
 innego, kto był już wybrany, i mówi, kogo. Zadanie utworzone tutaj nie należy do
 żadnego rekordu: zadanie projektu dodaje się w zakładce *Zadania* projektu, do
 jednego z jego etapów. Rozpoczęte z panelu *Zadania* rekordu jest z tym
-rekordem powiązane, a *Wstecz* wraca do tego rekordu; po utworzeniu zadania
+rekordem powiązane — formularz podaje jego nazwę, jeśli możesz go zobaczyć —
+a *Wstecz* wraca do tego rekordu; po utworzeniu zadania
 wracasz do tego rekordu, a jego panel *Zadania* mówi, które zadanie utworzono, i
 już je pokazuje (szkic zamiast tego otwiera się do dokończenia). Rozpoczęte przyciskiem *Dodaj podzadanie* zadania jest jego
 podzadaniem.
@@ -310,8 +311,11 @@ uprawnienia do zmieniania obu.
 
 **Powiązane rekordy.** Zadanie można powiązać z maksymalnie dwudziestoma
 szansami sprzedażowymi, zamówieniami i zapytaniami ofertowymi — każdy przez
-kogoś, kto może go czytać — niezależnie od jednego rekordu, do którego może
-należeć. Ponowne powiązanie tego samego rekordu zostawia jedno powiązanie.
+kogoś, kto może go czytać; zapytanie ofertowe przez kogoś z `rfqs:handle`, bo
+`rfqs:read` pozwala je odczytać, ale nie powiązać — niezależnie od jednego rekordu,
+do którego może należeć. Z tego powodu na panelu *Zadania* zapytania ofertowego
+*Dodaj zadanie* jest dostępne tylko z `rfqs:handle`; filtrowanie listy zadań po powiązanym
+zapytaniu ofertowym to jego odczyt, więc wystarcza tam `rfqs:read`. Ponowne powiązanie tego samego rekordu zostawia jedno powiązanie.
 Powiązany rekord, którego nie możesz zobaczyć, który zniknął albo którego moduł
 jest wyłączony, jest pokazywany jako *Niedostępny rekord*; powiązanie zostaje
 i znów pokazuje rekord, gdy jego moduł wróci.
@@ -433,7 +437,8 @@ znaków. Usunięcie etykiety wymaga potwierdzenia i zdejmuje ją ze wszystkich
 zadań, które ją mają; usunięcie jest zapisywane raz, na etykiecie, z liczbą
 zadań, które ją miały.
 
-**Ogólne** (`/tasks/settings/general`). **Strefa czasowa**, w której
+**Ogólne** (`/tasks/settings/general`). **Strefa czasowa**, wyszukiwana
+po dowolnej części nazwy (*new york*, *warsaw*), w której
 moduł Zadania liczy „dziś”: kiedy zadanie z samą datą terminu staje się
 zadaniem po terminie, kiedy jest wysyłane przypomnienie przed taką datą oraz
 o której godzinie przychodzi dzienne podsumowanie.
@@ -540,7 +545,7 @@ dokładnie tak jak zadanie, które nie istnieje.
 | `PUT`, `DELETE /:id/relations/:otherId` | `tasks:write` dla obu | `204`, idempotentne w obie strony. |
 | `POST /:id/links`; `DELETE /:id/links/:linkId` | `tasks:write` | `{ kind, id }` → `201` nowe powiązanie, `200` istniejące; `422` `TASK_LINK_INVALID`. |
 | `GET`, `POST /:id/reminders`; `DELETE /:id/reminders/:reminderId` | `tasks:read` do listy, `tasks:write` do dodania | `{ remindAt }` albo `{ offsetMinutes }` oraz `recipientIds`; `422` `TASK_REMINDER_INVALID`. Usuwa je jego autor albo posiadacz `tasks:write`. |
-| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`, `records`: `tasks:read`) | Listy wyboru: osoby przypisane, osoby do wspomnienia, lista dokumentów pod `@@` (grupy `order`, `quote_request`, `task`, `opportunity`, `project`, każda dla jej czytelników, gdy jej moduł jest włączony), cele powiązań (`?kind=` z `?q=` albo z `?id=` dla jednego; pusto dla rodzaju, którego pytający nie może czytać) oraz projekty z etapami. |
+| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`, `records`: `tasks:read`) | Listy wyboru: osoby przypisane, osoby do wspomnienia, lista dokumentów pod `@@` (grupy `order`, `quote_request`, `task`, `opportunity`, `project`, każda dla jej czytelników, gdy jej moduł jest włączony), cele powiązań (`?kind=` z `?q=` albo z `?id=` dla jednego; `?purpose=link`, domyślnie, podaje to, co pytający może powiązać, `?purpose=filter` to, po czym można filtrować listę, czyli to, co pytający może czytać — dla zapytania ofertowego odpowiednio `rfqs:handle` oraz `rfqs:read` albo `rfqs:handle`; pusto dla rodzaju, którego pytający nie może tak użyć) oraz projekty z etapami. |
 | `GET /lookups/context-filters` | `tasks:read` | Rekordy, do których zadań można zawęzić listę: `?q=` albo `?contextType=` z `?contextId=` dla jednego. Odpowiedź jak z `/lookups/contexts`, ale dla tego, co pytający może zobaczyć, a nie zmieniać, według widoczności samej listy. |
 | `GET /lookups/people` | `tasks:read` | Osoby, po których można filtrować listę: `?q=` (część imienia lub nazwiska) albo `?id=` (najwyżej 20, nie oba naraz) → `{ data: { id, name }[] }`, najwyżej 20 — twórcy zadań widocznych dla pytającego i osoby do nich przypisane. Nigdy adres e-mail: osoba bez imienia i nazwiska dostaje neutralną etykietę, a identyfikator spoza tego grona jest pomijany. |
 | `GET /custom-field-filters` | `tasks:read` | Pola niestandardowe zadań, których można użyć jako filtrów listy. |

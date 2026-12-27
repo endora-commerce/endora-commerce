@@ -215,6 +215,11 @@ export function EmailEditor(): React.ReactElement {
                 </div>
               }
             />
+            {canWrite ? null : (
+              <Alert>
+                <AlertDescription>{t('editor.readOnly')}</AlertDescription>
+              </Alert>
+            )}
             {error ? (
               <Alert id="te-error" variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
@@ -302,6 +307,7 @@ export function EmailEditor(): React.ReactElement {
             onLoadNormalized={ignoreLoadCompletion}
             data={content}
             onChange={setContent}
+            readOnly={!canWrite}
             salesChannelId={channelId}
             previewLanguage={language || null}
             onSaveAsTemplate={async (meta, canvasData) => {

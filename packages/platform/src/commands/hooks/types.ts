@@ -173,7 +173,7 @@ export interface FieldRuleCheckSource {
    * The checker the check asks a `writePermission` of, which the bus hands
    * `fieldSlotHook` too (issue #2103): one answer for both halves.
    */
-  readonly permissionChecker?: () => AdminPermissionChecker | undefined;
+  readonly permissionChecker: () => AdminPermissionChecker | undefined;
 }
 
 /**
