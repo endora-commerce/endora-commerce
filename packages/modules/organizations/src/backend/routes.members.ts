@@ -2,6 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   acceptInvitationByTokenRequestSchema,
+  inspectInvitationRequestSchema,
+  type InspectInvitationResponse,
   acceptInvitationRequestSchema,
   assignMemberRoleRequestSchema,
   inviteMemberToRoleRequestSchema,
@@ -48,6 +50,20 @@ import { subjectOf } from './routes.roles.js';
  * body still sending the legacy `role` is `400`. Responses name the role as
  * `organizationRole` and never as the legacy enum.
  */
+
+/**
+ * Issue #3411 — the invitation inspection's per-visitor ceiling: 60 per 10 minutes, keyed by
+ * `request.ip`. That is the visitor's address where the deployment trusts the storefront as a proxy
+ * (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`), which forwards it as `x-forwarded-for`, as for
+ * the registry lookup. 60 leaves room for colleagues accepting from one office address. A refusal
+ * blocks nobody: the storefront then shows the form, and accept decides.
+ */
+export const INVITATION_INSPECT_ROUTE_RATE_LIMIT = {
+  max: 60,
+  timeWindow: '10 minutes',
+  keyGenerator: (request: FastifyRequest): string => `org-invitation-inspect:${request.ip}`,
+};
+
 export interface MembersDeps {
   invitationService: InvitationService;
   roleService: CustomerRolePort;
@@ -219,6 +235,23 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
     async (request): Promise<AcceptInvitationResponse> => {
       const body = acceptInvitationByTokenRequestSchema.parse(request.body);
       return acceptInvitation(request, body.token, body);
+    },
+  );
+
+  // Issue #3411 — whether a link can still be redeemed, asked before the invitation page shows its
+  // form. The same `200 { usable: false }` for a used, expired, revoked or unknown token, and a
+  // per-address ceiling, so the route tells nothing that submitting the form would not, and no
+  // faster. `rateLimit` is declared as a value: it is an augmentation of `@fastify/rate-limit`,
+  // which the host registers and this package does not depend on.
+  const inspectConfig = { salesChannelAccess: 'open' as const, rateLimit: INVITATION_INSPECT_ROUTE_RATE_LIMIT };
+  app.post(
+    '/api/v1/organizations/invitations/inspect',
+    { schema: { body: inspectInvitationRequestSchema }, config: inspectConfig },
+    async (request, reply): Promise<InspectInvitationResponse> => {
+      const body = inspectInvitationRequestSchema.parse(request.body);
+      // The answer is about one token: no cache on the way keeps it.
+      reply.header('cache-control', 'no-store');
+      return { data: { usable: await invitationService.isUsable(body.token) } };
     },
   );
 

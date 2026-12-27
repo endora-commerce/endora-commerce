@@ -100,6 +100,11 @@ export const CHANNEL_ACCESS_OPEN_ROUTES: Readonly<Record<string, OpenRouteEntry>
     owner: 'organizations',
     reason: 'An invited person joins an Organization before they can sign in.',
   },
+  'POST /api/v1/organizations/invitations/inspect': {
+    owner: 'organizations',
+    reason:
+      'The invitation page asks whether its link can still be redeemed before anybody can sign in; per-IP rate-limited, answers only usable or not (issue #3411).',
+  },
   'POST /api/v1/organizations/invitations/:token/accept': {
     owner: 'organizations',
     reason:
