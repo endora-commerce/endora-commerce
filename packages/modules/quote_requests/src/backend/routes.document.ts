@@ -10,7 +10,7 @@ import {
   setQuoteRequestDocumentTemplateSchema,
   type Actor,
 } from '@endora-commerce/contracts';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { QuoteRequestDocumentService } from './document/document-service.js';
 import type { AdminContextResolver } from './routes.admin.js';
 import { RfqAdminService } from './services/rfq-admin-service.js';
@@ -19,8 +19,11 @@ import { RfqAdminService } from './services/rfq-admin-service.js';
  * The quote PDF's four admin routes
  * (`specs/153-quote-request-pdf-template/contracts/quote-request-document.md` §6).
  *
- * Every one is behind `rfqs:handle` as its `preHandler`, so a caller without it
- * is answered 401/403 before its input is validated, and behind the quote's
+ * Every one is behind its gate as its `preHandler`, so a caller without it is
+ * answered 401/403 before its input is validated: `rfqs:read` or `rfqs:handle`
+ * for the template choices (Q1, issue #3238), `rfqs:handle` for the other three
+ * — Q3 included, because it remembers an explicit template that differs from
+ * the stored one before it renders. Each is also behind the quote's
  * visibility (an invisible quote is an unknown one, 404). None probes
  * `document_templates`: the service resolves its gated port per request, so
  * while the facility is off every route answers 503 `MODULE_DISABLED`.
@@ -29,6 +32,7 @@ import { RfqAdminService } from './services/rfq-admin-service.js';
 export interface QuoteRequestDocumentRouteDeps {
   readonly service: QuoteRequestDocumentService;
   readonly requireAdmin: RequireAdminFactory;
+  readonly requireAdminAny: RequireAdminAnyFactory;
   readonly resolveAdminContext: AdminContextResolver;
 }
 
@@ -55,12 +59,13 @@ export async function registerQuoteRequestDocumentRoutes(
   app: FastifyInstance,
   deps: QuoteRequestDocumentRouteDeps,
 ): Promise<void> {
-  const { service, requireAdmin, resolveAdminContext } = deps;
+  const { service, requireAdmin, requireAdminAny, resolveAdminContext } = deps;
   const guard = requireAdmin('rfqs:handle');
+  const read = requireAdminAny(['rfqs:read', 'rfqs:handle']);
   const base = '/api/v1/admin/quote-requests/:id';
 
   // Q1
-  app.get(`${base}/document-templates`, { preHandler: guard, schema: { params } }, async (request, reply) => {
+  app.get(`${base}/document-templates`, { preHandler: read, schema: { params } }, async (request, reply) => {
     const ctx = await resolveAdminContext(request);
     const { id } = params.parse(request.params);
     reply.header('Cache-Control', NO_STORE);
@@ -80,7 +85,7 @@ export async function registerQuoteRequestDocumentRoutes(
     },
   );
 
-  // Q3
+  // Q3 — stays on `rfqs:handle`: an explicit template is remembered first (FR-005).
   app.get(
     `${base}/pdf`,
     { preHandler: guard, schema: { params, querystring: quoteRequestPdfQuerySchema } },

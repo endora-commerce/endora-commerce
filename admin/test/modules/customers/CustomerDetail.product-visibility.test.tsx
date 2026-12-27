@@ -94,7 +94,7 @@ const CUSTOMER = {
 };
 
 function session(restricted: boolean): AdminMe {
-  const me = adminSession({ permissions: ['customers:read', 'customers:manage', 'customers:impersonate'] });
+  const me = adminSession({ permissions: ['customers:read', 'customers:manage', 'customers:impersonate', 'mfa:reset'] });
   return restricted ? { ...me, productVisibilityRestricted: true } : me;
 }
 
