@@ -75,14 +75,27 @@ export class DefaultPreferenceService {
     private readonly ports: DefaultPreferenceCollaborators,
   ) {}
 
-  /** Raw stored row for a scope (null if unset). */
-  async readRaw(
+  /**
+   * A scope's stored defaults (null if unset), a deleted address left out:
+   * the row keeps its id, because deleting an address only marks it deleted,
+   * and `upsert` refuses that id — so a form that sent back what it read could
+   * not be saved (issue #1294). The next write of the form clears it.
+   */
+  async read(
     scope: QuickOrderPreferenceScope,
     scopeId: string,
   ): Promise<QuickOrderPreference | null> {
     const em = this.emFactory();
     const row = await em.findOne(QuickOrderDefaultPreference, { scope, scopeId });
-    return row ? toPreferenceContract(row) : null;
+    if (!row) return null;
+    const preference = toPreferenceContract(row);
+    if (ADDRESS_FIELDS.every((field) => preference[field] === null)) return preference;
+    const organizationId = scope === 'organization' ? scopeId : await this.customerOrganizationId(scopeId);
+    for (const field of ADDRESS_FIELDS) {
+      const addressId = preference[field];
+      if (addressId !== null && !(await this.isAddressEligible(addressId, organizationId))) preference[field] = null;
+    }
+    return preference;
   }
 
   /**
