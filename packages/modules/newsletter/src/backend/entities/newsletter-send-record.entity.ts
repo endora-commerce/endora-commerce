@@ -47,7 +47,7 @@ export class NewsletterSendRecord {
   subscriberId!: string;
 
   @Property({ type: 'string', length: 16 })
-  status: 'queued' | 'sent' | 'failed' | 'bounced' | 'complained' = 'queued';
+  status: 'queued' | 'sent' | 'failed' | 'bounced' | 'complained' | 'skipped' = 'queued';
 
   @Property({ type: 'string', length: 255, fieldName: 'provider_message_id', nullable: true })
   providerMessageId: string | null = null;
