@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
@@ -16,7 +17,7 @@ import type { SettingsService } from '../../../src/kernel/settings/settings.serv
 import { SettingsService as KernelSettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { BrandingService } from '../../../../packages/modules/transactional_emails/src/backend/services/branding.service.js';
 import { automationDetailSchema, type AutomationStep, type ReentryPolicy } from '@endora-commerce/contracts';
-import { NewsletterAutomationRun, NewsletterSubscriber, NewsletterSuppression } from '../../helpers/package-entities.js';
+import { NewsletterAutomationRun, NewsletterSendRecord, NewsletterSubscriber, NewsletterSuppression } from '../../helpers/package-entities.js';
 
 function tree(text: string): Record<string, unknown> {
   return { root: { props: {} }, content: [{ type: 'transactional_emails.EmailText', props: { id: 't', text } }], zones: {} };
@@ -808,6 +809,100 @@ describe('newsletter automations (US4)', () => {
       await drain();
       expect(subjects()).toEqual(['A', 'B', 'C']);
       expect((await runOf(runId)).status).toBe('completed');
+    });
+  });
+
+  describe('an e-mail that is not sent at once (issue #3501)', () => {
+    async function begun(steps: AutomationStep[] = STEPS): Promise<{ aid: string; runId: string }> {
+      const aid = await makeActive('once', steps);
+      const subscriber = db.em().create(NewsletterSubscriber, { email: `late-${randomUUID()}@x.test`, status: 'active' });
+      await db.em().flush();
+      const runId = (await svc.enrol(aid, subscriber.id))!;
+      pending = [];
+      return { aid, runId };
+    }
+    /** The same service with some of its parts replaced. */
+    const withDeps = (over: Partial<ConstructorParameters<typeof NewsletterAutomationService>[0]>) =>
+      new NewsletterAutomationService({
+        ...(svc as unknown as { deps: ConstructorParameters<typeof NewsletterAutomationService>[0] }).deps,
+        ...over,
+      });
+    const unreachable = async (): Promise<never> => {
+      throw new Error('settings unreachable');
+    };
+    const recordOf = (runId: string) => db.em().findOneOrFail(NewsletterSendRecord, { automationRunId: runId }, { refresh: true });
+    const runOf = (id: string) => db.em().findOneOrFail(NewsletterAutomationRun, { id }, { refresh: true });
+
+    it.each([
+      ['the provider', { resolveProvider: unreachable }],
+      ['the sender', { resolveSender: unreachable }],
+      ['the blocks', { resolveEmbeds: unreachable }],
+    ])('is sent by the retry after an error in %s, and the subscriber waits for it', async (_what, over) => {
+      const { runId } = await begun();
+      await expect(withDeps(over).processStep(runId, 0)).rejects.toThrow('settings unreachable');
+      expect((await runOf(runId)).currentStep).toBe(0);
+      const record = await recordOf(runId);
+      expect(record.status).toBe('queued');
+      expect(record.claimedUntil ?? null).toBeNull();
+      expect(pending).toEqual([]);
+
+      await svc.processStep(runId, 0);
+      expect(provider.sent.map((m) => m.subject)).toEqual(['A']);
+      expect((await recordOf(runId)).status).toBe('sent');
+      expect((await runOf(runId)).currentStep).toBe(1);
+    });
+
+    it('is sent by one job at a time: another comes back later and does not move the subscriber on', async () => {
+      const { runId } = await begun();
+      const send = provider.send.bind(provider);
+      let meanwhile: unknown;
+      provider.send = async (message) => {
+        await svc.processStep(runId, 0);
+        meanwhile = { pending: [...pending], step: (await runOf(runId)).currentStep };
+        pending = [];
+        return send(message);
+      };
+      await svc.processStep(runId, 0);
+      expect(meanwhile).toEqual({ pending: [{ runId, stepIndex: 0, delayMs: expect.any(Number) }], step: 0 });
+      expect((meanwhile as { pending: Array<{ delayMs: number }> }).pending[0]!.delayMs).toBeGreaterThan(14 * 60_000);
+      expect(provider.sent).toHaveLength(1);
+      expect((await runOf(runId)).currentStep).toBe(1);
+      expect(pending).toEqual([{ runId, stepIndex: 1, delayMs: 0 }]);
+    });
+
+    it('is sent once the time of a job that stopped is over', async () => {
+      const { runId } = await begun();
+      await expect(withDeps({ resolveSender: unreachable }).processStep(runId, 0)).rejects.toThrow();
+      await db.em().nativeUpdate(NewsletterSendRecord, { automationRunId: runId }, { claimToken: randomUUID(), claimedUntil: new Date(Date.now() + 60_000) });
+      await svc.processStep(runId, 0);
+      expect(provider.sent).toHaveLength(0);
+      await db.em().nativeUpdate(NewsletterSendRecord, { automationRunId: runId }, { claimedUntil: new Date(Date.now() - 1_000) });
+      await svc.processStep(runId, 0);
+      expect(provider.sent).toHaveLength(1);
+    });
+
+    it('is marked failed after the last attempt, and the subscriber moves on', async () => {
+      const { runId } = await begun();
+      await expect(withDeps({ resolveSender: unreachable }).processStep(runId, 0)).rejects.toThrow();
+      const record = await recordOf(runId);
+      expect(await svc.giveUpStep(runId, 0, 'settings unreachable')).toBe(record.id);
+      expect(await recordOf(runId)).toMatchObject({ status: 'failed', error: 'settings unreachable' });
+      expect((await runOf(runId)).currentStep).toBe(1);
+      expect(pending).toEqual([{ runId, stepIndex: 1, delayMs: 0 }]);
+      // Late, or a second time: nothing.
+      expect(await svc.giveUpStep(runId, 0, 'again')).toBeNull();
+      expect(pending).toHaveLength(1);
+    });
+
+    it('is not given up while the automation is paused: it is sent after the activation', async () => {
+      const { aid, runId } = await begun();
+      await expect(withDeps({ resolveSender: unreachable }).processStep(runId, 0)).rejects.toThrow();
+      await svc.pause(aid, (await svc.get(aid)).version);
+      expect(await svc.giveUpStep(runId, 0, 'settings unreachable')).toBeNull();
+      expect((await recordOf(runId)).status).toBe('queued');
+      await svc.activate(aid, (await svc.get(aid)).version);
+      await svc.processStep(runId, 0);
+      expect(provider.sent).toHaveLength(1);
     });
   });
 

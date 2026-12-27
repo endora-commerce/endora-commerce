@@ -14,7 +14,7 @@ import {
   type PromotionRule,
   isUuidShape,
 } from '@endora-commerce/contracts';
-import { linesGross, linesSubtotal, percentOf, round2 } from '../actions/util.js';
+import { lineGrossExact, linesGross, linesSubtotal, percentOf, round2 } from '../actions/util.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -40,6 +40,7 @@ import {
   type UsageContext,
 } from './promotion-usage-service.js';
 import type { CartApplyContext } from '../actions/types.js';
+import { LineDiscounts } from './line-discounts.js';
 import { makeCreatePromotionCommand, type PromotionInputValidator } from '../commands/create-promotion.command.js';
 import { makeUpdatePromotionCommand } from '../commands/update-promotion.command.js';
 import { makeDeletePromotionCommand } from '../commands/delete-promotion.command.js';
@@ -508,6 +509,8 @@ export class PromotionService {
     let workingDelivery = snapshot.deliveryTotal;
     let discountTotal = 0;
     const applied: PromotionApplication['appliedPromotions'] = [];
+    // Issue #926 — which line each discount comes off, so its VAT falls at that line's rate.
+    const lineDiscounts = new LineDiscounts(hydratedSnapshot.lines);
 
     for (const promotion of eligible) {
       // Feature 045 — action-based promotion: evaluate the typed rule, then
@@ -525,7 +528,11 @@ export class PromotionService {
           currency: snapshot.currency,
         };
         const result = this.actionRegistry.apply(action, applyCtx);
-        const subDelta = round2(Math.max(0, Math.min(result.discountSubtotalDelta, workingGross)));
+        // What was really taken: less than asked where earlier promotions emptied the lines it applies to.
+        const subDelta = lineDiscounts.take(
+          round2(Math.max(0, Math.min(result.discountSubtotalDelta, workingGross))),
+          lineDiscounts.weightsOf(result),
+        );
         const delDelta = round2(Math.max(0, Math.min(result.discountDeliveryDelta, workingDelivery)));
         const amount = round2(subDelta + delDelta);
         if (amount <= 0) continue;
@@ -566,6 +573,12 @@ export class PromotionService {
       if (amount <= 0) continue;
 
       if (promotion.kind !== 'free_delivery') {
+        // An earlier promotion may have left less of the matching lines than this one takes.
+        amount = lineDiscounts.take(
+          Math.min(amount, workingGross),
+          hydratedSnapshot.lines.map((line) => (matching.includes(line) ? lineGrossExact(line) : 0)),
+        );
+        if (amount <= 0) continue;
         workingSubtotal = Math.max(0, round2(workingSubtotal - amount));
         workingGross = Math.max(0, round2(workingGross - amount));
       }
@@ -588,6 +601,7 @@ export class PromotionService {
       deliveryTotal: workingDelivery,
       total,
       appliedPromotions: applied,
+      lineDiscounts: lineDiscounts.taken,
     };
   }
 

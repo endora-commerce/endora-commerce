@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ListingPriceViewerContext } from '@endora-commerce/contracts';
+import { grossUnitPriceHalfUp, type ListingPriceViewerContext } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -179,6 +179,18 @@ describe('price surface — sort and range equal the cards, every buyer, every p
             (c) => (amountRange.min === undefined || Number(c.amount) >= Number(amountRange.min)) && (amountRange.max === undefined || Number(c.amount) <= Number(amountRange.max)),
           );
           expect(rows.map((r) => r.id).sort(), `${preset} ${name} ${JSON.stringify(amountRange)}`).toEqual(expected.map((c) => c.productId).sort());
+        }
+        // Issue #3340 — the same over the gross price a card shows at a VAT rate, every price as both bounds.
+        for (const rate of [0.23, 0.08, 0]) {
+          const gross = priced.map((c) => ({ id: c.productId, amount: grossUnitPriceHalfUp(c.amount, rate, 'fraction') }));
+          for (const { amount } of gross) {
+            const amountRange = { min: amount, max: amount, grossAtRate: rate };
+            const condition = (await f.pricing.productPricedWithinCondition({ context, amountRange }))!;
+            const rows = (await sql(`select p."id" from "products" p where ${condition.sql('p."id"')}`, condition.params)) as Array<{ id: string }>;
+            expect(rows.map((r) => r.id).sort(), `${preset} ${name} ${JSON.stringify(amountRange)}`).toEqual(
+              gross.filter((g) => Number(g.amount) === Number(amount)).map((g) => g.id).sort(),
+            );
+          }
         }
       }
     });

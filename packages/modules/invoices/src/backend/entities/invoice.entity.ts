@@ -9,6 +9,7 @@ import type {
   SellerCompanyData,
 } from '@endora-commerce/contracts';
 import { TransitivelyScoped } from '@endora-commerce/platform/tenancy';
+import type { StoredInvoiceLabels } from '../document/issued-labels.js';
 
 /** One row of a stored per-rate VAT summary — two-place decimal strings, the rate a fraction. */
 export interface StoredVatSummaryRow {
@@ -44,6 +45,11 @@ export class Invoice {
     | 'correctionReason'
     | 'correctionCause'
     | 'correctionWording'
+    | 'primaryLanguage'
+    | 'secondaryLanguage'
+    | 'secondaryPaymentMethod'
+    | 'secondaryCorrectionReason'
+    | 'issuedLabels'
     | 'templateId'
     | 'sellerSnapshot'
     | 'buyerSnapshot'
@@ -96,6 +102,34 @@ export class Invoice {
 
   @Property({ type: 'string', length: 64, nullable: true })
   paymentMethod?: string | null;
+
+  /** Issue #2556 — the payment method's name in `secondaryLanguage`. */
+  @Property({ type: 'string', length: 64, nullable: true })
+  secondaryPaymentMethod?: string | null;
+
+  /**
+   * Issue #2556 — the languages the document was issued in, never changed later: the seller's, and
+   * the buyer's when it is another one. A correction has those of the invoice it corrects. `null` on
+   * a document issued before and on an imported one, which are printed in Polish only.
+   */
+  @Property({ type: 'string', length: 16, nullable: true })
+  primaryLanguage?: string | null;
+
+  @Property({ type: 'string', length: 16, nullable: true })
+  secondaryLanguage?: string | null;
+
+  /** Issue #2556 — `correctionReason` in `secondaryLanguage`. */
+  @Property({ type: 'text', nullable: true })
+  secondaryCorrectionReason?: string | null;
+
+  /**
+   * Issue #2556 — the labels of the PDF in the document's languages, with the shop's own overrides,
+   * as they read when it was issued. The PDF is rendered on every download, so a translation
+   * changed later, or a language switched off, must not change a document that was already sent.
+   * `null` on a document issued before the column and on an imported one, which read them live.
+   */
+  @Property({ type: 'json', nullable: true })
+  issuedLabels?: StoredInvoiceLabels | null;
 
   @Property({ type: 'string', length: 3 })
   currency!: string;

@@ -51,6 +51,7 @@ async function contributedSources(): Promise<Array<{ source: UrlAddressSource; c
     assetReferenceRegistry: { register: () => {} },
     salesChannelMembershipPort: {},
     salesChannelBridgeRegistry: { register: () => {} },
+    salesChannelMembershipAdmissionChecks: { register: () => {} },
     auditReferenceRegistry: { register: () => {} },
     urlAddressSourceRegistry: {
       register: (source: UrlAddressSource, contributor: string) => {

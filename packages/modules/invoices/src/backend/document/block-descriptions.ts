@@ -130,6 +130,7 @@ const FIELDS: Record<string, Record<string, InvoiceComponentField>> = {
   },
   'invoices.InvoiceNotes': {
     text: { type: 'textarea', label: 'Notes text' },
+    textSecondary: { type: 'textarea', label: 'Text in the second language' },
     align: {
       type: 'select',
       label: 'Align',
@@ -191,6 +192,7 @@ const FIELDS: Record<string, Record<string, InvoiceComponentField>> = {
   },
   'invoices.InvoiceFooter': {
     text: { type: 'textarea', label: 'Footer text' },
+    textSecondary: { type: 'textarea', label: 'Text in the second language' },
     align: {
       type: 'select',
       label: 'Align',

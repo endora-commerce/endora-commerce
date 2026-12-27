@@ -68,6 +68,8 @@ export interface PaymentMethodsPublicDeps {
 
 export interface PaymentMethodsAdminDeps {
   emFactory: () => EntityManager;
+  listCurrencyOptions: () => Promise<Array<{ code: string }>>;
+  currencyExists: (code: string) => Promise<boolean>;
   requireAdmin: RequireAdminFactory;
   /**
    * Only `GET /api/v1/admin/order-statuses` uses it, and only because that one
@@ -129,6 +131,8 @@ export async function registerPaymentMethodsPublicRoutes(
     // mounted this route without the resolver — and that must stop the request
     // rather than list every method on it.
     const channel = getResolvedChannel(request);
+    // Placement uses the resolved channel currency even for a stale or quote-sourced basket.
+    rows = rows.filter((method) => Number(method.additionalPrice) === 0 || method.currency === channel.defaultCurrency);
     const offered = await paymentMethodIdsAvailableInChannel(
       deps.salesChannelMembership,
       channel.id,
@@ -252,6 +256,14 @@ export async function registerPaymentMethodsAdminRoutes(
     },
   );
 
+  // Reading the choices for a payment surcharge is part of configuring a
+  // payment method; it must not require dictionary administration privileges.
+  app.get(
+    '/api/v1/admin/payment-methods/currencies',
+    { preHandler: requireAdmin('payment_methods:read') },
+    async () => ({ data: await deps.listCurrencyOptions() }),
+  );
+
   app.put<{ Params: { code: string } }>(
     '/api/v1/admin/payment-methods/:code',
     {
@@ -295,6 +307,7 @@ export async function registerPaymentMethodsAdminRoutes(
           body,
           adapter,
           existingId: existing?.id ?? null,
+          currencyExists: deps.currencyExists,
         }),
       );
 
@@ -495,6 +508,7 @@ function serializePublic(m: PaymentMethod, deps: { registry?: PaymentAdapterRegi
     adapter: m.adapter,
     status: m.status,
     additionalPrice: Number(m.additionalPrice),
+    currency: m.currency ?? null,
     rendererKey: rendererKeyFor(deps, m.adapter),
   };
 }
@@ -535,6 +549,7 @@ async function serializeAdmin(
     name: m.name,
     status: m.status,
     additionalPrice: Number(m.additionalPrice),
+    currency: m.currency ?? null,
     statusOnPending: m.statusOnPending,
     statusOnSuccess: m.statusOnSuccess,
     statusOnFailure: m.statusOnFailure,
