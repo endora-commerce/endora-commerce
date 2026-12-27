@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { EyeOff } from 'lucide-react';
-import { ApiError, productVisibilityLineRefusalOf, refusedLineKeys } from '@endora-commerce/admin-kit/lib';
+import { Link } from 'react-router-dom';
+import { ApiError, productVisibilityLineRefusalOf, refusedLineKeys, useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardHeader, CardTitle, Label, Textarea, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, PageHeader } from '@endora-commerce/admin-kit/ui';
 import { CustomerPicker, OrganizationPicker, FileDropzone } from '@endora-commerce/admin-kit/components';
 import { RouteTabsZone } from '@endora-commerce/admin-kit/zones';
@@ -14,7 +15,7 @@ import {
   type QuickOrderTarget,
 } from '../api/quick-order-client.js';
 import { QUICK_ORDER_BUILD_MAX_ITEMS } from '@endora-commerce/contracts';
-import { buildStepIndices, previewAfterStep } from './build-step.js';
+import { buildStepIndices, isCartFullRefusal, previewAfterStep } from './build-step.js';
 import { previewEmptyKey } from './preview-empty-message.js';
 import { rejectionReasonLabel } from './rejection-reason-label.js';
 
@@ -137,6 +138,16 @@ export function QuickOrderOnBehalfPage(): ReactNode {
   const overLimit = (preview?.recognized.length ?? 0) > QUICK_ORDER_BUILD_MAX_ITEMS;
   const step = preview && overLimit ? buildStepIndices(preview.recognized, leftOut) : [];
   const describedBy = [heldBack ? refusedHintId : null, overLimit ? limitNoticeId : null].filter(Boolean).join(' ') || undefined;
+  /**
+   * Issue #943, coordinator ruling (b) — the lines the customer's full cart refused are not listed
+   * one by one: the cart being full is said once, and the lines stay on the preview to send again.
+   * The link to the customer's cart is offered to an operator who may open it (`carts:read`, the
+   * cart screen's own gate, with `carts` present).
+   */
+  const isVisible = useSurfaceVisibility();
+  const canOpenCart = isVisible({ module: 'carts', requiredPermission: 'carts:read' });
+  const listedRejections = result?.rejected?.filter((line) => !isCartFullRefusal(line)) ?? [];
+  const cartFull = result?.rejected?.some(isCartFullRefusal) ?? false;
 
   async function runImport(input: {
     csv?: string;
@@ -286,15 +297,31 @@ export function QuickOrderOnBehalfPage(): ReactNode {
           line it could take, and without these, in request order, each with why.
           Amber, not red: the build succeeded, and the remedy is the operator's
           (change the quantity or the line, or build a quote request instead). */}
-      {result?.rejected && result.rejected.length > 0 ? (
+      {listedRejections.length > 0 ? (
         <Alert variant="warning" live="assertive">
           <AlertTitle>{t('onBehalf.build.rejectedTitle')}</AlertTitle>
           <AlertDescription>
             <ul className="list-disc space-y-0.5 pl-5">
-              {result.rejected.map((line) => (
+              {listedRejections.map((line) => (
                 <li key={line.index}>{buildRejectionLabel(line, t, builtSkus[line.index] ?? line.productId)}</li>
               ))}
             </ul>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* Issue #943 — the customer's cart is full: said once, whatever the number of lines it refused. */}
+      {cartFull ? (
+        <Alert variant="warning" live="polite">
+          <AlertDescription>
+            <p>{t('onBehalf.build.cartFull')}</p>
+            {canOpenCart && result?.cartId ? (
+              <p>
+                <Link to={`/carts/${result.cartId}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                  {t('onBehalf.build.openCart')}
+                </Link>
+              </p>
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}

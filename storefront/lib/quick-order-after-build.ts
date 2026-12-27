@@ -1,4 +1,5 @@
 import {
+  ERROR_CODES,
   QUICK_ORDER_BUILD_MAX_ITEMS,
   QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN,
   type QuickOrderPreviewNotAdded,
@@ -13,6 +14,21 @@ type RejectedRow = QuickOrderPreview['rejected'][number];
 const UNKNOWN_REFUSAL = 'UNKNOWN';
 
 /**
+ * Issue #943, coordinator ruling (b) — a line the cart refused because it already holds its
+ * maximum of different products (`CART_LINE_CAP_EXCEEDED`). It is not a verdict on the line: it
+ * stays in the list as a line not yet sent, and the next build sends it.
+ */
+const CART_FULL = 'cart_full';
+
+type Verdict = QuickOrderPreviewNotAdded | 'product_not_found' | typeof CART_FULL;
+
+/** A row as a line not yet sent: whatever verdict an earlier build gave it is gone. */
+function unsent(row: RecognizedRow): RecognizedRow {
+  const { notAdded: _notAdded, ...rest } = row;
+  return rest;
+}
+
+/**
  * Feature 194 (`specs/194-quick-order-partial-add/` research R-9; FR-014 to FR-017) — the preview
  * after a basket build: exactly the lines the build did not add, each where the buyer can act on
  * it. The build's `rejected[]` names each line by its `index` in the request, which is
@@ -24,7 +40,9 @@ const UNKNOWN_REFUSAL = 'UNKNOWN';
  *  - `refused` stays recognised with the API error code, read as `UNKNOWN` when it is not shaped
  *    like a code (the preview is written back to the backend, which bounds it the same way);
  *  - `product_not_found` leaves `recognized` and becomes an unrecognised row, `<sku>,<quantity>`,
- *    with the import's own reason, so it reads as an unknown SKU and is not sent again.
+ *    with the import's own reason, so it reads as an unknown SKU and is not sent again;
+ *  - `refused` with `CART_LINE_CAP_EXCEEDED` (issue #943) stays recognised without a verdict: the
+ *    cart was full, and the line waits to be sent again.
  *
  * Nothing else is kept: not the lines the build added, and not the rows the import had already
  * refused. The report is the backend's response, so every entry is checked before it is used, and
@@ -38,6 +56,10 @@ export function previewAfterBuild(preview: QuickOrderPreview, rejected: readonly
   preview.recognized.forEach((row, index) => {
     const verdict = verdicts.get(index);
     if (verdict === undefined) return;
+    if (verdict === CART_FULL) {
+      recognized.push(unsent(row));
+      return;
+    }
     if (verdict === 'product_not_found') {
       notFound.push({ line: row.line, raw: `${row.sku},${row.quantity}`, reason: 'product_not_found' });
       return;
@@ -56,7 +78,8 @@ export function previewAfterBuild(preview: QuickOrderPreview, rejected: readonly
  * `preview.recognized`: the first `QUICK_ORDER_BUILD_MAX_ITEMS` in preview order that carry no
  * verdict (`notAdded`) from an earlier build. Sending such a line again would only repeat its
  * verdict, and a list of them could never empty; the buyer corrects or removes it, and the last
- * build (200 lines or fewer, *Add all to cart*) sends whatever is left.
+ * build (200 lines or fewer, *Add all to cart*) sends whatever is left. A line the full cart refused
+ * carries no verdict, so it is sent again.
  */
 export function buildStepIndices(preview: QuickOrderPreview): number[] {
   const indices: number[] = [];
@@ -70,7 +93,8 @@ export function buildStepIndices(preview: QuickOrderPreview): number[] {
  * Issue #943 — the preview after one step of a cart build ({@link buildStepIndices}): the lines the
  * step did not add, treated as {@link previewAfterBuild} treats them (the build's `rejected[]`
  * names each by its `index` in the step's request), and every line the step did not send, in
- * preview order. Unlike the last build, a step leaves the import's own rejected rows and its
+ * preview order; a line the full cart refused stays as a line not yet sent, so the next step sends
+ * it. Unlike the last build, a step leaves the import's own rejected rows and its
  * summary notes (merged rows, rows past the import's limit) where they were: the list is not done.
  */
 export function previewAfterStep(
@@ -91,6 +115,10 @@ export function previewAfterStep(
     }
     const verdict = verdicts.get(requestIndex);
     if (verdict === undefined) return;
+    if (verdict === CART_FULL) {
+      recognized.push(unsent(row));
+      return;
+    }
     if (verdict === 'product_not_found') {
       notFound.push({ line: row.line, raw: `${row.sku},${row.quantity}`, reason: 'product_not_found' });
       return;
@@ -110,8 +138,8 @@ export function previewAfterStep(
  * entry is checked before it is used, and one that does not fit is left out, as is a second entry
  * for an index already taken.
  */
-function verdictsOf(rejected: readonly unknown[], sentCount: number): Map<number, QuickOrderPreviewNotAdded | 'product_not_found'> {
-  const verdicts = new Map<number, QuickOrderPreviewNotAdded | 'product_not_found'>();
+function verdictsOf(rejected: readonly unknown[], sentCount: number): Map<number, Verdict> {
+  const verdicts = new Map<number, Verdict>();
   for (const entry of rejected) {
     if (typeof entry !== 'object' || entry === null) continue;
     const { index } = entry as Record<string, unknown>;
@@ -123,12 +151,29 @@ function verdictsOf(rejected: readonly unknown[], sentCount: number): Map<number
   return verdicts;
 }
 
-function verdictOf(entry: Record<string, unknown>): QuickOrderPreviewNotAdded | 'product_not_found' | null {
+/**
+ * Issue #943 — a build's report as the two counts the page's URL carries (issue #790: counts only):
+ * the lines given a verdict (`notAdded`), and the lines the full cart refused (`cartFull`), which
+ * stay in the list without one. Read as {@link previewAfterBuild} and {@link previewAfterStep} read
+ * the report, so the counts and the kept list agree.
+ */
+export function buildReportCounts(rejected: readonly unknown[], sentCount: number): { notAdded: number; cartFull: number } {
+  let notAdded = 0;
+  let cartFull = 0;
+  for (const verdict of verdictsOf(rejected, sentCount).values()) {
+    if (verdict === CART_FULL) cartFull += 1;
+    else notAdded += 1;
+  }
+  return { notAdded, cartFull };
+}
+
+function verdictOf(entry: Record<string, unknown>): Verdict | null {
   switch (entry['reason']) {
     case 'product_not_found':
       return 'product_not_found';
     case 'refused': {
       const code = entry['code'];
+      if (code === ERROR_CODES.CART_LINE_CAP_EXCEEDED) return CART_FULL;
       return {
         reason: 'refused',
         code: typeof code === 'string' && QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN.test(code) ? code : UNKNOWN_REFUSAL,

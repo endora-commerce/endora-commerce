@@ -214,6 +214,11 @@ export const core = defineMessages({
     // Issue #943 — after one step of a cart build: what is still to add, or that the rest was lost.
     'quickOrder.build.remaining': 'Lines still in the list: {count}.',
     'quickOrder.build.remainingLost': 'The rest of the list could not be kept. Import the lines not yet added again.',
+    // Issue #943 — the cart holds at most 200 different products (`CART_MAX_LINES` in `carts`); the
+    // lines it refused for that wait in the list, which the backend keeps for an hour after its last write.
+    'quickOrder.build.cartFull':
+      'Your cart holds at most 200 different products. Place the order or request a quote, then add the next ones.',
+    'quickOrder.build.keptFor': 'The list is kept here for {minutes} minutes after its last change.',
     'shoppingList.skip.heading': 'Not added to the cart',
     'shoppingList.skip.rfqHeading': 'Not added to the quote request',
     'shoppingList.skip.product_archived': 'Product archived',
@@ -843,6 +848,9 @@ export const core = defineMessages({
     'quickOrder.build.openCart': 'Otwórz koszyk',
     'quickOrder.build.remaining': 'Pozycje pozostałe na liście: {count}.',
     'quickOrder.build.remainingLost': 'Nie udało się zachować reszty listy. Zaimportuj ponownie pozycje, których jeszcze nie dodano.',
+    'quickOrder.build.cartFull':
+      'Koszyk mieści najwyżej 200 różnych produktów. Złóż zamówienie lub wyślij zapytanie ofertowe, a potem dodaj kolejne pozycje.',
+    'quickOrder.build.keptFor': 'Lista jest tu przechowywana przez {minutes} minut od ostatniej zmiany.',
     'shoppingList.skip.heading': 'Nie dodano do koszyka',
     'shoppingList.skip.rfqHeading': 'Nie dodano do zapytania ofertowego',
     'shoppingList.skip.product_archived': 'Produkt zarchiwizowany',

@@ -1,5 +1,14 @@
-import { QUICK_ORDER_BUILD_MAX_ITEMS, type QuickOrderBuildReportLine } from '@endora-commerce/contracts';
+import { ERROR_CODES, QUICK_ORDER_BUILD_MAX_ITEMS, type QuickOrderBuildReportLine } from '@endora-commerce/contracts';
 import type { QuickOrderImportResponse, RecognizedQuickOrderItem, RejectedQuickOrderItem } from '../api/quick-order-client.js';
+
+/**
+ * Issue #943, coordinator ruling (b) — a line the customer's cart refused because it already holds
+ * its maximum of different products. It is not a verdict on the line: the screen does not list it,
+ * and it stays on the preview, to be sent again once the cart has room.
+ */
+export function isCartFullRefusal(line: QuickOrderBuildReportLine): boolean {
+  return line.reason === 'refused' && line.code === ERROR_CODES.CART_LINE_CAP_EXCEEDED;
+}
 
 /**
  * Issue #943 — the lines the next step of a cart build sends, as indexes into `recognized`: the
@@ -21,8 +30,9 @@ export function buildStepIndices(
 /**
  * Issue #943 — the preview after one step ({@link buildStepIndices}), as the storefront keeps it
  * after a step (feature 194): the lines the step added are gone; a line the build reported
- * `product_not_found` joins the rejected rows as an unknown SKU, `<sku>,<quantity>`; any other
- * reported line stays, and its file line joins `leftOut`; every line the step did not send stays,
+ * `product_not_found` joins the rejected rows as an unknown SKU, `<sku>,<quantity>`; a line the full
+ * cart refused ({@link isCartFullRefusal}) stays as a line not yet sent; any other reported line
+ * stays, and its file line joins `leftOut`; every line the step did not send stays,
  * in preview order. The build's `rejected[]` names a line by its `index` in the step's request.
  */
 export function previewAfterStep(
@@ -31,9 +41,11 @@ export function previewAfterStep(
   rejected: readonly QuickOrderBuildReportLine[],
   leftOut: ReadonlySet<number>,
 ): { preview: QuickOrderImportResponse; leftOut: ReadonlySet<number> } {
-  const reasons = new Map<number, QuickOrderBuildReportLine['reason']>();
+  const reasons = new Map<number, QuickOrderBuildReportLine['reason'] | 'cart_full'>();
   for (const line of rejected) {
-    if (line.index >= 0 && line.index < step.length && !reasons.has(line.index)) reasons.set(line.index, line.reason);
+    if (line.index >= 0 && line.index < step.length && !reasons.has(line.index)) {
+      reasons.set(line.index, isCartFullRefusal(line) ? 'cart_full' : line.reason);
+    }
   }
   const sent = new Map<number, number>(step.map((previewIndex, requestIndex) => [previewIndex, requestIndex]));
   const kept = new Set(leftOut);
@@ -47,6 +59,10 @@ export function previewAfterStep(
     }
     const reason = reasons.get(requestIndex);
     if (reason === undefined) return;
+    if (reason === 'cart_full') {
+      recognized.push(row);
+      return;
+    }
     if (reason === 'product_not_found') {
       notFound.push({ line: row.line, raw: `${row.sku},${row.quantity}`, reason: 'product_not_found' });
       return;
