@@ -115,6 +115,19 @@ describe('OrderDetail — Issue proforma (#3448)', () => {
   });
 
   it.each([
+    ['the proforma after the invoice', ['proforma', 'invoice'], ['invoice', 'proforma']],
+    ['the invoice after the proforma', ['invoice', 'proforma'], ['invoice', 'proforma']],
+    ['the proforma alone', ['proforma'], [null, 'proforma']],
+    ['a correction after the invoice', ['correction', 'invoice'], ['invoice', null]],
+  ])('opens each document under its own name: %s', async (_name, newestFirst, [invoice, proforma]) => {
+    const { menu } = await openMore({ invoices: newestFirst.map(document) });
+    const pdf = (name: string) => within(menu).queryByRole('menuitem', { name })?.getAttribute('href') ?? null;
+    const address = (id: string | null) => (id ? expect.stringContaining(`/api/v1/admin/invoices/${id}/pdf`) : null);
+    expect(pdf(CORE_EN['orderDetail.invoicePdf']!)).toEqual(address(invoice!));
+    expect(pdf(ORDERS_EN['detail.proformaPdf']!)).toEqual(address(proforma!));
+  });
+
+  it.each([
     [true, 'confirmEmail'],
     [false, 'confirmNoEmail'],
   ])('asks first, and says whether an e-mail goes out (%s)', async (email, sentence) => {

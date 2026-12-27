@@ -51,7 +51,10 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   A dispatched campaign is **Sending** until its last recipient has been tried,
   then ends **Sent** when every e-mail was handed to the provider, **Partly
   failed** when some failed, and **Failed** when every one failed; the
-  campaign's statistics count the failures.
+  campaign's statistics count the failures. Right before each e-mail the worker
+  checks the recipient again: one who left the newsletter in the meantime, or whose
+  address was suppressed, is sent nothing and counts as **Skipped**, which is no
+  failure.
 - **Automation** — a linear `send` / `wait N days` sequence triggered by
   all/tag/tag-list. Send steps use the same email Page Builder. The step model
   is designed to extend to conditional branching later without rework. An
@@ -268,8 +271,12 @@ a signup leaves its status as it is; the form answers the same.
 Under single opt-in a signup makes the address active at once, also after an
 unsubscribe or after an operator deactivated it, unless it bounced or complained.
 
-The e-mail is sent once. A buyer who does not get it signs up again, which sends
-a new one.
+When the mail server does not take the e-mail, the worker tries again for about
+half an hour, each time with the same link; the attempts count once against the
+limit. An e-mail the server refuses for good (an SMTP status of 5xx) is not tried
+again. It sends nothing for a signup that was confirmed, ended or replaced in the
+meantime. A buyer who still does not get the e-mail signs up again. Without Redis
+the e-mail is tried once, by the API.
 
 An address an operator adds through `POST /api/v1/admin/newsletter/subscribers`
 needs no second confirmation when it was confirmed once.
@@ -286,6 +293,9 @@ the account page or through an operator. It is linked
   who verified while the newsletter was off. It works through them in batches. A
   subscriber whose link is refused, because the account's organization is being
   merged or a deployment rule forbids it, is logged and tried again the next day.
+  Until then the customer who verified the address can already manage the
+  subscription, and the subscriber's page in the admin panel says so, with a link
+  to that account.
 
 When a customer changes their address, the subscriber stays with the account and the
 newsletter goes on to the earlier address, until another account verifies that
@@ -334,7 +344,8 @@ consent record of the subscriber, newest first: the code and type, the text as
 it was shown (links included), the language, when and through which surface it
 was given, and when it was withdrawn. A subscriber who subscribed before
 consents were recorded one by one shows the date of that consent and the note
-that it was recorded without an itemised text; nothing is made up for them.
+that it was recorded without an itemised text; nothing is made up for them. The
+page also names the customer account the subscriber belongs to.
 
 The **Missing consent** filter lists the subscribers with no record of the
 chosen consent that is still in force (never given, or withdrawn). The CSV
@@ -377,6 +388,11 @@ customer wants to close only the account. Restoring the account later does not
 subscribe the customer again. An operator without `newsletter:read` or
 `newsletter:write` is not asked, and the subscription goes on.
 
+The dialog that removes a member on an organization's page asks the same. A member
+whom the company's own administrator removes is told by e-mail that the subscription
+goes on, with a link that ends it, if the shop has that e-mail switched on (see
+*Removing a member* in the Organizations module).
+
 A subscription that has the customer's address and belongs to no account is a
 question of its own, **not** selected: **End the newsletter subscription of the
 same e-mail address**. Select it only when you know that the address is the
@@ -386,8 +402,8 @@ For an integration, `GET /api/v1/admin/newsletter/subscribers` takes
 `customerAccountId` and answers the subscriptions that account owns.
 `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` answers
 what the dialog asks about: the active and pending ones the account owns
-(`owned`), without one whose address another account has verified since, and the
-one with its address that belongs to nobody (`sameAddress`).
+(`owned`), and the one with its address that belongs to nobody (`sameAddress`). A subscription
+whose address another account has verified since is in the `owned` of that account.
 
 The newsletter hears an anonymisation as it happens. One that happens while the
 newsletter is switched off is caught by a daily check, which also deletes the
@@ -411,17 +427,33 @@ Dispatch is queue-backed on Redis/BullMQ:
 
 - `newsletter.campaign.plan` — resolves the audience and **atomically claims** a
   `newsletter_send_records` row per recipient (`INSERT … ON CONFLICT DO
-  NOTHING`), then enqueues a send job for each freshly-claimed recipient.
-- `newsletter.send` — renders + dispatches one recipient, idempotent on the
-  send-record id (used as the provider `messageId`), throttled by the
-  send-worker rate limiter (`newsletter.rate_limit_per_second`).
+  NOTHING`), then enqueues a send job for each recipient who still waits. A
+  plan that was interrupted and runs again also queues those it had claimed
+  before; a record has at most one such job (`send-<record id>`).
+- `newsletter.send` — renders + dispatches one recipient, throttled by the
+  send-worker rate limiter (`newsletter.rate_limit_per_second`). One run at a
+  time has a send record (`claim_token`, `claimed_until`: 15 minutes), only that
+  run writes its result, and a finished record is neither sent nor written
+  again. A run that finds the record taken queues a job for when that time is
+  over, so a recipient whose worker stopped still gets the e-mail. A job that failed
+  for the last time has its record marked *failed* with the reason, so the
+  campaign can end, and the log names the record. If the worker
+  stopped after the mail server had accepted the e-mail and before the result
+  was written, it goes out a second time, with the same `messageId` (the
+  send-record id).
 - `newsletter.automation.step` — executes a step; `wait` steps schedule the next
   step as a BullMQ **delayed job**. A run self-cancels if its subscriber
-  unsubscribes mid-sequence, and holds while its automation is paused.
+  unsubscribes mid-sequence, and holds while its automation is paused. An
+  e-mail is sent, retried and given up as in `newsletter.send`; the subscriber
+  moves on when it was sent or has failed for the last time.
   Throttled like the send worker.
 - `newsletter.automation.resume` — *Activate* adds a job here, and the worker then
   queues the steps of everybody waiting in that automation. A repeatable job, every
   ten minutes, queues the steps of active automations whose job was lost.
+- `newsletter.confirmation` — sends the confirmation e-mail of a signup, tried up
+  to eight times. The job carries ids, never the address or the link, and a
+  failed one keeps the error's code and SMTP status only. The full answer of the
+  mail server is in the delivery log.
 
 Workers run under the separable `worker.ts` entrypoint and pause when the module
 is disabled. Producers only enqueue — never inline-execute — so N≥2 workers
@@ -464,7 +496,7 @@ campaign with no sales channel reads the default sales channel's values):
 A campaign created through the API with `trackingEnabled: false` is sent with
 neither. Automation e-mails are not tracked.
 
-Per-campaign counts of sent / delivered / failed / opened / clicked (plus
+Per-campaign counts of sent / delivered / failed / skipped / opened / clicked (plus
 per-link clicks) are aggregated from `newsletter_send_records` and
 `newsletter_engagement_events`. An e-mail counts as opened when it was sent and
 then opened or clicked, once however often; the rates divide by the sent e-mails.
@@ -543,6 +575,8 @@ language:
 - **The account's Newsletter page** shows them above *Subscribe*, the required
   ones required. A refusal comes back to the page with an error at each consent
   that was missing.
+  The account menu of the storefront leads to this page while the module is on, and
+  a customer who signs in from it comes back to it.
 - **The reusable signup form** shows them under the e-mail field, the required
   ones required.
 - **The contact form's newsletter opt-in** (`cms.ContactForm`) shows them in
@@ -666,7 +700,9 @@ the subscriber (`consentRecordCount`) — never a consent's text or language.
 A form's signup under double opt-in is marked `awaitingConfirmation`: its codes
 are what was asked, and its confirmation names the codes that were recorded.
 Linking a subscriber to a customer account is `newsletter_subscriber.link_account`;
-it says that the owner changed, not to whom.
+it says that the owner changed, not to whom. A subscribe or an unsubscribe that a
+customer makes on a subscriber still to be linked to their account is marked
+`byAddressHolder`.
 Deleting the subscribers of an anonymised customer account is one entry,
 `newsletter_subscriber.erase_for_account`, filed under the account with the
 numbers of subscribers and records deleted. The address is on the subscriber, the

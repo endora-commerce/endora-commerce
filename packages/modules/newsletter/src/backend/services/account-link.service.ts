@@ -70,11 +70,56 @@ export class NewsletterAccountLinkService {
     subscribers: ReadonlyArray<{ readonly id: string; readonly email: string }>,
   ): Promise<ReadonlySet<string>> {
     if (subscribers.length === 0) return new Set();
-    const holders = await inSystemScope(NEWSLETTER_HELD_REASON, () =>
-      this.deps.customerAccounts.findVerifiedByEmails(subscribers.map((row) => row.email)),
-    );
+    const holders = await this.holders(subscribers.map((row) => row.email));
     const others = new Set(holders.filter((holder) => holder.customerAccountId !== customerAccountId).map((holder) => holder.email));
     return new Set(subscribers.filter((row) => others.has(row.email)).map((row) => row.id));
+  }
+
+  /**
+   * The other account that has verified the subscriber's address, `null` when
+   * none has. Its id only where the caller's own scope reaches it.
+   */
+  async verifiedBy(subscriber: {
+    readonly email: string;
+    readonly customerAccountId?: string | null;
+  }): Promise<{ readonly customerAccountId: string | null } | null> {
+    const [holder] = await this.holders([subscriber.email]);
+    if (!holder || holder.customerAccountId === subscriber.customerAccountId) return null;
+    const reached = await this.deps.customerAccounts.findById(holder.customerAccountId);
+    return { customerAccountId: reached?.id ?? null };
+  }
+
+  private holders(emails: readonly string[]): Promise<readonly VerifiedCustomerAddress[]> {
+    return inSystemScope(NEWSLETTER_HELD_REASON, () => this.deps.customerAccounts.findVerifiedByEmails(emails));
+  }
+
+  /**
+   * The active and waiting subscribers of one account, the newest first, and the
+   * one that has only its address. The account that has verified an address has
+   * its subscriber from that moment, also until the row is given to it; the
+   * account the row still names has it no longer.
+   */
+  async runningOf(account: {
+    readonly id: string;
+    readonly email: string;
+  }): Promise<{ readonly owned: NewsletterSubscriber[]; readonly sameAddress: NewsletterSubscriber | null }> {
+    const rows = await this.deps.emFactory().find(
+      NewsletterSubscriber,
+      {
+        status: { $in: ['active', 'pending'] },
+        $or: [{ customerAccountId: account.id }, { email: account.email.toLowerCase() }],
+      },
+      { orderBy: { createdAt: 'desc', id: 'desc' } },
+    );
+    const own = rows.filter((row) => row.customerAccountId === account.id);
+    const lost = await this.heldByAnother(account.id, own);
+    // At most one row: a subscriber's address is unique.
+    const other = rows.find((row) => row.customerAccountId && row.customerAccountId !== account.id);
+    const gained = other && (await this.holders([other.email])).some((holder) => holder.customerAccountId === account.id) ? other : null;
+    return {
+      owned: rows.filter((row) => (row.customerAccountId === account.id ? !lost.has(row.id) : row === gained)),
+      sameAddress: rows.find((row) => !row.customerAccountId) ?? null,
+    };
   }
 
   /**

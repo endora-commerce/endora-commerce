@@ -2,7 +2,10 @@ import {
   allocateHalfUp,
   compareDecimals,
   decimalProduct,
+  discountNetsByLine,
+  freeLines,
   lineAmountHalfUp,
+  lineGrossBounds,
   moneyDifference,
   moneySum,
   quotientHalfUp,
@@ -41,6 +44,19 @@ export interface RefundOrderLine {
   paidLineAmount: string;
   /** Whether the line may be returned; a complaint may name one that may not, and it enters the rule all the same. */
   returnable: boolean;
+  /**
+   * What the order's discount took off the line, gross, as stored (issue
+   * #3406). Absent or zero on every line of an order placed before the discount
+   * was on its lines.
+   */
+  discountAmount?: string;
+}
+
+/** A part of the order's delivery or surcharge at one VAT rate (issue #904). */
+export interface RefundCharge {
+  rate: string;
+  net: string;
+  gross: string;
 }
 
 /**
@@ -55,9 +71,18 @@ export interface RefundOrderLine {
  * complaint on a line that was not returnable as much as a return — so no
  * combination of returns and complaints refunds more than was paid.
  *
- * The order-level discount (taken off the gross without tax of its own) is
- * shared over the groups in proportion to their amounts, and a group carries
- * its share in proportion to the part of it. For each group of an order placed
+ * **The discount is each line's own** (issue #3406): a line keeps it in
+ * proportion to the units kept, and a line that was free stays free. An order
+ * placed before the discount was on its lines stored one amount and not which
+ * lines it came from, so there it is shared over the groups in proportion to
+ * their amounts, and a group carries its share in proportion to the part of it.
+ *
+ * **Delivery and the surcharge at a rate** (issue #904) are in the same VAT row
+ * as its goods, so the goods are worth what the row comes to with them, less
+ * what was charged for them; a rate with no goods left, or free ones only,
+ * is worth nothing.
+ *
+ * For each group of an order placed
  * per rate, the refund of this case is the drop in the kept goods' value
  * (issue #435, product-owner ruling Q1 (c) of 2026-11-07):
  *
@@ -98,6 +123,8 @@ export function caseDefaultRefunds(input: {
   productsPaidTotal: string;
   /** The order-level discount, as stored. */
   discountTotal?: string;
+  /** The order's delivery and surcharge by VAT rate; empty where they carry no VAT. */
+  charges?: readonly RefundCharge[];
   orderLines: readonly RefundOrderLine[];
   /** Lines of the order's cases in the kept state (`kept-state.ts`), with the default refund and discount each recorded. */
   earlier: ReadonlyArray<KeptStateLine>;
@@ -118,6 +145,7 @@ export function caseDefaultRefunds(input: {
   const before = new Map<string, number>();
   const refundedBefore = new Map<string, string[]>();
   const carriedBefore = new Map<string, string[]>();
+  const carriedByLine = new Map<string, string[]>();
   const push = (into: Map<string, string[]>, group: string, amount: string) => {
     const amounts = into.get(group);
     if (amounts) amounts.push(amount);
@@ -130,6 +158,7 @@ export function caseDefaultRefunds(input: {
     const group = groupOf(line);
     push(refundedBefore, group, e.defaultRefundAmount);
     push(carriedBefore, group, e.defaultDiscountAmount);
+    push(carriedByLine, e.orderItemId, e.defaultDiscountAmount);
   }
   const after = new Map(before);
   for (const c of input.current) {
@@ -143,12 +172,24 @@ export function caseDefaultRefunds(input: {
     if (members) members.push(l);
     else groupLines.set(group, [l]);
   }
-  /** A group's amount for the quantities `returned`, before the discount. */
+  const own = perRate ? ownDiscounts(lines) : null;
+  const chargesAt = (group: string) => (input.charges ?? []).filter((c) => compareDecimals(c.rate, group) === 0);
+  /** A group's amount for the quantities `returned`, less the lines' own discounts and before a shared one. */
   const groupAmount = (group: string, returned: ReadonlyMap<string, number>): string => {
     const members = groupLines.get(group) ?? [];
     if (perRate) {
-      const nets = members.map((l) => lineAmountHalfUp(l.unitNetPrice, Math.min(returned.get(l.orderItemId) ?? 0, l.purchasedQty)));
-      return vatByRate(nets.map((net) => ({ net, rate: group })), 'fraction').gross;
+      const goods = members.map((l) => {
+        const quantity = Math.min(returned.get(l.orderItemId) ?? 0, l.purchasedQty);
+        return { net: lineAmountHalfUp(l.unitNetPrice, quantity), rate: group, discount: own?.(l, quantity) ?? '0.00' };
+      });
+      const taken = discountNetsByLine(goods, 'fraction');
+      const nets = goods.map((g, i) => ({ net: moneyDifference(g.net, taken[i]!), rate: group }));
+      // Nothing left, or free goods only: a grosz the charges' own rounding leaves is not theirs.
+      if (nets.every((n) => compareDecimals(n.net, 0) === 0)) return '0.00';
+      const charges = chargesAt(group);
+      const row = vatByRate([...nets, ...charges], 'fraction');
+      const amount = moneyDifference(row.gross, moneySum(['0', ...charges.map((c) => c.gross)]));
+      return compareDecimals(amount, 0) < 0 ? '0.00' : amount;
     }
     const line = members[0]!;
     const quantity = Math.min(returned.get(line.orderItemId) ?? 0, line.purchasedQty);
@@ -160,7 +201,7 @@ export function caseDefaultRefunds(input: {
   const purchased = new Map(lines.map((l) => [l.orderItemId, l.purchasedQty]));
   const full = new Map(allGroups.map((g) => [g, groupAmount(g, purchased)]));
   const fullSum = moneySum([...full.values()]);
-  const discount = roundHalfUp(input.discountTotal ?? '0');
+  const discount = own ? '0.00' : roundHalfUp(input.discountTotal ?? '0');
   const shares =
     compareDecimals(discount, 0) > 0 && compareDecimals(fullSum, 0) > 0
       ? allocateHalfUp(
@@ -239,6 +280,8 @@ export function caseDefaultRefunds(input: {
     groupRefund.set(group, floored);
   }
 
+  if (own) return shareByOwnDiscount({ current: input.current, lineById, groupOf, groupRefund, keptAfter, carriedByLine, own });
+
   // Each group's refund and discount over the case's lines in it, by their nets.
   const out = input.current.map(() => ({ refund: '0.00', discount: '0.00' }));
   for (const group of groups) {
@@ -267,6 +310,95 @@ export function caseDefaultRefunds(input: {
   return out;
 }
 
+/** What a line's own discount comes to on `quantity` of its units. */
+type OwnDiscount = (line: RefundOrderLine, quantity: number) => string;
+
+/**
+ * Each line's own discount in proportion to its units (issue #3406), never more
+ * than the units cost; a line that was free stays free, whatever is left of it.
+ * `null` where no line has one.
+ */
+function ownDiscounts(lines: readonly RefundOrderLine[]): OwnDiscount | null {
+  if (!lines.some((l) => compareDecimals(l.discountAmount ?? '0', 0) > 0)) return null;
+  const isFree = freeLines(
+    lines.map((l) => ({ net: lineAmountHalfUp(l.unitNetPrice, l.purchasedQty), rate: l.taxRate, discount: l.discountAmount ?? '0' })),
+    'fraction',
+  );
+  const free = new Set(lines.filter((_, i) => isFree[i]).map((l) => l.orderItemId));
+  return (line, quantity) => {
+    const whole = roundHalfUp(line.discountAmount ?? '0');
+    if (quantity <= 0) return '0.00';
+    if (quantity >= line.purchasedQty) return whole;
+    const part = quotientHalfUp(decimalProduct(whole, quantity), line.purchasedQty);
+    const cost = lineGrossBounds({ net: lineAmountHalfUp(line.unitNetPrice, quantity), rate: line.taxRate }, 'fraction');
+    if (free.has(line.orderItemId) && compareDecimals(part, cost.least) < 0) return cost.least;
+    return compareDecimals(part, cost.most) > 0 ? cost.most : part;
+  };
+}
+
+/**
+ * A case's answers where each line has its own discount: the discount a line
+ * carries back is what its kept units no longer have, and a group's refund is
+ * shared by what the returned units cost after it. A line named twice splits
+ * its own figures by quantity.
+ */
+function shareByOwnDiscount(input: {
+  current: ReadonlyArray<{ orderItemId: string; quantity: number }>;
+  lineById: ReadonlyMap<string, RefundOrderLine>;
+  groupOf: (line: RefundOrderLine) => string;
+  groupRefund: ReadonlyMap<string, string>;
+  keptAfter: ReadonlyMap<string, number>;
+  carriedByLine: ReadonlyMap<string, readonly string[]>;
+  own: OwnDiscount;
+}): Array<{ refund: string; discount: string }> {
+  const out = input.current.map(() => ({ refund: '0.00', discount: '0.00' }));
+  const rows = new Map<string, { line: RefundOrderLine; entries: number[]; quantity: number }>();
+  input.current.forEach((c, i) => {
+    const line = input.lineById.get(c.orderItemId);
+    if (!line) return;
+    const row = rows.get(c.orderItemId) ?? { line, entries: [], quantity: 0 };
+    row.entries.push(i);
+    row.quantity += c.quantity;
+    rows.set(c.orderItemId, row);
+  });
+  for (const [group, refund] of input.groupRefund) {
+    const members = [...rows.values()].filter((r) => input.groupOf(r.line) === group);
+    const carried = members.map(({ line }) =>
+      atLeastZero(
+        moneyDifference(
+          moneyDifference(roundHalfUp(line.discountAmount ?? '0'), input.own(line, input.keptAfter.get(line.orderItemId) ?? 0)),
+          moneySum(['0', ...(input.carriedByLine.get(line.orderItemId) ?? [])]),
+        ),
+      ),
+    );
+    const cost = members.map(({ line, quantity }, i) => {
+      const { gross } = vatByRate([{ net: lineAmountHalfUp(line.unitNetPrice, quantity), rate: line.taxRate }], 'fraction');
+      const left = moneyDifference(gross, carried[i]!);
+      // Less than a grosz is the rounding of a free line, not a price.
+      return compareDecimals(left, '0.01') > 0 ? left : '0.00';
+    });
+    const refunds = shareInProportion(refund, cost);
+    members.forEach(({ entries }, i) => {
+      const quantities = entries.map((e) => String(input.current[e]!.quantity));
+      const refundParts = shareInProportion(refunds[i]!, quantities);
+      const discountParts = shareInProportion(carried[i]!, quantities);
+      entries.forEach((e, k) => {
+        out[e] = { refund: refundParts[k]!, discount: discountParts[k]! };
+      });
+    });
+  }
+  return out;
+}
+
+/** `amount` over `weights`, adding up exactly; all of it on the first where nothing weighs. */
+function shareInProportion(amount: string, weights: readonly string[]): string[] {
+  const sum = moneySum(['0', ...weights]);
+  if (compareDecimals(sum, 0) === 0) return weights.map((_, i) => (i === 0 ? amount : '0.00'));
+  return allocateHalfUp(amount, weights.map((w) => quotientHalfUp(decimalProduct(amount, w), sum, 6)));
+}
+
+const atLeastZero = (amount: string): string => (compareDecimals(amount, 0) < 0 ? '0.00' : amount);
+
 /** One line of a case in the kept state, as {@link caseDefaultRefunds} reads it. */
 export interface KeptStateLine {
   orderItemId: string;
@@ -280,6 +412,7 @@ export interface RefundOrder {
   vatMethod: 'per_rate' | null;
   productsPaidTotal: string;
   discountTotal?: string;
+  charges?: readonly RefundCharge[];
   orderLines: readonly RefundOrderLine[];
 }
 
@@ -342,6 +475,7 @@ export function effectiveDefaultRefunds(
     vatMethod: input.vatMethod,
     productsPaidTotal: input.productsPaidTotal,
     ...(input.discountTotal !== undefined ? { discountTotal: input.discountTotal } : {}),
+    ...(input.charges !== undefined ? { charges: input.charges } : {}),
     orderLines: input.orderLines,
   };
   const sumBy = (rows: ReadonlyArray<{ orderItemId: string }>, amount: (row: never) => string) => {

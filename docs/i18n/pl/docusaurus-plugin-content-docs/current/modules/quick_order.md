@@ -36,6 +36,14 @@ sprawdzane względem katalogu:
   `summary`. `product_archived` oznacza, że produkt jest zarchiwizowany (akcją Archiwizuj
   katalogu), niezależnie od statusu; produkt jedynie wyłączony w kanale kupującego dostaje
   `product_not_found`, jak każdy produkt, którego kupujący nie może tam zamówić.
+- SKU jest najpierw dopasowywane w dokładnym brzmieniu. SKU, które w takim brzmieniu niczego nie
+  znajduje, pasuje do produktu lub wariantu, którego SKU różni się tylko wielkością liter, gdy ma je
+  dokładnie jeden produkt widoczny dla kupującego (albo operatora); rozpoznany wiersz pokazuje wtedy
+  prawdziwe SKU produktu. Gdy ma je więcej niż jeden, wiersz jest odrzucany jako `product_not_found`
+  z `ambiguousLetterCase: true`, a oba podglądy mówią: „Więcej niż jeden produkt ma ten SKU zapisany
+  inną wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.” Usunięty produkt lub wariant z
+  SKU w dokładnym brzmieniu nie jest dopasowaniem: wiersz dostaje `product_archived` tylko wtedy, gdy
+  nie pasuje żaden pojedynczy aktywny produkt ani wariant z inną wielkością liter.
 - Powtórzone SKU są łączone (ilości się sumują); wiersze powyżej `quick_order.import_max_rows` są
   odrzucane. Ustawienie jest ograniczane do zakresu **1–10 000** bez względu na zapisaną wartość.
 - Plik jest odrzucany przed odczytem, gdy ma ponad **5 MB** (CSV lub `.xlsx`), gdy skoroszyt `.xlsx`
@@ -231,7 +239,7 @@ nadal dopuszczalna (aktywna, dozwolona dla organizacji, adres istnieje — w prz
   (`GET /api/v1/quick-order/preferences?scope=organization`) wartości domyślne własnej organizacji,
   czyli te, które dziedziczy. Strona podaje je w pustej opcji każdego pola („Domyślnie
   w organizacji: …” albo „Brak ustawienia organizacji”).
-- Domyślny adres jest zawsze jednym z adresów organizacji — jedynej książki adresowej klienta.
+- Domyślny adres jest zawsze jednym z adresów organizacji — jedynej książki adresowej klienta. Usunięcie adresu usuwa też to ustawienie: pole jest puste, a ekran organizacji mówi o tym obok pola, jeśli adres usunięto właśnie tam.
 - Panel: `/api/v1/admin/quick-order/preferences` — administrator platformy zarządza dowolnym
   zakresem, a handlowiec tylko organizacjami w swoim zasięgu (przypisanymi mu oraz każdą, do której nie jest przypisany żaden inny handlowiec) i ich klientami; zapis wskazujący nieistniejącą organizację otrzymuje `404 NOT_FOUND`. Każda zmiana jest
   audytowana.

@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { moneyDifference, moneySum } from '@endora-commerce/contracts';
+import { moneyDifference, moneySum, type InvoiceDetail } from '@endora-commerce/contracts';
 import { Invoice, InvoiceLine, Order, OrderItem, Refund, ReturnCase } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
@@ -281,6 +281,47 @@ describe('invoices — a refused parcel (#2787)', () => {
       // Asked from the case, there is still nothing to issue.
       const retried = await h.app.inject({ method: 'POST', url: `/api/v1/admin/returns/${refused.caseId}/corrective-invoice`, cookies: ADMIN_COOKIE });
       expect(retried.statusCode, retried.body).toBe(409);
+    });
+
+    // Issue #3406 — the delivery at 23 % is left alone there, and no net gives 5.27.
+    it('charges a delivery left alone at its rate as it was paid, and comes to the money kept', async () => {
+      const { orderId, widget, gadget } = await seedOrder();
+      await withSystemScope('test: two rates and a delivery', async () => {
+        const em = h.em().fork();
+        const order = await em.findOneOrFail(Order, { id: orderId });
+        Object.assign(order, {
+          subtotal: '50.06',
+          deliveryTotal: '8.42',
+          taxTotal: '9.05',
+          total: '66.39',
+          chargeLines: [
+            { kind: 'delivery', rate: '0.05', gross: '3.15', net: '3.00' },
+            { kind: 'delivery', rate: '0.23', gross: '5.27', net: '4.28' },
+          ],
+        });
+        Object.assign(await em.findOneOrFail(OrderItem, { id: widget }), { unitPrice: '10.02', lineTotal: '36.97' });
+        Object.assign(await em.findOneOrFail(OrderItem, { id: gadget }), { taxRate: '0.0500', lineTotal: '21.00' });
+        await em.flush();
+      });
+      const refused = await settleReturn(orderId, [{ orderItemId: widget, quantity: 3 }], { refused: true });
+      await paidOut(refused.caseId);
+      expect((await refundOf(refused.caseId)).amount).toBe('36.97');
+
+      const issued = await issue(orderId);
+      expect([issued.data.grossTotal, issued.data.paidTotal, issued.data.amountDue]).toEqual([29.42, 29.42, 0]);
+      const { original } = await documentsOf(orderId);
+      expect(original.vatSummary?.map((r) => [Number(r.taxRate), r.netTotal, r.vatAmount, r.grossTotal])).toEqual([
+        [0.05, '23.00', '1.15', '24.15'],
+        [0.23, '4.28', '0.99', '5.27'],
+      ]);
+
+      // Every reader is handed the stored VAT; the net times the rate would be 0.98.
+      const shown = await h.app.inject({ method: 'GET', url: `/api/v1/admin/invoices/${original.id}`, cookies: ADMIN_COOKIE });
+      expect(shown.statusCode, shown.body).toBe(200);
+      const { data } = shown.json() as { data: InvoiceDetail };
+      expect([data.netTotal, data.taxTotal, data.grossTotal]).toEqual([27.28, 2.14, 29.42]);
+      expect(data.vatSummary).toContainEqual({ taxRate: 0.23, netTotal: 4.28, vatAmount: 0.99, grossTotal: 5.27 });
+      expect(data.lines.find((l) => l.lineKind === 'delivery' && l.taxRate === 0.23)).toMatchObject({ netValue: 4.28, grossValue: 5.27 });
     });
 
     it('refuses the invoice of an order refused in full, as an order returned in full was', async () => {

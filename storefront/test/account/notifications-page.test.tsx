@@ -203,7 +203,7 @@ describe('notifications page — rows', () => {
 describe('notifications page — heading, status and Mark all as read', () => {
   it('always renders a status region beside the heading, empty until something happened', async () => {
     const html = await page();
-    expect(html).toMatch(/<h2[^>]*id="notifications-heading"[^>]*tabindex="-1"|<h2[^>]*tabindex="-1"[^>]*id="notifications-heading"/i);
+    expect(html).toMatch(/<h1[^>]*id="notifications-heading"[^>]*tabindex="-1"|<h1[^>]*tabindex="-1"[^>]*id="notifications-heading"/i);
     expect(html).toMatch(/role="status"[^>]*><\/div>/);
   });
 

@@ -6,8 +6,9 @@ import type {
   SettlementMoneyState,
   SettlementWitness,
 } from '@endora-commerce/contracts';
-import { compareDecimals, settlementWitnessSchema } from '@endora-commerce/contracts';
+import { compareDecimals, moneyDifference, moneySum, settlementWitnessSchema } from '@endora-commerce/contracts';
 import type { EarlierAttempt } from '../domain/earlier-attempt.js';
+import type { SettlementDecision } from '../domain/settlement-decision.js';
 
 export interface SettlementAttemptsDeps {
   /** Each owner is asked only while it is present: a switched-off one refuses the resolution it serves, and no other. */
@@ -18,6 +19,17 @@ export interface SettlementAttemptsDeps {
   creditTopups: CreditTopupReadPort;
   issuedCorrections: IssuedCorrectionReadPort;
 }
+
+/** How a decided settlement moves its money; `lowersDebt`: it lowers what is owed on a credit limit first (issue #3377). */
+export type DecidedMoney = Pick<SettlementDecision, 'resolutionType' | 'lowersDebt'>;
+
+/** Two-place decimal strings: what lowers the debt of the order, and what the customer has paid of the rest. */
+export interface DebtSplit {
+  readonly lowered: string;
+  readonly rest: string;
+}
+
+const lower = (a: string, b: string): string => (compareDecimals(a, b) < 0 ? a : b);
 
 /** What an unfinished settlement left behind in the modules that move money and issue documents (issue #2903). */
 export class SettlementAttempts {
@@ -36,7 +48,7 @@ export class SettlementAttempts {
       refund && refund.state !== 'failed'
         ? { resolutionType: 'refund' as const, amount: refund.amount }
         : credit
-          ? { resolutionType: 'credit' as const, amount: credit.amount }
+          ? { resolutionType: credit.resolution, amount: credit.amount }
           : null;
     return moved || correction ? { moved, correction } : null;
   }
@@ -52,11 +64,13 @@ export class SettlementAttempts {
    * something only for an order the gateway refunds; a refund by hand is never
    * recorded.
    */
-  async noMoneyAsked(returnCaseId: string, resolutionType: 'refund' | 'credit'): Promise<boolean> {
+  async noMoneyAsked(returnCaseId: string, { resolutionType, lowersDebt }: DecidedMoney): Promise<boolean> {
     if (resolutionType === 'credit') {
       return this.deps.isPresent('credit_limits') && (await this.deps.creditTopups.findForReturnCase(returnCaseId)) === null;
     }
     if (!this.deps.isPresent('payments')) return false;
+    // A debt it lowered is given back with the decision (issue #3395), which only `credit_limits` can do.
+    if (lowersDebt && !this.deps.isPresent('credit_limits')) return false;
     const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
     return !record || record.state === 'failed';
   }
@@ -92,16 +106,53 @@ export class SettlementAttempts {
     };
   }
 
-  /** Whether the owner of a resolution's money can be asked for it now. */
-  canAsk(resolutionType: 'refund' | 'credit'): boolean {
-    return this.deps.isPresent(resolutionType === 'refund' ? 'payments' : 'credit_limits');
+  /**
+   * Whether the module a decision asks first for its money can be asked now: a
+   * refund that lowers a debt asks `credit_limits` before `payments`.
+   */
+  canAsk({ resolutionType, lowersDebt }: DecidedMoney): boolean {
+    return this.deps.isPresent(resolutionType === 'refund' && !lowersDebt ? 'payments' : 'credit_limits');
+  }
+
+  /**
+   * Issue #3395 — what the case lowers the debt of its order by, of `amount`,
+   * and what is left. What it lowered already is taken as recorded; before that,
+   * it is what is owed now. `null` while `credit_limits` cannot say.
+   */
+  async debtSplit(returnCaseId: string, order: { id: string; owed: boolean }, amount: string, currency: string): Promise<DebtSplit | null> {
+    if (!this.deps.isPresent('credit_limits')) return null;
+    const done = await this.deps.creditTopups.findForReturnCase(returnCaseId);
+    const lowered = done ? done.reservationLowered : lower(await this.#owedNow(order, currency), amount);
+    return { lowered, rest: moneyDifference(amount, lowered) };
+  }
+
+  /**
+   * Issue #3395 — what is owed for the order on a credit limit before this case
+   * is settled: what an unfinished attempt of its own lowered is given back when
+   * the case is settled anew.
+   */
+  async owed(returnCaseId: string, order: { id: string; owed: boolean }, currency: string): Promise<string | null> {
+    if (!this.deps.isPresent('credit_limits')) return null;
+    const done = await this.deps.creditTopups.findForReturnCase(returnCaseId);
+    return moneySum([await this.#owedNow(order, currency), done?.reservationLowered ?? '0.00']);
+  }
+
+  async #owedNow(order: { id: string; owed: boolean }, currency: string): Promise<string> {
+    const owed = order.owed ? await this.deps.creditTopups.owedForOrder(order.id) : null;
+    return owed?.currency === currency ? owed.amount : '0.00';
   }
 
   /** What is known of the money of a decided settlement. */
-  async moneyState(returnCaseId: string, resolutionType: 'refund' | 'credit'): Promise<SettlementMoneyState> {
+  async moneyState(returnCaseId: string, { resolutionType, lowersDebt }: DecidedMoney): Promise<SettlementMoneyState> {
     if (resolutionType === 'credit') {
       if (!this.deps.isPresent('credit_limits')) return 'unknown';
       return (await this.deps.creditTopups.findForReturnCase(returnCaseId)) ? 'moved' : 'not_recorded';
+    }
+    if (lowersDebt) {
+      if (!this.deps.isPresent('credit_limits')) return 'unknown';
+      const done = await this.deps.creditTopups.findForReturnCase(returnCaseId);
+      // Nothing was left to pay out.
+      if (done && compareDecimals(done.reservationLowered, done.amount) === 0) return 'moved';
     }
     if (!this.deps.isPresent('payments')) return 'unknown';
     const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);

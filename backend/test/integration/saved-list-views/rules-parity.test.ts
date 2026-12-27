@@ -96,7 +96,7 @@ interface ListAdapter {
   /**
    * The unique index S8 expects the schema to answer with; `<table>_owner_name_key_uq`
    * unless named. Tasks' migration (`specs/165-task-management/`) named it
-   * `task_list_saved_views_owner_name_unique` before it joined this table.
+   * otherwise before it joined this table, and issue #502 added the screen.
    */
   uniqueIndex?: string;
   make(emFactory: () => EntityManager, log: SpyLogger): SavedViewServiceUnderTest;
@@ -205,7 +205,7 @@ const ADAPTERS: ListAdapter[] = [
     table: 'task_list_saved_views',
     conflictCode: 'TASK_VIEW_NAME_TAKEN',
     holdsLegacyDuplicates: false,
-    uniqueIndex: 'task_list_saved_views_owner_name_unique',
+    uniqueIndex: 'task_list_saved_views_owner_screen_name_unique',
     // Same narrow cast as the others': the Tasks list's `sort` and
     // `visibleColumns` are optional, which no one input type shares exactly.
     make: (emFactory, log) => new TaskListViewService(emFactory, log) as unknown as SavedViewServiceUnderTest,
@@ -216,6 +216,28 @@ const ADAPTERS: ListAdapter[] = [
         `insert into task_list_saved_views
            (id, owner_admin_user_id, name, shared, filters, sort, visible_columns, created_at, updated_at)
          values (?, ?, ?, ?, '{}'::jsonb, null, null, now(), now())`,
+        [id, row.ownerAdminUserId, row.name, row.shared],
+      );
+      return id;
+    },
+  },
+  {
+    // Issue #502: *My Tasks*, the other screen of the same table.
+    label: 'tasks (My Tasks)',
+    table: 'task_list_saved_views',
+    conflictCode: 'TASK_VIEW_NAME_TAKEN',
+    holdsLegacyDuplicates: false,
+    uniqueIndex: 'task_list_saved_views_owner_screen_name_unique',
+    // Same narrow cast as the others': the Tasks list's `sort` and
+    // `visibleColumns` are optional, which no one input type shares exactly.
+    make: (emFactory, log) => new TaskListViewService(emFactory, log, 'mine') as unknown as SavedViewServiceUnderTest,
+    actor: taskSavedViewActor,
+    async seedRaw(em, row) {
+      const id = randomUUID();
+      await em.execute(
+        `insert into task_list_saved_views
+           (id, screen, owner_admin_user_id, name, shared, filters, sort, visible_columns, created_at, updated_at)
+         values (?, 'mine', ?, ?, ?, '{}'::jsonb, null, null, now(), now())`,
         [id, row.ownerAdminUserId, row.name, row.shared],
       );
       return id;

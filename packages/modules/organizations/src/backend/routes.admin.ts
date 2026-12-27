@@ -7,6 +7,10 @@ import {
   type ModerationEvaluationListResponse,
   type OrganizationModerationSummary,
   adminPatchOrganizationRequestSchema,
+  adminUpdateAddressRequestSchema,
+  createAddressRequestSchema,
+  type AdminOrganizationAddress,
+  type AddressRecord,
   adminRecoverOrgAccessRequestSchema,
   adminDirectMemberToRoleRequestSchema,
   adminAssignMemberRoleRequestSchema,
@@ -72,6 +76,7 @@ import { organizationInReach as organizationInReachPreHandler } from './organiza
 import { OrganizationRole } from './entities/organization-role.entity.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
 import { memberRoleRef } from './services/member-role-views.js';
+import type { MemberRemovedProducer } from './workers/member-removed-worker.js';
 import { organizationsProse, type OrganizationsTranslate } from './services/organizations-prose.js';
 import {
   latestModerationSummaries,
@@ -174,6 +179,8 @@ export interface AdminOrgsDeps {
   auditLogService: AuditPort;
   /** Issue #3174 — asks a member whose address changed to prove the new one. */
   emailVerification: CustomerEmailVerificationPort;
+  /** Queues the e-mail to a removed member (issue #3115). */
+  memberRemoved: Pick<MemberRemovedProducer, 'enqueue'>;
   /** Optional — when provided, mounts the approve / reject / block / unblock endpoints. */
   moderationService?: OrganizationModerationService;
   /** Optional — when provided, mounts the restrictions admin endpoints (US4). */
@@ -590,8 +597,8 @@ export async function registerOrganizationsAdminRoutes(
     },
   );
 
-  // Org-owned addresses (with ids) — feeds the default-preferences panel's
-  // billing/shipping address pickers on the Organization edit page.
+  // Org-owned addresses (with ids) — the Organization detail's address book and
+  // the default-preferences panel's billing/shipping address pickers.
   if (deps.addressService) {
     const addressService = deps.addressService;
     app.get<{ Params: { id: string } }>(
@@ -599,20 +606,48 @@ export async function registerOrganizationsAdminRoutes(
       { preHandler: [customersRead, organizationInReach] },
       async (request) => {
         const rows = await addressService.list(request.params.id);
-        return {
-          data: rows.map((a) => ({
-            id: a.id,
-            organizationId: a.organizationId,
-            kind: a.kind,
-            recipientName: a.recipientName,
-            street: a.street,
-            city: a.city,
-            postalCode: a.postalCode,
-            country: a.country,
-            phone: a.phone ?? null,
-            isDefault: a.isDefault,
-          })),
-        };
+        return { data: rows.map(serializeAddress) };
+      },
+    );
+
+    // Issue #1294 — an operator edits the address book the storefront uses, through the same port:
+    // its rules (one default per kind, the country, the soft delete) and its audited Commands.
+    app.post<{ Params: { id: string } }>(
+      '/api/v1/admin/organizations/:id/addresses',
+      { preHandler: [requireAdmin('customers:manage'), organizationInReach], schema: { body: createAddressRequestSchema } },
+      async (request, reply) => {
+        const { phone, isDefault, ...body } = createAddressRequestSchema.parse(request.body);
+        const address = await addressService.createAddress(request.params.id, {
+          ...body,
+          ...(phone !== undefined ? { phone } : {}),
+          ...(isDefault !== undefined ? { isDefault } : {}),
+        });
+        reply.status(201);
+        return { data: serializeAddress(address) };
+      },
+    );
+
+    app.patch<{ Params: { id: string; addressId: string } }>(
+      '/api/v1/admin/organizations/:id/addresses/:addressId',
+      { preHandler: [requireAdmin('customers:manage'), organizationInReach], schema: { body: adminUpdateAddressRequestSchema } },
+      async (request) => {
+        const { expectedUpdatedAt, ...changes } = adminUpdateAddressRequestSchema.parse(request.body);
+        const address = await addressService.updateAddress(
+          request.params.id,
+          request.params.addressId,
+          Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)),
+          expectedUpdatedAt !== undefined ? { expectedUpdatedAt: new Date(expectedUpdatedAt) } : {},
+        );
+        return { data: serializeAddress(address) };
+      },
+    );
+
+    app.delete<{ Params: { id: string; addressId: string } }>(
+      '/api/v1/admin/organizations/:id/addresses/:addressId',
+      { preHandler: [requireAdmin('customers:manage'), organizationInReach] },
+      async (request, reply) => {
+        await addressService.deleteAddress(request.params.id, request.params.addressId);
+        return reply.status(204).send();
       },
     );
   }
@@ -1343,6 +1378,13 @@ export async function registerOrganizationsAdminRoutes(
       // its one entry commits with the removal, and since issue #1382 the
       // route records no `.admin_remove` of its own beside it.
       await deps.customerAccountCommandPort.removeMember(member.id);
+      // The person is told by e-mail. The removal stands whether or not it can be queued, and does
+      // not wait for the queue: while Redis is away its client waits too, and does not fail.
+      void deps.memberRemoved
+        .enqueue({ customerAccountId: member.id, organizationId: member.organizationId })
+        .catch((err: unknown) => {
+          request.log.error({ err }, '[organizations] the e-mail to a removed member could not be queued');
+        });
       return reply.status(204).send();
     },
   );
@@ -1510,6 +1552,22 @@ export async function registerOrganizationsAdminRoutes(
       },
     );
   }
+}
+
+function serializeAddress(a: AddressRecord): AdminOrganizationAddress {
+  return {
+    id: a.id,
+    organizationId: a.organizationId,
+    kind: a.kind,
+    recipientName: a.recipientName,
+    street: a.street,
+    city: a.city,
+    postalCode: a.postalCode,
+    country: a.country,
+    phone: a.phone ?? null,
+    isDefault: a.isDefault,
+    updatedAt: a.updatedAt.toISOString(),
+  };
 }
 
 /** The published `adminOrganizationSchema` (issue #599). */

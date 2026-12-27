@@ -12,6 +12,7 @@ import {
   type EmailMailerPort,
   type LanguageReadPort,
   type ListingPriceOrderPort,
+  type ListingPriceRangePort,
   type ListingPricePort,
   type ListingPriceDetailPort,
   type OrgLinePricePort,
@@ -167,7 +168,8 @@ export interface CatalogModuleOptions {
     LinePricesPort &
     ListingPricePort &
     ListingPriceDetailPort &
-    ListingPriceOrderPort;
+    ListingPriceOrderPort &
+    ListingPriceRangePort;
   /**
    * Feature 062 — inventory availability port for the external namespace's
    * `availability` indication. Optional: when omitted the field is omitted.

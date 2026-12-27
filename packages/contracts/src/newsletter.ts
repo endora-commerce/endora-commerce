@@ -37,7 +37,7 @@ export type CampaignTargetType = z.infer<typeof campaignTargetTypeSchema>;
 
 /**
  * A campaign's lifecycle. A dispatched campaign ends, once no send record is
- * left queued, in `sent` (every recipient was handed to the provider),
+ * left queued, in `sent` (every e-mail was handed to the provider, or skipped),
  * `partially_failed` (some sends failed) or `failed` (every send failed) —
  * issue #1394.
  */
@@ -67,6 +67,8 @@ export const sendRecordStatusSchema = z.enum([
   'failed',
   'bounced',
   'complained',
+  // Not sent: the subscriber had left the newsletter by its turn (issue #3436).
+  'skipped',
 ]);
 export type SendRecordStatus = z.infer<typeof sendRecordStatusSchema>;
 
@@ -190,6 +192,12 @@ export type SubscriberConsentRecord = z.infer<typeof subscriberConsentRecordSche
 
 export const subscriberDetailSchema = subscriberSummarySchema.extend({
   customerAccountId: z.string().uuid().nullable(),
+  /**
+   * Another account has verified the address, and the subscriber is still to be
+   * given to it; `null` when none has. Its id is `null` for a reader who does
+   * not reach that account.
+   */
+  verifiedBy: z.object({ customerAccountId: z.string().uuid().nullable() }).nullable(),
   customFields: z.record(z.string(), customFieldValueSchema),
   confirmedAt: z.string().datetime().nullable(),
   unsubscribedAt: z.string().datetime().nullable(),
@@ -220,7 +228,7 @@ export type SubscriberListResponse = z.infer<typeof subscriberListResponseSchema
  * what still receives, or waits to receive, the newsletter for one customer account.
  */
 export const customerNewsletterSubscriptionsSchema = z.object({
-  /** The subscribers the account owns. */
+  /** The subscribers the account owns, with the one of an address it has verified that is still to be given to it. */
   owned: z.array(subscriberSummarySchema),
   /**
    * A subscriber with the account's e-mail address that no account owns, as the
@@ -290,6 +298,8 @@ export const campaignStatsSchema = z.object({
   sent: z.number().int(),
   delivered: z.number().int(),
   failed: z.number().int(),
+  /** Not sent, because the subscriber had left the newsletter by then. */
+  skipped: z.number().int(),
   opened: z.number().int(),
   clicked: z.number().int(),
   openRate: z.number(),
@@ -652,6 +662,11 @@ export interface NewsletterSendMessage {
 }
 
 export interface NewsletterSendProvider {
+  /**
+   * Has to end or time out well within 15 minutes. That is how long one run
+   * keeps a recipient to itself; after it another run sends the e-mail again,
+   * and the result of this one is not written.
+   */
   send(msg: NewsletterSendMessage): Promise<{ providerMessageId?: string }>;
   verify(): Promise<{ ok: true } | { ok: false; error: string }>;
 }
@@ -819,3 +834,32 @@ export const subscriberConsentCsvEntrySchema = z
   })
   .strict();
 export type SubscriberConsentCsvEntry = z.infer<typeof subscriberConsentCsvEntrySchema>;
+
+/** The running newsletter subscription of a customer account. */
+export interface RunningNewsletterSubscription {
+  /** The address the newsletter goes to: not always the account's current one. */
+  readonly email: string;
+  /** Ends this subscription and nothing else, without signing in. */
+  readonly unsubscribeUrl: string;
+}
+
+/**
+ * For a message to the owner of an account that has to say whether the newsletter goes on
+ * (issue #3115).
+ *
+ * Container name: `newsletterAccountSubscriptionPort`. Owner: `newsletter`.
+ *
+ * **Owner off:** the seam fails closed. Resolving this port throws `ModuleDisabledError`, so a
+ * consumer asks `effectiveState.isPresent('newsletter')` first and leaves its sentence out.
+ */
+export interface NewsletterAccountSubscriptionPort {
+  /**
+   * The active or pending subscription the account owns, the one of its current address first;
+   * `null`: none. One that has only the account's address is not the account's, so it is not
+   * answered. `language` is the one of the message: the unsubscribe page opens in it.
+   */
+  runningSubscriptionOf(
+    account: { readonly id: string; readonly email: string },
+    language: string,
+  ): Promise<RunningNewsletterSubscription | null>;
+}

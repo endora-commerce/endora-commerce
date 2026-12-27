@@ -26,7 +26,7 @@ describe('newsletter subscriber admin (US3)', () => {
     await db.beginTx();
     tags = new NewsletterTagService(() => db.em(), newsletterTestCommandBus(() => db.em()));
     fields = new NewsletterCustomFieldService(() => db.em(), newsletterTestCommandBus(() => db.em()));
-    admin = new NewsletterSubscriberAdminService(() => db.em(), newsletterTestCommandBus(() => db.em()), { heldByAnother: async () => new Set() });
+    admin = new NewsletterSubscriberAdminService(() => db.em(), newsletterTestCommandBus(() => db.em()), { runningOf: async () => ({ owned: [], sameAddress: null }), verifiedBy: async () => null });
   });
   afterEach(async () => {
     await db.rollbackTx();

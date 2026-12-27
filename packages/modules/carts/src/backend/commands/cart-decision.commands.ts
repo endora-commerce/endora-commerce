@@ -1,19 +1,24 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, unitPriceHalfUp } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { approvedContentsFingerprint } from '../services/cart-approval-contents.js';
 import { stageCartHistory } from '../services/cart-audit-service.js';
+import { CartNoLongerOpen, StaleCartLinePlan, cartIsClosed } from './cart-line.commands.js';
 
 /**
  * The decisions taken on a cart as a whole, as Commands (issue #2474): a buyer
  * sending it for approval, an approver approving or rejecting it, and a platform
  * administrator rejecting it.
  *
- * Each Command reads the cart on its own transaction, refuses as the service
- * always has, writes the transition and stages the cart's history row
+ * Each Command reads the cart on its own transaction and locks it, so a change of
+ * what the cart holds ({@link CartContentsWrite}, a line's Command) either
+ * committed before the decision, which then sees it, or waits for it. It refuses
+ * as the service always has, and a cart that is closed; it writes the transition
+ * and stages the cart's history row
  * (`cart_audit_entries`, through {@link stageCartHistory}) on that transaction.
  * The Command Bus writes the one audit-log entry there: `cart.<action>` about the
  * cart, its actor and network details from the request, and the state codes
@@ -33,17 +38,50 @@ export interface CartDeciderInput {
   readonly organizationId: string;
 }
 
-/** `cart.approval_submitted` — a buyer sends their cart for approval. */
+/**
+ * What a submission is judged on — every column of the lines and the cart that
+ * the "not empty" and minimum checks read — as one comparable value.
+ */
+export function submittedContents(
+  cart: Pick<Cart, 'salesChannelId' | 'sourceQuoteRequestId'>,
+  items: readonly CartItem[],
+): string {
+  return JSON.stringify([
+    cart.salesChannelId ?? null,
+    cart.sourceQuoteRequestId ?? null,
+    items
+      .map((item) => [
+        item.id,
+        item.productId,
+        item.variantId ?? null,
+        item.quantity,
+        item.packagingUnitId ?? null,
+        item.packagingUnitBaseQuantity ?? null,
+        item.agreedQuantity ?? null,
+        unitPriceHalfUp(item.unitPrice),
+        item.currency,
+      ])
+      .sort(([a], [b]) => (a! < b! ? -1 : 1)),
+  ]);
+}
+
+/**
+ * `cart.approval_submitted` — a buyer sends their cart for approval. `judged` is
+ * what the caller's checks were made on ({@link submittedContents}); a locked
+ * cart that holds anything else throws {@link StaleCartLinePlan} and is judged
+ * again.
+ */
 export function makeCartApprovalSubmitCommand(input: {
   readonly cartId: string;
   readonly submitterId: string;
+  readonly judged: string;
 }): Command<Cart> {
   return {
     action: 'cart.approval_submitted',
     objectType: 'cart',
     objectId: input.cartId,
     run: async ({ em }) => {
-      const cart = await em.findOne(Cart, { id: input.cartId });
+      const cart = await em.findOne(Cart, { id: input.cartId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
       if (!cart) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
       // Issue #86 — its own code. Asked again here: a second submission that
       // passed the caller's check meanwhile is refused on the transaction.
@@ -54,6 +92,10 @@ export function makeCartApprovalSubmitCommand(input: {
           'This cart has already been sent for approval.',
           { cartId: cart.id, approvalStatus: cart.approvalStatus },
         );
+      }
+      if (cartIsClosed(cart)) throw new CartNoLongerOpen();
+      if (submittedContents(cart, await em.find(CartItem, { cartId: cart.id })) !== input.judged) {
+        throw new StaleCartLinePlan();
       }
       cart.approvalStatus = 'pending';
       cart.submittedForApprovalAt = new Date();
@@ -76,7 +118,8 @@ export function makeCartApprovalSubmitCommand(input: {
  * `cart.approval_approved` / `cart.approval_rejected` — a holder of
  * `carts.approve` decides on a pending cart of their Organization. The route has
  * judged the permission; `load` is the caller's reach read (a member's cart is
- * outside the approver's customer filter), made on the Command's transaction.
+ * outside the approver's customer filter), made on the Command's transaction
+ * under a lock.
  * The cart's state is checked before its owner (owner ruling PR-9, R-36).
  *
  * Approving fingerprints the basket as the approver finds it; rejecting closes
@@ -98,6 +141,7 @@ export function makeCartApprovalDecisionCommand(input: {
       const cart = await input.load(em);
       if (cart.approvalStatus !== 'pending') throw notPending(cart);
       refuseOwnCart(cart, input.approver);
+      if (cartIsClosed(cart)) throw new CartNoLongerOpen();
       if (input.decision.kind === 'approve') {
         const items = await em.find(CartItem, { cartId: cart.id });
         cart.approvalStatus = 'approved';
@@ -130,7 +174,7 @@ export function makeCartApprovalDecisionCommand(input: {
  * `cart.admin_rejected` — a platform administrator closes a cart that is not yet
  * completed or rejected. `load` is the caller's scoped read (an
  * assignment-scoped administrator reaches only the carts of their
- * Organizations), made on the Command's transaction.
+ * Organizations), made on the Command's transaction under a lock.
  */
 export function makeCartAdminRejectCommand(input: {
   readonly cartId: string;

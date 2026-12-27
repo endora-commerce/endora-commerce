@@ -96,6 +96,7 @@ describe('newsletter stats + tracking (US6)', () => {
     expect(await stats.campaignStats(campaignId)).toEqual({
       sent: 2,
       delivered: 2,
+      skipped: 0,
       failed: 1,
       opened: 0,
       clicked: 0,

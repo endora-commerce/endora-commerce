@@ -39,6 +39,16 @@ normalized to the same row model and validated against the catalog:
   action), whatever its status; a product that is merely switched off for the
   buyer's channel answers `product_not_found`, like any product the buyer cannot
   order there.
+- A SKU is matched as written first. A SKU that matches nothing as written
+  matches a product or variant whose SKU differs only in letter case, when
+  exactly one that the buyer (or the operator) may see has it; the recognised
+  row then shows the product's real SKU. When more than one has it, the row is
+  rejected as `product_not_found` with `ambiguousLetterCase: true`, and both
+  previews say: "More than one product has this SKU in a different letter
+  case. Enter the SKU exactly as it is written." A deleted product or variant
+  holding the SKU as written does not count as a match: the row answers
+  `product_archived` only when no single live product or variant in another
+  letter case fits.
 - Duplicate SKUs are merged (quantities summed); rows beyond
   `quick_order.import_max_rows` are rejected. The setting is clamped to
   **1–10 000** whatever its stored value.
@@ -262,7 +272,9 @@ re-check (active / org-allowed / address exists → otherwise dropped to null).
   each field's empty choice ("Organization default: …", or "No organization
   default").
 - A default address is always one of the Organization's own addresses — the
-  only address book a customer has.
+  only address book a customer has. When that address is deleted, the default is
+  gone with it: the field reads as empty, and the organization screen says so
+  beside it if the address was deleted there.
 - Admin: `/api/v1/admin/quick-order/preferences` — a platform admin manages any
   scope; a salesperson only the organizations they reach (their assigned ones
   and every organization no other representative is assigned to) and those

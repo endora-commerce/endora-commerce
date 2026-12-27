@@ -219,6 +219,12 @@ export const ERROR_CODES = {
    */
   CATEGORY_URL_KEY_WRITE_CONTENDED: 'CATEGORY_URL_KEY_WRITE_CONTENDED',
   /**
+   * 409 — a write of product URL keys, or a product joining a sales channel (a create included), waited
+   * its 5 s for a channel, a product or a key that another write holds (issue #3268). Nothing was
+   * written; retryable. No details.
+   */
+  PRODUCT_URL_KEYS_BUSY: 'PRODUCT_URL_KEYS_BUSY',
+  /**
    * 404 — no live, reachable category answers the key or id (feature 214: the storefront resolve and
    * the former-spelling route).
    */
@@ -748,6 +754,13 @@ export const ERROR_CODES = {
    * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
    */
   RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
+  /**
+   * 422 — issue #3395: the request expects a refund to pay out another amount
+   * than the customer has paid of the return's value. The rest of it lowers what
+   * is still owed for the order on a credit limit. `requested`, `payable`,
+   * `lowered`, `currency`.
+   */
+  RETURN_PAYOUT_MISMATCH: 'RETURN_PAYOUT_MISMATCH',
   /**
    * 409 — issue #2787: the case's correction cannot be issued by the platform,
    * because the order's VAT invoice was issued before 0.117.0 without the line

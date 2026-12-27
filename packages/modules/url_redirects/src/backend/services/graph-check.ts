@@ -167,7 +167,7 @@ export interface GraphCheckInput {
   readonly onWalkStep?: (step: number, walk: number) => void;
 }
 
-const MAX_HOPS = 20;
+export const MAX_HOPS = 20;
 /**
  * The steps one walk may take across all its language branches (review N5): each branch copies its
  * visited set, so a walk fanning out at every hop multiplies per hop. Reaching it ends the walk as
@@ -176,7 +176,8 @@ const MAX_HOPS = 20;
 const MAX_STEPS = 1000;
 /** {@link MAX_STEPS}, for the tests that assert the bound through {@link GraphCheckInput.onWalkStep}. */
 export const GRAPH_WALK_MAX_STEPS = MAX_STEPS;
-const CAPTURE_SENTINEL = 'url-redirect-capture';
+/** Stands for a captured segment. */
+export const CAPTURE_SENTINEL = 'url-redirect-capture';
 const PERMANENT = new Set([301, 308]);
 
 type Status = 301 | 302 | 307 | 308 | 410;
@@ -658,7 +659,7 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
  * it, a pattern rule's source with each wildcard a placeholder segment. A language rule's are
  * logical paths, put under its language's prefix by the caller.
  */
-function answeredAddresses(rule: GraphRule): string[] {
+export function answeredAddresses(rule: Pick<GraphRule, 'matchType' | 'sourcePath' | 'queryHandling' | 'sourceQuery'>): string[] {
   const query =
     rule.queryHandling === 'match' && rule.sourceQuery !== null && rule.sourceQuery.length > 0
       ? `?${rule.sourceQuery.map(([key, value]) => `${key}=${value}`).join('&')}`
@@ -741,7 +742,7 @@ function staticTarget(rule: GraphRule): string | null {
 }
 
 /** Where a location is a request: its channel and its path and query; `null` for an external host. */
-function locate(
+export function locate(
   location: string,
   current: GraphChannel,
   channelByHost: ReadonlyMap<string, GraphChannel>,

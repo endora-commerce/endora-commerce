@@ -171,6 +171,7 @@ export function registerModule(ctx: ModuleContext): void {
             prices: () => lazyPort<CatalogueReferencePricePort>(ctx, 'catalogueReferencePricePort'),
             governor: websiteRuleGovernor,
             jobs: productVisibilityWebsiteRulesProducer,
+            log: ctx.log,
           }),
       )
       .singleton(),

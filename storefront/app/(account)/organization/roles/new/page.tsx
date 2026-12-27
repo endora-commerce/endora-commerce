@@ -42,7 +42,7 @@ export default async function NewOrganizationRolePage(): Promise<ReactNode> {
       <LocalizedLink href="/organization/roles" className="b2b-account__link b2b-account__link--standalone">← {t('account.roles.back')}</LocalizedLink>
     </p>
   );
-  const heading = <h2>{t('account.roles.new')}</h2>;
+  const heading = <h1>{t('account.roles.new')}</h1>;
   if (access === 'refused') {
     return (
       <>

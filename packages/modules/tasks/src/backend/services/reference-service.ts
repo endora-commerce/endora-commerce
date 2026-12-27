@@ -7,9 +7,11 @@ import {
   type RecordReferenceOrder,
   type RecordReferenceToken,
   type RecordReferenceType,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { TaskReferenceSourceKind } from '../entities/task-reference.entity.js';
 import type { OwnerReadChecks } from './owner-read-permissions.js';
+import { personNamer } from './person-name.js';
 import type { SwitchableRecordKind, TaskRecordOwners } from './record-owners.js';
 
 /** One free text of a Task: its description, or one comment. */
@@ -58,12 +60,14 @@ export interface TaskReferenceServiceDeps {
   products: CatalogProductReadPort;
   orders: OrderReadPort;
   adminUsers: AdminUserReadPort;
+  /** A sentence of this module's bundle in the reader's language. */
+  translate: (key: string, language: TranslationLanguage) => Promise<string>;
   /** The one door to Quote Requests, Opportunities and Projects — asked `isPresent` first. */
   owners: Pick<TaskRecordOwners, 'isPresent' | 'labels'>;
   /** Tasks the reader may see, by id — this module's own visibility seam. */
   tasks: (ids: readonly string[]) => Promise<ReadonlyArray<{ id: string; number: string }>>;
-  /** Whether the reader may read each kind of target in the module that owns it. */
-  mayRead: OwnerReadChecks;
+  /** Whether the reader may read each kind of target in the module that owns it. A reference reads; it never links. */
+  mayRead: Omit<OwnerReadChecks, 'linkQuoteRequests'>;
 }
 
 /** Where a chip leads. A person leads nowhere: an administrator's screen is `admin_users`'. */
@@ -90,7 +94,7 @@ function isActive(person: { status: string; deletedAt: Date | null }): boolean {
   return person.status === 'active' && person.deletedAt === null;
 }
 
-const SWITCHABLE: Readonly<Record<SwitchableRecordKind, keyof OwnerReadChecks>> = {
+const SWITCHABLE: Readonly<Record<SwitchableRecordKind, keyof Omit<OwnerReadChecks, 'linkQuoteRequests'>>> = {
   quote_request: 'quoteRequests',
   opportunity: 'opportunities',
   project: 'projects',
@@ -109,7 +113,7 @@ const SWITCHABLE: Readonly<Record<SwitchableRecordKind, keyof OwnerReadChecks>> 
  * the saving Command with its EntityManager, never part of its audited state.
  * **On read** the tokens are resolved from the text, in one batched call per
  * kind mentioned, under the reader's tenant scope and only with the owner's
- * read code (`orders:read`, `catalog:read`, `rfqs:handle`, `crm:read`,
+ * read code (`orders:read`, `catalog:read`, `rfqs:read` or `rfqs:handle`, `crm:read`,
  * `projects:read`); a Quote Request, an Opportunity or a Project is also
  * unavailable while its module is off — presence is decided before the port is
  * asked, and nothing is caught. A Task is resolved through this module's own
@@ -123,27 +127,31 @@ export class TaskReferenceService {
   constructor(private readonly deps: TaskReferenceServiceDeps) {}
 
   /** The references of one text, for the reader. */
-  async resolve(text: string | null | undefined): Promise<RecordReference[]> {
-    const [resolved] = await this.resolveMany([text]);
+  async resolve(text: string | null | undefined, language: TranslationLanguage): Promise<RecordReference[]> {
+    const [resolved] = await this.resolveMany([text], language);
     return resolved ?? [];
   }
 
   /** The references of several texts — a page of comments — in one call per kind for all of them. */
-  async resolveMany(texts: ReadonlyArray<string | null | undefined>): Promise<RecordReference[][]> {
-    return this.#resolveTokens(texts.map((text) => referenceTokensOf(text)));
+  async resolveMany(texts: ReadonlyArray<string | null | undefined>, language: TranslationLanguage): Promise<RecordReference[][]> {
+    return this.#resolveTokens(texts.map((text) => referenceTokensOf(text)), language);
   }
 
   /**
    * Records named by kind and id rather than by a text — a Task's record links
    * (research R-16) — resolved for the reader exactly as a reference to them
-   * is: the same owner presence, read code and port, in the order given.
+   * is: the same owner presence, read code and port, in the order given. None is
+   * a person, so no label here depends on the language.
    */
   async resolveTargets(targets: readonly RecordReferenceToken[]): Promise<RecordReference[]> {
-    const [resolved] = await this.#resolveTokens([targets]);
+    const [resolved] = await this.#resolveTokens([targets], 'en');
     return resolved ?? [];
   }
 
-  async #resolveTokens(tokens: ReadonlyArray<readonly RecordReferenceToken[]>): Promise<RecordReference[][]> {
+  async #resolveTokens(
+    tokens: ReadonlyArray<readonly RecordReferenceToken[]>,
+    language: TranslationLanguage,
+  ): Promise<RecordReference[][]> {
     if (tokens.every((list) => list.length === 0)) return tokens.map(() => []);
     const idsOf = (type: RecordReferenceType) => [
       ...new Set(tokens.flatMap((list) => list.filter((token) => token.type === type).map((token) => token.id))),
@@ -188,8 +196,10 @@ export class TaskReferenceService {
         customerName: order.billingAddress?.companyName || order.billingAddress?.recipientName || null,
       });
     }
-    for (const person of people.filter(isActive)) {
-      labels.set(`admin_user:${person.id}`, `${person.firstName} ${person.lastName}`.trim() || person.email);
+    const active = people.filter(isActive);
+    const nameOf = await personNamer(active, language, this.deps.translate);
+    for (const person of active) {
+      labels.set(`admin_user:${person.id}`, nameOf(person));
     }
     for (const task of tasks) labels.set(`task:${task.id}`, task.number);
     // Keyed by the id the text names; the record's own id is where its chip

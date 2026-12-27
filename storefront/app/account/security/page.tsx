@@ -135,8 +135,8 @@ function StartPanel({ t }: { t: Translate }): ReactNode {
       <h2>{t('auth.security.start.heading')}</h2>
       <p>{t('auth.security.start.intro')}</p>
       <form action={startAction}>
-        <div className="b2b-auth__actions">
-          <button type="submit">{t('auth.security.start.submit')}</button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="submit" className="btn btn--primary min-h-touch justify-center whitespace-normal text-center">{t('auth.security.start.submit')}</button>
         </div>
       </form>
     </section>
@@ -170,8 +170,8 @@ async function ConfirmPanel({ t }: { t: Translate }): Promise<ReactNode> {
             placeholder="123456"
           />
         </div>
-        <div className="b2b-auth__actions">
-          <button type="submit">{t('auth.security.confirm.submit')}</button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="submit" className="btn btn--primary min-h-touch justify-center whitespace-normal text-center">{t('auth.security.confirm.submit')}</button>
         </div>
       </form>
     </section>
@@ -202,8 +202,8 @@ function ActivePanel({
             <label htmlFor="disable-code">{t('auth.security.active.disableLabel')}</label>
             <input id="disable-code" name="code" autoComplete="one-time-code" required placeholder="123456" />
           </div>
-          <div className="b2b-auth__actions">
-            <button type="submit">{t('auth.security.active.disable')}</button>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="submit" className="btn btn--outline min-h-touch justify-center whitespace-normal text-center">{t('auth.security.active.disable')}</button>
           </div>
         </form>
       ) : (
@@ -214,8 +214,8 @@ function ActivePanel({
           <label htmlFor="regen-code">{t('auth.security.active.regenerateLabel')}</label>
           <input id="regen-code" name="code" inputMode="numeric" required placeholder="123456" />
         </div>
-        <div className="b2b-auth__actions">
-          <button type="submit">{t('auth.security.active.regenerate')}</button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="submit" className="btn btn--outline min-h-touch justify-center whitespace-normal text-center">{t('auth.security.active.regenerate')}</button>
         </div>
       </form>
     </section>

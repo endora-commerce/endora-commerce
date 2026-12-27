@@ -3,6 +3,7 @@ import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
+import type { OrderChargeLine } from './orders.js';
 
 /**
  * Returns & Complaints (Refunds, RMA) — feature 046.
@@ -408,6 +409,20 @@ export const returnCaseCorrectiveInvoiceSchema = z.object({
 });
 export type ReturnCaseCorrectiveInvoice = z.infer<typeof returnCaseCorrectiveInvoiceSchema>;
 
+/**
+ * Issue #3395 — how a return of an order still owed on a credit limit is
+ * settled: `lowered` comes off the debt, and only `rest`, what the customer has
+ * paid of the return's value, is paid out by a refund or raises the limit as a
+ * credit.
+ */
+export const returnCreditDebtSchema = z.object({
+  lowered: z.number().finite().nonnegative(),
+  rest: z.number().finite().nonnegative(),
+  /** On a case settled as a credit: the organization has no limit to raise by `rest`, so the shop settles it by hand. */
+  restOutstanding: z.literal(true).optional(),
+});
+export type ReturnCreditDebt = z.infer<typeof returnCreditDebtSchema>;
+
 export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   salesChannelId: uuidSchema,
   /** `null` = a guest case (181). */
@@ -427,6 +442,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * "not requested" (D-92).
    */
   correctiveInvoice: returnCaseCorrectiveInvoiceSchema.nullable(),
+  /** Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit. */
+  creditDebt: returnCreditDebtSchema.optional(),
   /**
    * Issue #876 — the order's delivery cost and payment surcharge this case
    * refunds: a consumer's withdrawal from the whole sale refunds both
@@ -904,6 +921,11 @@ export const ReturnRefundSettledEventV1Schema = z.strictObject({
   resolutionType: z.string().nullable(),
   /** The settled total, in `currency`; `0` when no money moved. */
   amount: z.number(),
+  /**
+   * Issue #3395 — of a refund, the part of `amount` that is paid out. The rest only lowered what was
+   * owed for the order on a credit limit, and no money left the shop for it. Absent on every other resolution.
+   */
+  paidOutAmount: z.number().optional(),
   currency: z.string(),
   settlementState: z.string().nullable(),
 });
@@ -1010,6 +1032,8 @@ export const settlementDecisionViewSchema = z.object({
     }),
   ),
   moneyState: settlementMoneyStateSchema,
+  /** Issue #3395 — on an order still owed on a credit limit when it was decided. */
+  creditDebt: returnCreditDebtSchema.optional(),
 });
 export type SettlementDecisionView = z.infer<typeof settlementDecisionViewSchema>;
 
@@ -1063,6 +1087,14 @@ export const settlementPrefillSchema = z.object({
    * `notMade` is `allowed`.
    */
   refundUnconfirmed: refundUnconfirmedSchema.optional(),
+  /**
+   * Issue #3395 — present on an open case whose order was bought on a credit
+   * limit and is not marked as paid. `owed`: what the Organization still owes for
+   * the order, which the settlement lowers first; a refund pays out only what the
+   * return is worth above it. `null` while `credit_limits` cannot say, and the
+   * settlement as a refund or a credit is then refused.
+   */
+  creditDebt: z.object({ owed: z.number().finite().nonnegative().nullable() }).optional(),
   currency: z.string().length(3),
   /**
    * Every resolution, always: a client that predates the consent gate keeps
@@ -1184,7 +1216,16 @@ export const settlementRequestSchema = z.object({
       });
     })
     .default([]),
+  /** Required for a refund, unless it only lowers a debt on a credit limit and pays nothing out (issue #3395). */
   refundPaymentMethodId: uuidSchema.optional(),
+  /**
+   * Issue #3395 — what the caller expects a refund to pay out: the return's value,
+   * less what it lowers a debt on a credit limit by. Anything else than what is
+   * to be paid out is refused `422 RETURN_PAYOUT_MISMATCH`. Left out, the
+   * settlement works it out. Ignored for the other resolutions, and when a
+   * settlement decided earlier is finished.
+   */
+  payoutAmount: twoDecimalAmount(z.number().finite().nonnegative()).optional(),
   /**
    * Issue #2903 — the operator checked that nothing was paid or issued for the
    * order's earlier returns by an attempt that did not finish. Asked for only
@@ -1600,6 +1641,14 @@ export interface OrderReturnedQuantity {
    */
   discount: string;
   /**
+   * The default refund of the line in those cases, gross and before anything
+   * was withheld (issue #3406), summed, as a two-place decimal string. A document
+   * of the kept goods charges at a VAT rate what was paid there less it, so it
+   * equals the money kept to the grosz. Absent: the document computes from the
+   * kept quantities alone, which can be 0.01 more.
+   */
+  refund?: string;
+  /**
    * What those cases withheld for the line (issue #854, owner ruling of
    * 2026-11-07: the amount withheld on a return is part of the goods' price, at
    * the goods' VAT rate) — per case line, its stored default refund less what
@@ -1793,25 +1842,47 @@ export interface OrderRefundedCharges {
 // thing wrong with it was that the declaration lived in a module directory
 // three other modules had to import from.
 
-/**
- * A "credit toward future orders" resolution credits the customer's
- * organisation credit limit, which `credit_limits` already grants and the
- * checkout credit-check already redeems.
- *
- * `applied: false` when the organisation has no credit-limit grant — a
- * declared outcome, not a failure, so the settlement records the answer rather
- * than a caller inventing one from a caught error.
- */
+/** A settled return, as `credit_limits` needs it. */
 export interface CreditTopupInput {
   organizationId: string;
   amount: number;
   currency: string;
   returnCaseId: string;
+  /**
+   * The returned order while it is still owed on a credit limit
+   * (`OrderReturnContext.owedOnCreditLimit`), else `null` (issue #3377). What is
+   * owed for it goes down before anything else happens with the amount. Left
+   * out, nothing is lowered.
+   */
+  owedOrderId?: string | null;
 }
 
+/**
+ * A "credit toward future orders" resolution first lowers what the organisation
+ * still owes for the order, and raises its credit limit by the rest.
+ *
+ * `applied: false` when a rest is left and the organisation holds no limit — a
+ * declared outcome, not a failure, so the settlement records the answer rather
+ * than a caller inventing one from a caught error.
+ */
 export interface CreditTopupResult {
   applied: boolean;
+  /** The part that lowered the debt: a two-place decimal string. */
+  lowered: string;
   availableAmountAfter?: number;
+}
+
+/** What a refunded return did to the debt of its order (issue #3377). Two-place decimal strings. */
+export interface LowerDebtResult {
+  /** Taken off what is owed: nobody pays it out. */
+  lowered: string;
+  /** What the customer had paid of the amount, and is still to get back. */
+  remainder: string;
+  /**
+   * Issue #3395 — `remainder` is not the one the caller expected, so nothing was
+   * changed: both amounts say what the call would have done now.
+   */
+  unexpected?: true;
 }
 
 /**
@@ -1825,6 +1896,22 @@ export interface CreditTopupResult {
  */
 export interface CreditTopupPort {
   creditFromReturn(input: CreditTopupInput): Promise<CreditTopupResult>;
+  /**
+   * Issue #3377 — a return refunded to the credit limit the order was bought on.
+   * Once per return case: a repeat answers what the first call did.
+   *
+   * `expectedRemainder` (issue #3395) — what the operator confirmed is left to
+   * pay out. The order may have been paid for since: with another remainder now,
+   * nothing is changed and the answer says `unexpected`. Two-place decimal string.
+   */
+  lowerDebtFromReturn(input: CreditTopupInput & { expectedRemainder?: string }): Promise<LowerDebtResult>;
+  /**
+   * Issue #3395 — takes back what {@link lowerDebtFromReturn} did for the case,
+   * whose rest was certainly not paid out, so that it can be settled another way.
+   * The debt is owed again, unless the order was paid for since
+   * (`owedOrderId: null`). Does nothing for a case that lowered none.
+   */
+  restoreDebtFromReturn(input: Pick<CreditTopupInput, 'organizationId' | 'returnCaseId' | 'owedOrderId'>): Promise<void>;
 }
 
 /** A return case whose settlement was decided and not finished (issue #2903). */
@@ -1848,17 +1935,21 @@ export interface UnfinishedSettlementReadPort {
   findForOrder(orderId: string): Promise<UnfinishedSettlement | null>;
 }
 
-/** The credit a return case's settlement gave (issue #2903). */
+/** What a return case's settlement did to the credit of the Organization (issue #2903). */
 export interface ReturnCreditTopup {
-  /** A two-place decimal string, as stored. */
+  /** What the return was settled at: a two-place decimal string, as stored. */
   amount: string;
   currency: string;
+  /** Issue #3377 — whether the return was settled as credit or as a refund. */
+  resolution: 'credit' | 'refund';
+  /** Issue #3377 — the part of `amount` that lowered what is owed for the order. */
+  reservationLowered: string;
 }
 
 /**
  * Container name: `creditTopupReadPort`. Owner: `credit_limits`.
  *
- * Whether `creditTopupPort` already credited a return case, so a settlement
+ * What `creditTopupPort` already did for a return case, so a settlement
  * left unfinished can tell (issue #2903). It answers whichever Organization
  * was credited — a related payer's too, which the reader may not reach — and
  * so names none. The caller has judged the case itself.
@@ -1867,8 +1958,10 @@ export interface ReturnCreditTopup {
  * `ModuleDisabledError`. A reader that may degrade decides presence first.
  */
 export interface CreditTopupReadPort {
-  /** `null`: the case was credited nothing, an Organization without a credit limit included. */
+  /** `null`: the case neither lowered a debt nor raised a limit. */
   findForReturnCase(returnCaseId: string): Promise<ReturnCreditTopup | null>;
+  /** Issue #3395 — what is still owed for the order on a credit limit, a two-place decimal string; `null`: nothing. */
+  owedForOrder(orderId: string): Promise<{ amount: string; currency: string } | null>;
 }
 
 export interface OrderReturnContextLine {
@@ -1888,6 +1981,12 @@ export interface OrderReturnContextLine {
   unitNetPrice: string;
   /** The line's VAT rate as a fraction, as stored (`0.2300`). */
   taxRate: string;
+  /**
+   * Issue #3406 — what the order's discount took off this line, gross, as
+   * stored (two places). Absent or zero on every line of an order placed before
+   * the discount was on its lines: which lines it came from is not on record.
+   */
+  discountAmount?: string;
   /**
    * Feature 155 (FR-016a) — the product's returnable flag recorded when the order was placed.
    * `null`: the order was placed before the flag was recorded. `orders` reports the fact; the
@@ -1922,19 +2021,36 @@ export interface OrderReturnContext {
    */
   paymentMethodId: string | null;
   /**
+   * Issue #3377 — bought on a credit limit and not marked as paid: the
+   * Organization still owes for the order, so a return lowers that debt first.
+   */
+  owedOnCreditLimit: boolean;
+  /**
    * The VAT method the order was placed under (issue #417): `per_rate` — VAT
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the
    * stored totals followed the rule of their day. Decides how a return groups
-   * what was paid.
+   * what was paid. An order whose delivery and payment surcharge carry VAT
+   * (issue #904) is `per_rate` too; `chargeLines` tells it apart.
    */
   vatMethod: 'per_rate' | null;
   /**
-   * What the order charged for its products, as stored: subtotal + tax total −
-   * discount total (two places). The discount is taken off the gross without tax
-   * of its own; delivery and the payment surcharge are not products.
+   * Issue #904 — how the delivery and the surcharge split over the VAT rates, as
+   * placement stored it: the charges are part of their rate's VAT, so what a
+   * rate's goods are worth is read beside them. `null` on an order whose charges
+   * carry no VAT.
+   */
+  chargeLines: OrderChargeLine[] | null;
+  /**
+   * What the order charged for its products, as stored (two places): the total
+   * less the delivery and the payment surcharge, which are not products, after
+   * the discount.
    */
   productsPaidTotal: string;
-  /** The order-level discount, as stored (two places) — the part of it a return carries is credited back as a discount. */
+  /**
+   * The whole discount, gross, as stored (two places). Where the lines carry it
+   * (`discountAmount`), a return takes back its own lines' part; on an order
+   * placed before, a part of this amount by value.
+   */
   discountTotal: string;
   /**
    * Issue #876 — the order's delivery cost, as stored (two places): a

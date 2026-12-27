@@ -271,7 +271,9 @@ describe('the production composition root boots with modules switched off', () =
       // that reports every case as an error.
       compositionError = err;
     }
-  });
+    // Importing the application through vitest takes most of this hook, 20 to
+    // 30 seconds with both boots on an idle machine: at the suite's own limit.
+  }, 120_000);
 
   afterAll(async () => {
     registryCache.stopFallbackRefresh();

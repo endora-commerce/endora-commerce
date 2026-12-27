@@ -39,7 +39,9 @@ której można zamówić.
 
 Endpointy klienta wymagają sesji klienta, a trzy z nich, które tworzą zapytanie ofertowe lub
 wypełniają koszyk, także uprawnienia organizacyjnego roli członka — zob. *Uprawnienia
-organizacyjne*; endpointy administracyjne są chronione uprawnieniem `rfqs:handle`. Endpointy wykonujące zmiany (typu PATCH) przyjmują wersję w nagłówku `If-Match` na
+organizacyjne*; endpointy administracyjne, które coś zmieniają, są chronione uprawnieniem
+`rfqs:handle`, a odczyty w panelu przyjmują `rfqs:read` albo `rfqs:handle` — zob. [Dostęp tylko do
+odczytu](#read-only-access). Endpointy wykonujące zmiany (typu PATCH) przyjmują wersję w nagłówku `If-Match` na
 potrzeby optymistycznej kontroli współbieżności, a akceptacja i odrzucenie wersji przez klienta
 dodatkowo wymagają podania `expectedRevisionNumber`.
 
@@ -91,7 +93,8 @@ uprawnieniem `organizations:assign-sales-rep`, a nie `rfqs:handle`. Kiedyś był
 a ten podział nie jest kosmetyczny: przypisanie opiekuna opisuje organizację, więc musi działać
 także wtedy, gdy moduł zapytań ofertowych jest wyłączony, i nie może być chronione kodem uprawnienia
 modułu, który może zniknąć. Jedyny pozostały wyżej endpoint odczytuje zapytania ofertowe i jest
-chroniony przez `rfqs:handle` właśnie po to, by znikał razem z tym modułem.
+chroniony kodami tego modułu (`rfqs:read` albo `rfqs:handle`) właśnie po to, by znikał razem z tym
+modułem.
 
 ## Oferty nieudostępnione i udostępnianie {#unshared-quotes-and-sharing}
 
@@ -914,7 +917,7 @@ bazowy, w jego braku pierwszy obraz), **komórki atrybutów** wybranych w
 zapisywane w ofercie. Odpowiadają na to dwie ścieżki administracyjne; **żaden ekran panelu
 jeszcze z nich nie korzysta**.
 
-- `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:handle`) — pozycje zapisanej oferty.
+- `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:read` albo `rfqs:handle`) — pozycje zapisanej oferty.
   Oferta jest wczytywana według tej samej reguły zasięgu co jej szczegóły, więc oferta spoza
   zasięgu administratora daje `404`, tak samo jak nieznana. Uprawnienie do katalogu nie jest
   potrzebne: każdy administrator, który może otworzyć ofertę, widzi, co identyfikuje jej pozycje.
@@ -1096,6 +1099,42 @@ lub konto oraz starą i nową wartość.
 w storefroncie i egzekwowanie znikają; zapisane wartości zostają i znów obowiązują po ponownym
 włączeniu modułu.
 
+## Dostęp tylko do odczytu {#read-only-access}
+
+Zapytania ofertowe w panelu otwierają dwa kody uprawnień:
+
+- **Podgląd zapytań ofertowych** (`rfqs:read`) — lista zapytań ofertowych, strona zapytania, jego
+  historia, kafelek oczekujących ofert na pulpicie i zapytania ofertowe w wyszukiwaniu globalnym.
+  Rola, która ma tylko ten kod, widzi każde zapytanie, na które pozwala jej widoczność organizacji,
+  a każda kontrolka zapisu na tych stronach jest ukryta albo wyłączona: nie ma **Nowego zapytania
+  ofertowego**, zapisywania ani usuwania zapisanych widoków (udostępnione widoki można wybrać
+  i zastosować), akcji Zatwierdź, Udostępnij, Przygotuj koszyk, Anuluj, Modyfikuj,
+  eksportu ani wysyłki PDF, zmiany stron oferty, oferty bazowej ani wartości pól niestandardowych, ani
+  nowego terminu dla oferty po terminie. Edytor ról podpowiada obok niego `price_lists:read`
+  i `customers:read`: strona zapytania odczytuje pierwszym bieżące ceny, a filtry listy drugim
+  klientów. Bez nich te części zostają puste; reszta działa.
+- **Obsługa zapytań ofertowych** (`rfqs:handle`) — wszystko powyżej oraz każda akcja, która zmienia
+  zapytanie ofertowe, ekran **Nowe zapytanie ofertowe** i PDF oferty. Rola z tym kodem nie potrzebuje
+  `rfqs:read`.
+
+Pozycja **Otwórz skrzynkę zapytań** w palecie poleceń jest dostępna dla roli z `rfqs:handle`: pozycja
+palety ma jeden kod uprawnienia. Rola z samym `rfqs:read` otwiera listę z menu bocznego,
+a zapytanie ofertowe znajduje w wyszukiwaniu globalnym.
+
+`platform_admin` ma oba. **Istniejące role utworzone przez operatora nie dostają `rfqs:read`
+automatycznie**: rola tylko do odczytu utworzona, zanim ten kod powstał, nadal nie otworzy zapytań
+ofertowych, a otwarcie zapytania z bezpośredniego linku pokazuje *Nie znaleziono strony*. Aby dać
+takiej roli dostęp do odczytu, otwórz **Dostęp → Role**, edytuj rolę i zaznacz
+**Podgląd zapytań ofertowych**.
+
+W API każda trasa `GET` tego modułu w panelu przyjmuje dowolny z tych kodów, poza czterema, które
+zostają przy `rfqs:handle`: `GET /api/v1/admin/quote-requests/:id/pdf`, która wydaje ofertę jako
+plik i zapamiętuje szablon, o który ją poproszono, oraz trzema, które obsługują wyłącznie ekran
+**Nowe zapytanie ofertowe** — `GET /api/v1/admin/quote-requests/create-defaults`,
+`…/party-candidates` i `…/branch-search`. Każda trasa, która coś zmienia, zostaje przy
+`rfqs:handle`. Trasa, która wymaga też kodu innego modułu (`catalog:read` w katalogu pozycji dla
+pozycji niezapisanych i w podpowiedziach akcesoriów), nadal go wymaga.
+
 ## Model widoczności
 
 Opiekun handlowy to administrator platformy z rolą `sales_representative`. Regułę widoczności
@@ -1103,7 +1142,7 @@ skupia w jednym miejscu predykat
 `SalesRepAssignmentService.canSeeOrganization(adminUserId, organizationId)`:
 
 1. Każda rola poza `sales_representative` (`platform_admin` albo rola niestandardowa
-   z uprawnieniem `rfqs:handle`) → widzi każdą organizację (zgłoszenie #957).
+   z uprawnieniem `rfqs:read` albo `rfqs:handle`) → widzi każdą organizację (zgłoszenie #957).
 2. Rola `sales_representative` widzi organizację wtedy i tylko wtedy, gdy łączy ich wiersz w
    `organization_sales_rep_assignments` LUB organizacja nie ma w tej tabeli żadnych wierszy
    (reguła zastępcza dla organizacji bez opiekuna — taką organizację widzi każdy opiekun handlowy).
@@ -1256,7 +1295,7 @@ Jeśli adres zawiera filtr, który nie jest już dostępny, lista mówi o tym, p
 oferuje **Usuń ten filtr**. Zapisany widok z takim filtrem pomija go przy wczytaniu, z komunikatem,
 który go nazywa. Wywołujący API przesyłają filtry jako `customFieldFilters` w
 `GET /api/v1/admin/quote-requests`, a dostępne pola odczytują z
-`GET /api/v1/admin/quote-requests/custom-field-filters` (`rfqs:handle`). Odwrócony zakres (`min` większe niż `max`, `from` późniejsze niż `to`) lub operator niepasujący do typu pola daje `400` `VALIDATION_FAILED`.
+`GET /api/v1/admin/quote-requests/custom-field-filters` (`rfqs:read` albo `rfqs:handle`). Odwrócony zakres (`min` większe niż `max`, `from` późniejsze niż `to`) lub operator niepasujący do typu pola daje `400` `VALIDATION_FAILED`.
 
 ## Zapisane widoki
 
@@ -1326,8 +1365,11 @@ pozycja to **— Wybierz widok —**, a obok niej dwa przyciski: **Zapisz widok*
 | `PATCH /api/v1/admin/quote-requests/list-views/:id` | `200` — zmieniony widok; dowolne z `name`, `shared`, `filters`, `sort`, `visibleColumns`. Panel administracyjny go nie wywołuje. Treść, która niczego nie zmienia — pusta albo z wartościami takimi jak zapisane — niczego nie zapisuje ani nie loguje i zwraca bieżący widok |
 | `DELETE /api/v1/admin/quote-requests/list-views/:id` | `200` — `{ data: { deleted: <id> } }` |
 
-- **Uprawnienie.** Wszystkie cztery trasy wymagają `rfqs:handle` — kodu, który chroni listę — i są
-  zarejestrowane za bramką obecności modułu razem z resztą jego tras panelu. Nie ma osobnego kodu
+- **Uprawnienie.** Trzy trasy, które zmieniają widok, wymagają `rfqs:handle`; `GET` przyjmuje też
+  `rfqs:read`, tak jak lista. Rola z samym `rfqs:read` dostaje listę wyboru, by wybrać
+  i zastosować widoki zwrócone jej przez `GET` — udostępnione — ale ani **Zapisz widok**, ani
+  **Usuń widok**. Wszystkie
+  cztery są zarejestrowane za bramką obecności modułu razem z resztą jego tras panelu. Nie ma osobnego kodu
   uprawnienia. Żądanie bez aktora-administratora jest odrzucane z `401 UNAUTHORIZED`. Statyczny
   segment `list-views` ma pierwszeństwo przed `quote-requests/:id`.
 - **Stan wyłączony.** Gdy `quote_requests` nie jest faktycznie obecny, wszystkie cztery odpowiadają
@@ -1504,7 +1546,7 @@ bez żadnego zapisu, gdy:
 | Ponad 10 wysyłek jednego administratora w ciągu minuty | `429 RATE_LIMITED` |
 | Oferta nie jest jeszcze udostępniona klientowi (opcja *Wyślij PDF do klienta* nie jest przy niej dostępna) | `409 RFQ_NOT_SHARED` |
 
-**API** (wszystkie trasy wymagają `rfqs:handle` i dostępu do oferty; `503 MODULE_DISABLED`, gdy
+**API** (wszystkie trasy wymagają `rfqs:handle` — lista szablonów przyjmuje też `rfqs:read` — i dostępu do oferty; `503 MODULE_DISABLED`, gdy
 szablony dokumentów są wyłączone):
 
 | Trasa | Cel |
@@ -1530,7 +1572,7 @@ istniejący moduł ustawień.
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na kartach produktów w storefroncie. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Pokazuje lub ukrywa przycisk „Add to quote” na stronach produktów. |
 | `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Łączenie takich samych pozycji przy przenoszeniu oferty do koszyka*: pozycje oferty z tym samym produktem, wariantem, uzgodnioną ceną jednostkową i walutą stają się jedną pozycją koszyka o sumie ilości. Osobno dla każdego kanału sprzedaży, odczytywane dla kanału koszyka; dotyczy konwersji wykonanych po zmianie — zob. [Łączenie pozycji jednego produktu](#consolidating-lines). |
-| `quote_requests.line_attribute_columns` | lista kluczy atrybutów | `[]` | *Kolumny atrybutów w pozycjach oferty*: atrybuty katalogu, których wartości katalog pozycji zwraca jako kolumny (`columns`, `values` każdej pozycji), w wybranej kolejności; można wybrać atrybut dowolnego typu. **Katalog pozycji zwraca te wartości każdemu administratorowi, który może otworzyć ofertę (`rfqs:handle`), także bez dostępu do katalogu** — wybieraj z rozwagą. Jedna wartość dla wszystkich kanałów sprzedaży: zapis dla wybranych kanałów jest odrzucany. Wybrany atrybut, który później usunięto, jest pomijany w `columns`, dopóki się go nie usunie z listy. **Na razie ukryte:** odczytują je tylko ścieżki katalogu pozycji i żaden ekran panelu go nie pokazuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404`; można je ustawić tylko przez usługę ustawień. |
+| `quote_requests.line_attribute_columns` | lista kluczy atrybutów | `[]` | *Kolumny atrybutów w pozycjach oferty*: atrybuty katalogu, których wartości katalog pozycji zwraca jako kolumny (`columns`, `values` każdej pozycji), w wybranej kolejności; można wybrać atrybut dowolnego typu. **Katalog pozycji zwraca te wartości każdemu administratorowi, który może otworzyć ofertę (`rfqs:read` albo `rfqs:handle`), także bez dostępu do katalogu** — wybieraj z rozwagą. Jedna wartość dla wszystkich kanałów sprzedaży: zapis dla wybranych kanałów jest odrzucany. Wybrany atrybut, który później usunięto, jest pomijany w `columns`, dopóki się go nie usunie z listy. **Na razie ukryte:** odczytują je tylko ścieżki katalogu pozycji i żaden ekran panelu go nie pokazuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404`; można je ustawić tylko przez usługę ustawień. |
 | `quote_requests.kind_attribute` | klucz atrybutu | `''` | *Atrybut rodzaju produktu w podsumowaniu oferty*: jeden atrybut jednokrotnego wyboru, którego opcje są rodzajami pozycji zwracanymi przez katalog pozycji (`kind`, `kindValue` każdej pozycji). Pusty — rodzaj nie jest zwracany. Można wybrać tylko atrybut jednokrotnego wyboru. Jedna wartość dla wszystkich kanałów sprzedaży: zapis dla wybranych kanałów jest odrzucany. Żaden ekran panelu nie pokazuje jeszcze podsumowania wg rodzaju. **Na razie ukryte:** odczytują je tylko ścieżki katalogu pozycji i żaden ekran panelu go nie pokazuje, więc nie ma go na ekranie Ustawień, a ogólne API ustawień odpowiada na nie `404`; można je ustawić tylko przez usługę ustawień. |
 
 ## Zadania w tle
@@ -1882,7 +1924,7 @@ brak skonfigurowanego serwera poczty, zapisano tylko w logu, brak adresu lub
 konta, wyłączone przez odbiorcę, brak zarejestrowanego urządzenia) — oraz
 liczbę prób. Nieudane doręczenie pokazuje ostatni błąd pod *Pokaż błąd*.
 Osoba, której nie da się już odczytać, jest pokazywana jako nieznany
-użytkownik. Wymaga `rfqs:handle`, jak cała Historia; widok zapytania u
+użytkownik. Wymaga `rfqs:read` albo `rfqs:handle`, jak cała Historia; widok zapytania u
 kupującego nigdy tego nie pokazuje.
 
 ### Dla programistów
@@ -2458,7 +2500,7 @@ Wyszukiwanie globalne w panelu administracyjnym (paleta poleceń, ⌘K / Ctrl+K)
 | Imię i nazwisko lub e-mail klienta | tak |
 | Uwagi klienta | nie |
 
-Wynik pokazuje numer, organizację, datę złożenia i status, a jego wybranie otwiera zapytanie ofertowe. Zapytanie utworzone w panelu ma *Udostępnione* albo *Nieudostępnione* zamiast *Utworzone przez admina*. Zapytania ofertowe pojawiają się dla roli z uprawnieniem `rfqs:handle`, z taką samą widocznością organizacji jak na liście zapytań ofertowych.
+Wynik pokazuje numer, organizację, datę złożenia i status, a jego wybranie otwiera zapytanie ofertowe. Zapytanie utworzone w panelu ma *Udostępnione* albo *Nieudostępnione* zamiast *Utworzone przez admina*. Zapytania ofertowe pojawiają się dla roli z uprawnieniem `rfqs:read` albo `rfqs:handle`, z taką samą widocznością organizacji jak na liście zapytań ofertowych.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

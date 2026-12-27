@@ -528,7 +528,7 @@ export const OpportunitySummarySchema = z.object({
   /**
    * `specs/209-quote-led-crm/` FR-048 — the quote this Opportunity belongs to, only while
    * quote-led mode is on and the Opportunity was created for it; omitted otherwise. `id` only for
-   * a reader who may open quotes (`rfqs:handle`); the number always (A-11).
+   * a reader who may open quotes (`rfqs:read` or `rfqs:handle`); the number always (A-11).
    */
   quoteRequest: z.object({ id: z.string().uuid().optional(), businessId: z.string() }).optional(),
   /** `specs/209-quote-led-crm/` — `true` for an active quote's Opportunity; omitted otherwise. */

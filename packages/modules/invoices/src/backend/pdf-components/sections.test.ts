@@ -9,6 +9,7 @@ import {
   money,
   totalsSection,
   unitMoney,
+  vatSummarySection,
   type InvoicePdfLabels,
 } from './sections.js';
 import { sampleInvoiceDetail } from './sample.js';
@@ -229,5 +230,18 @@ describe('invoice PDF — the issue date', () => {
     expect(drawn({ issuedOn: '2027-01-01' })).not.toContain('2026-12-31');
     expect(drawn({})).toContain('Issue date: 2026-12-31');
     expect(interpolate('{{ var invoice.issuedAt }}', { ...sampleInvoiceDetail(), issuedAt: at, issuedOn: '2027-01-01' })).toBe('2027-01-01');
+  });
+});
+
+/** Issue #3406 — the VAT table prints the stored amounts and works nothing out again. */
+describe('invoice PDF — the VAT per rate', () => {
+  it('prints 0.99 where the stored row has it, though 4.28 × 23 % is 0.98', () => {
+    const inv: InvoiceDetail = {
+      ...sampleInvoiceDetail(),
+      vatSummary: [{ taxRate: 0.23, netTotal: 4.28, vatAmount: 0.99, grossTotal: 5.27 }],
+    };
+    const printed = JSON.stringify(vatSummarySection(inv));
+    for (const amount of [4.28, 0.99, 5.27]) expect(printed).toContain(`"${money(amount)}"`);
+    expect(printed).not.toContain(`"${money(0.98)}"`);
   });
 });

@@ -70,8 +70,8 @@ export function SocialLinksPanel({
             {link.canUnlink ? (
               <form action={unlinkAction} className="b2b-auth__form">
                 <input type="hidden" name="provider" value={link.provider} />
-                <div className="b2b-auth__actions">
-                  <button type="submit">
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="submit" className="btn btn--outline min-h-touch justify-center whitespace-normal text-center">
                     {t('account.socialLinks.remove')}
                     {/* The provider is in the button's own name, not only in
                         the row above it: a screen reader reaching a bare

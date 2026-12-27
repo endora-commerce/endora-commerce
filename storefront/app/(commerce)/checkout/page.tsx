@@ -55,6 +55,7 @@ import {
 import type { Metadata } from 'next';
 import { organizationCompanyTaxId } from '@endora-commerce/contracts';
 import { localeRedirect } from '../../../lib/i18n/navigation';
+import { amountSide } from '../../../lib/orders/total-rows';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 
 /**
@@ -150,7 +151,7 @@ export default async function CheckoutPage(_props: {
   const canTransact = me?.organization?.canTransact ?? true;
   // Keep granted credit as a candidate until preview can price the selected method.
   // The stored subtotal can be stale or in a different currency.
-  const paymentMethods = selectablePaymentMethods(paymentMethodsRaw, {
+  let paymentMethods = selectablePaymentMethods(paymentMethodsRaw, {
     creditAvailable: creditLimit?.availableAmount ?? null,
   });
 
@@ -234,7 +235,7 @@ export default async function CheckoutPage(_props: {
   const billingAddrs = addresses.filter((a) => a.kind === 'billing');
   const fixedPayer = payers.find((payer) => payer.payerOrganizationId === fixedPayerId);
   // Match PaymentMethods' first render. Apple Pay can become available after hydration.
-  const initialPaymentMethods = filterPaymentMethodsForApplePaySupport(
+  let initialPaymentMethods = filterPaymentMethodsForApplePaySupport(
     fixedPayerId ? methodsByPayer[fixedPayerId] ?? [] : paymentMethods, false,
   );
   const selection: PreviewSelection = {
@@ -245,13 +246,29 @@ export default async function CheckoutPage(_props: {
       : defaults?.billingAddressId ? preselectedId(billingAddrs, defaults.billingAddressId)
         : preselectedId(deliveryAddrs, defaults?.shippingAddressId ?? null),
   };
-  const [preview, priceDisplay] = await Promise.all([
+  const [firstPreview, priceDisplay] = await Promise.all([
     readCheckoutPreview(session, ctx, selection),
     // One display mode for the basket, resolved from its first line as the cart page resolves it.
     getProductDisplayMode(cart.items[0]!.productId, ctx),
   ]);
-  const linesGross =
-    priceDisplay !== null && priceDisplay !== PRICING_UNAVAILABLE && priceDisplay.displayMode === 'gross_only';
+  let preview = firstPreview;
+  // The catalogue and preview can straddle a payment-method edit. Drop only the
+  // newly refused method and preview the replacement; placement still binds.
+  let paymentCurrencyChanged = false;
+  while (preview.kind === 'currency-mismatch' && preview.detail?.reason === 'ORDER_CURRENCY_MISMATCH.payment'
+    && selection.paymentMethodId) {
+    const refused = selection.paymentMethodId;
+    paymentCurrencyChanged = true;
+    paymentMethods = paymentMethods.filter((method) => method.id !== refused);
+    for (const payer of payers) {
+      methodsByPayer[payer.payerOrganizationId] = (methodsByPayer[payer.payerOrganizationId] ?? [])
+        .filter((method) => method.id !== refused);
+    }
+    initialPaymentMethods = initialPaymentMethods.filter((method) => method.id !== refused);
+    selection.paymentMethodId = preselectedId(initialPaymentMethods, null);
+    preview = await readCheckoutPreview(session, ctx, selection);
+  }
+  const side = amountSide(priceDisplay === null || priceDisplay === PRICING_UNAVAILABLE ? null : priceDisplay.displayMode);
 
   return (
     <div className="b2b-auth max-w-[720px]">
@@ -297,6 +314,7 @@ export default async function CheckoutPage(_props: {
           <ShippingMethods
             methods={deliveryMethods}
             preferredId={defaults?.deliveryMethodId ?? null}
+            pricesNet={side === 'net'}
             locale={locale}
           />
 
@@ -305,6 +323,7 @@ export default async function CheckoutPage(_props: {
             methodsByPayer={methodsByPayer}
             currency={defaultCurrency}
             preferredId={defaults?.paymentMethodId ?? null}
+            pricesNet={side === 'net'}
             locale={locale}
           />
           </CheckoutPayerScope>
@@ -320,19 +339,22 @@ export default async function CheckoutPage(_props: {
           <CheckoutReview
             action={checkoutPreviewAction}
             initial={{ selection, result: preview }}
+            initialPaymentNotice={paymentCurrencyChanged ? tr(selection.paymentMethodId
+              ? 'commerce.checkout.currencyPaymentChanged' : 'commerce.checkout.currencyPaymentRefresh') : null}
             cart={{
-              items: cart.items.map(({ id, productId, displayName, productName, productSku, quantity, unitPrice, unavailable, belowMinimum, lineGross }) => ({
+              items: cart.items.map(({ id, productId, displayName, productName, productSku, quantity, unitPrice, lineGross, unavailable, belowMinimum }) => ({
                 id, productId, quantity, unitPrice,
                 ...(displayName !== undefined ? { displayName } : {}),
                 ...(productName !== undefined ? { productName } : {}),
                 ...(productSku !== undefined ? { productSku } : {}),
+                ...(lineGross ? { lineGross } : {}),
                 ...(unavailable !== undefined ? { unavailable } : {}),
                 ...(belowMinimum !== undefined ? { belowMinimum } : {}),
-                ...(lineGross !== undefined ? { lineGross } : {}),
               })),
               subtotal: cart.subtotal,
               ...(cart.discount !== undefined ? { discount: cart.discount } : {}),
               ...(cart.grandTotal !== undefined ? { grandTotal: cart.grandTotal } : {}),
+              ...(cart.vat?.discountNet !== undefined ? { discountNet: cart.vat.discountNet } : {}),
             }}
             locale={locale}
             deliveryMethodCount={deliveryMethods.length}
@@ -354,7 +376,7 @@ export default async function CheckoutPage(_props: {
               ),
             )}
             creditSummary={creditLimit ? <CreditLimitWidget limit={creditLimit} locale={locale} timeZone={timeZone} /> : null}
-            linesGross={linesGross}
+            side={side}
             buyerCreditMethodIds={paymentMethods.filter((method) => method.kind === 'credit_limit').map((method) => method.id)}
           />
         </CheckoutForm>
