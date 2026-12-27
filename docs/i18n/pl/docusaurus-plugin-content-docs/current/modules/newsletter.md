@@ -542,6 +542,9 @@ Gdy tego subskrybenta usunięto, `POST /api/v1/newsletter/unsubscribe` odpowiada
 mówi, że link nie jest już ważny, i kieruje do linku z najnowszego e-maila. Odpowiedź jest taka sama
 niezależnie od tego, czy adres zapisał się ponownie.
 
+**Link do wypisania nie wygasa**, bez względu na wiek e-maila. Linki są podpisane kluczem
+`NEWSLETTER_TOKEN_SECRET`: po jego zmianie linki w e-mailach wysłanych wcześniej niczego nie kończą.
+
 ### Wypisanie jednym kliknięciem {#one-click-unsubscribe}
 
 Przycisk programu pocztowego wysyła `POST` pod adres linku do wypisania, z tokenem w adresie

@@ -195,13 +195,19 @@ describe('Newsletter storefront routes (feature 048)', () => {
         expect([again.statusCode, again.body]).toEqual([200, first.body]);
       });
 
-      it('answers an unknown and an expired link, and one of a deleted subscriber, as a valid one', async () => {
+      it('answers an unknown link, and one of a deleted subscriber, as a valid one', async () => {
         const { email, token } = await active('one-click-neutral');
-        const expired = new NewsletterTokenHelper(HARNESS_NEWSLETTER_TOKEN_SECRET).mint('unsubscribe', { id: (await row(email)).id }, -1);
-        const refused = [await press('not-a-token'), await press(expired), await press(mint('unsubscribe', { id: randomUUID() }))];
+        const refused = [await press('not-a-token'), await press(mint('unsubscribe', { id: randomUUID() }))];
         expect((await row(email)).status).toBe('active');
         const valid = await press(token);
         for (const answer of refused) expect([answer.statusCode, answer.body]).toEqual([valid.statusCode, valid.body]);
+      });
+
+      it('ends the subscription from an e-mail of any age', async () => {
+        const { email } = await active('one-click-old');
+        const old = new NewsletterTokenHelper(HARNESS_NEWSLETTER_TOKEN_SECRET).mint('unsubscribe', { id: (await row(email)).id }, -1);
+        expect((await press(old)).statusCode).toBe(200);
+        expect((await row(email)).status).toBe('unsubscribed');
       });
 
       it('changes nothing when the same address is only opened', async () => {

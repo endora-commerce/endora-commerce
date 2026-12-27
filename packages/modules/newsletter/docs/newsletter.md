@@ -605,6 +605,10 @@ that subscriber has been deleted, `POST /api/v1/newsletter/unsubscribe` answers
 `ok: false`, and the page says that the link is no longer valid and points to the one in
 the latest e-mail. The answer is the same whether or not the address signed up again.
 
+**An unsubscribe link does not expire**, however old the e-mail is. The links are signed
+with `NEWSLETTER_TOKEN_SECRET`: after that key is changed, the links in e-mails sent before
+end nothing.
+
 ### One-click unsubscribe
 
 The button of a mail program sends a `POST` to the address of the unsubscribe link, with
