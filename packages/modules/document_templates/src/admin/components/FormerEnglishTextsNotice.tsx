@@ -6,7 +6,8 @@ import { useTranslationContext } from '@endora-commerce/admin-kit/i18n';
  * Issue #3443 — the English texts an earlier editor filled in, and one button
  * that clears them on the canvas. After the click the same place says what was
  * done and takes the focus, because the button that had it is gone. The status
- * is mounted from the first render, so that a screen reader announces it.
+ * is mounted from the first render, so that a screen reader announces it; with
+ * nothing to say it takes no space.
  */
 export function FormerEnglishTextsNotice({
   count,
@@ -28,13 +29,13 @@ export function FormerEnglishTextsNotice({
 
   return (
     <div>
-      <InlineStatus ref={result} tabIndex={-1}>
+      <InlineStatus ref={result} tabIndex={-1} className={done ? 'mt-3 flex' : 'flex'}>
         {done
           ? tPlural('document_templates', 'editor.formerEnglish.cleared', cleared, { count: cleared })
           : null}
       </InlineStatus>
       {count > 0 ? (
-        <Alert variant="warning">
+        <Alert variant="warning" className="mt-3">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1 basis-80">
               <p className="font-medium">
