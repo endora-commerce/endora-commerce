@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { QUICK_ORDER_BUILD_MAX_ITEMS } from '@endora-commerce/contracts';
-import { buildStepIndices, previewAfterStep } from '../../lib/quick-order-after-build';
+import { buildReportCounts, buildStepIndices, previewAfterBuild, previewAfterStep } from '../../lib/quick-order-after-build';
 import type { QuickOrderPreview } from '../../lib/api/quick-order-preview';
 
 /**
@@ -114,5 +114,77 @@ describe('previewAfterStep', () => {
     ];
     const after = previewAfterStep(preview, buildStepIndices(preview), [{ index: 3, reason: 'product_not_found' }]);
     expect(after.rejected.map((rejected) => rejected.line)).toEqual([1, 5, 500]);
+  });
+});
+
+/**
+ * Coordinator ruling (b) on issue #943 — the cart itself holds at most 200 different products, so a
+ * step into a cart that already holds some is refused, line by line, with `CART_LINE_CAP_EXCEEDED`
+ * once the cart is full. Such a line carries no verdict: it stays in the list as a line not yet
+ * sent, and the next step sends it. Every other refusal stays a verdict.
+ */
+describe('a line refused because the cart is full', () => {
+  const capRefusal = (index: number, preview: QuickOrderPreview, step: readonly number[]) => ({
+    index,
+    productId: preview.recognized[step[index]!]!.productId,
+    variantId: null,
+    quantity: 1,
+    reason: 'refused',
+    code: 'CART_LINE_CAP_EXCEEDED',
+  });
+
+  it('50 products already in the cart: a step adds 150, and the other 50 stay sendable, first in the next step', () => {
+    const preview = previewOf(450);
+    const step = buildStepIndices(preview);
+    const rejected = Array.from({ length: 50 }, (_, offset) => capRefusal(150 + offset, preview, step));
+    const after = previewAfterStep(preview, step, rejected);
+    expect(after.recognized.map((line) => line.sku)).toEqual(preview.recognized.slice(150).map((line) => line.sku));
+    expect(after.recognized.filter((line) => line.notAdded !== undefined)).toEqual([]);
+    expect(after.summary).toMatchObject({ recognizedCount: 300 });
+    expect(buildStepIndices(after)).toEqual(Array.from({ length: 200 }, (_, index) => index));
+    expect(after.recognized[0]!.sku).toBe('SKU-150');
+  });
+
+  it('any other refusal in the same step still gets its verdict', () => {
+    const preview = previewOf(260);
+    const step = buildStepIndices(preview);
+    const after = previewAfterStep(preview, step, [
+      { index: 3, reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' },
+      capRefusal(199, preview, step),
+    ]);
+    expect(after.recognized.find((line) => line.sku === 'SKU-3')!.notAdded).toEqual({ reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' });
+    expect(after.recognized.find((line) => line.sku === 'SKU-199')!.notAdded).toBeUndefined();
+    expect(buildStepIndices(after)).toContain(after.recognized.findIndex((line) => line.sku === 'SKU-199'));
+  });
+
+  it('the last build keeps a cap-refused line without a verdict too, and drops an earlier one', () => {
+    const preview = previewOf(3);
+    preview.recognized[2]!.notAdded = { reason: 'refused', code: 'CART_PRODUCT_UNPRICED' };
+    const after = previewAfterBuild(preview, [
+      { index: 1, reason: 'refused', code: 'CART_LINE_CAP_EXCEEDED' },
+      { index: 2, reason: 'refused', code: 'CART_LINE_CAP_EXCEEDED' },
+    ]);
+    expect(after.recognized.map((line) => [line.sku, line.notAdded ?? null])).toEqual([
+      ['SKU-1', null],
+      ['SKU-2', null],
+    ]);
+  });
+
+  it('buildReportCounts counts the lines given a verdict apart from the lines the full cart refused', () => {
+    expect(
+      buildReportCounts(
+        [
+          { index: 0, reason: 'refused', code: 'CART_LINE_CAP_EXCEEDED' },
+          { index: 1, reason: 'product_not_found' },
+          { index: 2, reason: 'refused', code: 'CART_LINE_CAP_EXCEEDED' },
+          { index: 3, reason: 'refused', code: 'CART_PRODUCT_UNPRICED' },
+          // Out of range, unreadable, and a second entry for an index already taken: not counted.
+          { index: 9, reason: 'refused', code: 'CART_LINE_CAP_EXCEEDED' },
+          { index: 4, reason: 'nonsense' },
+          { index: 0, reason: 'product_not_found' },
+        ],
+        5,
+      ),
+    ).toEqual({ notAdded: 2, cartFull: 2 });
   });
 });

@@ -278,3 +278,118 @@ describe('quick order — a large preview is added to the cart in steps (issue #
     expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
   }, 120_000);
 });
+
+/**
+ * Coordinator ruling (b) on issue #943 — the cart holds at most 200 different products. A line the
+ * full cart refuses (`CART_LINE_CAP_EXCEEDED`) gets no verdict and is not listed: it stays in the
+ * list for the next step, and the status says once that the cart is full, with a link to the cart,
+ * and how long the list is kept. A line of a product already in the cart still goes in.
+ */
+describe('quick order — a step into a cart that is full or fills up (issue #943, ruling (b))', () => {
+  const CART_FULL_EN = 'Your cart holds at most 200 different products. Place the order or request a quote, then add the next ones.';
+  const CART_FULL_PL =
+    'Koszyk mieści najwyżej 200 różnych produktów. Złóż zamówienie lub wyślij zapytanie ofertowe, a potem dodaj kolejne pozycje.';
+  const KEPT_EN = 'The list is kept here for 60 minutes after its last change.';
+  const KEPT_PL = 'Lista jest tu przechowywana przez 60 minut od ostatniej zmiany.';
+
+  const capRefused = (items: Array<{ productId: string }>, from: number) =>
+    items.slice(from).map((item, offset) => ({
+      index: from + offset,
+      productId: item.productId,
+      variantId: null,
+      quantity: 1,
+      reason: 'refused',
+      code: 'CART_LINE_CAP_EXCEEDED',
+    }));
+
+  async function statusAfter(to: string): Promise<{ host: HTMLElement; status: HTMLElement }> {
+    const host = dom(await html(Object.fromEntries(new URL(to, 'http://shop.test').searchParams)));
+    const status = host.querySelector('[role="status"][tabindex="-1"]') as HTMLElement | null;
+    expect(status, 'the status').not.toBeNull();
+    return { host, status: status! };
+  }
+
+  const count = (text: string, part: string) => text.split(part).length - 1;
+
+  it('50 products already in the cart: a step adds 150, the other 50 stay in the list and go first in the next step', async () => {
+    stored = previewOf(450);
+    report = (items) => capRefused(items, 150);
+    const to = await step();
+    expect(to).toBe('/quick-order?built=cart_step&sent=200&rejected=0&full=50');
+
+    const { host, status } = await statusAfter(to);
+    expect(status.textContent).toContain('Cart built from your import: 150 of 200 lines added.');
+    expect(count(status.textContent ?? '', CART_FULL_EN)).toBe(1);
+    expect(status.textContent).toContain('Lines still in the list: 300.');
+    expect(status.textContent).toContain(KEPT_EN);
+    // The cap-refused lines are not listed: they are not a verdict.
+    expect(status.querySelectorAll('li')).toHaveLength(0);
+    expect(status.querySelector('a[href$="/cart"]'), 'a link to the cart').not.toBeNull();
+    // They stay in the list as ordinary lines, and the step is still offered.
+    expect(host.textContent).toContain('SKU-150');
+    expect(buttonsNamed(host, STEP_EN).length).toBeGreaterThanOrEqual(1);
+
+    report = () => [];
+    await step();
+    expect(builds[1]![2].map((item) => item.productId)).toEqual(Array.from({ length: 200 }, (_, index) => productId(150 + index)));
+  });
+
+  it('the cart is full and nothing was added: says so once, lists no line, links to the cart, and the step stays', async () => {
+    stored = previewOf(450);
+    report = (items) => capRefused(items, 0);
+    const to = await step();
+    expect(to).toBe('/quick-order?built=cart_step&sent=200&rejected=0&full=200');
+
+    const { host, status } = await statusAfter(to);
+    expect(status.textContent).toContain('No lines were added to your cart.');
+    expect(count(host.textContent ?? '', CART_FULL_EN)).toBe(1);
+    expect(status.textContent).toContain('Lines still in the list: 450.');
+    expect(status.querySelectorAll('li')).toHaveLength(0);
+    expect(status.querySelector('a[href$="/cart"]'), 'a link to the cart').not.toBeNull();
+    expect(buttonsNamed(host, STEP_EN).length).toBeGreaterThanOrEqual(1);
+    expect((stored as ReturnType<typeof previewOf>).recognized).toHaveLength(450);
+  });
+
+  it('another refusal in the same step is still listed with its reason, the full cart once beside it', async () => {
+    stored = previewOf(450);
+    report = (items) => [
+      { index: 3, productId: items[3]!.productId, variantId: null, quantity: 1, reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' },
+      ...capRefused(items, 190),
+    ];
+    const to = await step();
+    expect(to).toBe('/quick-order?built=cart_step&sent=200&rejected=1&full=10');
+    const { status } = await statusAfter(to);
+    expect(status.textContent).toContain('Cart built from your import: 189 of 200 lines added.');
+    expect(status.querySelectorAll('li')).toHaveLength(1);
+    expect(status.querySelector('li')!.textContent).toContain('SKU-3');
+    expect(count(status.textContent ?? '', CART_FULL_EN)).toBe(1);
+  });
+
+  it('the last build (200 lines or fewer) into a full cart keeps the lines, says so once, and Add all stays', async () => {
+    stored = previewOf(120);
+    report = (items) => capRefused(items, 100);
+    const confirm = (await actions()).get('confirmAction')!;
+    const to = await redirectOf(() => confirm(form({ target: 'cart' }) as never));
+    expect(to).toBe('/quick-order?built=cart&sent=120&rejected=0&full=20');
+    const host = dom(await html(Object.fromEntries(new URL(to, 'http://shop.test').searchParams)));
+    expect(count(host.textContent ?? '', CART_FULL_EN)).toBe(1);
+    expect(host.textContent).toContain('Cart built from your import: 100 of 120 lines added.');
+    expect(host.textContent).toContain(KEPT_EN);
+    expect(host.querySelector('[role="status"] li')).toBeNull();
+    expect(host.querySelector('[role="status"] a[href$="/cart"]')).not.toBeNull();
+    expect((stored as ReturnType<typeof previewOf>).recognized.map((line) => line.sku)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `SKU-${100 + index}`),
+    );
+    expect(buttonsNamed(host, 'Add all to cart')).toHaveLength(1);
+  });
+
+  it('reads in Polish', async () => {
+    locale = 'pl-PL';
+    stored = previewOf(450);
+    report = (items) => capRefused(items, 150);
+    const { status } = await statusAfter(await step());
+    expect(status.textContent).toContain('Koszyk utworzony z importu: dodano 150 z 200 pozycji.');
+    expect(count(status.textContent ?? '', CART_FULL_PL)).toBe(1);
+    expect(status.textContent).toContain(KEPT_PL);
+  });
+});

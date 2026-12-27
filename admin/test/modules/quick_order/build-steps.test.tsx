@@ -110,7 +110,9 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — a large preview
     });
   });
 
-  async function renderWithPreview(): Promise<ReturnType<typeof userEvent.setup>> {
+  async function renderWithPreview(
+    access: { permissions: string[]; present: string[] } = { permissions: ['orders:write'], present: ['orders', 'quick_order'] },
+  ): Promise<ReturnType<typeof userEvent.setup>> {
     render(
       <TranslationProvider language={language} initialBundle={{ quick_order: ENTRIES[language] }}>
         <StrictMode>
@@ -119,8 +121,8 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — a large preview
               <QuickOrderOnBehalfPage />
             </MemoryRouter>,
             {
-              session: adminSession({ permissions: ['orders:write'] }),
-              presence: modulePresence({ present: ['orders', 'quick_order'] }),
+              session: adminSession({ permissions: access.permissions }),
+              presence: modulePresence({ present: access.present }),
               contributions: [],
             },
           )}
@@ -187,5 +189,60 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — a large preview
     await waitFor(() => expect(builds).toHaveLength(2));
     expect(builds[1]!.map((item) => item.productId)).not.toContain(P(1));
     expect(builds[1]![0]!.productId).toBe(P(200));
+  });
+
+  /**
+   * Coordinator ruling (b) — the customer's cart holds at most 200 different products. A line the
+   * full cart refuses is not listed and not left out: it stays on the preview for the next step,
+   * and the screen says once, in the operator's words, that the cart is full, with a link to the
+   * customer's cart for an operator who may open it.
+   */
+  const capRefused = (items: Item[], from: number) =>
+    items.slice(from).map((item, offset) => ({
+      index: from + offset,
+      productId: item.productId,
+      variantId: null,
+      quantity: 1,
+      reason: 'refused',
+      code: 'CART_LINE_CAP_EXCEEDED',
+    }));
+  const cartFull = () => tr(language, 'onBehalf.build.cartFull', { max: 200 });
+
+  it('50 products already in the cart: a step adds 150, the other 50 stay and go first in the next step', async () => {
+    report = (items) => capRefused(items, 150);
+    const user = await renderWithPreview({
+      permissions: ['orders:write', 'carts:read'],
+      present: ['orders', 'quick_order', 'carts'],
+    });
+    await user.click(screen.getByRole('button', { name: stepName() }));
+    expect(await screen.findByText(tr(language, 'onBehalf.step.remaining', { count: 300 }))).toBeTruthy();
+    expect(screen.getAllByText(cartFull())).toHaveLength(1);
+    expect(screen.queryByText(tr(language, 'onBehalf.build.rejectedTitle'))).toBeNull();
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+    const link = screen.getByRole('link', { name: tr(language, 'onBehalf.build.openCart') });
+    expect(link.getAttribute('href')).toBe('/carts/cart-1');
+    expect(screen.getByText('SKU-150')).toBeTruthy();
+
+    report = () => [];
+    await user.click(screen.getByRole('button', { name: stepName() }));
+    await waitFor(() => expect(builds).toHaveLength(2));
+    expect(builds[1]!.map((item) => item.productId)).toEqual(Array.from({ length: 200 }, (_, index) => P(150 + index)));
+  });
+
+  it('the cart is full and nothing was added: said once, nothing listed, and the step stays; no link without carts:read', async () => {
+    report = (items) => [
+      { index: 0, productId: items[0]!.productId, variantId: null, quantity: 1, reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' },
+      ...capRefused(items, 1),
+    ];
+    const user = await renderWithPreview();
+    await user.click(screen.getByRole('button', { name: stepName() }));
+    expect(await screen.findByText(cartFull())).toBeTruthy();
+    expect(screen.getAllByText(cartFull())).toHaveLength(1);
+    // The quote-only line is still listed, and left out of the next step.
+    const title = screen.getByText(tr(language, 'onBehalf.build.rejectedTitle'));
+    expect(within((title.closest('div') as HTMLElement).parentElement as HTMLElement).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByRole('link', { name: tr(language, 'onBehalf.build.openCart') })).toBeNull();
+    expect(screen.getByText(tr(language, 'onBehalf.step.remaining', { count: 450 }))).toBeTruthy();
+    expect((screen.getByRole('button', { name: stepName() }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
