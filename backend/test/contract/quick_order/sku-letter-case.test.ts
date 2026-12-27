@@ -37,6 +37,7 @@ describe('issue #3410 — quick-order import and SKU letter case', () => {
   let deletedVariantId: string;
   let hiddenUpper: MinimumProductFixture;
   let visibleLower: MinimumProductFixture;
+  let dotted: MinimumProductFixture;
   const run = RUN.toLowerCase();
 
   interface ImportBody {
@@ -91,6 +92,8 @@ describe('issue #3410 — quick-order import and SKU letter case', () => {
     });
     await em.getConnection().execute(`update "products" set "slug" = "slug" || '-uc' where "id" = ?`, [hiddenUpper.id]);
     visibleLower = await product(`qol-hid-${run}`);
+    // Postgres lowers `İ` to `i`; JavaScript to `i` + U+0307.
+    dotted = await product(`QOL-İ-${RUN}`);
   });
 
   afterAll(async () => {
@@ -146,6 +149,12 @@ describe('issue #3410 — quick-order import and SKU letter case', () => {
       expect(JSON.stringify(data)).not.toContain(deletedVariantId);
     });
   }
+
+  it('matches a SKU as Postgres lowers it, where JavaScript lowers it differently', async () => {
+    const data = await importAs('/api/v1/quick-order/import', { b2b_session: 'stub-customer-session' }, `sku,quantity\nqol-i-${run},1`);
+    expect(data.recognized.map((r) => [r.sku, r.productId])).toEqual([[dotted.sku, dotted.id]]);
+    expect(data.rejected).toEqual([]);
+  });
 
   it('the operator: a deleted product or variant with no live counterpart stays archived', async () => {
     const data = await importAs(

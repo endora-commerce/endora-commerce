@@ -11,10 +11,27 @@ import {
 } from './import-pipeline.js';
 import type { VariantLike } from './variant-resolver.js';
 
+/**
+ * Issue #3410 — Postgres `lower()` as this database lowers: `İ` (U+0130) becomes `i`, where
+ * JavaScript's `toLowerCase()` gives `i` + U+0307. The stub lowers as the database does, so a test
+ * can tell grouping by the port's answer from grouping by `toLowerCase()`.
+ */
+const sqlLower = (sku: string): string => sku.replaceAll('İ', 'i').toLowerCase();
+
 /** Issue #3410 — the stub compares SKUs as the catalog port does: exactly unless asked otherwise. */
 function skuMatches(sku: string, skus: string[], options?: { matchCase?: 'exact' | 'insensitive' }): boolean {
   if (options?.matchCase !== 'insensitive') return skus.includes(sku);
-  return skus.some((requested) => requested.toLowerCase() === sku.toLowerCase());
+  return skus.some((requested) => sqlLower(requested) === sqlLower(sku));
+}
+
+/** Issue #3410 — as the port: an insensitive answer names the requested SKUs each row matched. */
+function withMatched<T extends { sku: string }>(
+  rows: T[],
+  skus: string[],
+  options?: { matchCase?: 'exact' | 'insensitive' },
+): T[] {
+  if (options?.matchCase !== 'insensitive') return rows;
+  return rows.map((row) => ({ ...row, matchedSkus: skus.filter((requested) => sqlLower(requested) === sqlLower(row.sku)) }));
 }
 
 /** In-memory catalog stub — no DB. */
@@ -33,9 +50,9 @@ function lookupOf(opts: {
     options?.matchCase !== 'insensitive' || !row.deletedAt;
   return {
     findProductsBySku: async (skus, _audience, _channel, options) =>
-      products.filter((p) => skuMatches(p.sku, skus, options) && live(p, options)),
+      withMatched(products.filter((p) => skuMatches(p.sku, skus, options) && live(p, options)), skus, options),
     findVariantsBySku: async (skus, _audience, _channel, options) =>
-      variantsBySku.filter((v) => skuMatches(v.sku, skus, options) && live(v, options)),
+      withMatched(variantsBySku.filter((v) => skuMatches(v.sku, skus, options) && live(v, options)), skus, options),
     findVariantsByParent: async (ids) =>
       variantsByParent.filter((v) => ids.includes(v.parentProductId)),
     channelMinimums: async (ids, _audience, salesChannelId) => {
@@ -726,6 +743,33 @@ describe('QuickOrderImportPipeline — SKU letter case (issue #3410)', () => {
       ['demo-x', 'pL', 3, [3]],
     ]);
     expect(result.rejected).toEqual([]);
+  });
+
+  describe('candidates are grouped by the requested SKUs the port matched, never by toLowerCase()', () => {
+    it('matches a SKU the database lowers to the requested one while JavaScript does not', async () => {
+      expect('DEMO-İ'.toLowerCase()).not.toBe('demo-i');
+      const result = await new QuickOrderImportPipeline(lookupOf({ products: [ACTIVE('pI', 'DEMO-İ')] })).run(
+        parseCsvRows('sku,quantity\ndemo-i,1'),
+        { maxRows: 100, audience: AUDIENCE },
+      );
+      expect(result.recognized.map((r) => [r.sku, r.productId])).toEqual([['DEMO-İ', 'pI']]);
+      expect(result.rejected).toEqual([]);
+    });
+
+    it('counts two products the database lowers alike as two, however JavaScript lowers them', async () => {
+      const result = await new QuickOrderImportPipeline(
+        lookupOf({ products: [ACTIVE('pI', 'DEMO-İ'), ACTIVE('pJ', 'DEMO-I')] }),
+      ).run(parseCsvRows('sku,quantity\ndemo-i,1'), { maxRows: 100, audience: AUDIENCE });
+      expect(result.recognized).toEqual([]);
+      expect(result.rejected).toEqual([{ line: 2, raw: 'demo-i,1', reason: 'product_not_found', ambiguousLetterCase: true }]);
+    });
+
+    it('does the same for variants', async () => {
+      const result = await new QuickOrderImportPipeline(
+        lookupOf({ variantsBySku: [{ id: 'vI', sku: 'SHIRT-İ', parentProductId: 'pS' }] }),
+      ).run(parseCsvRows('sku,quantity\nshirt-i,1'), { maxRows: 100, audience: AUDIENCE });
+      expect(result.recognized.map((r) => [r.sku, r.variantId])).toEqual([['SHIRT-İ', 'vI']]);
+    });
   });
 
   describe('a deleted exact match does not block a live product in another letter case', () => {

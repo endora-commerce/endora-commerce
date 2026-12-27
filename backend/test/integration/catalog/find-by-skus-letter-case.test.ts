@@ -153,6 +153,54 @@ describe('issue #3410 — findVariantsBySkus matchCase [integration]', () => {
   });
 });
 
+/**
+ * Postgres `lower()` and JavaScript `toLowerCase()` disagree on `İ` (U+0130): in this database
+ * (`C.UTF-8`) `lower('İ')` is `i`, in JavaScript it is `i` + U+0307. So the insensitive answer names,
+ * per row, the requested SKUs Postgres matched it to, and a caller groups on that.
+ */
+describe('issue #3410 — matchedSkus: the grouping is Postgres lower(), not toLowerCase() [integration]', () => {
+  it('this database lowers İ differently from JavaScript', async () => {
+    const [row] = (await db.em().execute(`select lower('İ') as "lowered"`)) as Array<{ lowered: string }>;
+    expect(row?.lowered).toBe('i');
+    expect('İ'.toLowerCase()).not.toBe('i');
+  });
+
+  it('names, per product, every requested SKU it matched as Postgres lowers them', async () => {
+    const em = db.em();
+    const base = stem();
+    const id = await insertProduct(em, `${base}-İ`);
+    const requestedLower = `${base.toLowerCase()}-i`;
+    const requestedMixed = `${base.slice(0, 2)}${base.slice(2).toLowerCase()}-I`;
+
+    const found = await portOver(em).findBySkus([requestedLower, requestedMixed, stem()], { matchCase: 'insensitive' });
+    expect(found.map((p) => [p.id, p.sku, [...(p.matchedSkus ?? [])].sort()])).toEqual([
+      [id, `${base}-İ`, [requestedLower, requestedMixed].sort()],
+    ]);
+  });
+
+  it('names, per variant, every requested SKU it matched', async () => {
+    const em = db.em();
+    const parent = await insertProduct(em, stem());
+    const base = stem();
+    const variantId = await insertVariant(em, parent, `${base}-İ`);
+    const requested = `${base.toLowerCase()}-i`;
+
+    const found = await portOver(em).findVariantsBySkus([requested], { matchCase: 'insensitive' });
+    expect(found.map((v) => [v.id, v.matchedSkus])).toEqual([[variantId, [requested]]]);
+  });
+
+  it('an exact answer carries no matchedSkus', async () => {
+    const em = db.em();
+    const sku = stem();
+    await insertVariant(em, await insertProduct(em, sku), `${sku}-V`);
+    const port = portOver(em);
+    const [product] = await port.findBySkus([sku]);
+    const [variant] = await port.findVariantsBySkus([`${sku}-V`]);
+    expect(product).not.toHaveProperty('matchedSkus');
+    expect(variant).not.toHaveProperty('matchedSkus');
+  });
+});
+
 describe('issue #3410 — the letter-case indexes [integration]', () => {
   it('indexes lower("sku") among live rows on products and on product_variants', async () => {
     const rows = (await db.em().execute(

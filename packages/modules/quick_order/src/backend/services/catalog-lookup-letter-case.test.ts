@@ -68,3 +68,30 @@ describe('CatalogPortLookup — a deleted variant (issue #3410)', () => {
     expect(variants[1]).not.toHaveProperty('deletedAt');
   });
 });
+
+describe('CatalogPortLookup — the requested SKUs a candidate matched (issue #3410)', () => {
+  it('passes on matchedSkus from an insensitive answer, and adds nothing to an exact one', async () => {
+    const findBySkus = vi.fn(async (_skus: readonly string[], options?: { matchCase?: string }) =>
+      options?.matchCase === 'insensitive'
+        ? [{ ...(rec('p-1', 'DEMO-İ') as object), matchedSkus: ['demo-i'] }]
+        : [rec('p-1', 'DEMO-İ')],
+    );
+    const findVariantsBySkus = vi.fn(async (_skus: readonly string[], options?: { matchCase?: string }) =>
+      options?.matchCase === 'insensitive'
+        ? [{ id: 'v-1', sku: 'SHIRT-İ', parentProductId: 'p-1', matchedSkus: ['shirt-i'] }]
+        : [{ id: 'v-1', sku: 'SHIRT-İ', parentProductId: 'p-1' }],
+    );
+    const findByIds = vi.fn(async () => [rec('p-1', 'DEMO-İ')]);
+    const catalogProducts = { findBySkus, findVariantsBySkus, findByIds } as unknown as CatalogProductReadPort;
+    const subject = new CatalogPortLookup(catalogProducts, { filterAvailable: vi.fn(), effectiveOrderRules: vi.fn() });
+
+    const [product] = await subject.findProductsBySku(['demo-i'], 'unrestricted', undefined, { matchCase: 'insensitive' });
+    const [variant] = await subject.findVariantsBySku(['shirt-i'], 'unrestricted', undefined, { matchCase: 'insensitive' });
+    expect(product?.matchedSkus).toEqual(['demo-i']);
+    expect(variant?.matchedSkus).toEqual(['shirt-i']);
+    const [exactProduct] = await subject.findProductsBySku(['DEMO-İ'], 'unrestricted');
+    const [exactVariant] = await subject.findVariantsBySku(['SHIRT-İ'], 'unrestricted');
+    expect(exactProduct).not.toHaveProperty('matchedSkus');
+    expect(exactVariant).not.toHaveProperty('matchedSkus');
+  });
+});
