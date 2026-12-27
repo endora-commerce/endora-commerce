@@ -36,6 +36,7 @@ import type {
   DictionaryValidator,
   EmailDefaultsRegistryPort,
   EmailMailerPort,
+  NewsletterAccountSubscriptionPort,
   OrganizationDetailsPort,
   OrganizationCommandPort,
   OrganizationInheritancePort,
@@ -144,6 +145,14 @@ import {
   CUSTOMER_EMAIL_VERIFICATION_DEFAULT,
   CUSTOMER_EMAIL_VERIFICATION_EMAIL_CODE,
 } from './email-templates/customer-verification.js';
+import {
+  createMemberRemovedProducer,
+  memberRemovedProcessor,
+  startMemberRemoved,
+  type MemberRemovedProducer,
+} from './workers/member-removed-worker.js';
+import { MemberRemovedDelivery, type MemberRemovedJob } from './services/member-removed-delivery.js';
+import { MEMBER_REMOVED_DEFAULT, MEMBER_REMOVED_EMAIL_CODE } from './email-templates/member-removed-defaults.js';
 import {
   createPasswordResetRequestProducer,
   passwordResetRequestProcessor,
@@ -475,6 +484,9 @@ export interface OrganizationsCradle {
   /** Issue #3174 — the verification e-mails' queue, its consumer's body, and *Send again*'s budgets. */
   readonly organizationsEmailVerificationProducer: EmailVerificationRequestProducer;
   readonly organizationsEmailVerificationProcessor: (job: EmailVerificationJobLike) => Promise<void>;
+  /** The queued e-mail to a removed member (issue #3115). */
+  readonly organizationsMemberRemovedProducer: MemberRemovedProducer;
+  readonly organizationsMemberRemovedProcessor: (job: { readonly data: MemberRemovedJob }) => Promise<void>;
   readonly organizationsEmailVerificationResendLimit: EmailVerificationResendLimit;
 }
 
@@ -1076,6 +1088,7 @@ export function registerModule(ctx: ModuleContext): void {
               take: (organizationId) => cradle().organizationsInvitationCreateLimit.take(organizationId),
             },
             emailVerification: lazyPort<CustomerEmailVerificationPort>(ctx, 'customerEmailVerificationPort'),
+            memberRemoved: { enqueue: (job) => cradle().organizationsMemberRemovedProducer.enqueue(job) },
             emailVerificationResendLimit: {
               admits: (account) => cradle().organizationsEmailVerificationResendLimit.admits(account),
             },
@@ -1665,6 +1678,44 @@ export function registerModule(ctx: ModuleContext): void {
     });
   });
 
+  /** Issue #3115 — the e-mail that tells a removed member so, served from a queue too. */
+  ctx.di.register({
+    organizationsMemberRemovedProducer: ctx
+      .asFunction(({ moduleQueueRedis }: OrganizationsCradle) => createMemberRemovedProducer(moduleQueueRedis))
+      .singleton(),
+    organizationsMemberRemovedProcessor: ctx
+      .asFunction(({ emFactory }: OrganizationsCradle) =>
+        memberRemovedProcessor(
+          new MemberRemovedDelivery({
+            emFactory,
+            accounts: () => lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            organizationChannelId: mailChannelIdFor,
+            channelById: (salesChannelId) => cradle().salesChannelResolutionPort.getById(salesChannelId),
+            // Asked per job: with the newsletter off the e-mail says nothing about it.
+            newsletterOf: async (account, language) =>
+              effectiveState.isPresent('newsletter')
+                ? lazyPort<NewsletterAccountSubscriptionPort>(ctx, 'newsletterAccountSubscriptionPort').runningSubscriptionOf(
+                    { id: account.id, email: account.email },
+                    language,
+                  )
+                : null,
+            templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
+          }),
+        ),
+      )
+      .singleton(),
+  });
+  ctx.routes(async (app) => {
+    const queues = cradle();
+    app.addHook('onClose', () => queues.organizationsMemberRemovedProducer.close());
+    startMemberRemoved({
+      process: queues.organizationsMemberRemovedProcessor,
+      processRunsWorkers: queues.processRunsWorkers,
+      moduleQueueRedis: queues.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logJobData: false, logger: app.log }),
+    });
+  });
+
   /**
    * Feature 173 — the registration company lookup's two anonymous endpoints,
    * always registered; the switch is read per request (research R-16).
@@ -1788,6 +1839,7 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('organization_approved', ORGANIZATION_APPROVED_DEFAULT, 'organizations');
     defaults.register('organization_rejected', ORGANIZATION_REJECTED_DEFAULT, 'organizations');
     defaults.register(CUSTOMER_EMAIL_VERIFICATION_EMAIL_CODE, CUSTOMER_EMAIL_VERIFICATION_DEFAULT, 'organizations');
+    defaults.register(MEMBER_REMOVED_EMAIL_CODE, MEMBER_REMOVED_DEFAULT, 'organizations');
     defaults.register(PASSWORD_RESET_EMAIL_CODE, PASSWORD_RESET_DEFAULT, 'organizations');
     // `specs/191-membership-join-requests/` `contracts/join-requests.md` §4.
     defaults.register(JOIN_REQUEST_EMAIL_CONFIRMATION_CODE, JOIN_REQUEST_EMAIL_CONFIRMATION_DEFAULT, 'organizations');

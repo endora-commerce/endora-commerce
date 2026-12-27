@@ -324,7 +324,9 @@ Karta Settings pokazuje harmonogram jako nieprawidłowy, podaje przyczynę i inf
 nie uruchamia; resztę feedu możesz zapisać bez zmiany harmonogramu. Wybierz prawidłowy harmonogram,
 aby feed znów był generowany. Harmonogram, który wymienia wartość dwa razy w jednym polu, działał do
 przejścia platformy na BullMQ 6 (0.118.0), które go odrzuca: karta Settings wskazuje pole i informuje,
-że feed przestał być generowany według harmonogramu. Zapisz go bez powtórzenia. Ustawienie
+że feed przestał być generowany według harmonogramu. Zapisz go bez powtórzenia. Lista feedów
+pokazuje przy każdym takim feedzie *Nieprawidłowy harmonogram* w kolumnie *Następne generowanie*, a każdy start
+platformy zapisuje nazwę feedu w logu. Ustawienie
 `product_feeds.taxonomy_fetch_cron` jest odczytywane tak samo: zapisana wartość, której harmonogram
 nie przyjmuje, zostaje zastąpiona domyślnym harmonogramem, a log o tym informuje.
 
@@ -335,6 +337,28 @@ nie przyjmuje, zostaje zastąpiona domyślnym harmonogramem, a log o tym informu
 - Wyłączenie feedu zatrzymuje zarówno harmonogram, jak i publiczny adres URL.
 - Źródłem prawdy o harmonogramach jest Postgres; kolejka to indeks pochodny odbudowywany przy
   starcie, więc wyczyszczenie Redisa niczego nie traci.
+
+#### Wybór godziny {#choosing-the-time}
+
+Feed zmienia się tylko wtedy, gdy jest generowany. Produkt wyłączony, zarchiwizowany lub usunięty z
+kanału pozostaje w opublikowanym pliku do następnego generowania, a w serwisie zewnętrznym do chwili,
+gdy pobierze on ten plik. Dopasuj więc harmonogram do pobierania, które znajdziesz w ustawieniach
+tego serwisu:
+
+- **Serwis pobiera plik raz dziennie:** generuj feed krótko przed pobraniem, na przykład godzinę
+  wcześniej. Zostaw więcej czasu, niż trwa generowanie; czas trwania widać na liście generowań. Feed
+  wygenerowany tuż po pobraniu trafia do serwisu prawie o dobę później.
+- **Serwis pobiera plik co godzinę albo wysyłasz plik na serwer partnera:** generuj feed co godzinę.
+  Przy dużym katalogu sprawdź najpierw, czy generowanie trwa znacznie krócej niż godzinę.
+
+Gdy produkt musi zniknąć z feedu od razu, użyj **Generuj teraz**: nowy plik zostanie opublikowany bez
+czekania na harmonogram. Serwis zewnętrzny nadal pokazuje produkt, dopóki nie pobierze tego pliku.
+
+**Gdy z feedu znika ostatni produkt**, generowanie kończy się stanem `empty`, nic nowego nie zostaje
+opublikowane, a poprzedni plik, razem z tym produktem, **pozostaje dostępny pod linkiem**. Nie jest
+wysyłane żadne powiadomienie. Jeśli feed ma pozostać bez produktów, wyłącz go: to zatrzymuje
+publiczny adres URL. Plik dostarczony już na serwer partnera pozostaje tam, więc usuń go po stronie
+partnera.
 
 ### Link i jego wymiana
 

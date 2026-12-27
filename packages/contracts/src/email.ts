@@ -236,6 +236,32 @@ export interface EmailMailerPort {
   send(input: EmailMailerSendInput): Promise<EmailMailerSendOutcome>;
 }
 
+/** What {@link describeEmailFailure} keeps of an error. */
+export interface EmailFailure {
+  /** The error's name, code and SMTP status, such as `Error, code EENVELOPE, SMTP status 550`. */
+  readonly text: string;
+  /**
+   * The mail server refused the message for good (SMTP status 5xx), so the same
+   * message is refused again. A refused login is not: an operator corrects it.
+   */
+  readonly permanent: boolean;
+}
+
+/**
+ * What a queue or a log may keep of an error met while an e-mail was sent
+ * (issue #3155). The message of such an error often quotes the recipient's
+ * address, so none of it is here, and the error is not to be kept as a `cause`.
+ */
+export function describeEmailFailure(error: unknown): EmailFailure {
+  const { name, code, responseCode } = (typeof error === 'object' && error !== null ? error : {}) as Record<string, unknown>;
+  const word = (value: unknown): value is string => typeof value === 'string' && /^\w{1,64}$/.test(value);
+  const status = typeof responseCode === 'number' && responseCode >= 400 && responseCode <= 599 ? responseCode : null;
+  return {
+    text: [word(name) ? name : 'Error', ...(word(code) ? [`code ${code}`] : []), ...(status ? [`SMTP status ${status}`] : [])].join(', '),
+    permanent: status !== null && status >= 500 && code !== 'EAUTH',
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Contributed e-mail block renderers (feature 141)
 // ---------------------------------------------------------------------------

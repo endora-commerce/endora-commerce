@@ -38,6 +38,8 @@ export interface RejectedQuickOrderItem {
   minimum?: number;
   /** Feature 155 — on `below_minimum`: the file total the verdict used. */
   productTotal?: number;
+  /** Issue #3410 — on `product_not_found`: more than one product has this SKU in a different letter case. */
+  ambiguousLetterCase?: boolean;
 }
 
 export interface QuickOrderImportSummary {

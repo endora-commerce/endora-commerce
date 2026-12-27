@@ -9,18 +9,24 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
  * pair below 1024 px, two icon buttons above it. CSS shows exactly one of the
  * two, so a screen reader and a keyboard meet one pair, never both; rows are no
  * longer HTML5-draggable, which no keyboard could operate.
+ *
+ * Reordering writes each row's sort order, so a role without
+ * `dictionary.write` (issue #3238) is offered neither pair.
  */
 export function RowReorder({
   onMove,
   first,
   last,
+  canWrite,
 }: {
   onMove: (direction: -1 | 1) => void;
   first: boolean;
   last: boolean;
+  canWrite: boolean;
 }): ReactNode {
   // The kit's words, so both pairs carry one name (`TouchReorderButtons` reads the same keys).
   const t = useTranslation('core');
+  if (!canWrite) return null;
   return (
     <>
       <TouchReorderButtons

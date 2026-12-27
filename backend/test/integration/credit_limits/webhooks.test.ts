@@ -135,7 +135,7 @@ describe('credit_limits outbound webhooks — credit_limit.adjusted', () => {
     await adjustAndSettle(TEST_ORGANIZATION_ID, 9000);
     capture.clear();
     const service = h.container.resolve<CreditLimitService>('creditLimitService');
-    const credit = { organizationId: TEST_ORGANIZATION_ID, amount: 250.5, currency: 'PLN', returnCaseId: randomUUID() };
+    const credit = { organizationId: TEST_ORGANIZATION_ID, amount: 250.5, currency: 'PLN', returnCaseId: randomUUID(), owedOrderId: null };
 
     const first = await whenEventDelivered(
       h,
