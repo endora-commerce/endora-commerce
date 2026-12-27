@@ -86,11 +86,12 @@ const STOREFRONT_URL_SETTING = 'sales_channels.storefront_url';
  * The unit prices a pinned price book gives a batch of products (FR-020, and
  * feature 160's FR-029: the book's rows over the channel's catalogue price),
  * as the decimal strings `price_lists` answers with. Unpriced products are
- * absent.
+ * absent. A variant in `variantIds` is answered under its own id (issue #3571).
  */
 export type NamedListPriceResolver = (input: {
   priceListId: string;
   productIds: readonly string[];
+  variantIds?: readonly string[];
   currencyCode: string;
   salesChannelId: string;
 }) => Promise<Map<string, string>>;
@@ -98,10 +99,13 @@ export type NamedListPriceResolver = (input: {
 /**
  * The anonymous channel price of a batch of products — organization-less, the
  * storefront's own path — in one batched resolution (feature 160: it was one
- * resolution per product). Unpriced products are absent.
+ * resolution per product). Unpriced products are absent. Issue #3571 — a product with `variants`
+ * is priced once per variant, each under the variant's id, and not itself: that is the item the feed
+ * lists. An unpriced variant is absent.
  */
 export type AnonymousPriceResolver = (input: {
   products: readonly CatalogProductRecord[];
+  variants?: readonly Pick<CatalogProductVariantRecord, 'id' | 'parentProductId'>[];
   salesChannel: { id: string; defaultCurrency: string };
   currencyCode: string;
 }) => Promise<Map<string, { amount: string; isSale: boolean }>>;
@@ -847,8 +851,8 @@ export class FeedGenerationService {
       variantsByProduct.set(variant.parentProductId, list);
     }
 
-    // Feature 160 — the batch's prices in one resolution, not one per product.
-    const netByProduct = await this.netPrices(products, prepared);
+    // Feature 160 — the batch's prices in one resolution, not one per product or variant.
+    const netById = await this.netPrices(products, variants, prepared);
 
     const out: FeedItemSource[] = [];
     for (const product of products) {
@@ -873,10 +877,12 @@ export class FeedGenerationService {
         .map((r) => publicUrls.get(r.assetId))
         .filter((url): url is string => typeof url === 'string');
       const privateImageCount = productGallery.length - images.length;
-      const price = await this.priceOf(product, netByProduct.get(product.id) ?? null, prepared);
       const stock = availability.get(product.id) ?? null;
 
-      const base: Omit<FeedItemSource, 'variantId' | 'sku' | 'groupingId'> = {
+      // One rate for every item of the product: a variant shares its product's tax class.
+      const taxRate = await this.taxRateOf(product, prepared);
+
+      const base: Omit<FeedItemSource, 'variantId' | 'sku' | 'groupingId' | 'price'> = {
         productId: product.id,
         slug: urlKeyOf(product.id, product.slug),
         productType: product.type,
@@ -885,7 +891,6 @@ export class FeedGenerationService {
         attributes: product.attributeValues,
         // One registry since feature 061 — the same map answers both.
         customFields: product.attributeValues,
-        price,
         salePrice: null,
         inStock: stock ? stock.inStock : null,
         stockQuantity: null,
@@ -904,12 +909,20 @@ export class FeedGenerationService {
             variantId: variant.id,
             sku: variant.sku,
             groupingId: product.id,
+            // Issue #3571 — the variant's own price, the one its product page shows.
+            price: this.priceOf(netById.get(variant.id) ?? null, taxRate, prepared),
           });
         }
         continue;
       }
       // A product with no variants IS the offer, whatever the granularity says.
-      out.push({ ...base, variantId: null, sku: product.sku, groupingId: product.id });
+      out.push({
+        ...base,
+        variantId: null,
+        sku: product.sku,
+        groupingId: product.id,
+        price: this.priceOf(netById.get(product.id) ?? null, taxRate, prepared),
+      });
     }
     return out;
   }
@@ -936,12 +949,14 @@ export class FeedGenerationService {
   }
 
   /**
-   * The net unit price of every product of a batch: the pinned book verbatim,
-   * else the channel's — decimal strings, rounded only by the decimal helpers
-   * (review 2, finding 1 of release 0.108.0).
+   * The net unit price of every item of a batch, by variant id or, for a product
+   * without variants, by product id: the pinned book verbatim, else the channel's
+   * — decimal strings, rounded only by the decimal helpers (review 2, finding 1
+   * of release 0.108.0).
    */
   private async netPrices(
     products: readonly CatalogProductRecord[],
+    variants: readonly CatalogProductVariantRecord[],
     prepared: FeedItemHydrationScope,
   ): Promise<Map<string, string>> {
     const currencyCode = prepared.context.currencyCode;
@@ -951,32 +966,33 @@ export class FeedGenerationService {
       return this.deps.resolveNamedListPrice({
         priceListId: prepared.context.priceListId,
         productIds: products.map((p) => p.id),
+        ...(variants.length > 0 ? { variantIds: variants.map((v) => v.id) } : {}),
         currencyCode,
         salesChannelId: prepared.salesChannelId,
       });
     }
     const resolved = await this.deps.resolveAnonymousPrice({
       products,
+      variants,
       salesChannel: { id: prepared.salesChannelId, defaultCurrency: prepared.channelDefaultCurrency },
       currencyCode,
     });
     return new Map([...resolved].map(([id, price]) => [id, price.amount]));
   }
 
-  private async priceOf(
-    product: CatalogProductRecord,
-    net: string | null,
-    prepared: FeedItemHydrationScope,
-  ): Promise<FeedItemPrice | null> {
+  /** The VAT rate a gross feed adds to the product's price; `null` on a net feed and where no rule matches. */
+  private async taxRateOf(product: CatalogProductRecord, prepared: FeedItemHydrationScope): Promise<number | null> {
+    const { pricePresentation, taxCountry } = prepared.context;
+    if (pricePresentation === 'net' || !taxCountry) return null;
+    return this.deps.resolveTaxRate({ countryCode: taxCountry, productType: product.type });
+  }
+
+  private priceOf(net: string | null, rate: number | null, prepared: FeedItemHydrationScope): FeedItemPrice | null {
     if (net === null) return null;
 
     if (prepared.context.pricePresentation === 'net') {
       return { net, gross: net, taxResolved: true, taxRatePercent: null };
     }
-    const country = prepared.context.taxCountry;
-    const rate = country
-      ? await this.deps.resolveTaxRate({ countryCode: country, productType: product.type })
-      : null;
     if (rate === null) {
       // Never a silent zero-VAT price on a gross feed (R12) — the resolver
       // raises `zero_tax_rate_on_gross_feed` from this flag.
