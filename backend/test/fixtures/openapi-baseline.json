@@ -4566,6 +4566,15 @@
         }
       }
     },
+    "/api/v1/admin/inventory/products/{productId}/share-stock": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/inventory/stock-syncs/latest": {
       "get": {
         "responses": {
