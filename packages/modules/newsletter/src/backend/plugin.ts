@@ -430,6 +430,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
             code: channel.code,
             name: channel.name,
             active: channel.active,
+            systemDefault: channel.systemDefault,
           })),
         channelExists,
         languageExists: async (code) => (await options.consents.languages.findByCode(code)) !== null,

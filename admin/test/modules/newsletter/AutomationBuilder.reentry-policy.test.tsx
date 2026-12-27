@@ -37,6 +37,7 @@ vi.mock('@endora-commerce/page-builder-admin/email', () => ({
 
 const client = vi.hoisted(() => ({
   getAutomation: vi.fn(),
+  listAutomations: vi.fn(),
   createAutomation: vi.fn(),
   updateAutomation: vi.fn(),
 }));
@@ -46,6 +47,7 @@ vi.mock('../../../../packages/modules/newsletter/src/admin/api/newsletter-client
     listTags: async () => ({ items: [] }),
     listCustomFields: async () => ({ items: [] }),
     getAutomation: client.getAutomation,
+    listAutomations: client.listAutomations,
     createAutomation: client.createAutomation,
     updateAutomation: client.updateAutomation,
     activateAutomation: vi.fn(),
@@ -53,6 +55,7 @@ vi.mock('../../../../packages/modules/newsletter/src/admin/api/newsletter-client
 }));
 
 const { apiClient } = await import('@endora-commerce/admin-kit/lib');
+const { AutomationsPage } = await import('../../../../packages/modules/newsletter/src/admin/pages/AutomationsPage');
 const { AutomationBuilder } = await import('../../../../packages/modules/newsletter/src/admin/pages/AutomationBuilder');
 
 const ID = '22222222-2222-4222-8222-222222222222';
@@ -226,37 +229,77 @@ describe('AutomationBuilder — the subscribers in it (#3185)', () => {
 describe('AutomationBuilder — the sales channel (#3590)', () => {
   const B2B = '55555555-5555-4555-8555-555555555555';
   const GONE = '66666666-6666-4666-8666-666666666666';
-  const channel = (id: string, name: string) => ({ id, code: name, name: { en: name }, active: true });
+  const MAIN = { id: NEW_ID, code: 'main', name: { en: 'Main' }, active: true, systemDefault: true };
+  const OTHER = { id: B2B, code: 'b2b', name: { en: 'B2B' }, active: true, systemDefault: false };
   const picker = () => screen.findByRole('combobox', { name: 'campaign.field.salesChannel' });
+  const labels = async () => within(await picker()).getAllByRole('option').map((option) => option.textContent);
+  const save = () => userEvent.click(screen.getByRole('button', { name: 'common.action.save' }));
 
   function channels(...data: object[]): void {
     vi.spyOn(apiClient, 'get').mockResolvedValue({ data });
   }
 
-  it('saves the channel chosen, and takes it off', async () => {
-    channels(channel(NEW_ID, 'Main'), channel(B2B, 'B2B'));
-    client.updateAutomation.mockResolvedValue({ ...STORED, salesChannelId: B2B, version: 2 });
-    await renderStored();
-    expect(await picker()).toHaveValue('');
+  it('starts a new automation with the default channel, and stores it by name', async () => {
+    channels(OTHER, MAIN);
+    renderBuilder('/newsletter/automations/new');
+    expect(await picker()).toHaveValue(NEW_ID);
+    expect(await labels()).toEqual(['B2B', 'Main']);
+    expect(screen.queryByText('form.unsavedChanges.hint')).toBeNull();
     expect(screen.getByText('automation.field.salesChannel.note')).toBeInTheDocument();
-    await userEvent.selectOptions(await picker(), B2B);
-    expect(screen.getByText('form.unsavedChanges.hint')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'common.action.save' }));
-    await waitFor(() => expect(client.updateAutomation).toHaveBeenLastCalledWith(ID, expect.objectContaining({ salesChannelId: B2B })));
-    await waitFor(() => expect(screen.queryByText('form.unsavedChanges.hint')).toBeNull());
-    await userEvent.selectOptions(await picker(), '');
-    await userEvent.click(screen.getByRole('button', { name: 'common.action.save' }));
-    await waitFor(() => expect(client.updateAutomation).toHaveBeenLastCalledWith(ID, expect.objectContaining({ salesChannelId: null })));
+    await save();
+    await waitFor(() => expect(client.createAutomation).toHaveBeenCalledWith(expect.objectContaining({ salesChannelId: NEW_ID })));
   });
 
-  it('is not shown in a shop with one channel, unless the automation names a channel', async () => {
-    channels(channel(NEW_ID, 'Main'));
+  it('asks for the channel of a stored automation without one, and guesses none', async () => {
+    channels(MAIN, OTHER);
+    client.updateAutomation.mockImplementation(async (_id: string, body: object) => ({ ...STORED, ...body }));
+    await renderStored();
+    expect(await picker()).toHaveValue('');
+    expect(await labels()).toEqual(['automation.field.salesChannel.choose', 'Main', 'B2B']);
+    expect(screen.getByText('automation.salesChannel.missing')).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(client.updateAutomation).toHaveBeenLastCalledWith(ID, expect.objectContaining({ salesChannelId: null })));
+
+    await userEvent.selectOptions(await picker(), B2B);
+    expect(screen.queryByText('automation.salesChannel.missing')).toBeNull();
+    expect(await labels()).toEqual(['Main', 'B2B']);
+    expect(screen.getByText('form.unsavedChanges.hint')).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(client.updateAutomation).toHaveBeenLastCalledWith(ID, expect.objectContaining({ salesChannelId: B2B })));
+    await waitFor(() => expect(screen.queryByText('form.unsavedChanges.hint')).toBeNull());
+  });
+
+  it('asks nothing in a shop with one channel', async () => {
+    channels(MAIN);
     await renderStored();
     expect(screen.queryByRole('combobox', { name: 'campaign.field.salesChannel' })).toBeNull();
+    expect(screen.queryByText('automation.salesChannel.missing')).toBeNull();
     cleanup();
+    renderBuilder('/newsletter/automations/new');
+    await screen.findByRole('radio', { name: 'automation.reentry.once' });
+    await waitFor(async () => {
+      await save();
+      expect(client.createAutomation).toHaveBeenCalledWith(expect.objectContaining({ salesChannelId: NEW_ID }));
+    });
+    expect(screen.queryByRole('combobox', { name: 'campaign.field.salesChannel' })).toBeNull();
+  });
+
+  it('names a channel that was deleted', async () => {
+    channels(MAIN);
     client.getAutomation.mockResolvedValue({ ...STORED, salesChannelId: GONE });
     await renderStored();
     expect(await picker()).toHaveValue(GONE);
     expect(await screen.findByRole('option', { name: 'campaign.field.salesChannel.missing' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['two channels', [MAIN, OTHER], 1],
+    ['one of two switched on', [MAIN, { ...OTHER, active: false }], 0],
+  ])('says it in the list too: %s', async (_shop, data, lines) => {
+    channels(...data);
+    client.listAutomations.mockResolvedValue({ items: [STORED, { ...STORED, id: NEW_ID, name: 'B2B welcome', salesChannelId: B2B }] });
+    renderWithI18n(<MemoryRouter><AutomationsPage /></MemoryRouter>, BUNDLE);
+    await screen.findByRole('link', { name: 'B2B welcome' });
+    await waitFor(() => expect(screen.queryAllByText('automation.salesChannel.missing')).toHaveLength(lines));
   });
 });

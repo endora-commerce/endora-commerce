@@ -88,11 +88,18 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
 
   **Kanał sprzedaży** na karcie *Wyzwalacz* to kanał, w którego imieniu pisze automatyzacja: jej
   e-maile mają jego branding, a subskrybent, którego wszystkie aktywne zgody marketingowe dano w innych
-  kanałach sprzedaży, nie wchodzi do niej ani nie dostaje z niej kolejnego e-maila. Bez kanału liczy się
-  kanał domyślny; sklep z jednym kanałem nie ma tu czego wybierać. Zgoda jest sprawdzana jeszcze raz tuż
+  kanałach sprzedaży, nie wchodzi do niej ani nie dostaje z niej kolejnego e-maila. Nowa automatyzacja
+  zaczyna od kanału domyślnego; sklep z jednym kanałem nie ma tu czego wybierać. Zgoda jest sprawdzana jeszcze raz tuż
   przed każdym e-mailem, a gdy już na niego nie pozwala, przebieg subskrybenta się kończy. Do subskrybenta
   bez zapisanej zgody marketingowej albo ze zgodą, której kanał nie jest znany, automatyzacja pisze.
   Filtrów kampanii tu nie ma: język subskrybenta nie jest sprawdzany.
+
+  Automatyzacja utworzona przed wersją 0.118.0 albo przez API może nie mieć kanału sprzedaży. W sklepie
+  z więcej niż jednym aktywnym kanałem lista i edytor proszą wtedy o jego wybranie. Do tego czasu
+  automatyzacja pisze tylko do subskrybentów kanału domyślnego, a następny e-mail do tych, którzy dali
+  zgodę w innych, wstrzymuje. Aby wybrać kanał, wstrzymaj automatyzację, zapisz ją z kanałem sprzedaży
+  i aktywuj: subskrybenci, których zgoda pasuje, idą dalej, a przebieg pozostałych się kończy. E-mail
+  wstrzymany przez siedem dni nie jest już wysyłany, jak każdy inny tak spóźniony.
 
   Aktywny subskrybent, który dotąd dał zgodę tylko w innych kanałach, a później zapisze się w kanale
   sprzedaży automatyzacji, wtedy nowo spełnia jej warunek: `all` go zapisuje, a `tag` / `tag_list` wtedy,

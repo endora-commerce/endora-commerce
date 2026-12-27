@@ -100,12 +100,20 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   The **sales channel** in the *Trigger* card is the one the automation writes for:
   its e-mails carry that channel's branding, and a subscriber whose active
   marketing consents were all given in other sales channels neither enters it nor
-  gets another e-mail from it. Without a sales channel the default one counts; a
+  gets another e-mail from it. A new automation starts with the default channel; a
   shop with one channel has nothing to choose. The consent is asked for again right
   before each e-mail, and when it no longer allows it, the subscriber's run ends. A
   subscriber with no marketing consent recorded, or with one whose sales channel
   is not known, is written to. The filters of a campaign do not exist here: the
   language of a subscriber is not asked for.
+
+  An automation made before 0.118.0, or through the API, can have no sales channel.
+  In a shop with more than one active channel the list and the builder then ask you
+  to choose one. Until you do, it writes only to the subscribers of the default
+  channel, and holds the next e-mail to those who consented in other ones. To choose, pause
+  the automation, save it with its sales channel and activate it: the subscribers
+  whose consent fits go on, and the run of the others ends. An e-mail held for seven
+  days is not sent any more, as any other that late.
 
   An active subscriber who signs up in the automation's sales channel later, having
   consented only in others so far, newly matches it then: `all` enrols them, and

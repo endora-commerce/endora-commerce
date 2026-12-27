@@ -37,7 +37,7 @@ import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { automationReentryHintKeys, automationReentryLabels, automationTriggerLabels } from '../lib/labels.js';
 import { StrayVariables } from '../components/StrayVariables.js';
-import { SalesChannelField } from '../components/SalesChannelField.js';
+import { SalesChannelField, channelMissingNotice } from '../components/SalesChannelField.js';
 import { TagChoice } from '../components/TagChoice.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
@@ -95,8 +95,8 @@ const blankDraft: AutomationDraft = {
   steps: [newSendStep()],
 };
 
-function draftOf(detail: AutomationDetail | null): AutomationDraft {
-  if (!detail) return blankDraft;
+function draftOf(detail: AutomationDetail | null, defaultChannelId: string | null): AutomationDraft {
+  if (!detail) return { ...blankDraft, salesChannelId: defaultChannelId };
   return {
     name: detail.name,
     language: detail.language,
@@ -123,8 +123,11 @@ export function AutomationBuilder(): React.ReactElement {
   const [customFields, setCustomFields] = useState<NewsletterCustomField[]>([]);
   const [name, setName] = useState('');
   const [language, setLanguage] = useState('en-US');
-  const [salesChannelId, setSalesChannelId] = useState<string | null>(null);
+  const [chosenChannelId, setSalesChannelId] = useState<string | null>(null);
   const channels = useSalesChannelOptions('/api/v1/admin/newsletter/sales-channels', hasPermission('newsletter:read'));
+  // A new automation starts with the default channel, named; one stored without a channel keeps none until somebody chooses.
+  const defaultChannelId = channels.channels.find((channel) => channel.systemDefault)?.id ?? null;
+  const salesChannelId = chosenChannelId ?? (isNew ? defaultChannelId : null);
   const { languages } = useChannelLanguages(language);
   const [triggerType, setTriggerType] = useState<AutomationTriggerType>('all');
   const [triggerTagIds, setTriggerTagIds] = useState<string[]>([]);
@@ -182,6 +185,7 @@ export function AutomationBuilder(): React.ReactElement {
         ? await newsletterClient.createAutomation({ ...payload, ...(salesChannelId ? { salesChannelId } : {}) })
         : await newsletterClient.updateAutomation(id!, { ...payload, salesChannelId, expectedVersion: detail!.version });
       setDetail(saved);
+      setSalesChannelId(saved.salesChannelId);
       status.show(t('common.saved'));
       if (isNew) navigate(`/newsletter/automations/${saved.id}`, { replace: true });
       return saved;
@@ -206,7 +210,7 @@ export function AutomationBuilder(): React.ReactElement {
   // Issue #1461 (CONTENT-02) — the fields and every step against the last saved automation.
   const dirty =
     (isNew || detail !== null) &&
-    !isDraftEqual({ name, language, salesChannelId, triggerType, triggerTagIds, reentryPolicy, steps }, draftOf(detail));
+    !isDraftEqual({ name, language, salesChannelId, triggerType, triggerTagIds, reentryPolicy, steps }, draftOf(detail, defaultChannelId));
   // A "Saved" that outlives the next edit would contradict the unsaved hint beside it.
   const { clear: clearStatus } = status;
   useEffect(() => {
@@ -216,7 +220,7 @@ export function AutomationBuilder(): React.ReactElement {
     dirty,
     onSave: canWrite ? async () => (await save()) !== null : undefined,
     onDiscard: () => {
-      const saved = draftOf(detail);
+      const saved = draftOf(detail, defaultChannelId);
       setName(saved.name);
       setLanguage(saved.language);
       setSalesChannelId(saved.salesChannelId);
@@ -288,7 +292,8 @@ export function AutomationBuilder(): React.ReactElement {
           options={channels}
           value={salesChannelId}
           onChange={setSalesChannelId}
-          note={t('automation.field.salesChannel.note')}
+          empty={salesChannelId ? null : t('automation.field.salesChannel.choose')}
+          note={channelMissingNotice(channels, salesChannelId, t) ?? t('automation.field.salesChannel.note')}
           disabled={!canWrite}
           t={t}
         />

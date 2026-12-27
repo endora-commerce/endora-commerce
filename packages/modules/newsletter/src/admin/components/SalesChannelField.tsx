@@ -14,19 +14,31 @@ export interface SalesChannelFieldProps {
   options: MethodSalesChannelOptions;
   value: string | null;
   onChange: (next: string | null) => void;
+  /** The option of no channel; `null` for none, once one is chosen. */
+  empty: string | null;
   /** Who gets no e-mail in this channel's name, said below the field: a hint is cut to one line. */
   note?: string;
   disabled?: boolean;
   t: ReturnType<typeof useTranslation>;
 }
 
+/**
+ * What an automation without a sales channel does in a shop with several: it
+ * writes for the default one, and holds the others until a channel is chosen.
+ */
+export function channelMissingNotice(options: MethodSalesChannelOptions, value: string | null, t: ReturnType<typeof useTranslation>): string | null {
+  const standard = options.channels.find((channel) => channel.systemDefault);
+  if (value || !standard || options.channels.filter((channel) => channel.active).length < 2) return null;
+  return t('automation.salesChannel.missing', { channel: standard.label });
+}
+
 /** The sales channel in whose name a campaign or an automation writes. A shop with one channel has nothing to choose. */
-export function SalesChannelField({ options, value, onChange, note, disabled = false, t }: SalesChannelFieldProps): ReactNode {
-  if (options.channels.length < 2 && !value) return null;
+export function SalesChannelField({ options, value, onChange, empty, note, disabled = false, t }: SalesChannelFieldProps): ReactNode {
+  if (options.channels.length < 2 && options.channels.every((channel) => !value || channel.id === value)) return null;
   const field = (
     <FormField label={t('campaign.field.salesChannel')} hint={t('campaign.field.salesChannel.hint')} className="max-w-md">
       <Select value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} disabled={disabled}>
-        <option value="">{t('campaign.field.salesChannel.none')}</option>
+        {empty === null ? null : <option value="">{empty}</option>}
         {options.channels.map((channel) => (
           <option key={channel.id} value={channel.id}>
             {salesChannelName(options, channel.id, t)}

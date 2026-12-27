@@ -88,6 +88,8 @@ export const SalesChannelOptionSchema = z.object({
   code: SalesChannelCodeSchema,
   name: SalesChannelNameSchema,
   active: z.boolean(),
+  /** The channel of whatever names none. Only a route whose screen needs it says so. */
+  systemDefault: z.boolean().optional(),
 });
 export type SalesChannelOption = z.infer<typeof SalesChannelOptionSchema>;
 

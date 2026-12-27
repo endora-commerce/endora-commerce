@@ -76,6 +76,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
   let enqueued: Array<{ runId: string; stepIndex: number; delayMs: number }>;
   let automations: NewsletterAutomationService;
   let provider: InMemoryNewsletterProvider;
+  let requeued: string[];
   const stamp = Date.now().toString(36);
   let seq = 0;
   const email = (): string => `e1833-${stamp}-${(seq += 1)}@example.test`;
@@ -93,6 +94,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     await db.em().execute(`update "newsletter_automations" set "status" = 'paused' where "status" = 'active'`);
     settings = new FakeSettings();
     enqueued = [];
+    requeued = [];
     const optIn = new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('s'));
     provider = new InMemoryNewsletterProvider();
     automations = new NewsletterAutomationService({
@@ -109,7 +111,9 @@ describe('newsletter automation enrolment (issue #1833)', () => {
         enqueued.push({ runId, stepIndex, delayMs });
       },
       enqueueResume: async () => undefined,
-      requeueStep: async () => undefined,
+      requeueStep: async (runId) => {
+        requeued.push(runId);
+      },
     });
   });
   afterEach(async () => {
@@ -371,11 +375,118 @@ describe('newsletter automation enrolment (issue #1833)', () => {
       expect(await runsOf(byTag)).toEqual([inside]);
     });
 
-    it('goes by the default channel when the automation has none', async () => {
-      const id = await activeAutomation('all');
-      const inside = await signUp(email(), db.systemDefaultChannelId);
-      await signUp(email(), there);
-      expect(await runsOf(id)).toEqual([inside]);
+    describe('of an automation that names none', () => {
+      const oneChannel = () => db.em().execute(`update sales_channels set active = false where id <> ?`, [db.systemDefaultChannelId]);
+      const age = (days: number) =>
+        db.em().execute(`update newsletter_automation_runs set next_step_at = now() - ? * interval '1 day'`, [days]);
+      const found = async () => {
+        requeued = [];
+        await automations.requeueLostSteps();
+        return requeued.length;
+      };
+      const choose = async (id: string, salesChannelId: string) => {
+        const { version } = await automations.get(id);
+        const paused = await automations.pause(id, version);
+        const saved = await automations.update(id, { expectedVersion: paused.version, salesChannelId });
+        await automations.activate(id, saved.version);
+        await automations.resumeRuns(id);
+      };
+
+      it('writes to the subscribers of the default one, and holds the others', async () => {
+        const id = await activeAutomation('all');
+        await signUp(email(), db.systemDefaultChannelId);
+        await step(0);
+        expect(provider.sent).toHaveLength(1);
+        await signUp(email(), there);
+        await step(0);
+        expect(provider.sent).toHaveLength(1);
+        expect((await statusOf(id)).sort()).toEqual(['active', 'completed']);
+        const { version } = await automations.get(id);
+        expect((await automations.pause(id, version)).sendsOnActivation).toBe(0);
+      });
+
+      it('goes on with those whose consent fits once a channel is chosen, and ends the others', async () => {
+        const id = await activeAutomation('all');
+        const fits = await signUp(email(), there);
+        await step(0);
+        const other = await signUp(email(), here);
+        await step(0);
+        expect(provider.sent).toHaveLength(0);
+        enqueued = [];
+        await choose(id, there);
+        const queued = [...enqueued];
+        expect(queued).toHaveLength(2);
+        for (const { runId, stepIndex } of queued) {
+          db.em().clear();
+          await automations.processStep(runId, stepIndex);
+        }
+        expect(provider.sent).toHaveLength(1);
+        const runs = await db.em().find(NewsletterAutomationRun, { automationId: id }, { refresh: true });
+        expect(Object.fromEntries(runs.map((run) => [run.subscriberId, run.status]))).toEqual({ [fits]: 'completed', [other]: 'cancelled' });
+      });
+
+      it('leaves a held step out of the repair until it is seven days late, and ends it then', async () => {
+        const id = await activeAutomation('all');
+        await signUp(email(), there);
+        await step(0);
+        await age(6);
+        expect(await found()).toBe(0);
+        await step(0);
+        expect(await statusOf(id)).toEqual(['active']);
+        await age(8);
+        expect(await found()).toBe(1);
+        await step(0);
+        expect(await statusOf(id)).toEqual(['expired']);
+        expect(provider.sent).toHaveLength(0);
+      });
+
+      it('goes on with one who signs up in the default channel meanwhile', async () => {
+        const id = await activeAutomation('all');
+        const address = email();
+        await signUp(address, there);
+        await step(0);
+        await signUp(address, db.systemDefaultChannelId);
+        await age(1);
+        expect(await found()).toBe(1);
+        await step(0);
+        expect(await statusOf(id)).toEqual(['completed']);
+      });
+
+      it('repairs the lost step of a subscriber it writes to, and a wait of one it holds', async () => {
+        const id = await activeAutomation('all', [], { steps: [{ type: 'wait', days: 1 }, STEPS[0]!] });
+        await signUp(email(), there);
+        await age(1);
+        expect(await found()).toBe(1);
+        await step(0);
+        await age(1);
+        expect(await found()).toBe(0);
+        await signUp(email(), db.systemDefaultChannelId);
+        await db.em().execute(`update newsletter_automation_runs set next_step_at = now() - interval '1 day' where next_step_at is null`);
+        expect(await found()).toBe(1);
+        expect(await statusOf(id)).toEqual(['active', 'active']);
+      });
+
+      it('does not enrol an active subscriber who signs up elsewhere again', async () => {
+        const address = email();
+        await signUp(address, there);
+        const id = await activeAutomation('all');
+        await signUp(address, there);
+        await signUp(address, here);
+        expect(await runsOf(id)).toEqual([]);
+        const reader = await signUp(address, db.systemDefaultChannelId);
+        expect(await runsOf(id)).toEqual([reader]);
+      });
+
+      it('holds nobody in a shop with one channel', async () => {
+        const id = await activeAutomation('all');
+        await oneChannel();
+        await signUp(email(), db.systemDefaultChannelId);
+        await step(0);
+        expect(provider.sent).toHaveLength(1);
+        expect(await statusOf(id)).toEqual(['completed']);
+        await signUp(email(), there);
+        expect(await statusOf(id)).toEqual(['completed']);
+      });
     });
 
     it('treats a subscriber with no marketing consent recorded as before', async () => {

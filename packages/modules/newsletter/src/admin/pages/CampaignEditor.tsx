@@ -497,6 +497,7 @@ export function CampaignEditor(): React.ReactElement {
         <SalesChannelField
           options={channels}
           value={salesChannelId}
+          empty={t('campaign.field.salesChannel.none')}
           onChange={(next) => {
             setSalesChannelId(next);
             if (!next) setAudienceByChannel(false);

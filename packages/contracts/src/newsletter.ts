@@ -472,6 +472,8 @@ export const automationSummarySchema = z.object({
   name: z.string(),
   status: automationStatusSchema,
   triggerType: automationTriggerTypeSchema,
+  /** `null`: none was chosen, and the automation goes by the default one. */
+  salesChannelId: z.string().uuid().nullable(),
   stepCount: z.number().int(),
   /** The subscribers who are sent their next e-mail as soon as a paused automation is activated; 0 for any other. */
   sendsOnActivation: z.number().int(),
@@ -493,7 +495,6 @@ export type AutomationRunCounts = z.infer<typeof automationRunCountsSchema>;
 
 export const automationDetailSchema = automationSummarySchema.extend({
   triggerTagIds: z.array(z.string().uuid()),
-  salesChannelId: z.string().uuid().nullable(),
   language: z.string(),
   reentryPolicy: reentryPolicySchema,
   steps: z.array(automationStepSchema),
