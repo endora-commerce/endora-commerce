@@ -10,7 +10,7 @@ describe('quick-order preview — a SKU ambiguous in letter case', () => {
       'More than one product has this SKU in a different letter case. Enter the SKU exactly as it is written.',
     );
     expect(quickOrderRejectionLabel(row, 'pl-PL')).toBe(
-      'Ten SKU ma więcej niż jeden produkt, różniący się wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.',
+      'Więcej niż jeden produkt ma ten SKU zapisany inną wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.',
     );
   });
 

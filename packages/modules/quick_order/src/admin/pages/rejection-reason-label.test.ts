@@ -21,7 +21,7 @@ describe('the operator’s rejected-row reason', () => {
       'More than one product has this SKU in a different letter case. Enter the SKU exactly as it is written.',
     );
     expect(rejectionReasonLabel(ambiguous, translator('pl'))).toBe(
-      'Ten SKU ma więcej niż jeden produkt, różniący się wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.',
+      'Więcej niż jeden produkt ma ten SKU zapisany inną wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.',
     );
   });
 
