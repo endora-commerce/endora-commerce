@@ -27,6 +27,19 @@ export interface ListProductsResponse {
   data: CmsProductSummary[];
 }
 
+/**
+ * The products of a block's slugs, in their order, each once: a key it had before and the one it has
+ * now may stand side by side (issue #3088).
+ */
+export function distinctProducts(products: ReadonlyArray<CmsProductSummary | null | undefined>): CmsProductSummary[] {
+  const seen = new Set<string>();
+  return products.filter((product): product is CmsProductSummary => {
+    if (!product || seen.has(product.id)) return false;
+    seen.add(product.id);
+    return true;
+  });
+}
+
 export async function fetchProductsBySlugs(slugs: string[]): Promise<CmsProductSummary[]> {
   if (slugs.length === 0) return [];
   const preview = getCatalogPreviewApi();
@@ -36,7 +49,8 @@ export async function fetchProductsBySlugs(slugs: string[]): Promise<CmsProductS
     slugs.map(async (slug) => {
       try {
         const res = await fetchJson<{ data: CmsProductSummary }>(
-          `/api/v1/catalog/products/${encodeURIComponent(slug)}`,
+          // Issue #3088 — a document keeps the slug it was saved with.
+          `/api/v1/catalog/products/${encodeURIComponent(slug)}?formerSlug=accept`,
         );
         return res.data;
       } catch {
@@ -44,8 +58,7 @@ export async function fetchProductsBySlugs(slugs: string[]): Promise<CmsProductS
       }
     }),
   );
-  const bySlug = new Map(results.filter(Boolean).map((p) => [p!.slug, p!]));
-  return slugs.map((s) => bySlug.get(s)).filter(Boolean) as CmsProductSummary[];
+  return distinctProducts(results);
 }
 
 export async function fetchProductsList(query: {

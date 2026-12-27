@@ -240,6 +240,9 @@ describe('UrlAddressSource (research R-19)', () => {
     expect(narrowing.changedIds?.('cms.page.updated.v1', {})).toEqual([]);
     const whole: UrlAddressSource = { ...base, changedIds: () => '*' };
     expect(whole.changedIds?.('cms.page.updated.v1', {})).toBe('*');
+    // Issue #2966 — every entity on one channel.
+    const channel: UrlAddressSource = { ...base, changedIds: () => ({ channelId: 'c-1' }) };
+    expect(channel.changedIds?.('cms.page.updated.v1', {})).toEqual({ channelId: 'c-1' });
     expect(() => parseUrlAddressSource({ ...base, changedIds: ['a'] } as unknown as UrlAddressSource)).toThrow(/changedIds/);
   });
 });

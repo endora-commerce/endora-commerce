@@ -23,6 +23,7 @@ which is how the audit log tells operator, automation and customer apart (FR-100
 | `related_payers.request.create` | request | `direction`, `routing`, `operatorReason`, `approvalMode`, `unregisteredMode`, `counterpartyMatched: boolean` |
 | `related_payers.request.accept` | request | `state`, `step` (`counterparty` \| `operator`), `linkId` |
 | `related_payers.request.reject` | request | `state`, `rejectionReasonLength` |
+| `related_payers.request.settle` | request | `state`, `linkId` — a child of `link.create` for every other pending request of the pair (issue #3381); no outbox row |
 | `related_payers.request.withdraw` | request | `state` |
 | `related_payers.request.expire` | request | `state` (system actor) |
 | `related_payers.request.route` | request | `routing`, `operatorReason`, `counterpartyOrganizationId` (assign / attach on registration) |

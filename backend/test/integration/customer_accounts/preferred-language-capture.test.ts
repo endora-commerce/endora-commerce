@@ -9,6 +9,7 @@ import {
 import { customerOAuthStartUrl, oauthBinding, storefrontBinding } from '../../helpers/oauth-binding.js';
 import { CustomerAccount, MfaSocialIdentity } from '../../helpers/package-entities.js';
 import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Issue #652 (D-292) — where a customer account's preferred language comes from.
@@ -61,7 +62,7 @@ describe('customer preferred language — capture (#652)', () => {
       payload: {
         organization: {
           name: `Language Co ${serial} ${randomUUID().slice(0, 6)}`,
-          taxId: `PL652${String(Date.now()).slice(-5)}${String(serial).padStart(2, '0')}`,
+          taxId: `PL${uniqueNip()}`,
           registeredAddress: { street: 'ul. Językowa 1', city: 'Gdańsk', postalCode: '80-001', country: 'PL' },
         },
         firstUser: { email, password: PASSWORD, firstName: 'Lang', lastName: 'Uage' },

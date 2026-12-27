@@ -1,4 +1,4 @@
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, taxIdProblem } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { taxIdConflictOf, type TaxIdConflict } from './tax-id-conflict.js';
@@ -76,4 +76,19 @@ export function taxIdExistsRefusal(): HttpError {
     ERROR_CODES.ORGANIZATION_TAX_ID_EXISTS,
     'An organization with this taxId already exists.',
   );
+}
+
+/** The sentence a refused Polish tax id carries (issue #3292); `errors.ORGANIZATION_TAX_ID_INVALID` translates it. */
+const TAX_ID_INVALID_MESSAGE = 'Check the tax ID: the last digit does not match.';
+
+/**
+ * Issue #3292 — `422 ORGANIZATION_TAX_ID_INVALID` when `taxId` is a Polish tax id whose check digit
+ * does not match (`taxIdProblem`, the one rule the forms share), else nothing. Called at the top of
+ * each Command that writes a new tax id, before anything is written; a caller holding a stored id
+ * skips it when the value is unchanged (`sameTaxId`), so a stored id is never refused.
+ */
+export function assertTaxIdAcceptable(input: { taxId: string; country?: string | null }, field: 'taxId' | 'organization.taxId'): void {
+  const problem = taxIdProblem(input);
+  if (problem === null) return;
+  throw new HttpError(422, ERROR_CODES.ORGANIZATION_TAX_ID_INVALID, TAX_ID_INVALID_MESSAGE, { field, problem });
 }

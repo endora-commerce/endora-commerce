@@ -1,11 +1,18 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { PromotionStatsGroupBy, PromotionUsageStats } from '@endora-commerce/contracts';
 import { isUuidShape } from '@endora-commerce/contracts';
+import { orgConstraintFor, orgScopeSql, reachesNoOrganization, type OrgConstraint } from '@endora-commerce/platform/tenancy';
 
 /**
  * Feature 045 (US7) — usage statistics aggregated over `promotion_usages`.
  * Totals plus an optional breakdown by customer / customer group /
  * organization / sales channel, at promotion or coupon granularity.
+ *
+ * The figures follow the reader's organizations: the predicate is written here,
+ * from the ambient constraint (`orgConstraintFor`), because the entity stays
+ * `@GlobalEntity` — a usage limit counts the redemptions of every organization.
+ * A reader who reaches every organization gets no predicate, so a redemption
+ * without an organization counts for them alone.
  */
 const DIMENSION_COLUMN: Record<PromotionStatsGroupBy, string> = {
   customer: 'customer_account_id',
@@ -23,18 +30,25 @@ export interface StatsQuery {
 export class PromotionStatsService {
   constructor(private readonly emFactory: () => EntityManager) {}
 
-  forPromotion(promotionId: string, q: StatsQuery = {}): Promise<PromotionUsageStats> {
-    return this.aggregate('promotion_id', promotionId, q);
+  /** @param scope the organizations the reader reaches; the ambient tenant context by default. */
+  forPromotion(
+    promotionId: string,
+    q: StatsQuery = {},
+    scope: OrgConstraint = orgConstraintFor(),
+  ): Promise<PromotionUsageStats> {
+    return this.aggregate('promotion_id', promotionId, q, scope);
   }
 
-  forCoupon(couponId: string, q: StatsQuery = {}): Promise<PromotionUsageStats> {
-    return this.aggregate('coupon_id', couponId, q);
+  /** @param scope as for {@link forPromotion}. */
+  forCoupon(couponId: string, q: StatsQuery = {}, scope: OrgConstraint = orgConstraintFor()): Promise<PromotionUsageStats> {
+    return this.aggregate('coupon_id', couponId, q, scope);
   }
 
   private async aggregate(
     column: 'promotion_id' | 'coupon_id',
     id: string,
     q: StatsQuery,
+    scope: OrgConstraint,
   ): Promise<PromotionUsageStats> {
     // `em.execute`, not `em.getKnex()`: a knex handle takes its own pooled
     // connection, so these totals would be read from outside a transaction the
@@ -42,12 +56,18 @@ export class PromotionStatsService {
     // would not be counted (issue #207). `column` and the breakdown column are
     // both literals from a closed map, never caller input.
     const em = this.emFactory();
-    // A malformed id names no promotion or coupon: no usage is counted, as for an unknown one (issue #781).
-    if (!isUuidShape(id)) {
+    // A malformed id names no promotion or coupon: no usage is counted, as for an unknown one (issue #781);
+    // nor for a reader who reaches no organization.
+    if (!isUuidShape(id) || reachesNoOrganization(scope)) {
       return { totalUses: 0, totalDiscount: 0, currency: null, groupBy: q.groupBy ?? null, breakdown: [] };
     }
     const conditions = [`"${column}" = ?`];
     const params: unknown[] = [id];
+    if (scope.kind !== 'all') {
+      const reach = orgScopeSql('"organization_id"', scope);
+      conditions.push(reach.sql);
+      params.push(...reach.params);
+    }
     if (q.from) {
       conditions.push('"created_at" >= ?');
       params.push(new Date(q.from));

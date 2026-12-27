@@ -10,9 +10,10 @@ import { tasksApi } from '../api.js';
 import { useDigestDisclosure } from '../components/DigestControl.js';
 import { TaskBoard } from '../components/TaskBoard.js';
 import { TaskFilters } from '../components/TaskFilters.js';
+import { TaskSortSelect } from '../components/TaskSortSelect.js';
 import { useTaskColumns } from '../components/task-columns.js';
 import { errorMessage } from '../lib/labels.js';
-import { apiQuery, hasFilters } from '../lib/task-filters.js';
+import { apiQuery, hasFilters, MINE_DEFAULT_SORT, readSort, withSort } from '../lib/task-filters.js';
 import { useTaskVocabulary } from '../lib/use-task-vocabulary.js';
 
 /** The list id the list/board choice is remembered under — not the Tasks screen's. */
@@ -33,7 +34,8 @@ const IMPLIED = new URLSearchParams([
  * *My Tasks* (`specs/165-task-management/` User Story 3 scenario 6, FR-018;
  * 163's FR-033) — **replaces** 163's `MyTasks`.
  *
- * The caller's open Tasks, the soonest due first and undated ones last, as a
+ * The caller's open Tasks, the soonest due first and undated ones last unless a
+ * column header or *Sort by* says otherwise (issue #502), as a
  * list or as a board — the choice remembered on its own
  * (`listViewModes['tasks-mine']`) — with the Tasks screen's filters, less the
  * three it implies (assignee, open or closed, drafts). The list is the server's
@@ -62,6 +64,7 @@ export function MyTasksPage(): ReactNode {
   const address = searchParams.toString();
   const params = useMemo(() => new URLSearchParams(address), [address]);
   const filtered = hasFilters(params);
+  const sort = readSort(params, MINE_DEFAULT_SORT);
   const [rows, setRows] = useState<TaskSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** A read is in flight — the first, or a reload after a filter change (`aria-busy`, T092). */
@@ -74,7 +77,7 @@ export function MyTasksPage(): ReactNode {
   );
 
   const mineQuery = useMemo(() => {
-    const query = apiQuery(params, { customFields });
+    const query = apiQuery(params, { customFields, withSort: true, defaultSort: MINE_DEFAULT_SORT });
     // `/tasks/mine` implies these and refuses them; an address carrying one (an old link) is not passed on.
     for (const key of IMPLIED.keys()) query.delete(key);
     return query.toString();
@@ -127,6 +130,9 @@ export function MyTasksPage(): ReactNode {
         customFields={customFields}
         filtered={filtered}
         onClear={clear}
+        actions={
+          mode === 'list' ? <TaskSortSelect id="tasks-mine-sort" sort={sort} params={params} onChange={navigate} /> : null
+        }
       />
     </div>
   );
@@ -162,6 +168,8 @@ export function MyTasksPage(): ReactNode {
         data={rows ?? []}
         columns={columns}
         keyExtractor={(row): string => row.id}
+        sort={{ key: sort.sort, dir: sort.dir }}
+        onSortChange={(next): void => navigate(withSort(params, next))}
         emptyState={
           filtered ? (
             <EmptyState

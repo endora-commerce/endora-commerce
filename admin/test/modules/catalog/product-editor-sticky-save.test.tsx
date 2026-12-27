@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { CH_RETAIL, PRODUCT_ID, en, renderEditor, setUpEditorApi } from './product-editor-harness';
 
 /**
@@ -66,6 +66,10 @@ describe('Save in the sticky scope bar (issue #717)', () => {
   it('keyboard order: Product menu, channel, language, scope map, Save, then the tabs', async () => {
     renderEditor(ProductEditor, { url: AT_C });
     const save = await screen.findByRole('button', { name: SAVE });
+    // The product and the channel's languages are read after the bar is on screen; until then the
+    // menu and the select are disabled.
+    await waitFor(() => expect(screen.getByRole('button', { name: en['productEditor.wholeProduct.menu']! })).toBeEnabled());
+    await waitFor(() => expect(screen.getByLabelText(en['productEditor.scope.languageSelect']!)).toBeEnabled());
     const order = tabbables();
     const at = (el: HTMLElement): number => {
       const i = order.indexOf(el);
@@ -92,7 +96,7 @@ describe('Save in the sticky scope bar (issue #717)', () => {
     const banner = screen.getByTestId('scope-banner-live');
     expect(bar).toContainElement(banner);
     expect(save.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(save).toHaveAccessibleName(/Retail PL/);
+    await waitFor(() => expect(save).toHaveAccessibleName(/Retail PL/));
   });
 
   it('read-only: no Save and no empty sticky actions container (no bottom bar reserved for nothing)', async () => {

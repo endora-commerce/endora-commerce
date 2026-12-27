@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import { PWA_SETTING_CODES, type PushSubscriptionRef } from '@endora-commerce/contracts';
 
-// Mock the web-push library so we can script statusCodes.
+// Mock the web-push library so we can script statusCodes. web-push 4 is ESM-only with
+// named exports and no default, so the factory mocks the named export the provider imports.
 const sendNotification = vi.fn();
 vi.mock('web-push', () => ({
-  default: { sendNotification: (...args: unknown[]) => sendNotification(...args) },
+  sendNotification: (...args: unknown[]) => sendNotification(...args),
 }));
 
 const { WebPushProvider } = await import(
@@ -50,6 +51,17 @@ describe('WebPushProvider (feature 046)', () => {
 
   it('maps 404/410 to gone (prune)', async () => {
     sendNotification.mockRejectedValue(Object.assign(new Error('gone'), { statusCode: 410 }));
+    const provider = new WebPushProvider(CONFIGURED, 'mailto:x@y.z');
+    expect(await provider.send(SUB, { title: 't', body: 'b' })).toEqual({ ok: false, gone: true });
+  });
+
+  // web-push 4 rejects a non-2xx push-service answer with its own `WebPushError`, an
+  // `Error` subclass carrying `statusCode`. Use the package's real class, not a look-alike.
+  it.each([404, 410])('maps the real WebPushError with status %i to gone (prune)', async (status) => {
+    const { WebPushError } = await vi.importActual<typeof import('web-push')>('web-push');
+    sendNotification.mockRejectedValue(
+      new WebPushError('Received unexpected response code', status, {}, '', SUB.endpoint),
+    );
     const provider = new WebPushProvider(CONFIGURED, 'mailto:x@y.z');
     expect(await provider.send(SUB, { title: 't', body: 'b' })).toEqual({ ok: false, gone: true });
   });
