@@ -1,3 +1,4 @@
+import { Meilisearch, MeilisearchRequestError } from 'meilisearch';
 import { describe, expect, it } from 'vitest';
 import {
   awaitIndexTask,
@@ -184,6 +185,55 @@ describe('awaitIndexTask', () => {
     await expect(
       awaitIndexTask(waiterThrowing(boom), { taskUid: 1 }, 'wipe', 1000),
     ).rejects.toThrow('ECONNREFUSED');
+  });
+
+  describe('through the real client task waiter', () => {
+    // Driven through `Meilisearch#tasks` with a stub HTTP client, so the client's own
+    // polling — not a hand-written waiter — decides what reaches `awaitIndexTask`.
+    const POLL_URL = /\/tasks\/42$/;
+
+    function clientAnswering(answer: (call: number) => unknown): { tasks: Waiter; calls: () => number } {
+      let calls = 0;
+      const client = new Meilisearch({
+        host: 'http://meilisearch.invalid:7700',
+        httpClient: async (input, init) => {
+          expect(String(input)).toMatch(POLL_URL);
+          // As `fetch` does: an aborted signal rejects with its reason.
+          if (init?.signal?.aborted) throw init.signal.reason;
+          calls += 1;
+          return answer(calls);
+        },
+        defaultWaitOptions: { interval: 1 },
+      });
+      return { tasks: client.tasks as unknown as Waiter, calls: () => calls };
+    }
+
+    it('does not fail the wait on one poll that could not reach the engine', async () => {
+      // The task itself is unaffected by a dropped poll; the next poll answers it.
+      const { tasks, calls } = clientAnswering((call) => {
+        if (call === 1) throw new TypeError('fetch failed');
+        return { uid: 42, status: 'succeeded' };
+      });
+      await expect(awaitIndexTask(tasks, { taskUid: 42 }, 'document batch', 5_000)).resolves.toBeUndefined();
+      expect(calls()).toBe(2);
+    });
+
+    it('still lets a poll failure that persists reach the caller, after a bounded number of tries', async () => {
+      const { tasks, calls } = clientAnswering(() => {
+        throw new TypeError('fetch failed');
+      });
+      const err = await awaitIndexTask(tasks, { taskUid: 42 }, 'document batch', 5_000).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(MeilisearchRequestError);
+      expect(err).not.toBeInstanceOf(SearchIndexTaskStillRunning);
+      expect(calls()).toBe(3);
+    });
+
+    it('reports a task that outlives the wait as still-running', async () => {
+      const { tasks } = clientAnswering(() => ({ uid: 42, status: 'processing' }));
+      const err = await awaitIndexTask(tasks, { taskUid: 42 }, 'document batch', 30).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SearchIndexTaskStillRunning);
+      expect((err as SearchIndexTaskStillRunning).timeoutMs).toBe(30);
+    });
   });
 
   it('defaults far above the client 5000 ms that produced the defect', () => {

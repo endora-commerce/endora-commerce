@@ -71,7 +71,7 @@
     "bullmq": "^6.9.2",
     "fastify": "^5.12.10",
     "ioredis": "^5.10.1",
-    "meilisearch": "^0.63.0",
+    "meilisearch": "^0.64.2",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"

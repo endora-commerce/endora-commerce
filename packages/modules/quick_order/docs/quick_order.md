@@ -300,7 +300,9 @@ re-check (active / org-allowed / address exists → otherwise dropped to null).
   each field's empty choice ("Organization default: …", or "No organization
   default").
 - A default address is always one of the Organization's own addresses — the
-  only address book a customer has.
+  only address book a customer has. When that address is deleted, the default is
+  gone with it: the field reads as empty, and the organization screen says so
+  beside it if the address was deleted there.
 - Admin: `/api/v1/admin/quick-order/preferences` — a platform admin manages any
   scope; a salesperson only the organizations they reach (their assigned ones
   and every organization no other representative is assigned to) and those
