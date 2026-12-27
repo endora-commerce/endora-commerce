@@ -769,7 +769,7 @@ export interface StockLevelImportRow {
  * products without a variant row in the call are one transaction with one audit entry; the products
  * with one follow in small transactions with an entry each, so that no order waits for the whole
  * call. A product's rows are never split. When the store fails part-way, what is stored stays and
- * `errors` names every row that is not; a call that throws stored nothing. Sending the same rows
+ * `errors` names every row that may not be; a call that throws knows of no stored row. Sending the same rows
  * again is safe either way: quantities are absolute, and an equal one changes nothing. With `inventory` off the call answers 503
  * `MODULE_DISABLED`; the caller is expected to decide presence before offering
  * the surface at all.

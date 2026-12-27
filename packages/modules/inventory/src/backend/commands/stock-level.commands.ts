@@ -109,7 +109,6 @@ export function makeAdjustStockLevelCommand(values: StockLevelAdjustValues): Com
     run: async ({ em }) => {
       const warehouse = await em.findOne(Warehouse, { id: values.warehouseId });
       if (!warehouse) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
-      const countedBefore = values.variantId ? await countedOnHand(em, values.productId) : 0;
       const [switched] = values.variantId ? await switchToPerVariant(em, [values.productId]) : [];
       const before = await writeOnHand(em, values, values.onHand);
       const result: StockLevelChange = {
@@ -118,7 +117,7 @@ export function makeAdjustStockLevelCommand(values: StockLevelAdjustValues): Com
         variantId: values.variantId,
         before,
         after: values.onHand,
-        ...(switched ? { cumulativeBefore: countedBefore } : {}),
+        ...(switched ? { cumulativeBefore: switched.countedBefore } : {}),
       };
       if (before === values.onHand && !switched) return { result, skipAudit: true };
       return {

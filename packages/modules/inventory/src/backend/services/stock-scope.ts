@@ -132,6 +132,8 @@ export interface PerVariantSwitch {
   productId: string;
   /** The open reservations that moved from the product's row to the row of the variant they name. */
   movedAllocationIds: string[];
+  /** The pieces that counted until now, read under the product's lock. */
+  countedBefore: number;
 }
 
 /**
@@ -157,6 +159,14 @@ export async function switchToPerVariant(em: EntityManager, productIds: readonly
   if (ids.some((id) => known.has(id) && !now.has(id))) throw new StockModeChangedError();
   const products = ids.filter((id) => !now.has(id)).sort();
   if (products.length === 0) return [];
+  const counted = new Map<string, number>();
+  for (const row of (await em.execute(
+    `select product_id, sum(on_hand) as on_hand from stock_levels sl
+      where product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid) and ${countedRows('sl')} group by product_id`,
+    [JSON.stringify(products)],
+  )) as Array<{ product_id: string; on_hand: string }>) {
+    counted.set(row.product_id, Number(row.on_hand));
+  }
 
   // command-coverage-ignore: part of the stock write that calls it, inside that Command's
   // transaction; the Command records what is answered here.
@@ -206,5 +216,9 @@ export async function switchToPerVariant(em: EntityManager, productIds: readonly
     }
     await em.flush();
   }
-  return products.map((productId) => ({ productId, movedAllocationIds: moved.get(productId)! }));
+  return products.map((productId) => ({
+    productId,
+    movedAllocationIds: moved.get(productId)!,
+    countedBefore: counted.get(productId) ?? 0,
+  }));
 }

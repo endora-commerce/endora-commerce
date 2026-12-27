@@ -56,8 +56,9 @@ export class InventoryStockImportService implements InventoryStockImportPort {
    * order placements out until the transaction ends. They go in small transactions of their own, each
    * with all rows of its products, so a product is never switched without its quantities.
    *
-   * When one of them fails, the run stops: what is stored stays, and every row that is not is named in
-   * `errors`. Nothing stored yet is an ordinary failure. Sending the same rows again is always safe:
+   * When one of them fails, the run stops: what is stored stays, and every row that may not be is named
+   * in `errors`: when the connection is lost during a commit, nobody can tell. A failure before
+   * anything is known to be stored is thrown. Sending the same rows again is always safe:
    * a quantity is absolute, and one that is stored already changes nothing.
    */
   async importStockLevels(lines: readonly StockLevelImportRow[]): Promise<BulkImportReport> {
@@ -119,7 +120,7 @@ export class InventoryStockImportService implements InventoryStockImportPort {
         if (imported === 0) throw err;
         this.log?.error(
           { module: 'inventory', event: 'inventory.stock_import.broke_off', operationId, imported, err },
-          'inventory: a stock import broke off after storing part of its rows; the caller is told which are not stored',
+          'inventory: a stock import broke off after storing part of its rows; the caller is told which may not be stored',
         );
         errors.push(...parts.slice(at).flat().map((row) => ({ index: row.index, reason: STOCK_IMPORT_BROKE_OFF })));
         break;
@@ -139,7 +140,7 @@ export class InventoryStockImportService implements InventoryStockImportPort {
 }
 
 /** The reason of a row that was not reached; `errors` may be cut at the HTTP edge, so each says what to do. */
-export const STOCK_IMPORT_BROKE_OFF = 'not stored: the import broke off. Send the same rows again; those already stored do not change';
+export const STOCK_IMPORT_BROKE_OFF = 'may not be stored: the import broke off. Send the same rows again; those already stored do not change';
 
 /** How many products with variant rows one transaction stores: about 30 ms of work beside running orders. */
 const PRODUCTS_PER_SWITCH = 25;

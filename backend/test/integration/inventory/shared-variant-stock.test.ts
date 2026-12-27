@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -828,6 +828,19 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(fired).toHaveBeenCalledTimes(1);
     });
 
+    it('reads the total before the switch under the lock, not as it was when the write began', async () => {
+      const { warehouse, shirt } = await watched(20);
+      const letGo = await holdProduct(shirt);
+      const [event] = await events('inventory.adjusted.v1', async () => {
+        const write = setStock(shirt, warehouse.id, shirt.red, 1);
+        await someoneWaits();
+        await sql(`update stock_levels set on_hand = 3 where product_id = ? and variant_id is null`, [shirt.id]);
+        await letGo();
+        await write;
+      });
+      expect(event).toMatchObject({ after: 1, cumulativeBefore: 3 });
+    });
+
     it('checks the shared quantity on the way back', async () => {
       const { warehouse, shirt, alerts, fired } = await watched(20);
       await setStock(shirt, warehouse.id, shirt.red, 9);
@@ -873,6 +886,18 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       warn.mockRestore();
       return printed;
     };
+    /** The release that began to record stock files was installed `minutes` ago; undefined: not known. */
+    const filesRecordedSince = async (minutes?: number): Promise<void> => {
+      await sql(`delete from mikro_orm_migrations where name = 'Migration20260818T081243InventoryStockAllocationOrderItemFk'`);
+      if (minutes === undefined) return;
+      await sql(
+        `insert into mikro_orm_migrations (name, executed_at)
+         values ('Migration20260818T081243InventoryStockAllocationOrderItemFk', now() - ? * interval '1 minute')`,
+        [minutes],
+      );
+    };
+    beforeEach(() => filesRecordedSince(600));
+
     /** A variant row as an earlier release stored it, `minutes` ago. */
     const oldRow = (shirt: Shirt, variantId: string, warehouseId: string, onHand: number, minutes: number) =>
       sql(
@@ -923,15 +948,52 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(printed).toEqual([expect.stringMatching(/^\[inventory\] \d+ product\(s\) count stock per variant/)]);
     });
 
-    it('keeps a product per variant when a stock file wrote to the warehouse since', async () => {
+    // Until 2026-08-17 a stock file could set a variant and left no entry in the audit log.
+    it.each([
+      ['older than the release that records stock files', 5],
+      ['of a database that does not say when that was', undefined],
+    ])('keeps a product per variant when the row is %s', async (_, minutes) => {
+      await filesRecordedSince(minutes);
+      const { shirt } = await backordered(10);
+      await upgrade();
+      expect(await modeOf(shirt)).toBe('per_variant');
+    });
+
+    it('is not put in doubt by a warehouse file, which never writes to a variant', async () => {
+      const { warehouse, shirt } = await backordered(10);
+      await sql(
+        `insert into audit_log_entries (id, action, object_type, object_id, state_after, acted_at)
+         values (gen_random_uuid(), 'stock_level.bulk_import', 'bulk_operation', ?, ?::jsonb, now())`,
+        [randomUUID(), JSON.stringify({ warehouseId: warehouse.id, rowsProcessed: 1 })],
+      );
+      await upgrade();
+      expect(await modeOf(shirt)).toBe('shared');
+    });
+
+    it('does not count deleted products in the line it prints, as the query of the upgrade note does not', async () => {
+      const count = (printed: string[]): number => Number(/\d+/.exec(printed[0] ?? '0')![0]);
+      const { warehouse, shirt } = await shelf(5);
+      await oldRow(shirt, shirt.red, warehouse.id, 2, 60);
+      const before = count(await upgrade());
+      await sql(`update products set deleted_at = now() where id = ?`, [shirt.id]);
+      expect(count(await upgrade())).toBe(before - 1);
+    });
+
+    it.each([
+      ['its warehouse', 'per_variant', (id: string) => ({ rows: 1, warehouseIds: [randomUUID(), id] })],
+      ['a warehouse its entry does not name', 'per_variant', () => ({ rows: 1 })],
+      ['another warehouse', 'shared', () => ({ rows: 1, warehouseIds: [randomUUID()] })],
+    ])('after a stock file wrote to %s, the product is %s', async (_, mode, state) => {
+      // The files of the other cases are out of the way: one that names no warehouse counts for all.
+      await sql(`delete from audit_log_entries where action = 'inventory.stock_levels.import'`);
       const { warehouse, shirt } = await backordered(10);
       await sql(
         `insert into audit_log_entries (id, action, object_type, object_id, state_after, acted_at)
          values (gen_random_uuid(), 'inventory.stock_levels.import', 'stock_level', ?, ?::jsonb, now())`,
-        [randomUUID(), JSON.stringify({ rows: 1, warehouseIds: [warehouse.id] })],
+        [randomUUID(), JSON.stringify(state(warehouse.id))],
       );
       await upgrade();
-      expect(await modeOf(shirt)).toBe('per_variant');
+      expect(await modeOf(shirt)).toBe(mode);
     });
   });
 });

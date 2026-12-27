@@ -467,6 +467,7 @@ export function registerModule(ctx: ModuleContext): void {
    * this module's own subscriber would still be gated for.
    */
   let stopWatchingPresence: () => void = () => undefined;
+  let catchingUp: Promise<void> = Promise.resolve();
   ctx.onBoot(async () => {
     const catchUp = async (): Promise<void> => {
       try {
@@ -483,10 +484,11 @@ export function registerModule(ctx: ModuleContext): void {
     stopWatchingPresence = effectiveState.onPresenceInstalled(() => {
       const before = present;
       present = effectiveState.isPresent('inventory');
-      if (present && !before) void catchUp();
+      if (present && !before) catchingUp = catchUp();
     });
     if (!effectiveState.isPresent('inventory')) return;
-    await catchUp();
+    // Beside the boot, not before it: a start must not wait for a scan of the stock table.
+    catchingUp = catchUp();
   });
 
   ctx.subscribe('settings.value_changed', async (payload) => {
@@ -497,7 +499,10 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.routes(async (app) => {
     await ctx.cradle<InventoryCradle>().inventory.plugin(app);
-    app.addHook('onClose', async () => stopWatchingPresence());
+    app.addHook('onClose', async () => {
+      stopWatchingPresence();
+      await catchingUp;
+    });
   });
 
   /**
