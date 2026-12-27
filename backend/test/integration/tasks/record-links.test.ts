@@ -255,9 +255,20 @@ describe('tasks — links to Opportunities, Orders and Quote Requests (US6)', ()
         422,
         'TASK_LINK_INVALID',
       );
-      const picker = await call('GET', `/lookups/records?kind=quote_request&q=${quote.businessId}`, undefined, quoteViewer.cookies);
-      expect(picker.statusCode, picker.body).toBe(200);
-      expect(TaskRecordLookupResponseSchema.parse(picker.json()).data).toEqual([]);
+      const lookup = async (query: string) => {
+        const response = await call('GET', `/lookups/records?kind=quote_request&${query}`, undefined, quoteViewer.cookies);
+        expect(response.statusCode, response.body).toBe(200);
+        return TaskRecordLookupResponseSchema.parse(response.json()).data.map((option) => option.id);
+      };
+      // The link picker offers no Quote Request to a reader who may not link one.
+      expect(await lookup(`q=${quote.businessId}`)).toEqual([]);
+      expect(await lookup(`q=${quote.businessId}&purpose=link`)).toEqual([]);
+      expect(await lookup(`id=${quote.id}&purpose=link`)).toEqual([]);
+
+      // Filtering the list by a linked Quote Request is reading it: offered, named and listed.
+      expect(await lookup(`q=${quote.businessId}&purpose=filter`)).toEqual([quote.id]);
+      expect(await lookup(`id=${quote.id}&purpose=filter`)).toEqual([quote.id]);
+      expect(await linkedTo('quote_request', quote.id, quoteViewer.cookies)).toContain(linked.id);
     } finally {
       quoteViewer.undo();
     }
@@ -413,6 +424,7 @@ describe('tasks — links to Opportunities, Orders and Quote Requests (US6)', ()
         expect(await byId('opportunity', opportunity.id)).toEqual([]);
       });
       expect((await call('GET', `/lookups/records?kind=order&q=a&id=${order.id}`)).statusCode).toBe(400);
+      expect((await call('GET', `/lookups/records?kind=order&q=a&purpose=other`)).statusCode).toBe(400);
     });
 
     it('is for readers of Tasks, and linking stays a writer’s', async () => {
