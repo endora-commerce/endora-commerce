@@ -7,7 +7,7 @@ import { core, crmLookupResponse, en, renderCrm, summary, WORKFLOW } from './crm
 /**
  * Stalled opportunities in the Admin UI (`specs/224-crm-stalled-opportunities/`
  * `contracts/admin-ui.md` §1, §2; tasks T040, T042, T044): the threshold and
- * probability fields of an open status, the *Alert after* column, the stalled
+ * probability fields of an open status, the *Alert threshold* column, the stalled
  * and overdue badges on the list and the board, the two toggles carried in the
  * address, the column's stalled count, and the stalled route.
  */
@@ -257,7 +257,7 @@ describe('the status dialog — alert threshold and win probability (FR-010 – 
   });
 });
 
-describe('the statuses table — Alert after', () => {
+describe('the statuses table — Alert threshold', () => {
   it('says the threshold in days, or a dash', () => {
     renderCrm(
       <StatusesTable

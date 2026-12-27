@@ -7,13 +7,13 @@
 ## 1. Workflow configuration (PR 1) — `CRM/admin/pages/workflow/StatusDialog.tsx`, `StatusesTable.tsx`
 
 - Two fields, shown only while the dialog's kind is `open`:
-  - **Alert after (days)** — integer 1–365, empty = no alert. Hint: the 24-hour sentence and "Changing it does not alert
+  - **Alert threshold (days)** — integer 1–365, empty = no alert. Hint: the 24-hour sentence and "Changing it does not alert
     for opportunities already over it."
   - **Win probability (%)** (OQ-1, ruled) — integer 0–100, empty = none. Hint: "Used to weight the value of stalled
     opportunities in analytics."
 - Switching the kind away from `open` clears both in the form (the server clears them too, FR-013).
 - An edit sends only what changed (the dialog's existing rule, `StatusDialog.tsx:84-86`).
-- The statuses table gains a column *Alert after* ("7 days" / "—").
+- The statuses table gains a column *Alert threshold* ("7 days" / "—").
 
 ## 2. List, board, opportunity screen (PR 1)
 
@@ -40,7 +40,7 @@ A section heading *Stalled opportunities* under the existing grid, with the sent
 | `StalledNowCard` | horizontal bars: stalled count per group, overdue as a second series | group · stalled · stalled value per currency (full / weighted) · overdue · overdue value · both |
 | `StallTrendCard` | stacked bars per period: crossed / silent | period · crossed · silent · value at stall per currency |
 | `StallOutcomesCard` | stacked horizontal bars per group: won / lost / closed / moved on / still stalled | group · each outcome's count and value per currency |
-| `TimeInStatusCard` (extended) | a `markLine` at each status's threshold | two columns: *Alert after*, *Over today's threshold* |
+| `TimeInStatusCard` (extended) | a `markLine` at each status's threshold | two columns: *Alert threshold*, *Over today's threshold* |
 
 - A *Group by* `Select` (status, representative, source, organization) on the first and third cards.
 - Money: one line per currency in a cell (`RepEffectivenessCard`'s `WonValue` pattern); weighted shown as "≈ 12 400,00 PLN
@@ -67,11 +67,11 @@ PR 1:
 
 | Key | en | pl |
 | --- | --- | --- |
-| `workflow.field.stallThresholdDays` | Alert after (days) | Alert po (dniach) |
+| `workflow.field.stallThresholdDays` | Alert threshold (days) | Próg alertu (dni) |
 | `workflow.field.stallThresholdHint` | Days are 24-hour periods counted from the moment an opportunity enters this status. Changing the value does not alert for opportunities already over it. | Dzień to okres 24 godzin liczony od chwili, w której szansa weszła w ten status. Zmiana wartości nie wysyła alertów o szansach, które już ją przekroczyły. |
 | `workflow.field.winProbability` | Win probability (%) | Prawdopodobieństwo wygranej (%) |
 | `workflow.field.winProbabilityHint` | Used to weight the value of stalled opportunities in analytics. | Służy do ważenia wartości utkniętych szans w analityce. |
-| `workflow.col.stallThreshold` | Alert after | Alert po |
+| `workflow.col.stallThreshold` | Alert threshold | Próg alertu |
 | `workflow.stallThreshold.value` | {duration} | {duration} |
 | `opportunity.stall.badge` | Stalled · {duration} in {status} (limit {limit}) | Utknęła · {duration} w statusie {status} (limit {limit}) |
 | `opportunity.stall.badgeShort` | Stalled {days} d | Utknęła {days} d |

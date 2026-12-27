@@ -961,12 +961,12 @@ told apart from stalled: an opportunity can be either, both or neither.
 ### Setting a threshold
 
 On **CRM → Configuration → Statuses & moves**, edit an open status and fill in
-**Alert after (days)** — a whole number from 1 to 365; empty means no alert.
+**Alert threshold (days)** — a whole number from 1 to 365; empty means no alert.
 The same dialog takes the status's **Win probability (%)**, from 0 to 100,
 which weights the value of stalled opportunities in analytics; empty means
 none, and no figure is ever guessed for it. Neither field is offered for a
 won, lost or closed status, and changing a status to one of those clears both.
-The statuses table shows each threshold under **Alert after**.
+The statuses table shows each threshold under **Alert threshold**.
 
 Setting or changing a threshold does not alert anybody about the
 opportunities already over it: they are marked as stalled at once, and
