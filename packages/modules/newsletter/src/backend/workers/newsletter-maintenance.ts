@@ -7,17 +7,20 @@ import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/plat
  * research R-10, Constitution X) — the `forms-maintenance` shape.
  *
  * **BullMQ is the clock and nothing more.** One module-wide Job Scheduler fires
- * once a day and its tick carries no data: what is due is read from the tables
- * on every tick, so a flushed Redis loses a tick and never maintenance work.
- * The daily tick runs independent passes:
+ * once a day and its job carries no data: what is due is read from the tables
+ * on every tick, so a flushed Redis loses a tick and never an erasure. Daily
+ * passes are idempotent, so two worker processes ticking at once cost a little
+ * work and change nothing:
  *
  * - the **erasure reconciliation**: the subscribers of customer accounts that
  *   were anonymised — or no longer resolve — while the event subscriber could
  *   not hear it, because the newsletter was off (FR-029);
- * - **confirmation-send cleanup**: timestamps older than the send window;
+ * - **confirmation-send cleanup**: timestamps older than the send window and
+ *   signup proposals past their recorded confirmation-link expiry;
  * - the **account links**: the subscribers whose address an account has
- *   verified, and which are not that account's yet. One run is bounded; what
- *   remains is a job carrying the next id, which runs only the link pass.
+ *   verified, and which are not that account's yet. One run is bounded; what is
+ *   left is a job of its own, which carries the id to go on from and runs this
+ *   pass alone.
  */
 
 export const NEWSLETTER_MAINTENANCE_QUEUE = 'newsletter.maintenance';
@@ -56,10 +59,12 @@ export interface NewsletterMaintenanceJobDeps {
 }
 
 /**
- * One job without a request. Presence is checked before each pass. The daily
- * passes probe outside a scope and enter one only for work; an unanswerable
- * probe counts as work. A failed pass is logged for the next tick, unless the
- * module was switched off. Link continuation jobs skip the two daily passes.
+ * One job, with no request behind it; the passes are platform-wide by design.
+ * Presence first (Constitution XVII): an off module asks its tables nothing.
+ * Daily passes probe outside a scope and enter one only for work; an
+ * unanswerable probe counts as work. A failed pass is logged for the next tick,
+ * unless the module was switched off. Link continuation jobs skip the daily
+ * passes.
  */
 export async function runNewsletterMaintenanceJob(
   deps: NewsletterMaintenanceJobDeps,
@@ -72,13 +77,11 @@ export async function runNewsletterMaintenanceJob(
       { service: deps.erasure, reason: NEWSLETTER_ERASURE_SCOPE_REASON },
       { service: deps.cleanup, reason: NEWSLETTER_SEND_CLEANUP_SCOPE_REASON },
     ]) {
-      if (!deps.isPresent()) return;
       if (await mayHaveWork(service)) {
         await runPass(deps, reason, () => enterSystemScope(reason, () => service.reconcile()));
       }
     }
   }
-  if (!deps.isPresent()) return;
   await runPass(deps, NEWSLETTER_LINK_SCOPE_REASON, () =>
     enterSystemScope(NEWSLETTER_LINK_SCOPE_REASON, async () => {
       const { next } = await deps.links.linkAll(data.linkAfter ?? null, deps.isPresent);
