@@ -150,7 +150,7 @@ export default async function CheckoutPage(_props: {
   const canTransact = me?.organization?.canTransact ?? true;
   // Keep granted credit as a candidate until preview can price the selected method.
   // The stored subtotal can be stale or in a different currency.
-  const paymentMethods = selectablePaymentMethods(paymentMethodsRaw, {
+  let paymentMethods = selectablePaymentMethods(paymentMethodsRaw, {
     creditAvailable: creditLimit?.availableAmount ?? null,
   });
 
@@ -234,7 +234,7 @@ export default async function CheckoutPage(_props: {
   const billingAddrs = addresses.filter((a) => a.kind === 'billing');
   const fixedPayer = payers.find((payer) => payer.payerOrganizationId === fixedPayerId);
   // Match PaymentMethods' first render. Apple Pay can become available after hydration.
-  const initialPaymentMethods = filterPaymentMethodsForApplePaySupport(
+  let initialPaymentMethods = filterPaymentMethodsForApplePaySupport(
     fixedPayerId ? methodsByPayer[fixedPayerId] ?? [] : paymentMethods, false,
   );
   const selection: PreviewSelection = {
@@ -245,11 +245,28 @@ export default async function CheckoutPage(_props: {
       : defaults?.billingAddressId ? preselectedId(billingAddrs, defaults.billingAddressId)
         : preselectedId(deliveryAddrs, defaults?.shippingAddressId ?? null),
   };
-  const [preview, priceDisplay] = await Promise.all([
+  const [firstPreview, priceDisplay] = await Promise.all([
     readCheckoutPreview(session, ctx, selection),
     // One display mode for the basket, resolved from its first line as the cart page resolves it.
     getProductDisplayMode(cart.items[0]!.productId, ctx),
   ]);
+  let preview = firstPreview;
+  // The catalogue and preview can straddle a payment-method edit. Drop only the
+  // newly refused method and preview the replacement; placement still binds.
+  let paymentCurrencyChanged = false;
+  while (preview.kind === 'currency-mismatch' && preview.detail?.reason === 'ORDER_CURRENCY_MISMATCH.payment'
+    && selection.paymentMethodId) {
+    const refused = selection.paymentMethodId;
+    paymentCurrencyChanged = true;
+    paymentMethods = paymentMethods.filter((method) => method.id !== refused);
+    for (const payer of payers) {
+      methodsByPayer[payer.payerOrganizationId] = (methodsByPayer[payer.payerOrganizationId] ?? [])
+        .filter((method) => method.id !== refused);
+    }
+    initialPaymentMethods = initialPaymentMethods.filter((method) => method.id !== refused);
+    selection.paymentMethodId = preselectedId(initialPaymentMethods, null);
+    preview = await readCheckoutPreview(session, ctx, selection);
+  }
   const linesGross =
     priceDisplay !== null && priceDisplay !== PRICING_UNAVAILABLE && priceDisplay.displayMode === 'gross_only';
 
@@ -320,6 +337,8 @@ export default async function CheckoutPage(_props: {
           <CheckoutReview
             action={checkoutPreviewAction}
             initial={{ selection, result: preview }}
+            initialPaymentNotice={paymentCurrencyChanged ? tr(selection.paymentMethodId
+              ? 'commerce.checkout.currencyPaymentChanged' : 'commerce.checkout.currencyPaymentRefresh') : null}
             cart={{
               items: cart.items.map(({ id, productId, displayName, productName, productSku, quantity, unitPrice, unavailable, belowMinimum, lineGross }) => ({
                 id, productId, quantity, unitPrice,

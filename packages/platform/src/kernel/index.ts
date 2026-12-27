@@ -288,6 +288,13 @@ export {
   type ChannelMembershipGovernorRegistryPort,
   type GovernorWriteToken,
 } from './sales-channels/membership-governors.js';
+// The admission-check contribution, resolved as `salesChannelMembershipAdmissionChecks`: types only.
+export {
+  type ChannelMembershipAdmissionCheck,
+  type ChannelMembershipAdmissionRegistryPort,
+  type MembershipAdmissionRefusal,
+  type MembershipAdmissionRequest,
+} from './sales-channels/membership-admission.js';
 // `registerSalesChannelResolverMiddleware` is the host's: the root registers
 // the middleware, a module reads the channel it resolved.
 export {
