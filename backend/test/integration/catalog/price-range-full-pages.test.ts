@@ -145,7 +145,12 @@ describe('a price range answers full pages (issue #3437)', () => {
   it('never answers an empty page while later pages have cards, though every newer price moved', async () => {
     await w.seed(corpus(80, 0));
     // The stored prices still say 71xx; the live price of the 70 newest does not.
-    for (let i = 0; i < 70; i += 1) await w.reprice(`IN${String(i).padStart(2, '0')}`, '20.00');
+    const moved = Array.from({ length: 70 }, (_, i) => w.idOf(`IN${String(i).padStart(2, '0')}`));
+    await h.em().getConnection().execute(
+      `update "price_list_matrix_entries" set "amount" = 20 where "product_id" in (${moved.map(() => '?').join(', ')})`,
+      moved,
+    );
+    await w.reprice('IN00', '20.00'); // tells the engine
     const walked: number[] = [];
     let cursor = '';
     for (;;) {

@@ -185,7 +185,7 @@ describe('catalog public filters — counted over the text query’s result set'
       });
     });
 
-    it('R1b — leaves the price range out of the counting (decision Q1)', async () => {
+    it('R1b — counts within the price range, as the list shows it (issue #3437)', async () => {
       const res = await app.inject({
         method: 'GET',
         url: `/api/v1/catalog/filters?${NARROWED}&minPrice=10&maxPrice=500`,
@@ -195,6 +195,8 @@ describe('catalog public filters — counted over the text query’s result set'
       expect(narrowingOf(0)).toEqual({
         categorySlug: 'bearings',
         attributeFilters: { color: ['red', 'blue'], size: ['M'] },
+        minPrice: 10,
+        maxPrice: 500,
       });
     });
 
