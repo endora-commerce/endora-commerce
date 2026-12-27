@@ -112,16 +112,6 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'bulk operation with nothing it can restore (a non-reversible edit), formerly a ' +
       '`VERSION_CONFLICT`. The noun is the catalog bulk operation; `catalog` raises it.',
   },
-  CUSTOMER_ADDRESS_BOOK_RETIRED: {
-    to: 'customers',
-    reason:
-      'Minted by `specs/173-b2c-address-book-merge/` release 1 (OD-8): every former ' +
-      'personal-address-book endpoint answers `410 Gone` with it, for every caller. The noun is ' +
-      'the personal address book, which `customers` owns and retires; release 2 removes the ' +
-      'code with the stub routes. It replaced `CUSTOMER_ADDRESS_NOT_FOUND`, which left the ' +
-      'enumeration — and so the frozen capture, whose key set is the enumeration\'s — when ' +
-      'nothing raised it any more.',
-  },
   ADMIN_USER_AVATAR_NOT_FOUND: {
     to: 'admin_users',
     reason:

@@ -2469,12 +2469,6 @@ importers:
       '@fastify/cookie':
         specifier: ^11.1.6
         version: 11.1.6
-      '@mikro-orm/core':
-        specifier: ^7.2.16
-        version: 7.2.16(dataloader@2.2.3)
-      '@mikro-orm/decorators':
-        specifier: ^7.2.16
-        version: 7.2.16(@mikro-orm/core@7.2.16(dataloader@2.2.3))(reflect-metadata@0.2.2)
       '@mikro-orm/migrations':
         specifier: ^7.2.16
         version: 7.2.16(@mikro-orm/core@7.2.16(dataloader@2.2.3))

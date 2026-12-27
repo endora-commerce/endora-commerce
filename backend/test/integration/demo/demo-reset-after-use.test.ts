@@ -704,7 +704,6 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
     // ── the account's own belongings ───────────────────────────────────────
     for (const accountId of [customerAccountId, colleagueId]) {
       await add('sessions', { customer_account_id: accountId });
-      await add('customer_addresses', { customer_account_id: accountId, kind: 'delivery' });
     }
     await add('password_reset_tokens', { customer_account_id: customerAccountId });
     await add('email_verification_tokens', { customer_account_id: customerAccountId });

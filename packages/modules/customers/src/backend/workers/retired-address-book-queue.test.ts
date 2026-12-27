@@ -69,7 +69,10 @@ describe('removeRetiredAddressBookQueue', () => {
     expect(bull.queues).toHaveLength(1);
     const [queue] = bull.queues;
     expect(queue!.name).toBe('customers.address-book-retirement');
-    expect(queue!.opts).toMatchObject({ connection: redis, prefix: 'p' });
+    // The handle writes no `meta` hash of its own: BullMQ writes it from the
+    // constructor, unawaited, and a write landing after `obliterate` would leave
+    // the queue's key behind for good.
+    expect(queue!.opts).toMatchObject({ connection: redis, prefix: 'p', skipMetasUpdate: true });
     expect(queue!.obliterate).toHaveBeenCalledWith({ force: true });
     expect(queue!.close).toHaveBeenCalledTimes(1);
     expect(bull.workers).toEqual([]);

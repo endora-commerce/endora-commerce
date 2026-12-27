@@ -53,7 +53,9 @@ describe('customers — the retired address-book queue is removed on boot (spec 
     ).toBe(true);
 
     expect(await keys()).toEqual([]);
-    const reopened = new Queue(RETIRED_ADDRESS_BOOK_QUEUE, { connection: redis, prefix });
+    // A reading handle writes no `meta` hash of its own, so the next case sees
+    // only what the removal left.
+    const reopened = new Queue(RETIRED_ADDRESS_BOOK_QUEUE, { connection: redis, prefix, skipMetasUpdate: true });
     expect(Object.values(await reopened.getJobCounts()).every((count) => count === 0)).toBe(true);
     expect(await reopened.getJobSchedulers()).toEqual([]);
     await reopened.close();

@@ -138,11 +138,11 @@ describe('customers — erasure after the personal address book is dropped (spec
       expect(ours.map((failure) => String(failure.error))).toEqual([]);
     }
 
-    const [account] = await sql<{ anonymized_at: Date | null }>(
-      `select "anonymized_at" from "customer_accounts" where "id" = ?`,
+    const [account] = await sql<{ anonymized: boolean }>(
+      `select "anonymized_at" is not null as "anonymized" from "customer_accounts" where "id" = ?`,
       [customerId],
     );
-    expect(account!.anonymized_at).toBeInstanceOf(Date);
+    expect(account!.anonymized).toBe(true);
 
     const rows = await sql<Record<string, unknown>>(
       `select "id", "organization_id", "recipient_name", "street", "city", "postal_code", "country", "phone",
@@ -161,7 +161,7 @@ describe('customers — erasure after the personal address book is dropped (spec
         phone: null,
         is_default: false,
       });
-      expect(row['deleted_at']).toBeInstanceOf(Date);
+      expect(row['deleted_at']).not.toBeNull();
     }
 
     // The history written about those addresses holds none of the values any more.
