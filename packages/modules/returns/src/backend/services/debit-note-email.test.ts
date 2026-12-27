@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OrganizationPermissionPort } from '@endora-commerce/contracts';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import type { ReturnCase } from '../entities/return-case.entity.js';
 import { createDebitNoteEmail, type DebitNoteEmailDeps } from './debit-note-email.js';
 import { ReturnCaseScope } from './return-case-scope.js';
@@ -35,11 +36,14 @@ describe('createDebitNoteEmail', () => {
     }
   });
 
-  it('is logged, and fails nobody, when it cannot be sent', async () => {
+  it.each([
+    ['failed', new Error('the mail server is down')],
+    ['module_disabled', new ModuleDisabledError('invoices')],
+  ])('is logged with its reason, and fails nobody, when it cannot be sent: %s', async (reason, error) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { email, emailForReturn } = harness('filer');
-    emailForReturn.mockRejectedValueOnce(new Error('invoices went off'));
+    emailForReturn.mockRejectedValueOnce(error);
     expect(() => email(RC)).not.toThrow();
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.any(String), { returnCaseId: 'case', error: 'invoices went off' }));
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.any(String), { returnCaseId: 'case', reason, error: error.message }));
   });
 });
