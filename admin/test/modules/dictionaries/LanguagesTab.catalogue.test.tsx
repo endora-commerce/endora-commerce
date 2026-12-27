@@ -163,7 +163,7 @@ async function renderTab(rows: DictionaryLanguage[] = ROWS): Promise<void> {
   listLanguages.mockResolvedValue({ data: rows });
   listCountries.mockResolvedValue({ data: COUNTRIES });
   listTranslations.mockResolvedValue({ data: [] });
-  renderWithI18n(<LanguagesTab />, bundle);
+  renderWithI18n(<LanguagesTab canWrite />, bundle);
   await waitFor(() => expect(visibleCodes().length).toBeGreaterThan(0));
 }
 

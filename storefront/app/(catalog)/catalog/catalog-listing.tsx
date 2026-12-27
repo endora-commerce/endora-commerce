@@ -49,8 +49,11 @@ export async function catalogListing(
   const pageSize = query.list.limit ?? LISTING_DEFAULT_PAGE_SIZE;
   // Spec 221 (FR-033) — the count, beside the page and never before it; it never rejects.
   const countRead = numbered ? getProductCount({}, ctx).catch(() => null) : null;
+  const { minPrice, maxPrice } = priceQuery;
+  const priceRange = minPrice !== undefined || maxPrice !== undefined ? { minPrice, maxPrice } : null;
+  const { attributeFilters } = query.list;
 
-  const [products, filters] = await Promise.all([
+  const [products, filters, rangeCount] = await Promise.all([
     // Always at the page size the toolbar shows, never the API's own default (FR-005). A numbered
     // page is read by position, page 1 included, so its "next" is page 2's address, not a cursor.
     listProducts({ ...query.list, limit: pageSize, ...(numbered ? { page } : {}) }, ctx),
@@ -58,8 +61,13 @@ export async function catalogListing(
     // issue #1380 — under the selected filters too, as the listing is.
     getFilters(ctx, {
       ...(query.list.q !== undefined ? { q: query.list.q } : {}),
-      ...(query.list.attributeFilters !== undefined ? { attributeFilters: query.list.attributeFilters } : {}),
+      ...(attributeFilters !== undefined ? { attributeFilters } : {}),
+      ...priceRange,
     }),
+    // Issue #3437 — how many products a price range leaves. No count takes a text query.
+    priceRange !== null && !query.list.q?.trim()
+      ? getProductCount({ ...(attributeFilters !== undefined ? { attributeFilters } : {}), ...priceRange }, ctx).catch(() => null)
+      : null,
   ]);
   // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
   // never from the count, and before the count's boundary is returned, so the status is 404.
@@ -108,11 +116,12 @@ export async function catalogListing(
           />
         </div>
         <div>
-          <div className="industria-catalog__title mb-4">
+          <div className={`industria-catalog__title${rangeCount === null ? ' mb-4' : ''}`}>
             <div>
               <ListingHeading listing={listingPageHref('/catalog', query.baseQuery, 1)} page={pageInfo?.page}>
                 {heading}
               </ListingHeading>
+              {rangeCount === null ? null : <p>{t.plural('commerce.listing.productCount', rangeCount)}</p>}
             </div>
           </div>
           <CatalogToolbar

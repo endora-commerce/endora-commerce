@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import CategoryPage from '../../app/(catalog)/c/[slug]/page';
 
@@ -13,6 +14,7 @@ const CTX = { salesChannelCode: 'pl_retail', locale: 'en-US' };
 
 const TREE = [{ id: 'c1', slug: 'bolts', name: 'Bolts', productCount: 3, children: [] }];
 let filtersStarted = false;
+const getProductCount = vi.fn(async (..._args: unknown[]): Promise<number | null> => null);
 let releaseTree: () => void = () => undefined;
 const getFilters = vi.fn(async (..._args: unknown[]): Promise<unknown[]> => {
   filtersStarted = true;
@@ -51,7 +53,7 @@ vi.mock('../../lib/api/catalog', () => ({
   listProducts: async () => ({ data: [], pagination: { cursor: null, hasMore: false, limit: 24 } }),
   getFilters: (...args: unknown[]) => getFilters(...args),
   // Spec 221 — numbered pages read the product count beside the listing; unknown here.
-  getProductCount: async () => null,
+  getProductCount: (...args: unknown[]) => getProductCount(...args),
   getCategoryTree: () => getCategoryTree(),
   getCategoryPageContent: async () => null,
 }));
@@ -68,6 +70,7 @@ beforeEach(() => {
   filtersStarted = false;
   releaseTree = () => undefined;
   getFilters.mockClear();
+  getProductCount.mockClear();
   getCategoryTree.mockClear();
 });
 
@@ -83,6 +86,27 @@ describe('category page — filter counts follow the listing', () => {
       CTX,
       { categorySlug: 'bolts', attributeFilters: { color: ['red', 'blue'] } },
     ]);
+  });
+
+  // Issue #3437 — a price range narrows the counts, and the heading counts what it leaves.
+  it('asks the counts and the total with the price range', async () => {
+    getProductCount.mockResolvedValueOnce(54);
+    const page = await CategoryPage({
+      params: Promise.resolve({ slug: 'sruby' }),
+      searchParams: Promise.resolve({ 'filter[attr.color]': 'red', minPrice: '100', maxPrice: '101' }),
+    });
+
+    const narrowing = { categorySlug: 'bolts', attributeFilters: { color: ['red'] }, minPrice: 100, maxPrice: 101 };
+    expect(getFilters.mock.calls[0]?.[1]).toEqual(narrowing);
+    expect(getProductCount.mock.calls).toEqual([[narrowing, CTX]]);
+    const html = renderToStaticMarkup(<>{page}</>);
+    expect(html).toContain('54 products');
+    expect(html).not.toContain('3 products');
+  });
+
+  it('shows no number under a price range that could not be counted', async () => {
+    const page = await CategoryPage({ params: Promise.resolve({ slug: 'sruby' }), searchParams: Promise.resolve({ minPrice: '100' }) });
+    expect(renderToStaticMarkup(<>{page}</>)).not.toMatch(/\d products?</);
   });
 
   it('asks with the category alone when nothing is selected', async () => {

@@ -35,6 +35,7 @@ import { Migration20261116T204304InvoicesInvoiceLineKindRetained } from './20261
 import { Migration20261221T135630InvoicesDebitNotes } from './20261221T135630_invoices_debit_notes.js';
 import { Migration20261222T073820InvoicesCorrectionReason } from './20261222T073820_invoices_correction_reason.js';
 import { Migration20261225T205321InvoicesCorrectionWording } from './20261225T205321_invoices_correction_wording.js';
+import { Migration20261226T085709InvoicesDeferredIssues } from './20261226T085709_invoices_deferred_issues.js';
 
 export const migrations = [
   Migration20260629T125121InvoicesModule,
@@ -50,6 +51,7 @@ export const migrations = [
   Migration20261221T135630InvoicesDebitNotes,
   Migration20261222T073820InvoicesCorrectionReason,
   Migration20261225T205321InvoicesCorrectionWording,
+  Migration20261226T085709InvoicesDeferredIssues,
 ];
 
 export {
@@ -66,4 +68,5 @@ export {
   Migration20261221T135630InvoicesDebitNotes,
   Migration20261222T073820InvoicesCorrectionReason,
   Migration20261225T205321InvoicesCorrectionWording,
+  Migration20261226T085709InvoicesDeferredIssues,
 };

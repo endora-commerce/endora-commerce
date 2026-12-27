@@ -122,13 +122,14 @@ const SUBJECTS: readonly Subject[] = [
   {
     module: 'dictionaries',
     route: '/dictionary',
-    // The module's only code. Every one of its 23 admin registrations enforces
-    // it, reads included: the registry screen is an editing surface and this
-    // module never split read from write.
+    // The write code. Every write of the module's 22 admin registrations
+    // enforces it, and every GET accepts it beside `dictionary.read` (issue
+    // #3238), so it opens every screen.
     permission: 'dictionary.write',
     // A neighbouring module's read code, and the one an operator editing sales
-    // channels most plausibly holds instead. There is no second `dictionary.*`
-    // code to miss with, so the near miss has to come from outside.
+    // channels most plausibly holds instead. `dictionary.read` opens the same
+    // screens as this code, so it is no near miss; the near miss comes from
+    // outside.
     nearMiss: 'sales_channels:read',
     labelKey: 'nav.dictionary.label',
     specifier: '@endora-commerce/mod-dictionaries/admin',
@@ -475,10 +476,13 @@ describe.each(SUBJECTS)('the shell no longer names $module by hand', (subject) =
     const { contributions } = (await import(
       /* @vite-ignore */ subject.specifier
     )) as typeof import('@endora-commerce/mod-credentials/admin');
+    // A requirement may be an any-of list: `dictionaries`' is
+    // `['dictionary.read', 'dictionary.write']` since issue #3238.
     const landing = (contributions.routes ?? []).find((route) => route.path === subject.route);
-    expect(landing?.requiredPermission).toBe(subject.permission);
+    const codes = landing?.requiredPermission;
+    expect(Array.isArray(codes) ? codes : [codes]).toContain(subject.permission);
     const entry = (contributions.nav ?? []).find((nav) => nav.to === subject.route);
-    expect(entry?.requiredPermission).toBe(subject.permission);
+    expect(entry?.requiredPermission).toEqual(landing?.requiredPermission);
     expect(entry?.section).toBe(subject.section);
     expect(entry?.labelKey).toBe(subject.labelKey);
   });

@@ -6,6 +6,7 @@ import { ApiError, formatDateTime, useAdminName } from '@endora-commerce/admin-k
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, EmptyState, PageHeader, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { adminLanguageToLocale, contentLanguageName, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
+import { LoopNote } from '../components/LoopNote.js';
 import { SectionTabs } from '../components/SectionTabs.js';
 import { listChannelStatus } from '../lib/api.js';
 import { channelWarningLabels, healthLabels } from '../lib/labels.js';
@@ -160,7 +161,8 @@ function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }
                 {shown.map((warning, index) => (
                   // A rule may carry several warnings, so the position keys the entry.
                   <li key={`${index}:${warning.ruleId ?? ''}:${warning.code}`} className="py-1.5">
-                    <WarningEntry warning={warning} />
+                    <WarningEntry warning={warning} />{' '}
+                    <LoopNote loopWith={warning.loopWith} />
                   </li>
                 ))}
               </ul>

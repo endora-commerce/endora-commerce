@@ -52,6 +52,8 @@ vi.mock('../../lib/session', () => ({
   },
 }));
 vi.mock('../../lib/api/organization', () => ({
+  // Issue #3411 — the first-opening check is `test/url-errors/invitation-first-open.test.tsx`'s.
+  inspectInvitation: async () => true,
   acceptInvitation: async () => {
     if (acceptFailure) throw acceptFailure;
     return { customerAccount: { email: 'jan@example.com' } };
