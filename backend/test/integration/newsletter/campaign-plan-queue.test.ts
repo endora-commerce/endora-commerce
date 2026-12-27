@@ -126,9 +126,9 @@ describe('newsletter — the plan jobs of the campaigns on their queue', () => {
     const campaign = await draft(on);
     const scheduled = await on.send(campaign.id, campaign.version, inMs(1_500));
     const jobId = (await read(campaign.id)).dispatchJobId!;
-    expect(await jobs.isPending(jobId)).toBe(true);
+    expect(await jobs.stateOf(jobId)).toBe('pending');
     await on.cancel(campaign.id, scheduled.version);
-    expect(await jobs.isPending(jobId)).toBe(stays);
+    expect(await jobs.stateOf(jobId)).toBe(stays ? 'pending' : 'gone');
     await wait(3_000);
     expect(await planQueue.getJobState(jobId)).toBe(stays ? 'completed' : 'unknown');
     expect((await read(campaign.id)).status).toBe('cancelled');
@@ -201,6 +201,59 @@ describe('newsletter — the plan jobs of the campaigns on their queue', () => {
     expect((await read(lost.id)).status).toBe('failed');
     expect(await read(late.id)).toMatchObject({ status: 'scheduled', dispatchJobId: job.id! });
     expect(sentOf(lost.subject)).toBe(0);
+  });
+
+  describe('a plan that failed for the last time after it had reserved the recipients', () => {
+    async function halfPlanned() {
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const add = vi.spyOn(sendQueue, 'add').mockRejectedValue(new Error('the queue takes no job'));
+      const campaign = await draft();
+      try {
+        // One attempt in place of five, which take half a minute.
+        const once = service({ ...jobs, enqueue: (id, jobId) => planQueue.add('plan', { campaignId: id }, { jobId, attempts: 1 }) });
+        await once.send(campaign.id, campaign.version);
+        const jobId = (await read(campaign.id)).dispatchJobId!;
+        await vi.waitFor(async () => expect(await jobs.stateOf(jobId)).toBe('failed'), { timeout: 20_000, interval: 100 });
+      } finally {
+        add.mockRestore();
+        quiet.mockRestore();
+      }
+      expect((await read(campaign.id)).status).toBe('sending');
+      expect(await em().count(NewsletterSendRecord, { campaignId: campaign.id, status: 'queued' })).toBe(1);
+      return campaign;
+    }
+
+    it('is made again, and everybody gets one e-mail', async () => {
+      const campaign = await halfPlanned();
+      await campaigns.requeueLostPlans();
+      await campaigns.requeueLostPlans();
+      await becomes(campaign.id, 'sent');
+      expect(sentOf(campaign.subject)).toBe(1);
+    });
+
+    it('is given up after a day: who still waits is marked failed, and the campaign ends', async () => {
+      const campaign = await halfPlanned();
+      await em().nativeUpdate(NewsletterCampaign, { id: campaign.id }, { updatedAt: inMs(-25 * 3_600_000) });
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      await campaigns.requeueLostPlans();
+      quiet.mockRestore();
+      expect((await read(campaign.id)).status).toBe('failed');
+      const [record] = await em().find(NewsletterSendRecord, { campaignId: campaign.id });
+      expect(record).toMatchObject({ status: 'failed', error: expect.stringContaining('within a day') });
+      expect(sentOf(campaign.subject)).toBe(0);
+    });
+  });
+
+  it('leaves a campaign alone that was planned and is being sent', async () => {
+    const campaign = await draft();
+    const job = await planQueue.add('plan', { campaignId: randomUUID() });
+    await vi.waitFor(async () => expect(await jobs.stateOf(job.id!)).toBe('gone'), { timeout: 20_000 });
+    const setup = em();
+    setup.create(NewsletterSendRecord, { campaignId: campaign.id, subscriberId: readerId, status: 'queued' });
+    await setup.flush();
+    await em().nativeUpdate(NewsletterCampaign, { id: campaign.id }, { status: 'sending', dispatchJobId: job.id! });
+    await campaigns.requeueLostPlans();
+    expect(await read(campaign.id)).toMatchObject({ status: 'sending', dispatchJobId: job.id! });
   });
 
   it('looks for lost campaigns on its schedule, installed once', async () => {

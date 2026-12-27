@@ -417,8 +417,10 @@ Wysyłka działa na kolejkach Redis/BullMQ:
   Kampania przechowuje identyfikator swojego zadania (`dispatch_job_id`) i tylko to zadanie ją wysyła,
   dopóki kampania jest zaplanowana albo w trakcie wysyłki. Anulowana kampania nie zostanie więc wysłana, a
   zaplanowana ponownie wychodzi raz, w nowym czasie. Co dziesięć minut zadanie cykliczne dodaje do kolejki
-  kampanie, których zadanie przepadło. Kampania spóźniona wtedy o ponad 24 godziny nie jest wysyłana:
-  kończy ze stanem *failed*, a log ją podaje.
+  kampanie, których zadanie przepadło albo nie udało się po raz ostatni, zanim w kolejce znaleźli się
+  wszyscy odbiorcy. Kampania spóźniona wtedy o ponad 24 godziny nie jest już wysyłana: odbiorcy, którzy
+  nadal czekają, dostają stan *failed*, kampania kończy jako *failed* albo *partially_failed*, a log ją
+  podaje.
 - `newsletter.send` — generuje i wysyła wiadomość do jednego odbiorcy, z ograniczeniem
   przepustowości workera wysyłki (`newsletter.rate_limit_per_second`). Rekord wysyłki ma w danej
   chwili tylko jedno wykonanie (`claim_token`, `claimed_until`: 15 minut), tylko ono zapisuje

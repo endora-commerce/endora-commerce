@@ -243,6 +243,21 @@ export class NewsletterCampaignDispatchService {
     return 'failed';
   }
 
+  /** Marks every recipient failed who still waits, so that the campaign can end. One that a run is sending to is left to it. */
+  async giveUpWaiting(campaignId: string, reason: string): Promise<void> {
+    // command-coverage-ignore: campaign send execution — stamps the send
+    // records of one campaign; delivery bookkeeping.
+    const em = this.deps.emFactory();
+    await em.getConnection().execute(
+      `update newsletter_send_records set status = 'failed', error = ?
+        where campaign_id = ? and status = 'queued' and (claimed_until is null or claimed_until <= clock_timestamp())`,
+      [reason, campaignId],
+      'run',
+      em.getTransactionContext(),
+    );
+    await this.settleCampaign(em, campaignId);
+  }
+
   /** The e-mail of one record, and what sends it; `null` when its subscriber is to get none. */
   private async compose(
     em: EntityManager,

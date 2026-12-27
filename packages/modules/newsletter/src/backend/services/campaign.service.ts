@@ -40,8 +40,8 @@ export interface CampaignPlanJobs {
   enqueue(campaignId: string, jobId: string, delayMs?: number): Promise<unknown>;
   /** Takes a job out that is still waiting. */
   remove(jobId: string): Promise<unknown>;
-  /** Whether the job is still to run, or runs now. */
-  isPending(jobId: string): Promise<boolean>;
+  /** `pending`: still to run, or running now. `failed`: tried for the last time. `gone`: done, or not in the queue. */
+  stateOf(jobId: string): Promise<'pending' | 'failed' | 'gone'>;
 }
 
 /** BullMQ takes no job id that is a number alone. */
@@ -206,8 +206,10 @@ export class NewsletterCampaignService {
   /**
    * Queues the plan again of every campaign that waits for one and has no job:
    * the process stopped between saving the campaign and queueing its job, or the
-   * queue lost it. A campaign more than {@link LOST_PLAN_MAX_LATE_HOURS} hours
-   * late is not sent any more and ends as failed. Answers how many it queued.
+   * queue lost it. And of every campaign whose plan was tried for the last time
+   * after it had reserved recipients. A campaign more than {@link LOST_PLAN_MAX_LATE_HOURS} hours
+   * late is not sent any more and ends as failed; one that was partly sent, as
+   * partially failed. Answers how many it queued.
    */
   async requeueLostPlans(): Promise<number> {
     // Not a Command: it repairs the queue of a send whose action is audited in `send`.
@@ -215,23 +217,30 @@ export class NewsletterCampaignService {
     if (!plans) return 0;
     const em = this.deps.emFactory();
     const connection = em.getConnection();
-    // A `sending` campaign with send records was planned; its send jobs go on by themselves.
+    // A `sending` campaign with send records was planned: unless that plan failed,
+    // its send jobs go on by themselves.
     const waiting = (await connection.execute(
       `select c.id, c.status, c.dispatch_job_id as job_id,
               (extract(epoch from d.due - now()) * 1000)::float8 as due_ms,
-              d.due < now() - interval '${LOST_PLAN_MAX_LATE_HOURS} hours' as late
+              d.due < now() - interval '${LOST_PLAN_MAX_LATE_HOURS} hours' as late,
+              exists (select 1 from newsletter_send_records r where r.campaign_id = c.id) as reserved
          from newsletter_campaigns c
         cross join lateral (select case when c.status = 'scheduled' then coalesce(c.scheduled_at, c.updated_at) else c.updated_at end as due) d
-        where c.status = 'scheduled'
-           or (c.status = 'sending' and not exists (select 1 from newsletter_send_records r where r.campaign_id = c.id))
+        where c.status in ('scheduled', 'sending')
         order by d.due, c.id`,
       [],
       'all',
       em.getTransactionContext(),
-    )) as Array<{ id: string; status: string; job_id: string | null; due_ms: number; late: boolean }>;
+    )) as Array<{ id: string; status: string; job_id: string | null; due_ms: number; late: boolean; reserved: boolean }>;
     let queued = 0;
     for (const campaign of waiting) {
-      if (campaign.job_id !== null && (await plans.isPending(campaign.job_id))) continue;
+      const state = campaign.job_id === null ? 'gone' : await plans.stateOf(campaign.job_id);
+      if (state === 'pending' || (campaign.reserved && state !== 'failed')) continue;
+      if (campaign.late && campaign.reserved) {
+        await this.deps.dispatch.giveUpWaiting(campaign.id, 'The campaign could not be queued within a day.');
+        console.error('[newsletter] gave up on the recipients of a campaign who could not be queued', { campaignId: campaign.id });
+        continue;
+      }
       // Written only while the campaign is as it was read: a cancel, a new
       // schedule or another worker's repair comes first.
       const unchanged = `id = ? and status = ? and dispatch_job_id is not distinct from ?`;

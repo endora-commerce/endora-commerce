@@ -138,11 +138,13 @@ export function campaignPlanJobs(queue: Queue<CampaignPlanJobData>): CampaignPla
   return {
     enqueue: (campaignId, jobId, delayMs) => queue.add('plan', { campaignId }, { jobId, ...(delayMs ? { delay: delayMs } : {}) }),
     remove: (jobId) => queue.remove(jobId),
-    isPending: async (jobId) => !NOT_PENDING.has(await queue.getJobState(jobId)),
+    stateOf: async (jobId) => {
+      const state = await queue.getJobState(jobId);
+      if (state === 'failed') return 'failed';
+      return state === 'completed' || state === 'unknown' ? 'gone' : 'pending';
+    },
   };
 }
-
-const NOT_PENDING: ReadonlySet<string> = new Set(['completed', 'failed', 'unknown']);
 
 export function createCampaignPlanWorker(
   redis: Redis,

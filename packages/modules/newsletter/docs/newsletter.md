@@ -469,8 +469,10 @@ Dispatch is queue-backed on Redis/BullMQ:
   A campaign keeps the id of its job (`dispatch_job_id`), and only that job sends it, while
   the campaign is scheduled or being sent. So a cancelled campaign is not sent, and one
   scheduled again goes out once, at the new time. Every ten minutes a repeatable job
-  queues the campaigns again whose job was lost. One that is more than 24 hours late by
-  then is not sent: it ends as *failed*, and the log names it.
+  queues the campaigns again whose job was lost, or failed for the last time before every
+  recipient was queued. One that is more than 24 hours late by then is not sent any more:
+  who still waits is marked failed, the campaign ends as *failed* or *partially_failed*,
+  and the log names it.
 - `newsletter.send` — renders + dispatches one recipient, throttled by the
   send-worker rate limiter (`newsletter.rate_limit_per_second`). One run at a
   time has a send record (`claim_token`, `claimed_until`: 15 minutes), only that
