@@ -13,7 +13,8 @@ import {
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
 import { ReorderControls } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { daysLabel } from '../../lib/stall-format.js';
 import { workflowStatusLabel } from '../../lib/labels.js';
 
 export interface StatusesTableProps {
@@ -41,6 +42,7 @@ export interface StatusesTableProps {
  */
 export function StatusesTable(props: StatusesTableProps): ReactNode {
   const t = useTranslation('crm');
+  const { language } = useAppLanguage();
   const ordered = [...props.statuses].sort(
     (a, b) => a.weight - b.weight || a.code.localeCompare(b.code),
   );
@@ -52,6 +54,7 @@ export function StatusesTable(props: StatusesTableProps): ReactNode {
           <TableHead>{t('workflow.col.name')}</TableHead>
           <TableHead>{t('workflow.col.code')}</TableHead>
           <TableHead>{t('workflow.col.kind')}</TableHead>
+          <TableHead>{t('workflow.col.stallThreshold')}</TableHead>
           <TableHead className="text-right">{t('workflow.col.position')}</TableHead>
           <TableHead className="text-right">{t('workflow.col.inUse')}</TableHead>
           <TableHead>
@@ -77,6 +80,11 @@ export function StatusesTable(props: StatusesTableProps): ReactNode {
                     <Badge variant="outline">{t('workflow.flag.initial')}</Badge>
                   ) : null}
                 </div>
+              </TableCell>
+              <TableCell className="tabular-nums">
+                {status.stallThresholdDays
+                  ? t('workflow.stallThreshold.value', { duration: daysLabel(status.stallThresholdDays, language) })
+                  : '—'}
               </TableCell>
               <TableCell className="text-right tabular-nums">{index + 1}</TableCell>
               <TableCell className="text-right tabular-nums">{status.inUseCount}</TableCell>

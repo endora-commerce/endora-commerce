@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { DateInput, Label, Select } from '@endora-commerce/admin-kit/ui';
+import { Checkbox, DateInput, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import type { OpportunityFilterParams } from '../api.js';
 import { AssigneeLookup, OrganizationLookup, SalesChannelLookup } from './LookupPickers.js';
@@ -22,6 +22,10 @@ export interface SharedOpportunityFilters {
   salesChannelId: string | null;
   createdFrom: string;
   createdTo: string;
+  /** `specs/224-crm-stalled-opportunities/` FR-032 — only the stalled ones. */
+  stalled: boolean;
+  /** Only the overdue ones. */
+  overdue: boolean;
 }
 
 export type AssigneeFilter = '' | 'me' | 'unassigned' | 'person';
@@ -37,6 +41,8 @@ export const NO_SHARED_FILTERS: SharedOpportunityFilters = {
   salesChannelId: null,
   createdFrom: '',
   createdTo: '',
+  stalled: false,
+  overdue: false,
 };
 
 export function hasSharedFilters(filters: SharedOpportunityFilters): boolean {
@@ -47,15 +53,24 @@ export function hasSharedFilters(filters: SharedOpportunityFilters): boolean {
     filters.tagIds.length > 0 ||
     filters.salesChannelId !== null ||
     filters.createdFrom !== '' ||
-    filters.createdTo !== ''
+    filters.createdTo !== '' ||
+    filters.stalled ||
+    filters.overdue
   );
 }
 
 /** One filter of {@link SharedOpportunityFilters}, the search aside — the search is the toolbar's own box. */
-export type SharedFilterKey = 'organization' | 'assignee' | 'tags' | 'salesChannel' | 'created';
+export type SharedFilterKey = 'organization' | 'assignee' | 'tags' | 'salesChannel' | 'created' | 'stall';
 
 /** Every shared filter, in the order a screen's *More filters* panel lists those it folds away. */
-export const SHARED_FILTER_KEYS: readonly SharedFilterKey[] = ['organization', 'assignee', 'tags', 'salesChannel', 'created'];
+export const SHARED_FILTER_KEYS: readonly SharedFilterKey[] = [
+  'organization',
+  'assignee',
+  'tags',
+  'salesChannel',
+  'created',
+  'stall',
+];
 
 /** Whether one shared filter narrows the list. "A person" with nobody chosen yet narrows nothing. */
 export function sharedFilterActive(filters: SharedOpportunityFilters, key: SharedFilterKey): boolean {
@@ -70,6 +85,8 @@ export function sharedFilterActive(filters: SharedOpportunityFilters, key: Share
       return filters.salesChannelId !== null;
     case 'created':
       return filters.createdFrom !== '' || filters.createdTo !== '';
+    case 'stall':
+      return filters.stalled || filters.overdue;
   }
 }
 
@@ -83,13 +100,13 @@ export function hiddenSharedFilterCount(filters: SharedOpportunityFilters, prima
 }
 
 /** The filters the board's toolbar always shows beside the search (issue #1505, WORK-05). */
-export const BOARD_PRIMARY_FILTERS: readonly SharedFilterKey[] = ['assignee', 'organization'];
+export const BOARD_PRIMARY_FILTERS: readonly SharedFilterKey[] = ['assignee', 'organization', 'stall'];
 /** The board's other shared filters, behind *More filters* with the card-field filters. */
 export const BOARD_MORE_FILTERS: readonly SharedFilterKey[] = SHARED_FILTER_KEYS.filter(
   (key) => !BOARD_PRIMARY_FILTERS.includes(key),
 );
 /** The shared filter the list's toolbar shows beside the search, its state and its status (issue #1505). */
-export const LIST_PRIMARY_FILTERS: readonly SharedFilterKey[] = ['assignee'];
+export const LIST_PRIMARY_FILTERS: readonly SharedFilterKey[] = ['assignee', 'stall'];
 /** The list's other shared filters, behind *More filters* with the custom-field filters. */
 export const LIST_MORE_FILTERS: readonly SharedFilterKey[] = SHARED_FILTER_KEYS.filter(
   (key) => !LIST_PRIMARY_FILTERS.includes(key),
@@ -111,6 +128,8 @@ export function sharedFilterParams(filters: SharedOpportunityFilters): Opportuni
     ...(filters.salesChannelId ? { salesChannelId: filters.salesChannelId } : {}),
     ...(filters.createdFrom ? { createdFrom: filters.createdFrom } : {}),
     ...(filters.createdTo ? { createdTo: filters.createdTo } : {}),
+    ...(filters.stalled ? { stalled: true } : {}),
+    ...(filters.overdue ? { overdue: true } : {}),
   };
 }
 
@@ -127,6 +146,8 @@ export interface OpportunityFilterFieldsProps {
    * organization"). `panel`: a labelled cell of the *More filters* panel.
    */
   placement: 'toolbar' | 'panel';
+  /** The stalled route: *Stalled only* is on and cannot be switched off there. */
+  stalledFixed?: boolean;
 }
 
 /**
@@ -263,6 +284,27 @@ export function OpportunityFilterFields(props: OpportunityFilterFieldsProps): Re
                 onChange={(picked): void => onChange({ createdTo: picked })}
               />
             </div>
+          </div>
+        );
+      case 'stall':
+        // Two toggles, each its own label: a checkbox's name is its words (`contracts/admin-ui.md` §2).
+        return (
+          <div key={key} className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
+              <Checkbox
+                checked={props.stalledFixed === true || filters.stalled}
+                disabled={props.stalledFixed === true}
+                onChange={(event): void => onChange({ stalled: event.target.checked })}
+              />
+              {t('opportunity.list.filter.stalled')}
+            </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
+              <Checkbox
+                checked={filters.overdue}
+                onChange={(event): void => onChange({ overdue: event.target.checked })}
+              />
+              {t('opportunity.list.filter.overdue')}
+            </label>
           </div>
         );
     }

@@ -16,6 +16,8 @@ import {
 import { Button } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { BoardCardFields } from './BoardCardFields.js';
+import { StallBadge } from './StallBadge.js';
+import { OverdueBadge } from './OverdueBadge.js';
 import { errorMessage, moneyLabel } from '../lib/labels.js';
 
 /** One lane as the page holds it: the server's column, plus what the screen knows about it. */
@@ -24,6 +26,11 @@ export interface BoardColumnView {
   /** Every Opportunity in the status that matches the filters — not only the cards shown. */
   count: number;
   valueTotals: OpportunityCurrencyTotal[];
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-033 — how many of the lane's Opportunities that
+   * match the filters are stalled; absent for a status without an idle threshold.
+   */
+  stalledCount?: number | undefined;
   items: OpportunitySummary[];
   hasMore: boolean;
   /** The lane's own read: on its way, there, or failed. */
@@ -181,6 +188,12 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
           />
         </p>
         <BoardCardFields item={item} fields={cardFields} />
+        {item.stall || item.overdue ? (
+          <div className="flex flex-wrap gap-1">
+            {item.stall ? <StallBadge mark={item.stall} statusName={item.status.name} size="short" /> : null}
+            {item.overdue && item.expectedCloseDate ? <OverdueBadge expectedCloseDate={item.expectedCloseDate} /> : null}
+          </div>
+        ) : null}
         {refused > 0 ? (
           <p className="flex items-start gap-1 text-xs font-medium text-destructive">
             <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
@@ -240,6 +253,9 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
               <p className="text-xs text-muted-foreground">
                 {t('board.column.count', { count: column.count })}
               </p>
+              {column.stalledCount ? (
+                <p className="text-xs font-medium text-amber-800">{t('board.column.stalledCount', { count: column.stalledCount })}</p>
+              ) : null}
               {column.valueTotals.map((total) => (
                 <p key={total.currency} className="text-xs font-medium tabular-nums">
                   {moneyLabel(total.total, total.currency)}

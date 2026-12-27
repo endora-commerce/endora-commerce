@@ -587,6 +587,20 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.openCrmWorkflow.keywords',
       weight: 326,
     },
+    {
+      // `specs/224-crm-stalled-opportunities/` FR-034 — the stalled list. In quote-led mode the
+      // list is withdrawn: the board's *Stalled only* toggle stands in (OQ-9, ruled).
+      id: 'open-stalled-opportunities',
+      labelKey: 'actions.openStalledOpportunities.label',
+      descriptionKey: 'actions.openStalledOpportunities.description',
+      icon: 'Hourglass',
+      targetRoute: '/crm/opportunities/stalled',
+      requiredPermission: 'crm:read',
+      keywords: ['crm', 'opportunity', 'stalled', 'idle'],
+      keywordsKey: 'actions.openStalledOpportunities.keywords',
+      weight: 327,
+      whenSetting: { code: 'crm.quote_led_mode', equals: false },
+    },
   ],
   /**
    * The one e-mail this module sends: the reminder of an Event, to the

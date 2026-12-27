@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { StallBadge } from '../components/StallBadge.js';
+import { OverdueBadge } from '../components/OverdueBadge.js';
 import { OpportunityLink } from '../components/OpportunityLink.js';
 import { CircleDollarSign, Plus } from 'lucide-react';
 import {
@@ -64,11 +66,13 @@ import {
   workflowStatusLabel,
 } from '../lib/labels.js';
 import {
+  OPPORTUNITIES_PATH,
   OPPORTUNITY_LIST_SORTS,
   readListFilters,
   readListSort,
   withListFilters,
   withListSort,
+  withOpportunityView,
   withoutOpportunityFilters,
   type ListFilters,
   type OpportunityListSort,
@@ -137,8 +141,19 @@ const PAGE_SIZES = pageSizesUpTo(MAX_PAGE_LIMIT);
  * shared filters over, a filtered list can be reloaded and sent on, and the
  * page restarts from its first page whenever the address changes.
  */
-export function OpportunitiesList(): ReactNode {
+export interface OpportunitiesListProps {
+  /**
+   * `specs/224-crm-stalled-opportunities/` — the stalled route: *Stalled only* fixed on, under
+   * the heading *Stalled opportunities*. Switching to the board leads to the Opportunities page
+   * with the toggle carried in its address.
+   */
+  stalledOnly?: boolean;
+}
+
+export function OpportunitiesList(props: OpportunitiesListProps = {}): ReactNode {
+  const { stalledOnly = false } = props;
   const t = useTranslation('crm');
+  const navigate = useNavigate();
   /** Where focus returns after *Clear filters* in the empty state (WCAG 2.4.3). */
   const searchRef = useRef<HTMLInputElement>(null);
   const tCore = useTranslation('core');
@@ -150,8 +165,13 @@ export function OpportunitiesList(): ReactNode {
   const { address, params: addressParams, update, setView } = useOpportunityAddress();
   const filters = useMemo<Filters>(() => {
     const read = readListFilters(addressParams);
-    return { ...read.shared, state: read.state, statusCode: read.statusCode };
-  }, [addressParams]);
+    return {
+      ...read.shared,
+      ...(stalledOnly ? { stalled: true } : {}),
+      state: read.state,
+      statusCode: read.statusCode,
+    };
+  }, [addressParams, stalledOnly]);
   const sort = readListSort(addressParams);
   const customFilters = useMemo<CustomFieldFilters>(
     () => readCustomFieldFilterParams(addressParams),
@@ -343,9 +363,13 @@ export function OpportunitiesList(): ReactNode {
       id: 'status',
       header: t('opportunity.list.col.status'),
       render: (row) => (
-        <Badge className="font-medium" style={statusBadgeStyle(row.status.color)}>
-          {row.status.name}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge className="font-medium" style={statusBadgeStyle(row.status.color)}>
+            {row.status.name}
+          </Badge>
+          {row.stall ? <StallBadge mark={row.stall} statusName={row.status.name} /> : null}
+          {row.overdue && row.expectedCloseDate ? <OverdueBadge expectedCloseDate={row.expectedCloseDate} /> : null}
+        </div>
       ),
     },
     {
@@ -418,10 +442,21 @@ export function OpportunitiesList(): ReactNode {
 
   return (
     <ListPage
-      title={t('opportunity.list.title')}
+      title={stalledOnly ? t('opportunity.stalled.title') : t('opportunity.list.title')}
       actions={
         <>
-          <ViewModeToggle mode="list" onChange={setView} />
+          <ViewModeToggle
+            mode="list"
+            onChange={
+              stalledOnly
+                ? (view): void => {
+                    const next = withOpportunityView(addressParams, view);
+                    next.set('stalled', 'true');
+                    navigate(`${OPPORTUNITIES_PATH}?${next.toString()}`);
+                  }
+                : setView
+            }
+          />
           {/* With nothing listed the empty state carries the one action; two
               filled buttons for the same thing would compete. */}
           {canWrite && (rows.length > 0 || filtered || !loaded) ? newOpportunity : null}
@@ -484,6 +519,7 @@ export function OpportunitiesList(): ReactNode {
                   onChange={change}
                   only={LIST_PRIMARY_FILTERS}
                   placement="toolbar"
+                  stalledFixed={stalledOnly}
                 />
               </>
             }

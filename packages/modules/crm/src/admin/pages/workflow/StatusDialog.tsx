@@ -67,6 +67,24 @@ function cleanNames(names: Record<string, string>): Record<string, string> {
   );
 }
 
+/** The threshold's and the probability's bounds (`contracts/admin-api.md` §2). */
+const THRESHOLD_MIN = 1;
+const THRESHOLD_MAX = 365;
+const PROBABILITY_MIN = 0;
+const PROBABILITY_MAX = 100;
+
+/**
+ * A typed whole number within `[min, max]`; `null` for an empty field; `undefined` for anything
+ * else, which the dialog refuses before the server does.
+ */
+function wholeNumber(text: string, min: number, max: number): number | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const value = Number(trimmed);
+  return value >= min && value <= max ? value : undefined;
+}
+
 function sameNames(a: Record<string, string>, b: Record<string, string>): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const key of keys) if ((a[key] ?? '') !== (b[key] ?? '')) return false;
@@ -102,6 +120,11 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
     quoteLed || status?.kind === 'closed' ? [...KINDS, 'closed'] : KINDS;
   const [isInitial, setIsInitial] = useState(status?.isInitial ?? false);
   const [color, setColor] = useState(status?.color ?? DEFAULT_COLOR);
+  // `specs/224-crm-stalled-opportunities/` FR-010, FR-014 — on an open status only.
+  const [threshold, setThreshold] = useState(status?.stallThresholdDays?.toString() ?? '');
+  const [probability, setProbability] = useState(status?.winProbability?.toString() ?? '');
+  const [thresholdError, setThresholdError] = useState<string | null>(null);
+  const [probabilityError, setProbabilityError] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -144,7 +167,13 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
     setNameError(nextNameError);
     if (nextCodeError) refuseCode(nextCodeError);
     else setCodeError(null);
-    if (nextCodeError || nextNameError) return;
+    // A closed kind carries neither: the fields are gone, and the server clears both (FR-013).
+    const open = kind === 'open';
+    const thresholdDays = open ? wholeNumber(threshold, THRESHOLD_MIN, THRESHOLD_MAX) : null;
+    const winProbability = open ? wholeNumber(probability, PROBABILITY_MIN, PROBABILITY_MAX) : null;
+    setThresholdError(thresholdDays === undefined ? t('workflow.error.stallThresholdDays') : null);
+    setProbabilityError(winProbability === undefined ? t('workflow.error.winProbability') : null);
+    if (nextCodeError || nextNameError || thresholdDays === undefined || winProbability === undefined) return;
     const cleanedNames = cleanNames(names);
 
     let payload: StatusDialogSubmit;
@@ -159,6 +188,8 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
           weight: props.nextWeight,
           color,
           ...(isInitial ? { isInitial: true } : {}),
+          ...(open && thresholdDays !== null ? { stallThresholdDays: thresholdDays } : {}),
+          ...(open && winProbability !== null ? { winProbability } : {}),
         },
       };
     } else {
@@ -168,6 +199,8 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
       if (kind !== status.kind) body.kind = kind;
       if (isInitial && !status.isInitial) body.isInitial = true;
       if (color.toLowerCase() !== status.color.toLowerCase()) body.color = color;
+      if (open && thresholdDays !== (status.stallThresholdDays ?? null)) body.stallThresholdDays = thresholdDays;
+      if (open && winProbability !== (status.winProbability ?? null)) body.winProbability = winProbability;
       if (Object.keys(body).length === 0) {
         onClose();
         return;
@@ -280,6 +313,45 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
             {t('workflow.field.kindHint')}
           </p>
         </div>
+
+        {kind === 'open' ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor={`${fieldId}-threshold`}>{t('workflow.field.stallThresholdDays')}</Label>
+              <Input
+                id={`${fieldId}-threshold`}
+                inputMode="numeric"
+                value={threshold}
+                aria-invalid={thresholdError !== null}
+                aria-describedby={`${fieldId}-threshold-hint`}
+                onChange={(event): void => setThreshold(event.target.value)}
+              />
+              <p
+                id={`${fieldId}-threshold-hint`}
+                className={thresholdError ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
+              >
+                {thresholdError ?? t('workflow.field.stallThresholdHint')}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={`${fieldId}-probability`}>{t('workflow.field.winProbability')}</Label>
+              <Input
+                id={`${fieldId}-probability`}
+                inputMode="numeric"
+                value={probability}
+                aria-invalid={probabilityError !== null}
+                aria-describedby={`${fieldId}-probability-hint`}
+                onChange={(event): void => setProbability(event.target.value)}
+              />
+              <p
+                id={`${fieldId}-probability-hint`}
+                className={probabilityError ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
+              >
+                {probabilityError ?? t('workflow.field.winProbabilityHint')}
+              </p>
+            </div>
+          </div>
+        ) : null}
 
         <div className="space-y-1">
           <label className="flex items-center gap-2 text-sm">

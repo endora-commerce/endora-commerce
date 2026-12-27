@@ -9,3 +9,4 @@ Stalled CRM opportunities (#381). New, all optional so earlier answers still par
 - `OpportunitySummarySchema` carries `stall` (`OpportunityStallMarkSchema`: `enteredAt`, `thresholdDays`, `stalledSince`) while an opportunity is stalled, and `overdue: true` while its expected close date has passed.
 - `OpportunityListQuerySchema` and `OpportunityBoardQuerySchema` take `stalled` and `overdue` (`'true'` / `'false'`, parsed to booleans). Their `createdFrom` / `createdTo` now name days of the reporting time zone.
 - `OpportunityBoardColumnSchema` carries `stalledCount` for a status with an idle threshold.
+- `KnownIconNameSchema` accepts `Hourglass`.
