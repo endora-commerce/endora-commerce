@@ -61,11 +61,13 @@ import { AvailabilityNotification } from './entities/availability-notification.e
 import { InventoryThreshold } from './entities/inventory-threshold.entity.js';
 import { ProductWarehouseLowStockThreshold } from './entities/product-warehouse-low-stock-threshold.entity.js';
 import { StockAllocation } from './entities/stock-allocation.entity.js';
+import { PerVariantProduct } from './entities/product-stock-mode.entity.js';
 import { StockLevel } from './entities/stock-level.entity.js';
 import { WarehouseChannelAssignment } from './entities/warehouse-channel-assignment.entity.js';
 import { Warehouse } from './entities/warehouse.entity.js';
 import { StockSync } from './entities/stock-sync.entity.js';
 import { StockSyncItem } from './entities/stock-sync-item.entity.js';
+import { retireDeletedVariants } from './services/retired-variants.js';
 
 /**
  * `inventory` — three capabilities the test harness never had (feature 072,
@@ -441,6 +443,22 @@ export function registerModule(ctx: ModuleContext): void {
     await handle().lowStockAlertService.handleAdjusted(payload as AdjustedPayload);
   });
 
+  ctx.subscribe('inventory.product_stock_shared.v1', async (payload) => {
+    await handle().availabilityWorker.handleProductStockShared(payload as { productId: string });
+  });
+
+  /**
+   * Issue #3558 — a deleted variant's stock counts nowhere. `catalog` says that a product's
+   * variants changed, not which: the ones it still has are asked for, so an event that was lost is
+   * made good by the next.
+   */
+  ctx.subscribe('product.updated.v1', async (payload) => {
+    const { productId, changedFields } = payload as { productId: string; changedFields?: readonly string[] };
+    if (!changedFields?.includes('variants')) return;
+    const { emFactory } = ctx.cradle<InventoryCradle>();
+    await retireDeletedVariants(emFactory, lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'), productId);
+  });
+
   ctx.subscribe('settings.value_changed', async (payload) => {
     await handle().thresholdSettingsMirror?.onSettingChanged(
       payload as SettingsValueChangedPayload,
@@ -600,6 +618,7 @@ export const entities = [
   StockLevel,
   WarehouseChannelAssignment,
   Warehouse,
+  PerVariantProduct,
   StockSync,
   StockSyncItem,
 ];

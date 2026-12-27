@@ -148,6 +148,36 @@ export const stockDisplayBandSchema = z.enum([
 ]);
 export type StockDisplayBand = z.infer<typeof stockDisplayBandSchema>;
 
+export const productStockModeSchema = z.enum(['shared', 'per_variant']);
+export type ProductStockMode = z.infer<typeof productStockModeSchema>;
+
+/**
+ * `POST /api/v1/admin/inventory/products/:productId/share-stock` — the product's stock serves all
+ * its variants again. `levels` is what the product has now, for all variants together: the
+ * quantity stored on the product may be out of date, so a warehouse left out gets 0.
+ */
+export const shareProductStockRequestSchema = z.object({
+  levels: z
+    .array(z.object({ warehouseId: uuidSchema, onHand: z.number().int().nonnegative() }))
+    .max(1000)
+    .refine((levels) => new Set(levels.map((level) => level.warehouseId.toLowerCase())).size === levels.length, {
+      message: 'A warehouse is named twice.',
+    }),
+});
+export type ShareProductStockRequest = z.infer<typeof shareProductStockRequestSchema>;
+
+export const shareProductStockResponseSchema = z.object({
+  data: z.object({
+    productId: uuidSchema,
+    stockMode: productStockModeSchema,
+    /** False when the variants shared the product's stock already. */
+    changed: z.boolean(),
+    /** Warehouses with stock of the product that `levels` left out: they now count 0. */
+    zeroedWarehouses: z.array(z.object({ id: uuidSchema, code: z.string(), name: z.string() })),
+  }),
+});
+export type ShareProductStockResponse = z.infer<typeof shareProductStockResponseSchema>;
+
 export const stockLevelRowSchema = z.object({
   productId: uuidSchema,
   productSku: z.string(),
@@ -172,6 +202,11 @@ export const stockLevelRowSchema = z.object({
     }),
   ),
   cumulativeOnHand: z.number().int().nonnegative(),
+  /**
+   * Issue #3558 — `shared`: the product's own stock serves all its variants. `per_variant`: each
+   * variant has its own, and a quantity set for the product itself does not count.
+   */
+  stockMode: productStockModeSchema.optional(),
   displayBand: stockDisplayBandSchema,
   isLowStock: z.boolean(),
   isOutOfStock: z.boolean(),
@@ -564,6 +599,12 @@ export interface StockLevelRecord {
   warehouseId: string;
   onHand: number;
   reserved: number;
+  /**
+   * Whether the row's `onHand` counts (issue #3558): the product's own row while its variants share
+   * the product's stock, a variant's row once the product counts per variant. Never the row of a
+   * deleted variant. Answered by `listStockForProducts`.
+   */
+  counted?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -723,8 +764,9 @@ export interface StockLevelImportRow {
 /**
  * Container name: `inventoryStockImportPort`. Owner: `inventory`.
  *
- * All-or-nothing per call, one audit row — the same contract `catalog`'s bulk
- * import port carries, and for the same reason. With `inventory` off the call answers 503
+ * Every row that can be stored is, in one transaction with one audit row; `errors` names the
+ * others by their index in `rows` (issue #3558). Before that one bad row refused the whole call,
+ * so a caller that read `errors` as "nothing was stored" has to read `imported`. With `inventory` off the call answers 503
  * `MODULE_DISABLED`; the caller is expected to decide presence before offering
  * the surface at all.
  */

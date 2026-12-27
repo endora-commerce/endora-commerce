@@ -11,6 +11,7 @@ import { backInStockNames } from './back-in-stock-names.js';
 import { sendBackInStockEmail } from './back-in-stock-email.js';
 import type { InventoryTemplateEmailPort } from './low-stock-alert-service.js';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { countedRows, productStockMode } from './stock-scope.js';
 
 export interface AdjustedPayload {
   productId: string;
@@ -71,6 +72,8 @@ export class AvailabilityWorker {
   async dispatchForStockIncrease(input: {
     productId: string;
     variantId?: string | null;
+    /** Everybody waiting for the product, whichever variant they named (issue #3558). */
+    everyVariant?: boolean;
   }): Promise<{ notified: number }> {
     // command-coverage-ignore: background restock fan-out — flips subscriptions to
     // 'notified' as it sends, delivery bookkeeping (not an audited domain write).
@@ -94,7 +97,9 @@ export class AvailabilityWorker {
       status: 'queued',
       notifiedAt: null,
     };
-    if (input.variantId === undefined || input.variantId === null) {
+    if (input.everyVariant) {
+      // No condition on the variant.
+    } else if (input.variantId === undefined || input.variantId === null) {
       where['variantId'] = null;
     } else {
       where['variantId'] = input.variantId;
@@ -150,7 +155,7 @@ export class AvailabilityWorker {
           languageCode: sub.languageCode ?? null,
           meta: {
             productId: input.productId,
-            variantId: input.variantId ?? null,
+            variantId: sub.variantId ?? null,
             notificationId: sub.id,
           },
         },
@@ -168,8 +173,8 @@ export class AvailabilityWorker {
 
   /**
    * `inventory.adjusted.v1` — fan out only when cumulative on-hand across all
-   * warehouses crossed from 0 to > 0 for the (product, variant) pair, not on
-   * every `stock_levels` row tweak.
+   * warehouses crossed from 0 to > 0 for the stock the variant uses, its own or
+   * the product's, not on every `stock_levels` row tweak.
    *
    * The subscription lives in this module's `backend.ts` and goes through
    * `ctx.subscribe`, so a switched-off `inventory` sends no back-in-stock mail
@@ -181,22 +186,37 @@ export class AvailabilityWorker {
     // `em.execute`, not `em.getKnex()`: a knex handle takes its own pooled
     // connection, so a caller that raised this event from inside a transaction
     // would have the sum answered from outside it (issue #207).
-    const variantClause =
-      payload.variantId === null ? 'variant_id is null' : 'variant_id = ?';
-    const variantParams = payload.variantId === null ? [] : [payload.variantId];
-    const sumRows = (await em.execute(
-      `select sum(on_hand) as on_hand
-         from stock_levels
-        where product_id = ? and ${variantClause}`,
-      [payload.productId, ...variantParams],
-    )) as Array<{ on_hand: string | null }>;
-    const cumulativeAfter = Number(sumRows[0]?.on_hand ?? 0);
-    const cumulativeBefore = cumulativeAfter - (payload.after - payload.before);
-    if (cumulativeBefore > 0 || cumulativeAfter <= 0) return;
+    const perVariant = (await productStockMode(em, payload.productId)) === 'per_variant';
+    // Issue #3558 — a quantity that does not count puts nothing back in stock.
+    if (perVariant !== (payload.variantId !== null)) return;
+    const crossed = async (variantId: string | null): Promise<boolean> => {
+      const sumRows = (await em.execute(
+        `select sum(on_hand) as on_hand from stock_levels sl
+          where product_id = ? and ${countedRows('sl')}${variantId ? ' and variant_id = ?' : ''}`,
+        [payload.productId, ...(variantId ? [variantId] : [])],
+      )) as Array<{ on_hand: string | null }>;
+      const cumulativeAfter = Number(sumRows[0]?.on_hand ?? 0);
+      return cumulativeAfter > 0 && cumulativeAfter - (payload.after - payload.before) <= 0;
+    };
+    if (!perVariant) {
+      // The variants share this stock: whoever waits for any of them can have it now.
+      if (await crossed(null)) await this.dispatchForStockIncrease({ productId: payload.productId, everyVariant: true });
+      return;
+    }
+    if (await crossed(payload.variantId)) {
+      await this.dispatchForStockIncrease({ productId: payload.productId, variantId: payload.variantId });
+    }
+    // Who asked about the product and named no variant waits for the first variant to come back.
+    if (await crossed(null)) await this.dispatchForStockIncrease({ productId: payload.productId, variantId: null });
+  }
 
-    await this.dispatchForStockIncrease({
-      productId: payload.productId,
-      variantId: payload.variantId,
-    });
+  /** `inventory.product_stock_shared.v1` — the product's own stock serves its variants again. */
+  async handleProductStockShared(payload: { productId: string }): Promise<void> {
+    const rows = (await this.emFactory().execute(
+      `select sum(on_hand) as on_hand from stock_levels sl where product_id = ? and ${countedRows('sl')}`,
+      [payload.productId],
+    )) as Array<{ on_hand: string | null }>;
+    if (Number(rows[0]?.on_hand ?? 0) <= 0) return;
+    await this.dispatchForStockIncrease({ productId: payload.productId, everyVariant: true });
   }
 }

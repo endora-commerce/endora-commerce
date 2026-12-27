@@ -432,6 +432,7 @@
   "inventoryTab.error.save": "Save failed.",
   "inventoryTab.success.save": "Stock in {warehouse} set to {value}.",
   "inventoryTab.summary.line": "Cumulative on hand: {onHand} · Active warehouses: {warehouses}",
+  "inventoryTab.perVariant": "Stock of this product is counted per variant. The figures below are the totals of its variants. For now a variant’s stock can be changed with the stock import or the API.",
   "inventoryTab.table.title": "Stock by warehouse",
   "inventoryTab.column.warehouse": "Warehouse",
   "inventoryTab.column.code": "Code",
