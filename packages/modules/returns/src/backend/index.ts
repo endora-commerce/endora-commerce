@@ -108,6 +108,8 @@ import {
   createGuestRetentionReader,
 } from './services/guest/guest-erasure.js';
 import { trackingUrlOf } from './services/notifications/customer-message.js';
+import { createDebitNoteEmail } from './services/debit-note-email.js';
+import { ReturnCaseScope } from './services/return-case-scope.js';
 import { ReturnsNotificationDispatch, type ReturnsNotificationJob } from './services/notifications/dispatch.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
 import { createNotificationStore } from './services/notifications/store.js';
@@ -474,6 +476,13 @@ export function registerModule(ctx: ModuleContext): void {
             // 181 FR-051 — a guest case's bell reaches only unrestricted administrators;
             // `organizations` is a binding dependency and `nonDeactivatable`.
             tenantScope: lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort'),
+          }),
+          // Issue #3513 — `invoices` is asked first, never caught as a refusal (`degrades-without`).
+          debitNoteEmail: createDebitNoteEmail({
+            debitNote: lazyPort<DebitNotePort>(ctx, 'debitNotePort'),
+            available: () => effectiveState.isPresent('invoices'),
+            orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+            scope: new ReturnCaseScope(lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort')),
           }),
           guestLinks: returnsGuestLinks,
           // 181 FR-050 — "{name} (guest)" in the e-mail's language, any enabled
