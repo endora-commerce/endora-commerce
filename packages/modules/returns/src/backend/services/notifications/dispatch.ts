@@ -77,6 +77,8 @@ export interface NotificationStatement {
   readonly orderNumber: string;
   readonly wholeOrder: boolean;
   readonly lines: ReadonlyArray<{ productName: string; quantity: number }>;
+  /** The account number sent with it was no valid one and was not kept. */
+  readonly refundAccountRejected: boolean;
   /** The end of the statutory period as it stood; `null` = it had not started. */
   readonly periodEndsAt: Date | null;
   readonly acknowledgementSentAt: Date | null;
@@ -616,6 +618,7 @@ export class ReturnsNotificationDispatch {
       wholeOrder: statement.wholeOrder ? 'yes' : '',
       partOfOrder: statement.wholeOrder ? '' : 'yes',
       withdrawnItems: productList(statement.lines),
+      refundAccountRejected: statement.refundAccountRejected ? 'yes' : '',
       confirmationEmail: to.stated,
       caseReference: caseReference(rc),
       caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),

@@ -51,6 +51,7 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | administrator | Oznaczenie, że przyjęcia przesyłki zwrotu odmówiono i towar nie został doręczony, albo usunięcie oznaczenia, przed rozliczeniem (zob. *Odmowa przyjęcia przesyłki*) |
 | `POST /api/v1/admin/returns/:id/debit-note` | administrator (`returns:write`) | Wystawienie noty księgowej odszkodowania rozliczonej sprawy, której wystawienie się nie udało albo która czekała na moduł `invoices` (zob. *Opłata albo odszkodowanie potrącone na pozycji zwrotu*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | administrator | Zapisanie / wycofanie zgody konsumenta na inne rozliczenie niż zwrot pieniędzy (zob. *Odstąpienie konsumenta od umowy*) |
+| `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | administrator (`returns:write`) | Odczyt pełnego numeru rachunku, na który trafi zwrot pieniędzy dla konsumenta / zapisanie go, ze zgodą na przelew lub bez niej / usunięcie obu (zob. *Rachunek do zwrotu pieniędzy*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | administrator | Lista / dodanie komentarza (widoczność i powiadomienie; zob. *Powiadomienia*) |
 | `GET /api/v1/admin/returns/notification-health` | administrator | Gdzie wiadomość o nowym zgłoszeniu nie trafia do nikogo (zob. *Powiadomienia*) |
 | `GET\|POST /api/v1/admin/returns/:id/shipments` + `/:shipmentId/receive` | administrator | Przesyłki zwrotne |
@@ -1022,11 +1023,44 @@ kolejnym wydaniu.
   bez zgody sklepu. Operator nadal może to zrobić, na przykład na prośbę klienta, a e-mail mówi wtedy,
   że anulował je sklep.
 - **Dane osobowe.** Usunięcie danych osobowych klienta czyści imię, nazwisko i adres e-mail w
-  oświadczeniu. Reszta zostaje jako dowód sklepu.
+  oświadczeniu oraz numer rachunku do zwrotu pieniędzy. Reszta zostaje jako dowód sklepu.
 - **Wyłączenie `returns.enabled`** usuwa tę funkcję razem z modułem. Sklep, który sprzedaje
   konsumentom przez internet, musi ją wtedy zapewnić w inny sposób.
 
 14-dniowy termin zwrotu płatności pojawi się w kolejnym wydaniu.
+
+### Rachunek do zwrotu pieniędzy {#refund-account}
+
+Płatność konsumenta wraca tą samą drogą, chyba że konsument wyraźnie zgodził się na inną
+(dyrektywa 2011/83 art. 13 ust. 1). Niektóre płatności nie mogą wrócić tą samą drogą. Formularz
+odstąpienia może więc poprosić o numer rachunku bankowego i o zgodę na zwrot przelewem:
+
+| Zamówienie opłacono | Formularz prosi o |
+| --- | --- |
+| Przelewem | Numer rachunku; zgoda nie jest potrzebna |
+| Za pobraniem albo przez bramkę, która nie obsługuje zwrotów | Numer rachunku i zgodę |
+| Przez bramkę, która obsługuje zwroty, albo z limitu kredytowego | Nic |
+
+Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
+/api/v1/orders/:orderId/withdrawal` podaje to w `refundDetails`.
+
+- **Nic z tego nie wstrzymuje odstąpienia.** Oba pola są nieobowiązkowe. Nieprawidłowy numer nie
+  jest zapisywany; odstąpienie jest przyjęte, a odpowiedź i e-mail z potwierdzeniem mówią, że numeru
+  nie zapisano i że klient powinien skontaktować się ze sklepem.
+- **Jaki numer jest prawidłowy.** IBAN z dowolnego kraju, sprawdzany po cyfrach kontrolnych, albo
+  polski numer z 26 cyfr.
+- **To, co klient poda e-mailem lub telefonicznie,** operator z uprawnieniem `returns:write` zapisuje
+  w panelu **Odstąpienie konsumenta od umowy** w szczegółach sprawy: numer i, jeśli klient jej
+  udzielił, zgodę z datą i dowodem. Zgoda dotyczy numeru, dla którego jej udzielono: inny numer bez
+  nowej zgody jej nie ma, a **Usuń numer i zgodę** usuwa oba. Zamknięta sprawa przyjmuje numer tylko
+  wtedy, gdy rozliczono ją zwrotem pieniędzy.
+- **Kto widzi numer.** Każdy, kto może czytać sprawę, oraz klient widzą kraj i cztery ostatnie znaki.
+  **Pokaż cały numer** wymaga `returns:write`, a dziennik audytu zapisuje, kto i w której sprawie go
+  odczytał. Współpracownik klienta nie widzi ani numeru, ani zgody.
+- **Jak długo jest przechowywany.** Numer jest usuwany 30 dni po zamknięciu sprawy i wykonaniu
+  zwrotu, licząc od późniejszego z tych zdarzeń. Dopóki zwrot czeka na ręczną wypłatę albo się nie
+  powiódł, numer zostaje. Informacja, kiedy i jak udzielono zgody, zostaje w sprawie. Dowodem przelewu
+  jest wyciąg bankowy sklepu, a nie ten numer.
 
 ## Produkty podlegające zwrotowi
 
@@ -1106,6 +1140,10 @@ czy podano notatkę, nigdy samą notatkę. Złożenie sprawy (`return_case.creat
 zmiana klauzuli są zapisywane bez tekstu klienta i klauzuli. Usunięcie danych konta
 (`return_case.erase_personal_data`) zapisuje liczbę spraw i plików oraz nazwy usuniętych pól.
 
+Rachunek do zwrotu pieniędzy dla konsumenta (`return_case.refund_account.record`, `.clear` i
+`.read`) zapisuje, czy numer jest i czy jest inny niż poprzednio oraz kiedy i jak udzielono zgody:
+nigdy numeru ani dowodu zgody. `trigger` mówi, czy usunął go operator, czy minął czas przechowywania.
+
 Czynności gościa są zapisywane z `by: 'guest'` i bez wykonawcy: złożenie sprawy
 (`return_case.create`, z identyfikatorem sesji gościa), komentarz przez link do śledzenia
 (`return_case.comment.add_by_guest`, z długością komentarza, nigdy z jego treścią) i plik
@@ -1146,6 +1184,8 @@ importy wnętrza innych modułów:
 - `PaymentRefundPort` (payments) — wykonanie zwrotu, odpowiedź `pending_manual`, gdy nie ma
   integracji z operatorem płatności, albo odmowa, gdy bramka, która przyjęła płatność, jest
   wyłączona.
+- `PaymentRefundRouteReadPort` (payments) — jak można zwrócić płatność za zamówienie, na potrzeby
+  formularza odstąpienia; pytany tylko wtedy, gdy moduł płatności jest włączony.
 - `CorrectiveInvoicePort` (invoices) — utworzenie faktury `correction` albo odpowiedź, że korekta nie
   jest potrzebna, bo zamówienie nie ma faktury. Odstąpienie konsumenta zamykające zamówienie
   podaje też zwracaną dostawę i dopłatę (`charges`).
@@ -1261,6 +1301,10 @@ Migracja `20261226T082347_returns_settlement_decision.ts` dodaje `return_cases.s
 `settlement_decided_at`, `null` dla każdej istniejącej sprawy, oraz `filed_before_decisions`, `true`
 dla spraw do zamówień otwartych w chwili aktualizacji (zob. *Rozliczenie rozpoczęte i niedokończone*).
 Jej wycofanie usuwa trzy kolumny: najpierw dokończ otwarte rozliczenia.
+
+Migracja `20261227T180000_returns_refund_account.ts` dodaje `return_cases.refund_account_number`,
+`refund_account_rejected` i kolumny `refund_method_consent_*`, wszystkie `null` dla istniejących spraw
+(zob. *Rachunek do zwrotu pieniędzy*). Jej wycofanie usuwa je razem z zapisanymi numerami i zgodami.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

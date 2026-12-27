@@ -187,6 +187,11 @@ oświadczy przy zwrocie towaru, co się z nim stało: że go wykonano, z numerem
 (`stateNotMade`, `payment.refund_stated_not_made`). To drugie nie jest przyjmowane, dopóki operator
 płatności zgłasza zwrot, który może być właśnie tym.
 
+`paymentRefundRouteReadPort` podaje, jak można zwrócić płatność za zamówienie, więc odstąpienie
+konsumenta prosi o numer rachunku tylko wtedy, gdy zwrot go potrzebuje: tą samą drogą (bramka, która
+obsługuje zwroty, także wyłączona, albo limit kredytowy), przelewem albo wcale tą drogą (płatność za
+pobraniem, bramka bez zwrotów).
+
 Do niczego z tego nie jest potrzebny moduł bramki. Gdy jest wyłączony lub odinstalowany, zwrot już
 wykonany nadal jest odczytywany z zapisu. Oczekujący zwrot odinstalowanej bramki pozostaje oczekujący i nie
 trafia do rozliczenia ręcznego, gdzie można by go wypłacić drugi raz.

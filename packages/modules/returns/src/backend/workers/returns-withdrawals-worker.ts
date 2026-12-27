@@ -8,7 +8,7 @@ import { runReturnsPasses, type ReturnsMaintenanceJobDeps, type ReturnsMaintenan
  * withdrawal needs within hours rather than days, so not the daily `returns-maintenance` tick.
  * Its passes run as that clock's do ({@link runReturnsPasses}): presence first, the probe outside
  * any scope, each pass in the system scope with its own reason, a failure logged and retried by
- * the next tick. Today it has one: the acknowledgements that did not go out.
+ * the next tick: the acknowledgements that did not go out, and the account numbers no refund needs.
  */
 
 export const RETURNS_WITHDRAWALS_QUEUE = 'returns-withdrawals';
@@ -16,6 +16,7 @@ export const RETURNS_WITHDRAWALS_SCHEDULER_ID = RETURNS_WITHDRAWALS_QUEUE;
 export const RETURNS_WITHDRAWALS_EVERY_MS = 60 * 60_000;
 
 export const RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON = 'returns: send again the acknowledgements of withdrawals that did not go out';
+export const RETURNS_REFUND_ACCOUNT_SCOPE_REASON = 'returns: clear the account numbers no refund needs any more';
 
 export type ReturnsWithdrawalsJobData = Record<string, never>;
 

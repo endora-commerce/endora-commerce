@@ -39,8 +39,10 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
       };
     },
     async loadStatement(returnCaseId) {
-      const row = await emFactory().findOne(ReturnWithdrawalStatement, { returnCaseId });
+      const em = emFactory();
+      const row = await em.findOne(ReturnWithdrawalStatement, { returnCaseId });
       if (!row) return null;
+      const rc = await em.findOne(ReturnCase, { id: returnCaseId });
       return {
         id: row.id,
         submittedAt: row.submittedAt,
@@ -49,6 +51,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         orderNumber: row.orderNumber,
         wholeOrder: row.scope === 'whole_order',
         lines: row.lines,
+        refundAccountRejected: rc?.refundAccountRejected === true,
         periodEndsAt: row.periodEndsAt ?? null,
         acknowledgementSentAt: row.acknowledgementSentAt ?? null,
       };

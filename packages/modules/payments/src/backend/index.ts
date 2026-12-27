@@ -15,6 +15,7 @@ import type {
   PaymentReferencePort,
   PaymentRefundPort,
   PaymentRefundRecordReadPort,
+  PaymentRefundRouteReadPort,
   ReceivePaymentPort,
 } from '@endora-commerce/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -35,6 +36,7 @@ import {
 } from './services/receive-payment-handler.js';
 import { PaymentService } from './services/payment-service.js';
 import { PaymentRetryService } from './services/payment-retry-service.js';
+import { PaymentRefundRouteReadService } from './services/payment-refund-route-read-port.js';
 import { PaymentRefundRecordReadService } from './services/payment-refund-record-read-port.js';
 import { PaymentReadService } from './services/payment-read-port.js';
 import { PaymentReferenceService } from './services/payment-reference-port.js';
@@ -236,6 +238,20 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
             new PaymentRefundLedger(emFactory, () => ctx.cradle<PaymentsCradle>().commandBus),
+          ),
+      )
+      .singleton(),
+  );
+
+  // Issue #905 — how an order's payment can be given back.
+  ctx.di.providePort<PaymentRefundRouteReadPort>(
+    'paymentRefundRouteReadPort',
+    ctx
+      .asFunction(
+        () =>
+          new PaymentRefundRouteReadService(
+            lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
           ),
       )
       .singleton(),

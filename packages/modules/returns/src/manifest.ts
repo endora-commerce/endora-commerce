@@ -280,6 +280,19 @@ export const manifest = defineModuleManifest({
     },
     {
       moduleId: 'payments',
+      name: 'paymentRefundRouteReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the withdrawal form asks every consumer for a bank account number and for the consent to a ' +
+        'refund by transfer; both are optional, and the withdrawal goes through without them',
+      reason:
+        'Issue #905 — the form asks for them only where the payment cannot be given back the way it ' +
+        "came. Asked only while `effectiveState.isPresent('payments')`; a failed read is logged and " +
+        'answers as an absent owner does, because nothing about the refund may hold a withdrawal ' +
+        'back. A `lazyPort` forward; no table of that owner is referenced.',
+    },
+    {
+      moduleId: 'payments',
       name: 'paymentRefundRecordReadPort',
       kind: 'degrades-without',
       whenAbsent:
@@ -482,6 +495,7 @@ export const manifest = defineModuleManifest({
         variable('wholeOrder', 'The whole order ("yes" or empty)', 'yes'),
         variable('partOfOrder', 'A part of the order ("yes" or empty)', ''),
         variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('refundAccountRejected', 'The bank account number sent was not valid and was not kept ("yes" or empty)', ''),
         variable('confirmationEmail', 'E-mail address on the statement', 'ewa@example.com'),
         variable('caseReference', 'Case reference', '#3F9A21C0'),
         variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),

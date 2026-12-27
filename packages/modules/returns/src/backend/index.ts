@@ -29,6 +29,7 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
+  PaymentRefundRouteReadPort,
   UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
@@ -134,9 +135,13 @@ import {
   RETURNS_MERGE_PARTICIPATION_KEY,
   ReturnsOrganizationMergeParticipant,
 } from './merge/organization-merge-participant.js';
+import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
+import { ReturnRefundAccountService } from './services/return-refund-account-service.js';
+import { refundDetailsAsked } from './services/refund-details-asked.js';
 import { WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
 import {
   RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON,
+  RETURNS_REFUND_ACCOUNT_SCOPE_REASON,
   startReturnsWithdrawals,
   type ReturnsWithdrawalsJobDeps,
 } from './workers/returns-withdrawals-worker.js';
@@ -381,6 +386,11 @@ export function registerModule(ctx: ModuleContext): void {
           enqueueNotification: enqueueAfterCommit(ctx, () => cradle().returnsNotificationProducer),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+          refundDetails: refundDetailsAsked({
+            isPresent: () => effectiveState.isPresent('payments'),
+            routes: lazyPort<PaymentRefundRouteReadPort>(ctx, 'paymentRefundRouteReadPort'),
+            log: ctx.log,
+          }),
           // 180 phase B — a no-order line's product (R-17) and the attachments' bytes
           // (R-12). Both owners are non-deactivatable.
           catalog: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
@@ -590,7 +600,12 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
     returnsWithdrawalsDeps: ctx
-      .asFunction(({ emFactory, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsWithdrawalsJobDeps => {
+      .asFunction(({ emFactory, commandBus, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsWithdrawalsJobDeps => {
+        const refundAccounts = new ReturnRefundAccountService({
+          emFactory,
+          commandBus,
+          graphService: new ReturnStatusGraphService(emFactory, commandBus),
+        });
         const acknowledgements = new WithdrawalAcknowledgementService({
           emFactory,
           acknowledge: (returnCaseId) => returnsNotificationDispatch.acknowledge(returnCaseId),
@@ -604,6 +619,11 @@ export function registerModule(ctx: ModuleContext): void {
               scopeReason: RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON,
               hasWork: (now) => acknowledgements.hasUnsent(now),
               run: (now) => acknowledgements.resend(now),
+            },
+            {
+              scopeReason: RETURNS_REFUND_ACCOUNT_SCOPE_REASON,
+              hasWork: (now) => refundAccounts.hasExpired(now),
+              run: (now) => refundAccounts.clearExpired(now),
             },
           ],
           log: ctx.log,

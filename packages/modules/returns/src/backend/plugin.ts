@@ -15,6 +15,7 @@ import type {
   OrganizationDetailsPort,
   OrganizationPermissionPort,
   PaymentRefundPort,
+  RefundDetailsAsked,
 } from '@endora-commerce/contracts';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -33,6 +34,7 @@ import type { SettlementAttempts } from './services/settlement-attempts.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
 import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
 import { ReturnDebitNoteService } from './services/return-debit-note-service.js';
+import { ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
 import { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
@@ -145,6 +147,8 @@ export interface ReturnsModuleOptions {
   adminUsers: Pick<AdminUserReadPort, 'findByIds'>;
   /** `customer_accounts`' reader: the name and address a withdrawal statement starts with (issue #905). */
   customers: Pick<CustomerAccountReadPort, 'findById'>;
+  /** Issue #905 — what the withdrawal form asks about the refund. */
+  refundDetails: (orderId: string) => Promise<RefundDetailsAsked>;
   /** A sentence of this module's bundle in a language (the CSV export, 180 FR-A41). */
   translate: (key: string, language: string) => Promise<string>;
   /** `catalog`'s availability and texts: a no-order line's product (180 research R-17). */
@@ -280,6 +284,7 @@ export function returnsModule(
     clauses: clauseService,
     organizationDetails: options.organizationDetails,
     customers: options.customers,
+    refundDetails: options.refundDetails,
     resolveFreeReturnDays,
     isPersonalOrganization,
     resolveTimeZone,
@@ -342,6 +347,7 @@ export function returnsModule(
     debitNoteAvailable: options.debitNoteAvailable,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
+  const refundAccountService = new ReturnRefundAccountService({ emFactory, commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
   const deliveryRefusedService = new ReturnDeliveryRefusedService({
     commandBus: options.commandBus,
@@ -431,6 +437,7 @@ export function returnsModule(
     commentService,
     settlementService,
     consentService,
+    refundAccountService,
     deliveryRefusedService,
     correctiveInvoiceService,
     debitNoteService,

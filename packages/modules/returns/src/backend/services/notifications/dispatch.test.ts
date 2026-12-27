@@ -117,6 +117,7 @@ const statement = (over: Partial<NotificationStatement> = {}): NotificationState
   wholeOrder: true,
   lines: [{ productName: 'Widget', quantity: 2 }],
   periodEndsAt: null,
+  refundAccountRejected: false,
   acknowledgementSentAt: null,
   ...over,
 });
