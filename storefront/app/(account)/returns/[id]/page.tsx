@@ -94,13 +94,18 @@ export default async function ReturnDetailPage({
       ? format(t(`returns.case.title.${detail.kind}`), { reference: detail.reference })
       : t('account.return.fallbackTitle');
   // Issue #3395 — of an order on a credit limit, only what was paid for it is paid out.
-  const creditDebtSentence =
-    detail.creditDebt && (detail.resolutionType === 'refund' || detail.resolutionType === 'credit')
-      ? format(t(`account.return.creditDebt.${detail.resolutionType}.${detail.creditDebt.rest > 0 ? 'rest' : 'none'}`), {
-          lowered: money(detail.creditDebt.lowered),
-          rest: money(detail.creditDebt.rest),
-        })
-      : null;
+  const resolution = detail.resolutionType === 'credit' ? 'credit' : 'refund';
+  const debt = detail.resolutionType === resolution ? detail.creditDebt : undefined;
+  const debtLeaves = debt?.restOutstanding ? 'outstanding' : debt && debt.rest > 0 ? 'rest' : 'none';
+  const creditDebtSentence = !debt
+    ? null
+    : debt.lowered === 0
+      ? // No debt either: a credit for an organization without a limit is the shop's to settle.
+        format(t('returns.settlement.creditOutstanding'), { amount: money(debt.rest) })
+      : format(t(`account.return.creditDebt.${resolution}.${debtLeaves}`), {
+          lowered: money(debt.lowered),
+          rest: money(debt.rest),
+        });
   // Issue #3284 — of a parcel that was not collected, one fixed sentence: the shop's words are not sent here.
   const withheld = detail.items.flatMap((it) =>
     it.deduction

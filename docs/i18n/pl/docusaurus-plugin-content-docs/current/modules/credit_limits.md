@@ -80,8 +80,12 @@ takiego zamówienia najpierw obniża tę kwotę o zatwierdzoną sumę zwrotu, ra
   nic już się nie należy, czyli o część zapłaconą przez klienta.
 - **Zwrot pieniędzy, dowolną metodą**, wypłaca tylko tę część (zgłoszenie #3395). Gdy nic nie zostaje,
   zwrot tylko obniża dług.
-- Gdy bramka płatności na pewno odmówi wypłaty tej części, kwota obniżona przez zwrot jest znów należna
-  (`credit_limit.refund_from_return_undone`) i sprawę można rozliczyć inaczej.
+- Jeśli zamówienie zostanie opłacone już po decyzji o zwrocie, a przed obniżeniem długu, nic się nie
+  zmienia: operator dostaje ponowne pytanie z nowymi kwotami.
+- We wdrożeniu, które zastępuje `paymentRefundPort`, zdecydowana odmowa wypłaty tej części sprawia, że
+  kwota obniżona przez zwrot jest znów należna (`credit_limit.refund_from_return_undone`), a sprawę można
+  rozliczyć inaczej. Port platformy pyta bramkę tylko o zamówienia opłacone przez bramkę, nigdy o
+  zamówienie na limit kredytowy.
 - Zwrot, po którym za zamówienie nic się już nie należy, zwalnia rezerwację z powodem `returned`.
   Późniejsze oznaczenie zamówienia jako opłaconego albo jego anulowanie zwalnia tylko to, co jest
   jeszcze zarezerwowane.

@@ -187,7 +187,8 @@ Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku ka
 - **Rozliczenie** (zgłoszenie #3284) — rozliczenie sprawy zawsze wysyła jedną wiadomość, która mówi,
   jak ją rozstrzygnięto: zwrot pieniędzy albo kredyt, kwota, o którą zmniejszył się dług na limicie
   kredytowym, i to, co zostaje do wypłaty, wymiana, naprawa albo zakończenie poza sklepem, oraz ile
-  łącznie potrącono. Zastępuje ona wiadomość o statusie dla tego przejścia, niezależnie od oznaczenia
+  łącznie potrącono. Kredytu dla organizacji bez limitu kredytowego nie obiecuje: wiadomość i strona
+  kupującego mówią, że sklep rozliczy tę kwotę z klientem. Zastępuje ona wiadomość o statusie dla tego przejścia, niezależnie od oznaczenia
   statusu. Nigdy nie mówi, że przelew został wykonany, i nigdy nie zawiera wewnętrznej notatki.
   Przeniesienie sprawy w *Resolved* bez rozliczenia podlega oznaczeniu statusu, jak każde inne.
 - **Zwrot czy reklamacja** — *Akceptacja zwrotu lub reklamacji* i *Odrzucenie zwrotu lub
@@ -503,7 +504,9 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   kupionym na limit kredytowy i nieoznaczonym jako opłacone środki albo zwrot pieniędzy najpierw obniżają
   kwotę należną za zamówienie. Wypłacane jest, albo podnosi limit, tylko to, o co wartość zwrotu ją
   przewyższa. Formularz pokazuje obie kwoty, nie pyta o metodę płatności, gdy nic nie jest wypłacane, i
-  nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Kwoty
+  nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Jeśli
+  zamówienie zostanie opłacone między decyzją a wypłatą, nic się nie dzieje: rozliczenie jest odrzucane
+  z kodem `RETURN_PAYOUT_MISMATCH`, a operator decyduje ponownie według nowych kwot. Kwoty
   potrącone pozostają należne. Gdy moduł `credit_limits` jest wyłączony, żadne z tych rozwiązań nie jest
   możliwe: włącz go albo oznacz zamówienie jako opłacone, jeśli je opłacono (zob. *Limity kredytowe*). Przy rozliczeniu pieniędzmi lub
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,
@@ -844,8 +847,10 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   nie wysyła pieniędzy, wystawia notę z tej decyzji i zamyka sprawę, która nie wstrzymuje już ani
   innych zwrotów zamówienia, ani jego pierwszej faktury VAT.
   - Pieniądze muszą być już wypłacone: według zapisu platformy, według oświadczenia operatora, że
-    niepotwierdzony zwrot przez bramkę wykonano (`refundMade`), albo, gdy platforma nie ma zapisu o
-    zwrocie, według oświadczenia, że wypłacono go ręcznie (`refundPaidByHand`).
+    niepotwierdzony zwrot przez bramkę wykonano (`refundMade`), albo, gdy platforma nie ma zapisu, że
+    zwrot wypłacono, według oświadczenia, że wypłacono go ręcznie (`refundPaidByHand`). Moduł
+    `payments` zapisuje go wtedy jako wykonany, więc zwrot czekający na ręczną wypłatę nie zostanie
+    wypłacony drugi raz. Odrzucone żądanie niczego nie oświadcza.
   - Operator może podać numer i datę **dokumentu, który zastępuje korektę**. Strona sprawy go pokazuje,
     dziennik audytu go odnotowuje, a dla sprawy nic więcej nie jest wystawiane (`replaced`). Kupujący
     go nie widzi.

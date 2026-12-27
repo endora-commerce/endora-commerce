@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { randomUUID } from 'crypto';
-import { ERROR_CODES, RETURN_CASE_CREATED_EVENT, isUuidShape, moneyDifference, returnCaseOrderLockKey } from '@endora-commerce/contracts';
+import { ERROR_CODES, RETURN_CASE_CREATED_EVENT, isUuidShape, returnCaseOrderLockKey } from '@endora-commerce/contracts';
 import type {
   AdminUserReadPort,
   CatalogProductAvailabilityPort,
@@ -31,6 +31,7 @@ import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.
 import { caseLinesOf, dayIn } from './case-lines.js';
 import { ReturnReason } from '../entities/return-reason.entity.js';
 import { Refund } from '../entities/refund.entity.js';
+import { creditDebtOf } from '../domain/credit-debt.js';
 import { RETURN_STATUS_CANCELLED, resolveReturnStatusName, type ReturnStatusGraph } from '../domain/return-status-graph.js';
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
@@ -1060,6 +1061,7 @@ export class ReturnCaseService {
       // reads it here.
       em.findOne(Refund, { returnCaseId: id }),
     ]);
+    const creditDebt = creditDebtOf(refund);
     const visibleComments = comments.filter((c) => !opts.customerView || c.isCustomerVisible);
     // 180 FR-A41 — who authorized it, for the operator. The buyer's view names no
     // operator: it carries the time and leaves the authorizer out.
@@ -1143,11 +1145,12 @@ export class ReturnCaseService {
             ...(!opts.customerView && replacementOf(refund) ? { replacedBy: replacementOf(refund)! } : {}),
           }
         : null,
-      ...(refund?.creditDebtLowered != null
+      ...(creditDebt
         ? {
             creditDebt: {
-              lowered: Number(refund.creditDebtLowered),
-              rest: Number(moneyDifference(refund.amount, refund.creditDebtLowered)),
+              lowered: Number(creditDebt.lowered),
+              rest: Number(creditDebt.rest),
+              ...(creditDebt.outstanding ? { restOutstanding: true as const } : {}),
             },
           }
         : {}),
