@@ -1253,8 +1253,8 @@ wartość.
 **Składanie zamówienia za klienta.** `place({ customerAccountId, organizationId }, request, options?)`
 składa zamówienie z koszyka tego klienta — jego aktywnego koszyka w kanale zamówienia albo koszyka
 roboczego wskazanego w `options.workingBasketId` — dokładnie tak jak kasa kupującego: jedna
-transakcja z tą samą alokacją stanów, rezerwacją kredytu, wykorzystaniem promocji, wierszem
-płatności i fakturą proforma, te same zaczepy komendy `order.place`, a potem `order.created.v1`
+transakcja z tą samą alokacją stanów, rezerwacją kredytu, wykorzystaniem promocji i wierszem
+płatności, te same zaczepy komendy `order.place`, a potem `order.created.v1`
 i e-mail z potwierdzeniem. `request` to treść żądania kasy. `request.salesChannelId` to kanał, który
 już ustaliłeś dla klienta; bez niego zamówienie trafia do domyślnego kanału systemu. Zwracany rekord
 zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
@@ -1387,7 +1387,7 @@ zmianą łamiącą kontrakt (`specs/conventions/contract-surface.md`, orzeczenie
 
 **`beforeCommit` działa w transakcji składania zamówienia, na końcu.** Do tej chwili zapisane są już
 zamówienie i jego pozycje, alokacja stanów, rezerwacja kredytu, wiersze wykorzystania promocji,
-wiersz płatności, faktura proforma i zamknięcie koszyka. Zaczep, który rzuci `CommandHookRefusal`
+wiersz płatności i zamknięcie koszyka. Zaczep, który rzuci `CommandHookRefusal`
 (dowolny `HttpError`), odrzuca złożenie zamówienia: wszystko zostaje wycofane, łącznie z wierszami
 wykorzystania promocji, kupujący dostaje status, kod i szczegóły zaczepu, a koszyk zostaje taki, jaki
 był (koszyk roboczy tworzenia w panelu albo przyjęcia przez API jest usuwany, jak przy każdym

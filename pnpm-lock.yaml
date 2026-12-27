@@ -3567,9 +3567,6 @@ importers:
       '@endora-commerce/mod-inventory':
         specifier: workspace:*
         version: link:../inventory
-      '@endora-commerce/mod-invoices':
-        specifier: workspace:*
-        version: link:../invoices
       '@endora-commerce/mod-promotions':
         specifier: workspace:*
         version: link:../promotions

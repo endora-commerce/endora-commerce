@@ -190,6 +190,18 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'invoiced: there is no sale left to document. The noun is the invoice, which `invoices` ' +
       'owns, and `invoices` raises it; the automatic issuance skips the order and logs the code.',
   },
+  PROFORMA_ALREADY_ISSUED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #3448 for a proforma asked for an order that has one. The sentence names the ' +
+      'issued number. Before it, the request answered VERSION_CONFLICT, as a second VAT invoice does.',
+  },
+  PROFORMA_ORDER_CANCELLED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #3448 for a proforma asked for a cancelled order: there is nothing to pay. ' +
+      'Before it, such a request was answered with a document.',
+  },
   INVOICE_RETURN_UNFINISHED: {
     to: 'invoices',
     reason:
