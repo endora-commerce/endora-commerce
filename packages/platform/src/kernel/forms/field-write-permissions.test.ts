@@ -119,3 +119,16 @@ describe('FormRegistry.forbiddenFields (193 T107)', () => {
     expect(await registry.forbiddenFields('gadget', ['code'], admin)).toEqual([]);
   });
 });
+
+describe('a form registry is built with its permission checker (issue #2202)', () => {
+  it.each([[undefined], [{}], [{ isPresent: () => true, permissionChecker: undefined }]])('refuses %j, naming what to pass', (options) => {
+    expect(() => new FormRegistry(options as never)).toThrow(/without a permissionChecker.*containerPermissionChecker/su);
+  });
+
+  it('keeps a guarded write closed while the checker answers undefined (admin_roles off)', async () => {
+    const registry = new FormRegistry({ permissionChecker: () => undefined });
+    registry.registerFieldSets('widgets', [{ set: SET, writers: WRITERS }]);
+    registry.seal(sealInput());
+    expect((await registry.forbiddenFields('widget', ['secret'], admin)).length).toBe(1);
+  });
+});

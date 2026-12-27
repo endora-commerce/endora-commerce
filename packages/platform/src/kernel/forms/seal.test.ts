@@ -1223,7 +1223,7 @@ describe('sealForms — slot projections (193 T150, issue #2080, field-overrides
   });
 
   it('projection-conflict: two modules project onto one key, presence-blind', () => {
-    const registry = new FormRegistry({ isPresent: (moduleId) => moduleId !== 'acme_two' });
+    const registry = new FormRegistry({ permissionChecker: () => undefined, isPresent: (moduleId) => moduleId !== 'acme_two' });
     registry.registerFieldSets('widgets', [{ set: WIDGET, writers: derivable }]);
     const { writers: _writers, formats: _formats, ...rest } = input(projected({ projections: [projection('acme'), projection('acme_two', { hookId: 'erp-kind-two' })] }));
     let error: unknown;
@@ -1288,7 +1288,7 @@ describe('sealForms — slot projections (193 T150, issue #2080, field-overrides
     });
 
     it('is presence-blind, as the rest of the projection seal', () => {
-      const registry = new FormRegistry({ isPresent: (moduleId) => moduleId !== 'acme' });
+      const registry = new FormRegistry({ permissionChecker: () => undefined, isPresent: (moduleId) => moduleId !== 'acme' });
       registry.registerFieldSets('widgets', [{ set: WIDGET, writers: derivable }]);
       const { writers: _writers, formats: _formats, ...rest } = input(projected({ projections: [projection('acme', { unprojected: [] })] }));
       expect(() => registry.seal(rest)).toThrow(expect.objectContaining({ code: 'projection-unlisted-writer' }));
