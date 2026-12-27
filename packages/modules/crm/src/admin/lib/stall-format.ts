@@ -14,7 +14,10 @@ export function stallDays(enteredAt: string, now: number = Date.now()): number {
   return Math.max(0, Math.floor((now - start) / DAY_MS));
 }
 
-/** `count` days as a person reads it, in the language on screen ("7 days", "7 dni"). */
-export function daysLabel(count: number, language: string): string {
-  return new Intl.NumberFormat(language, { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(count);
+/**
+ * `count` days as a person reads it, in the language on screen ("7 days", "7 dni"). `short` is
+ * the board card's form — `Intl`'s own abbreviation, which in English and Polish is still the word.
+ */
+export function daysLabel(count: number, language: string, display: 'long' | 'short' = 'long'): string {
+  return new Intl.NumberFormat(language, { style: 'unit', unit: 'day', unitDisplay: display }).format(count);
 }

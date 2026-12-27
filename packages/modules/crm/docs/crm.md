@@ -975,17 +975,23 @@ recorded quietly.
 ### Where you see it
 
 - The **list** and the **board** show a *Stalled* mark — an hourglass and the
-  words "Stalled · 12 days in Offer sent (limit 7)", shortened to "Stalled
-  12 d" on a card — and an *Overdue since* mark. The mark's tooltip says what
-  a day is.
+  words "Stalled · 12 days (limit 7 days)" beside the status on the list,
+  "Stalled · 12 days" on a card — and an *Overdue since* mark. The ⓘ beside
+  **Stalled only** says what a day is.
 - **Stalled only** and **Overdue only** narrow the list and the board; both
   are kept in the address and in saved views.
 - A board column whose status has a threshold says how many of its
   opportunities are stalled, counting what the filters let through.
-- The **opportunity's screen** shows both marks beside its status.
+- The **opportunity's screen** shows both marks beside its title and status,
+  with the same ⓘ.
 - The **Stalled opportunities** page (`/crm/opportunities/stalled`, opened
-  from the command palette) is the list with *Stalled only* switched on. In quote-led
-  mode the list is withdrawn: use the board's *Stalled only* toggle instead.
+  from the command palette) is the list showing only stalled opportunities; in
+  place of the *Stalled only* toggle it has an **All opportunities** link to the
+  whole list, the other filters kept. A view saved there keeps *Stalled only*.
+  With nothing stalled it says so — or, while no open status has a threshold
+  yet, that none has one, with a link to the workflow for whoever may change
+  it. In quote-led mode the list is withdrawn: use the board's *Stalled only*
+  toggle instead.
 
 In quote-led mode, an opportunity whose quote reached an end — rejected,
 cancelled, discarded or expired — without the opportunity being moved is not

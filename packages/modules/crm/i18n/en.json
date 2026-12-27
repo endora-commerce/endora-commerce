@@ -909,7 +909,7 @@
   "board.announce.overQuoteClosing": "{title} is over “{status}”. {reason}",
   "board.announce.refusedQuoteClosing": "{title} stays in “{from}”. {reason}",
   "workflow.field.stallThresholdDays": "Alert after (days)",
-  "workflow.field.stallThresholdHint": "Days are 24-hour periods counted from the moment an opportunity enters this status. Changing the value does not alert for opportunities already over it.",
+  "workflow.field.stallThresholdHint": "Days are 24-hour periods from when an opportunity enters this status.",
   "workflow.field.winProbability": "Win probability (%)",
   "workflow.field.winProbabilityHint": "Used to weight the value of stalled opportunities in analytics.",
   "workflow.error.stallThresholdDays": "Enter a whole number of days from 1 to 365, or leave it empty.",
@@ -917,7 +917,7 @@
   "workflow.col.stallThreshold": "Alert after",
   "workflow.stallThreshold.value": "{duration}",
   "opportunity.stall.badge": "Stalled · {duration} in {status} (limit {limit})",
-  "opportunity.stall.badgeShort": "Stalled {days} d",
+  "opportunity.stall.badgeShort": "Stalled · {duration}",
   "opportunity.stall.tooltip": "A day is a 24-hour period counted from the moment the opportunity entered this status.",
   "opportunity.overdue.badge": "Overdue since {date}",
   "opportunity.list.filter.stalled": "Stalled only",
@@ -926,5 +926,14 @@
   "board.column.stalledCount": "{count} stalled",
   "actions.openStalledOpportunities.label": "Stalled opportunities",
   "actions.openStalledOpportunities.description": "Open the opportunities that have been in one status longer than its alert threshold",
-  "actions.openStalledOpportunities.keywords": "stalled, stuck, idle"
+  "actions.openStalledOpportunities.keywords": "stalled, stuck, idle",
+  "workflow.field.stallThresholdHelp": "Changing the threshold does not alert for opportunities already over it: they are marked as stalled without a notification.",
+  "workflow.stallThreshold.none": "No alert",
+  "opportunity.stall.badgeBesideStatus": "Stalled · {duration} (limit {limit})",
+  "opportunity.stalled.showAll": "All opportunities",
+  "opportunity.stalled.empty.title": "Nothing is stalled",
+  "opportunity.stalled.empty.body": "No open opportunity has stayed in a status past its alert threshold.",
+  "opportunity.stalled.empty.noThresholdTitle": "No status has an alert threshold",
+  "opportunity.stalled.empty.noThresholdBody": "Set one on an open status in CRM → Configuration → Statuses & moves.",
+  "opportunity.stalled.empty.noThresholdAction": "Set alert thresholds"
 }

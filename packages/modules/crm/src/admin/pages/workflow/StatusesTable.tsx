@@ -82,9 +82,14 @@ export function StatusesTable(props: StatusesTableProps): ReactNode {
                 </div>
               </TableCell>
               <TableCell className="tabular-nums">
-                {status.stallThresholdDays
-                  ? t('workflow.stallThreshold.value', { duration: daysLabel(status.stallThresholdDays, language) })
-                  : '—'}
+                {status.stallThresholdDays ? (
+                  t('workflow.stallThreshold.value', { duration: daysLabel(status.stallThresholdDays, language) })
+                ) : (
+                  <>
+                    <span aria-hidden="true">—</span>
+                    <span className="sr-only">{t('workflow.stallThreshold.none')}</span>
+                  </>
+                )}
               </TableCell>
               <TableCell className="text-right tabular-nums">{index + 1}</TableCell>
               <TableCell className="text-right tabular-nums">{status.inUseCount}</TableCell>

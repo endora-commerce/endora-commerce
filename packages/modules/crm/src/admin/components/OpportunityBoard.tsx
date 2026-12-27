@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { OpportunityLink } from './OpportunityLink.js';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Hourglass } from 'lucide-react';
 import type {
   OpportunityBoardCardField,
   OpportunityCurrencyTotal,
@@ -254,7 +254,10 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
                 {t('board.column.count', { count: column.count })}
               </p>
               {column.stalledCount ? (
-                <p className="text-xs font-medium text-amber-800">{t('board.column.stalledCount', { count: column.stalledCount })}</p>
+                <p className="flex items-center gap-1 text-xs font-medium text-amber-800">
+                  <Hourglass aria-hidden="true" className="size-3.5 shrink-0" />
+                  {t('board.column.stalledCount', { count: column.stalledCount })}
+                </p>
               ) : null}
               {column.valueTotals.map((total) => (
                 <p key={total.currency} className="text-xs font-medium tabular-nums">

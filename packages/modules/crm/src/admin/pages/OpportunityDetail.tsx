@@ -36,7 +36,7 @@ import { StageBar } from '../components/StageBar.js';
 import { errorMessage } from '../lib/labels.js';
 import { OpportunitySidebar } from './opportunity-detail/OpportunitySidebar.js';
 import { OpportunityTitle } from './opportunity-detail/OpportunityTitle.js';
-import { StallBadge } from '../components/StallBadge.js';
+import { StallBadgeWithHelp } from '../components/StallBadge.js';
 import { OverdueBadge } from '../components/OverdueBadge.js';
 import { OpportunityEditForm } from './opportunity-detail/edit-form.js';
 import { OpportunityExtensionModulesContext } from '../lib/use-opportunity-update.js';
@@ -404,16 +404,23 @@ export function OpportunityDetail(): ReactNode {
         canWrite={canWrite}
         onChange={accept}
         beside={
-          <>
-            <Badge className="shrink-0 font-medium" style={statusBadgeStyle(opportunity.status.color)}>
-              {opportunity.status.name}
-            </Badge>
-            {/* `specs/224-crm-stalled-opportunities/` FR-031 — the two marks beside the status. */}
-            {opportunity.stall ? <StallBadge mark={opportunity.stall} statusName={opportunity.status.name} /> : null}
-            {opportunity.overdue && opportunity.expectedCloseDate ? (
-              <OverdueBadge expectedCloseDate={opportunity.expectedCloseDate} />
-            ) : null}
-          </>
+          <Badge className="shrink-0 font-medium" style={statusBadgeStyle(opportunity.status.color)}>
+            {opportunity.status.name}
+          </Badge>
+        }
+        // `specs/224-crm-stalled-opportunities/` FR-031 — the two marks beside the status, outside
+        // the heading so its name stays the title; what a day is, once, behind the ⓘ.
+        marks={
+          opportunity.stall || (opportunity.overdue && opportunity.expectedCloseDate) ? (
+            <>
+              {opportunity.stall ? (
+                <StallBadgeWithHelp mark={opportunity.stall} statusName={opportunity.status.name} />
+              ) : null}
+              {opportunity.overdue && opportunity.expectedCloseDate ? (
+                <OverdueBadge expectedCloseDate={opportunity.expectedCloseDate} />
+              ) : null}
+            </>
+          ) : undefined
         }
         description={
           <>

@@ -1000,13 +1000,13 @@ To co innego niż utknięcie: szansa może być jednym, oboma albo żadnym.
 ### Ustawianie progu
 
 W **CRM → Konfiguracja → Statusy i przejścia** edytuj otwarty status i wpisz
-**Alert po (dniach)** — liczbę całkowitą od 1 do 365; puste pole oznacza brak
+**Próg alertu (dni)** — liczbę całkowitą od 1 do 365; puste pole oznacza brak
 alertu. To samo okno przyjmuje **Prawdopodobieństwo wygranej (%)** statusu, od 0
 do 100, którym w analityce ważona jest wartość utkniętych szans; puste pole
 oznacza brak i żadna wartość nie jest za nie zgadywana. Żadne z tych pól nie
 jest dostępne dla statusu wygranego, przegranego ani zamkniętego, a zmiana
-statusu na taki czyści oba. Tabela statusów pokazuje próg w kolumnie **Alert
-po**.
+statusu na taki czyści oba. Tabela statusów pokazuje próg w kolumnie **Próg
+alertu**.
 
 Ustawienie albo zmiana progu nie wysyła alertów o szansach, które już go
 przekroczyły: od razu są oznaczone jako utknięte i zapisane po cichu.
@@ -1014,17 +1014,23 @@ przekroczyły: od razu są oznaczone jako utknięte i zapisane po cichu.
 ### Gdzie to widać
 
 - **Lista** i **tablica** pokazują oznaczenie *Utknęła* — klepsydrę i słowa
-  „Utknęła · 12 dni w statusie Oferta wysłana (limit 7 dni)”, na karcie skrócone
-  do „Utknęła 12 d” — oraz oznaczenie *Po terminie od*. Podpowiedź oznaczenia
+  „Utknęła · 12 dni (limit 7 dni)” obok statusu na liście, „Utknęła · 12 dni”
+  na karcie — oraz oznaczenie *Po terminie od*. Ikona ⓘ obok **Tylko utknięte**
   mówi, czym jest dzień.
 - **Tylko utknięte** i **Tylko po terminie** zawężają listę i tablicę; oba są
   zapisywane w adresie i w zapisanych widokach.
 - Kolumna tablicy, której status ma próg, podaje, ile jej szans utknęło,
   licząc to, co przepuszczają filtry.
-- **Ekran szansy** pokazuje oba oznaczenia obok statusu.
-- Strona **Utknięte szanse** (`/crm/opportunities/stalled`, otwierana z palety
-  poleceń) to lista z włączonym *Tylko utknięte*. W trybie prowadzonym ofertą
-  listy nie ma: użyj przełącznika *Tylko utknięte* na tablicy.
+- **Ekran szansy** pokazuje oba oznaczenia obok tytułu i statusu, z tą samą
+  ikoną ⓘ.
+- Strona **Utknięte szanse sprzedażowe** (`/crm/opportunities/stalled`,
+  otwierana z palety poleceń) to lista pokazująca tylko utknięte szanse; zamiast
+  przełącznika *Tylko utknięte* ma odnośnik **Wszystkie szanse sprzedażowe** do
+  pełnej listy, z zachowaniem pozostałych filtrów. Widok zapisany na tej stronie
+  zachowuje *Tylko utknięte*. Gdy nic nie utknęło, strona to mówi — a dopóki
+  żaden otwarty status nie ma progu, mówi, że żaden go nie ma, z odnośnikiem do
+  konfiguracji statusów dla tych, którzy mogą ją zmieniać. W trybie prowadzonym
+  ofertą listy nie ma: użyj przełącznika *Tylko utknięte* na tablicy.
 
 W trybie prowadzonym ofertą szansa, której oferta zakończyła się — odrzucona,
 anulowana, porzucona albo wygasła — bez przesunięcia szansy, nie jest

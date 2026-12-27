@@ -13,6 +13,7 @@ import {
   Button,
   Checkbox,
   ColorPicker,
+  HelpTip,
   Input,
   Label,
   Select,
@@ -67,6 +68,9 @@ function cleanNames(names: Record<string, string>): Record<string, string> {
   );
 }
 
+/** A field the dialog refuses before the server, focused once its error is shown. */
+type RefusedField = 'code' | 'name' | 'threshold' | 'probability';
+
 /** The threshold's and the probability's bounds (`contracts/admin-api.md` §2). */
 const THRESHOLD_MIN = 1;
 const THRESHOLD_MAX = 365;
@@ -75,10 +79,12 @@ const PROBABILITY_MAX = 100;
 
 /**
  * A typed whole number within `[min, max]`; `null` for an empty field; `undefined` for anything
- * else, which the dialog refuses before the server does.
+ * else, which the dialog refuses before the server does. A trailing `%` or unit word ("40%",
+ * "7 days", "7 dni") is what the label already says, and is let through (Postel's Law).
  */
 function wholeNumber(text: string, min: number, max: number): number | null | undefined {
-  const trimmed = text.trim();
+  const trimmed = text.trim().replace(/\s*(?:%|\p{L}+\.?)$/u, '');
+  if (text.trim() !== '' && trimmed === '') return undefined;
   if (trimmed === '') return null;
   if (!/^\d+$/.test(trimmed)) return undefined;
   const value = Number(trimmed);
@@ -130,8 +136,15 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const codeInputRef = useRef<HTMLInputElement>(null);
-  /** Bumped on every refused code, so focus moves to it once its error is rendered (WCAG 3.3.1). */
-  const [codeRefusals, setCodeRefusals] = useState(0);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const thresholdInputRef = useRef<HTMLInputElement>(null);
+  const probabilityInputRef = useRef<HTMLInputElement>(null);
+  /**
+   * The first field refused, and a count bumped on every refusal — so focus moves to it once its
+   * error is rendered, and again on a second refusal of the same field (WCAG 3.3.1). Its error is
+   * then read as part of its description.
+   */
+  const [refusal, setRefusal] = useState<{ field: RefusedField; count: number } | null>(null);
   const codeField = useDerivedKey({
     source: defaultName,
     value: code,
@@ -145,12 +158,22 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
   });
 
   useEffect(() => {
-    if (codeRefusals > 0) codeInputRef.current?.focus();
-  }, [codeRefusals]);
+    if (refusal === null) return;
+    const target = {
+      code: codeInputRef,
+      name: nameInputRef,
+      threshold: thresholdInputRef,
+      probability: probabilityInputRef,
+    }[refusal.field];
+    target.current?.focus();
+  }, [refusal]);
+
+  const focusRefused = (field: RefusedField): void =>
+    setRefusal((previous) => ({ field, count: (previous?.count ?? 0) + 1 }));
 
   const refuseCode = (sentence: string): void => {
     setCodeError(sentence);
-    setCodeRefusals((count) => count + 1);
+    focusRefused('code');
   };
 
   const submit = async (event: FormEvent): Promise<void> => {
@@ -165,15 +188,27 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
     }
     const nextNameError = trimmedName.length === 0 ? t('workflow.error.name') : null;
     setNameError(nextNameError);
-    if (nextCodeError) refuseCode(nextCodeError);
-    else setCodeError(null);
+    setCodeError(nextCodeError);
     // A closed kind carries neither: the fields are gone, and the server clears both (FR-013).
     const open = kind === 'open';
     const thresholdDays = open ? wholeNumber(threshold, THRESHOLD_MIN, THRESHOLD_MAX) : null;
     const winProbability = open ? wholeNumber(probability, PROBABILITY_MIN, PROBABILITY_MAX) : null;
     setThresholdError(thresholdDays === undefined ? t('workflow.error.stallThresholdDays') : null);
     setProbabilityError(winProbability === undefined ? t('workflow.error.winProbability') : null);
-    if (nextCodeError || nextNameError || thresholdDays === undefined || winProbability === undefined) return;
+    // Focus goes to the first refused field, in the order the form shows them.
+    const firstRefused: RefusedField | null = nextCodeError
+      ? 'code'
+      : nextNameError
+        ? 'name'
+        : thresholdDays === undefined
+          ? 'threshold'
+          : winProbability === undefined
+            ? 'probability'
+            : null;
+    if (firstRefused !== null) {
+      focusRefused(firstRefused);
+      return;
+    }
     const cleanedNames = cleanNames(names);
 
     let payload: StatusDialogSubmit;
@@ -264,6 +299,7 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
         <div className="space-y-1">
           <Label htmlFor={`${fieldId}-name`}>{t('workflow.field.defaultName')}</Label>
           <Input
+            ref={nameInputRef}
             id={`${fieldId}-name`}
             value={defaultName}
             aria-invalid={nameError !== null}
@@ -301,7 +337,12 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
             id={`${fieldId}-kind`}
             value={kind}
             aria-describedby={`${fieldId}-kind-hint`}
-            onChange={(event): void => setKind(event.target.value as OpportunityStageKind)}
+            onChange={(event): void => {
+              setKind(event.target.value as OpportunityStageKind);
+              // The two fields go with an open kind, and their refusals with them.
+              setThresholdError(null);
+              setProbabilityError(null);
+            }}
           >
             {kindsOffered.map((option) => (
               <option key={option} value={option}>
@@ -317,38 +358,55 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
         {kind === 'open' ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label htmlFor={`${fieldId}-threshold`}>{t('workflow.field.stallThresholdDays')}</Label>
+              <div className="flex items-center gap-1.5">
+                <Label id={`${fieldId}-threshold-label`} htmlFor={`${fieldId}-threshold`}>
+                  {t('workflow.field.stallThresholdDays')}
+                </Label>
+                <HelpTip subjectId={`${fieldId}-threshold-label`}>{t('workflow.field.stallThresholdHelp')}</HelpTip>
+              </div>
               <Input
+                ref={thresholdInputRef}
                 id={`${fieldId}-threshold`}
                 inputMode="numeric"
                 value={threshold}
                 aria-invalid={thresholdError !== null}
-                aria-describedby={`${fieldId}-threshold-hint`}
+                aria-describedby={
+                  thresholdError ? `${fieldId}-threshold-hint ${fieldId}-threshold-error` : `${fieldId}-threshold-hint`
+                }
                 onChange={(event): void => setThreshold(event.target.value)}
               />
-              <p
-                id={`${fieldId}-threshold-hint`}
-                className={thresholdError ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
-              >
-                {thresholdError ?? t('workflow.field.stallThresholdHint')}
+              <p id={`${fieldId}-threshold-hint`} className="text-xs text-muted-foreground">
+                {t('workflow.field.stallThresholdHint')}
               </p>
+              {thresholdError ? (
+                <p id={`${fieldId}-threshold-error`} className="text-xs text-destructive">
+                  {thresholdError}
+                </p>
+              ) : null}
             </div>
             <div className="space-y-1">
               <Label htmlFor={`${fieldId}-probability`}>{t('workflow.field.winProbability')}</Label>
               <Input
+                ref={probabilityInputRef}
                 id={`${fieldId}-probability`}
                 inputMode="numeric"
                 value={probability}
                 aria-invalid={probabilityError !== null}
-                aria-describedby={`${fieldId}-probability-hint`}
+                aria-describedby={
+                  probabilityError
+                    ? `${fieldId}-probability-hint ${fieldId}-probability-error`
+                    : `${fieldId}-probability-hint`
+                }
                 onChange={(event): void => setProbability(event.target.value)}
               />
-              <p
-                id={`${fieldId}-probability-hint`}
-                className={probabilityError ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
-              >
-                {probabilityError ?? t('workflow.field.winProbabilityHint')}
+              <p id={`${fieldId}-probability-hint`} className="text-xs text-muted-foreground">
+                {t('workflow.field.winProbabilityHint')}
               </p>
+              {probabilityError ? (
+                <p id={`${fieldId}-probability-error`} className="text-xs text-destructive">
+                  {probabilityError}
+                </p>
+              ) : null}
             </div>
           </div>
         ) : null}
