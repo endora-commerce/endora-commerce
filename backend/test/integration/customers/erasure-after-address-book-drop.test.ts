@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { AUDIT_ERASED_MARKER } from '@endora-commerce/contracts';
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { manifest as customersManifest } from '../../../../packages/modules/customers/src/manifest.js';
 import type { AnonymizationSweepWorker } from '../../../../packages/modules/customers/src/backend/workers/anonymization-sweep-worker.js';
@@ -38,6 +40,8 @@ describe('customers — erasure after the personal address book is dropped (spec
   let customerId: string;
   let organizationId: string;
   const addressIds: string[] = [];
+  /** Entries about the retired book written before 0.110.0: one by the customer, one by an operator. */
+  const retiredEntries = { own: randomUUID(), byOperator: randomUUID() };
 
   const PERSONAL = {
     recipientName: 'Ewa Prywatna R2',
@@ -111,6 +115,21 @@ describe('customers — erasure after the personal address book is dropped (spec
     });
     expect(removed.statusCode, removed.body).toBe(204);
 
+    // What a pre-0.110.0 instance holds about the retired book: entries whose
+    // row ids went with the table. One the customer wrote about their own
+    // address, one an operator wrote about it, in the shape both wrote then.
+    const retiredAddressId = randomUUID();
+    await sql(
+      `insert into "audit_log_entries" ("id", "acted_at", "action", "object_type", "object_id",
+         "state_before", "state_after", "ip_address", "user_agent", "actor_customer_account_id")
+       values (?, now(), 'customer_address.update', 'customer_address', ?, null, ?::jsonb, '203.0.113.73', 'Mozilla/5.0 (customer)', ?),
+              (?, now(), 'customer_address.create', 'customer_address', ?, null, ?::jsonb, '198.51.100.73', 'Mozilla/5.0 (operator)', null)`,
+      [
+        retiredEntries.own, retiredAddressId, JSON.stringify({ customerAccountId: customerId, kind: 'delivery' }), customerId,
+        retiredEntries.byOperator, retiredAddressId, JSON.stringify({ customerAccountId: customerId, kind: 'billing' }),
+      ],
+    );
+
     const del = await h.app.inject({
       method: 'DELETE',
       url: `/api/v1/admin/customers/${customerId}`,
@@ -174,6 +193,24 @@ describe('customers — erasure after the personal address book is dropped (spec
     for (const value of [PERSONAL.recipientName, PERSONAL.street, PERSONAL.postalCode, PERSONAL.phone]) {
       expect(serialised).not.toContain(value);
     }
+  });
+
+  it("erases the IP and user agent of the retired book's entries the customer wrote, and leaves the operator's", async () => {
+    const rows = await sql<{ id: string; ip_address: string | null; user_agent: string | null; state_after: unknown }>(
+      `select "id", "ip_address", "user_agent", "state_after" from "audit_log_entries" where "id" in (?, ?)`,
+      [retiredEntries.own, retiredEntries.byOperator],
+    );
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    expect(byId.get(retiredEntries.own)).toMatchObject({
+      ip_address: AUDIT_ERASED_MARKER,
+      user_agent: AUDIT_ERASED_MARKER,
+      state_after: { customerAccountId: customerId, kind: 'delivery' },
+    });
+    expect(byId.get(retiredEntries.byOperator)).toMatchObject({
+      ip_address: '198.51.100.73',
+      user_agent: 'Mozilla/5.0 (operator)',
+      state_after: { customerAccountId: customerId, kind: 'billing' },
+    });
   });
 
   it('a second sweep finds nothing left for the subject', async () => {
