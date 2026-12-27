@@ -28,7 +28,9 @@ abstraction.
   network drops, the home page, listings, product pages and search results seen
   before without signing in are shown as they were then, public prices included;
   any other page is replaced by a page that says it cannot be shown without a
-  connection. This holds in every language of the channel. A page seen by a signed-in
+  connection. This holds in every language of the channel. That one page is stored
+  once, in the language the visitor had then; it stays in it after they choose
+  another. A page seen by a signed-in
   customer is never kept on the device, and neither is any page of a channel
   closed to anonymous visitors.
 - **Push notifications** — when enabled, buyers can opt in to notifications.

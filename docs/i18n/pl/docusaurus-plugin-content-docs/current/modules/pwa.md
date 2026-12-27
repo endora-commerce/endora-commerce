@@ -27,7 +27,8 @@ workera oraz opcjonalne powiadomienia push za warstwą niezależną od dostawcy.
   strona główna, listy produktów, strony produktów i wyniki wyszukiwania oglądane wcześniej bez
   logowania pokazują się tak, jak wyglądały wtedy, razem z cenami publicznymi; każdą inną stronę
   zastępuje strona z informacją, że nie można jej wyświetlić bez połączenia. Działa to w każdym języku
-  kanału. Strona oglądana przez zalogowanego klienta nigdy nie zostaje na
+  kanału. Sama ta strona jest zapisywana raz, w języku, który klient miał wtedy wybrany, i pozostaje w nim po
+  zmianie języka. Strona oglądana przez zalogowanego klienta nigdy nie zostaje na
   urządzeniu, podobnie jak żadna strona kanału zamkniętego dla niezalogowanych.
 - **Powiadomienia push** — po włączeniu kupujący mogą sami zgodzić się na powiadomienia. W panelu
   administracyjnym można wysłać wiadomość do wszystkich albo do wybranych odbiorców; panel najpierw
