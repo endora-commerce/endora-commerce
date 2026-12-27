@@ -96,6 +96,7 @@ const automation = {
   status: 'paused',
   version: 3,
   steps: [{ id: 'step-1', type: 'send', subject: 'Hello', content }],
+  runs: { active: 0, completed: 0, cancelled: 0, expired: 0 },
 };
 
 beforeEach(() => {
