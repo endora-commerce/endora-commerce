@@ -94,14 +94,15 @@ export default async function ReturnDetailPage({
       ? format(t(`returns.case.title.${detail.kind}`), { reference: detail.reference })
       : t('account.return.fallbackTitle');
   // Issue #3395 — of an order on a credit limit, only what was paid for it is paid out.
-  const debt = detail.resolutionType === 'refund' || detail.resolutionType === 'credit' ? detail.creditDebt : undefined;
+  const resolution = detail.resolutionType === 'credit' ? 'credit' : 'refund';
+  const debt = detail.resolutionType === resolution ? detail.creditDebt : undefined;
   const debtLeaves = debt?.restOutstanding ? 'outstanding' : debt && debt.rest > 0 ? 'rest' : 'none';
   const creditDebtSentence = !debt
     ? null
     : debt.lowered === 0
       ? // No debt either: a credit for an organization without a limit is the shop's to settle.
         format(t('returns.settlement.creditOutstanding'), { amount: money(debt.rest) })
-      : format(t(`account.return.creditDebt.${detail.resolutionType}.${debtLeaves}`), {
+      : format(t(`account.return.creditDebt.${resolution}.${debtLeaves}`), {
           lowered: money(debt.lowered),
           rest: money(debt.rest),
         });
