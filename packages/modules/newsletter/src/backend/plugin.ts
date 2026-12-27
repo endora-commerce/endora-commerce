@@ -307,15 +307,17 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
 
   const self = new NewsletterSelfService(options.emFactory, subscribers, options.accountLinks, options.customerAccounts);
 
+  // The kernel's published channel entity, as `delivery_methods` reads it: an
+  // inactive channel is a channel, and a consent may be bound to one.
+  const channelExists = async (salesChannelId: string): Promise<boolean> =>
+    (await options.emFactory().count(SalesChannel, { id: salesChannelId })) > 0;
+
   const consentDefinitions = new NewsletterConsentDefinitionService({
     emFactory: options.emFactory,
     commandBus: options.commandBus,
     membership: options.consents.membership,
     languages: options.consents.languages,
-    // The kernel's published channel entity, as `delivery_methods` reads it: an
-    // inactive channel is a channel, and a consent may be bound to one.
-    channelExists: async (salesChannelId) =>
-      (await options.emFactory().count(SalesChannel, { id: salesChannelId })) > 0,
+    channelExists,
     revalidate: (tags) => options.consents.revalidateStorefront([...tags]),
   });
 
@@ -436,6 +438,8 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
             name: channel.name,
             active: channel.active,
           })),
+        channelExists,
+        languageExists: async (code) => (await options.consents.languages.findByCode(code)) !== null,
         resolveAuditContext: options.resolveAuditContext,
         requireAdmin: options.requireAdmin,
       });
