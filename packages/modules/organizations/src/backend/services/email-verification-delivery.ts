@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  accountMessageLanguage,
   storefrontPagePathFor,
   type ChannelUrlFacts,
   type CustomerAccountReadPort,
@@ -78,7 +79,7 @@ export class EmailVerificationDelivery {
 
     const salesChannelId = job.salesChannelId ?? (await this.deps.accountChannelId(account.organizationId));
     const channel = await this.deps.channelById(salesChannelId);
-    const language = job.language ?? account.preferredLanguage ?? null;
+    const language = accountMessageLanguage(channel, job.language ?? account.preferredLanguage);
     const storefrontBaseUrl = await this.deps.originFor(salesChannelId);
 
     const em = this.deps.emFactory();
@@ -112,7 +113,8 @@ export class EmailVerificationDelivery {
     const composed: { code: string; message: EmailMailerSendInput; variables: Record<string, unknown> } = joining
       ? joinRequestMessage(account, verifyUrl, joining)
       : customerMessage(account, verifyUrl);
-    // Each message is its own: the sender drops one whose id it has seen.
+    // Each message is its own. The id drops nothing over SMTP: a job that comes again after the
+    // e-mail went out sends another one, with a new link.
     const message = { ...composed.message, messageId: `${composed.code}:${row.id}` };
     const handled = await this.deps.templateEmail.trySend({
       code: composed.code,

@@ -7,10 +7,12 @@ import type {
   CatalogProductReadPort,
   ListingPriceDetailPort,
   OrganizationDetailsPort,
+  OrganizationTaxProfilePort,
   SearchQueryPort,
   SearchReindexPort,
+  TaxServicePort,
 } from '@endora-commerce/contracts';
-import { SEARCH_INDEX_PRODUCTS_SYNCED_EVENT } from '@endora-commerce/contracts';
+import { SEARCH_INDEX_PRODUCTS_SYNCED_EVENT, createProductTaxRateResolver } from '@endora-commerce/contracts';
 import type { Redis } from 'ioredis';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
@@ -183,6 +185,10 @@ export function registerModule(ctx: ModuleContext): void {
             catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             pricingService: lazyPort<SuggestionPriceResolverPort>(ctx, 'pricingService'),
+            productTaxRates: createProductTaxRateResolver({
+              taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
+              taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
+            }),
           }),
           // Issue #132 — the result list prices through the same port the
           // popup already used.

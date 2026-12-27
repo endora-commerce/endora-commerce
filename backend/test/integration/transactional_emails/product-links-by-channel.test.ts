@@ -4,6 +4,7 @@ import type { CatalogStorefrontLinkPort, TemplateEmailPort } from '@endora-comme
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { createMinimumProduct, minimumFixtureRun, type MinimumProductFixture } from '../../helpers/order-minimum-fixture.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { resetEmailContents } from '../../helpers/shared-rows.js';
 
 /**
  * Issue #3269 — an e-mail's links to a product and a category open the page of the message's sales
@@ -72,7 +73,10 @@ describe('product and category links in an e-mail (issue #3269)', () => {
       [randomUUID(), categoryId, pl.id, `narzedzia-${run}`],
     );
   }, 60_000);
-  afterAll(() => teardownBackendServer(h));
+  afterAll(async () => {
+    await resetEmailContents(h.em()); // later files read the stored content (issue #3449)
+    await teardownBackendServer(h);
+  });
 
   /** As the builder saved it before the change: every link is the Global key on the admin's shop address. */
   const content = () => ({

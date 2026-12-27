@@ -245,6 +245,7 @@ describe('SalesChannelMembershipService batch writes (spec 202 R-11)', () => {
     expect(result).toEqual({ changedIds: ['p1', 'p2'], fallbackAppliedToDefaultIds: ['p2'] });
     expect(fallback).toEqual(['p2']);
     expect(snapshot(batch.rows)).toEqual({ p1: [B], p2: [DEFAULT] });
+    expect(batch.events).toEqual([`remove:${A}:p1`, `remove:${A}:p2`, `add:${DEFAULT}:p2`]);
     expect(snapshot(batch.rows)).toEqual(snapshot(single.rows));
     expect(batch.audits).toEqual(single.audits);
     expect(batch.events).toEqual(single.events);
@@ -314,6 +315,6 @@ describe('SalesChannelMembershipService batch writes (spec 202 R-11)', () => {
     const removed = await h.service.removeManyFromChannel(A, 'product', [lower, upper], { fallbackToDefault: true });
     expect(removed).toEqual({ changedIds: [lower], fallbackAppliedToDefaultIds: [lower] });
     expect(snapshot(h.rows)).toEqual({ [lower]: [DEFAULT] });
-    expect(h.events).toEqual([`add:${A}:${lower}`, `remove:${A}:${lower}`]);
+    expect(h.events).toEqual([`add:${A}:${lower}`, `remove:${A}:${lower}`, `add:${DEFAULT}:${lower}`]);
   });
 });

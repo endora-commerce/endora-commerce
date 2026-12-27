@@ -1,3 +1,4 @@
+import { mayHoldCreditLimitReservation } from '../domain/credit-limit-reservation.js';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ORDER_STATUS_COMPLETED } from '../domain/order-status-graph.js';
 import { Order } from '../entities/order.entity.js';
@@ -55,6 +56,7 @@ export function returnContextFrom(
     | 'organizationId'
     | 'currency'
     | 'status'
+    | 'paymentStatus'
     | 'completedAt'
     | 'placedAt'
     | 'paymentMethodId'
@@ -69,7 +71,7 @@ export function returnContextFrom(
     payerOrganizationId?: string | null | undefined;
     /** Issue #876 — absent on a caller that predates it: read as no delivery. */
     deliveryTotal?: string | undefined;
-    paymentMethodSnapshot?: { additionalPrice?: number | string | undefined } | null | undefined;
+    paymentMethodSnapshot?: { kind?: string; additionalPrice?: number | string | undefined } | null | undefined;
   },
   items: ReadonlyArray<DiscountedLine & {
     id: string;
@@ -103,6 +105,8 @@ export function returnContextFrom(
     placedAt: order.placedAt,
     // Issue #905 — the refund of a consumer's withdrawal proposes it.
     paymentMethodId: order.paymentMethodId ?? null,
+    // Issue #3377 — placement reserved the credit, and only `paid` (or a cancellation) releases it.
+    owedOnCreditLimit: mayHoldCreditLimitReservation(order) && order.paymentStatus !== 'paid',
     // Every method since 0.108.0 is VAT per rate on the sum of the nets.
     vatMethod: order.vatMethod ? 'per_rate' : null,
     chargeLines: order.chargeLines ?? null,

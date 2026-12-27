@@ -1,6 +1,7 @@
 import { Queue, Worker, type Processor, type QueueOptions, type WorkerOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
+import { cronRepeatStrategy } from './cron-repeat-strategy.js';
 
 /**
  * The taxonomy-check queue — feature 067 / FR-089, research §R21.
@@ -58,6 +59,6 @@ export function createTaxonomyRefreshWorker(
       ),
     // One at a time: two concurrent checks of the same provider would race on
     // the in-flight predicate for no benefit, and the work is two downloads.
-    { connection: redis, concurrency: 1, ...overrides },
+    { connection: redis, concurrency: 1, settings: { repeatStrategy: cronRepeatStrategy }, ...overrides },
   );
 }

@@ -7,20 +7,23 @@ import {
   compareDecimals,
   moneyDifference,
   quotientHalfUp,
-  supportedLanguageOf,
   type InvoiceDetail,
   type InvoiceKind,
   type IssuedInvoiceCorrections,
   type OrderPriceReduction,
   type PendingCorrectiveInvoices,
+  type OrderItemRecord,
+  type UnfinishedSettlement,
   type OrderReadPort,
   type OrderRefundedCharges,
   type OrderReturnRefund,
   type OrderReturnedQuantity,
   type SupportedLanguage,
+  type TranslationLanguage,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { Invoice } from '../entities/invoice.entity.js';
+import { InvoiceDeferredIssue } from '../entities/invoice-deferred-issue.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
 import { orgInScope } from '@endora-commerce/platform/tenancy';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
@@ -29,10 +32,10 @@ import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { SellerSettingsResolver } from './seller-settings.js';
 import { buildInvoiceLines, readModelVatSummary, type RawOrderLine } from './invoice-line-builder.js';
 import {
-  INVOICE_LINE_NAME_KEYS,
   chargeDocumentLines,
   createDocumentLines,
   discountDocumentLines,
+  documentTexts,
   goodsDocumentLine,
 } from './order-document-lines.js';
 import { chargesLeft } from './charges-left.js';
@@ -40,8 +43,16 @@ import { correctionWordingOf, reductionAmountOf } from './correction-direction.j
 import { invoicePaidPosition } from './invoice-paid.js';
 import { discountOnLines, keptDiscount, keptGoods, priceAdjustmentLines } from './kept-quantities.js';
 import type { OrderReturnsLock } from './order-returns-lock.js';
-import { invoicesProse, invoicesProseTable, type InvoicesTranslate } from '../invoices-prose.js';
+import { invoicesProse, type InvoicesTranslate } from '../invoices-prose.js';
+import {
+  languagePair,
+  paymentMethodName,
+  secondText,
+  type InvoiceLanguagesResolver,
+  type NamePair,
+} from './invoice-languages.js';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
+import { labelsAtIssue, type StoredInvoiceLabels } from '../document/issued-labels.js';
 import {
   shouldHoldForVendorNumber,
   type LedgerNumberingLookup,
@@ -99,6 +110,13 @@ export interface ReturnRefundsLookup {
    * issued nor failed when `returns` is absent.
    */
   issuePendingCorrections(orderId: string): Promise<PendingCorrectiveInvoices>;
+  /**
+   * Issue #2903 — a return of the order whose settlement was started and not
+   * finished; `null` when there is none, or when `returns` is absent.
+   */
+  unfinishedSettlementFor(orderId: string): Promise<UnfinishedSettlement | null>;
+  /** The zone the channel's returns count calendar days in; `UTC` when `returns` is absent. */
+  returnsTimeZoneFor(salesChannelId: string): Promise<string>;
 }
 
 /** An issued invoice, and the corrections issued straight after it (issue #2754). */
@@ -160,8 +178,8 @@ export class InvoiceService {
      * The language the lines an invoice itemises beside the products are named
      * in, and this module's bundle to name them from (issue #95). The name is
      * stored with the line — an issued invoice does not change — so it is
-     * written in the invoice's language, `INVOICE_RENDER_LANGUAGE` (owner answer
-     * N5), at issue. Without a translator, English.
+     * written at issue, in the invoice's two languages (issue #2556). `language`
+     * replaces the primary one. Without a translator, English.
      */
     private readonly lineProse: {
       readonly translate?: InvoicesTranslate | undefined;
@@ -174,6 +192,11 @@ export class InvoiceService {
      * fake entity manager) issuance takes no lock.
      */
     private readonly returnsLock?: OrderReturnsLock,
+    /**
+     * Issue #2556 — the languages the document is issued in. The composition
+     * always supplies it; without it (a unit test) the document is in Polish.
+     */
+    private readonly languages?: InvoiceLanguagesResolver,
   ) {}
 
   /** Issue an invoice/proforma for an order. Idempotent per (order, kind). */
@@ -243,13 +266,35 @@ export class InvoiceService {
       throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `An ${kind} already exists for this order.`);
     }
 
+    // Issue #2903 — a settlement that was started and not finished may have
+    // refunded money no record says yet, so the invoice waits for it. Read
+    // under the order's returns lock: no settlement starts in between.
+    const unfinished = kind === 'invoice' ? await this.returnRefunds?.unfinishedSettlementFor(orderId) : null;
+    if (unfinished) {
+      throw new HttpError(
+        409,
+        ERROR_CODES.INVOICE_RETURN_UNFINISHED,
+        `The settlement of return ${unfinished.reference} was started and not finished. Finish return ${unfinished.reference} first.`,
+        { reference: unfinished.reference, returnCaseId: unfinished.returnCaseId },
+      );
+    }
+
     const seller = await this.sellerSettings.resolve(order.salesChannelId);
     const items = await this.orders.listItems(orderId);
-    const names = await invoicesProseTable(
-      this.lineProse.translate,
-      INVOICE_LINE_NAME_KEYS,
-      this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE),
-    );
+    // Issue #2556 — the languages are decided here and stored: a reprint, and a
+    // correction, read them from the invoice.
+    const languages = (await this.languages?.forOrder(order)) ?? languagePair(INVOICE_RENDER_LANGUAGE, null);
+    const texts = await documentTexts(this.lineProse, languages);
+    const { prose, own, itemName, itemUnit } = texts;
+    /** One of this module's sentences about a product, in both languages. */
+    const about = async (key: 'lines.retainedOnReturn' | 'lines.priceReductionUnreferenced', item: OrderItemRecord): Promise<NamePair> => {
+      const product = itemName(item);
+      const fill = async (language: TranslationLanguage, name: string): Promise<string> =>
+        (await invoicesProse(this.lineProse.translate, key, language, { product: name })).slice(0, 512);
+      const primary = await fill(prose.primary, product.primary);
+      if (prose.secondary === null) return { primary, secondary: null };
+      return { primary, secondary: secondText(primary, await fill(prose.secondary, product.secondary ?? product.primary)) };
+    };
     // Issue #2787 (accountant's ruling of 2026-12-20) — the tax point is the
     // delivery, so a VAT invoice documents the sale as delivered: every line at
     // its ordered quantity, the whole discount, the delivery and the surcharge.
@@ -274,19 +319,8 @@ export class InvoiceService {
     const fullValue = kind === 'invoice';
     const allReturned = (await this.returnRefunds?.returnedQuantitiesFor(orderId)) ?? [];
     const returned = fullValue ? allReturned.filter((r) => r.deliveryRefused === true) : allReturned;
-    const raw: RawOrderLine[] = keptGoods(items, returned).map(({ item: it, quantity, discountNet }) =>
-      goodsDocumentLine(
-        {
-          orderItemId: it.id,
-          name: it.productSnapshot?.name ?? null,
-          unit: it.packagingUnitSnapshot?.name ?? null,
-          quantity,
-          unitNetPrice: it.unitPrice,
-          taxRate: it.taxRate,
-          discountNet,
-        },
-        names,
-      ),
+    const raw: RawOrderLine[] = keptGoods(items, returned).map(({ item, quantity, discountNet }) =>
+      goodsDocumentLine(item, quantity, texts, discountNet),
     );
     // Issue #854 (owner ruling of 2026-11-07) — on a proforma, what a settled
     // return withheld is part of the goods' price, at the VAT rate of the line
@@ -303,13 +337,9 @@ export class InvoiceService {
     // Nor does it for a refused parcel, whose goods it leaves off (above).
     const reductions = kind === 'proforma' ? ((await this.returnRefunds?.priceReductionsFor(orderId)) ?? []) : [];
     for (const adjustment of fullValue ? [] : priceAdjustmentLines(items, returned, reductions)) {
-      const product = adjustment.item.productSnapshot?.name ?? names['lines.item'];
-      const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
       if (adjustment.kind === 'retained') {
-        const name = await invoicesProse(this.lineProse.translate, 'lines.retainedOnReturn', language, { product });
         raw.push({
-          name: name.slice(0, 512),
-          unit: names['lines.unit.service'],
+          ...texts.line(await about('lines.retainedOnReturn', adjustment.item), own('lines.unit.service')),
           quantity: 1,
           unitNetPrice: adjustment.net,
           taxRate: adjustment.item.taxRate,
@@ -320,10 +350,8 @@ export class InvoiceService {
       }
       // Several complaints and a return of the line may be netted here, so no
       // one case reference names it.
-      const name = await invoicesProse(this.lineProse.translate, 'lines.priceReductionUnreferenced', language, { product });
       raw.push({
-        name: name.slice(0, 512),
-        unit: adjustment.item.packagingUnitSnapshot?.name ?? names['lines.unit.piece'],
+        ...texts.line(await about('lines.priceReductionUnreferenced', adjustment.item), itemUnit(adjustment.item)),
         quantity: 0,
         // The net spread over the units kept, as a correction's reduction
         // states it (#885). Informational: the value is the net.
@@ -360,7 +388,7 @@ export class InvoiceService {
       refunded: refundedCharges,
       goods: raw.map((l) => ({ net: l.netValue, rate: l.taxRate })),
     });
-    raw.push(...chargeDocumentLines(parts, names));
+    raw.push(...chargeDocumentLines(parts, texts));
     // Whether anything is left to sell: a product line, an amount withheld on
     // a return (issue #854: part of the goods' price), the delivery or the
     // payment surcharge. A negative line is not a sale: neither a price
@@ -372,7 +400,7 @@ export class InvoiceService {
     // takes only this much off. Without a return — and on a VAT invoice, which
     // documents the sale as delivered (issue #2787) — it is the order's discount.
     const discountTotal = keptDiscount(order.discountTotal ?? 0, returned);
-    if (!discountOnLines(items)) raw.push(...discountDocumentLines(discountTotal, names));
+    if (!discountOnLines(items)) raw.push(...discountDocumentLines(discountTotal, texts));
     const built = buildInvoiceLines(raw);
 
     const issuedAt = new Date();
@@ -425,6 +453,12 @@ export class InvoiceService {
       );
     }
     const paidTotal = position.paid;
+    const paymentMethod = paymentMethodName(order, languages);
+    const issuedLabels = await labelsAtIssue(this.lineProse.translate, prose);
+    const saleDate =
+      opts.saleDate ??
+      (kind === 'invoice' ? await this.#dayDue(em, orderId, order.salesChannelId) : null) ??
+      issuedAt.toISOString().slice(0, 10);
     const buyer = {
       name: order.billingAddress.companyName ?? order.billingAddress.recipientName,
       taxId: order.billingAddress.taxId ?? '',
@@ -454,9 +488,13 @@ export class InvoiceService {
         kind,
         number,
         issuedAt,
-        saleDate: opts.saleDate ?? issuedAt.toISOString().slice(0, 10),
+        saleDate,
         paymentDueDate: opts.paymentDueDate ?? null,
-        paymentMethod: order.paymentMethodSnapshot?.name ?? null,
+        paymentMethod: paymentMethod?.primary.slice(0, 64) ?? null,
+        secondaryPaymentMethod: paymentMethod?.secondary?.slice(0, 64) ?? null,
+        primaryLanguage: this.languages ? languages.primary : null,
+        secondaryLanguage: languages.secondary,
+        issuedLabels,
         currency: order.currency,
         netTotal: built.netTotal,
         taxTotal: built.taxTotal,
@@ -471,6 +509,8 @@ export class InvoiceService {
       await tx.persist(inv).flush();
       createDocumentLines(tx, inv.id, built);
       await tx.flush();
+      // Issue #2903 — an automatic invoice that waited is this one, whoever issued it.
+      if (kind === 'invoice') await tx.nativeDelete(InvoiceDeferredIssue, { orderId });
       return inv;
     };
     // Issue #2474 — the `invoice.issued` Command: the document, its lines, its
@@ -495,6 +535,19 @@ export class InvoiceService {
     });
 
     return this.buildDetail(invoice.id);
+  }
+
+  /**
+   * Issue #2903 — the day an invoice that waited for a return was due, which
+   * is the day of the sale it documents: a wait past the end of a month does
+   * not move the sale into the next. `null` when it did not wait.
+   */
+  async #dayDue(em: EntityManager, orderId: string, salesChannelId: string | null): Promise<string | null> {
+    const waiting = await em.findOne(InvoiceDeferredIssue, { orderId });
+    if (!waiting) return null;
+    const timeZone = salesChannelId ? ((await this.returnRefunds?.returnsTimeZoneFor(salesChannelId)) ?? 'UTC') : 'UTC';
+    // `en-CA` writes a date as `YYYY-MM-DD`.
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(waiting.createdAt);
   }
 
   /**
@@ -608,6 +661,13 @@ export class InvoiceService {
     await em.persist(inv).flush();
   }
 
+  /** The labels the document was issued with; `null` for one that stores none (issue #2556). */
+  async issuedLabels(invoiceId: string): Promise<StoredInvoiceLabels | null> {
+    if (!isUuidShape(invoiceId)) return null;
+    const invoice = await this.emFactory().findOne(Invoice, { id: invoiceId }, { fields: ['issuedLabels'] });
+    return invoice?.issuedLabels ?? null;
+  }
+
   /** Load an invoice as a render-ready detail (lines + derived VAT summary). */
   async buildDetail(invoiceId: string): Promise<InvoiceDetail> {
     const em = this.emFactory();
@@ -628,6 +688,8 @@ export class InvoiceService {
       ordinal: l.ordinal,
       name: l.name,
       unit: l.unit,
+      secondaryName: l.secondaryName ?? null,
+      secondaryUnit: l.secondaryUnit ?? null,
       quantity: Number(l.quantity),
       unitNetPrice: Number(l.unitNetPrice),
       taxRate: Number(l.taxRate),
@@ -695,6 +757,11 @@ export class InvoiceService {
         : null,
       reductionAmount: reduction !== null ? Number(reduction) : null,
       correctionWording: correctionWordingOf(inv),
+      // Issue #2556 — what the document was issued in, whatever the order or the setting says today.
+      primaryLanguage: inv.primaryLanguage ?? null,
+      secondaryLanguage: inv.secondaryLanguage ?? null,
+      secondaryPaymentMethod: inv.secondaryPaymentMethod ?? null,
+      secondaryCorrectionReason: inv.secondaryCorrectionReason ?? null,
       seller: inv.sellerSnapshot ?? {
         legalName: '',
         addressLine1: '',

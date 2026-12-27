@@ -7,7 +7,7 @@
 import multipart from '@fastify/multipart';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import webpush from 'web-push';
+import { generateVAPIDKeys } from 'web-push';
 import { z } from 'zod';
 import {
   PWA_PERMISSIONS,
@@ -233,7 +233,7 @@ export async function registerPwaAdminRoutes(
   // POST /admin/pwa/vapid/generate — generate + persist a VAPID key pair.
   app.post('/api/v1/admin/pwa/vapid/generate', { preHandler: writeGate }, async (request, reply) => {
     const actor = deps.resolveAuditContext(request);
-    const keys = webpush.generateVAPIDKeys();
+    const keys = generateVAPIDKeys();
     await deps.settingsWrite.setValueForAllChannels(PWA_SETTING_CODES.VAPID_PUBLIC_KEY, keys.publicKey, null, actor);
     await deps.settingsWrite.setValueForAllChannels(PWA_SETTING_CODES.VAPID_PRIVATE_KEY, keys.privateKey, null, actor);
     return reply.send({ publicKey: keys.publicKey });

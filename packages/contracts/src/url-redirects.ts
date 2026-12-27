@@ -177,6 +177,8 @@ export const urlRedirectHealthSchema = z.enum([
   'not_compiled',
   /** A former key its owner keeps, listed read-only (`origin` `product` or `blog`); no compile of this module holds it. */
   'kept_by_owner',
+  /** A former key its owner keeps and does not redirect at present: `seo` is off. */
+  'kept_by_owner_inactive',
 ]);
 /** The values of {@link UrlRedirectHealth}. */
 export const URL_REDIRECT_HEALTH = urlRedirectHealthSchema.options;
@@ -323,6 +325,12 @@ export const urlRedirectValidateResponseSchema = z.object({
 });
 export type UrlRedirectValidateResponse = z.infer<typeof urlRedirectValidateResponseSchema>;
 
+/**
+ * On `dropped_loop`: the other rules of the loop, by id, source as written and language, as the rules
+ * are stored now (#3280). Empty for a rule that leads back to itself; absent when unknown.
+ */
+const loopWithSchema = z.array(z.object({ id: uuidSchema, source: z.string(), languageCode: z.string().nullable() }));
+
 /** A rule as the admin API answers it (`urlRedirectRuleSchema`). */
 export const urlRedirectRuleSchema = z.object({
   id: uuidSchema,
@@ -347,6 +355,7 @@ export const urlRedirectRuleSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   health: urlRedirectHealthSchema,
+  loopWith: loopWithSchema.optional(),
   /**
    * The entity's name, never its address, from its owner's `UrlAddressSource.labels`; present only
    * when the caller may see the entity under the owner's admin read rule (`admin-api.md` §1, T159).
@@ -866,6 +875,7 @@ export const urlRedirectChannelStatusSchema = z
           code: z.string(),
           sourceDisplay: z.string().nullable(),
           languageCode: z.string().nullable(),
+          loopWith: loopWithSchema.optional(),
         })
         .strict(),
     ),
@@ -953,6 +963,9 @@ export interface CompiledEntityAddresses {
   readonly paths: ReadonlyMap<string, string>;
 }
 
+/** What {@link UrlAddressSource.changedIds} answers: entities, one channel's entities, or all of them. */
+export type ChangedAddresses = readonly string[] | { readonly channelId: string } | '*';
+
 /**
  * One entity type's addresses, contributed to `urlAddressSourceRegistry` by the module that owns
  * the entity (research R-19). A contribution descriptor, not a port: the two tracking methods and
@@ -967,10 +980,11 @@ export interface UrlAddressSource {
    * Optional (T089a): which entities of this type one of {@link UrlAddressSource.changeEvents}
    * may have moved, read from the event's payload by the owner, who alone knows its shape. `[]`:
    * the event cannot move an address, and nothing is reconciled for it. Ids: those entities, and
-   * with them their dependents (`addressesOf` with `includeDependents`). `'*'`: every entity of the
-   * type. Without it, every change event reconciles the whole type.
+   * with them their dependents (`addressesOf` with `includeDependents`). A channel: every entity of
+   * the type on that channel, and on no other (issue #2966). `'*'`: every entity of the type on every
+   * channel. Without it, every change event reconciles the whole type.
    */
-  changedIds?(event: string, payload: unknown): readonly string[] | '*';
+  changedIds?(event: string, payload: unknown): ChangedAddresses;
   /** `true` ⇒ `url_redirects` records automatic redirects for this type (research R-8). */
   readonly tracksMoves: boolean;
   /** Per id, its addresses and visibility on the channel; an id not on the channel is absent. */
@@ -997,6 +1011,20 @@ export interface UrlAddressSource {
   missing(ids: readonly string[]): Promise<ReadonlySet<string>>;
   /** Former keys the owner keeps (products, blog); empty for others. */
   formerAddresses(channelId: string | null, cursor: string | null, limit: number): Promise<FormerAddressPage>;
+  /**
+   * Optional: whether the owner answers its former keys with a redirect **now**. Products and blog
+   * do only while `seo` is present; the keys are kept either way. Without it they always redirect.
+   */
+  redirectsFormerKeys?(): boolean;
+  /**
+   * Optional: the entity whose former key each of these pairs is on the channel, for the pairs
+   * {@link UrlAddressSource.classifyPaths} answers `former`. Same key. Without it the redirect
+   * tester names a former key and does not follow it.
+   */
+  formerKeyTargets?(
+    channelId: string,
+    items: readonly { readonly languageCode: string; readonly logicalPath: string }[],
+  ): Promise<ReadonlyMap<string, string>>;
   /** `tracksMoves` only: current addresses of these ids, plus — with `includeDependents` — their dependents'. */
   addressesOf?(ids: readonly string[], options: { readonly includeDependents: boolean }): Promise<readonly TrackedAddress[]>;
   /**
@@ -1028,6 +1056,8 @@ export function parseUrlAddressSource<T extends UrlAddressSource>(source: T): T 
   }
   if (source.labels !== undefined && !isFunction(source.labels)) problems.push('labels (a method when present)');
   if (source.changedIds !== undefined && !isFunction(source.changedIds)) problems.push('changedIds (a method when present)');
+  if (source.redirectsFormerKeys !== undefined && !isFunction(source.redirectsFormerKeys)) problems.push('redirectsFormerKeys (a method when present)');
+  if (source.formerKeyTargets !== undefined && !isFunction(source.formerKeyTargets)) problems.push('formerKeyTargets (a method when present)');
   if (source.tracksMoves) {
     if (!isFunction(source.addressesOf)) problems.push('addressesOf (required with tracksMoves)');
     if (!isFunction(source.listAddresses)) problems.push('listAddresses (required with tracksMoves)');

@@ -3,7 +3,7 @@ import { uuidSchema } from './common.js';
 
 // Saved list views — the shapes every admin list's saved-view endpoints share
 // (orders, products, quote requests, returns, tasks, CRM Opportunities,
-// Projects). Orders keeps its own exported names in `orders.ts`, built on these.
+// Projects, price books). Orders keeps its own exported names in `orders.ts`, built on these.
 
 export const SAVED_LIST_VIEW_NAME_MAX = 160;
 /** UTF-8 bytes of `JSON.stringify(filters)`. */
@@ -205,3 +205,15 @@ export type CreateProjectSavedViewRequest = z.infer<typeof createProjectSavedVie
 
 export const updateProjectSavedViewRequestSchema = createProjectSavedViewRequestSchema.partial();
 export type UpdateProjectSavedViewRequest = z.infer<typeof updateProjectSavedViewRequestSchema>;
+
+// --- Price books: filters only (#408; the list has no choice of order and no column picker)
+
+export const createPriceBookSavedViewRequestSchema = z.object({
+  name: savedListViewNameSchema,
+  shared: z.boolean(),
+  filters: savedListViewFiltersSchema,
+});
+export type CreatePriceBookSavedViewRequest = z.infer<typeof createPriceBookSavedViewRequestSchema>;
+
+export const updatePriceBookSavedViewRequestSchema = createPriceBookSavedViewRequestSchema.partial();
+export type UpdatePriceBookSavedViewRequest = z.infer<typeof updatePriceBookSavedViewRequestSchema>;

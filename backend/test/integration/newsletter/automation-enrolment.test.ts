@@ -17,7 +17,7 @@ import { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
-import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { GIVES_MARKETING_CONSENT, newsletterConfirmationEmail, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
@@ -102,6 +102,8 @@ describe('newsletter automation enrolment (issue #1833)', () => {
       enqueueStep: async (runId, stepIndex, delayMs) => {
         enqueued.push({ runId, stepIndex, delayMs });
       },
+      enqueueResume: async () => undefined,
+      requeueStep: async () => undefined,
     });
   });
   afterEach(async () => {
@@ -109,13 +111,13 @@ describe('newsletter automation enrolment (issue #1833)', () => {
   });
 
   function subscriberService(commandBus: CommandBus = newsletterTestCommandBus(() => db.em())): NewsletterSubscriberService {
+    const optIn = new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('s'));
     return new NewsletterSubscriberService({
       emFactory: () => db.em(),
-      optIn: new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('s')),
+      optIn,
       ...newsletterConsentDeps(() => db.em()),
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
-      links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
-      mailer: new InMemoryMailer(),
+      confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn, new InMemoryMailer()),
       commandBus,
       enrolAutomations: (transition) => automations.enrolMatching(transition),
     });
@@ -173,6 +175,11 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     return runs.map((run) => run.subscriberId).sort();
   }
 
+  /** The sign-up whose link the subscriber was sent last. */
+  async function waitingId(address: string): Promise<string | null> {
+    return (await db.em().findOneOrFail(NewsletterSubscriber, { email: address }, { refresh: true })).pendingSignup?.id ?? null;
+  }
+
   async function idOf(address: string): Promise<string> {
     return (await db.em().findOneOrFail(NewsletterSubscriber, { email: address })).id;
   }
@@ -198,11 +205,12 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     expect(await runsOf(automationId)).toEqual([]);
 
     const subscriberId = await idOf(address);
-    await service.confirm(subscriberId);
+    const signupId = await waitingId(address);
+    await service.confirm(subscriberId, signupId);
     expect(await runsOf(automationId)).toEqual([subscriberId]);
 
     // A re-clicked confirmation link enrols nobody a second time.
-    await service.confirm(subscriberId);
+    await service.confirm(subscriberId, signupId);
     expect(await runsOf(automationId)).toEqual([subscriberId]);
     expect(enqueued).toHaveLength(1);
   });
@@ -246,7 +254,8 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     expect(await runsOf(automationId)).toEqual([]);
 
     const subscriberId = await idOf(address);
-    await service.confirm(subscriberId);
+    const signupId = await waitingId(address);
+    await service.confirm(subscriberId, signupId);
     expect(await runsOf(automationId)).toEqual([subscriberId]);
   });
 

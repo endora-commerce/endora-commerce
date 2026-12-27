@@ -4,6 +4,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { resetEmailContents } from '../../helpers/shared-rows.js';
 import { randomUUID } from 'node:crypto';
 import { SalesChannel, resolvePublicApiBaseUrl } from '@endora-commerce/platform/kernel';
 
@@ -26,6 +27,7 @@ describe('transactional emails — per-channel + branding (US2)', () => {
     channelId = channels[0]!.id;
   });
   afterAll(async () => {
+    await resetEmailContents(h.em()); // later files read the stored content (issue #3449)
     await teardownBackendServer(h);
   });
 

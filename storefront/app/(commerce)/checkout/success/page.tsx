@@ -104,6 +104,7 @@ export default async function CheckoutSuccessPage({
         businessId={order.businessId}
         orderId={order.id}
         paymentKind={order.paymentMethod.kind}
+        payerName={order.payer?.name ?? null}
         locale={locale}
         transfer={transfer ? <TransferDetails details={transfer} total={order.total} currency={order.currency} locale={locale} /> : null}
       />

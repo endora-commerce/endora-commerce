@@ -12,7 +12,7 @@
 // directive — would be the file quietly leaving a rule it was written under,
 // which is the laundering the root config's own comment refuses one extension
 // over. The rule follows the code.
-import rootConfig, { pluralRulesSelectors, rawDateInputSelectors } from '../../eslint.config.js';
+import rootConfig, { adminRestrictedSyntax } from '../../eslint.config.js';
 import reactHooks from 'eslint-plugin-react-hooks';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 
@@ -30,16 +30,14 @@ export default [
       'jsx-a11y/alt-text': 'warn',
     },
   },
-  // Spec 206 (WP-5) — plural forms through the kit's `tPlural`, never
-  // `Intl.PluralRules`. The root config's block names this package by its path
-  // from the repository root, which a config in this directory does not match.
-  // Issue #1881: and a native `type="date"`, which follows the browser locale —
-  // a day is entered through the kit's `DateInput`.
+  // The admin-wide list of the root config. Its block names this package by its
+  // path from the repository root, which a config in this directory does not match
+  // (issue #2533).
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.ts', '**/*.test.tsx'],
     rules: {
-      'no-restricted-syntax': ['error', ...pluralRulesSelectors(), ...rawDateInputSelectors()],
+      'no-restricted-syntax': ['error', ...adminRestrictedSyntax()],
     },
   },
 ];

@@ -58,7 +58,7 @@ vi.mock('../../lib/api/shopping-lists', () => ({
   convertShoppingListToRfq: (...args: [string, string, string[]?]) => convertShoppingListToRfq(...args),
 }));
 vi.mock('../../lib/api/catalog', () => ({
-  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt' }),
+  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt', variants: [] }),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 

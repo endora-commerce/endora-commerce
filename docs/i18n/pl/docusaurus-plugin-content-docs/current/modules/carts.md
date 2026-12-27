@@ -105,6 +105,12 @@ go o jeden krok — w tej samej transakcji co zmiana i z wpisem audytu
 Odrzucony koszyk jest zamknięty (`status: 'rejected'`) i nie można go ponownie przekazać, więc
 koszyk `pending` zawsze został przekazany ze stanu `not_required`.
 
+Zmiana i decyzja dotyczące tego samego koszyka czekają na siebie: o tym, czy zmiana cofa akceptację,
+decyduje stan koszyka w chwili zapisu. Koszyk zaakceptowany chwilę wcześniej wraca do `pending`,
+a akceptacja, która czekała na zmianę, jest odrzucana, bo koszyk nie jest już `pending`. Jeśli
+w międzyczasie z koszyka złożono zamówienie albo został odrzucony, zmiana jest odrzucana
+z `409 VERSION_CONFLICT` i nic nie zostaje zapisane.
+
 ### Akceptacja według roli
 
 To, czy koszyk wymaga akceptacji, kto go akceptuje i kto w ogóle może go wypełniać, określają trzy
@@ -185,7 +191,33 @@ wpisów `line_added`). Nigdy nie zmienia koszyka, który już istnieje, nie powt
 opróżni przywrócony koszyk, i nie przenosi kodu rabatowego — członek stosuje go ponownie. Członek,
 którego rola nie ma już uprawnienia *Tworzenie i edycja koszyków* (`carts.create`), nie dostaje
 przywróconych pozycji, ale nadal widzi informację o odrzuceniu. Sam odrzucony koszyk pozostaje bez
-zmian.
+zmian. Nowy koszyk i jego pozycje są zapisywane razem, więc żaden odczyt nie pokaże go najpierw
+pustego.
+
+## Gdy kupujący zmienia organizację {#when-the-buyer-changes-organization}
+
+Używany koszyk zawsze należy do bieżącej organizacji kupującego. Po zatwierdzonej prośbie o
+dołączenie, przypisaniu przez operatora albo odłączeniu następny odczyt koszyka zamyka koszyk
+organizacji, z której kupujący odszedł, i otwiera nowy w bieżącej organizacji. Dotyczy to też
+koszyka, który przed aktualizacją pozostał w niewłaściwej organizacji; niczego nie trzeba uruchamiać.
+
+- **Co przechodzi.** Produkt, wariant, jednostka opakowania i ilość, a każda pozycja jest dodawana
+  tak, jak kupujący dodałby ją teraz: ze sprawdzeniem dostępności i z ceną nowej organizacji.
+  Pozycja, której nie można w niej kupić, jest pomijana i wymieniona na stronie koszyka.
+- **Co nie przechodzi.** Kod rabatowy, płatnik, akceptacja, uzgodniona cena. Z koszyka utworzonego z
+  oferty nie przechodzi nic, bo oferta należy do poprzedniej organizacji; strona koszyka o tym
+  informuje.
+- **Stary koszyk** zostaje w poprzedniej organizacji ze statusem `abandoned`. Nie jest o nim wysyłane
+  powiadomienie i żadna aktywność go nie przywraca. Jeśli czekał na akceptację, prośba jest wycofywana,
+  gdy tylko kupujący odejdzie.
+- **Uprawnienie.** Członek, którego rola nie ma uprawnienia *Tworzenie i edycja koszyków*
+  (`carts.create`), dostaje pusty koszyk, a strona koszyka podaje powód.
+- **W trakcie składania zamówienia.** Zamówienie ze starego koszyka jest odrzucane z kodem
+  `409 VERSION_CONFLICT` (`details.code`: `cart_organization_changed`), a kupujący wraca do koszyka.
+
+`GET /api/v1/cart` zwraca `previousOrganization` — `{ carriedLineCount, skippedLines,
+quoteLeftBehind, creationNotAllowed }` — dopóki kupujący nie zmieni nowego koszyka. Połączenie organizacji samo przenosi
+koszyki członków i pozostają one bez zmian.
 
 Składanie zamówienia egzekwuje akceptację: koszyk członka, który nie jest `approved` — nigdy
 nieprzekazany, czekający na akceptującego albo odrzucony — zostaje odrzucony przy składaniu
@@ -215,13 +247,15 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | Koszyk zaakceptowany (`cart_approved`) | Akceptujący akceptuje koszyk | Członek, do którego koszyk należy, z informacją, kto go zaakceptował |
 | Koszyk odrzucony (`cart_rejected`) | Akceptujący odrzuca koszyk | Członek, do którego koszyk należy, z powodem podanym przez akceptującego |
 
-- Wiadomości są pisane w domyślnym języku sklepu (kanału sprzedaży), do którego należy koszyk, a po
-  angielsku, gdy sklep nie ma języka domyślnego. Konto klienta nie zapisuje własnego języka, więc
-  język sklepu jest jedynym, jaki platforma zna dla odbiorcy.
+- Każda wiadomość jest pisana w języku odbiorcy zapisanym na jego koncie, o ile sklep (kanał
+  sprzedaży), do którego należy koszyk, go oferuje, a w przeciwnym razie w domyślnym języku sklepu.
+  Dwie osoby zatwierdzające ten sam koszyk mogą dostać ją w różnych językach.
 - Temat i treść każdej wiadomości są dostarczane po angielsku i po polsku; można je edytować dla
-  każdego języka i sklepu albo wyłączyć na ekranie szablonów e-maili (grupa *carts*). Wiadomości nie
-  zawierają linku: odbiorca loguje się na swoje konto, aby działać — akceptujący w sekcji
-  **Koszyki do akceptacji** (`/organization/carts`), kupujący na stronie swojego koszyka.
+  każdego języka i sklepu albo wyłączyć na ekranie szablonów e-maili (grupa *carts*).
+- Każda wiadomość ma przycisk do strony, na której odbiorca działa (zmienna szablonu `cart.url`):
+  akceptującemu otwiera ten koszyk wśród koszyków organizacji, a kupującemu stronę jego koszyka.
+  Strona otwiera się w sklepie, do którego należy koszyk, i w języku wiadomości. Treść, którą
+  zapisano samodzielnie, pozostaje bez zmian; aby miała przycisk, trzeba dodać do niej tę zmienną.
 - Wiadomość, której nie da się wysłać — brak serwera poczty, wyłączony szablon, serwer poczty odbiorcy
   ją odrzuca — nigdy nie cofa ani nie przerywa kroku akceptacji. Trafia do logu serwera jako
   *„the cart approval e-mail was not sent”*, z koszykiem, kodem szablonu i powodem.
@@ -233,12 +267,12 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
 | `GET /api/v1/cart` | Aktywny koszyk kanału sprzedaży żądania (tworzony przy pierwszym odczycie); odpowiedź zawiera `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `vat` (zobacz *Ceny pozycji*). Nie wymaga żadnego uprawnienia |
-| `POST /api/v1/cart/items` | Dodanie pozycji (limit 200 pozycji) — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
-| `PATCH /api/v1/cart/items/:itemId` | Zmiana ilości (`0` usuwa pozycję) — jak wyżej |
-| `DELETE /api/v1/cart/items/:itemId` | Usunięcie pozycji — jak wyżej |
+| `POST /api/v1/cart/items` | Dodanie pozycji (limit 200 pozycji); odpowiada pozycjami w zapisanych cenach, bez rabatu i VAT, które pokazuje dopiero następne `GET /api/v1/cart` — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
+| `PATCH /api/v1/cart/items/:itemId` | Zmiana ilości (`0` usuwa pozycję); odpowiada koszykiem tak jak `GET /api/v1/cart`, razem z rabatem i VAT — uprawnienie jak wyżej |
+| `DELETE /api/v1/cart/items/:itemId` | Usunięcie pozycji; odpowiada koszykiem jak wyżej — uprawnienie jak wyżej |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Przeniesienie pozycji na listę zakupów — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Jawny sygnał otwarcia strony; aktualizuje `last_activity_at` i przywraca porzucony koszyk |
-| `GET /api/v1/cart/upsells?limit=N` | Pasek droższych zamienników z `product_links` katalogu (kind = `up_sell`); każdy zawiera `vatRate` — stawkę VAT, którą ten koszyk płaci za dany produkt |
+| `GET /api/v1/cart/upsells?limit=N` | Pasek droższych zamienników z `product_links` katalogu (kind = `up_sell`); każdy zawiera `unitPrice` — cenę netto, którą katalog pokazuje kupującemu z tego koszyka (`null` dla produktu sprzedawanego tylko na zapytanie albo gdy cen nie udało się odczytać; najniższą, z `priceVariesByVariant`, gdy warianty różnią się ceną) — oraz `vatRate` — stawkę VAT, którą ten koszyk płaci za dany produkt |
 | `POST /api/v1/cart/coupon` | Zastosowanie (albo zamiana, albo usunięcie) aktywnego kodu kuponu; odpowiada koszykiem tak jak `GET /api/v1/cart`, razem z rabatem; przy odrzuceniu 422 `CART_COUPON_REJECTED` z powodem — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
 | `DELETE /api/v1/cart/coupon` | To samo co `POST {code: null}` — jak wyżej |
 | `POST /api/v1/cart/convert-to-quote-request` | Koszyk → zapytanie ofertowe; koszyk źródłowy przechodzi w stan `completed` z ustawionym `converted_to_quote_request_id` — `quote_requests.create` |
@@ -285,7 +319,7 @@ role.
   Każda zmiana stanu trafia też do istniejącej tabeli `audit_log_entries`, na wspólną oś czasu
   audytu platformy: zmiany wykonywane jako polecenia (przekazanie do akceptacji, akceptacja,
   odrzucenie, odrzucenie przez administratora, każde dodanie, zmiana i usunięcie pozycji,
-  scalenie koszyka gościa przy logowaniu, przywrócenie pozycji odrzuconego koszyka oraz ponowne
+  scalenie koszyka gościa przy logowaniu, otwarcie koszyka z pozycjami wcześniejszego oraz ponowne
   uzbrojenie akceptacji, które te zmiany pozycji wywołują) zapisuje tam Command Bus, a pozostałe
   zmiany `AuditPort`.
 
@@ -304,6 +338,13 @@ Pozycja koszyka jest zamawiana po zapisanej cenie `unit_price`, dlatego ta cena 
   źródła nie ma: pozycji, której nie wycenia żaden cennik, nie można zamówić i jest odrzucana z
   kodem `422 CART_PRODUCT_UNPRICED` — kupujący może zamiast tego poprosić o ofertę. Produkt
   sprzedawany wyłącznie na zapytanie jest odrzucany z kodem `400 CART_PRODUCT_QUOTE_ONLY`.
+- **Zestaw** (`bundle`) i **produkt grupowany** (`grouped`) są sprzedawane jako produkty, z których się
+  składają: strona produktu dodaje osobną pozycję dla każdego z nich. Sam zestaw jest odrzucany na
+  każdej drodze do koszyka z kodem `422 CART_PRODUCT_COMPOSITE` (`details.productId`,
+  `details.productType`), bo pozycja samego zestawu nie mówi, co wysłać. Szybkie zamówienie zgłasza
+  taką pozycję, a lista zakupowa i ponowne zamówienie pomijają ją i wymieniają (`composite_product`).
+  Pozycja z zaakceptowanej oferty oraz taka, która była w koszyku przed wprowadzeniem tej reguły,
+  zostaje.
 - Pozycja wypełniona z zaakceptowanego zapytania ofertowego zachowuje uzgodnioną cenę tylko przy
   uzgodnionej ilości. Przy każdej innej ilości jest wyceniana z cenników, a po powrocie do
   uzgodnionej ilości odzyskuje uzgodnioną cenę.
@@ -417,8 +458,8 @@ koszyk gościa pozostaje `active` ze swoim tokenem i pozycjami. Logowanie się u
    zmieniają status, ale zgodnie ze specyfikacją nie wywołują powiadomienia).
 6. Błędy wysyłki powiadomień nie cofają zmiany statusu.
 
-Przywrócenie: każda aktywność kupującego (otwarcie strony, dodanie, usunięcie, zmiana ilości, kupon)
-w koszyku `abandoned` przywraca go do `active` i czyści `abandonment_notified_at`, aby następny cykl
+Przywrócenie: otwarcie strony koszyka (`touch`), gdy kupujący nie ma aktywnego koszyka, przywraca jego
+ostatni koszyk oznaczony przez wyszukiwanie jako `abandoned` do `active` i czyści `abandonment_notified_at`, aby następny cykl
 porzucenia mógł ponownie wysłać powiadomienie.
 
 Wyszukiwanie uruchamia się samo: harmonogram zadań BullMQ `carts.abandonment.sweep` odpala je co 15
@@ -594,8 +635,9 @@ odrzucenie, oznaczenie jako porzucony, zamiana na zapytanie ofertowe i z niego, 
 zakupów). Każdy wiersz trafia też do wspólnej tabeli `audit_log_entries`, w tej samej transakcji:
 dla koszyka przekazanego do akceptacji, zaakceptowanego, odrzuconego przez akceptującego lub
 odrzuconego przez administratora platformy, dla każdej dodanej, zmienionej lub usuniętej pozycji,
-dla koszyka gościa scalonego przy logowaniu i dla przywrócenia pozycji odrzuconego koszyka — po
-jednym wpisie na każdą pozycję partii — zapisuje go Command Bus, a dla pozostałych działań
+dla koszyka gościa scalonego przy logowaniu — po jednym wpisie na każdą pozycję partii — oraz raz dla
+koszyka otwartego z pozycjami odrzuconego koszyka albo koszyka poprzedniej organizacji zapisuje go
+Command Bus, a dla pozostałych działań
 `CartAuditService`. Wpis w dzienniku audytu zawiera tylko kody stanów; powód i szczegóły zostają w
 wierszu koszyka w tej tabeli. Dlatego tabela koszyków to kanoniczny, zdenormalizowany widok, z którego
 korzystają panele „Historia koszyka” administratora organizacji i administratora platformy.

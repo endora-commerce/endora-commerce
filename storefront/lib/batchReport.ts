@@ -37,6 +37,10 @@ export function quickOrderRejectionLabel(
       .replace('{total}', formatCount(row.productTotal, locale))
       .replace('{count}', formatCount(row.minimum, locale));
   }
+  // Issue #3410 — more than one product has this SKU in a different letter case.
+  if (row.reason === 'product_not_found' && row.ambiguousLetterCase === true) {
+    return t('quickOrder.reason.ambiguousLetterCase');
+  }
   return t(`quickOrder.reason.${row.reason}` as MessageKey);
 }
 
@@ -266,6 +270,7 @@ export function isConversionSkip(value: unknown): value is CarriedConversionSkip
     (skip.reason === 'product_archived' ||
       skip.reason === 'variant_unavailable' ||
       skip.reason === 'product_not_found' ||
+      skip.reason === 'composite_product' ||
       skip.reason === 'below_minimum') &&
     (skip.minimum === undefined || Number.isInteger(skip.minimum))
   );

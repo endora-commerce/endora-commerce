@@ -65,6 +65,7 @@ function memoryEms(stored: { invoices?: Row[]; lines?: Row[] } = {}) {
       return this;
     },
     flush: async () => undefined,
+    nativeDelete: async () => 0,
     fork() {
       return this;
     },

@@ -38,22 +38,38 @@ export function EmailAddressRow(props: EmailAddressRowProps): ReactElement {
         {props.verified || props.onBehalf ? null : (
           <>
             <p className="b2b-auth__hint">{t('account.profile.verification.hint')}</p>
-            <form action={props.resendAction}>
-              <CartSubmitButton className="btn" label={t('account.profile.verification.resend')} />
-            </form>
-            {props.sent ? (
-              <p className="b2b-auth__success" role="status">
-                {format(t('account.profile.verification.sent'), { email: props.email })}
-              </p>
-            ) : null}
-            {props.failed ? (
-              <p className="b2b-auth__error" role="alert">
-                {t('account.profile.verification.error')}
-              </p>
-            ) : null}
+            <ResendVerification {...props} />
           </>
         )}
       </td>
     </tr>
+  );
+}
+
+/** *Send again* for the verification e-mail and its outcome; also on the account's newsletter page. */
+export function ResendVerification({
+  locale,
+  email,
+  resendAction,
+  sent,
+  failed,
+}: Pick<EmailAddressRowProps, 'locale' | 'email' | 'resendAction' | 'sent' | 'failed'>): ReactElement {
+  const t = tForLocale(locale);
+  return (
+    <>
+      <form action={resendAction}>
+        <CartSubmitButton className="btn" label={t('account.profile.verification.resend')} />
+      </form>
+      {sent ? (
+        <p className="b2b-auth__success" role="status">
+          {format(t('account.profile.verification.sent'), { email })}
+        </p>
+      ) : null}
+      {failed ? (
+        <p className="b2b-auth__error" role="alert">
+          {t('account.profile.verification.error')}
+        </p>
+      ) : null}
+    </>
   );
 }

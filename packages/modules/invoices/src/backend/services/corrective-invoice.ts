@@ -38,9 +38,10 @@ import type {
   CorrectiveInvoicePort,
   CorrectiveInvoiceResult,
   SupportedLanguage,
+  TranslationLanguage,
 } from '@endora-commerce/contracts';
-import { supportedLanguageOf } from '@endora-commerce/contracts';
-import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
+import { labelsAtIssue } from '../document/issued-labels.js';
+import { proseLanguages, secondText, storedLanguages } from './invoice-languages.js';
 import { invoicesProse, type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
 import { NEW_CORRECTION_WORDING } from './correction-direction.js';
 import { correctionCauseOf, joinCorrectionReasons, PRODUCT_SLOT, REASON_ELLIPSIS, reasonWithoutProduct } from './correction-reason.js';
@@ -660,6 +661,9 @@ interface MirroredLine {
   rate: string;
   /** The original line's unit of measure, verbatim. */
   unit: string;
+  secondaryUnit: string | null;
+  /** Issue #2556 — the goods' names on the original; `null` when only a price reduction names the item. */
+  names: { primary: string; secondary: string | null } | null;
 }
 
 /**
@@ -725,8 +729,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
      * The language a price-reduction line is named in, and this module's
      * bundle to name it from (issue #885), as `InvoiceService` names the lines
      * it itemises: the name is stored with the line, so it is written in the
-     * document's language, `INVOICE_RENDER_LANGUAGE`. Without a translator,
-     * English.
+     * languages of the invoice it corrects (issue #2556). `language` replaces
+     * the primary one. Without a translator, English.
      */
     private readonly lineProse: {
       readonly translate?: InvoicesTranslate | undefined;
@@ -813,7 +817,16 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const mirrorByOrderItem = new Map<string, MirroredLine>();
     const originalLines = await em.find(InvoiceLine, { invoiceId: original.id }, { orderBy: { ordinal: 'asc' } });
     for (const l of originalLines) {
-      if (l.orderItemId) mirrorByOrderItem.set(l.orderItemId, { rate: l.taxRate, unit: l.unit });
+      if (!l.orderItemId) continue;
+      const goods = Number(l.quantity) !== 0 && (l.lineKind == null || l.lineKind === 'goods');
+      mirrorByOrderItem.set(l.orderItemId, {
+        rate: l.taxRate,
+        unit: l.unit,
+        secondaryUnit: l.secondaryUnit ?? null,
+        names: goods
+          ? { primary: l.name, secondary: l.secondaryName ?? null }
+          : (mirrorByOrderItem.get(l.orderItemId)?.names ?? null),
+      });
     }
     // Resolve every line before the transaction opens, so a line that cannot
     // be mirrored refuses without having drawn a correction number.
@@ -953,58 +966,87 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         currency: original.currency,
       });
     }
-    // One at a time, as `invoicesProseTable` reads the bundle. Issue #2820 —
-    // each line's reason is its name without the product, from the same
-    // template; the document's reason joins them.
+    // Issue #2556 — the names and the languages are the corrected invoice's, never the order's.
+    const languages = storedLanguages(original);
+    const prose = proseLanguages(languages);
+    const goodsNames = input.lines.map((l, index) => mirrored[index]!.names ?? { primary: l.productName, secondary: null });
+    const first = await this.#texts(input, this.lineProse.language ?? prose.primary, goodsNames.map((n) => n.primary));
+    const second =
+      prose.secondary === null
+        ? null
+        : await this.#texts(input, prose.secondary, goodsNames.map((n) => n.secondary ?? n.primary));
+    const correctionReason = first.reason;
+    const secondaryCorrectionReason = correctionReason === null ? null : secondText(correctionReason, second?.reason);
+    const correctionCause = correctionCauseOf(input);
+    const snapshots = input.lines.map((l, index) => ({
+      ordinal: index + 1,
+      orderItemId: l.orderItemId,
+      lineKind: l.basis === 'price_reduction' ? ('price_reduction' as const) : ('goods' as const),
+      name: first.names[index]!,
+      secondaryName: secondText(first.names[index]!, second?.names[index]),
+      // A price reduction is stored with quantity 0 (issue #885); returned
+      // goods keep their quantity, and never 0.
+      quantity: storedCorrectionQuantity(l.basis, l.quantity),
+      rate: roundHalfUp(mirrored[index]!.rate, 4),
+      unit: mirrored[index]!.unit,
+      secondaryUnit: mirrored[index]!.secondaryUnit,
+      ...amounts.lines[index]!,
+    }));
+    // Each credited charge mirrors the name and the unit of the line it credits.
+    const chargeSnapshots = amounts.chargeLines.map((c) => {
+      const line = charges.find((x) => x.kind === c.kind && compareDecimals(x.rate, c.rate) === 0)!.line;
+      return {
+        ...c,
+        name: line.name,
+        unit: line.unit,
+        secondaryName: line.secondaryName ?? null,
+        secondaryUnit: line.secondaryUnit ?? null,
+      };
+    });
+    return { original, salesChannelId, amounts, snapshots, discountLine, chargeSnapshots, correctionReason, secondaryCorrectionReason, correctionCause };
+  }
+
+  /**
+   * The lines' names and the document's reason in one language. One sentence at a time, as
+   * `invoicesProseTable` reads the bundle. Issue #2820 — each line's reason is its name without the
+   * product, from the same template; the document's reason joins them.
+   */
+  async #texts(
+    input: CorrectiveInvoiceInput,
+    language: TranslationLanguage,
+    products: readonly string[],
+  ): Promise<{ names: string[]; reason: string | null }> {
     const names: string[] = [];
     const reasons: string[][] = [];
-    for (const l of input.lines) {
-      const prose = await this.#lineProse(l, input);
-      names.push(prose.names ? (await this.#fill(prose, l.productName)).slice(0, 512) : l.productName);
-      reasons.push(await this.#reasonForms(prose));
+    for (const [index, l] of input.lines.entries()) {
+      const product = products[index]!;
+      const prose = await this.#lineProse(l, input, language);
+      names.push(prose.names ? (await this.#fill(prose, product, language)).slice(0, 512) : product);
+      reasons.push(await this.#reasonForms(prose, language));
     }
     // A correction crediting only the order's charges states its return.
     if (input.lines.length === 0) {
       const prose = await this.#lineProse(
         { orderItemId: '', productName: '', quantity: 0, amount: 0, basis: 'returned_goods' },
         input,
+        language,
       );
-      reasons.push(await this.#reasonForms(prose));
+      reasons.push(await this.#reasonForms(prose, language));
     }
-    const correctionReason = joinCorrectionReasons(reasons);
-    const correctionCause = correctionCauseOf(input);
-    const snapshots = input.lines.map((l, index) => ({
-      ordinal: index + 1,
-      orderItemId: l.orderItemId,
-      lineKind: l.basis === 'price_reduction' ? ('price_reduction' as const) : ('goods' as const),
-      name: names[index]!,
-      // A price reduction is stored with quantity 0 (issue #885); returned
-      // goods keep their quantity, and never 0.
-      quantity: storedCorrectionQuantity(l.basis, l.quantity),
-      rate: roundHalfUp(mirrored[index]!.rate, 4),
-      unit: mirrored[index]!.unit,
-      ...amounts.lines[index]!,
-    }));
-    // Each credited charge mirrors the name and the unit of the line it credits.
-    const chargeSnapshots = amounts.chargeLines.map((c) => {
-      const line = charges.find((x) => x.kind === c.kind && compareDecimals(x.rate, c.rate) === 0)!.line;
-      return { ...c, name: line.name, unit: line.unit };
-    });
-    return { original, salesChannelId, amounts, snapshots, discountLine, chargeSnapshots, correctionReason, correctionCause };
+    return { names, reason: joinCorrectionReasons(reasons) };
   }
 
-  /** A line template filled in the document's language, with `product` for the product. */
-  async #fill(prose: Pick<LineProse, 'key' | 'params'>, product: string): Promise<string> {
-    const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
+  /** A line template filled in `language`, with `product` for the product. */
+  async #fill(prose: Pick<LineProse, 'key' | 'params'>, product: string, language: TranslationLanguage): Promise<string> {
     return invoicesProse(this.lineProse.translate, prose.key, language, { ...prose.params, product });
   }
 
   /** A line's reason without the product, in its full form and then its shorter ones. */
-  async #reasonForms(prose: LineProse): Promise<string[]> {
+  async #reasonForms(prose: LineProse, language: TranslationLanguage): Promise<string[]> {
     const forms: string[] = [];
     const generic = prose.reasonFeeReason === undefined ? {} : { feeReason: prose.reasonFeeReason };
     for (const params of [prose.params, ...(prose.shorter ?? [])]) {
-      forms.push(reasonWithoutProduct(await this.#fill({ key: prose.key, params: { ...params, ...generic } }, PRODUCT_SLOT)));
+      forms.push(reasonWithoutProduct(await this.#fill({ key: prose.key, params: { ...params, ...generic } }, PRODUCT_SLOT, language)));
     }
     return forms;
   }
@@ -1016,8 +1058,12 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
    * "Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny: Widget".
    * A returned-goods line is named by {@link #returnedLineProse}.
    */
-  async #lineProse(line: CorrectiveInvoiceInput['lines'][number], input: CorrectiveInvoiceInput): Promise<LineProse> {
-    if (line.basis !== 'price_reduction') return this.#returnedLineProse(line, input);
+  async #lineProse(
+    line: CorrectiveInvoiceInput['lines'][number],
+    input: CorrectiveInvoiceInput,
+    language: TranslationLanguage,
+  ): Promise<LineProse> {
+    if (line.basis !== 'price_reduction') return this.#returnedLineProse(line, input, language);
     const date = input.reductionAgreedOn;
     const rma = input.caseReference;
     if (date) {
@@ -1042,10 +1088,13 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
    * the bare product name, and the same wording without the day gives the
    * correction its reason (issue #2820): every correction states one.
    */
-  async #returnedLineProse(line: CorrectiveInvoiceInput['lines'][number], input: CorrectiveInvoiceInput): Promise<LineProse> {
+  async #returnedLineProse(
+    line: CorrectiveInvoiceInput['lines'][number],
+    input: CorrectiveInvoiceInput,
+    language: TranslationLanguage,
+  ): Promise<LineProse> {
     const date = input.returnedOn;
     const undated = date ? '' : 'Undated';
-    const language = this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
     const prose = (key: InvoicesProseKey, params: ProseParams) => invoicesProse(this.lineProse.translate, key, language, params);
     const rma = input.caseReference;
     const params: ProseParams = { ...(date ? { date } : {}), ...(rma ? { rma } : {}) };
@@ -1119,11 +1168,17 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const plan = await this.#prepare(em, input);
     // No original, no correction (#135).
     if (!plan) return { issued: false, reason: 'order_not_invoiced' };
-    const { original, salesChannelId, amounts, snapshots, discountLine, chargeSnapshots, correctionReason, correctionCause } = plan;
+    const { original, salesChannelId, amounts, snapshots, discountLine, chargeSnapshots, correctionReason, secondaryCorrectionReason, correctionCause } = plan;
     const { credited: creditedTotal, netTotal, taxTotal } = amounts;
 
     const issuedAt = new Date();
     const holdForVendor = await shouldHoldForVendorNumber(this.ledgerRouting, salesChannelId);
+    // Issue #2556 — its own labels, in the languages of the invoice, as they read today.
+    const prose = proseLanguages(storedLanguages(original));
+    const issuedLabels = await labelsAtIssue(this.lineProse.translate, {
+      ...prose,
+      primary: this.lineProse.language ?? prose.primary,
+    });
     // Captured out of the transaction: see the same note in `InvoiceService`.
     let drawnNumber: string | null = null;
     const invoiceId = randomUUID();
@@ -1160,6 +1215,11 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         // Issue #2820 — why the document corrects, and what caused it.
         correctionReason,
         correctionCause,
+        // Issue #2556 — the corrected invoice's languages; none when it stores none.
+        primaryLanguage: original.primaryLanguage ?? null,
+        secondaryLanguage: original.secondaryLanguage ?? null,
+        secondaryCorrectionReason,
+        issuedLabels,
         // Issue #3282 — names the corrected invoice and states a reduction.
         correctionWording: NEW_CORRECTION_WORDING,
         ...(input.idempotencyKey ? { correctionIdempotencyKey: input.idempotencyKey } : {}),
@@ -1179,6 +1239,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
           // The unit comes from the original line, so a position invoiced in
           // `opak.` is credited in `opak.` and not in `szt.` (#136.1).
           unit: s.unit,
+          secondaryName: s.secondaryName,
+          secondaryUnit: s.secondaryUnit,
           quantity: String(s.quantity),
           unitNetPrice: s.unitNetPrice,
           taxRate: s.rate,
@@ -1197,6 +1259,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
           ordinal: snapshots.length + i + 1,
           name: c.name,
           unit: c.unit,
+          secondaryName: c.secondaryName,
+          secondaryUnit: c.secondaryUnit,
           quantity: '1',
           unitNetPrice: roundHalfUp(c.net, 4),
           taxRate: c.rate,
@@ -1215,6 +1279,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
           lineKind: 'discount',
           name: discountLine.name,
           unit: discountLine.unit,
+          secondaryName: discountLine.secondaryName ?? null,
+          secondaryUnit: discountLine.secondaryUnit ?? null,
           quantity: '1',
           unitNetPrice: roundHalfUp(amounts.discountCredit, 4),
           taxRate: '0.0000',
