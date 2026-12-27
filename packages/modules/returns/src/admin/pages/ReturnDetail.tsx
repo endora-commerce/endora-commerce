@@ -915,6 +915,21 @@ export function ReturnDetail(): ReactNode {
                     <TableCell>
                       {it.productName}
                       {notReturnableItemIds.has(it.returnCaseItemId) ? notReturnableBadge : null}
+                      {it.earlierComplaints && (
+                        <div id={`earlier-complaints-${it.returnCaseItemId}`} className="mt-1 space-y-1 whitespace-normal text-xs">
+                          {it.earlierComplaints.map((c) => (
+                            <p key={c.returnCaseId}>
+                              <Link to={`/returns/${c.returnCaseId}`} className="underline underline-offset-2">
+                                {tr('detail.settlement.earlierComplaint', {
+                                  reference: c.reference,
+                                  amount: formatMoney(c.amount, rc.currency),
+                                })}
+                              </Link>
+                            </p>
+                          ))}
+                          <p>{tr('detail.settlement.earlierComplaintLower')}</p>
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency)}</TableCell>
                     <TableCell>
@@ -923,6 +938,7 @@ export function ReturnDetail(): ReactNode {
                         step="0.01"
                         min="0"
                         aria-label={tr('settlement.approvedFor', { product: it.productName })}
+                        aria-describedby={it.earlierComplaints ? `earlier-complaints-${it.returnCaseItemId}` : undefined}
                         className="h-8 w-28 px-2"
                         value={approved[it.returnCaseItemId] ?? 0}
                         onChange={(e) =>

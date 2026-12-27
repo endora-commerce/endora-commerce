@@ -1214,6 +1214,15 @@ export const settlementPrefillSchema = z.object({
       defaultRefundAmount: z.number().finite(),
       approvedRefundAmount: z.number().finite(),
       /**
+       * Issue #921 — on an open return: the complaints of the same order line that
+       * were settled with money, at what each was approved for on it. The platform
+       * cannot tell whether the unit coming back is the one they compensated, so
+       * the operator decides whether to lower the amount. Absent when there is none.
+       */
+      earlierComplaints: z
+        .array(z.object({ returnCaseId: uuidSchema, reference: z.string(), amount: z.number().finite() }))
+        .optional(),
+      /**
        * Issue #2787 — on an open return line, the kinds an amount withheld on it
        * may be declared as: `['fee', 'damages']`, or `['damages']` on a refused
        * parcel, where there was no supply to charge a fee with VAT on. Absent on

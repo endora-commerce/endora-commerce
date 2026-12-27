@@ -48,7 +48,7 @@ import { withheldOnRefusedParcel } from './return-delivery-refused-service.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
-import { caseCharges, caseDefaults, loadOrderCases, type OrderCases } from './default-refund-service.js';
+import { caseCharges, caseDefaults, complaintsByLine, loadOrderCases, type OrderCases } from './default-refund-service.js';
 import {
   consentRequiredFor,
   defaultResolution,
@@ -277,6 +277,8 @@ export class ReturnSettlementService {
     const charges = context && history ? await this.#charges(rc, items, context, history) : null;
     const deductible = rc.kind === 'return' && rc.resolutionType == null;
     const decision = readSettlementDecision(rc);
+    // Issue #921 — not on a decided settlement, whose amounts are fixed.
+    const complaints = history && deductible && !decision ? complaintsByLine(history, rc.id) : null;
     const refundUnconfirmed = rc.resolutionType == null ? await this.#refundUnconfirmed(rc) : null;
     return {
       ...(decision ? { decision: await this.#decisionView(rc, items, decision, context) } : {}),
@@ -314,6 +316,7 @@ export class ReturnSettlementService {
           };
         }
         const mapped = this.#approved(rc, it, d, it.approvedRefundAmount);
+        const earlierComplaints = it.orderItemId ? complaints?.get(it.orderItemId) : undefined;
         return {
           returnCaseItemId: it.id,
           productName: it.productName,
@@ -322,6 +325,7 @@ export class ReturnSettlementService {
           defaultRefundAmount: Number(d.effective),
           approvedRefundAmount: Number('approved' in mapped ? mapped.approved : d.effective),
           ...kinds,
+          ...(earlierComplaints ? { earlierComplaints } : {}),
         };
       }),
     };
