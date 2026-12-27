@@ -13,7 +13,8 @@ import type {
   FormEditorNote,
   NewsletterConsentBlockData,
 } from '@endora-commerce/cms-components/utils/catalog-preview-bridge';
-import type { PublicFormDefinition } from '@endora-commerce/contracts';
+import { productHasSlug, type PublicFormDefinition } from '@endora-commerce/contracts';
+import { fetchStoredProducts } from '@endora-commerce/page-builder-admin';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
@@ -38,7 +39,7 @@ interface AdminCategory {
   parentCategoryId: string | null;
   name: Record<string, string>;
   slug: string;
-  /** The slugs the 0.117.0 upgrade replaced (issue #3087). */
+  /** The slugs it had before (issues #3087, #3088). */
   formerSlugs?: string[];
   sortOrder: number;
 }
@@ -214,17 +215,9 @@ function createAdminCatalogPreviewApi(
   return {
     async fetchProductsBySlugs(slugs: string[]): Promise<CmsProductSummary[]> {
       if (slugs.length === 0) return [];
-      const unique = [...new Set(slugs)];
-      const found = await Promise.all(
-        unique.map(async (slug) => {
-          const rows = await fetchAdminProducts({ q: slug, pageSize: 10 });
-          return rows.find((p) => p.slug === slug) ?? null;
-        }),
-      );
-      const bySlug = new Map(
-        found.filter(Boolean).map((p) => [p!.slug, mapAdminProductToCmsSummary(p!)]),
-      );
-      return slugs.map((slug) => bySlug.get(slug)).filter(Boolean) as CmsProductSummary[];
+      const products = await fetchStoredProducts(slugs);
+      const found = new Set(slugs.map((slug) => products.find((product) => productHasSlug(product, slug))));
+      return [...found].flatMap((product) => (product ? [mapAdminProductToCmsSummary(product)] : []));
     },
 
     async fetchProductsList(query: {

@@ -6,7 +6,8 @@ Every place a price is **read** — listings, PDP, search, typeahead, cart, chec
 on 2026-10-23 for *Current read paths*, *Still open* and §7, and re-checked at `91e8c1907` the same
 day after the targeted surface refresh and the T165/T173 measurements, and on
 `perf/416-surface-rebuild` (from `2716908b3`) on 2026-10-24 for *Still open* and §7 after the
-faster whole rebuild (issue #416, research R19). The detailed audit below them (§0–§6,
+faster whole rebuild (issue #416, research R19), and on `fix/3437-price-range-full-pages` on
+2026-12-27 for the price range in another order (issue #3437). The detailed audit below them (§0–§6,
 §8) describes the **pre-160** read paths — the Application-rule engine, the Default-list brackets
 and the feature-086 ordering — and is kept unchanged as the baseline the price-book model was
 measured against: its file:line citations name code that no longer exists, and every path it
@@ -29,6 +30,7 @@ books. Measurements are in §7.
 | Product page | the listing details of the product; the selected variant through `resolved-price?variantId=` | one resolution per page, one more for a selected variant | `customer-own-group-every-path.test.ts`, `storefront/test/catalog/single-price-resolution.test.tsx` |
 | Search hits and typeahead | `resolveListingPriceDetails` per page / popup; the typeahead passes the request currency (open after P0, closed by 160) | one batch | `packages/modules/search/src/backend/services/cross-module-ports.test.ts` |
 | Price-sorted and price-range page | `orderByUnitPrice` / `pricedProductIds` over the price surface — a two-stream merge | first page p95 ≤ 28.2 ms at 50 000 products (T133), ≤ 27.4 ms at 202 built profiles; a single change visible in the order after 0.20–0.49 s at 202 profiles (targeted refresh, 2026-10-23) | `IT/price_lists/price-surface-identity.test.ts`, `price-surface-refresh.test.ts`, `perf/price_lists/price-surface.bench.ts` |
+| Price range in another order, the product total and the facet counts under it (issue #3437) | `productPricedWithinCondition` over the price surface: up to 1 000 matches named by id, more gathered in memory; the list then prices its cards live | at 50 000 products, whole request: page 1 34–74 ms, total 9–106 ms (0.9 s with a category and two facets), and 0.46–0.52 s (0.3–0.4 s of it in the database) for a page after every stored price in the range has moved out of it, 2.3 s for ten such requests at once | `IT/price_lists/price-surface-identity.test.ts`, `IT/catalog/price-range-full-pages.test.ts` |
 | Cart read, add, merge, quantity change, placement check | `resolveLinePrices` inside `CartLinePricing.orderablePrices`, with each line's `variantId` | one batch per basket | `IT/carts/cart-read-equals-placement.test.ts`, `IT/price_lists/line-prices-batch.test.ts` |
 | Admin order preview, external order intake | `resolveLinePrices` (one per request — the N+1 P0 left open, closed by 160) | one batch | `IT/price_lists/pricing-surfaces-agree.test.ts` |
 | Product feed generation and the criteria count | `resolveLinePrices` per batch as a guest; `namedListPrices` for a pinned book, empty while `namedListPublishability` says the book does not apply (closed by 160) | one batch per 500 items | `pricing-surfaces-agree.test.ts` |

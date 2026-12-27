@@ -26,8 +26,9 @@ import { INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
 import { supportedLanguageOf } from '@endora-commerce/contracts';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
-import { InvoiceEmailDispatcher } from './services/invoice-email-dispatch.js';
+import { InvoiceEmailDispatcher, type PayerNotice } from './services/invoice-email-dispatch.js';
 import { createAutoIssueReactor } from './services/auto-issue-reactor.js';
+import { DeferredInvoices } from './services/deferred-invoices.js';
 import { createOrderReturnsLock } from './services/order-returns-lock.js';
 import { registerInvoicesAdminRoutes } from './routes.admin.js';
 import { registerInvoicesCustomerRoutes } from './routes.customer.js';
@@ -104,6 +105,8 @@ export interface InvoicesModuleOptions {
   getTransactionalEmailSender: () => TransactionalEmailSender | undefined;
   /** US5 — recipient email for an order (customer account email). */
   resolveRecipientEmail: (order: OrderRecord) => Promise<string | null>;
+  /** Issue #3387 — the payer's people the e-mail also goes to; `null` when there is no payer to tell. */
+  resolvePayerNotice?: (order: OrderRecord) => Promise<PayerNotice | null>;
   /** US5 — channel default language (BCP-47). */
   resolveLanguage: (order: OrderRecord) => Promise<string>;
   /** Feature 167 (OR-14) — a channel's URL-language facts, for the e-mail's order-page link. */
@@ -141,6 +144,8 @@ export interface InvoicesModuleOptions {
 export interface InvoicesModuleHandle {
   /** FR-002 reactor; `backend.ts` owns its subscription. */
   autoIssueReactor: ReturnType<typeof createAutoIssueReactor>;
+  /** Issue #2903 — the automatic invoices that wait for a return; the sweep asks it whether any does. */
+  deferredInvoices: DeferredInvoices;
   invoiceService: InvoiceService;
   numberGenerator: InvoiceNumberGenerator;
   emailDispatcher: InvoiceEmailDispatcher;
@@ -202,6 +207,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     settingsService: options.settingsService,
     getSender: options.getTransactionalEmailSender,
     resolveRecipientEmail: options.resolveRecipientEmail,
+    ...(options.resolvePayerNotice ? { resolvePayerNotice: options.resolvePayerNotice } : {}),
     resolveLanguage: options.resolveLanguage,
     ...(options.channelUrlFactsFor ? { channelUrlFactsFor: options.channelUrlFactsFor } : {}),
   });
@@ -211,9 +217,11 @@ export function invoicesModule(options: InvoicesModuleOptions): {
 
   // FR-002 — the auto-issue reactor. `backend.ts` registers it through
   // `ctx.subscribe`, so a switched-off module issues nothing.
+  const deferredInvoices = new DeferredInvoices({ emFactory: options.emFactory, commandBus: options.commandBus });
   const autoIssueReactor = createAutoIssueReactor({
     emFactory: options.emFactory,
     invoiceService,
+    deferred: deferredInvoices,
     settingsService: options.settingsService,
     emailDispatcher,
   });
@@ -235,6 +243,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
 
   const handle: InvoicesModuleHandle = {
     autoIssueReactor,
+    deferredInvoices,
     invoiceService,
     numberGenerator,
     emailDispatcher,
@@ -249,6 +258,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       orderReadPort: options.orderReadPort,
       requireAdmin: options.requireAdmin,
       invoiceService,
+      deferredInvoices,
       documents: options.documents,
       emailDispatcher,
       resolveAdminUserId: options.resolveAdminUserId,

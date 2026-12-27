@@ -34,6 +34,10 @@ Kliknij przycisk w nagłówku albo przejdź do `/compare`. Zobaczysz tabelę z p
 
 - Wiersz nagłówka zawsze pokazuje **nazwę**, **cenę** w walucie kanału sprzedaży i **główne zdjęcie**
   każdego produktu.
+- Ceny są takie jak w sklepie: brutto w sklepie pokazującym tylko ceny brutto, każda według stawki VAT
+  danego produktu; netto w sklepie pokazującym ceny netto. Sklep pokazujący obie ceny pokazuje tu cenę
+  netto z oznaczeniem „netto”. Produkt, którego stawki VAT nie udało się odczytać, ma cenę netto z
+  oznaczeniem „netto”. PDF pokazuje te same ceny co strona.
 - Niżej widać każdy atrybut, który administrator katalogu oznaczył jako porównywalny (waga, materiał,
   wymiary itd. — zależnie od kategorii).
 
@@ -97,6 +101,9 @@ zmian operatora i angielskiego jako języka zapasowego; każdy wiersz atrybutu n
 w języku PDF, a gdy go brak — po angielsku.
 Kolumny usuniętych produktów w PDF o stałym układzie podlegają tym samym regułom tłumaczenia;
 strona porównania i PDF z szablonu zachowują dotychczasowe brzmienie.
+Słowa „netto” i „brutto” przy cenie pochodzą z tych samych tłumaczeń w obu układach. PDF z szablonu
+uwzględnia zmianę tłumaczenia wprowadzoną dla wszystkich kanałów sprzedaży, ale nie zmianę tylko dla
+jednego kanału.
 
 ### 7. Zakończ
 
@@ -178,7 +185,7 @@ który kanał oferuje, w przeciwnym razie język domyślny kanału (`requestScop
 
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
-| `GET /api/v1/comparisons/me` | storefront (anonimowy lub zalogowany klient) | Odczyt porównania wywołującego; `204 No Content`, gdy go nie ma |
+| `GET /api/v1/comparisons/me` | storefront (anonimowy lub zalogowany klient) | Odczyt porównania wywołującego; `204 No Content`, gdy go nie ma. Każdy produkt zawiera cenę netto `price`, `priceDisplayMode` i `vatRate` — stawkę VAT czytającego dla tego produktu (`null`, gdy nie udało się jej odczytać) |
 | `POST /api/v1/comparisons/me/products` | storefront | Dodanie produktu (przy pierwszym wywołaniu tworzy porównanie i ciasteczko `compare_token`); ponad limit kanału odrzucane z `409 COMPARISON_FULL` |
 | `DELETE /api/v1/comparisons/me/products/:productId` | storefront | Usunięcie produktu; `404 PRODUCT_NOT_IN_COMPARISON`, gdy go nie ma |
 | `PATCH /api/v1/comparisons/me` | storefront | Zmiana zapisanego widoku (`all` / `common` / `differences`) |

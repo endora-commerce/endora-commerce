@@ -8,7 +8,10 @@ import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  CUSTOMER_ACCOUNT_CREATED_EVENT,
+  CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT,
   type CustomerAccountAnonymizedEventV1,
+  type CustomerAccountEmailVerifiedEventV1,
   type CustomerAccountReadPort,
   type EmailDefaultsRegistryPort,
   type LanguageReadPort,
@@ -49,7 +52,12 @@ import { NewsletterSuppression } from './entities/newsletter-suppression.entity.
 import { NewsletterTag } from './entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberOrganizationMergeParticipant, type NewsletterSubscriberMergeParticipantDeps } from './merge/organization-merge-participant.js';
 import { NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION } from './commands/erase-subscribers-for-account.command.js';
+import { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterErasureService } from './services/erasure.service.js';
+import { NewsletterAccountSubscriptions } from './services/account-subscription.port.js';
+import { NewsletterOptInService } from './services/opt-in.service.js';
+import { newsletterLinkBuilder } from './services/subscriber.service.js';
+import { NewsletterTokenHelper } from './services/token.helper.js';
 import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js';
 
 /**
@@ -85,8 +93,8 @@ import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js'
  *  - `resolveChannelIdByCode` -> `salesChannelCodeIdPort`.
  *  - `publicBaseUrl` -> `resolvePublicApiBaseUrl()`, the platform's helper.
  *  - `storefrontBaseUrl` -> the platform's own registration of that name.
- *  - `loadCustomerEmail` -> `customerAccountReadPort`, already resolved eleven
- *    lines down for `customerAccounts`.
+ *  - `loadCustomerEmail` -> `customerAccountReadPort`, which the services now
+ *    ask themselves.
  *  - `mailer` -> `emailMailer`.
  *  - `emitEvent` -> `eventBus`.
  *  - `resolveCustomerAccountId` -> the platform's `customerAccountIdResolver`,
@@ -121,6 +129,7 @@ export interface NewsletterCradle {
    * account: from the anonymisation event, and from the daily reconciliation.
    */
   readonly newsletterErasureService: NewsletterErasureService;
+  readonly newsletterAccountLinkService: NewsletterAccountLinkService;
   /**
    * The key confirmation and unsubscribe links are signed with. The platform's
    * own registration — `NEWSLETTER_TOKEN_SECRET`, falling back to the session
@@ -210,11 +219,41 @@ export function registerModule(ctx: ModuleContext): void {
   // erasure service below and never registered in the container: the bus runs
   // `newsletter_subscriber.erase_for_account` only with it.
   const erasure = ctx.erasureGrant(NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION);
+
+  // Issue #3115 — the running subscription of an account and the link that ends it.
+  ctx.di.providePort(
+    'newsletterAccountSubscriptionPort',
+    ctx
+      .asFunction(({ newsletterAccountLinkService, newsletterTokenSecret }: NewsletterCradle) => {
+        const optIn = new NewsletterOptInService(
+          lazyPort<NonNullable<NewsletterModuleOptions['settings']>>(ctx, 'settingsReadPort'),
+          new NewsletterTokenHelper(newsletterTokenSecret),
+        );
+        const links = newsletterLinkBuilder(resolvePublicApiBaseUrl());
+        return new NewsletterAccountSubscriptions({
+          links: newsletterAccountLinkService,
+          unsubscribeUrl: (subscriberId, language) => links.unsubscribe(optIn.mintUnsubscribeToken(subscriberId, language)),
+        });
+      })
+      .singleton(),
+  );
   ctx.di.register({
-    newsletterErasureService: ctx
+    newsletterAccountLinkService: ctx
       .asFunction(
         ({ emFactory, commandBus }: NewsletterCradle) =>
+          new NewsletterAccountLinkService({
+            emFactory,
+            commandBus,
+            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+          }),
+      )
+      .singleton(),
+
+    newsletterErasureService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, newsletterAccountLinkService }: NewsletterCradle) =>
           new NewsletterErasureService({
+            links: newsletterAccountLinkService,
             emFactory,
             commandBus,
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
@@ -303,10 +342,7 @@ export function registerModule(ctx: ModuleContext): void {
           resolveChannelIdByCode: (code) => cradle().salesChannelCodeIdPort.idByCode(code),
           resolveChannelUrlFacts: (id) => cradle().salesChannelResolutionPort.getById(id),
           resolveCustomerAccountId: (req) => cradle().customerAccountIdResolver(req),
-          loadCustomerEmail: async (customerAccountId) =>
-            (await lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort').findById(
-              customerAccountId,
-            ))?.email ?? null,
+          accountLinks: cradle().newsletterAccountLinkService,
           emitEvent: (name, payload) =>
             eventBus.emit(name, {
               eventId: randomUUID(),
@@ -388,6 +424,19 @@ export function registerModule(ctx: ModuleContext): void {
     await ctx.cradle<NewsletterCradle>().newsletterErasureService.eraseForAccount(customerAccountId);
   });
 
+  /**
+   * Whose an address is, is known once an account has verified it, or was
+   * created with a verified one: the subscriber of the address is the account's
+   * from then on. A lost event, or one of a time when the newsletter was off, is
+   * made up for by the daily pass below.
+   */
+  for (const event of [CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, CUSTOMER_ACCOUNT_CREATED_EVENT]) {
+    ctx.subscribe(event, async (payload) => {
+      const { customerAccountId } = payload as CustomerAccountEmailVerifiedEventV1;
+      await ctx.cradle<NewsletterCradle>().newsletterAccountLinkService.linkForAccount(customerAccountId);
+    });
+  }
+
   // The `newsletter.maintenance` clock (Constitution X): attached where `app.log`
   // exists and through `ctx.worker`, which stops it with the module. Built only
   // where the host says this process consumes queues and offers a connection.
@@ -397,6 +446,7 @@ export function registerModule(ctx: ModuleContext): void {
       deps: {
         isPresent: () => effectiveState.isPresent('newsletter'),
         erasure: cradle.newsletterErasureService,
+        links: cradle.newsletterAccountLinkService,
         log: ctx.log,
       },
       processRunsWorkers: cradle.processRunsWorkers,

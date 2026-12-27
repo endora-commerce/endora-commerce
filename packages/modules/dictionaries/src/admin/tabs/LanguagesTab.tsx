@@ -60,7 +60,7 @@ const emptyLanguage: LanguageFormState = {
   sortOrder: 1000,
 };
 
-export function LanguagesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): ReactNode {
+export function LanguagesTab({ ref, onEmptyChange, canWrite = false }: DictionaryTabProps = {}): ReactNode {
   const t = useTranslation('dictionaries');
   const { confirm, confirmDialog } = useConfirmDialog();
   const [rows, setRows] = useState<DictionaryLanguage[]>([]);
@@ -387,7 +387,7 @@ export function LanguagesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): R
                 icon={<Languages size={20} />}
                 title={t('languages.emptyState.title')}
                 description={t('languages.emptyState.body')}
-                action={addButton}
+                {...(canWrite ? { action: addButton } : {})}
               />
             )
           ) : (
@@ -429,6 +429,7 @@ export function LanguagesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): R
                     <TableCell>
                       <div className="flex justify-end gap-1 items-center">
                         <RowReorder
+                          canWrite={canWrite}
                           onMove={(direction) => void move(row, direction)}
                           first={row.code === firstCode}
                           last={row.code === lastCode}
@@ -437,6 +438,7 @@ export function LanguagesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): R
                           code={row.code}
                           isDefault={row.isDefault}
                           isActive={row.isActive}
+                          canWrite={canWrite}
                           onEdit={() => {
                             actionStatus.clear();
                             openEdit(row);
@@ -465,7 +467,7 @@ export function LanguagesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): R
       </Card>
 
       <LanguageEditor
-        title={creating ? t('languages.editor.newLanguage') : selected ? t('languages.editor.editTitle', { code: selected.code }) : t('languages.editor.title')}
+        title={creating ? t('languages.editor.newLanguage') : selected ? t(canWrite ? 'languages.editor.editTitle' : 'editor.viewTitle', { code: selected.code }) : t('languages.editor.title')}
         form={form}
         setForm={setForm}
         languages={rows}
@@ -473,6 +475,7 @@ export function LanguagesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): R
         selected={selected}
         firstFieldRef={firstFieldRef}
         lockedCode={!creating}
+        canWrite={canWrite}
         disabled={!creating && !selected}
         saving={saving}
         assocSaving={assocSaving}
@@ -498,6 +501,7 @@ function LanguageEditor({
   selected,
   firstFieldRef,
   lockedCode,
+  canWrite,
   disabled,
   saving,
   assocSaving,
@@ -515,6 +519,12 @@ function LanguageEditor({
   /** The code field — focused when the header's Add opens the editor (#1562). */
   firstFieldRef: RefObject<HTMLInputElement | null>;
   lockedCode: boolean;
+  /**
+   * Issue #3238 — whether the operator holds `dictionary.write`. Without it every
+   * field is read-only (a text field stays focusable; a select or a checkbox,
+   * which has no read-only state, is disabled), and there is no Save.
+   */
+  canWrite: boolean;
   disabled: boolean;
   saving: boolean;
   assocSaving: string | null;
@@ -530,7 +540,7 @@ function LanguageEditor({
   const t = useTranslation('dictionaries');
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    onSubmit();
+    if (canWrite) onSubmit();
   };
 
   return (
@@ -540,14 +550,16 @@ function LanguageEditor({
       </CardHeader>
       <CardContent>
         {disabled ? (
-          <p className="text-sm text-muted-foreground">{t('languages.editor.selectHint')}</p>
+          <p className="text-sm text-muted-foreground">
+            {canWrite ? t('languages.editor.selectHint') : t('editor.selectHintReadOnly')}
+          </p>
         ) : (
           <form className="space-y-4" onSubmit={submit}>
             <FormField label={t('field.code')}>
               <Input
                 ref={firstFieldRef}
                 value={form.code}
-                disabled={lockedCode}
+                readOnly={lockedCode || !canWrite}
                 placeholder="en-US"
                 onChange={(e) => setForm({ ...form, code: e.target.value })}
                 required
@@ -555,6 +567,7 @@ function LanguageEditor({
             </FormField>
             <FormField label={t('field.label')}>
               <Input
+                readOnly={!canWrite}
                 value={form.label}
                 onChange={(e) => setForm({ ...form, label: e.target.value })}
                 required
@@ -562,6 +575,7 @@ function LanguageEditor({
             </FormField>
             <FormField label={t('field.nativeLabel')}>
               <Input
+                readOnly={!canWrite}
                 value={form.nativeLabel}
                 onChange={(e) => setForm({ ...form, nativeLabel: e.target.value })}
                 required
@@ -570,6 +584,7 @@ function LanguageEditor({
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField label={t('field.fallback')}>
                 <Select
+                  disabled={!canWrite}
                   value={form.fallbackCode}
                   onChange={(e) => setForm({ ...form, fallbackCode: e.target.value })}
                 >
@@ -585,6 +600,7 @@ function LanguageEditor({
               </FormField>
               <FormField label={t('field.sortOrder')}>
                 <Input
+                  readOnly={!canWrite}
                   type="number"
                   value={form.sortOrder}
                   onChange={(e) => setForm({ ...form, sortOrder: Number(e.target.value) })}
@@ -594,6 +610,7 @@ function LanguageEditor({
             <div className="flex flex-wrap gap-4">
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
+                  disabled={!canWrite}
                   checked={form.isRtl}
                   onChange={(e) => setForm({ ...form, isRtl: e.target.checked })}
                 />
@@ -601,6 +618,7 @@ function LanguageEditor({
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
+                  disabled={!canWrite}
                   checked={form.isActive}
                   onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
                 />
@@ -609,11 +627,13 @@ function LanguageEditor({
             </div>
             <div className="flex justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={onCancel}>
-                {t('action.cancel')}
+                {canWrite ? t('action.cancel') : t('action.close')}
               </Button>
-              <Button type="submit" disabled={saving} aria-busy={saving}>
-                {t('action.save')}
-              </Button>
+              {canWrite ? (
+                <Button type="submit" disabled={saving} aria-busy={saving}>
+                  {t('action.save')}
+                </Button>
+              ) : null}
             </div>
 
             {selected ? (
@@ -627,7 +647,7 @@ function LanguageEditor({
                         <label className="flex min-w-0 items-center gap-2 text-sm">
                           <Checkbox
                             checked={checked}
-                            disabled={assocSaving === country.code}
+                            disabled={!canWrite || assocSaving === country.code}
                             onChange={(e) =>
                               void onSetAssociation(selected, country.code, e.target.checked)
                             }
@@ -636,16 +656,18 @@ function LanguageEditor({
                             <span className="font-mono text-xs">{country.code}</span> {country.label}
                           </span>
                         </label>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={!checked || assocSaving === country.code}
-                          aria-label={t('action.makePrimaryNamed', { country: country.label })}
-                          onClick={() => void onMakePrimary(selected, country.code)}
-                        >
-                          {t('action.makePrimary')}
-                        </Button>
+                        {canWrite ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={!checked || assocSaving === country.code}
+                            aria-label={t('action.makePrimaryNamed', { country: country.label })}
+                            onClick={() => void onMakePrimary(selected, country.code)}
+                          >
+                            {t('action.makePrimary')}
+                          </Button>
+                        ) : null}
                       </div>
                     );
                   })}
@@ -656,6 +678,7 @@ function LanguageEditor({
               entryType="language"
               entryCode={lockedCode ? form.code : null}
               languages={languages}
+              canWrite={canWrite}
             />
           </form>
         )}

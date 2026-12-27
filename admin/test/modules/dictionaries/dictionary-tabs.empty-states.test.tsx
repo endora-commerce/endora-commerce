@@ -88,7 +88,7 @@ const CASES: Case[] = [
   {
     name: 'Languages',
     scope: 'languages',
-    render: () => <LanguagesTab />,
+    render: () => <LanguagesTab canWrite />,
     answer: (rows) => {
       listLanguages.mockResolvedValue({ data: rows === 'one' ? [LANGUAGE] : [] });
       listCountries.mockResolvedValue({ data: [] });
@@ -97,7 +97,7 @@ const CASES: Case[] = [
   {
     name: 'Countries',
     scope: 'countries',
-    render: () => <CountriesTab />,
+    render: () => <CountriesTab canWrite />,
     answer: (rows) => {
       listCountries.mockResolvedValue({ data: rows === 'one' ? [COUNTRY] : [] });
       listCurrencies.mockResolvedValue({ data: [] });
@@ -107,7 +107,7 @@ const CASES: Case[] = [
   {
     name: 'Currencies',
     scope: 'currencies',
-    render: () => <CurrenciesTab />,
+    render: () => <CurrenciesTab canWrite />,
     answer: (rows) => {
       listCurrencies.mockResolvedValue({ data: rows === 'one' ? [CURRENCY] : [] });
       listLanguages.mockResolvedValue({ data: [] });
@@ -165,7 +165,7 @@ describe('Languages tab — the status filter counts as a filter (#1448)', () =>
     for (const mock of [listLanguages, listCountries, listTranslations]) mock.mockReset();
     listTranslations.mockResolvedValue({ data: [] });
     CASES[0]!.answer('one');
-    renderWithI18n(<LanguagesTab />, {
+    renderWithI18n(<LanguagesTab canWrite />, {
       ...bundle('languages'),
       dictionaries: { ...bundle('languages').dictionaries, 'languages.filter.status': 'languages.filter.status' },
     });

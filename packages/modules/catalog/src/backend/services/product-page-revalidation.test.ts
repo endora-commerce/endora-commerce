@@ -219,9 +219,9 @@ describe('ProductPageRevalidation', () => {
  * its own event, `product.content.updated.v1`, which nothing re-indexes on.
  */
 describe('product page change subscriptions', () => {
-  it('include product.content.updated.v1 beside the availability events', () => {
+  it('include a new product and product.content.updated.v1 beside the availability events', () => {
     expect([...PRODUCT_PAGE_CHANGE_EVENTS].sort()).toEqual(
-      ['product.archived.v1', 'product.content.updated.v1', 'product.updated.v1'].sort(),
+      ['product.archived.v1', 'product.created.v1', 'product.content.updated.v1', 'product.updated.v1'].sort(),
     );
   });
 
