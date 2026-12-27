@@ -581,7 +581,8 @@ export class ReturnSettlementService {
       );
     }
     // Of an order still owed on a credit limit, once it is known that something is paid out (issue #3395).
-    if (input.resolutionType === 'refund' && !input.refundPaymentMethodId && !context.owedOnCreditLimit) throw paymentMethodRequired();
+    // A stored decision that pays nothing out has no method, also when the order was paid since.
+    if (input.resolutionType === 'refund' && !input.refundPaymentMethodId && !context.owedOnCreditLimit && !hasUnfinishedSettlement(rc)) throw paymentMethodRequired();
     // Issue #905 (design D1) — a consumer withdrawal settles otherwise than by
     // a refund only with the consumer's consent to that resolution on record.
     if (resolutionNeedsConsent(consentStateOf(rc), input.resolutionType)) {
@@ -856,6 +857,7 @@ export class ReturnSettlementService {
     // Issue #3395 — a refund of an order still owed on a credit limit lowers that
     // debt first. The customer is paid only what they have paid of it.
     const lowersDebt = input.resolutionType === 'refund' && context.owedOnCreditLimit;
+    let payout: string | null = null;
     if (input.resolutionType === 'refund') {
       const split = lowersDebt
         ? await this.deps.attempts.debtSplit(rc.id, { id: orderIdOf(rc), owed: true }, approvedAmount(total), rc.currency)
@@ -865,6 +867,7 @@ export class ReturnSettlementService {
         throw payoutMismatch(rc.currency, input.payoutAmount, split);
       }
       if (compareDecimals(split.rest, 0) > 0 && !input.refundPaymentMethodId) throw paymentMethodRequired();
+      if (lowersDebt) payout = split.rest;
     }
     const rule = movesMoney ? await this.#correctionRule(rc) : null;
     if (rule?.correctiveInvoiceBasis === 'platform_invoice' && input.createCorrectiveInvoice === false) {
@@ -883,6 +886,7 @@ export class ReturnSettlementService {
       refundPaymentMethodId: input.refundPaymentMethodId ?? null,
       createCorrection,
       lowersDebt,
+      ...(payout === null ? {} : { payout }),
       decidedAt: resolvedAt.toISOString(),
       timeZone,
       lines: items.map((it) => ({
@@ -1233,8 +1237,10 @@ export class ReturnSettlementService {
     if (movesMoney) {
       if (plan.resolutionType === 'refund') {
         gatewayOutcome = await this.#asked(rc, plan, attempt.decidedNow, async () => {
-          if (plan.lowersDebt) paidPart = await this.#lowerDebt(rc, context, total);
+          if (plan.lowersDebt) paidPart = await this.#lowerDebt(rc, context, plan);
           if (paidPart === 0 && total > 0) return { state: 'issued' };
+          // No method was confirmed for it, so nobody was told to pay: never `issued` (issue #3395).
+          if (!plan.refundPaymentMethodId) return { state: 'pending_manual' };
           return this.deps.paymentRefund.refund({
             orderId: orderIdOf(rc),
             amount: paidPart,
@@ -1458,24 +1464,35 @@ export class ReturnSettlementService {
     });
 
     // Step 5 — after commit.
-    this.emitSettled(rc, refund, total);
+    this.emitSettled(rc, refund, total, plan.resolutionType === 'refund' ? paidPart : undefined);
     return result;
   }
 
   /**
    * Issue #3377 — takes the refund off what is still owed for the order, and
    * answers what is left to pay out. `credit_limits` does it once per case.
+   *
+   * Issue #3395 — a payment for the order may arrive after the decision. More is
+   * then left to pay out than the operator confirmed, so nothing is lowered, the
+   * decision is dropped and the operator is asked again.
    */
-  async #lowerDebt(rc: ReturnCase, context: OrderReturnContext, total: number): Promise<number> {
+  async #lowerDebt(rc: ReturnCase, context: OrderReturnContext, plan: SettlementPlan): Promise<number> {
+    const total = Number(plan.total);
     const organizationId = creditTopupOrganizationId(rc.organizationId ?? null, context);
     if (!organizationId) return total;
-    const { remainder } = await this.deps.creditTopup.lowerDebtFromReturn({
+    const { lowered, remainder, unexpected } = await this.deps.creditTopup.lowerDebtFromReturn({
       organizationId,
       amount: total,
       currency: rc.currency,
       returnCaseId: rc.id,
       owedOrderId: context.owedOnCreditLimit ? orderIdOf(rc) : null,
+      ...(plan.payout !== undefined ? { expectedRemainder: plan.payout } : {}),
     });
+    if (unexpected) {
+      // Nothing was lowered for the case before, so no money was asked for either.
+      await this.#dropDecision(rc, null, 'refused_before_payment');
+      throw payoutMismatch(rc.currency, Number(plan.payout), { lowered, rest: remainder });
+    }
     return Number(remainder);
   }
 
@@ -1685,7 +1702,7 @@ export class ReturnSettlementService {
     };
   }
 
-  private emitSettled(rc: ReturnCase, refund: Refund | null, total: number): void {
+  private emitSettled(rc: ReturnCase, refund: Refund | null, total: number, paidOutAmount?: number): void {
     const payload: ReturnRefundSettledEventV1 = {
       eventId: randomUUID(),
       occurredAt: new Date().toISOString(),
@@ -1695,6 +1712,7 @@ export class ReturnSettlementService {
       refundId: refund?.id ?? null,
       resolutionType: rc.resolutionType ?? null,
       amount: total,
+      ...(paidOutAmount === undefined ? {} : { paidOutAmount }),
       currency: rc.currency,
       settlementState: refund?.settlementState ?? null,
     };

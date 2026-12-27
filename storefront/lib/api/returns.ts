@@ -70,7 +70,7 @@ export interface ReturnCaseDetail extends ReturnCaseSummary {
   items: ReturnCaseItem[];
   comments: ReturnCaseComment[];
   /** Issue #3395 — on a settled case that lowered a debt on a credit limit; the rest was paid out or credited. */
-  creditDebt?: { lowered: number; rest: number };
+  creditDebt?: { lowered: number; rest: number; restOutstanding?: true };
   /**
    * Issue #876 — what the case refunds of the order's delivery and payment surcharge: a
    * consumer's withdrawal from the whole order refunds both. Absent from an older backend.

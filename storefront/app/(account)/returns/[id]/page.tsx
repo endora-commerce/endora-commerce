@@ -176,7 +176,7 @@ export default async function ReturnDetailPage({
       {/* Issue #3395 — of an order on a credit limit, only what was paid for it is paid out. */}
       {detail.creditDebt && (detail.resolutionType === 'refund' || detail.resolutionType === 'credit') ? (
         <p>
-          {format(t(`account.return.creditDebt.${detail.resolutionType}.${detail.creditDebt.rest > 0 ? 'rest' : 'none'}`), {
+          {format(t(`account.return.creditDebt.${detail.resolutionType}.${detail.creditDebt.restOutstanding ? 'outstanding' : detail.creditDebt.rest > 0 ? 'rest' : 'none'}`), {
             lowered: money(detail.creditDebt.lowered),
             rest: money(detail.creditDebt.rest),
           })}

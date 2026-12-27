@@ -640,7 +640,7 @@ export function ReturnDetail(): ReactNode {
               <>
                 <dt className="text-muted-foreground">{tr('detail.creditDebt.label')}</dt>
                 <dd>
-                  {tr(`detail.creditDebt.done.${rc.resolutionType}`, {
+                  {tr(`detail.creditDebt.done.${rc.creditDebt.restOutstanding ? 'creditOutstanding' : rc.resolutionType}`, {
                     lowered: formatMoney(rc.creditDebt.lowered, rc.currency),
                     rest: formatMoney(rc.creditDebt.rest, rc.currency),
                   })}

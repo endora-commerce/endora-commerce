@@ -75,6 +75,7 @@
   "detail.creditDebt.unknown": "The order was bought on a credit limit and is not paid, and the Credit limits module is switched off, so nobody can say what is still owed. Switch it on before you settle this case as a refund or a credit.",
   "detail.creditDebt.done.refund": "{lowered} lowered the debt, {rest} to be paid out",
   "detail.creditDebt.done.credit": "{lowered} lowered the debt, {rest} is a credit",
+  "detail.creditDebt.done.creditOutstanding": "{lowered} lowered the debt, {rest} is still to be settled: the organization has no credit limit",
   "errors.RETURN_CORRECTION_MANUAL_REQUIRED": "This order's VAT invoice was issued without the line this case would correct, so the platform cannot issue its corrective invoice. Issue it manually.",
   "errors.RETURN_CORRECTION_NO_LINES": "This case has a refund but no product line and refunds no charge, so its corrective invoice would credit nothing. It was not issued.",
   "errors.RETURN_REFUND_EXCEEDS_PAID": "The refund of {requested} {currency} for this line is more than the {maximum} {currency} that can be refunded.",
