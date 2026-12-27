@@ -12,6 +12,16 @@ import {
   feedSchedulerId,
 } from '../../../../packages/modules/product_feeds/src/backend/services/queues/feed-scheduler.js';
 
+import {
+  TAXONOMY_REFRESH_QUEUE,
+  createTaxonomyRefreshWorker,
+  type TaxonomyRefreshJobData,
+} from '../../../../packages/modules/product_feeds/src/backend/services/queues/taxonomy-refresh-queue.js';
+import {
+  TAXONOMY_REFRESH_SCHEDULER_ID,
+  ensureTaxonomyRefreshSchedule,
+} from '../../../../packages/modules/product_feeds/src/backend/workers/taxonomy-refresh-worker.js';
+
 /**
  * Issue #3486 — a scheduler an older release left in Redis with a schedule
  * BullMQ 6 cannot read. Its job came due, was dropped without running and
@@ -27,36 +37,38 @@ describe('product_feeds — a schedule BullMQ no longer reads [integration]', ()
   const prefix = `pf-stopped-${randomUUID().slice(0, 8)}`;
   let redis: Redis;
   let queue: Queue<FeedGenerationJobData>;
-  let worker: Worker<FeedGenerationJobData> | undefined;
+  let checks: Queue<TaxonomyRefreshJobData>;
+  const workers: Worker[] = [];
 
-  const leaveBehind = async (productFeedId: string, dueInMs: number): Promise<void> => {
-    const older = new Queue<FeedGenerationJobData>(FEED_GENERATION_QUEUE, {
+  const leaveBehind = async (queueName: string, id: string, data: object, dueInMs: number): Promise<void> => {
+    const older = new Queue(queueName, {
       connection: redis,
       prefix,
       settings: { repeatStrategy: () => Date.now() + dueInMs },
     });
-    await older.upsertJobScheduler(
-      feedSchedulerId(productFeedId),
-      { pattern: REPEATED, tz: 'Europe/Warsaw' },
-      { name: 'generate', data: { productFeedId, feedRunId: '' } },
-    );
+    await older.upsertJobScheduler(id, { pattern: REPEATED, tz: 'Europe/Warsaw' }, { name: 'job', data });
     await older.close();
   };
+  const leaveFeedBehind = (productFeedId: string, dueInMs: number): Promise<void> =>
+    leaveBehind(FEED_GENERATION_QUEUE, feedSchedulerId(productFeedId), { productFeedId, feedRunId: '' }, dueInMs);
 
   beforeAll(() => {
     redis = new Redis(process.env['REDIS_URL'] ?? 'redis://localhost:6379', { maxRetriesPerRequest: null });
     queue = new Queue(FEED_GENERATION_QUEUE, { connection: redis, prefix });
+    checks = new Queue(TAXONOMY_REFRESH_QUEUE, { connection: redis, prefix });
   });
 
   afterAll(async () => {
-    await worker?.close();
-    await queue.obliterate({ force: true });
-    await queue.close();
+    for (const worker of workers) await worker.close();
+    for (const each of [queue, checks]) {
+      await each.obliterate({ force: true });
+      await each.close();
+    }
     redis.disconnect();
   });
 
   it('leaves neither a scheduler nor a job once the start removes what no feed asks for', async () => {
-    await leaveBehind('later', 3_600_000);
+    await leaveFeedBehind('later', 3_600_000);
     expect(await queue.getJobCounts('delayed')).toEqual({ delayed: 1 });
     await new BullFeedScheduler(queue).reconcile([]);
     expect(await queue.getJobSchedulers()).toEqual([]);
@@ -64,14 +76,30 @@ describe('product_feeds — a schedule BullMQ no longer reads [integration]', ()
   });
 
   it('runs a job that is already due once, and it does not return', async () => {
-    await leaveBehind('due', 0);
+    await leaveFeedBehind('due', 0);
     const ran: string[] = [];
     const errors: string[] = [];
-    worker = createFeedGenerationWorker(redis, async (job) => void ran.push(job.data.productFeedId), { prefix });
+    const worker = createFeedGenerationWorker(redis, async (job) => void ran.push(job.data.productFeedId), { prefix });
+    workers.push(worker);
     worker.on('error', (error) => errors.push(error.message));
     await expect.poll(() => queue.getJobCounts('completed'), { timeout: 10_000 }).toEqual({ completed: 1 });
     expect(ran).toEqual(['due']);
     expect(errors).toEqual([]);
     expect(await queue.getJobCounts('wait', 'active', 'delayed')).toEqual({ wait: 0, active: 0, delayed: 0 });
+  });
+
+  it('runs a due taxonomy check once, and the default schedule takes over', async () => {
+    await leaveBehind(TAXONOMY_REFRESH_QUEUE, TAXONOMY_REFRESH_SCHEDULER_ID, {}, 0);
+    let ran = 0;
+    const errors: string[] = [];
+    const worker = createTaxonomyRefreshWorker(redis, async () => void (ran += 1), { prefix });
+    workers.push(worker);
+    worker.on('error', (error) => errors.push(error.message));
+    await expect.poll(() => checks.getJobCounts('completed'), { timeout: 10_000 }).toEqual({ completed: 1 });
+    await ensureTaxonomyRefreshSchedule(checks);
+    expect(ran).toBe(1);
+    expect(errors).toEqual([]);
+    expect((await checks.getJobSchedulers()).map((scheduler) => scheduler.pattern)).toEqual(['0 4 * * 1']);
+    expect(await checks.getJobCounts('wait', 'active', 'delayed')).toEqual({ wait: 0, active: 0, delayed: 1 });
   });
 });

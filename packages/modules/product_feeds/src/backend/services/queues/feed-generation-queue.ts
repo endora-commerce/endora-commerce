@@ -1,15 +1,7 @@
-import {
-  defaultRepeatStrategy,
-  Queue,
-  Worker,
-  type Processor,
-  type QueueOptions,
-  type RepeatStrategy,
-  type WorkerOptions,
-} from 'bullmq';
+import { Queue, Worker, type Processor, type QueueOptions, type WorkerOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
-import { isValidCronExpression } from '../cron-expression.js';
+import { cronRepeatStrategy } from './cron-repeat-strategy.js';
 
 /**
  * BullMQ queues for the Product Feed module (feature 067, Principle X).
@@ -67,19 +59,6 @@ export function createFeedGenerationQueue(
   });
 }
 
-/**
- * When a scheduled feed is due again, asked as its job is taken from the queue.
- *
- * A scheduler an older release left behind can hold a schedule BullMQ no longer
- * reads (issue #3486). BullMQ's own answer is a throw, which drops the job
- * without running it and puts it back in the queue for good. "Never again" lets
- * the job run once and end; the reconcile at the start removes the scheduler.
- */
-export const feedRepeatStrategy: RepeatStrategy = (millis, opts) =>
-  opts.pattern !== undefined && !isValidCronExpression(opts.pattern)
-    ? undefined
-    : defaultRepeatStrategy(millis, opts);
-
 export function createFeedGenerationWorker(
   redis: Redis,
   processor: Processor<FeedGenerationJobData>,
@@ -91,7 +70,7 @@ export function createFeedGenerationWorker(
       enterSystemScope(`product_feeds: generate feed ${job.data.productFeedId}`, () =>
         processor(job),
       ),
-    { connection: redis, concurrency: 2, settings: { repeatStrategy: feedRepeatStrategy }, ...overrides },
+    { connection: redis, concurrency: 2, settings: { repeatStrategy: cronRepeatStrategy }, ...overrides },
   );
 }
 
