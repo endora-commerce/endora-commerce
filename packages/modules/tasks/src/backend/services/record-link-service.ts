@@ -7,6 +7,7 @@ import {
   type TaskLinkKind,
   type TaskLinkTarget,
   type TaskLookupOption,
+  type TaskRecordLookupPurpose,
 } from '@endora-commerce/contracts';
 import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -19,10 +20,20 @@ import { TASK_AUDIT_OBJECT_TYPE } from './task-history-service.js';
 /** How many records the link picker offers for one search. */
 export const RECORD_LOOKUP_LIMIT = 20;
 
-/** The read check of each switchable kind a Task may be linked to. */
-const SWITCHABLE_CHECK: Readonly<Record<Exclude<TaskLinkKind, 'order'>, 'quoteRequests' | 'opportunities'>> = {
-  opportunity: 'opportunities',
-  quote_request: 'quoteRequests',
+type SwitchableCheck = 'linkQuoteRequests' | 'quoteRequests' | 'opportunities';
+
+/**
+ * The check a record of each switchable kind asks, by purpose. `link` — linking one, and the link
+ * picker offering one: a Quote Request's is `rfqs:handle`, since `rfqs:read` reads one and does
+ * not link it (issue #3238). `filter` — the list's filter offering and naming one, which is
+ * reading it: either code. How a link is shown is the reference resolver's, which reads with
+ * either code.
+ */
+const SWITCHABLE_CHECK: Readonly<
+  Record<TaskRecordLookupPurpose, Readonly<Record<Exclude<TaskLinkKind, 'order'>, SwitchableCheck>>>
+> = {
+  link: { opportunity: 'opportunities', quote_request: 'linkQuoteRequests' },
+  filter: { opportunity: 'opportunities', quote_request: 'quoteRequests' },
 };
 
 export interface TaskRecordLinkServiceDeps {
@@ -36,7 +47,7 @@ export interface TaskRecordLinkServiceDeps {
   orderList: OrderListPort;
   /** The one door to Opportunities and Quote Requests — asked `isPresent` first. */
   owners: Pick<TaskRecordOwners, 'isPresent' | 'labels' | 'search'>;
-  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests' | 'opportunities'>;
+  mayRead: Pick<OwnerReadChecks, 'orders' | 'linkQuoteRequests' | 'quoteRequests' | 'opportunities'>;
 }
 
 function lookupOption(record: OwnedRecordLabel): TaskLookupOption {
@@ -72,8 +83,8 @@ interface LinkRow {
  * kept in `task_record_links` by value.
  *
  * - **Validated when made, never after.** The record's owner is present, the
- *   caller holds that owner's read code (`crm:read`, `orders:read`,
- *   `rfqs:handle`) and the owner's port finds the record — otherwise 422
+ *   caller holds that owner's read code (`crm:read`, `orders:read`; for a
+ *   Quote Request `rfqs:handle`, issue #3238) and the owner's port finds the record — otherwise 422
  *   `TASK_LINK_INVALID`, the three alike. Presence is decided before the port
  *   is asked; nothing is caught. Removing a link is never validated: a link of
  *   a module that is off can be removed.
@@ -217,24 +228,29 @@ export class TaskRecordLinkService {
   /**
    * `GET /tasks/lookups/records?kind=&id=` — one record as the pickers name it,
    * for a filter that arrived in an address (issue #502). The same two questions
-   * as a search: nothing for a kind the caller may not read or whose owner is off.
+   * as a search, by the same `purpose`: nothing for a kind the caller may not
+   * read — or, for `link`, not link — or whose owner is off.
    */
-  async record(kind: TaskLinkKind, id: string): Promise<TaskLookupOption[]> {
+  async record(kind: TaskLinkKind, id: string, purpose: TaskRecordLookupPurpose = 'link'): Promise<TaskLookupOption[]> {
     if (kind === 'order') {
       if (!(await this.deps.mayRead.orders())) return [];
       return (await this.deps.orders.findByIds([id])).map((order) => ({ id: order.id, label: order.businessId }));
     }
-    if (!(await this.#mayReadSwitchable(kind))) return [];
+    if (!(await this.#mayReadSwitchable(kind, purpose))) return [];
     return [...(await this.deps.owners.labels(kind, [id])).values()].map(lookupOption);
   }
 
   /**
    * `GET /tasks/lookups/records?kind=&q=` — what the link picker and the list's
-   * filter offer: the records of one kind the caller may read, while the owner
-   * is on; nothing otherwise. A Quote Request is offered by its number typed in full (its
-   * port publishes no search).
+   * filter offer, told apart by `purpose`: the records of one kind the caller may
+   * link (`link`) or read (`filter`), while the owner is on; nothing otherwise. A
+   * Quote Request is offered by its number typed in full (its port publishes no search).
    */
-  async records(kind: TaskLinkKind, q: string | undefined): Promise<TaskLookupOption[]> {
+  async records(
+    kind: TaskLinkKind,
+    q: string | undefined,
+    purpose: TaskRecordLookupPurpose = 'link',
+  ): Promise<TaskLookupOption[]> {
     const typed = (q ?? '').trim();
     if (kind === 'order') {
       if (!(await this.deps.mayRead.orders())) return [];
@@ -245,7 +261,7 @@ export class TaskRecordLinkService {
       });
       return page.rows.map((row) => ({ id: row.id, label: row.businessId }));
     }
-    if (!(await this.#mayReadSwitchable(kind))) return [];
+    if (!(await this.#mayReadSwitchable(kind, purpose))) return [];
     const found = await this.deps.owners.search(kind, typed, RECORD_LOOKUP_LIMIT);
     return found.map(lookupOption);
   }
@@ -256,13 +272,13 @@ export class TaskRecordLinkService {
       if (!(await this.deps.mayRead.orders())) return new Set();
       return new Set((await this.deps.orders.findByIds([...ids])).map((order) => order.id));
     }
-    if (!(await this.#mayReadSwitchable(kind))) return new Set();
+    if (!(await this.#mayReadSwitchable(kind, 'link'))) return new Set();
     return new Set((await this.deps.owners.labels(kind, ids)).keys());
   }
 
-  /** Presence first, then the reader's code — never the port of an absent owner. */
-  async #mayReadSwitchable(kind: SwitchableRecordKind & TaskLinkKind): Promise<boolean> {
+  /** Presence first, then the reader's code for `purpose` — never the port of an absent owner. */
+  async #mayReadSwitchable(kind: SwitchableRecordKind & TaskLinkKind, purpose: TaskRecordLookupPurpose): Promise<boolean> {
     if (!this.deps.owners.isPresent(kind)) return false;
-    return this.deps.mayRead[SWITCHABLE_CHECK[kind]]();
+    return this.deps.mayRead[SWITCHABLE_CHECK[purpose][kind]]();
   }
 }

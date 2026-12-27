@@ -96,14 +96,17 @@ export async function lookupContexts(registry: TaskContextRegistry, q: string | 
  * filtered by (issue #502), for a reader: at most {@link CONTEXT_LOOKUP_LIMIT}
  * by label, or the one asked for by id.
  *
- * Who may be told of a context is not decided here but by `TaskVisibility`, the
- * list's own rule: a search answers only from the ids the list's pre-filter
- * would let through, an id is asked of `canSeeContext`. So the picker never
- * names a record whose Tasks the list hides, and an owner that is off is not asked.
+ * Who may be told of a context is its owner's to decide, by the rule the list
+ * itself asks (`TaskVisibility`): `search` answers only contexts the caller may
+ * see, a scan runs over `allVisibleContextIds`, an id is asked of
+ * `canSeeContext`. So the picker never names a record whose Tasks the list
+ * hides, and an owner that is off is not asked. A search costs one bounded page,
+ * as in {@link lookupContexts}: the list's pre-filter, which reads every id, is
+ * not built for it.
  */
 export async function lookupFilterContexts(
   registry: Pick<TaskContextRegistry, 'present' | 'presentFor'>,
-  visibility: Pick<TaskVisibility, 'scope' | 'canSeeContext'>,
+  visibility: Pick<TaskVisibility, 'canSeeContext'>,
   query: TaskContextFilterLookupQuery,
 ): Promise<TaskContextOption[]> {
   const { contextType, contextId } = query;
@@ -112,27 +115,20 @@ export async function lookupFilterContexts(
     if (!descriptor || !(await visibility.canSeeContext({ contextType, contextId }))) return [];
     return [...(await descriptor.describe([contextId]))].map(([id, description]) => option(contextType, id, description));
   }
-  const scope = await visibility.scope();
-  // The route's caller is an administrator; the system has no list to filter.
-  if (scope.unrestricted) return [];
   const q = (query.q ?? '').trim();
   const out: TaskContextOption[] = [];
-  for (const { contextType: type, ids } of scope.contexts) {
+  for (const descriptor of registry.present()) {
     const left = CONTEXT_LOOKUP_LIMIT - out.length;
-    const descriptor = registry.presentFor(type);
     if (left === 0) break;
-    if (!descriptor || ids.length === 0) continue;
     if (!descriptor.search) {
-      out.push(...(await matching(descriptor, ids, folded(q))).slice(0, left));
+      out.push(...(await matching(descriptor, await descriptor.allVisibleContextIds(), folded(q))).slice(0, left));
       continue;
     }
-    const visible = new Set(ids);
     const hits = await descriptor.search({ q, limit: left, changeableOnly: false });
     out.push(
       ...hits
-        .filter((hit) => visible.has(hit.id))
         .slice(0, left)
-        .map((hit) => option(type, hit.id, hit.description))
+        .map((hit) => option(descriptor.contextType, hit.id, hit.description))
         .sort(byLabel),
     );
   }

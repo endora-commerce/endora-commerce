@@ -34,7 +34,7 @@
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "leaflet": "^1.9.4",
-    "next": "^15.5.29",
+    "next": "^15.5.31",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",

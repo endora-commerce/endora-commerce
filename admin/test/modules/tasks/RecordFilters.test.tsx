@@ -86,6 +86,26 @@ describe('RecordFilters', () => {
     expect(screen.queryByLabelText(en('filter.linked'))).toBeNull();
   });
 
+  it('issue #3238 — offers quote requests to a reader holding rfqs:read alone, and looks them up for filtering', async () => {
+    show('', ['tasks:read', 'rfqs:read'], ['tasks', 'quote_requests']);
+    const kind = screen.getByLabelText(en('filter.linked'));
+    expect(within(kind).getAllByRole('option').map((option) => option.getAttribute('value'))).toEqual(['', 'quote_request']);
+    await userEvent.selectOptions(kind, 'quote_request');
+    await userEvent.click(field(en('filter.linked.record')));
+    await userEvent.click(await screen.findByRole('option', { name: /ORD-7/ }));
+    expect(address.toString()).toBe(`linkedKind=quote_request&linkedId=${ORDER}`);
+    const records = asked().filter((path) => path.startsWith(`${API}/lookups/records`));
+    expect(records.length).toBeGreaterThan(0);
+    expect(records.every((path) => new URLSearchParams(path.split('?')[1]).get('purpose') === 'filter')).toBe(true);
+  });
+
+  it('issue #3238 — names a quote request of an address through the filter lookup', async () => {
+    show(`linkedKind=quote_request&linkedId=${ORDER}`, ['tasks:read', 'rfqs:read'], ['tasks', 'quote_requests']);
+    await waitFor(() => expect(field(en('filter.linked.record')).value).toBe('ORD-7'));
+    const byId = asked().filter((path) => path.startsWith(`${API}/lookups/records`) && path.includes('id='));
+    expect(byId).toEqual([`${API}/lookups/records?kind=quote_request&id=${ORDER}&purpose=filter`]);
+  });
+
   it('offers as a parent only tasks that have sub-tasks', async () => {
     show();
     await userEvent.type(field(en('filter.parent')), 'fit');

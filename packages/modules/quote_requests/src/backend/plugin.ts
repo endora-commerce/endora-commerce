@@ -525,6 +525,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
       await registerQuoteRequestsAdminRoutes(app, {
         adminService,
         requireAdmin: options.requireAdmin,
+        requireAdminAny: options.requireAdminAny,
         resolveAdminContext: options.resolveAdminContext,
         listViewService,
         statusName: (status, language) => quoteRequestStatusName(options.delivery.translate, status, language),
@@ -556,12 +557,13 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
         await registerQuoteRequestDocumentRoutes(app, {
           service: options.documentService(),
           requireAdmin: options.requireAdmin,
+          requireAdminAny: options.requireAdminAny,
           resolveAdminContext: options.resolveAdminContext,
         });
       }
       await registerQuoteRequestsSalesRepRoutes(app, {
         emFactory: options.emFactory,
-        requireAdmin: options.requireAdmin,
+        requireAdminAny: options.requireAdminAny,
         salesRepAssignment,
         quoteVisibility: options.quoteVisibility,
         organizations: options.organizations,

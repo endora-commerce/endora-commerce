@@ -39,8 +39,14 @@ function fileNamed(name: string) {
   };
 }
 
+const storageOptions: Array<Record<string, unknown>> = [];
+
 vi.mock('@google-cloud/storage', () => ({
+  RETRYABLE_ERR_FN_DEFAULT: () => false,
   Storage: class {
+    constructor(options: Record<string, unknown>) {
+      storageOptions.push(options);
+    }
     bucket() {
       return { file: (name: string) => fileNamed(name) };
     }
@@ -49,6 +55,7 @@ vi.mock('@google-cloud/storage', () => ({
 
 const { GcsStorageAdapter } = await import('./gcs-adapter.js');
 const { BackendUnavailableError } = await import('./errors.js');
+const { gcsRetryOptions } = await import('./gcs-retry.js');
 
 const ID = 'aabbccdd-1111-2222-3333-444455556666';
 
@@ -63,7 +70,31 @@ function adapter() {
 beforeEach(() => {
   files.clear();
   signed.length = 0;
+  storageOptions.length = 0;
   failCopy = false;
+});
+
+// @google-cloud/storage 9 retries an idempotent request without end unless the
+// retry decision bounds it (gcs-retry.ts).
+describe('GcsStorageAdapter — client construction', () => {
+  it('hands the client the bounded retry options', () => {
+    adapter();
+    expect(storageOptions).toHaveLength(1);
+    expect(storageOptions[0]!.retryOptions).toBe(gcsRetryOptions);
+  });
+
+  it('passes parsed service-account credentials beside them', () => {
+    new GcsStorageAdapter({
+      bucket: 'media-bucket',
+      serviceAccountJson: JSON.stringify({ type: 'service_account', project_id: 'p' }),
+      publicApiBaseUrl: 'https://api.example.test',
+      privateUrlTtlSec: 300,
+    });
+    expect(storageOptions[0]).toEqual({
+      credentials: { type: 'service_account', project_id: 'p' },
+      retryOptions: gcsRetryOptions,
+    });
+  });
 });
 
 describe('GcsStorageAdapter.put — object metadata', () => {

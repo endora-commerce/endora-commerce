@@ -1795,6 +1795,8 @@ export const adminProductContentAttributeSchema = z.object({
   label: z.record(z.string(), z.string()),
   labelDefault: z.string(),
   position: z.number().int().nonnegative(),
+  /** Issue #1336 — the attribute's admin access level (feature 175 FR-036); absent = `edit`. */
+  adminAccess: customFieldAdminAccessSchema.optional(),
   languages: z.array(adminProductContentLanguageStatusSchema),
 });
 export type AdminProductContentAttribute = z.infer<typeof adminProductContentAttributeSchema>;

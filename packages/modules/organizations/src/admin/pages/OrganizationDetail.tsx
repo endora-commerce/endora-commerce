@@ -28,6 +28,7 @@ import {
 import { FulfilmentStrategyPanel } from '../panels/FulfilmentStrategyPanel.js';
 import { OrganizationSalesRepsTab } from '../components/OrganizationSalesRepsTab.js';
 import { OrganizationRolesTab } from '../components/OrganizationRolesTab.js';
+import { OrganizationAddressesSection } from '../components/OrganizationAddressesSection.js';
 import { OrganizationMembersSection } from '../components/OrganizationMembersSection.js';
 import { ConvertToCompanyForm, type ConvertToCompanyResult } from '../components/ConvertToCompanyForm.js';
 import { ChangeTaxIdForm, taxIdChangeMessage, type ChangeTaxIdResult } from '../components/ChangeTaxIdForm.js';
@@ -328,6 +329,11 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
 
   // Issue #1516 (SALES-14) — whether a member dialog holds typed input.
   const [membersDirty, setMembersDirty] = useState(false);
+  // Issue #1294 — the same for an address dialog, and how often the address book was written: a
+  // Commerce panel that offers the addresses (quick order's defaults) reads them again.
+  const [addressDirty, setAddressDirty] = useState(false);
+  const [addressWrites, setAddressWrites] = useState(0);
+  const addressesChanged = useCallback((): void => setAddressWrites((count) => count + 1), []);
 
   // Issue #1447 (DS-14, SALES-06) — a skeleton on the first load only. Every
   // re-read after an invite, a member change or a panel's save keeps the page,
@@ -522,7 +528,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
 
   // The member dialogs hold unsaved data-entry of their own (each applies immediately on its
   // button); the page's Save covers the rest. Warn before leaving if any of them holds an edit.
-  useUnsavedChangesPrompt(membersDirty || hostCount + session.dirtyCount > 0);
+  useUnsavedChangesPrompt(membersDirty || addressDirty || hostCount + session.dirtyCount > 0);
 
   // The latest stored organization, read by the host part when Save runs.
   const orgRef = useRef(org);
@@ -890,6 +896,16 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
               </p>
             </EditorSection>
 
+            {/* Issue #1294 — the address book the storefront and checkout use. Its writes are immediate. */}
+            <OrganizationAddressesSection
+              key={org.id}
+              organizationId={org.id}
+              defaultCountry={org.registeredAddress?.country ?? null}
+              canManage={canManage}
+              onChanged={addressesChanged}
+              onDirtyChange={setAddressDirty}
+            />
+
             {/* Feature 056 US1 — organization hierarchy (parent picker + subtree view). */}
             <HierarchyPanel organizationId={org.id} parentId={org.parentId ?? null} onChanged={refresh} />
 
@@ -983,7 +999,11 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
                 when a version conflict discarded every change, so each panel reads its stored
                 value again. */}
             <div ref={zoneRef} className="space-y-(--section-gap) border-t pt-(--section-gap) empty:hidden">
-              <AdminZone key={reloadKey} name="organization.detail.after" props={{ organizationId: org.id, saveSession: session.handle }} />
+              <AdminZone
+                key={reloadKey}
+                name="organization.detail.after"
+                props={{ organizationId: org.id, saveSession: session.handle, addressesRevision: addressWrites }}
+              />
             </div>
           </div>
 

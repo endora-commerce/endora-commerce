@@ -28,7 +28,7 @@ export function JoinRequestNotice({
   if (request === 'unavailable') {
     return (
       <section className="b2b-account__notice mb-[16px]" aria-labelledby="join-request-heading">
-        <h3 id="join-request-heading">{t('account.joinRequest.heading')}</h3>
+        <h2 id="join-request-heading">{t('account.joinRequest.heading')}</h2>
         <p className="b2b-auth__error" role="alert">
           {t('account.joinRequest.unavailable')}{' '}
           <LocalizedLink href="/account" className="b2b-account__link">
@@ -44,7 +44,7 @@ export function JoinRequestNotice({
   const open = request.state === 'awaiting_email_confirmation' || request.state === 'pending';
   return (
     <section className="b2b-account__notice mb-[16px]" aria-labelledby="join-request-heading">
-      <h3 id="join-request-heading">{t('account.joinRequest.heading')}</h3>
+      <h2 id="join-request-heading">{t('account.joinRequest.heading')}</h2>
       <p className="m-0">{format(t(open ? 'account.joinRequest.waitingFor' : 'account.joinRequest.requestFor'), { subject })}</p>
       <p className="mt-1 mb-0 text-muted">{t(`account.joinRequest.state.${request.state}`)}</p>
       {request.state === 'rejected' && request.rejectionReason ? (

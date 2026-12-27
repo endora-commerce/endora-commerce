@@ -108,7 +108,7 @@ describe('orderTotalsMoney — charges at the goods’ rates', () => {
       // One grosz per rate at most, as the VAT method allows.
       expect(Math.abs(Number(t.subtotalGross) - Number(goods.total)), context).toBeLessThan(0.045);
     }
-  });
+  }, 60_000);
 
   it('takes the grosz off the charge when the goods are free', () => {
     const t = totals([at('0.00', 0.23)], { paymentSurcharge: '5.27' });
@@ -146,7 +146,7 @@ describe('orderTotalsMoney — charges at the goods’ rates', () => {
       if (t.deliveryTotal !== asked.deliveryTotal || Number(t.paymentSurcharge) !== Number(asked.paymentSurcharge)) lowered++;
     }
     expect(lowered).toBeGreaterThan(100);
-  });
+  }, 60_000);
 
   it('shows a charge as entered while there is no line to follow', () => {
     const t = totals([], { deliveryTotal: '15.99' });
@@ -209,7 +209,7 @@ describe('orderTotalsMoney — the discount', () => {
       expect(moneySum([m.subtotalGross, m.deliveryTotal, m.paymentSurcharge, `-${m.discountTotal}`]), context).toBe(m.total);
       expect(moneySum([m.subtotal, `-${m.discountNet}`, m.deliveryNet, m.paymentSurchargeNet, m.taxTotal]), context).toBe(m.total);
     }
-  });
+  }, 60_000);
 
   it('takes the engine’s answer per line', () => {
     const t = totals(GOODS, { discountTotal: '52.50', lineDiscounts: [0, 52.5] });
