@@ -9,6 +9,7 @@
  * as absent, so a link that cannot be built is `''`, never a broken URL.
  */
 
+import type { CreditDebt } from '../../domain/credit-debt.js';
 import {
   compareDecimals,
   moneySum,
@@ -77,8 +78,8 @@ export interface SettledCase {
   readonly resolutionType: ResolutionType;
   readonly currency: string;
   readonly total: string;
-  /** What it lowered of a debt on a credit limit, and what was left; `null` when it lowered none (issue #3395). */
-  readonly creditDebt: { readonly lowered: string; readonly rest: string } | null;
+  /** What it lowered of a debt on a credit limit, and what was left (issue #3395). */
+  readonly creditDebt: CreditDebt | null;
   /** What was withheld on each line. */
   readonly withheld: readonly string[];
 }
@@ -97,9 +98,10 @@ export function settlementVariables(settled: SettledCase, language: string) {
   return {
     refundAmount: when(resolutionType === 'refund' && !creditDebt, amount(settled.total)),
     creditAmount: when(resolutionType === 'credit' && !creditDebt, amount(settled.total)),
-    debtLowered: creditDebt ? amount(creditDebt.lowered) : '',
+    debtLowered: creditDebt && compareDecimals(creditDebt.lowered, 0) > 0 ? amount(creditDebt.lowered) : '',
     payoutAmount: when(resolutionType === 'refund', rest),
-    remainingCredit: when(resolutionType === 'credit', rest),
+    remainingCredit: when(resolutionType === 'credit' && !creditDebt?.outstanding, rest),
+    outstandingCredit: when(creditDebt?.outstanding === true, rest),
     withheldAmount: when(compareDecimals(withheld, 0) > 0, amount(withheld)),
     isReplacement: when(resolutionType === 'replacement', 'yes'),
     isRepair: when(resolutionType === 'repair', 'yes'),

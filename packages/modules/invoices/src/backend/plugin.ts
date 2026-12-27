@@ -240,8 +240,8 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     commandBus: options.commandBus,
     lineProse: debitNoteProse,
     // Issue #3284 — not awaited: a settlement does not wait for a mail server.
-    onIssued: (note) => {
-      emailDispatcher.debitNoteIssued(note).catch((error: unknown) => {
+    email: (note, to) => {
+      emailDispatcher.debitNoteIssued(note, to).catch((error: unknown) => {
         console.warn('[invoices] the debit note e-mail was not sent', {
           debitNoteId: note.id,
           error: error instanceof Error ? error.message : error,

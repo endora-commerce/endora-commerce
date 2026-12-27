@@ -92,6 +92,17 @@ export interface DebitNotePort {
    * {@link validateForReturn} refuses them.
    */
   issueForReturn(input: DebitNoteInput): Promise<DebitNoteResult>;
+  /**
+   * Issue #3284 — e-mail the case's note to the buyer of its order, when the
+   * operator has documents mailed on issue. Asked once the case is settled with
+   * the note recorded on it, because the e-mail says that its amount was
+   * already deducted. Asked again, it sends nothing new; a case without a note
+   * has nothing to send. Answers before the e-mail is sent, and never fails for it.
+   *
+   * `buyerReadsReturn` — whether that buyer can open the return in the
+   * storefront. Otherwise the e-mail has no link, and always carries the PDF.
+   */
+  emailForReturn(input: { returnCaseId: string; buyerReadsReturn: boolean }): Promise<void>;
 }
 
 /** One line of an issued debit note: no quantity, no VAT. */

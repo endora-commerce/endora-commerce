@@ -216,6 +216,12 @@ refund's record with who and when and never in the audit log (see *Returns*).
 `returns` has the reason cleared when the customer's data is erased
 (`eraseStatementReasons`, audited as `payment.erase_refund_statement_reason`).
 
+An operator who finishes a return without its corrective invoice can state that they paid
+the refund by hand (`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`).
+A gateway refund that was waiting to be paid by hand, was never recorded or was not made then
+counts as issued: nobody pays it again, and it lowers what the payment can still refund. It is
+not taken while a gateway may have made the refund.
+
 None of this needs the gateway's module. While it is switched off or uninstalled,
 a refund already made is still answered from its record. A pending one of an
 uninstalled gateway stays pending, and is not put on the platform's books, where

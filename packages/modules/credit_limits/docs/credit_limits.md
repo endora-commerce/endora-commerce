@@ -85,8 +85,12 @@ lowers that first, by the approved total of the return, delivery and surcharge i
   is owed for the order: the part the customer has paid.
 - **Refunded, by whichever method**, the return pays out only that part (issue #3395). When nothing is
   left, the refund only lowers the debt.
-- When a payment gateway definitely declines to pay that part out, what the return lowered is owed
-  again (`credit_limit.refund_from_return_undone`), and the case can be settled another way.
+- If the order is paid for after the refund was decided and before the debt is lowered, nothing is
+  changed: the operator is asked again with the new amounts.
+- In a deployment that replaces `paymentRefundPort`, a definite refusal to pay that part out makes what
+  the return lowered owed again (`credit_limit.refund_from_return_undone`), and the case can be settled
+  another way. The platform's own port asks a gateway only for orders paid through one, never for an
+  order on a credit limit.
 - A return that leaves nothing owed releases the reservation with the reason `returned`. Marking the
   order as paid, or cancelling it, later releases only what is still reserved.
 - Each return case counts once, however often its settlement is repeated.

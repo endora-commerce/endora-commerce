@@ -160,7 +160,29 @@ async function openDialog(
 const confirmIn = (dialog: HTMLElement): Promise<void> =>
   userEvent.click(within(dialog).getByRole('button', { name: cu['detail.confirm.delete.action']! }));
 
+/** Runs a zero-delay timer at once, so before React has drawn what was read (issue #3498). */
+function timersBeforeTheRedraw(): { mockRestore: () => void } {
+  const real = globalThis.setTimeout;
+  return vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, delay?: number, ...rest: never[]) => {
+    if (delay !== 0) return real(callback, delay, ...rest);
+    callback();
+    return real(() => undefined, 0);
+  }) as never);
+}
+
 describe('deleting a customer who has a newsletter subscription (#3099)', () => {
+  it('leaves the focus on Restore, also when the page is drawn again late (#3498)', async () => {
+    const dialog = await openDialog({ present: ['customers'] });
+    const timers = timersBeforeTheRedraw();
+    try {
+      await confirmIn(dialog);
+      const restore = await screen.findByRole('button', { name: cu['detail.action.restore']! });
+      await waitFor(() => expect(restore).toHaveFocus());
+    } finally {
+      timers.mockRestore();
+    }
+  });
+
   it('asks, preselected, and unsubscribes after the deletion', async () => {
     const dialog = await openDialog();
     const box = await within(dialog).findByRole('checkbox', { name: QUESTION });

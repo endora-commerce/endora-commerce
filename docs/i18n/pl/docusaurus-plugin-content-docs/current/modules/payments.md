@@ -195,6 +195,12 @@ oświadczenie raz, z powodem. Powód, osoba i data zostają przy zapisie zwrotu,
 dziennika audytu (zob. *Zwroty*). Moduł `returns` każe usunąć powód razem z danymi klienta
 (`eraseStatementReasons`, w dzienniku audytu `payment.erase_refund_statement_reason`).
 
+Operator, który kończy zwrot bez faktury korygującej, może oświadczyć, że wypłacił pieniądze ręcznie
+(`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`). Zwrot przez bramkę, który
+czekał na ręczną wypłatę, nie miał zapisu albo nie został wykonany, liczy się wtedy jako wykonany:
+nikt nie wypłaci go drugi raz, a kwota pomniejsza to, co z płatności można jeszcze zwrócić.
+Oświadczenie nie jest przyjmowane, dopóki bramka mogła ten zwrot wykonać.
+
 Do niczego z tego nie jest potrzebny moduł bramki. Gdy jest wyłączony lub odinstalowany, zwrot już
 wykonany nadal jest odczytywany z zapisu. Oczekujący zwrot odinstalowanej bramki pozostaje oczekujący i nie
 trafia do rozliczenia ręcznego, gdzie można by go wypłacić drugi raz.
