@@ -336,6 +336,25 @@ nie przyjmuje, zostaje zastąpiona domyślnym harmonogramem, a log o tym informu
 - Źródłem prawdy o harmonogramach jest Postgres; kolejka to indeks pochodny odbudowywany przy
   starcie, więc wyczyszczenie Redisa niczego nie traci.
 
+#### Wybór godziny {#choosing-the-time}
+
+Feed zmienia się tylko wtedy, gdy jest generowany. Produkt wyłączony, zarchiwizowany lub usunięty z
+kanału pozostaje w opublikowanym pliku do następnego generowania, a w serwisie zewnętrznym do chwili,
+gdy pobierze on ten plik. Dopasuj więc harmonogram do pobierania, które znajdziesz w ustawieniach
+tego serwisu:
+
+- **Serwis pobiera plik raz dziennie:** generuj feed krótko przed pobraniem, na przykład godzinę
+  wcześniej. Zostaw więcej czasu, niż trwa generowanie; czas trwania widać na liście generowań. Feed
+  wygenerowany tuż po pobraniu trafia do serwisu prawie o dobę później.
+- **Serwis pobiera plik co godzinę albo wysyłasz plik na serwer partnera:** generuj feed co godzinę.
+  Przy dużym katalogu sprawdź najpierw, czy generowanie trwa znacznie krócej niż godzinę.
+
+**Gdy z feedu znika ostatni produkt**, generowanie kończy się stanem `empty`, nic nowego nie zostaje
+opublikowane, a poprzedni plik, razem z tym produktem, **pozostaje dostępny pod linkiem**. Nie jest
+wysyłane żadne powiadomienie. Jeśli feed ma pozostać bez produktów, wyłącz go: to zatrzymuje
+publiczny adres URL. Plik dostarczony już na serwer partnera pozostaje tam, więc usuń go po stronie
+partnera.
+
 ### Link i jego wymiana
 
 Publiczny adres URL zawiera losowy token. Karta **Feed link** pokazuje go w całości, gdy tylko feed

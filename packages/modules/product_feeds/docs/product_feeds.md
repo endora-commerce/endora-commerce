@@ -315,6 +315,23 @@ refuses is replaced by the default schedule, and the log says so.
 - Postgres is the source of truth for schedules; the queue is a derived index rebuilt at start, so a
   flushed Redis loses nothing.
 
+#### Choosing the time
+
+A feed changes only when it is generated. A product that is switched off, archived or taken off the
+channel stays in the published file until the next run, and in the channel until it fetches that
+file. So match the schedule to the channel's own fetch, which you find in the channel's settings:
+
+- **The channel fetches once a day:** generate shortly before the fetch, for example an hour. Leave
+  more time than a run takes; the run list shows the duration. A feed generated just after the
+  fetch reaches the channel almost a day late.
+- **The channel fetches every hour, or you push the file to a partner:** generate every hour. With a
+  large catalogue, first check that a run takes much less than an hour.
+
+**When the last product leaves a feed**, the run ends as `empty`, nothing new is published, and the
+previous file, with that product in it, **stays available at the link**. No notification is sent.
+If the feed is to stay without products, disable it: that stops the public URL. A file already
+delivered to a partner's server stays there, so remove it on their side.
+
 ### The link, and rotating it
 
 The public URL contains a random token. The **Feed link** card shows it in full whenever the feed
