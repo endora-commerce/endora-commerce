@@ -350,7 +350,9 @@ export const manifest = defineModuleManifest({
       moduleId: 'analytics',
       name: 'reportingTimeZonePort',
       kind: 'degrades-without',
-      whenAbsent: 'CRM analytics count days in UTC instead of the reporting time zone.',
+      whenAbsent:
+        'CRM analytics, the overdue mark and the date filters of the opportunity list and board count days ' +
+        'in UTC instead of the reporting time zone.',
       reason:
         'The one call into this owner is `reporting-time-zone.ts`, which asks `analytics`’ presence in front ' +
         'of the gate and answers `UTC` without it; the figures are counted either way, and no table of that ' +
