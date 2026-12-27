@@ -238,7 +238,8 @@ it is placed, with every payment method:
 - the payment adapter is not called, nothing is drawn from a credit limit, and the buyer gets no
   transfer details. The credit-limit method still needs a credit limit in the order's currency;
 - `payment.received.v1` is emitted once the order is saved, so a shipment that waits for the payment
-  is created. The payment e-mail is not sent.
+  is created. The payment e-mail is not sent;
+- the buyer cannot cancel it, as with any paid order; the shop can.
 
 ## Extension points
 

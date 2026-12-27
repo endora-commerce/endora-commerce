@@ -215,7 +215,8 @@ każdej metodzie płatności:
 - adapter płatności nie jest wywoływany, limit kredytowy nie jest obciążany, a kupujący nie dostaje
   danych do przelewu. Metoda z limitem kredytowym nadal wymaga limitu w walucie zamówienia;
 - `payment.received.v1` jest emitowane po zapisaniu zamówienia, więc przesyłka, która czeka na
-  płatność, zostaje utworzona. E-mail o płatności nie jest wysyłany.
+  płatność, zostaje utworzona. E-mail o płatności nie jest wysyłany;
+- kupujący nie może go anulować, tak jak każdego opłaconego zamówienia; może to zrobić sklep.
 
 ## Punkty rozszerzenia
 
