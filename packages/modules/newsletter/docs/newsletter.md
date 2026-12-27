@@ -384,6 +384,11 @@ customer wants to close only the account. Restoring the account later does not
 subscribe the customer again. An operator without `newsletter:read` or
 `newsletter:write` is not asked, and the subscription goes on.
 
+The dialog that removes a member on an organization's page asks the same. A member
+whom the company's own administrator removes is told by e-mail that the subscription
+goes on, with a link that ends it, if the shop has that e-mail switched on (see
+*Removing a member* in the Organizations module).
+
 A subscription that has the customer's address and belongs to no account is a
 question of its own, **not** selected: **End the newsletter subscription of the
 same e-mail address**. Select it only when you know that the address is the
