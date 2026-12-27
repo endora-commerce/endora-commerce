@@ -192,6 +192,12 @@ export type SubscriberConsentRecord = z.infer<typeof subscriberConsentRecordSche
 
 export const subscriberDetailSchema = subscriberSummarySchema.extend({
   customerAccountId: z.string().uuid().nullable(),
+  /**
+   * Another account has verified the address, and the subscriber is still to be
+   * given to it; `null` when none has. Its id is `null` for a reader who does
+   * not reach that account.
+   */
+  verifiedBy: z.object({ customerAccountId: z.string().uuid().nullable() }).nullable(),
   customFields: z.record(z.string(), customFieldValueSchema),
   confirmedAt: z.string().datetime().nullable(),
   unsubscribedAt: z.string().datetime().nullable(),

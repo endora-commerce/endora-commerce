@@ -44,7 +44,7 @@ export class NewsletterSubscriberAdminService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly commandBus: CommandBus,
-    private readonly links: Pick<NewsletterAccountLinkService, 'runningOf'>,
+    private readonly links: Pick<NewsletterAccountLinkService, 'runningOf' | 'verifiedBy'>,
   ) {}
 
   /**
@@ -152,18 +152,13 @@ export class NewsletterSubscriberAdminService {
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Subscriber not found.');
     const sub = await em.findOne(NewsletterSubscriber, { id });
     if (!sub) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Subscriber not found.');
-    const tagMap = await this.tagsFor(em, [id]);
-    const consents = (await this.consentsFor(em, [id])).get(id) ?? [];
-    return this.toDetail(sub, tagMap.get(id) ?? [], consents);
+    return this.detailOf(em, sub);
   }
 
   /** The `newsletter_subscriber.deactivate` Command (issue #1381): the write and its entry commit together. */
   async deactivate(id: string, expectedVersion: number): Promise<SubscriberDetail> {
     const sub = await this.commandBus.run(makeDeactivateSubscriberCommand({ subscriberId: id, expectedVersion }));
-    const em = this.emFactory();
-    const tagMap = await this.tagsFor(em, [sub.id]);
-    const consents = (await this.consentsFor(em, [sub.id])).get(sub.id) ?? [];
-    return this.toDetail(sub, tagMap.get(sub.id) ?? [], consents);
+    return this.detailOf(this.emFactory(), sub);
   }
 
   /** The `newsletter_subscriber.delete` Command (issue #1381): the delete and its entry commit together. */
@@ -221,10 +216,13 @@ export class NewsletterSubscriberAdminService {
     };
   }
 
-  private toDetail(s: NewsletterSubscriber, tags: string[], consents: NewsletterSubscriberConsent[]): SubscriberDetail {
+  private async detailOf(em: EntityManager, s: NewsletterSubscriber): Promise<SubscriberDetail> {
+    const tags = (await this.tagsFor(em, [s.id])).get(s.id) ?? [];
+    const consents = (await this.consentsFor(em, [s.id])).get(s.id) ?? [];
     return {
       ...this.toSummary(s, tags),
       customerAccountId: s.customerAccountId ?? null,
+      verifiedBy: await this.links.verifiedBy(s),
       customFields: s.customFields,
       confirmedAt: s.confirmedAt?.toISOString() ?? null,
       unsubscribedAt: s.unsubscribedAt?.toISOString() ?? null,

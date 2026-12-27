@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import type { SubscriberConsentRecord, SubscriberDetail } from '@endora-commerce/contracts';
 import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -82,6 +82,14 @@ export function SubscriberDetailPage(): React.ReactElement {
         </Alert>
       ) : null}
       {load.kind === 'loading' ? <p className="text-sm text-muted-foreground" aria-busy="true">…</p> : null}
+      {subscriber?.verifiedBy ? (
+        <Alert>
+          <AlertDescription>
+            <p>{t(subscriber.customerAccountId ? 'subscriber.verifiedBy.other' : 'subscriber.verifiedBy.unowned')}</p>
+            <CustomerLink id={subscriber.verifiedBy.customerAccountId}>{t('subscriber.verifiedBy.open')}</CustomerLink>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {subscriber ? (
         <div className="grid gap-4 lg:grid-cols-3">
           <Card className="lg:col-span-1">
@@ -91,6 +99,11 @@ export function SubscriberDetailPage(): React.ReactElement {
             <CardContent>
               <dl className="space-y-2 text-sm">
                 <Row label={t('subscriber.field.status')}>{subscriberStatusLabels.label(t, subscriber.status)}</Row>
+                <Row label={t('subscriber.field.customer')}>
+                  {subscriber.customerAccountId
+                    ? <CustomerLink id={subscriber.customerAccountId} fallback={t('subscriber.customer.linked')}>{t('subscriber.customer.open')}</CustomerLink>
+                    : t('subscriber.customer.none')}
+                </Row>
                 <Row label={t('subscriber.field.source')}>{subscriber.source ?? '—'}</Row>
                 <Row label={t('subscriber.field.createdAt')}>{when(subscriber.createdAt)}</Row>
                 <Row label={t('subscriber.field.consentAt')}>{when(subscriber.consentAt)}</Row>
@@ -123,6 +136,25 @@ export function SubscriberDetailPage(): React.ReactElement {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** A link to a customer account, for an operator who may open one; `fallback` for the others. */
+function CustomerLink({
+  id,
+  fallback = null,
+  children,
+}: {
+  readonly id: string | null;
+  readonly fallback?: ReactNode;
+  readonly children: ReactNode;
+}): React.ReactElement {
+  const { hasPermission } = useAuth();
+  if (!id || !hasPermission('customers:read')) return <>{fallback}</>;
+  return (
+    <Link className="underline underline-offset-2" to={`/customers/${id}`}>
+      {children}
+    </Link>
   );
 }
 
