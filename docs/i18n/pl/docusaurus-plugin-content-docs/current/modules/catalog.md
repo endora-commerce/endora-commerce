@@ -234,11 +234,13 @@ strona. Lista, która go osiągnie, odpowiada `500 INTERNAL` bez `data` i bez `p
 skończyła, a to samo żądanie z tym samym `cursor` można wysłać ponownie. Referencyjny storefront
 pokazuje „Nie udało się wczytać tej strony” z przyciskiem „Spróbuj ponownie”, a nie pustą listę.
 
-**Dla inżynierów.** `gatheredProductsSql` (`src/backend/services/gathered-products.sql.ts`) znajduje
-produkty kategorii, potem te, które pasują do filtrów, i dopiero wtedy dołącza kanał. PostgreSQL nie
-potrafi oszacować, ile produktów pasuje do tekstu, i w jednym zapytaniu porównywał każdy pasujący
-produkt z każdym produktem kanału. [Liczby przy filtrach](#facet-counts) dla wyszukiwania tekstu liczone
-są z tych samych produktów.
+**Dla inżynierów.** W kategorii `gatheredProductsSql`
+(`src/backend/services/gathered-products.sql.ts`) znajduje produkty kategorii, potem te, które pasują
+do filtrów, i dopiero wtedy dołącza kanał. PostgreSQL nie potrafi oszacować, ile produktów pasuje do
+tekstu, i w jednym zapytaniu porównywał każdy pasujący produkt z każdym produktem kanału.
+[Liczby przy filtrach](#facet-counts) dla wyszukiwania tekstu w kategorii liczone są z tych samych
+produktów. Bez kategorii lista w kolejności domyślnej czyta produkty od najnowszych i kończy, gdy
+strona jest pełna, a lista po nazwie sprawdza filtry tylko dla produktów kanału.
 
 ### Liczba produktów {#product-count}
 

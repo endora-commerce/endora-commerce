@@ -226,11 +226,13 @@ limit as a numbered page. One that reaches it answers `500 INTERNAL` with no `da
 The reference storefront shows "We could not load this page" with a "Try again" button, not an empty
 listing.
 
-**For engineers.** `gatheredProductsSql` (`src/backend/services/gathered-products.sql.ts`) finds the
-category's products, then the ones the filters match, and only then is the channel joined. PostgreSQL
-cannot estimate how many products a text matches, and in one statement it chose to compare every
-match with every product of the channel. The [facet counts](#facet-counts) of a text search start from
-the same products.
+**For engineers.** Inside a category, `gatheredProductsSql`
+(`src/backend/services/gathered-products.sql.ts`) finds the category's products, then the ones the
+filters match, and only then is the channel joined. PostgreSQL cannot estimate how many products a
+text matches, and in one statement it chose to compare every match with every product of the channel.
+The [facet counts](#facet-counts) of a text search in a category start from the same products. Without
+a category, a listing in the default order reads the products newest first and stops when the page is
+full, and one by name asks the filters of the channel's products only.
 
 ### Product count {#product-count}
 

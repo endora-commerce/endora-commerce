@@ -19,7 +19,8 @@ export interface GatheredProductsInput {
  * plan of #3480). In a part of its own the filter has no say in how the channel is joined.
  *
  * The category is a part of its own too: its size is known, so a small category's products are
- * read by id and the filter is asked of them alone, not of the whole catalogue.
+ * read by id and the filter is asked of them alone, not of the whole catalogue. Without a category
+ * the caller decides: a statement that stops at a page's last row is faster without this.
  */
 export function gatheredProductsSql({ narrowing, filters, columns }: GatheredProductsInput): ListingFragment {
   const present = 'p.deleted_at is null and p.archived_at is null';

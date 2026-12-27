@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import { attributeScopeSet } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
-import { effectiveTextSql } from '../../../../packages/modules/catalog/dist/backend/services/effective-value.sql.js';
+import { effectiveAttributeSql, effectiveTextSql } from '../../../../packages/modules/catalog/dist/backend/services/effective-value.sql.js';
 import { availabilityCondition } from '../../../../packages/modules/catalog/dist/backend/services/product-availability.sql.js';
 
 /**
@@ -31,12 +32,16 @@ type Spec = {
   category?: 'one' | 'two';
   hidden?: 'archived' | 'elsewhere' | 'inactive here' | 'inactive';
   updated?: string;
+  /** The searchable attribute, for every channel and for this one. */
+  finish?: string;
+  finishHere?: string;
 };
 
+const [MATT, GLOSS] = [`matt ${RUN}`, `gloss ${RUN}`];
 const GRID: Spec[] = [
-  { name: `Drill ${RUN}`, at: 1, category: 'one' },
-  { name: `drill ${RUN} lower`, at: 1, category: 'one' },
-  { name: `DRILL ${RUN} UPPER`, at: 1, category: 'two', updated: OLD },
+  { name: `Drill ${RUN}`, at: 1, category: 'one', finish: MATT },
+  { name: `drill ${RUN} lower`, at: 1, category: 'one', finish: GLOSS },
+  { name: `DRILL ${RUN} UPPER`, at: 1, category: 'two', updated: OLD, finish: MATT, finishHere: GLOSS },
   { name: 'Named by the channel', at: 2, names: [{ language: null, value: `Drill ${RUN}` }], category: 'one' },
   { name: 'Named in Polish', at: 2, names: [{ language: 'pl-PL', value: `Drill ${RUN}` }] },
   { name: 'Named in English', at: 3, names: [{ language: 'en-US', value: `Drill ${RUN}` }], category: 'one' },
@@ -47,8 +52,8 @@ const GRID: Spec[] = [
   { name: `Drill ${RUN} not in the channel`, at: 5, hidden: 'elsewhere', category: 'one' },
   { name: `Drill ${RUN} inactive in the channel`, at: 5, hidden: 'inactive here', category: 'one' },
   { name: `Drill ${RUN} inactive`, at: 5, hidden: 'inactive' },
-  { name: `Drill ${RUN} last`, at: 6, category: 'one', updated: OLD },
-  { name: 'Another product', at: 7, category: 'one' },
+  { name: `Drill ${RUN} last`, at: 6, category: 'one', updated: OLD, finish: MATT },
+  { name: 'Another product', at: 7, category: 'one', finish: GLOSS, finishHere: MATT },
 ];
 
 describe('#3552 — a text search in the default order [integration]', () => {
@@ -56,6 +61,7 @@ describe('#3552 — a text search in the default order [integration]', () => {
   let channel: SalesChannel;
   let external: Record<string, string>;
   const categories = { one: '', two: '' };
+  const finish = `tsp_finish_${RUN}`;
   const slug = (key: 'one' | 'two') => `tsp-${RUN}-${key}`;
 
   beforeAll(async () => {
@@ -72,11 +78,27 @@ describe('#3552 — a text search in the default order [integration]', () => {
       ]);
     }
     await assignCategoriesToRestrictedChannels(em, Object.values(categories));
+    const attribute = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/catalog/attributes',
+      payload: {
+        key: finish,
+        label: { 'en-US': 'Finish', 'pl-PL': 'Wykończenie' },
+        valueType: 'string',
+        isSearchable: true,
+        isFilterable: true,
+        isVariantAxis: false,
+        isVisibleOnProductPage: false,
+        scopable: true,
+      },
+      cookies: { b2b_session: 'stub-admin-session' },
+    });
+    expect(attribute.statusCode, attribute.body).toBe(201);
     for (const [i, spec] of GRID.entries()) {
       const id = randomUUID();
       await em.execute(
-        `insert into products (id, sku, slug, type, status, name, archived_at, created_at, updated_at)
-         values (?, ?, ?, 'simple', ?, ?, ?, ?, ?)`,
+        `insert into products (id, sku, slug, type, status, name, archived_at, attribute_values, created_at, updated_at)
+         values (?, ?, ?, 'simple', ?, ?, ?, ?::jsonb, ?, ?)`,
         [
           id,
           `TSP-${RUN}-${i}`,
@@ -84,6 +106,7 @@ describe('#3552 — a text search in the default order [integration]', () => {
           spec.hidden === 'inactive' ? 'inactive' : 'active',
           spec.name,
           spec.hidden === 'archived' ? new Date() : null,
+          JSON.stringify(spec.finish ? { [finish]: spec.finish } : {}),
           new Date(Date.UTC(2030, 0, 1, 0, 0, spec.at)),
           spec.updated ?? NEW,
         ],
@@ -100,6 +123,12 @@ describe('#3552 — a text search in the default order [integration]', () => {
       }
       if (spec.category) {
         await em.execute(`insert into product_categories (product_id, category_id) values (?, ?)`, [id, categories[spec.category]]);
+      }
+      if (spec.finishHere) {
+        await em.execute(
+          `insert into product_value_overrides (product_id, attribute_key, channel_id, language_code, value) values (?, ?, ?, null, ?::jsonb)`,
+          [id, finish, channel.id, JSON.stringify({ v: spec.finishHere })],
+        );
       }
       for (const n of spec.names ?? []) {
         await em.execute(
@@ -122,9 +151,13 @@ describe('#3552 — a text search in the default order [integration]', () => {
     if (h) await teardownBackendServer(h);
   });
 
-  /** The whole listing as the statement before this one read it. */
-  async function before(q: string, narrow: { category?: 'one' | 'two'; changedSince?: string }): Promise<string[]> {
-    const name = effectiveTextSql('name', { channelId: channel.id, languageCode: channel.defaultLanguage });
+  type Narrow = { category?: 'one' | 'two'; changedSince?: string; finish?: string | undefined };
+
+  /** The whole listing as the statement before this one read it, each product with its finish. */
+  async function matchedBefore(q: string, narrow: Narrow): Promise<Array<{ id: string; finish: string | null }>> {
+    const scope = { channelId: channel.id, languageCode: channel.defaultLanguage };
+    const name = effectiveTextSql('name', scope);
+    const value = effectiveAttributeSql(finish, attributeScopeSet({ scopable: true, valueType: 'string' }), scope);
     const available = availabilityCondition(
       {
         channelId: channel.id,
@@ -140,22 +173,34 @@ describe('#3552 — a text search in the default order [integration]', () => {
         }),
       } as never,
     );
-    const rows = await h.em().execute<Array<{ id: string }>>(
-      `select p.id::text as id from products p where ${available.sql('p')} and (p.sku ilike ? or ${name.sql('p')} ilike ?)` +
+    return h.em().execute<Array<{ id: string; finish: string | null }>>(
+      `select p.id::text as id, (${value.sql('p')} #>> '{}') as finish from products p where ${available.sql('p')} ` +
+        `and (p.sku ilike ? or ${name.sql('p')} ilike ? or (${value.sql('p')} #>> '{}') ilike ?)` +
+        (narrow.finish ? ` and (${value.sql('p')} #>> '{}') = ?` : '') +
         (narrow.category ? ` and exists (select 1 from product_categories pc where pc.product_id = p.id and pc.category_id = ?)` : '') +
         (narrow.changedSince ? ` and p.updated_at > ?` : '') +
         ` order by p.created_at desc, p.id desc`,
       [
+        ...value.params,
         ...available.params,
         `%${q}%`,
         ...name.params,
         `%${q}%`,
+        ...value.params,
+        `%${q}%`,
+        ...(narrow.finish ? [...value.params, narrow.finish] : []),
         ...(narrow.category ? [categories[narrow.category]] : []),
         ...(narrow.changedSince ? [narrow.changedSince] : []),
       ],
     );
-    return rows.map((row) => row.id);
   }
+  const before = async (q: string, narrow: Narrow) => (await matchedBefore(q, narrow)).map((row) => row.id);
+
+  const url = (path: string, q: string, narrow: Narrow, category: string) =>
+    `${path}?q=${encodeURIComponent(q)}` +
+    (narrow.changedSince ? `&changedSince=${encodeURIComponent(narrow.changedSince)}` : '') +
+    (narrow.finish ? `&filter%5Battr.${finish}%5D=${encodeURIComponent(narrow.finish)}` : '') +
+    (narrow.category ? `&${category}=${slug(narrow.category)}` : '');
 
   async function read(url: string, headers: Record<string, string>) {
     const res = await h.app.inject({ method: 'GET', url, headers });
@@ -183,16 +228,35 @@ describe('#3552 — a text search in the default order [integration]', () => {
     ['changed since', drill, { changedSince: '2030-03-01T00:00:00.000Z' }, 5],
     ['a category, changed since', drill, { category: 'one', changedSince: '2030-03-01T00:00:00.000Z' }, 3],
     ['the SKU', `tsp-${RUN}-1`, {}, null],
+    ['an attribute', MATT, {}, null],
+    ['an attribute, in a category', MATT, { category: 'one' }, 3],
+    ['an attribute filter', drill, { finish: MATT }, 2],
+    ['an attribute filter, in a category', drill, { category: 'one', finish: MATT }, 2],
     ['no match', `nothing ${RUN}`, { category: 'one' }, 0],
+    ['no match in the channel', `nothing ${RUN}`, {}, 0],
   ] as const)('%s — the same rows in the same order, page by page, on both APIs', async (_label, q, narrow, count) => {
     const want = await before(q, narrow);
     if (count === null) expect(want.length).toBeGreaterThan(1);
     else expect(want).toHaveLength(count);
-    const since = 'changedSince' in narrow ? `&changedSince=${encodeURIComponent(narrow.changedSince)}` : '';
-    const query = `q=${encodeURIComponent(q)}${since}`;
-    const category = 'category' in narrow ? slug(narrow.category) : null;
-    expect(await walk(`/api/v1/catalog/products?${query}${category ? `&filter%5Bcategory%5D=${category}` : ''}`, RETAIL)).toEqual(want);
-    expect(await walk(`/api/v1/external/catalog/products?${query}${category ? `&categorySlug=${category}` : ''}`, external)).toEqual(want);
+    expect(await walk(url('/api/v1/catalog/products', q, narrow, 'filter%5Bcategory%5D'), RETAIL)).toEqual(want);
+    // The external list takes no attribute filter.
+    if (!('finish' in narrow)) expect(await walk(url('/api/v1/external/catalog/products', q, narrow, 'categorySlug'), external)).toEqual(want);
+  });
+
+  it.each([
+    ['the whole channel', drill, {}],
+    ['a category', drill, { category: 'one' }],
+    ['a category, found by an attribute', MATT, { category: 'one' }],
+    ['a category, one finish chosen', drill, { category: 'one', finish: MATT }],
+    ['no match', `nothing ${RUN}`, { category: 'one' }],
+  ] as const)('the filter counts of %s are taken over the same products', async (_label, q, narrow) => {
+    const counts: Record<string, number> = {};
+    // A facet is counted under every selection but its own.
+    for (const row of await matchedBefore(q, { ...narrow, finish: undefined })) if (row.finish !== null) counts[row.finish] = (counts[row.finish] ?? 0) + 1;
+    const res = await h.app.inject({ method: 'GET', url: url('/api/v1/catalog/filters', q, narrow, 'filter%5Bcategory%5D'), headers: RETAIL });
+    expect(res.statusCode, res.body).toBe(200);
+    const facet = (res.json() as { data: Array<{ attributeKey: string; options?: Array<{ value: string; count: number }> }> }).data.find((f) => f.attributeKey === finish);
+    expect(Object.fromEntries((facet?.options ?? []).map((o) => [o.value, o.count]))).toEqual(counts);
   });
 
   it('continues a page loaded before the upgrade: the cursor is the same { createdAt, id } text', async () => {

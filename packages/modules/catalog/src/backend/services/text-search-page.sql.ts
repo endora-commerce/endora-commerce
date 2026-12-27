@@ -9,9 +9,9 @@ export interface TextSearchPageInput extends Omit<GatheredProductsInput, 'column
 }
 
 /**
- * Issue #3552 — the products of one page of a text search in the listing's default order, newest
- * first, as a condition on a product's id. The rows, their order and the "after this row" condition
- * are the listing's own (`text-search-page-parity.test.ts`); only how they are found differs, see
+ * Issue #3552 — the products of one page of a text search in a category, in the listing's
+ * default order, newest first, as a condition on a product's id. The rows, their order and the
+ * "after this row" condition are the listing's own (`text-search-page.test.ts`); only how they are found differs, see
  * {@link gatheredProductsSql}.
  */
 export function textSearchPageCondition(input: TextSearchPageInput): ListingCondition {

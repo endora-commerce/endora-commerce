@@ -1285,10 +1285,14 @@ export class CatalogQueryService {
         ? await this.#nameOrderedPage(em, params, ctx, narrowing, filters, decodedCursor)
         : null;
 
-    // A text search in the default order finds its page's products first (issue #3552).
+    // A text search inside a category, in the default order, finds its page's products first (issue
+    // #3552). Over a whole channel it does not: the statement below walks the products newest first
+    // and stops once the page is full, where finding every match first reads the names of the whole
+    // catalogue. Of 300 000 products, 43 ms against 1 009 ms for the text "a".
     const [availability, ...narrowed] = narrowing;
+    const searched = Boolean(params.q) && !keyset.byName && pageInfo === undefined;
     const found =
-      params.q && !keyset.byName && pageInfo === undefined
+      searched && categoryIds !== null
         ? textSearchPageCondition({
             availability,
             narrowing: [...narrowed, ...changedSinceCondition(params)],
@@ -1299,6 +1303,20 @@ export class CatalogQueryService {
             limit: params.limit + 1,
           })
         : null;
+
+    /** The listing's own walk, which stops at the page's last row. */
+    const walked = (tx: EntityManager) =>
+      tx.find(
+        Product,
+        {
+          $and: [
+            where,
+            ...(decodedCursor ? [keyset.after(decodedCursor)] : []),
+            ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
+          ],
+        },
+        { limit: params.limit + 1, orderBy: keyset.orderBy() },
+      );
 
     // Over-fetch by one to detect hasMore — one more **matching** row, which is
     // what makes `hasMore` a statement about the listing rather than about the
@@ -1331,17 +1349,7 @@ export class CatalogQueryService {
             { compile: false },
           )
         : pageInfo === undefined
-        ? await em.find(
-            Product,
-            {
-              $and: [
-                where,
-                ...(decodedCursor ? [keyset.after(decodedCursor)] : []),
-                ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
-              ],
-            },
-            { limit: params.limit + 1, orderBy: keyset.orderBy() },
-          )
+        ? await (searched ? this.#underListingTimeLimit(em, walked, { compile: false }) : walked(em))
         : await this.#underListingTimeLimit(em, (tx) =>
             tx.find(
               Product,
@@ -3173,7 +3181,7 @@ export class CatalogQueryService {
     this.#assertFilterable(Object.keys(selected), attrs);
     const effective = this.#overrideContext(channel, ctx.preferredLanguage);
     const matched: ListingCondition[] = [];
-    let searched = false;
+    let searchedCategory = false;
     if (narrowing.ids !== undefined) {
       const ids = [...narrowing.ids];
       matched.push(
@@ -3184,7 +3192,7 @@ export class CatalogQueryService {
     }
     if (narrowing.q !== undefined && narrowing.q.trim().length > 0) {
       matched.push(await this.#textSearchCondition(narrowing.q, ctx, effective));
-      searched = true;
+      searchedCategory = narrowing.categorySlug !== undefined;
     }
     if (narrowing.minPrice !== undefined || narrowing.maxPrice !== undefined) {
       ctx = await this.#refusePriceControlsWherePricesHidden(ctx);
@@ -3216,7 +3224,7 @@ export class CatalogQueryService {
     // counted products is omitted (an option facet with no hit, a range with no
     // min/max), unless something in it is selected (issue #1380). No product facet
     // at all when the category names nothing.
-    // The products of a text search are found first, as the listing finds them (issue #3552).
+    // The products of a text search in a category are found first, as the listing finds them (issue #3552).
     const narrowed = listing === null ? [] : listing.slice(1);
     const counted =
       listing === null
@@ -3227,7 +3235,7 @@ export class CatalogQueryService {
             selected,
             effective,
             listing[0],
-            searched ? [gatheredProductsCondition({ narrowing: narrowed, filters: matched })] : [...narrowed, ...matched],
+            searchedCategory ? [gatheredProductsCondition({ narrowing: narrowed, filters: matched })] : [...narrowed, ...matched],
           );
     const nonEmpty: FilterDefinition[] = [];
     for (const a of attrs) {
@@ -3720,9 +3728,16 @@ export class CatalogQueryService {
     filters: ListingFilters,
     after: ListingKeysetCursor | null,
   ): Promise<{ products: Product[]; hasMore: boolean; cursor: NameOrderedRow | null }> {
+    // This statement names every product its filters match, so without a category they are asked of
+    // the channel's products only: a small channel of a large catalogue would pay for all of it.
+    const inChannel = this.#requireChannelMembership().entityIdsInChannelSubquery(ctx.resolvedChannel.id, 'product');
+    const channel: ListingCondition[] =
+      filters.conditions.length === 0 || params.categorySlug
+        ? []
+        : [{ sql: (alias) => `${alias}.id in (${inChannel.sql})`, params: inChannel.params }];
     const statement = nameOrderedPageSql({
       availability,
-      narrowing: [...narrowing, ...changedSinceCondition(params)],
+      narrowing: [...narrowing, ...channel, ...changedSinceCondition(params)],
       filters: filters.conditions,
       scope: this.#overrideContext(ctx.resolvedChannel, ctx.preferredLanguage),
       direction: params.sort === '-name' ? 'desc' : 'asc',
