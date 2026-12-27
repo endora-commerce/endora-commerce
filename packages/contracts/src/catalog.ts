@@ -1959,7 +1959,8 @@ export function productListPageRefusals(query: {
 /**
  * Issue #3340 — which prices `minPrice` and `maxPrice` compare: `net`, or
  * `displayed`, the ones the page shows this caller (gross where the cards show
- * gross ones only). Absent is `net`, what the two always meant.
+ * gross ones only). Absent is `net`, what the two always meant. Since issue #3438
+ * it is the basis of a price sort too.
  */
 export const priceRangeBasisRequestSchema = z.enum(['net', 'displayed']);
 export type PriceRangeBasisRequest = z.infer<typeof priceRangeBasisRequestSchema>;
@@ -2932,6 +2933,11 @@ export interface CatalogAccessoryLinkRow {
  */
 export interface CatalogProductPricingRef {
   id: string;
+  /**
+   * The product's type, which decides its VAT rate (issue #3438). A provider that leaves it out keeps
+   * the price sort on net prices.
+   */
+  type?: ProductType;
   attributeValues: Record<string, unknown>;
 }
 

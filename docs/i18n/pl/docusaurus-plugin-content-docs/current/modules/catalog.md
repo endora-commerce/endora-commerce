@@ -412,6 +412,13 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   bo miejsce, od którego prowadzi dalej, może być produktem, którego oglądający nie widzi. Kursor,
   którego nie da się otworzyć — zmieniony, wydany przez wersję sprzed pieczętowania albo przed zmianą
   klucza sesji instancji — zaczyna listę od pierwszej strony.
+- **Podstawa sortowania po cenie** — z `priceBasis=displayed` parametry `sort=price` i `sort=-price`
+  porządkują według ceny brutto na stronie, która pokazuje tylko ceny brutto (`gross_only`), według
+  stawki VAT każdego produktu. Bez niego, z `net` oraz na stronie, która pokazuje ceny netto albo obie,
+  porządkują według ceny netto. Porównywana jest dokładna cena brutto, przed zaokrągleniem, więc dwie
+  karty z tą samą pokazaną ceną mogą mieć różne miejsca. Po aktualizacji z wersji sprzed tej zmiany
+  porządek pozostaje według cen netto, dopóki worker cen nie przebuduje zapisanych cen, co robi sam.
+  Sklep wysyła `displayed`.
 - **Podstawa zakresu cen** — `priceBasis` mówi, które ceny
   porównują `minPrice` i `maxPrice` na liście, w liczbie produktów i w licznikach filtrów. Bez niego,
   a także z `net`, porównują ceny netto. Z `displayed` porównują ceny, które widzi wywołujący: brutto
