@@ -328,6 +328,19 @@ function changedCustomFieldKeys(before: Readonly<Record<string, unknown>>, after
   return [...keys].filter((key) => !isDeepStrictEqual(before[key] ?? null, after[key] ?? null)).sort();
 }
 
+/**
+ * Every column `category.update` can write, for its entry's two states: one function, so a column
+ * cannot be recorded on one side only, or be written and left out.
+ */
+const updatableColumns = (cat: Category) => ({
+  name: cat.name,
+  slug: cat.slug,
+  parentCategoryId: cat.parentCategoryId ?? null,
+  sortOrder: cat.sortOrder,
+  isActive: cat.isActive,
+  mainImageAssetId: cat.mainImageAssetId ?? null,
+});
+
 /** {@link makeUpdateCategoryCommand}'s input. */
 export interface UpdateCategoryCommandInput {
   readonly categoryId: string;
@@ -376,13 +389,7 @@ export function makeUpdateCategoryCommand(
       // move committed it.
       if (patch.parentCategoryId) await lockCategoryTree(em);
       const cat = await loadLiveCategory(em, id);
-      const before = {
-        name: cat.name,
-        slug: cat.slug,
-        parentCategoryId: cat.parentCategoryId ?? null,
-        sortOrder: cat.sortOrder,
-        isActive: cat.isActive,
-      };
+      const before = updatableColumns(cat);
       // Feature 214 — the keys first, through the one writer: it locks the category row, then
       // re-reads it and its key rows, then locks the key texts (nothing else of this patch is
       // pending yet, so the re-read loses nothing): the Global key and the scoped keys.
@@ -435,13 +442,7 @@ export function makeUpdateCategoryCommand(
         changedCustomFields = changedCustomFieldKeys(stored, cat.customFieldValues ?? {});
       }
       await em.flush();
-      const after = {
-        name: cat.name,
-        slug: cat.slug,
-        parentCategoryId: cat.parentCategoryId ?? null,
-        sortOrder: cat.sortOrder,
-        isActive: cat.isActive,
-      };
+      const after = updatableColumns(cat);
       // Issue #1972 — a write of custom-field values alone leaves the columns equal, so the entry
       // names the fields that changed (`specs/conventions/audit-state.md`: names, never values).
       const named = changedCustomFields.length > 0 ? { changedCustomFields } : {};
