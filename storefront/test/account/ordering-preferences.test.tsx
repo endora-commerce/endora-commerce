@@ -28,7 +28,6 @@ let locale = 'en-US';
 let organizationRow: QuickOrderPreference | null = null;
 let customerRow: QuickOrderPreference | null = null;
 let organizationReadFails = false;
-let basketCurrency = 'PLN';
 let plnOffered = true;
 let refuse: StorefrontApiError | null = null;
 const reads: Array<[string, string]> = [];
@@ -103,10 +102,9 @@ vi.mock('../../lib/i18n/navigation', () => ({
 }));
 vi.mock('../../lib/api/account', () => ({ getMe: async () => me() }));
 vi.mock('../../lib/api/methods', () => ({
-  listPaymentMethods: async (_ctx: unknown, purpose?: string) => {
-    const currency = purpose === 'preferences' ? 'PLN' : basketCurrency;
-    return currency === 'PLN' && plnOffered
-      ? [{ id: 'pay-1', name: { 'en-US': 'Bank transfer', 'pl-PL': 'Przelew' }, additionalPrice: 10, currency }]
+  listPaymentMethods: async () => {
+    return plnOffered
+      ? [{ id: 'pay-1', name: { 'en-US': 'Bank transfer', 'pl-PL': 'Przelew' }, additionalPrice: 10, currency: 'PLN' }]
       : [{ id: 'pay-free', name: { 'en-US': 'Free transfer' }, additionalPrice: 0, currency: null }];
   },
   listDeliveryMethods: async () => [{ id: 'del-1', name: { 'en-US': 'Courier', 'pl-PL': 'Kurier' } }],
@@ -170,7 +168,6 @@ beforeEach(() => {
   organizationRow = null;
   customerRow = null;
   organizationReadFails = false;
-  basketCurrency = 'PLN';
   plnOffered = true;
   refuse = null;
   reads.length = 0;
@@ -289,8 +286,7 @@ describe('ordering preferences — saving (issue #359)', () => {
 });
 
 describe('ordering preferences — payment defaults survive catalogue changes (#2467)', () => {
-  it.each(['customer', 'organization'] as const)('keeps the saved PLN %s preference when editing an address with a historical EUR basket', async (scope) => {
-    basketCurrency = 'EUR';
+  it.each(['customer', 'organization'] as const)('keeps the saved PLN %s preference when editing an address', async (scope) => {
     customerRow = savedPayment('customer');
     organizationRow = savedPayment('organization');
     const { html } = await render();

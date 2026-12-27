@@ -136,11 +136,6 @@ export const paymentMethodAdminListItemSchema = paymentMethodAdminSchema.extend(
 });
 export type PaymentMethodAdminListItem = z.infer<typeof paymentMethodAdminListItemSchema>;
 
-/** Optional purpose for the buyer's payment catalogue; the default is checkout. */
-export const paymentMethodCatalogueQuerySchema = z.object({
-  purpose: z.literal('preferences').optional(),
-});
-
 /** Storefront list item — what checkout needs to render an eligible method. */
 export const paymentMethodListItemSchema = z.object({
   id: uuidSchema,

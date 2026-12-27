@@ -68,15 +68,6 @@ describe('method catalogues carry the sales channel', () => {
     });
   });
 
-  it('requests the preferences catalogue with the same buyer and channel (#2467)', async () => {
-    await listPaymentMethods({ salesChannelCode: 'b2b-eu', viewerSession: 'buyer-session' }, 'preferences');
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({
-      path: '/api/v1/payment-methods', search: '?purpose=preferences', cache: 'no-store',
-      headers: { 'X-Sales-Channel': 'b2b-eu', Cookie: 'b2b_session=buyer-session' },
-    });
-  });
-
   it('preserves the payer identity alongside buyer session and channel (#2467)', async () => {
     const payer = '00000000-0000-4000-8000-000000000246';
     await listPaymentMethodsForPayer('buyer-session', { salesChannelCode: 'b2b-eu' }, payer);

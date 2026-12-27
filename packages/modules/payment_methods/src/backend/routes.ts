@@ -3,7 +3,6 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   type SalesChannelOption,
-  paymentMethodCatalogueQuerySchema,
   paymentMethodStatusPatchSchema,
   paymentMethodUpsertSchema,
   type PaymentMethodAdminListItem,
@@ -109,7 +108,6 @@ export async function registerPaymentMethodsPublicRoutes(
   deps: PaymentMethodsPublicDeps,
 ): Promise<void> {
   app.get('/api/v1/payment-methods', async (request) => {
-    paymentMethodCatalogueQuerySchema.parse(request.query ?? {});
     const em = deps.emFactory();
     let rows = await em.find(PaymentMethod, { status: 'active' }, { orderBy: { code: 'asc' } });
 

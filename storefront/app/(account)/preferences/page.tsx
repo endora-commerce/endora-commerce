@@ -90,7 +90,7 @@ export default async function PreferencesPage({
     await Promise.all([
       getMe(session),
       // The buyer's defaults are chosen from what this channel offers.
-      listPaymentMethods(ctx, 'preferences'),
+      listPaymentMethods(ctx),
       listDeliveryMethods(ctx),
       listAddresses(session, 'delivery'),
       listAddresses(session, 'billing'),

@@ -36,7 +36,7 @@ holder reaches the shared list any more.
 
 | Verb + Path | Audience | Gate | Purpose |
 | --- | --- | --- | --- |
-| `GET /api/v1/payment-methods` | public, buyer-aware | — | Eligible methods for checkout or, with `?purpose=preferences`, for configuring defaults |
+| `GET /api/v1/payment-methods` | public, buyer-aware | — | Eligible methods for checkout and configuring defaults |
 | `GET /api/v1/admin/payment-methods` | admin | `payment_methods:read` | Full config (active + inactive), including `adapter`, `additionalPrice`, `currency`, `statusOn*` and sales channels |
 | `GET /api/v1/admin/payment-methods/adapters` | admin | `payment_methods:read` | Registered adapter keys, for the admin adapter picker |
 | `GET /api/v1/admin/payment-methods/currencies` | admin | `payment_methods:read` | Active currency codes for the surcharge picker, as `{ data: [{ code }] }`; no separate currency permission is required |
@@ -82,12 +82,12 @@ The catalogue applies active status, resolved sales-channel membership, the orga
 allow-list (or the validated related payer's allow-list), registered-adapter availability
 and `validateUseOnStorefront`. Currency compatibility narrows those results further:
 
-- **Checkout** uses `GET /api/v1/payment-methods` without `purpose`. Forward the buyer session
+- **Checkout** uses `GET /api/v1/payment-methods`. Forward the buyer session
   for organization and payer eligibility and the sales channel for its resolved default currency.
   Paid methods must match that currency, including for a quote-sourced or stale basket;
   free methods are currency-independent. Order preview and placement still refuse an
   off-currency basket rather than treating it as an order in another currency.
-- **Preferences** uses `GET /api/v1/payment-methods?purpose=preferences` with the same buyer
+- **Preferences** uses the same `GET /api/v1/payment-methods` catalogue with the buyer
   and channel context. It uses the resolved channel's default currency regardless of the
   current basket and keeps all other eligibility filters. An unavailable saved payment
   preference is retained when saving unrelated changes unless the user explicitly clears

@@ -33,7 +33,7 @@ uprawnienie do katalogu nie daje już dostępu do wspólnej listy.
 
 | Metoda i ścieżka | Kto | Uprawnienie | Przeznaczenie |
 | --- | --- | --- | --- |
-| `GET /api/v1/payment-methods` | publiczny, uwzględnia sesję kupującego | — | Metody dostępne przy składaniu zamówienia lub, z `?purpose=preferences`, przy wyborze ustawień domyślnych |
+| `GET /api/v1/payment-methods` | publiczny, uwzględnia sesję kupującego | — | Metody dostępne przy składaniu zamówienia i wyborze ustawień domyślnych |
 | `GET /api/v1/admin/payment-methods` | administrator | `payment_methods:read` | Pełna konfiguracja (aktywne i nieaktywne), łącznie z `adapter`, `additionalPrice`, `currency`, `statusOn*` i kanałami sprzedaży |
 | `GET /api/v1/admin/payment-methods/adapters` | administrator | `payment_methods:read` | Zarejestrowane klucze adapterów, do listy wyboru w panelu |
 | `GET /api/v1/admin/payment-methods/currencies` | administrator | `payment_methods:read` | Kody aktywnych walut do wyboru dla dopłaty, w formacie `{ data: [{ code }] }`; bez dodatkowego uprawnienia do walut |
@@ -80,12 +80,12 @@ Katalog uwzględnia status aktywności, przypisania do rozpoznanego kanału sprz
 dozwolonych dla organizacji (lub dla zweryfikowanego płatnika powiązanego), dostępność
 zarejestrowanego adaptera oraz `validateUseOnStorefront`. Zgodność waluty dodatkowo zawęża wyniki:
 
-- **Składanie zamówienia** korzysta z `GET /api/v1/payment-methods` bez `purpose`. Przekaż sesję
+- **Składanie zamówienia** korzysta z `GET /api/v1/payment-methods`. Przekaż sesję
   kupującego dla ograniczeń organizacji i płatnika oraz kanał sprzedaży dla jego domyślnej waluty.
   Metody z dopłatą muszą odpowiadać tej walucie, także przy koszyku pochodzącym z oferty lub
   zawierającym nieaktualne ceny. Metody bez dopłaty pozostają niezależne od waluty. Podgląd
   i złożenie zamówienia odrzucają koszyk z cenami w innej walucie.
-- **Preferencje** korzystają z `GET /api/v1/payment-methods?purpose=preferences` z tą samą sesją
+- **Preferencje** korzystają z tego samego katalogu `GET /api/v1/payment-methods` z sesją
   kupującego i kanałem. Lista opiera się na domyślnej walucie rozpoznanego kanału niezależnie od
   bieżącego koszyka. Pozostałe ograniczenia nadal działają. Zapis innych zmian nie usuwa
   niedostępnej zapisanej metody, chyba że użytkownik wyraźnie ją wyczyści lub wybierze inną.

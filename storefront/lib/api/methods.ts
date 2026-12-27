@@ -106,14 +106,11 @@ async function fetchDeliveryMethods(ctx: RequestContext): Promise<DeliveryMethod
  * still throws, and the checkout error boundary — not this empty state — is what
  * the buyer sees for those.
  */
-export async function listPaymentMethods(
-  ctx: RequestContext,
-  purpose: 'checkout' | 'preferences' = 'checkout',
-): Promise<PaymentMethodSummary[]> {
-  // Configuring a default uses the channel currency, not the current basket.
-  // Keep the viewer in both reads so the organization restriction still applies.
-  const path = purpose === 'preferences' ? '/api/v1/payment-methods?purpose=preferences' : '/api/v1/payment-methods';
-  return withModuleAbsence(async () => (await apiGetForViewer<{ data: PaymentMethodSummary[] }>(path, ctx)).data, []);
+export async function listPaymentMethods(ctx: RequestContext): Promise<PaymentMethodSummary[]> {
+  return withModuleAbsence(
+    async () => (await apiGetForViewer<{ data: PaymentMethodSummary[] }>('/api/v1/payment-methods', ctx)).data,
+    [],
+  );
 }
 
 /**

@@ -36,10 +36,9 @@ describe('persisted surcharge catalogue compatibility (#2467)', () => {
   });
   afterAll(async () => { if (h) await teardownBackendServer(h); });
 
-  async function catalogue(channelCode?: string, payer?: string, purpose?: 'preferences'): Promise<string[]> {
+  async function catalogue(channelCode?: string, payer?: string): Promise<string[]> {
     const query = new URLSearchParams();
     if (payer) query.set('payerOrganizationId', payer);
-    if (purpose) query.set('purpose', purpose);
     const response = await h.app.inject({ method: 'GET',
       url: `/api/v1/payment-methods${query.size ? `?${query}` : ''}`, cookies: buyer,
       headers: channelCode ? { 'x-sales-channel': channelCode } : {},
@@ -218,12 +217,12 @@ describe('persisted surcharge catalogue compatibility (#2467)', () => {
     expect(ids).toContain(pln);
     await allowPayments(TEST_ORGANIZATION_ID, [pln, free, restricted, unregistered]);
     try {
-      const preferences = await catalogue(probe.code, undefined, 'preferences');
-      expect(preferences).toContain(pln);
-      expect(preferences).toContain(free);
-      expect(preferences).not.toContain(restricted);
-      expect(preferences).not.toContain(unregistered);
-      expect(preferences).not.toContain(excluded);
+      const filtered = await catalogue(probe.code);
+      expect(filtered).toContain(pln);
+      expect(filtered).toContain(free);
+      expect(filtered).not.toContain(restricted);
+      expect(filtered).not.toContain(unregistered);
+      expect(filtered).not.toContain(excluded);
     } finally {
       await allowPayments(TEST_ORGANIZATION_ID, []);
     }
