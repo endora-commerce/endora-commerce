@@ -591,6 +591,19 @@ export const manifest = defineModuleManifest({
       weight: 230,
     },
     {
+      // Issue #3412 — the settled cases whose corrective invoice was refused.
+      id: 'corrections-to-issue',
+      labelKey: 'actions.correctionsToIssue.label',
+      descriptionKey: 'actions.correctionsToIssue.description',
+      icon: 'Receipt',
+      // A `targetRoute` takes no query string: this route opens the list on the filter.
+      targetRoute: '/returns/corrections-to-issue',
+      requiredPermission: 'returns:read',
+      keywords: ['corrective invoice', 'correction', 'returns'],
+      keywordsKey: 'actions.correctionsToIssue.keywords',
+      weight: 229,
+    },
+    {
       id: 'return-statuses',
       labelKey: 'actions.returnStatusConfig.label',
       descriptionKey: 'actions.returnStatusConfig.description',
@@ -671,6 +684,10 @@ export const manifest = defineModuleManifest({
     {
       code: 'RETURN_REFUND_STATEMENT_REFUSED',
       tokens: ['partly_reported', 'corrected', 'invoices_off', 'none_unconfirmed', 'future_date'],
+    },
+    {
+      code: 'RETURN_CORRECTION_WAIVER_REFUSED',
+      tokens: ['not_started', 'correction_possible', 'money_not_moved', 'future_date', 'not_to_issue'],
     },
     { code: 'RETURN_PAYOUT_MISMATCH' },
     { code: 'RETURN_CORRECTION_MANUAL_REQUIRED' },
