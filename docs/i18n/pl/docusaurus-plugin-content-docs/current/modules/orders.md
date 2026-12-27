@@ -1080,7 +1080,7 @@ Wiersz płatności jest generowany przez rejestr szablonów e-mail płatności
 szablon platformy.
 
 Zamówienie, które czeka na przelew, ma pod metodą płatności informację, jak zapłacić: numer gotowej
-proformy, a bez niej konto sprzedawcy z ustawień faktur kanału sprzedaży zamówienia i numer
+proformy (wystawionej tuż przed e-mailem, jeśli sklep robi to sam, zob. *Faktury*), a bez niej konto sprzedawcy z ustawień faktur kanału sprzedaży zamówienia i numer
 zamówienia jako tytuł przelewu, a gdy konta nie ma — że dane do przelewu prześle sklep. Odpowiada na
 to moduł `invoices` przez `orderTransferDetailsPort`; gdy jest wyłączony, e-mail mówi, że dane
 prześle sklep. Informacja jest częścią `order.paymentLine`, więc pokazuje ją także zmieniony szablon,

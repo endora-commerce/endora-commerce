@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type {
   AdminI18nTranslatePort,
   AdminRolePort,
@@ -33,11 +34,12 @@ import type {
   ReturnRefundSettledEventV1,
   UnfinishedSettlementReadPort,
   ReturnRefundReadPort,
+  SettingNoticeRegistryPort,
   SettingWriteValidatorRegistryPort,
   SettingsAdminPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
+import { ORDER_HOOKABLE_ACTIONS, RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
 
 /**
  * A payment attempt whose amount was captured: paid, or paid and since
@@ -69,6 +71,8 @@ import type { InvoiceNumberGenerator } from './services/invoice-number-generator
 import { createDocumentTimeZoneResolver } from './services/document-day.js';
 import { NumberingConfigurationService } from './services/numbering-configuration.js';
 import { createNumberingPatternValidator } from './services/numbering-write-validator.js';
+import { channelName } from './services/numbering-configuration.js';
+import { createProformaOnOrderNotice } from './services/proforma-on-order.js';
 import {
   createAssetImageLoader,
   createChannelUrlFactsResolver,
@@ -77,6 +81,7 @@ import {
   createReturnRefundsLookup,
 } from './services/cross-module-context.js';
 import { INVOICE_ISSUED_DEFAULT } from './email-templates/invoice-issued.default.js';
+import { PROFORMA_ISSUED_DEFAULT } from './email-templates/proforma-issued.default.js';
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
 import { InvoiceDeferredIssue } from './entities/invoice-deferred-issue.entity.js';
@@ -527,6 +532,20 @@ export function registerModule(ctx: ModuleContext): void {
       .invoices.handle.autoIssueReactor.onOrderStatusChanged(payload);
   });
 
+  // Issue #3448 — the proforma of an order placed with a bank transfer, where the channel asks for
+  // it. An outbox row, written with the order and delivered after it commits, at least once.
+  ctx.commandHooks([
+    {
+      id: 'proforma-on-order',
+      on: ORDER_HOOKABLE_ACTIONS.place,
+      phase: 'afterCommit',
+      handler: ({ data }) =>
+        ctx
+          .cradle<InvoicesCradle>()
+          .invoices.handle.proformaOnOrder.afterPlacement({ id: data.orderId, salesChannelId: data.salesChannelId }),
+    },
+  ] as const);
+
   /**
    * Issue #2903 — a return finished: the order's automatic invoice that waited
    * for it is issued. A settlement whose decision was dropped finishes nothing
@@ -585,6 +604,7 @@ export function registerModule(ctx: ModuleContext): void {
     // that fails closed.
     const defaults = lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort');
     defaults.register('invoice_issued', INVOICE_ISSUED_DEFAULT, 'invoices');
+    defaults.register('proforma_issued', PROFORMA_ISSUED_DEFAULT, 'invoices');
   });
 
   /**
@@ -604,6 +624,16 @@ export function registerModule(ctx: ModuleContext): void {
       'settingWriteValidatorRegistry',
     );
     validators.register(createNumberingPatternValidator());
+    // Issue #3448 — the setting that issues proformas says when it cannot. Filtered by contributor as above.
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
+      createProformaOnOrderNotice({
+        channels: async (language) =>
+          (
+            await ctx.cradle<InvoicesCradle>().emFactory().fork().find(SalesChannel, { active: true }, { orderBy: { code: 'asc' } })
+          ).map((channel) => ({ id: channel.id, name: channelName(channel, language) })),
+        missingIn: (channelId) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.missingIn(channelId),
+      }),
+    );
   });
 
   /**

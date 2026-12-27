@@ -21,6 +21,7 @@ Trasy administracyjne są chronione własnymi kodami modułu: `invoices:read` do
 | `GET /api/v1/admin/invoices/:id/pdf` | administrator (`invoices:read`) | Pobranie pliku PDF renderowanego na żądanie |
 | `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue` | administrator (`invoices:write`) | Czy wystawienie dokumentu do zamówienia wysyła go klientowi e-mailem (`invoices.email.send_on_issue` kanału sprzedaży zamówienia): `{ data: { enabled } }` |
 | `POST /api/v1/admin/orders/:orderId/invoices` | administrator (`invoices:write`) | Wystawienie faktury VAT albo proformy (`kind`, opcjonalnie `saleDate`, `paymentDueDate`); `201` z fakturą i wynikiem wysyłki e-maila |
+| `GET /api/v1/admin/orders/:orderId/proforma-on-order` | administrator (`invoices:read`) | Czego brakuje w danych sprzedawcy (`missing`: `tax_id`, `company_data`, `bank_account`), gdy sklep sam wystawia proformy, a do tego zamówienia jej nie wystawił, albo `null` |
 | `GET /api/v1/admin/orders/:orderId/deferred-invoice` | administrator (`invoices:read`) | Automatyczna faktura VAT zamówienia, która czeka na zwrot (`returnCaseId`, `returnReference`, `since`), z powodem odmowy, gdy żaden zwrot już nie przeszkadza (`refusalCode`), albo `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | administrator (`invoices:write`) | Ponowne renderowanie, które ujawnia błąd szablonu; niczego nie zapisuje |
 | `POST /api/v1/admin/invoices/:id/send-email` | administrator (`invoices:write`) | (Ponowna) wysyłka e-maila z fakturą, opcjonalnie z wyborem `mode` (`attachment` / `link`) |
@@ -42,7 +43,8 @@ zamówienie. Działa idempotentnie i bez gwarancji: nieudana próba automatyczna
 i pozostawia możliwość wystawienia ręcznego. Wystawienie zapisuje kopię pozycji zamówienia w
 `invoice_lines`, pobiera numer i emituje `invoice.issued.v1` (korekta emituje
 `invoice.corrected.v1`). Przy włączonym `invoices.email.send_on_issue` (domyślnie wyłączone) wysyłany
-jest e-mail z fakturą, z plikiem PDF w załączniku albo z linkiem do panelu klienta
+jest e-mail z dokumentem (`invoice_issued` dla faktury i korekty, `proforma_issued` dla faktury
+proforma; to dwa osobno edytowane szablony), z plikiem PDF w załączniku albo z linkiem do panelu klienta
 (`invoices.email.delivery_mode`, domyślnie `attachment`). E-mail jest pisany w języku zamówienia
 (`orderEmailLanguagePort` modułu `orders`). Przy zamówieniu opłacanym przez powiązanego płatnika
 dostają go też członkowie płatnika z *Podglądem zamówień, za które płacimy*, gdy moduł
@@ -186,7 +188,27 @@ odpowiedzią `409 PROFORMA_ALREADY_ISSUED` z numerem wystawionej w `details.numb
 anulowanego `409 PROFORMA_ORDER_CANCELLED`. Proforma zawsze dostaje własny numer sklepu i od razu
 jest `ready`, także tam, gdzie faktury numeruje dostawca.
 
-Złożenie zamówienia nie zapisuje żadnego dokumentu. Do wersji 0.118.0 z każdym zamówieniem
+Gdy ustawienie *Proforma do zamówień płatnych przelewem* jest włączone
+(`invoices.proforma.issue_on_order`, osobno dla kanału sprzedaży, domyślnie wyłączone), sklep sam
+wystawia ją do każdego zamówienia złożonego z płatnością przelewem, niezależnie od tego, kto je
+składa: kupujący, operator czy integracja. Inna metoda płatności nigdy jej nie wystawia, także gdy
+zamówienie jest nieopłacone. Proforma powstaje po zapisaniu zamówienia, a przed napisaniem e-maila
+z potwierdzeniem, więc podają ją i ten e-mail, i strona po złożeniu zamówienia. Jeśli nie da się jej
+wtedy wystawić, zamówienie zostaje, kupujący dostaje konto sprzedawcy, a handler `afterCommit` akcji
+`order.place` próbuje ponownie (`services/proforma-on-order.ts`). Zamówienie nigdy nie dostaje
+dwóch. Przy włączonym `invoices.email.send_on_issue` ten sam handler wysyła ją e-mailem, raz: `invoices.emailed_at` przechowuje, kiedy dokument wysłano,
+więc powtórzone zdarzenie ani proforma wysłana już przez operatora nie powodują drugiego. Zamówienie opłacone lub anulowane do tego czasu nie
+dostaje proformy, a już wystawiona nie jest wysyłana. Zamówienie na kwotę 0 też jej nie dostaje.
+Każde takie zamówienie zużywa numer proformy, także takie, które nie zostanie opłacone.
+
+W kanale sprzedaży zamówienia muszą być uzupełnione: NIP, dane firmy i konto bankowe sprzedawcy.
+Dopóki czegoś brakuje, sklep nie wystawia takiej proformy i nie próbuje ponownie: kupujący czyta, jak
+zapłacić, tak samo jak przy wyłączonym ustawieniu, a strona zamówienia mówi, czego brakuje
+(`GET …/proforma-on-order`), podobnie jak uwaga przy ustawieniu, która
+nazywa pierwszy aktywny kanał, którego to dotyczy. Po uzupełnieniu danych wystaw
+proformę do wcześniejszego zamówienia ręcznie.
+
+Przy wyłączonym ustawieniu złożenie zamówienia nie zapisuje żadnego dokumentu. Do wersji 0.118.0 z każdym zamówieniem
 zapisywana była pusta proforma w stanie `pending`. Te wiersze zostają, żadna lista faktur ich nie
 pokazuje, a wystawienie proformy do zamówienia uzupełnia jego wiersz.
 
