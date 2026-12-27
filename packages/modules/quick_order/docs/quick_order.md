@@ -231,12 +231,25 @@ preview need only the session.
   behalf* screen works the same way: past 200 lines *Add the next 200 to cart*
   replaces *Build cart*, the screen says how many lines remain, and *Build quote
   request* is disabled with a notice.
+- **A full cart does not end the list** (issue #943). The cart holds at most 200
+  different products and refuses each further one with
+  `CART_LINE_CAP_EXCEEDED`. Such a line gets no verdict: it stays in the list as
+  a line not yet sent, is not listed among the lines not added, and the next
+  step or *Add all to cart* sends it again. With 50 products already in the
+  cart, a step adds 150 and the other 50 wait. A line of a product already in
+  the cart still goes in, its quantity added. The status says once that the cart
+  is full (place the order or request a quote, then add the next ones), links to
+  the cart, and says the list is kept for 60 minutes after its last change; the
+  address carries the count as `full`. The on-behalf screen says the same in the
+  operator's words, with a link to the customer's cart for an operator who holds
+  `carts:read`.
 - It expires **one hour after its last write**. A read does not extend it. An
   expired preview reads as `null`, and the storefront tells the buyer to paste or
   upload the list again.
 - After a cart build that did not add every line, the storefront keeps exactly
   the lines it did not add, matched to `rejected[]` by `index`, each where the
-  buyer can act on it. A `below_minimum` or `refused` line stays among the
+  buyer can act on it. A `below_minimum` line, or a `refused` line with a code
+  other than `CART_LINE_CAP_EXCEEDED`, stays among the
   recognised lines with its verdict (`notAdded`), so the buyer can change its
   quantity, remove it or send it as a quote request. A `product_not_found` line
   moves to the rejected rows and reads *Product not found*, as an unknown SKU

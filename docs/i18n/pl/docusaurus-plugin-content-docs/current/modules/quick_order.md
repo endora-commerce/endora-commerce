@@ -203,11 +203,22 @@ sesji.
   w imieniu klienta* w panelu administracyjnym działa tak samo: powyżej 200 pozycji *Dodaj kolejne
   pozycje do koszyka (200)* zastępuje *Zbuduj koszyk*, ekran podaje, ile pozycji zostało, a *Zbuduj
   zapytanie ofertowe* jest wyłączone z komunikatem.
+- **Pełny koszyk nie kończy listy** (zgłoszenie #943). Koszyk mieści najwyżej 200 różnych produktów
+  i odmawia każdego kolejnego z kodem `CART_LINE_CAP_EXCEEDED`. Taka pozycja nie dostaje werdyktu:
+  zostaje na liście jako pozycja jeszcze niewysłana, nie jest wymieniana wśród niedodanych, a
+  następna partia albo *Dodaj wszystko do koszyka* wysyła ją ponownie. Gdy w koszyku jest już 50
+  produktów, partia dodaje 150, a pozostałe 50 czeka. Pozycja produktu, który już jest w koszyku,
+  nadal trafia do koszyka, a jej ilość się sumuje. Komunikat o stanie raz mówi, że koszyk jest pełny
+  (należy złożyć zamówienie lub wysłać zapytanie ofertowe, a potem dodać kolejne pozycje), zawiera
+  odnośnik do koszyka i podaje, że lista jest przechowywana przez 60 minut od ostatniej zmiany; adres
+  zawiera liczbę takich pozycji jako `full`. Ekran w imieniu klienta mówi to samo słowami operatora,
+  z odnośnikiem do koszyka klienta dla operatora z uprawnieniem `carts:read`.
 - Podgląd wygasa **godzinę po ostatnim zapisie**. Odczyt tego czasu nie wydłuża. Wygasły podgląd
   odczytuje się jako `null`, a sklep prosi kupującego, by ponownie wkleił listę albo przesłał plik.
 - Po budowaniu koszyka, które nie dodało wszystkich pozycji, sklep zachowuje dokładnie te pozycje,
   których nie dodano, dopasowane do `rejected[]` po `index`, każdą tam, gdzie kupujący może coś z nią
-  zrobić. Pozycja `below_minimum` lub `refused` zostaje wśród rozpoznanych z werdyktem (`notAdded`),
+  zrobić. Pozycja `below_minimum` albo `refused` z kodem innym niż `CART_LINE_CAP_EXCEEDED` zostaje
+  wśród rozpoznanych z werdyktem (`notAdded`),
   więc kupujący może zmienić jej ilość, usunąć ją albo wysłać jako zapytanie ofertowe. Pozycja
   `product_not_found` przechodzi do odrzuconych wierszy i brzmi *Nie znaleziono produktu*, tak jak
   nieznany SKU przy imporcie. Dodane pozycje są usuwane, więc ponowne budowanie nigdy nie wysyła ich
