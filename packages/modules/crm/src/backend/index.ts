@@ -179,6 +179,7 @@ import { CrmMessageReadBaseline } from './entities/crm-message-read-baseline.ent
 import { CrmOpportunityMessageRead } from './entities/crm-opportunity-message-read.entity.js';
 import { CrmOpportunityLink } from './entities/crm-opportunity-link.entity.js';
 import { CrmOpportunityReference } from './entities/crm-opportunity-reference.entity.js';
+import { CrmOpportunityStall } from './entities/crm-opportunity-stall.entity.js';
 import { CrmOpportunityStatus } from './entities/crm-opportunity-status.entity.js';
 import { CrmOpportunityStatusHistory } from './entities/crm-opportunity-status-history.entity.js';
 import { CrmOpportunityStatusTransition } from './entities/crm-opportunity-status-transition.entity.js';
@@ -1889,7 +1890,9 @@ function readOrderStatusChange(payload: unknown): OrderStatusChange | null {
  * Quote-led mode (`specs/209-quote-led-crm/`) brought four: the pairing
  * `CrmQuoteOpportunity` (`@OrgScoped` on the quote's buyer), an eleventh child,
  * `CrmQuoteTriggerOutcome`, and two global tables, the trigger mapping
- * `CrmQuoteTriggerMapping` and the one-off `CrmSeedMark`.
+ * `CrmQuoteTriggerMapping` and the one-off `CrmSeedMark`. Stalled opportunities
+ * (`specs/224-crm-stalled-opportunities/`) brought a twelfth child, the stall facts
+ * `CrmOpportunityStall`.
  */
 export const entities = [
   CrmMessageReadBaseline,
@@ -1901,6 +1904,7 @@ export const entities = [
   CrmOpportunityListSavedView,
   CrmOpportunityMessageRead,
   CrmOpportunityReference,
+  CrmOpportunityStall,
   CrmOpportunityStatus,
   CrmOpportunityStatusHistory,
   CrmOpportunityStatusTransition,
