@@ -20,6 +20,8 @@ import { AdminRegistryProvider } from '../../../../packages/admin-shell/src/lib/
 
 let listed: ModuleListItem[] = [];
 let presence: ModulePresence[] = [];
+/** The codes the signed-in admin holds; the activation write needs `platform.modules.activate`. */
+let granted: ReadonlySet<string> = new Set(['platform.modules.read', 'platform.modules.activate']);
 // Hoisted: `ApiError` is imported statically from the mocked barrel, so the
 // factory runs before this file's own top-level statements do.
 const { setModuleActivation, refresh } = vi.hoisted(() => ({
@@ -40,6 +42,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async (importOriginal) => ({
   }),
   setModuleActivation,
   getModulePresence: vi.fn(),
+  useAuth: () => ({ hasPermission: (code: string) => granted.has('*') || granted.has(code) }),
 }));
 
 vi.mock('../../../../packages/admin-shell/src/modules/platform/api', () => ({
@@ -67,6 +70,7 @@ const bundle = passthroughBundle('core', [
   'platform.modules.activation.switchLabel',
   'platform.modules.action.disable',
   'platform.modules.action.confirmDisable',
+  'platform.modules.activation.noPermission',
 ]);
 
 // The two dependency refusals are rendered from the bundle with the blocking
@@ -126,6 +130,7 @@ function row(moduleId: string): HTMLElement {
 beforeEach(() => {
   listed = [];
   presence = [];
+  granted = new Set(['platform.modules.read', 'platform.modules.activate']);
   setModuleActivation.mockClear();
   refresh.mockClear();
 });
@@ -180,6 +185,27 @@ describe('ModulesPage — the activation control lives here now (D-36a)', () => 
     // the CLI; a control here would be a promise this screen cannot keep.
     expect(within(row('ksef')).queryByRole('button')).toBeNull();
     expect(within(row('ksef')).queryByRole('switch')).toBeNull();
+  });
+
+  it('shows the state on a disabled switch with its reason, and writes nothing, without platform.modules.activate (issue #3238)', async () => {
+    granted = new Set(['platform.modules.read']);
+    listed = [moduleItem({ id: 'blog', name: 'Blog' }), moduleItem({ id: 'faq', name: 'FAQ' })];
+    presence = [presenceItem({ id: 'blog' }), presenceItem({ id: 'faq', activated: false })];
+    await renderPage();
+
+    const on = within(row('blog')).getByRole('switch', { name: /platform.modules.activation.switchLabel/ });
+    expect(on).toHaveAttribute('aria-checked', 'true');
+    expect(on).toHaveAttribute('aria-disabled', 'true');
+    expect(on).toHaveAccessibleDescription('platform.modules.activation.noPermission');
+    expect(within(row('blog')).getByText('platform.modules.activation.on')).toBeInTheDocument();
+    const off = within(row('faq')).getByRole('switch', { name: /platform.modules.activation.switchLabel/ });
+    expect(off).toHaveAttribute('aria-checked', 'false');
+    expect(off).toHaveAttribute('aria-disabled', 'true');
+
+    await userEvent.click(on);
+    await userEvent.click(off);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(setModuleActivation).not.toHaveBeenCalled();
   });
 
   it('renders a non-deactivatable module locked, with the reason the module itself declared', async () => {

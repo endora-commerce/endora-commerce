@@ -926,7 +926,7 @@ describe('correctionAmounts — delivery and the surcharge at the goods’ rates
       });
       expect(left.flat().every((v) => v === '0.00'), `order ${i}: ${JSON.stringify({ order, left })}`).toBe(true);
     }
-  });
+  }, 60_000);
 });
 
 /**

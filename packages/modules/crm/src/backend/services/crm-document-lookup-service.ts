@@ -37,7 +37,7 @@ export interface CrmDocumentLookupServiceDeps {
   /** The one door to `projects` — asked `isPresent()` before anything else. */
   projects: Pick<CrmProjects, 'isPresent' | 'search'>;
   /** Whether the caller may read each kind of document in the module that owns it. */
-  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests' | 'tasks' | 'projects'>;
+  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests' | 'linkQuoteRequests' | 'tasks' | 'projects'>;
 }
 
 /**
@@ -45,10 +45,10 @@ export interface CrmDocumentLookupServiceDeps {
  * itself (`specs/143-crm-sales-opportunities/research.md` N-H2, after N-D4),
  * and the `@@` document list of its texts ({@link CrmDocumentLookupService.documents}).
  *
- * **The link picker: Quote Requests only**, and for a holder of `rfqs:handle` — the code the
- * quote desk reads a request with (research N-R13, which reverses N-H2 on this
- * point): what another module owns is offered to somebody who may read it
- * there. The answer stays narrower than the desk's own list — one
+ * **The link picker: Quote Requests only**, and for a holder of `rfqs:handle` — the code
+ * linking a request asks for, which also reads it (research N-R13, which reverses N-H2 on
+ * this point; issue #3238): what another module owns is offered to somebody who may read it
+ * there and link it. The answer stays narrower than the desk's own list — one
  * Organization, three fields. Orders are still searched through `orders`' own list:
  * `crm:read` names `orders:read` as what its holder should also hold, and the
  * Opportunity screen reads Orders with it already.
@@ -70,7 +70,7 @@ export class CrmDocumentLookupService {
     query: OpportunityQuoteRequestLookupQuery,
   ): Promise<OpportunityQuoteRequestOption[]> {
     if (!this.deps.quoteRequestPresence.isPresent()) throw new ModuleDisabledError('quote_requests');
-    await assertMayReadQuoteRequests(this.deps.mayRead.quoteRequests);
+    await assertMayReadQuoteRequests(this.deps.mayRead.linkQuoteRequests, 'link');
     if (!(await orgInScope(query.organizationId))) return [];
     return (await this.quoteRequestRecords(query.organizationId, query.q ?? '', query.limit)).map((record) => ({
       id: record.id,
@@ -87,7 +87,7 @@ export class CrmDocumentLookupService {
    * and Tasks serve too.
    *
    * A group is in the answer only for a caller holding its owner's read code
-   * (`orders:read`, `rfqs:handle`, `tasks:read`, `projects:read`; Opportunities
+   * (`orders:read`, `rfqs:read` or `rfqs:handle`, `tasks:read`, `projects:read`; Opportunities
    * are this module's own, read with the caller's `crm:read`) and only while its owner is
    * present: a group nobody may open is not offered empty, it is not offered.
    * Orders and Quote Requests are the Opportunity's Organization's — the one

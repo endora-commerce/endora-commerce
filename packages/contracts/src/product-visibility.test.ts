@@ -2,6 +2,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   PRODUCT_RULE_MAX_CONDITIONS,
   PRODUCT_VISIBILITY_ERROR_CODES,
+  PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION,
+  PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS,
   PRODUCT_VISIBILITY_PERMISSIONS,
   PRODUCT_VISIBILITY_SELF_LIFTING_PERMISSIONS,
   PRODUCT_VISIBILITY_SETTING_CODES,
@@ -383,6 +385,11 @@ describe('vocabularies', () => {
     expect([...PRODUCT_VISIBILITY_SELF_LIFTING_PERMISSIONS].sort()).toEqual(
       ['*', 'admin_users:manage', 'platform.modules.activate', 'product_visibility:manage'].sort(),
     );
+  });
+
+  it('the fail-closed codes: rfqs:handle, the published single code, and rfqs:read beside it (issue #3238)', () => {
+    expect(PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION).toBe('rfqs:handle');
+    expect([...PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS]).toEqual(['rfqs:handle', 'rfqs:read']);
   });
 
   it('module error codes are spelled as their own keys', () => {

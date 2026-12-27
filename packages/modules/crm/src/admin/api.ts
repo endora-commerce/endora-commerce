@@ -295,7 +295,7 @@ export const crmApi = {
 
   /**
    * The Organization a Quote Request belongs to — read from the quote desk's
-   * own admin endpoint (`rfqs:handle`), which whoever is on that request's
+   * own admin endpoint (`rfqs:read` or `rfqs:handle`), which whoever is on that request's
    * screen holds by construction.
    */
   /**

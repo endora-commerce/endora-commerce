@@ -61,6 +61,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | Code | Label | Also needs |
 | --- | --- | --- |
 | `rfqs:handle` | Handle quote requests | `price_lists:read`, `customers:read`, `catalog:read` |
+| `rfqs:read` | View quote requests | `price_lists:read`, `customers:read` |
 | `rfqs:see_all` | See every quote request regardless of the visibility setting | `rfqs:handle` |
 
 ## Command palette

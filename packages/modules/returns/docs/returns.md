@@ -539,8 +539,16 @@ from it only the files that no row of `return_case_attachments` still names.
   the organization's `credit_limits` grant), replacement, or repair; a consumer
   withdrawal settles as a refund unless the consumer's consent to another
   resolution is on record (see *Consumer withdrawal*). For an order bought on a
-  credit limit and not paid yet, a credit, or a refund to that credit limit, first
-  lowers what is owed for the order (see *Credit limits*). A corrective
+  credit limit and not marked as paid, a credit or a refund first lowers what is
+  owed for the order. Only what the return is worth above that is paid out, or
+  raises the limit. The form shows both amounts, offers no payment method when
+  nothing is paid out, and never the credit limit itself, and the buyer's page
+  says the same once the case is settled. When the order is paid for between the
+  decision and the payout, nothing moves: the settlement is refused with
+  `RETURN_PAYOUT_MISMATCH` and the operator decides again with the new amounts.
+  Money withheld stays owed. While
+  `credit_limits` is switched off, neither resolution is possible: switch it on, or
+  mark the order as paid if it was (see *Credit limits*). A corrective
   invoice (`invoices` kind `correction`) is requested for money/credit settlements.
   An order that was never invoiced has no VAT document to correct, so none is
   issued: the settlement succeeds, the refund is recorded on the return case and
@@ -988,6 +996,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_SETTLEMENT_UNFINISHED` | `409` | settling another case of the order, or changing the case or the workflow it needs, while a settlement is open | `reference`, `returnCaseId` |
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | the settlement route — the stored decision cannot be read | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
+| `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
 | `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route — what the request states about the case's refund (`refundMade`, `refundNotMade`) does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` or `future_date`), `returnCaseId`, and with `partly_reported` `amount`, `reported`, `currency` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled. With `code` `unconfirmed`, nothing confirms that no money moved, and the settlement stays open | `code`, `settlementState`, `failureReason` (the gateway's words), `providerDetails` |

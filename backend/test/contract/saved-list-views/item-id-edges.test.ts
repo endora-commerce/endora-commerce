@@ -17,6 +17,7 @@ const LISTS = [
   { label: 'catalog', url: '/api/v1/admin/catalog/products/list-views', body: {} },
   { label: 'quote_requests', url: '/api/v1/admin/quote-requests/list-views', body: {} },
   { label: 'tasks', url: '/api/v1/admin/tasks/list-views', body: {} },
+  { label: 'tasks (My Tasks)', url: '/api/v1/admin/tasks/mine/list-views', body: {} },
 ];
 
 describe('saved view item routes — missing ids (spec 147 QA)', () => {

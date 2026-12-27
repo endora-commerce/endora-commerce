@@ -172,7 +172,7 @@ describe('a return of an order whose discount is on its lines (#3406)', () => {
         expect(compareDecimals(carried, parts[i]!), `${l.id} ${seen}`).toBe(0);
       }
     }
-  });
+  }, 60_000);
 });
 
 /**

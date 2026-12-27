@@ -10,8 +10,8 @@ import { isSystemActor } from './task-visibility.js';
  * lines).
  *
  * An Order is named only to a caller who also holds `orders:read`, a Product
- * to one holding `catalog:read`, a Quote Request to one holding `rfqs:handle`
- * (that module's one code, which gates its reads too), an Opportunity to one
+ * to one holding `catalog:read`, a Quote Request to one holding `rfqs:read` or
+ * `rfqs:handle` (either opens that module's reads, issue #3238), an Opportunity to one
  * holding `crm:read` and a Project to one holding `projects:read`. Anybody else
  * sees that a record is referenced, and no more. The system actor — a worker —
  * is nobody's session and is not narrowed; any other caller without an
@@ -25,7 +25,10 @@ import { isSystemActor } from './task-visibility.js';
 
 export const ORDERS_READ_PERMISSION = 'orders:read';
 export const CATALOG_READ_PERMISSION = 'catalog:read';
-export const QUOTE_REQUESTS_READ_PERMISSION = 'rfqs:handle';
+/** The codes `quote_requests` opens its reads with, either one enough (issue #3238). */
+export const QUOTE_REQUESTS_READ_PERMISSIONS = ['rfqs:read', 'rfqs:handle'] as const;
+/** The code linking a Quote Request to a Task asks for: every write of `quote_requests` asks it. */
+export const QUOTE_REQUESTS_HANDLE_PERMISSION = 'rfqs:handle';
 export const CRM_READ_PERMISSION = 'crm:read';
 export const PROJECTS_READ_PERMISSION = 'projects:read';
 /**
@@ -45,7 +48,10 @@ export type OwnerReadCheck = () => Promise<boolean>;
 export interface OwnerReadChecks {
   orders: OwnerReadCheck;
   products: OwnerReadCheck;
+  /** `rfqs:read` or `rfqs:handle` — a Quote Request's number. */
   quoteRequests: OwnerReadCheck;
+  /** `rfqs:handle` — linking a Quote Request, and offering one to link (issue #3238). */
+  linkQuoteRequests: OwnerReadCheck;
   opportunities: OwnerReadCheck;
   projects: OwnerReadCheck;
   customFields: OwnerReadCheck;
@@ -55,12 +61,13 @@ export interface OwnerReadChecks {
  * One check. A function rather than a literal at the composition site:
  * `check:port-catches` follows the port through the value.
  */
-export function createOwnerReadCheck(permissions: PermissionReadPort, permission: string): OwnerReadCheck {
+export function createOwnerReadCheck(permissions: PermissionReadPort, permission: string | readonly string[]): OwnerReadCheck {
+  const accepted: readonly string[] = typeof permission === 'string' ? [permission] : permission;
   return async () => {
     const adminUserId = actingAdminUserId();
     if (adminUserId === null) return isSystemActor();
     const held = await permissions.listPermissions(adminUserId);
-    return held.includes(ADMIN_PERMISSION_WILDCARD) || held.includes(permission);
+    return held.includes(ADMIN_PERMISSION_WILDCARD) || accepted.some((code) => held.includes(code));
   };
 }
 
@@ -68,7 +75,8 @@ export function createOwnerReadChecks(permissions: PermissionReadPort): OwnerRea
   return {
     orders: createOwnerReadCheck(permissions, ORDERS_READ_PERMISSION),
     products: createOwnerReadCheck(permissions, CATALOG_READ_PERMISSION),
-    quoteRequests: createOwnerReadCheck(permissions, QUOTE_REQUESTS_READ_PERMISSION),
+    quoteRequests: createOwnerReadCheck(permissions, QUOTE_REQUESTS_READ_PERMISSIONS),
+    linkQuoteRequests: createOwnerReadCheck(permissions, QUOTE_REQUESTS_HANDLE_PERMISSION),
     opportunities: createOwnerReadCheck(permissions, CRM_READ_PERMISSION),
     projects: createOwnerReadCheck(permissions, PROJECTS_READ_PERMISSION),
     customFields: createOwnerReadCheck(permissions, CUSTOM_FIELDS_READ_PERMISSION),

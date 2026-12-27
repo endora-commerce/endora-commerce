@@ -250,6 +250,7 @@ describe('subscriber evidence and CSV (§6, §7)', () => {
       consentAt: '2026-12-02T10:00:00.000Z',
       createdAt: '2026-12-02T10:00:00.000Z',
       customerAccountId: null,
+      verifiedBy: null,
       customFields: {},
       confirmedAt: null,
       unsubscribedAt: null,

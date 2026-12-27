@@ -32,17 +32,19 @@ describe('tasks — saved views (US3, feature-147 rules)', () => {
   let outsider: Person;
   const admin = { b2b_session: 'stub-admin-session' };
   const URL = '/api/v1/admin/tasks/list-views';
+  /** *My Tasks* keeps views of its own (issue #502). */
+  const MINE_URL = '/api/v1/admin/tasks/mine/list-views';
   const run = randomUUID().slice(0, 8);
   const created: string[] = [];
 
-  async function create(person: { b2b_session: string }, payload: Record<string, unknown>) {
-    const response = await h.app.inject({ method: 'POST', url: URL, cookies: person, payload: { filters: {}, shared: false, ...payload } });
+  async function create(person: { b2b_session: string }, payload: Record<string, unknown>, url = URL) {
+    const response = await h.app.inject({ method: 'POST', url, cookies: person, payload: { filters: {}, shared: false, ...payload } });
     if (response.statusCode === 201) created.push(savedListViewResponseSchema.parse(response.json()).data.id);
     return response;
   }
 
-  async function listAs(person: { b2b_session: string }): Promise<SavedListView[]> {
-    const response = await h.app.inject({ method: 'GET', url: URL, cookies: person });
+  async function listAs(person: { b2b_session: string }, url = URL): Promise<SavedListView[]> {
+    const response = await h.app.inject({ method: 'GET', url, cookies: person });
     expect(response.statusCode, response.body).toBe(200);
     return savedListViewListResponseSchema.parse(response.json()).data;
   }
@@ -161,14 +163,49 @@ describe('tasks — saved views (US3, feature-147 rules)', () => {
     expect((response.json() as { error: { code: string } }).error.code).toBe('VALIDATION_FAILED');
   });
 
+  it('keeps the views of My Tasks and of Tasks apart: neither lists, changes or deletes the other’s (#502)', async () => {
+    const name = `One name ${run}`;
+    const ids: Record<string, string> = {};
+    for (const url of [URL, MINE_URL]) {
+      // One owner may give both screens a view of one name.
+      const response = await create(admin, { name, shared: true, filters: { overdue: 'true' } }, url);
+      expect(response.statusCode, response.body).toBe(201);
+      ids[url] = savedListViewResponseSchema.parse(response.json()).data.id;
+      expect((await create(admin, { name: name.toUpperCase() }, url)).statusCode).toBe(409);
+    }
+    for (const [url, other] of [
+      [URL, MINE_URL],
+      [MINE_URL, URL],
+    ] as const) {
+      for (const person of [admin, rep.cookies]) {
+        const listed = (await listAs(person, url)).map((view) => view.id);
+        expect(listed).toContain(ids[url]);
+        expect(listed).not.toContain(ids[other]);
+      }
+      // Its owner, a platform administrator, is told it is not there.
+      const item = `${url}/${ids[other]}`;
+      const patched = await h.app.inject({ method: 'PATCH', url: item, cookies: admin, payload: { shared: false } });
+      const deleted = await h.app.inject({ method: 'DELETE', url: item, cookies: admin });
+      expect([patched.statusCode, deleted.statusCode]).toEqual([404, 404]);
+    }
+    for (const url of [URL, MINE_URL]) {
+      expect((await listAs(admin, url)).find((view) => view.id === ids[url])).toMatchObject({ name, shared: true });
+    }
+    // What a view of My Tasks holds, that list answers.
+    const applied = await h.app.inject({ method: 'GET', url: '/api/v1/admin/tasks/mine?overdue=true', cookies: rep.cookies });
+    expect(applied.statusCode, applied.body).toBe(200);
+  });
+
   it('is `tasks:read`: an administrator without it gets 403 on every route', async () => {
     const id = randomUUID();
-    const answers = await Promise.all([
-      h.app.inject({ method: 'GET', url: URL, cookies: outsider.cookies }),
-      h.app.inject({ method: 'POST', url: URL, cookies: outsider.cookies, payload: { name: `X ${run}`, shared: false, filters: {} } }),
-      h.app.inject({ method: 'PATCH', url: `${URL}/${id}`, cookies: outsider.cookies, payload: { shared: true } }),
-      h.app.inject({ method: 'DELETE', url: `${URL}/${id}`, cookies: outsider.cookies }),
-    ]);
-    expect(answers.map((answer) => answer.statusCode)).toEqual([403, 403, 403, 403]);
+    for (const base of [URL, MINE_URL]) {
+      const answers = await Promise.all([
+        h.app.inject({ method: 'GET', url: base, cookies: outsider.cookies }),
+        h.app.inject({ method: 'POST', url: base, cookies: outsider.cookies, payload: { name: `X ${run}`, shared: false, filters: {} } }),
+        h.app.inject({ method: 'PATCH', url: `${base}/${id}`, cookies: outsider.cookies, payload: { shared: true } }),
+        h.app.inject({ method: 'DELETE', url: `${base}/${id}`, cookies: outsider.cookies }),
+      ]);
+      expect(answers.map((answer) => answer.statusCode)).toEqual([403, 403, 403, 403]);
+    }
   });
 });

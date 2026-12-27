@@ -24,8 +24,8 @@ nothing to prepare before the first enable. One refusal that ships beside it is 
 and applies whether it is on or off: a customer context calling the quote request command port is
 refused (see [The customer context on the quote port](#quote-port-customer-context)).
 
-**Configure it right after you first switch it on.** From that moment, every role that handles
-quote requests (holds `rfqs:handle`), is not mapped and holds none of the
+**Configure it right after you first switch it on.** From that moment, every role that views or
+handles quote requests (holds `rfqs:handle` or the read-only `rfqs:read`), is not mapped and holds none of the
 [self-lifting permissions](#self-lifting-permissions) sees **no products** until it is mapped. The
 administrators who configure the module hold `product_visibility:manage`, so they see everything
 throughout. The configuration screen lists the roles in that state as "No category — sees no
@@ -35,7 +35,7 @@ products".
 
 The activation control is on **Platform → Modules**. Its description says what the switch does:
 
-> Switching it on applies at once: a role that handles quote requests and is not mapped sees no
+> Switching it on applies at once: a role that views or handles quote requests and is not mapped sees no
 > products until it is mapped. Switching it off lifts every product restriction: every restricted
 > role sees all products while it is off. The configuration is kept.
 
@@ -71,8 +71,8 @@ shown in the **Roles** section of the configuration screen, on the role list and
 | --- | --- | --- |
 | Category: *name* | the role is mapped to a visibility category | only the products that meet one of the category's conditions |
 | All products (mapped to unrestricted) | the role is mapped to **unrestricted** | everything, including products with no catalogue price |
-| No category — sees no products | not mapped, holds `rfqs:handle`, holds no self-lifting permission | nothing; the product list says the role has no product visibility category |
-| All products | not mapped and does not hold `rfqs:handle` | everything, as before |
+| No category — sees no products | not mapped, holds `rfqs:handle` or `rfqs:read`, holds no self-lifting permission | nothing; the product list says the role has no product visibility category |
+| All products | not mapped and holds neither `rfqs:handle` nor `rfqs:read` | everything, as before |
 | All products — unrestricted, cannot be mapped | `platform_admin`, or a role holding a self-lifting permission | everything |
 | All products — the role's permissions make it unrestricted | a mapped role that later gained a self-lifting permission | everything; the stored mapping has no effect and the screen flags it |
 
@@ -96,7 +96,7 @@ that lists its permissions explicitly and holds none of the four above.
 Role administration does not consult this module. A mapped role that gains one of these permissions
 is unrestricted from its users' next request, and the configuration screen flags its mapping as
 having no effect. A role that loses its last one is judged again from the next request: by its
-stored mapping, or — unmapped and holding `rfqs:handle` — it sees no products.
+stored mapping, or — unmapped and holding `rfqs:handle` or `rfqs:read` — it sees no products.
 
 ## Configuring {#configuring}
 
@@ -155,7 +155,7 @@ The platform ships no categories. Deleting a category a role is mapped to is ref
 ### Role mappings {#role-mappings}
 
 Map each role to one category, to **unrestricted**, or to nothing. Removing the mapping of a role
-that handles quote requests (holds `rfqs:handle`) asks first: "This role handles quote requests.
+that views or handles quote requests (holds `rfqs:handle` or `rfqs:read`) asks first: "This role views or handles quote requests.
 Until it is mapped again it will see no products." Removing any other role's mapping applies at
 once. A mapping applies from its users' next request; nobody has to sign in again.
 
