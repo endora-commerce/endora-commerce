@@ -134,39 +134,50 @@ export function testOnlyRequiredPeers(input: {
     .sort();
 }
 
-/** `@scope/name/sub` → `@scope/name`, `name/sub` → `name`; relative and `node:` → `null`. */
+/**
+ * npm's package-name shape, scope included. What fails it is not a package: the
+ * scanner below also reads import text a code generator keeps inside a template
+ * literal, and that text holds placeholders such as `${entry.specifier}` or
+ * `<name>`. Such text naming a real package passes; the one measured names a
+ * workspace package, which this file's peer rule does not judge.
+ */
+const PACKAGE_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
+
+/**
+ * `@scope/name/sub` → `@scope/name`, `name/sub` → `name`; relative, `node:` and
+ * anything that is not a package name → `null`.
+ */
 function packageNameOf(specifier: string): string | null {
   if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('node:')) {
     return null;
   }
   const parts = specifier.split('/');
-  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!;
+  const name = specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!;
+  return PACKAGE_NAME.test(name) ? name : null;
 }
 
 /**
  * Every package a source file names in a module-specifier position — type-only
  * forms included, because a package whose types a shipped declaration names is
- * one the consumer must resolve as well.
+ * one the consumer must resolve as well — and every package it augments with
+ * `declare module '…'`, because the augmentation needs that package's types.
+ *
+ * `ts.preProcessFile` scans tokens rather than building a syntax tree, which is
+ * what makes reading every file of every published package affordable. It runs
+ * with `detectJavaScriptImports` off: that option reads any `require('…')` call
+ * as an import — `registry.require('tax')` included — and a `require` is not a
+ * position this rule counts.
  */
-export function specifiersOf(fileName: string, text: string): readonly string[] {
-  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
+export function specifiersOf(text: string): readonly string[] {
+  const info = ts.preProcessFile(text, true, false);
   const names = new Set<string>();
-  const add = (node: ts.Node | undefined): void => {
-    if (node === undefined || !ts.isStringLiteralLike(node)) return;
-    const name = packageNameOf(node.text);
+  for (const specifier of [
+    ...info.importedFiles.map((reference) => reference.fileName),
+    ...(info.ambientExternalModules ?? []),
+  ]) {
+    const name = packageNameOf(specifier);
     if (name !== null) names.add(name);
-  };
-  const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      add(node.moduleSpecifier);
-    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      add(node.arguments[0]);
-    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
-      add(node.argument.literal);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+  }
   return [...names];
 }
 
@@ -189,7 +200,7 @@ function filesUnder(dir: string): readonly string[] {
 }
 
 function reachOf(files: readonly string[]): ReadonlySet<string> {
-  return new Set(files.flatMap((file) => specifiersOf(file, readFileSync(file, 'utf8'))));
+  return new Set(files.flatMap((file) => specifiersOf(readFileSync(file, 'utf8'))));
 }
 
 interface Member {
@@ -295,19 +306,61 @@ describe('specifiersOf', () => {
       "import { a } from '@scope/value/sub';",
       "import type { B } from 'type-only';",
       "export * from 'reexported';",
+      "export { c } from 'reexported-named';",
       "import './relative.js';",
+      "import { d } from '../parent/relative.js';",
       "import { readFileSync } from 'node:fs';",
       "type G = import('type-position').G;",
       "async function h() { await import('dynamic'); }",
       "// import { c } from 'commented';",
     ].join('\n');
-    expect([...specifiersOf('x.ts', text)].sort()).toEqual([
+    expect([...specifiersOf(text)].sort()).toEqual([
       '@scope/value',
       'dynamic',
       'reexported',
+      'reexported-named',
       'type-only',
       'type-position',
     ]);
+  });
+
+  it('counts a module augmentation as reaching the package it augments', () => {
+    const text = [
+      "import 'fastify';",
+      "declare module 'augmented' {",
+      '  interface FastifyRequest { user: string }',
+      '}',
+      "declare module '@scope/augmented-too/sub' {}",
+    ].join('\n');
+    expect([...specifiersOf(text)].sort()).toEqual(['@scope/augmented-too', 'augmented', 'fastify']);
+  });
+
+  it('does not count a require call, which is not a module-specifier position here', () => {
+    const text = [
+      "import { createRequire } from 'node:module';",
+      "const cjs = createRequire(import.meta.url)('required-package');",
+      "const legacy = require('required-too');",
+      "const rate = registry.require('tax');",
+    ].join('\n');
+    expect([...specifiersOf(text)]).toEqual([]);
+  });
+
+  it('drops import text a generator writes into a template literal with placeholders', () => {
+    // The token scanner does not know regular-expression literals, so the
+    // quote and backslashes in the regexes below put it out of step with the
+    // template literals around them, and the generated import text that follows
+    // reads as an import. The same shape is in `packages/cli`'s generators.
+    const text = [
+      'function quote(value: string): string {',
+      "  return `'${value.replace(/\\\\/g, '\\\\\\\\').replace(/'/g, \"\\\\'\")}'`;",
+      '}',
+      "const manifest = `import { defineModuleManifest } from '${scope}contracts';`;",
+    ].join('\n');
+    const scanned = ts.preProcessFile(text, true, false).importedFiles.map((reference) => reference.fileName);
+    expect(scanned, 'the fixture no longer reproduces the scanner reading template text').toContain(
+      '${scope}contracts',
+    );
+    expect([...specifiersOf(text)]).toEqual([]);
   });
 });
 
@@ -363,7 +416,8 @@ describe('a manifest cannot produce an unmet peer in a project that only install
       }
     }
     expect(found).toEqual([]);
-    // Parses every source and test file of every published package; on CI it
-    // has run past the 30 s default (31.8 s on the runs of #548 and #549).
+    // Reads every source and test file of every published package. While each
+    // file was parsed into a full syntax tree it ran past the 30 s default on
+    // CI (31.8 s on the runs of #548 and #549).
   }, 120_000);
 });
