@@ -165,10 +165,17 @@ export function PageBuilderActionBar({
   label,
   children,
   parentAction,
+  readOnly = false,
 }: {
   label?: string;
   children: ReactNode;
   parentAction: ReactNode;
+  /**
+   * Issue #3238 — a read-only editor. The row actions and a slider's add and remove change the
+   * canvas with Puck's own `dispatch`, which its read-only permissions do not reach, so none is
+   * offered; navigation that changes nothing stays.
+   */
+  readOnly?: boolean;
 }): ReactElement {
   const target = useActionBarTarget();
   const selectedItem = usePageBuilderPuck((s) => s.selectedItem);
@@ -182,7 +189,7 @@ export function PageBuilderActionBar({
     label !== undefined && label === rowLabel
       ? (target?.type === 'cms.Row' ? target.id : selectedRowId)
       : null;
-  const showRowExtras = Boolean(rowId);
+  const showRowExtras = !readOnly && Boolean(rowId);
 
   const getSelectorForId = usePageBuilderPuck((s) => s.getSelectorForId);
   const getItemById = usePageBuilderPuck((s) => s.getItemById);
@@ -234,7 +241,7 @@ export function PageBuilderActionBar({
       {contentSliderId || productSliderId || tabsId ? (
         <ActionBar.Group>
           {tabsId ? <TabsActionBarExtras tabsId={tabsId} /> : null}
-          {contentSliderId ? <ContentSliderActionBarExtras sliderId={contentSliderId} /> : null}
+          {contentSliderId ? <ContentSliderActionBarExtras sliderId={contentSliderId} readOnly={readOnly} /> : null}
           {productSliderId ? (
             <SliderPreviewActionBarExtras carouselId={productSliderId} type="catalog.ProductSlider" />
           ) : null}

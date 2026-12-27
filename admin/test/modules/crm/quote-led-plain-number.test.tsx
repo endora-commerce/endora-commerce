@@ -63,6 +63,11 @@ describe('OpportunityLink', () => {
     expect(screen.getByText('Q-2026-0042')).toBeInTheDocument();
   });
 
+  it('issue #3238 — opens the quote for a reader holding rfqs:read alone', () => {
+    renderCrm(<OpportunityLink opportunity={QUOTED} label={QUOTED.number} />, { permissions: ['crm:read', 'rfqs:read'] });
+    expect(screen.getByRole('link', { name: 'Q-2026-0042' })).toHaveAttribute('href', `/quote-requests/${QUOTE_ID}`);
+  });
+
   it('leaves a classic Opportunity as it always was, for any reader', () => {
     renderCrm(<OpportunityLink opportunity={CLASSIC} label={CLASSIC.number} />, { permissions: NO_QUOTES });
     expect(screen.getByRole('link', { name: 'OPP-000042' })).toHaveAttribute('href', `/crm/opportunities/${CLASSIC.id}`);

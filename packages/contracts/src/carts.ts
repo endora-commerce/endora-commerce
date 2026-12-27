@@ -1218,7 +1218,10 @@ export interface CartWritePort {
    * `below_minimum` outcome. `'throw'` — any such line refuses the whole batch
    * after step (2) and before anything is written: `422
    * PRODUCT_BELOW_MINIMUM_QUANTITY` / `PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY`,
-   * every offending line in `details.lines` keyed by its `index`.
+   * every offending line in `details.lines` keyed by its `index`. When an order
+   * closes the active cart while the batch is written, the lines not yet written
+   * are judged again with the buyer's next cart; once a line was written, one
+   * below a minimum there is a `below_minimum` outcome with `'throw'` too.
    *
    * `workingBasket` (a customer actor only; issue #169) — the batch is written
    * into a fresh **working** basket of the customer's on the actor's channel,

@@ -47,7 +47,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   );
   return {
     ...actual,
-    useAuth: () => ({ me: { role: { code: auth.role } } }),
+    useAuth: () => ({ me: { role: { code: auth.role } }, hasPermission: () => true }),
     apiClient: {
       get: (...args: unknown[]) => api.get(...args),
       post: (...args: unknown[]) => api.post(...args),
