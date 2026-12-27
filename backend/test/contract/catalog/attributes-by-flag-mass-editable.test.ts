@@ -80,6 +80,30 @@ describe('Feature 022 — GET /attributes/by-flag?flag=isMassEditable', () => {
     expect(keys.indexOf('me_brand')).toBeLessThan(keys.indexOf('me_color'));
   });
 
+  // Issue #1336 — the bulk edit dialog leaves read-only and hidden attributes out, so the picker
+  // answer says each attribute's admin access level (feature 175 FR-036), `edit` when unset.
+  it('answers each attribute with its admin access level', async () => {
+    await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/catalog/attributes',
+      cookies: adminCookie,
+      payload: {
+        key: 'me_erp_code',
+        label: { 'en-US': 'ERP code' },
+        labelDefault: 'ERP code',
+        valueType: 'string',
+        isSearchable: false,
+        isFilterable: false,
+        isVariantAxis: false,
+        massEditable: true,
+        adminAccess: 'read',
+      },
+    });
+    const items = (await listByFlag('isMassEditable')) as Array<{ key: string; adminAccess?: string }>;
+    expect(items.find((i) => i.key === 'me_erp_code')?.adminAccess).toBe('read');
+    expect(items.find((i) => i.key === 'me_brand')?.adminAccess).toBe('edit');
+  });
+
   it('rejects an unrecognized flag with 400 VALIDATION_FAILED', async () => {
     const res = await h.app.inject({
       method: 'GET',

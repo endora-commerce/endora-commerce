@@ -102,7 +102,7 @@ function isActive(person: { status: string; deletedAt: Date | null }): boolean {
  * written by the saving Command, with that Command's EntityManager, never part
  * of its audited state. **On read** the tokens are resolved from the text, in
  * one batched call per kind mentioned, under the reader's tenant scope and only
- * with the owner's read code (`orders:read`, `catalog:read`, `rfqs:handle`,
+ * with the owner's read code (`orders:read`, `catalog:read`, `rfqs:read` or `rfqs:handle`,
  * `tasks:read`); a Quote Request or a Task is also unavailable while its
  * module is off — presence is decided before the port is asked, and nothing is
  * caught. A target the reader may not see, one that is gone and one whose owner

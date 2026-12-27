@@ -21,7 +21,7 @@ export interface LinkRoutesDeps {
  * ask for `orders:read`** (research N-R3): the answer shows the Order's number,
  * status and total, and a followed Order is one this Opportunity's transitions
  * move. **Linking a Quote Request asks for `rfqs:handle`** by the same rule
- * (research N-R13) — in the link service, not here: `quote_requests` can be
+ * (research N-R13; reading one also accepts `rfqs:read`, issue #3238) — in the link service, not here: `quote_requests` can be
  * switched off, its presence is decided before anything of it is asked, and a
  * gate on this route would answer 403 where the contract says 503.
  * Removing a link asks for nothing more — it shows nothing and moves nothing.

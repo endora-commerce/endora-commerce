@@ -328,7 +328,7 @@ const money = (amount: number): string => formatMoney(amount, 'PLN').replace(/\s
 
 /** The **Total** row of the order summary, as shown — `null` while there is no summary. */
 function summaryTotal(): string | null {
-  const label = screen.queryByText(CORE['orderCreate.summary.total']!, { selector: 'span' });
+  const label = screen.queryByText(CORE['orderDetail.totals.total']!, { selector: 'span' });
   return label?.nextElementSibling?.textContent?.replace(/\s+/g, ' ') ?? null;
 }
 

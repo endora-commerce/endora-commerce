@@ -312,6 +312,42 @@ describe('organization detail — one Save (feature 180, WP-7)', () => {
     expect(emailsField()).toHaveValue('ops@example.com');
   });
 
+  it('writes an address at once, keeps what is staged, and offers the address in the ordering defaults (#1294)', async () => {
+    const ADDRESSES_URL = `${ORG_URL}/addresses`;
+    const address = {
+      id: '00000000-0000-4000-8000-00000000f001',
+      organizationId: ORG_ID,
+      kind: 'delivery',
+      recipientName: 'New Shop',
+      street: 'Short 1',
+      city: 'Gdynia',
+      postalCode: '81-001',
+      country: 'PL',
+      phone: null,
+      isDefault: false,
+      updatedAt: UPDATED_AT,
+    };
+    let book = [{ ...address }];
+    const base = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation(async (url: string) => (url === ADDRESSES_URL ? { data: book } : base(url)));
+    renderDetail();
+    await ready();
+    fireEvent.change(screen.getByLabelText(coreEn['defaultPreferences.paymentMethod']!), { target: { value: PM } });
+    expect(saveButton()).toHaveAccessibleName('Save 1 change');
+
+    patchSpy.mockImplementationOnce(async () => {
+      book = [{ ...address, recipientName: 'Renamed Shop', isDefault: true }];
+      return { data: book[0] };
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Make default: New Shop/ }));
+    await screen.findByText(orgEn['addresses.madeDefault.delivery']!);
+    expect(writes).toEqual([`PATCH ${ADDRESSES_URL}/${address.id}`]);
+    const shipping = screen.getByLabelText(coreEn['defaultPreferences.shippingAddress']!);
+    await waitFor(() => expect(shipping).toHaveTextContent('Renamed Shop'));
+    expect(screen.getByLabelText(coreEn['defaultPreferences.paymentMethod']!)).toHaveValue(PM);
+    expect(saveButton()).toHaveAccessibleName('Save 1 change');
+  });
+
   it('writes nothing on change or on blur; Save counts every change', async () => {
     renderDetail();
     await ready();

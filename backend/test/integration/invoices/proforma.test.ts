@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ERROR_CODES, type InvoiceDetail } from '@endora-commerce/contracts';
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { Invoice, InvoiceLine, Order } from '../../helpers/package-entities.js';
 import { ScriptedLedgerFixtureClient } from '../../helpers/ledger-fixture-client.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -50,6 +51,13 @@ describe('invoices — the proforma of an order (#3448)', () => {
   const proformasOf = (orderId: string) =>
     withSystemScope('test: read the proformas', () => h.em().fork().find(Invoice, { orderId, kind: 'proforma' }));
 
+  /** The order's documents, and its automatic invoices that wait for a return. */
+  const documentsOf = (orderId: string) =>
+    withSystemScope('test: read the documents', () => {
+      const em = h.em().fork();
+      return Promise.all([em.find(Invoice, { orderId }), em.getConnection().execute('select 1 from invoice_deferred_issues where order_id = ?', [orderId])]);
+    });
+
   /** An order as checkout left it until 0.118.0, with its empty proforma. */
   async function placedBefore(): Promise<{ orderId: string; rowId: string }> {
     const { orderId } = await seedInvoiceableOrder(h.em(), { salesChannelId: channel });
@@ -93,6 +101,10 @@ describe('invoices — the proforma of an order (#3448)', () => {
     expect(row!.issuedLabels?.primary['pdf.title.proforma']).toBe('Faktura proforma');
     // Dated the day it was issued, not the day the order was placed.
     expect(row!.issuedAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    // The audit entry says which row was taken over.
+    const entry = await h.em().fork().findOne(AuditLogEntry, { action: 'invoice.issued', objectId: rowId });
+    expect(entry!.stateBefore).toEqual({ number: `2026-12-01/${orderId.slice(0, 8)}`, kind: 'proforma', orderId });
+    expect(entry!.stateAfter).toMatchObject({ number: proforma.number });
   });
 
   it('leaves the empty one out of the admin list until it is issued', async () => {
@@ -178,6 +190,18 @@ describe('invoices — the proforma of an order (#3448)', () => {
       // The VAT invoices wait for the vendor, each with the next number of their own sequence.
       expect([first.status, second.status]).toEqual(['pending', 'pending']);
       expect(seq(second.number)).toBe(seq(first.number) + 1);
+    });
+
+    it('a cancelled order without a document is refused before anything is written', async () => {
+      const { orderId } = await seedInvoiceableOrder(h.em(), { salesChannelId: channel });
+      const before = seq((await issue((await seedInvoiceableOrder(h.em(), { salesChannelId: channel })).orderId)).number);
+      await withSystemScope('test: cancel the order', () => h.em().fork().nativeUpdate(Order, { id: orderId }, { status: 'cancelled' }));
+      const res = await request(orderId);
+      expect(res.statusCode).toBe(409);
+      expect(errorOf(res).code).toBe(ERROR_CODES.PROFORMA_ORDER_CANCELLED);
+      expect(await documentsOf(orderId)).toEqual([[], []]);
+      // No number was drawn for it.
+      expect(seq((await issue((await seedInvoiceableOrder(h.em(), { salesChannelId: channel })).orderId)).number)).toBe(before + 1);
     });
 
     it('one that waited for the vendor before the upgrade keeps the number it drew', async () => {

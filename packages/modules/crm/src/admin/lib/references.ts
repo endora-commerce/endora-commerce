@@ -27,7 +27,7 @@ const WRITE_PERMISSION = 'crm:write';
  * The codes are written at the `hasAnyPermission` call below, as one literal
  * (issue #458); this set names the groups that need an Organization.
  */
-const ORGANIZATION_DOCUMENT_GROUPS: ReadonlySet<string> = new Set(['orders:read', 'rfqs:handle']);
+const ORGANIZATION_DOCUMENT_GROUPS: ReadonlySet<string> = new Set(['orders:read', 'rfqs:read', 'rfqs:handle']);
 
 /** A Product's Global name (feature 174, FR-031 — an operator screen has no channel), else its SKU. */
 function productLabel(name: string, sku: string): string {
@@ -68,7 +68,7 @@ export function useCrmReferences(scope: CrmReferenceScope): {
     // and `crm:read` the Opportunities group; the own kind is a document kind
     // like any other.
     hasAnyPermission(
-      ['orders:read', 'rfqs:handle', 'tasks:read', 'projects:read', 'crm:read'].filter(
+      ['orders:read', 'rfqs:read', 'rfqs:handle', 'tasks:read', 'projects:read', 'crm:read'].filter(
         (code) => withOrganization || !ORGANIZATION_DOCUMENT_GROUPS.has(code),
       ),
     );

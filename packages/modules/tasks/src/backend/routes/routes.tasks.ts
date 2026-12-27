@@ -141,13 +141,17 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRoutesD
   );
 
   // What a Task may be linked to (admin-api §3, R-16), and the list be filtered
-  // by (issue #502): `tasks:read`, because a reader filters too. Each kind's read
-  // code and its owner's presence are the service's to decide; a kind the caller
-  // may not read answers empty. Making the link is `tasks:write` still.
+  // by (issue #502): `tasks:read`, because a reader filters too. Each kind's
+  // code — to link (`purpose=link`, the default) or to read (`purpose=filter`),
+  // apart for a Quote Request (issue #3238) — and its owner's presence are the
+  // service's to decide; a kind the caller may not use so answers empty. Making
+  // the link is `tasks:write` still.
   app.get(`${API}/lookups/records`, { preHandler: requireAdmin('tasks:read') }, async (request) => {
-    const { kind, q, id } = TaskRecordLookupQuerySchema.parse(request.query ?? {});
+    const { kind, q, id, purpose } = TaskRecordLookupQuerySchema.parse(request.query ?? {});
     const { recordLinkService: records } = deps;
-    return { data: id === undefined ? await records.records(kind, q) : await records.record(kind, id) };
+    return {
+      data: id === undefined ? await records.records(kind, q, purpose) : await records.record(kind, id, purpose),
+    };
   });
 
   // Where a Task may be placed (US6 scenario 3): the contexts the caller may

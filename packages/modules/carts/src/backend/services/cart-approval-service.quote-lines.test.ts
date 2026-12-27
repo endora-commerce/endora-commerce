@@ -58,6 +58,7 @@ function harness(sourceQuoteRequestId: string | null, lineQuoteRequestId: string
     availability as never,
     // The Command Bus: these cases are refused before the submission's Command.
     {} as never,
+    vi.fn(),
   );
   return { service, cart, filterAvailable };
 }

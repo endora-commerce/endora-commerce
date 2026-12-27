@@ -144,6 +144,7 @@ export type UpdateQuoteRequestSavedViewRequest = z.infer<
 
 // --- Tasks: filters, sort and column selection (`specs/165-task-management/` R-13)
 //
+// *My Tasks* takes the same requests for views of its own (issue #502).
 // One view serves the list and the board: the board applies its filters and
 // ignores its sort. A saved value that no longer exists (a tag, a status, a
 // person) is dropped on apply; the list never answers 422 for it.

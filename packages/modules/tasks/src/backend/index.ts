@@ -163,6 +163,7 @@ interface TasksCradle {
   readonly tasksBoardCardFieldService: TaskBoardCardFieldService;
   readonly tasksBoardService: TaskBoardService;
   readonly tasksListViewService: TaskListViewService;
+  readonly tasksMineViewService: TaskListViewService;
   readonly tasksSettingsService: TaskSettingsService;
   readonly tasksEmail: TaskEmail;
   readonly tasksReminderService: TaskReminderService;
@@ -540,6 +541,10 @@ export function registerModule(ctx: ModuleContext): void {
     tasksListViewService: ctx
       .asFunction(({ emFactory }: TasksCradle) => new TaskListViewService(emFactory, ctx.log))
       .singleton(),
+    // *My Tasks* keeps views of its own (issue #502).
+    tasksMineViewService: ctx
+      .asFunction(({ emFactory }: TasksCradle) => new TaskListViewService(emFactory, ctx.log, 'mine'))
+      .singleton(),
   });
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<TasksCradle>();
@@ -548,7 +553,11 @@ export function registerModule(ctx: ModuleContext): void {
       boardCardFieldService: cradle.tasksBoardCardFieldService,
       requireAdmin: cradle.requireAdmin,
     });
-    await registerTaskViewRoutes(app, { listViewService: cradle.tasksListViewService, requireAdmin: cradle.requireAdmin });
+    await registerTaskViewRoutes(app, {
+      listViewService: cradle.tasksListViewService,
+      mineViewService: cradle.tasksMineViewService,
+      requireAdmin: cradle.requireAdmin,
+    });
   });
   // --- end of Board and saved views ----------------------------------------------------
 

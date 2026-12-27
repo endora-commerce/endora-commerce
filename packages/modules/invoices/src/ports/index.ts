@@ -89,7 +89,7 @@ export interface InvoicePlacementApplyPort {
    * Checkout stopped calling it (issue #3448): the row is not a document, and
    * an issued proforma is written by `POST /api/v1/admin/orders/:orderId/invoices`.
    *
-   * @deprecated since 0.118.0; no replacement: an order is placed without a proforma, which is issued later.
+   * @deprecated since 0.118.0; no replacement: placing an order opens no proforma. Issue one with `POST /api/v1/admin/orders/:orderId/invoices` and `kind: 'proforma'`.
    */
   createProformaForOrder(
     em: EntityManager,
