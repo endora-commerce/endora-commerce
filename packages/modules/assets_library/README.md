@@ -35,7 +35,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@aws-sdk/client-s3` ^3
 - `@aws-sdk/s3-request-presigner` ^3
 - `@fastify/multipart` ^10
-- `@google-cloud/storage` ^7
+- `@google-cloud/storage` ^9
 - `@mikro-orm/core` ^7.2.11
 - `@mikro-orm/decorators` ^7.2.11
 - `@mikro-orm/migrations` ^7.2.11

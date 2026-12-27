@@ -114,7 +114,7 @@ export async function registerTaskCollaborationRoutes(
   app.get<{ Params: { id: string } }>(
     `${API}/:id/comments`,
     { preHandler: requireAdmin('tasks:read') },
-    async (request) => ({ data: await comments.list(request.params.id) }),
+    async (request) => ({ data: await comments.list(request.params.id, await request.responseLanguage()) }),
   );
 
   app.post<{ Params: { id: string } }>(
@@ -122,7 +122,7 @@ export async function registerTaskCollaborationRoutes(
     { preHandler: requireAdmin('tasks:read'), schema: { body: CreateTaskCommentBodySchema } },
     async (request, reply) => {
       const body = CreateTaskCommentBodySchema.parse(request.body);
-      const comment = await comments.add(request.params.id, body.body);
+      const comment = await comments.add(request.params.id, body.body, {}, await request.responseLanguage());
       reply.code(201);
       return { data: comment };
     },
@@ -133,7 +133,8 @@ export async function registerTaskCollaborationRoutes(
     { preHandler: requireAdmin('tasks:read'), schema: { body: UpdateTaskCommentBodySchema } },
     async (request) => {
       const body = UpdateTaskCommentBodySchema.parse(request.body);
-      return { data: await comments.update(request.params.id, request.params.commentId, body.body) };
+      const language = await request.responseLanguage();
+      return { data: await comments.update(request.params.id, request.params.commentId, body.body, language) };
     },
   );
 
@@ -149,7 +150,7 @@ export async function registerTaskCollaborationRoutes(
   app.get<{ Params: { id: string } }>(
     `${API}/:id/attachments`,
     { preHandler: requireAdmin('tasks:read') },
-    async (request) => ({ data: await attachments.list(request.params.id) }),
+    async (request) => ({ data: await attachments.list(request.params.id, await request.responseLanguage()) }),
   );
 
   app.post<{ Params: { id: string } }>(
@@ -160,7 +161,7 @@ export async function registerTaskCollaborationRoutes(
     },
     async (request, reply) => {
       const body = CreateTaskAttachmentBodySchema.parse(request.body);
-      const { attachment, created } = await attachments.add(request.params.id, body.assetId);
+      const { attachment, created } = await attachments.add(request.params.id, body.assetId, await request.responseLanguage());
       // 200, not 201, for a file the Task already had: nothing was created.
       reply.code(created ? 201 : 200);
       return { data: attachment };
@@ -209,7 +210,7 @@ export async function registerTaskCollaborationRoutes(
           filename: file.filename || 'attachment',
           declaredMime: file.mimetype || 'application/octet-stream',
           bytes,
-        });
+        }, await request.responseLanguage());
         reply.code(201);
         return { data: attachment };
       },

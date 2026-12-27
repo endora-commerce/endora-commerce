@@ -192,6 +192,12 @@ export type SubscriberConsentRecord = z.infer<typeof subscriberConsentRecordSche
 
 export const subscriberDetailSchema = subscriberSummarySchema.extend({
   customerAccountId: z.string().uuid().nullable(),
+  /**
+   * Another account has verified the address, and the subscriber is still to be
+   * given to it; `null` when none has. Its id is `null` for a reader who does
+   * not reach that account.
+   */
+  verifiedBy: z.object({ customerAccountId: z.string().uuid().nullable() }).nullable(),
   customFields: z.record(z.string(), customFieldValueSchema),
   confirmedAt: z.string().datetime().nullable(),
   unsubscribedAt: z.string().datetime().nullable(),
@@ -657,8 +663,8 @@ export interface NewsletterSendMessage {
 
 export interface NewsletterSendProvider {
   /**
-   * Has to end or time out well within 15 minutes. That is how long a campaign
-   * keeps a recipient for one run; after it another run sends the e-mail again,
+   * Has to end or time out well within 15 minutes. That is how long one run
+   * keeps a recipient to itself; after it another run sends the e-mail again,
    * and the result of this one is not written.
    */
   send(msg: NewsletterSendMessage): Promise<{ providerMessageId?: string }>;

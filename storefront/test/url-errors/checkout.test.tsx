@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
+import type { CheckoutPayer } from '@endora-commerce/contracts';
 import type { CartSummary } from '../../lib/api/cart';
 import type { DeliveryMethodSummary, PaymentMethodSummary } from '../../lib/api/methods';
 import type { OrderTotalPreview } from '../../lib/api/orders';
@@ -26,7 +27,9 @@ let displayMode = 'net_only';
 let cart: CartSummary;
 let deliveryMethods: DeliveryMethodSummary[];
 let paymentMethods: PaymentMethodSummary[];
-let previewReply: (deliveryMethodId: string) => Response | Promise<Response>;
+let checkoutPayers: CheckoutPayer[];
+let payerPaymentMethods: PaymentMethodSummary[];
+let previewReply: (deliveryMethodId: string, paymentMethodId: string) => Response | Promise<Response>;
 let placementReply: (() => Response) | null;
 let retry: { opened: boolean; nextAction: { kind: string } } = { opened: true, nextAction: { kind: 'none' } };
 
@@ -56,10 +59,11 @@ vi.mock('../../lib/api/organization', () => ({
   createAddress: async () => ({ id: 'a1' }),
 }));
 // `specs/182-related-payers/` — no related payers: the checkout without a *Paid by* choice.
-vi.mock('../../lib/api/related-payers', () => ({ listCheckoutPayers: async () => [] }));
+vi.mock('../../lib/api/related-payers', () => ({ listCheckoutPayers: async () => checkoutPayers }));
 vi.mock('../../lib/api/methods', () => ({
   listDeliveryMethods: async () => methodsAvailable ? deliveryMethods : [],
   listPaymentMethods: async () => methodsAvailable ? paymentMethods : [],
+  listPaymentMethodsForPayer: async () => payerPaymentMethods,
 }));
 vi.mock('../../lib/api/pricing', () => ({ PRICING_UNAVAILABLE: 'pricing_unavailable', getProductDisplayMode: async () => ({ displayMode }) }));
 vi.mock('../../lib/api/dictionary', () => ({ listCountries: async () => [] }));
@@ -130,7 +134,7 @@ const fetchBackend = vi.fn(async (url: string | URL | Request, init?: RequestIni
   const path = new URL(String(url)).pathname;
   const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
   requests.push({ path, method: init?.method, body });
-  if (path === previewPath && init?.method === 'POST') return previewReply(String(body.deliveryMethodId));
+  if (path === previewPath && init?.method === 'POST') return previewReply(String(body.deliveryMethodId), String(body.paymentMethodId));
   if (path === placementPath && init?.method === 'POST') {
     if (placementReply) return placementReply();
     if (failure instanceof StorefrontApiError) return refusal(failure.code, failure.details, failure.status, failure.message);
@@ -160,6 +164,8 @@ beforeEach(() => {
   cart = basket();
   deliveryMethods = [delivery('delivery-1', 'PLN')];
   paymentMethods = [{ id: 'payment-1', code: 'transfer', name: { 'en-US': 'Transfer' }, kind: 'bank_transfer', status: 'active', adapter: 'bank_transfer', additionalPrice: 0, rendererKey: null }];
+  checkoutPayers = [];
+  payerPaymentMethods = [];
   previewReply = () => okPreview();
   placementReply = null;
   requests.length = 0;
@@ -193,14 +199,14 @@ const copy = [
     several: /(?:different|multiple|several) currencies|more than one currency/i, cartChanged: 'Your cart changed while you were ordering', changed: 'The prices in your cart have changed',
     offDefault: /(?:cannot|can[’']t) (?:be )?order(?:ed)?\b[^.!]*\b(?:shop|store)[^.!]*\bcurrent currency/i,
     seller: /contact (?:the|your) seller/i, tryAgain: 'Try again', backToCart: 'Back to cart',
-    subtotal: 'Subtotal', netTotal: 'Net total', placeOrder: 'Place order' },
+    subtotal: 'Products net', netTotal: 'Net total', placeOrder: 'Place order' },
   { language: 'pl-PL', delivery: /wybierz\b[^.!]*metodę dostawy\b[^.!]*\bPLN/i,
     chooseDelivery: /(?:wybierz|zmień)\b[^.!]*metodę dostawy/i,
     previewFallback: 'Wybrana metoda dostawy nie odpowiada już walucie koszyka',
     several: /(?:różnych|wielu|kilku) walutach|więcej niż jednej walucie/i, cartChanged: 'Twój koszyk zmienił się w trakcie składania zamówienia', changed: 'Ceny w Twoim koszyku uległy zmianie',
     offDefault: /nie (?:można|możesz)\b[^.!]*(?:zamówić|złożyć zamówienia)[^.!]*\b(?:aktualnej|obecnej|bieżącej) walucie sklepu/i,
     seller: /skontaktuj się ze? sprzedawcą/i, tryAgain: 'Spróbuj ponownie', backToCart: 'Wróć do koszyka',
-    subtotal: 'Suma częściowa', netTotal: 'Razem netto', placeOrder: 'Złóż zamówienie' },
+    subtotal: 'Produkty netto', netTotal: 'Razem netto', placeOrder: 'Złóż zamówienie' },
 ] as const;
 
 function expectLineGuidance(out: string, kind: (typeof lineRefusals)[number][0], words: (typeof copy)[number]) {
@@ -294,6 +300,60 @@ describe.each(copy)('checkout currency recovery ($language)', (words) => {
       expect.soft(recovered).toContain(pln(42.75));
       expect.soft(placeButton(host, words.placeOrder)?.disabled).toBe(false);
       expect.soft(placementRequests()).toEqual([]);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  it('drops a stale paid method, previews the free alternative and keeps delivery selected', async () => {
+    paymentMethods = [
+      { ...paymentMethods[0]!, additionalPrice: 5, currency: 'PLN' },
+      { ...paymentMethods[0]!, id: 'payment-2', code: 'free', name: { 'en-US': 'Free method' }, currency: null },
+    ];
+    previewReply = (_deliveryId, paymentId) => paymentId === 'payment-1'
+      ? refusal('ORDER_CURRENCY_MISMATCH', {
+          code: 'payment_surcharge_currency_mismatch', methodType: 'payment', orderCurrency: 'PLN',
+          paymentCurrency: 'EUR', lineCurrencies: ['PLN'],
+        }) : okPreview({ subtotal: 42.75, total: 42.75 });
+    const host = await checkoutMarkup();
+    expect(previewedDeliveryIds()).toEqual(['delivery-1', 'delivery-1']);
+    expect(requests.filter(({ path }) => path === previewPath).map(({ body }) => body.paymentMethodId))
+      .toEqual(['payment-1', 'payment-2']);
+    expect(host.querySelector('input[value="payment-1"]')).toBeNull();
+    expect(host.querySelector<HTMLInputElement>('input[value="payment-2"]')?.checked).toBe(true);
+    expect(host.querySelector<HTMLInputElement>('input[value="delivery-1"]')?.checked).toBe(true);
+    expect(checkoutDisplay(host)).toContain(pln(42.75));
+    expect(placeButton(host, words.placeOrder)?.disabled).toBe(false);
+    expect(placementRequests()).toEqual([]);
+  });
+
+  it('blocks with a payment notice when no compatible buyer method remains, then recovers with a payer', async () => {
+    paymentMethods = [{ ...paymentMethods[0]!, additionalPrice: 5, currency: 'PLN' }];
+    payerPaymentMethods = [{ ...paymentMethods[0]!, id: 'payer-free', additionalPrice: 0, currency: null }];
+    checkoutPayers = [{
+      payerOrganizationId: 'payer-1', name: 'Payer', taxId: 'PL1234567890', commercialTerms: 'buyer',
+      billingAddresses: [{ id: 'payer-billing', recipientName: 'Payer', street: 'Street 1',
+        city: 'City', postalCode: '00-001', country: 'PL', phone: null }],
+      paymentMethodIds: null, creditAvailable: null, creditCurrency: null,
+    }];
+    previewReply = (_deliveryId, paymentId) => paymentId === 'payment-1'
+      ? refusal('ORDER_CURRENCY_MISMATCH', {
+          code: 'payment_surcharge_currency_mismatch', methodType: 'payment', orderCurrency: 'PLN',
+          paymentCurrency: 'EUR', lineCurrencies: ['PLN'],
+        }) : okPreview();
+    const page = await checkoutPage();
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(page));
+      expect(placeButton(host, words.placeOrder)?.dataset.blocked).toBe('no-payment-method');
+      const payer = host.querySelector<HTMLSelectElement>('select[name="payerOrganizationId"]')!;
+      await act(async () => { payer.value = 'payer-1'; payer.dispatchEvent(new Event('change', { bubbles: true })); });
+      expect(host.querySelector<HTMLInputElement>('input[value="payer-free"]')?.checked).toBe(true);
+      expect(placeButton(host, words.placeOrder)?.disabled).toBe(false);
+      await act(async () => { payer.value = ''; payer.dispatchEvent(new Event('change', { bubbles: true })); });
+      expect(placeButton(host, words.placeOrder)?.dataset.blocked).toBe('no-payment-method');
     } finally {
       await act(async () => root.unmount());
       host.remove();
@@ -421,6 +481,7 @@ it.each([undefined, ...malformedMismatchDetails])('hides totals and keeps generi
   expect(out).toContain(copy[0].previewFallback);
   expect(out).not.toContain(untrustedDetail);
   expect(out).not.toContain('Subtotal');
+  expect(out).not.toContain('Products net');
   expect(out).not.toContain('Net total');
   expect(placeButton(host, 'Place order')?.disabled).toBe(true);
 });
@@ -452,6 +513,7 @@ it('keeps a newer delivery preview when an older selection finishes last', async
     expect(previewedDeliveryIds()).toEqual(['delivery-1', 'delivery-2']);
     expect(placeButton(host, 'Place order')?.disabled).toBe(true);
     expect(checkoutDisplay(host)).not.toContain('Subtotal');
+    expect(checkoutDisplay(host)).not.toContain('Products net');
 
     await act(async () => radio('delivery-3').click());
     expect(previewedDeliveryIds()).toEqual(['delivery-1', 'delivery-2', 'delivery-3']);
@@ -473,6 +535,7 @@ it('blocks checkout and hides stored totals when preview cannot confirm an order
   const host = await checkoutMarkup();
   expect(placeButton(host, 'Place order')?.disabled).toBe(true);
   expect(checkoutDisplay(host)).not.toContain('Subtotal');
+  expect(checkoutDisplay(host)).not.toContain('Products net');
   expect(checkoutDisplay(host)).not.toContain(backendSentence);
   expect(placementRequests()).toEqual([]);
 });
@@ -770,7 +833,7 @@ describe('currency refusals from the placement POST', () => {
     methodsAvailable = true;
     placementReply = orderPlaced;
     const host = await checkoutMarkup();
-    expect(visibleText(host.innerHTML)).toContain('Net total');
+    expect(visibleText(host.innerHTML)).toContain('Products net');
     expect(placeButton(host, 'Place order')?.disabled).toBe(false);
     expect(placementRequests()).toEqual([]);
     expect(await submitCheckout(await checkoutPage(), 'delivery-1')).toBe('/checkout/success?id=o1');

@@ -52,7 +52,7 @@ export function useQuotePairingScope(): void {
 
 /**
  * The pairing, or `null` when the caller may not read the quote (404 — `crm:read` without
- * `rfqs:handle`, or a quote outside their reach). Any other failure rejects.
+ * `rfqs:read` or `rfqs:handle`, or a quote outside their reach). Any other failure rejects.
  */
 export function readQuotePairing(quoteRequestId: string, signal?: AbortSignal): Promise<QuoteLedPairing | null> {
   const known = shared.get(quoteRequestId);

@@ -43,8 +43,8 @@ export function createInvoiceLanguagesResolver(
 
 /** The pair a stored document was issued in; one issued before the two languages is in Polish only. */
 export function storedLanguages(document: {
-  primaryLanguage?: string | null;
-  secondaryLanguage?: string | null;
+  primaryLanguage?: string | null | undefined;
+  secondaryLanguage?: string | null | undefined;
 }): InvoiceLanguages {
   return {
     primary: document.primaryLanguage ?? INVOICE_RENDER_LANGUAGE,
@@ -113,4 +113,9 @@ export function orderItemUnit(item: OrderItemRecord, languages: InvoiceLanguages
 export function paymentMethodName(order: OrderRecord, languages: InvoiceLanguages): NamePair | null {
   const method = order.paymentMethodSnapshot;
   return method?.name ? pairOf(method.name, nameIn(method.names, languages.primary), languages) : null;
+}
+
+/** Whether an invoice's line names the goods; a price reduction or a retained amount names them inside a sentence. */
+export function isGoodsLine(line: { quantity: string; lineKind?: string | null }): boolean {
+  return Number(line.quantity) !== 0 && (line.lineKind == null || line.lineKind === 'goods');
 }

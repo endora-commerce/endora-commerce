@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { InvoiceDetail } from '@endora-commerce/contracts';
+import type { DebitNote, InvoiceDetail } from '@endora-commerce/contracts';
 import { Order, OrderItem, Product } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
@@ -30,6 +30,7 @@ describe('invoices — two languages (#2556)', () => {
       ['invoices.numbering.invoice.pattern', 'FV2L {seq}/{YYYY}'],
       ['invoices.numbering.proforma.pattern', 'PF2L {seq}/{YYYY}'],
       ['invoices.numbering.correction.pattern', 'KOR2L {seq}/{YYYY}'],
+      ['invoices.numbering.debit_note.pattern', 'NK2L {seq}/{YYYY}'],
     ] as const) {
       await h.settings.adminService.setValueForSubset(key, ['inv-two-lang'], pattern, null, audit);
     }
@@ -42,6 +43,8 @@ describe('invoices — two languages (#2556)', () => {
     language?: string | null;
     /** `false`: an order placed before the names were kept for every language. */
     kept?: boolean;
+    /** 6.15 off the line, gross: 5.00 net (issue #926). */
+    discounted?: boolean;
   }
 
   /** A paid order of one product line, 3 × 10.00 net at 23 %, with a delivery of 10.00. */
@@ -68,7 +71,7 @@ describe('invoices — two languages (#2556)', () => {
         language: over.language === undefined ? 'en-US' : over.language,
         status: 'completed',
         paymentStatus: 'paid',
-        vatMethod: 'per_rate',
+        vatMethod: over.discounted ? 'per_rate_discount' : 'per_rate',
         deliveryAddress: { recipientName: 'A', street: 'S', city: 'C', postalCode: '00-000', country: 'PL' },
         billingAddress: {
           recipientName: 'Buyer',
@@ -89,10 +92,10 @@ describe('invoices — two languages (#2556)', () => {
           ...(kept ? { names: { 'pl-PL': 'Primary transfer', 'en-US': 'Bank transfer' } } : {}),
         },
         subtotal: '30.00',
-        taxTotal: '6.90',
+        taxTotal: over.discounted ? '5.75' : '6.90',
         deliveryTotal: '10.00',
-        discountTotal: '0.00',
-        total: '46.90',
+        discountTotal: over.discounted ? '6.15' : '0.00',
+        total: over.discounted ? '40.75' : '46.90',
         currency: 'PLN',
         placedAt: new Date(),
       });
@@ -107,6 +110,7 @@ describe('invoices — two languages (#2556)', () => {
         unitPrice: '10.00',
         taxRate: '0.2300',
         lineTotal: '36.90',
+        ...(over.discounted ? { discountAmount: '6.15', discountNet: '5.00' } : {}),
       });
       await em.persist(line).flush();
       return { orderId: order.id, itemId: line.id, productId: product.id };
@@ -126,7 +130,7 @@ describe('invoices — two languages (#2556)', () => {
   }
 
   /** Return one unit and refund it; the correction the settlement issued. */
-  async function correct(orderId: string, orderItemId: string): Promise<InvoiceDetail> {
+  async function correct(orderId: string, orderItemId: string, damages?: { reason: string }): Promise<InvoiceDetail> {
     const post = async (url: string, payload: Record<string, unknown> | undefined, cookies: Record<string, string>) => {
       const res = await h.app.inject({ method: 'POST', url, cookies, ...(payload ? { payload } : {}) });
       expect(res.statusCode, res.body).toBeLessThan(300);
@@ -145,7 +149,11 @@ describe('invoices — two languages (#2556)', () => {
       `${at}/settlement`,
       {
         resolutionType: 'refund',
-        lines: items.map((it) => ({ returnCaseItemId: it.id, approvedRefundAmount: it.defaultRefundAmount })),
+        lines: items.map((it) => ({
+          returnCaseItemId: it.id,
+          approvedRefundAmount: it.defaultRefundAmount - (damages ? 2 : 0),
+          ...(damages ? { deductionKind: 'damages', deductionReason: damages.reason } : {}),
+        })),
         refundPaymentMethodId: randomUUID(),
       },
       ADMIN_COOKIE,
@@ -225,6 +233,28 @@ describe('invoices — two languages (#2556)', () => {
     const { orderId } = await seedOrder({ language: null });
     const invoice = await issue(orderId);
     expect(invoice.secondaryLanguage).toMatch(/^en/);
+  });
+
+  it('a debit note is in the languages, and names the product, of the invoice it refers to (#3389)', async () => {
+    const { orderId, itemId } = await seedOrder();
+    await issue(orderId);
+    await sql(`update "orders" set "language" = 'pl-PL' where "id" = ?`, [orderId]);
+    await sql(`update "order_items" set "product_names" = '{"pl-PL":"Changed"}'::jsonb where "id" = ?`, [itemId]);
+    await correct(orderId, itemId, { reason: 'Scratched' });
+    const get = (url: string) => h.app.inject({ method: 'GET', url, cookies: ADMIN_COOKIE });
+    const [listed] = ((await get(`/api/v1/admin/debit-notes?filter[orderId]=${orderId}`)).json() as { data: Array<{ id: string }> }).data;
+    const note = ((await get(`/api/v1/admin/debit-notes/${listed!.id}`)).json() as { data: DebitNote }).data;
+    expect(note).toMatchObject({ primaryLanguage: 'pl-PL', secondaryLanguage: 'en-US', total: 2 });
+    expect(note.lines[0]!.name).toMatch(/^Odszkodowanie \(Scratched\) — zwrot .*: Primary drill$/);
+    expect(note.lines[0]!.secondaryName).toMatch(/^Damages \(Scratched\), return .*: Cordless drill$/);
+    const [stored] = (await sql(`select "issued_labels" as "labels" from "debit_notes" where "id" = ?`, [note.id])) as Array<{
+      labels: { primary: Record<string, string>; secondary: Record<string, string> };
+    }>;
+    expect(stored!.labels.primary['pdf.label.seller']).toBe('Sprzedawca');
+    expect(stored!.labels.secondary['debitNote.setOff']).toBe('Settled by set-off against the refund (return {rma} of {date})');
+    const pdf = await get(`/api/v1/admin/debit-notes/${note.id}/pdf`);
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
   });
 
   it('a correction of an invoice issued before the two languages stays in Polish only', async () => {
@@ -311,6 +341,18 @@ describe('invoices — two languages (#2556)', () => {
         [later.id],
       );
       expect(Number(size!.bytes)).toBeLessThan(4096);
+    });
+
+    it('the net discount’s column among them, in both languages (#926)', async () => {
+      const { orderId, itemId } = await seedOrder({ discounted: true });
+      const invoice = await issue(orderId);
+      expect(invoice.lines[0]).toMatchObject({ discountNet: 5, netValue: 25, secondaryName: 'Cordless drill' });
+      expect(invoice.lines.map((l) => l.lineKind)).not.toContain('discount');
+      const before = await printed(invoice.id);
+      expect(before.join(' ')).toMatch(/Rabat netto\s+Net discount/);
+      await override('pl', 'pdf.column.discountNet', 'Upust');
+      expect(await printed(invoice.id)).toEqual(before);
+      expect((await correct(orderId, itemId)).total).toBe(10.25);
     });
 
     it('and one without them reads the labels of today', async () => {

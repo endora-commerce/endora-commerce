@@ -206,9 +206,9 @@ describe('ReturnRefundReadService — a refused parcel (#2787)', () => {
   it('reports what a refused parcel gave back in rows of its own, flagged', async () => {
     const read = new ReturnRefundReadService(() => em);
     expect(await read.listReturnedQuantities(ORDER)).toEqual([
-      { orderItemId: 'A-line', quantity: 1, discount: '1.00', retained: '0.00' },
-      { orderItemId: 'A-line', quantity: 2, discount: '2.00', retained: '2.00', deliveryRefused: true },
-      { orderItemId: 'B-line', quantity: 1, discount: '0.00', retained: '0.00', deliveryRefused: true },
+      { orderItemId: 'A-line', quantity: 1, discount: '1.00', refund: '10.00', retained: '0.00' },
+      { orderItemId: 'A-line', quantity: 2, discount: '2.00', refund: '10.00', retained: '2.00', deliveryRefused: true },
+      { orderItemId: 'B-line', quantity: 1, discount: '0.00', refund: '10.00', retained: '0.00', deliveryRefused: true },
     ]);
   });
 
@@ -274,8 +274,8 @@ describe('ReturnRefundReadService — damages (#2787, PR 3)', () => {
   it('keeps only fees as retained, a legacy line counting as one', async () => {
     const read = new ReturnRefundReadService(() => em);
     expect(await read.listReturnedQuantities(ORDER)).toEqual([
-      { orderItemId: 'A-line', quantity: 2, discount: '0.00', retained: '2.00' },
-      { orderItemId: 'B-line', quantity: 2, discount: '0.00', retained: '2.00' },
+      { orderItemId: 'A-line', quantity: 2, discount: '0.00', refund: '20.00', retained: '2.00' },
+      { orderItemId: 'B-line', quantity: 2, discount: '0.00', refund: '20.00', retained: '2.00' },
     ]);
   });
 

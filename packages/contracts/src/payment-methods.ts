@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { uuidSchema } from './common.js';
 import { ModulePresenceSchema } from './modules.js';
 import { paymentMethodKindSchema, type PaymentMethodKind } from './payments.js';
-import { twoDecimalAmount } from './money-input.js';
+import { hasAtMostTwoDecimals, twoDecimalAmount } from './money-input.js';
 
 /**
  * Payment Method adapter framework (feature 034 — Metoda Płatności).
@@ -48,6 +48,7 @@ export const paymentMethodUpsertSchema = z.object({
   kind: paymentAdapterTypeSchema,
   adapter: z.string().min(1).max(64).optional(),
   additionalPrice: twoDecimalAmount(z.number().finite().nonnegative()).optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
   status: z.enum(['active', 'inactive']).optional(),
   statusOnPending: z.string().min(1).max(64).optional(),
   statusOnSuccess: z.string().min(1).max(64).optional(),
@@ -60,6 +61,16 @@ export const paymentMethodUpsertSchema = z.object({
    * those channels.
    */
   salesChannelIds: z.array(uuidSchema).optional(),
+}).superRefine((body, ctx) => {
+  // An omitted amount may belong to an existing paid method. The command
+  // validates a currency-only update against that saved amount.
+  if (body.additionalPrice === undefined) return;
+  const amount = body.additionalPrice;
+  // An over-precise amount already has its own localized HTTP refusal.
+  if (!hasAtMostTwoDecimals(amount)) return;
+  if (amount > 0 ? !body.currency : body.currency != null) {
+    ctx.addIssue({ code: 'custom', path: ['currency'], message: 'Currency is required only for a positive surcharge.' });
+  }
 });
 export type PaymentMethodUpsert = z.infer<typeof paymentMethodUpsertSchema>;
 
@@ -89,6 +100,7 @@ export const paymentMethodAdminSchema = z.object({
   name: paymentMethodNameSchema,
   status: z.enum(['active', 'inactive']),
   additionalPrice: z.number(),
+  currency: z.string().nullable().optional(),
   statusOnPending: z.string(),
   statusOnSuccess: z.string(),
   statusOnFailure: z.string(),
@@ -135,6 +147,7 @@ export const paymentMethodListItemSchema = z.object({
   kind: paymentAdapterTypeSchema,
   name: paymentMethodNameSchema,
   additionalPrice: z.number(),
+  currency: z.string().nullable().optional(),
   rendererKey: z.string().nullable(),
 });
 export type PaymentMethodListItem = z.infer<typeof paymentMethodListItemSchema>;
@@ -351,6 +364,8 @@ export interface PaymentMethodRecord {
   adapter: string;
   status: 'active' | 'inactive';
   additionalPrice: string;
+  /** Denomination of a positive surcharge; absent on legacy free-method providers. */
+  currency?: string | null;
   statusOnPending: string;
   statusOnSuccess: string;
   statusOnFailure: string;

@@ -530,12 +530,25 @@ from it only the files that no row of `return_case_attachments` still names.
   was left paid less what the kept goods are worth after the return (VAT per
   rate on the kept nets, less the discount they carry), so it can differ by a
   cent from the returned units' own value and the order's returns together still
-  refund exactly what was paid. Resolutions: refund (money), credit (tops up
+  refund exactly what was paid. A discount is taken off the line it was given on:
+  a line paid in full is refunded in full, a free one refunds nothing, and a
+  coupon on the whole order counts on each line in proportion to the units that
+  come back. On an order placed before discounts were on the order lines, which
+  products a discount came from is not on record, so a return keeps sharing the
+  order's discount by value. Resolutions: refund (money), credit (tops up
   the organization's `credit_limits` grant), replacement, or repair; a consumer
   withdrawal settles as a refund unless the consumer's consent to another
   resolution is on record (see *Consumer withdrawal*). For an order bought on a
-  credit limit and not paid yet, a credit, or a refund to that credit limit, first
-  lowers what is owed for the order (see *Credit limits*). A corrective
+  credit limit and not marked as paid, a credit or a refund first lowers what is
+  owed for the order. Only what the return is worth above that is paid out, or
+  raises the limit. The form shows both amounts, offers no payment method when
+  nothing is paid out, and never the credit limit itself, and the buyer's page
+  says the same once the case is settled. When the order is paid for between the
+  decision and the payout, nothing moves: the settlement is refused with
+  `RETURN_PAYOUT_MISMATCH` and the operator decides again with the new amounts.
+  Money withheld stays owed. While
+  `credit_limits` is switched off, neither resolution is possible: switch it on, or
+  mark the order as paid if it was (see *Credit limits*). A corrective
   invoice (`invoices` kind `correction`) is requested for money/credit settlements.
   An order that was never invoiced has no VAT document to correct, so none is
   issued: the settlement succeeds, the refund is recorded on the return case and
@@ -557,7 +570,9 @@ from it only the files that no row of `return_case_attachments` still names.
   correction, and the complaint gets none of its own for that line; its case
   shows the correction as issued with that document. On an order that was
   invoiced, a return's correction credits the returned goods and leaves on the
-  invoice the VAT per rate on the nets the buyer kept. The returned goods carry
+  invoice the VAT per rate on the nets the buyer kept. Where the invoice has the
+  discount on its lines, the goods are credited at the approved amount. Where it
+  has it on a line of its own, at 0 %, the returned goods carry
   their whole share of the order discount back, whatever amount was approved:
   the correction credits the goods at the approved amount plus that share and
   the share on the discount line, so a fee withheld stays at the goods' VAT
@@ -658,7 +673,7 @@ from it only the files that no row of `return_case_attachments` still names.
   return and every complaint are unchanged.
 
   On an invoiced order, the correction credits the delivery and the surcharge on
-  lines of their own, at the VAT rate the invoice charged them at (0 % today).
+  lines of their own, at the VAT rates the invoice charged them at.
   When everything came back and was refunded, the invoice nets to zero. On an
   order not invoiced yet, the invoice issued later charges the delivery and the
   surcharge in full, and the withdrawal's correction issued straight after it
@@ -981,6 +996,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_SETTLEMENT_UNFINISHED` | `409` | settling another case of the order, or changing the case or the workflow it needs, while a settlement is open | `reference`, `returnCaseId` |
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | the settlement route — the stored decision cannot be read | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
+| `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
 | `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route — what the request states about the case's refund (`refundMade`, `refundNotMade`) does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` or `future_date`), `returnCaseId`, and with `partly_reported` `amount`, `reported`, `currency` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled. With `code` `unconfirmed`, nothing confirms that no money moved, and the settlement stays open | `code`, `settlementState`, `failureReason` (the gateway's words), `providerDetails` |

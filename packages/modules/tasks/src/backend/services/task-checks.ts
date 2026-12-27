@@ -4,8 +4,10 @@ import {
   type AdminUserReadPort,
   type PermissionReadPort,
   type TaskContext,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { personNamer } from './person-name.js';
 import type { TaskContextRegistry } from './task-context-registry.js';
 import { taskAssigneeContextHidden, taskAssigneeInvalid, taskContextInvalid } from './task-errors.js';
 
@@ -59,7 +61,9 @@ export async function assertMayBeAssigned(
  * owner's `canSeeAs` answers yes — or the write is 422 `TASK_ASSIGNEE_INVALID`
  * naming the first who may not (spec, Edge Cases; issue #506, option A). A
  * Task in no context asks nothing. An owner that is not present vouches for
- * nobody, though a Task of one is hidden before this is reached. The HTTP
+ * nobody, though a Task of one is hidden before this is reached. Somebody
+ * without a name is named by the label every reader sees, never by their e-mail
+ * (issue #3464). The HTTP
  * routes only: see {@link assertMayBeAssigned} for why the write port does not.
  */
 export async function assertAssigneesSeeContext(
@@ -67,6 +71,8 @@ export async function assertAssigneesSeeContext(
   adminUsers: AdminUserReadPort,
   context: { contextType: string | null; contextId: string | null } | null,
   adminUserIds: readonly string[],
+  language: TranslationLanguage,
+  translate: (key: string, language: TranslationLanguage) => Promise<string>,
 ): Promise<void> {
   if (!context || context.contextType === null || context.contextId === null) return;
   const named = [...new Set(adminUserIds)];
@@ -76,7 +82,7 @@ export async function assertAssigneesSeeContext(
   for (const adminUserId of named) {
     if (await descriptor.canSeeAs(adminUserId, context.contextId)) continue;
     const [person] = await adminUsers.findByIds([adminUserId]);
-    const name = person ? `${person.firstName} ${person.lastName}`.trim() || person.email : adminUserId;
+    const name = person ? (await personNamer([person], language, translate))(person) : adminUserId;
     throw taskAssigneeContextHidden({ id: adminUserId, name });
   }
 }

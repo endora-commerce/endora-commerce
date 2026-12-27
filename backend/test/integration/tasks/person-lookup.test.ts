@@ -156,6 +156,43 @@ describe('tasks — the people the list is filtered by (#502)', () => {
     await h.em().nativeUpdate(AdminUser, { id: people.reader.adminUserId }, { preferredLanguage: null });
   });
 
+  it('names somebody without a name by that label wherever a task shows people (#3464)', async () => {
+    const nobody = people.nameless.adminUserId;
+    await h.em().nativeUpdate(AdminUser, { id: nobody }, { preferredLanguage: 'pl' });
+    const { cookies, adminUserId } = await seedCrmAdmin(h.em(), 'plk-unnamed', ['tasks:read', 'tasks:write']);
+    await rename({ cookies, adminUserId, undo: () => undefined }, { firstName: ' ', lastName: '' });
+    const task = await create(cookies, { assigneeIds: [nobody] });
+    const added = await call('POST', `/${task.id}/reminders`, cookies, { remindAt: '2031-01-01T08:00:00.000Z', recipientIds: [nobody] });
+    expect(added.statusCode, added.body).toBe(201);
+    const label = 'Administrator without a name';
+    expect(added.json()).toMatchObject({ data: { recipients: [{ name: label }], createdBy: { name: label } } });
+    const detail = TaskDetailResponseSchema.parse((await call('GET', `/${task.id}`, cookies)).json()).data;
+    expect(detail).toMatchObject({
+      assignees: [{ id: nobody, name: label }],
+      createdBy: { id: adminUserId, name: label },
+      reminders: [{ recipients: [{ name: label }], createdBy: { name: label } }],
+    });
+    for (const path of [`?assignee=${nobody}&creator=${adminUserId}`, `/board?assignee=${nobody}&creator=${adminUserId}`]) {
+      const response = await call('GET', path, cookies);
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.body).toContain(`"name":"${label}"`);
+      expect(response.body).not.toContain('@');
+    }
+    const comment = await call('POST', `/${task.id}/comments`, cookies, { body: `Ask [[admin_user:${nobody}]]` });
+    expect(comment.statusCode, comment.body).toBe(201);
+    expect(comment.json()).toMatchObject({ data: { author: { name: label }, references: [{ id: nobody, label }] } });
+    const history = await call('GET', `/${task.id}/history`, cookies);
+    expect(history.json()).toMatchObject({ data: expect.arrayContaining([expect.objectContaining({ actor: { kind: 'admin', id: adminUserId, name: label } })]) });
+    // In the reader's own language.
+    const thread = await call('GET', `/${task.id}/comments`, people.nameless.cookies);
+    expect(thread.json()).toMatchObject({ data: [{ author: { name: 'Administrator bez nazwy' }, references: [{ label: 'Administrator bez nazwy' }] }] });
+    const own = TaskDetailResponseSchema.parse((await call('GET', `/${task.id}`, people.nameless.cookies)).json()).data;
+    expect([own.assignees[0]?.name, own.createdBy?.name, own.reminders[0]?.createdBy?.name]).toEqual(
+      Array(3).fill('Administrator bez nazwy'),
+    );
+    await h.em().nativeUpdate(AdminUser, { id: nobody }, { preferredLanguage: null });
+  });
+
   it('answers twenty at most, in name order', async () => {
     const many: Person[] = [];
     for (let n = 0; n < 21; n += 1) {

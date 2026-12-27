@@ -150,7 +150,9 @@ by accident (OD-8). **It is a convenience of the admin panel, not access control
   **A host endpoint that receives that bag merges it** — an absent key is kept, never cleared — or
   it would erase the values the panel did not show;
 - a host create screen reads a `422` refusal into the panel's `fieldErrors` through the kit's
-  `customFieldErrorsOf`, never a copy of it.
+  `customFieldErrorsOf`, never a copy of it;
+- the catalog product editor and the products bulk edit honour a product attribute's level the
+  same way, sending only the cells the operator changed (issue #1336).
 
 **A `required` definition is `edit`** (SD-2): the administrator's validation re-checks every
 required field on every save, so a required field the panel does not let anybody fill would make

@@ -1552,6 +1552,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'that would know of an earlier attempt is switched off (tokens name it). New with the code: ' +
       'such a case was settled as if nothing had been paid or issued.',
   },
+  RETURN_PAYOUT_MISMATCH: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
+      'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
+  },
   RETURN_REFUND_STATEMENT_REFUSED: {
     to: 'returns',
     reason:
@@ -3614,6 +3620,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'for the category row lock or one of its key locks, held by another save of the same category ' +
       'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
       'key writer.',
+  },
+  PRODUCT_URL_KEYS_BUSY: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3268 for a product URL key write, or a product joining a sales channel, that ' +
+      'waited its 5 s for a channel, product or key lock another such write holds. The noun is a ' +
+      'product URL key, a `catalog` row; the one raise site is the product key writer.',
   },
   CATEGORY_NOT_FOUND: {
     to: 'catalog',

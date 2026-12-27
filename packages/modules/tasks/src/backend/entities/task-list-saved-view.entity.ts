@@ -3,22 +3,29 @@ import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 import { randomUUID } from 'crypto';
 
+/** The screen a view belongs to: the Tasks list and board, or *My Tasks* (issue #502). */
+export type TaskViewScreen = 'tasks' | 'mine';
+
 /**
- * A saved filter of the Tasks list (research R-13), the feature-147 model: an
- * administrator's own row, optionally shared. Unique per owner on
- * `lower(name)`, by an index the migration creates. A per-administrator row,
+ * A saved filter of the Tasks list or of *My Tasks* (research R-13), the
+ * feature-147 model: an administrator's own row, optionally shared. Unique per
+ * owner and screen on `lower(name)`, by an index the migration creates. A per-administrator row,
  * not tenant data.
  */
 @GlobalEntity()
 @Entity({ tableName: 'task_list_saved_views' })
 export class TaskListSavedView {
-  [OptionalProps]?: 'id' | 'shared' | 'filters' | 'sort' | 'visibleColumns' | 'createdAt' | 'updatedAt';
+  [OptionalProps]?: 'id' | 'screen' | 'shared' | 'filters' | 'sort' | 'visibleColumns' | 'createdAt' | 'updatedAt';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
 
   @Property({ type: 'uuid' })
   ownerAdminUserId!: string;
+
+  /** A database check holds it to {@link TaskViewScreen}. */
+  @Property({ type: 'string', length: 16 })
+  screen: TaskViewScreen = 'tasks';
 
   @Property({ type: 'string', length: 160 })
   name!: string;

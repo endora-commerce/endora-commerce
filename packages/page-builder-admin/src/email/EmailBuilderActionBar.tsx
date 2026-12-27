@@ -160,10 +160,13 @@ export function EmailBuilderActionBar({
   label,
   children,
   parentAction,
+  readOnly = false,
 }: {
   label?: string;
   children: ReactNode;
   parentAction: ReactNode;
+  /** Issue #3238 — a read-only pane offers no row layout actions. */
+  readOnly?: boolean;
 }): ReactElement {
   const target = useActionBarTarget();
   const selectedItem = usePageBuilderPuck((s) => s.selectedItem);
@@ -174,7 +177,7 @@ export function EmailBuilderActionBar({
       ? selectedItem.props.id
       : null;
   const rowId =
-    label !== undefined && label === rowLabel
+    !readOnly && label !== undefined && label === rowLabel
       ? (target?.type === 'transactional_emails.EmailRow' ? target.id : selectedRowId)
       : null;
 

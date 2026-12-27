@@ -168,7 +168,8 @@ export function OpportunityBoardPage(): ReactNode {
   const canWrite = hasPermission('crm:write');
   const canConfigure = hasPermission('crm:configure');
   const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
-  const canOpenQuotes = hasPermission('rfqs:handle');
+  // The quote's create screen asks for `rfqs:handle`; `rfqs:read` opens a quote, not a new one (issue #3238).
+  const canCreateQuotes = hasPermission('rfqs:handle');
   const noticeReason = useQuoteLedNoticeReason();
   const { address, update, setView } = useOpportunityAddress();
 
@@ -499,7 +500,7 @@ export function OpportunityBoardPage(): ReactNode {
                 </Link>
               </Button>
             ) : null}
-            {quoteLed && canOpenQuotes ? (
+            {quoteLed && canCreateQuotes ? (
               // Checkpoint B — in quote-led mode a sale starts with a quote: the primary action
               // is the quote's create screen (Fitts, Jakob: where "New" always was).
               <Button className="min-h-11 sm:min-h-9" asChild>

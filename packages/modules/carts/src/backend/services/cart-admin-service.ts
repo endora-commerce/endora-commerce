@@ -23,9 +23,7 @@ import { makeCartAdminRejectCommand } from '../commands/cart-decision.commands.j
 import type { CartSnapshot, PromotionApplication } from '@endora-commerce/contracts';
 import {
   cartLineAmount,
-  cartSubtotal,
-  cartTotalAfterDiscount,
-  cartTotalGross,
+  cartTotals,
   cartTotalsByCart,
 } from './cart-money.js';
 
@@ -266,7 +264,6 @@ export class CartAdminService {
     const products = await this.catalogProducts.findByIds(productIds);
     const productById = new Map(products.map((p) => [p.id, p]));
 
-    const subtotal = cartSubtotal(items);
     const currency = items[0]?.currency ?? 'PLN';
 
     // Feature 045 (T043) — compute the real discount for the detail view.
@@ -277,6 +274,7 @@ export class CartAdminService {
     // indistinguishable, and an administrator reading this panel would have
     // quoted a customer the undiscounted total as if it were the real one.
     let discountTotal = 0;
+    let lineDiscounts: number[] | undefined;
     // Issue #1396 — the rates the buyer's cart read charges, for the gross
     // total beside the net one; unwired, there is no gross to show.
     const typeOf = (productId: string) => productById.get(productId)?.type ?? ('simple' as const);
@@ -312,21 +310,17 @@ export class CartAdminService {
         salesChannelId: cart.salesChannelId ?? null,
       });
       discountTotal = application.discountTotal;
+      lineDiscounts = application.lineDiscounts;
     }
-    const total = cartTotalAfterDiscount(subtotal, discountTotal);
-    const totalGross =
-      items.length === 0
-        ? 0
-        : rateByType
-        ? cartTotalGross(
-            items.map((it) => ({
-              unitPrice: it.unitPrice,
-              quantity: it.quantity,
-              taxRate: rateByType.get(typeOf(it.productId)),
-            })),
-            discountTotal,
-          )
-        : null;
+    const { net: total, gross: totalGross } = cartTotals(
+      items.map((it) => ({
+        unitPrice: it.unitPrice,
+        quantity: it.quantity,
+        taxRate: rateByType?.get(typeOf(it.productId)),
+      })),
+      discountTotal,
+      lineDiscounts,
+    );
 
     return {
       data: {

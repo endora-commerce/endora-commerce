@@ -1,5 +1,5 @@
 import { type ActionConfigFor, type PromotionActionDefinition } from './types.js';
-import { compareUnitGross, expandUnits, unitsGross } from './util.js';
+import { compareUnitGross, expandUnits, unitWeights, unitsGross } from './util.js';
 
 /**
  * Buy X units of a specific product, get Y of that product free. For every
@@ -16,7 +16,11 @@ export const buyXUnitsYFreeAction: PromotionActionDefinition<ActionConfigFor<'bu
     const groupSize = config.buyUnits + config.freeUnits;
     const groups = Math.floor(units.length / groupSize);
     const freeCount = groups * config.freeUnits;
-    const delta = unitsGross(units.slice(0, freeCount));
-    return { discountSubtotalDelta: Math.min(delta, ctx.grossSubtotal), discountDeliveryDelta: 0 };
+    const free = units.slice(0, freeCount);
+    return {
+      discountSubtotalDelta: Math.min(unitsGross(free), ctx.grossSubtotal),
+      discountDeliveryDelta: 0,
+      lineWeights: unitWeights(free, ctx.lines.length),
+    };
   },
 };

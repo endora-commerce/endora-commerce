@@ -267,7 +267,9 @@ w stopce, przy rejestracji, na stronie konta albo przez operatora. Powiązanie p
 - podczas codziennego sprawdzenia newslettera, które wyszukuje pozostałych, na przykład tych, którzy
   zweryfikowali adres przy wyłączonym newsletterze. Przetwarza ich partiami. Subskrybent, którego
   powiązanie zostało odrzucone, bo organizacja konta jest właśnie scalana albo zabrania tego reguła
-  wdrożenia, trafia do logu, a następnego dnia próba jest ponawiana.
+  wdrożenia, trafia do logu, a następnego dnia próba jest ponawiana. Do tego czasu klient, który
+  zweryfikował adres, może już zarządzać subskrypcją, a strona subskrybenta w panelu administracyjnym
+  mówi o tym i prowadzi do tego konta.
 
 Gdy klient zmieni adres, subskrybent zostaje przy koncie, a newsletter nadal przychodzi na wcześniejszy
 adres, dopóki nie zweryfikuje go inne konto. Subskrybent przechodzi wtedy do tego konta, w tych samych
@@ -309,7 +311,8 @@ Każdy subskrybent w *Newsletter → Subskrybenci* otwiera stronę szczegółów
 rekordami zgód, od najnowszego: kod i rodzaj, treść taką, jaką pokazano (z odnośnikami), język, kiedy
 i przez którą powierzchnię zgodę wyrażono oraz kiedy ją wycofano. Subskrybent zapisany, zanim zgody
 zaczęto zapisywać osobno, pokazuje datę tamtej zgody i informację, że zapisano ją bez treści
-poszczególnych zgód; nic nie jest za niego dopisywane.
+poszczególnych zgód; nic nie jest za niego dopisywane. Strona podaje też konto klienta, do którego
+należy subskrybent.
 
 Filtr **Brak zgody** pokazuje subskrybentów bez obowiązującego rekordu wybranej zgody (nigdy
 niewyrażonej albo wycofanej). Eksport CSV stosuje ten sam filtr i po dotychczasowych ośmiu kolumnach
@@ -392,7 +395,9 @@ Wysyłka działa na kolejkach Redis/BullMQ:
   `messageId` (identyfikatorem rekordu wysyłki).
 - `newsletter.automation.step` — wykonuje krok; kroki `wait` planują następny krok jako **zadanie
   opóźnione** BullMQ. Przebieg sam się anuluje, gdy subskrybent wypisze się w trakcie sekwencji,
-  a gdy jego automatyzacja jest wstrzymana — czeka. Tempo ma ten sam limit co worker wysyłki.
+  a gdy jego automatyzacja jest wstrzymana — czeka. Wiadomość jest wysyłana, ponawiana i uznawana
+  za nieudaną tak jak w `newsletter.send`; subskrybent przechodzi dalej, gdy została wysłana albo
+  nie udała się po raz ostatni. Tempo ma ten sam limit co worker wysyłki.
 - `newsletter.automation.resume` — **Aktywuj** dodaje tu zadanie, a worker umieszcza w kolejce kroki
   wszystkich, którzy czekają w tej automatyzacji. Zadanie cykliczne co dziesięć minut umieszcza w kolejce
   kroki aktywnych automatyzacji, których zadania przepadły.
@@ -513,6 +518,8 @@ polu wyboru na zgodę, i wysyła kody zaznaczonych zgód razem z językiem stron
 - **Strona Newsletter na koncie** pokazuje je nad przyciskiem *Zapisz się*,
   wymagane jako wymagane. Odmowa wraca na stronę z błędem przy każdej
   brakującej zgodzie.
+  Menu konta w sklepie prowadzi do tej strony, gdy moduł jest włączony, a klient, który
+  zalogował się z niej, wraca na nią.
 - **Komponent formularza zapisu** pokazuje je pod polem e-mail, wymagane jako
   wymagane.
 - **Zgoda na newsletter w formularzu kontaktowym** (`cms.ContactForm`) pokazuje
@@ -633,7 +640,9 @@ wycofanych rekordów (`withdrawnConsentCount`), usunięcie — liczbę rekordów
 (`consentRecordCount`); nigdy treść ani język zgody. Zapis z formularza przy
 podwójnym potwierdzeniu ma znacznik `awaitingConfirmation`: jego kody mówią, o co proszono, a kody
 utrwalone podaje potwierdzenie. Powiązanie subskrybenta z kontem klienta to
-`newsletter_subscriber.link_account`; wpis mówi, że zmienił się właściciel, ale nie na kogo. Usunięcie subskrybentów zanonimizowanego konta
+`newsletter_subscriber.link_account`; wpis mówi, że zmienił się właściciel, ale nie na kogo. Zapis
+albo wypisanie, którego klient dokonuje na subskrybencie jeszcze niepowiązanym z jego kontem, ma
+znacznik `byAddressHolder`. Usunięcie subskrybentów zanonimizowanego konta
 klienta to jeden wpis, `newsletter_subscriber.erase_for_account`, zapisany przy koncie, z liczbą
 usuniętych subskrybentów i rekordów. Adres jest przy subskrybencie, powód przy subskrybencie i
 jego blokadzie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały zapisane.

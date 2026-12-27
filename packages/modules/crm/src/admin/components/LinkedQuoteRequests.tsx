@@ -33,8 +33,11 @@ const SEARCH_DEBOUNCE_MS = 250;
 /** The module that owns Quote Requests; its presence is the server's to say. */
 const QUOTE_REQUESTS_MODULE = 'quote_requests';
 
-/** The code the Quote Requests module reads a request with; linking one asks for it too. */
-const QUOTE_REQUESTS_READ = 'rfqs:handle';
+/**
+ * The code linking a Quote Request asks for. Reading one also accepts `rfqs:read` (issue #3238),
+ * which the server decides per link (`available`); linking stays on `rfqs:handle`.
+ */
+const QUOTE_REQUESTS_LINK = 'rfqs:handle';
 
 /**
  * A Quote Request status as a bundle key: `Created from admin` →
@@ -86,7 +89,7 @@ export function LinkedQuoteRequests(props: LinkedQuoteRequestsProps): ReactNode 
   const t = useTranslation('crm');
   const { isPresent } = useModulePresence();
   const { hasPermission } = useAuth();
-  const canLink = canWrite && hasPermission(QUOTE_REQUESTS_READ);
+  const canLink = canWrite && hasPermission(QUOTE_REQUESTS_LINK);
   const headingId = useId();
   const pickerId = useId();
   const [switchedOff, setSwitchedOff] = useState(false);

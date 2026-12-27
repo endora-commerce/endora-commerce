@@ -3169,6 +3169,15 @@
         }
       }
     },
+    "/api/v1/admin/customers/{id}/communication-consents": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/customers/{id}/custom-fields": {
       "patch": {
         "responses": {
@@ -5665,6 +5674,15 @@
         }
       }
     },
+    "/api/v1/admin/orders/{orderId}/deferred-invoice": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{orderId}/invoices": {
       "post": {
         "responses": {
@@ -5830,6 +5848,29 @@
     },
     "/api/v1/admin/organizations/{id}/addresses": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/organizations/{id}/addresses/{addressId}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "patch": {
         "responses": {
           "200": {
             "description": "OK"
@@ -6257,6 +6298,15 @@
       }
     },
     "/api/v1/admin/payment-methods/adapters": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payment-methods/currencies": {
       "get": {
         "responses": {
           "200": {
@@ -9367,6 +9417,15 @@
         }
       }
     },
+    "/api/v1/admin/tasks/lookups/context-filters": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/tasks/lookups/contexts": {
       "get": {
         "responses": {
@@ -9437,6 +9496,38 @@
     },
     "/api/v1/admin/tasks/mine": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tasks/mine/list-views": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tasks/mine/list-views/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "patch": {
         "responses": {
           "200": {
             "description": "OK"

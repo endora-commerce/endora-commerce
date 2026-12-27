@@ -57,7 +57,7 @@ export function PushNotificationsSection(
 
   return (
     <section aria-labelledby="push-section-heading" data-testid="pwa-push-section">
-      <h3 id="push-section-heading">{t('account.push.heading')}</h3>
+      <h2 id="push-section-heading">{t('account.push.heading')}</h2>
       <PushNotificationsToggle
         messages={{
           heading: t('account.push.device.heading'),
