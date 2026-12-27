@@ -187,7 +187,8 @@ describe('the English texts an earlier editor filled in (issue #3443)', () => {
     expect(clearButton()).toBeNull();
     const result = screen
       .getByText(/^12 texts cleared\. Save the template/)
-      .closest('[data-slot="alert"]');
+      .closest('[role="status"]');
+    expect(result).not.toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(result));
     expect(screen.getByTestId('unsaved-changes-hint').textContent).not.toBe('');
     expect(api.saveTemplateContent).not.toHaveBeenCalled();
