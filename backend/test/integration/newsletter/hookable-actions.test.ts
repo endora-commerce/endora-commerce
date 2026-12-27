@@ -208,7 +208,11 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
         seen: 'active',
       },
     ]);
-    expect(await auditActionsFor(subscriber.id)).toEqual(['newsletter_subscriber.subscribe', 'newsletter_subscriber.confirm']);
+    expect(await auditActionsFor(subscriber.id)).toEqual([
+      'newsletter_subscriber.subscribe',
+      'newsletter_subscriber.record_confirmation_expiry',
+      'newsletter_subscriber.confirm',
+    ]);
 
     const rows = await outboxRowsFor(subscriber.id);
     expect(rows).toEqual([
@@ -287,7 +291,10 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     const after = await db.em().findOneOrFail(NewsletterSubscriber, { id: subscriber.id });
     expect(after.status).toBe('pending');
     expect(after.confirmedAt ?? null).toBeNull();
-    expect(await auditActionsFor(subscriber.id)).toEqual(['newsletter_subscriber.subscribe']);
+    expect(await auditActionsFor(subscriber.id)).toEqual([
+      'newsletter_subscriber.subscribe',
+      'newsletter_subscriber.record_confirmation_expiry',
+    ]);
     expect((await outboxRowsFor(subscriber.id)).map((row) => row['action'])).toEqual(['newsletter_subscriber.subscribe']);
   });
 
@@ -302,7 +309,11 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
 
     expect(calls.before).toEqual([]);
     expect(await outboxRowsFor(subscriber.id)).toEqual([]);
-    expect(await auditActionsFor(subscriber.id)).toEqual(['newsletter_subscriber.subscribe', 'newsletter_subscriber.confirm']);
+    expect(await auditActionsFor(subscriber.id)).toEqual([
+      'newsletter_subscriber.subscribe',
+      'newsletter_subscriber.record_confirmation_expiry',
+      'newsletter_subscriber.confirm',
+    ]);
     expect(mailer.sent).toHaveLength(1);
   });
 });

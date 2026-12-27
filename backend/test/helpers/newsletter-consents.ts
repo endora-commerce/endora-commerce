@@ -9,6 +9,7 @@ import { NewsletterConsentCatalog } from '../../../packages/modules/newsletter/d
 import { NewsletterConfirmationEmail } from '../../../packages/modules/newsletter/dist/backend/services/confirmation-email.js';
 import type { NewsletterOptInService } from '../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterTokenHelper } from '../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
+import { newsletterTestCommandBus } from './newsletter-command-bus.js';
 import type { BackendServerHandle } from './test-server.js';
 
 /**
@@ -34,11 +35,12 @@ export async function followConfirmationLink(
 /** The confirmation e-mail of a `setupTestDb` suite; without a mailer it sends nothing. */
 export function newsletterConfirmationEmail(
   em: () => EntityManager,
-  optIn: Pick<NewsletterOptInService, 'confirmToken'>,
+  optIn: Pick<NewsletterOptInService, 'confirmTokenWithExpiry'>,
   mailer?: EmailMailerPort,
 ): NewsletterConfirmationEmail {
   return new NewsletterConfirmationEmail({
     emFactory: em,
+    commandBus: newsletterTestCommandBus(em),
     optIn,
     links: { confirm: (token) => `http://x/confirm?token=${token}` },
     ...(mailer ? { mailer } : {}),
