@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 // `dist`, not `src`: `NewsletterSubscriber` is a `@TransitivelyScoped` parent since feature 196
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
@@ -7,12 +8,13 @@ import type { z } from 'zod';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
-import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { GIVES_MARKETING_CONSENT, newsletterConfirmationEmail, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { SalesChannelMembershipService } from '../../../src/kernel/sales-channels/sales-channel-membership.service.js';
 import { EventBus } from '@endora-commerce/platform/events';
 import { makeDeleteConsentDefinitionCommand } from '../../../../packages/modules/newsletter/dist/backend/commands/consent-definition.commands.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
+import type { ConfirmationEmailJob, NewsletterConfirmationEmail } from '../../../../packages/modules/newsletter/dist/backend/services/confirmation-email.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
@@ -49,17 +51,10 @@ describe('newsletter subscribe/confirm (US1)', () => {
     service = new NewsletterSubscriberService({
       emFactory: () => db.em(),
       optIn,
-      // Feature 087 Group B / D-187 — the real read port, over this
-      // transaction's own `customer_accounts`. Every subscribe in this file is
-      // anonymous, so the port is never asked anything; wiring the real one
-      // rather than a stub is what keeps that a fact about the file instead of
-      // a fact about the stub.
+      // The real read port, over this transaction's own `customer_accounts`: no
+      // account has any address of this file, so every subscriber here is nobody's.
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
-      links: {
-        confirm: (t) => `http://x/confirm?token=${t}`,
-        unsubscribe: (t) => `http://x/unsubscribe?token=${t}`,
-      },
-      mailer,
+      confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn, mailer),
       commandBus: newsletterTestCommandBus(() => db.em()),
       ...newsletterConsentDeps(() => db.em()),
     });
@@ -67,6 +62,13 @@ describe('newsletter subscribe/confirm (US1)', () => {
   afterEach(async () => {
     await db.rollbackTx();
   });
+
+  /** Follows the link of the sign-up that waits. */
+  const followLink = async (email: string): Promise<{ ok: boolean }> => {
+    db.em().clear();
+    const { id, pendingSignup } = await db.em().findOneOrFail(NewsletterSubscriber, { email });
+    return service.confirm(id, pendingSignup?.id ?? null);
+  };
 
   it('double opt-in creates a pending subscriber and sends a confirmation email', async () => {
     settings.mode = 'double';
@@ -78,7 +80,7 @@ describe('newsletter subscribe/confirm (US1)', () => {
     const sub = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'a@example.com' });
     expect(sub.status).toBe('pending');
 
-    await service.confirm(sub.id);
+    await followLink('a@example.com');
     db.em().clear();
     const confirmed = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'a@example.com' });
     expect(confirmed.status).toBe('active');
@@ -152,6 +154,115 @@ describe('newsletter subscribe/confirm (US1)', () => {
       expect(await signUp('no-mail@example.com')).toEqual({ status: 'pending' });
       await vi.waitFor(() => expect(warn).toHaveBeenCalled());
       warn.mockRestore();
+    });
+  });
+
+  describe('the confirmation e-mail on its queue (issue #3155)', () => {
+    let jobs: ConfirmationEmailJob[];
+    let email: NewsletterConfirmationEmail;
+    let queued: NewsletterSubscriberService;
+    let enqueue: (job: ConfirmationEmailJob) => Promise<unknown>;
+
+    beforeEach(() => {
+      jobs = [];
+      enqueue = async (job) => jobs.push(job);
+      const optIn = new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('test-secret'));
+      email = newsletterConfirmationEmail(() => db.em(), optIn, mailer);
+      queued = new NewsletterSubscriberService({
+        emFactory: () => db.em(),
+        optIn,
+        customerAccounts: customerAccountPortsFor(() => db.em()).read,
+        confirmationEmail: email,
+        enqueueConfirmation: (job) => enqueue(job),
+        commandBus: newsletterTestCommandBus(() => db.em()),
+        ...newsletterConsentDeps(() => db.em()),
+      });
+    });
+
+    const signUp = async (address: string, tags?: string[]) => {
+      const before = jobs.length;
+      expect(await queued.signUp({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT, ...(tags ? { customFields: { note: tags.join() } } : {}) })).toEqual({ status: 'pending' });
+      await vi.waitFor(() => expect(jobs).toHaveLength(before + 1));
+      db.em().clear();
+      return jobs.at(-1)!;
+    };
+
+    it('queues ids and no address, sends nothing by itself, and sends the same link at every attempt', async () => {
+      const job = await signUp('queue-retry@example.com');
+      expect(mailer.sent).toHaveLength(0);
+      expect(JSON.stringify(job)).not.toContain('queue-retry');
+      expect(Object.keys(job).sort()).toEqual(['expiresAt', 'language', 'salesChannelId', 'signupId', 'subscriberId']);
+
+      const send = vi.spyOn(mailer, 'send').mockRejectedValueOnce(new Error('mail server down'));
+      await expect(email.deliver(job)).rejects.toThrow('the confirmation e-mail was not sent: Error');
+      const recordSent = vi.fn(async () => undefined);
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+      try {
+        expect(await email.deliver(job, { alreadySent: false, recordSent })).toEqual({ status: 'sent' });
+      } finally {
+        vi.useRealTimers();
+      }
+      const [refused, sent] = send.mock.calls.map(([message]) => message);
+      expect(sent).toEqual(refused);
+      expect(recordSent).toHaveBeenCalledTimes(1);
+      // The one sign-up is one of the address's five, however often it was tried.
+      expect((await db.em().findOneOrFail(NewsletterSubscriber, { id: job.subscriberId })).confirmationSends).toHaveLength(1);
+      expect(await email.deliver(job, { alreadySent: true, recordSent })).toEqual({ status: 'already_sent' });
+      expect(mailer.sent).toHaveLength(1);
+    });
+
+    it.each([
+      ['confirmed', async (job: ConfirmationEmailJob) => void (await queued.confirm(job.subscriberId, job.signupId))],
+      ['ended by an unsubscribe', async (job: ConfirmationEmailJob) => void (await queued.unsubscribe(job.subscriberId))],
+      ['of an address that bounced', async (_job: ConfirmationEmailJob, address: string) => queued.suppress(address, 'bounce')],
+      ['of a deleted subscriber', async (job: ConfirmationEmailJob) => void (await db.em().nativeDelete(NewsletterSubscriber, { id: job.subscriberId }))],
+    ])('sends nothing for a sign-up %s meanwhile', async (_name, meanwhile) => {
+      const address = 'queue-over@example.com';
+      const job = await signUp(address);
+      await meanwhile(job, address);
+      db.em().clear();
+      expect(await email.deliver(job)).toEqual({ status: 'not_due' });
+      expect(mailer.sent).toHaveLength(0);
+    });
+
+    it('sends the e-mail of the newer sign-up only, and none whose link has expired', async () => {
+      const older = await signUp('queue-newer@example.com');
+      const newer = await signUp('queue-newer@example.com', ['another']);
+      expect(newer.signupId).not.toBe(older.signupId);
+      expect(await email.deliver(older)).toEqual({ status: 'not_due' });
+      expect(await email.deliver({ ...newer, expiresAt: Math.floor(Date.now() / 1000) - 1 })).toEqual({ status: 'not_due' });
+      expect(await email.deliver(newer)).toEqual({ status: 'sent' });
+      expect(mailer.sent).toHaveLength(1);
+    });
+
+    it('names a refused e-mail by its code and status, never by its address, to the queue and in the log', async () => {
+      const job = await signUp('queue-secret@example.com');
+      const refusal = Object.assign(new Error('all recipients were rejected: 550 <queue-secret@example.com>'), { code: 'EENVELOPE', responseCode: 550 });
+      vi.spyOn(mailer, 'send').mockRejectedValue(refusal);
+      const kept = await email.deliver(job).catch((err: unknown) => err as Error);
+      expect(kept).toMatchObject({ message: 'the confirmation e-mail was not sent: Error, code EENVELOPE, SMTP status 550', permanent: true });
+      // Its message, stack and cause.
+      expect(inspect(kept)).not.toContain('queue-secret');
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        enqueue = async () => { throw new Error('queue refused'); };
+        await queued.signUp({ email: 'queue-secret-2@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+        await vi.waitFor(() => expect(inspect(warn.mock.calls)).toContain('SMTP status 550'));
+        expect(inspect(warn.mock.calls, { depth: null })).not.toContain('queue-secret');
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('sends the e-mail in place when the queue refuses the job, and waits for no queue', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      enqueue = async () => { throw new Error('queue refused'); };
+      await queued.subscribe({ email: 'queue-refused@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+      await vi.waitFor(() => expect(mailer.sent).toHaveLength(1));
+      warn.mockRestore();
+      enqueue = () => new Promise(() => {});
+      expect(await queued.subscribe({ email: 'queue-silent@example.com', salesChannelId: null, consents: GIVES_MARKETING_CONSENT })).toEqual({ status: 'pending' });
     });
   });
 
@@ -276,23 +387,51 @@ describe('newsletter subscribe/confirm (US1)', () => {
       expect((await subscriberRow(email)).consentAt).toEqual(all[1]!.granted_at);
     });
 
-    it('writes the records while pending under double opt-in; confirming changes neither them nor consentAt (FR-013)', async () => {
+    it('writes the records when the link is followed under double opt-in, with the time and the text of the sign-up (FR-013)', async () => {
       settings.mode = 'double';
       const email = 'd194@example.com';
+      const before = new Date();
       await service.subscribe({ email, salesChannelId: null, consents: { ...GIVES_MARKETING_CONSENT, language: 'pl-PL', source: 'cms-block' } });
+      const signedUp = new Date();
       const pending = await subscriberRow(email);
       expect(pending.status).toBe('pending');
-      const before = await records(email);
-      expect(before).toMatchObject([{ code: 'newsletter_marketing', language: 'pl-PL', source: 'cms-block', withdrawn_at: null }]);
-      expect(pending.consentAt).toEqual(before[0]!.granted_at);
+      expect(pending.consentAt ?? null).toBeNull();
+      expect(await records(email)).toEqual([]);
 
-      await service.confirm(pending.id);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(await followLink(email)).toEqual({ ok: true });
       const confirmed = await subscriberRow(email);
+      const written = await records(email);
       expect(confirmed.status).toBe('active');
-      expect(confirmed.confirmedAt).not.toBeNull();
-      expect(confirmed.consentAt).toEqual(before[0]!.granted_at);
-      expect(await records(email)).toEqual(before);
+      expect(confirmed.confirmedAt!.getTime()).toBeGreaterThan(signedUp.getTime());
+      expect(written).toMatchObject([{ code: 'newsletter_marketing', language: 'pl-PL', source: 'cms-block', withdrawn_at: null }]);
+      expect(confirmed.consentAt).toEqual(written[0]!.granted_at);
+      expect(written[0]!.granted_at.getTime()).toBeGreaterThanOrEqual(before.getTime());
+      expect(written[0]!.granted_at.getTime()).toBeLessThanOrEqual(signedUp.getTime());
     });
+
+    it.each(['pending', 'unsubscribed', 'deactivated'] as const)(
+      'records a confirmed consent of an address that was %s, also when its text is the one given before',
+      async (status) => {
+        settings.mode = 'double';
+        const email = `again-${status}@example.com`;
+        await service.subscribe({ email, salesChannelId: null, entry: 'operator', consents: { ...GIVES_MARKETING_CONSENT, source: 'admin' } });
+        const [first] = await records(email);
+        // `deactivated` keeps the first record in force, as `pending` does; an unsubscribe withdraws it.
+        if (status === 'unsubscribed') await service.unsubscribe((await subscriberRow(email)).id);
+        else await db.em().nativeUpdate(NewsletterSubscriber, { email }, { status });
+        db.em().clear();
+
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await service.signUp({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+        expect(await records(email)).toHaveLength(1);
+        expect(await followLink(email)).toEqual({ ok: true });
+        const written = await records(email);
+        expect(written.map((record) => record.source)).toEqual(['admin', GIVES_MARKETING_CONSENT.source]);
+        expect(written[1]!.granted_at.getTime()).toBeGreaterThan(first!.granted_at.getTime());
+        expect((await subscriberRow(email)).consentAt).toEqual(written[1]!.granted_at);
+      },
+    );
 
     it('stores the default-language text and language when the requested language has none', async () => {
       settings.mode = 'single';

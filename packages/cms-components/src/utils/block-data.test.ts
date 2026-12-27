@@ -10,6 +10,7 @@ import {
   formBlockDataRequest,
   newsletterConsentsDataRequest,
   resolveBlockData,
+  type BlockDataRequest,
   type BlockDataSource,
 } from './block-data.js';
 
@@ -105,6 +106,15 @@ describe('blockDataRequestOf — the catalogue kinds, as before', () => {
 
   it('declares nothing for a block that shows no catalogue data', () => {
     expect(blockDataRequestOf('cms.Heading', { text: 'Hello' })).toBeNull();
+  });
+});
+
+describe('a slug a document stored before the product\'s key changed (#3088)', () => {
+  const request: BlockDataRequest = { kind: 'products-by-slugs', slugs: ['old-drill', 'saw', 'drill'] };
+
+  it('finds the product under the stored slug, once, in the order of the block', async () => {
+    const data = await resolveBlockData([request], sourceOf({ fetchProductBySlug: async (slug) => product(slug === 'old-drill' ? 'drill' : slug) }));
+    expect((data[blockDataKey(request)] as CmsProductSummary[]).map((found) => found.slug)).toEqual(['drill', 'saw']);
   });
 });
 

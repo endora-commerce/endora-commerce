@@ -58,6 +58,7 @@ const WORKFLOW_PATH = '/api/v1/admin/tasks/workflow';
 const BOARD_PATH = '/api/v1/admin/tasks/board';
 const CARD_FIELDS_PATH = '/api/v1/admin/tasks/board/card-fields';
 const VIEWS_PATH = '/api/v1/admin/tasks/list-views';
+const PEOPLE_PATH = '/api/v1/admin/tasks/lookups/people';
 const PREFERENCES_PATH = '/api/v1/admin/me/preferences';
 
 const UNAVAILABLE = taskSummary({
@@ -93,6 +94,26 @@ function board(): TaskBoard {
   };
 }
 
+const ANNA = { id: '00000000-0000-4000-8000-0000000000b1', name: 'Anna Nowak' };
+const PIOTR = { id: '00000000-0000-4000-8000-0000000000b2', name: 'Piotr Lis' };
+const NOBODY_ID = '00000000-0000-4000-8000-0000000000b9';
+
+/** The people lookup as the server answers it: by name, or the named ids it knows. */
+const answerPeople = (query: URLSearchParams): Promise<unknown> => {
+  const asked = query.getAll('id');
+  const q = (query.get('q') ?? '').toLowerCase();
+  return Promise.resolve({
+    data: [ANNA, PIOTR].filter((who) => (asked.length > 0 ? asked.includes(who.id) : who.name.toLowerCase().includes(q))),
+  });
+};
+let peopleAnswer = answerPeople;
+
+/** Open a person filter and choose one row of its list. */
+async function choose(label: string, option: string): Promise<void> {
+  await userEvent.click(screen.getByLabelText(label, { selector: 'input' }));
+  await userEvent.click(await screen.findByRole('option', { name: option }));
+}
+
 let listAnswer: (path: string) => unknown = () => ({ items: [taskSummary(), UNAVAILABLE], nextCursor: null });
 
 beforeEach(() => {
@@ -100,6 +121,7 @@ beforeEach(() => {
   getSpy.mockReset();
   patchSpy.mockReset();
   postSpy.mockReset();
+  peopleAnswer = answerPeople;
   listAnswer = () => ({ items: [taskSummary(), UNAVAILABLE], nextCursor: null });
   getSpy.mockImplementation((path: string) => {
     if (path === WORKFLOW_PATH) return Promise.resolve({ data: workflow() });
@@ -110,6 +132,7 @@ beforeEach(() => {
     if (path.startsWith(BOARD_PATH)) return Promise.resolve({ data: board() });
     if (path.startsWith(`${LIST_PATH}/priorities`)) return Promise.resolve({ data: [] });
     if (path.startsWith(`${LIST_PATH}/tags`)) return Promise.resolve({ data: [] });
+    if (path.startsWith(PEOPLE_PATH)) return peopleAnswer(new URLSearchParams(path.split('?')[1] ?? ''));
     if (path.startsWith(`${LIST_PATH}/custom-field-filters`)) return Promise.resolve({ data: [] });
     if (path === LIST_PATH || path.startsWith(`${LIST_PATH}?`)) return Promise.resolve(listAnswer(path));
     return Promise.reject(new Error(`unexpected GET ${path}`));
@@ -186,8 +209,10 @@ describe('TasksPage — the list', () => {
     renderTasks(<TasksPage />, { path: '/tasks', pattern: '/tasks' });
     await screen.findByText('Order the racking');
     await userEvent.click(moreFilters());
+    // A column header is named *Priority* too, and sorts (issue #502).
+    const filters = screen.getByRole('search', { name: en('filter.toolbar') });
     for (const name of [en('filter.priority'), en('filter.tags')]) {
-      const trigger = screen.getByRole('button', { name });
+      const trigger = within(filters).getByRole('button', { name });
       expect(trigger).not.toHaveAttribute('aria-label');
       expect(document.getElementById(trigger.getAttribute('aria-labelledby') ?? '')?.textContent).toBe(name);
     }
@@ -207,12 +232,12 @@ describe('TasksPage — the list', () => {
     await screen.findByRole('option', { name: STATUS.done.name });
     await userEvent.selectOptions(screen.getByLabelText(en('list.filter.status')), 'done');
     await waitFor(() => expect(lastListQuery().getAll('status')).toEqual(['done']));
-    await userEvent.selectOptions(screen.getByLabelText(en('list.filter.assignee')), 'me');
+    await choose(en('list.filter.assignee'), en('list.filter.assigneeMe'));
     await waitFor(() => expect(lastListQuery().getAll('assignee')).toEqual(['me']));
     await userEvent.click(moreFilters());
     await userEvent.selectOptions(screen.getByLabelText(en('filter.statusCategory')), 'closed');
     await waitFor(() => expect(lastListQuery().getAll('statusCategory')).toEqual(['done', 'cancelled']));
-    await userEvent.selectOptions(screen.getByLabelText(en('filter.creator')), 'me');
+    await choose(en('filter.creator'), en('filter.creator.me'));
     await waitFor(() => expect(lastListQuery().get('creator')).toBe('me'));
     await userEvent.selectOptions(screen.getByLabelText(en('filter.hierarchy')), 'subtasks');
     await waitFor(() => expect(lastListQuery().get('isSubtask')).toBe('true'));
@@ -253,6 +278,23 @@ describe('TasksPage — the list', () => {
     });
     await userEvent.selectOptions(screen.getByLabelText(en('list.sort.label')), 'priority:desc');
     await waitFor(() => expect(lastListQuery().get('sort')).toBe('priority'));
+  });
+
+  it('sorts by a column header, the same sort the control and the address carry (issue #502)', async () => {
+    renderTasks(<TasksPage />, { path: '/tasks', pattern: '/tasks' });
+    await screen.findByText('Order the racking');
+    const head = (key: string) => screen.getByRole('columnheader', { name: en(key) });
+    await userEvent.click(within(head('list.col.due')).getByRole('button'));
+    await waitFor(() => expect(lastListQuery().get('sort')).toBe('due'));
+    expect(lastListQuery().get('dir')).toBe('asc');
+    expect(head('list.col.due')).toHaveAttribute('aria-sort', 'ascending');
+    expect(screen.getByLabelText(en('list.sort.label'))).toHaveValue('due:asc');
+    await userEvent.click(within(head('list.col.due')).getByRole('button'));
+    await waitFor(() => expect(lastListQuery().get('dir')).toBe('desc'));
+    // The people, tags and records of a Task have no order the server sorts by.
+    for (const key of ['list.col.assignee', 'list.col.tags', 'list.col.context']) {
+      expect(within(head(key)).queryByRole('button')).toBeNull();
+    }
   });
 
   it('pages forward with the cursor the server answered, and back', async () => {
@@ -344,11 +386,13 @@ describe('TasksPage — the filter bar (#512, #1505, Hick’s law)', () => {
 
   it('counts the filters it hides that are in use, so a collapsed bar never hides that the list is narrowed', async () => {
     renderTasks(<TasksPage />, {
-      path: '/tasks?priority=high&tagId=00000000-0000-4000-8000-0000000000a1&creator=me&status=done',
+      path: '/tasks?priority=high&tagId=00000000-0000-4000-8000-0000000000a1&creator=me&status=done&parentId=00000000-0000-4000-8000-0000000000a2',
       pattern: '/tasks',
     });
     await screen.findByText('Order the racking');
-    expect(screen.getByRole('button', { name: 'More filters (3)' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'More filters (4)' })).toHaveAttribute('aria-expanded', 'false');
+    // Narrowed to one record, mostly by a link: said above the list too.
+    expect(screen.getByText(en('filter.record'))).toBeInTheDocument();
   });
 
   it('clears every filter from the bar and returns focus to the search', async () => {
@@ -442,5 +486,81 @@ describe('TasksPage — saved views (FR-021)', () => {
     expect(await screen.findByText(en('views.stale', { count: 1 }))).toBeTruthy();
     expect(document.getElementById('tasks-views-notice')).toBe(region);
     expect(region?.textContent).toBe(en('views.stale', { count: 1 }));
+  });
+});
+
+describe('TasksPage — filtering by a person (issue #502)', () => {
+  const assignee = () => screen.getByLabelText<HTMLInputElement>(en('list.filter.assignee'), { selector: 'input' });
+
+  it('finds a person by name for a reader of Tasks, filters by them, and is cleared again', async () => {
+    renderTasks(<TasksPage />, { path: '/tasks', pattern: '/tasks', permissions: ['tasks:read'] });
+    await screen.findByText('Order the racking');
+    expect(assignee().placeholder).toBe(en('list.filter.assigneeAny'));
+    await userEvent.type(assignee(), 'piotr');
+    await waitFor(() => expect(screen.queryByRole('option', { name: en('list.filter.assigneeMe') })).toBeNull());
+    await userEvent.click(await screen.findByRole('option', { name: PIOTR.name }));
+    await waitFor(() => expect(lastListQuery().getAll('assignee')).toEqual([PIOTR.id]));
+    expect(assignee().value).toBe(PIOTR.name);
+    await userEvent.click(within(assignee().parentElement!).getByRole('button', { name: /clear/i }));
+    await waitFor(() => expect(lastListQuery().getAll('assignee')).toEqual([]));
+  });
+
+  it('filters by who created a Task', async () => {
+    renderTasks(<TasksPage />, { path: '/tasks', pattern: '/tasks' });
+    await screen.findByText('Order the racking');
+    await userEvent.click(moreFilters());
+    await choose(en('filter.creator'), ANNA.name);
+    await waitFor(() => expect(lastListQuery().get('creator')).toBe(ANNA.id));
+  });
+
+  it('names everybody a link or a saved view filters by, and says when somebody is unknown', async () => {
+    renderTasks(<TasksPage />, { path: `/tasks?assignee=me&assignee=${ANNA.id}&assignee=${NOBODY_ID}`, pattern: '/tasks' });
+    await screen.findByText('Order the racking');
+    const names = [en('list.filter.assigneeMe'), ANNA.name, en('filter.personUnknown')].join(', ');
+    await waitFor(() => expect(assignee().value).toBe(names));
+    expect(lastListQuery().getAll('assignee')).toEqual(['me', ANNA.id, NOBODY_ID]);
+  });
+
+  it('names a person whose id the address writes in upper case, and asks for no malformed id', async () => {
+    const asked: string[][] = [];
+    peopleAnswer = (query) => {
+      asked.push(query.getAll('id'));
+      return answerPeople(query);
+    };
+    renderTasks(<TasksPage />, { path: `/tasks?assignee=${ANNA.id.toUpperCase()}&assignee=anna`, pattern: '/tasks' });
+    await waitFor(() => expect(assignee().value).toBe([ANNA.name, en('filter.personUnknown')].join(', ')));
+    expect(asked).toEqual([[ANNA.id]]);
+  });
+
+  it('calls nobody unknown because the names could not be read, and asks for them again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const failing = vi.fn(() => Promise.reject(new Error('down')));
+      peopleAnswer = failing;
+      renderTasks(<TasksPage />, { path: `/tasks?assignee=${ANNA.id}`, pattern: '/tasks' });
+      await waitFor(() => expect(failing).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(5_000);
+      await waitFor(() => expect(failing).toHaveBeenCalledTimes(2));
+      expect(assignee().value).not.toContain(en('filter.personUnknown'));
+      peopleAnswer = answerPeople;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await waitFor(() => expect(assignee().value).toBe(ANNA.name));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says that the people could not be loaded, and still offers Me and Unassigned', async () => {
+    peopleAnswer = () => Promise.reject(new Error('down'));
+    renderTasks(<TasksPage />, { path: '/tasks', pattern: '/tasks' });
+    await screen.findByText('Order the racking');
+    await userEvent.click(assignee());
+    // A row, but not a choice: it is read out instead of a count of results.
+    const list = await screen.findByRole('listbox');
+    expect(await within(list).findByText(en('filter.personError'))).toHaveAttribute('aria-disabled', 'true');
+    expect(within(list).getAllByRole('option')).toHaveLength(2);
+    expect(within(assignee().parentElement!.parentElement!).getByRole('status')).toHaveTextContent(en('filter.personError'));
+    await userEvent.click(screen.getByRole('option', { name: en('list.filter.assigneeNone') }));
+    await waitFor(() => expect(lastListQuery().getAll('assignee')).toEqual(['none']));
   });
 });

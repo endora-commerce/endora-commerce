@@ -36,7 +36,7 @@ export interface CatalogEvents extends Record<string, EventBase> {
   'product.updated.v1': EventBase & { productId: string; changedFields: string[] };
   'product.archived.v1': EventBase & { productId: string };
   /**
-   * `formerUrlKeys` (feature 163, T155 CACHE-1) — the redirect keys the deletion
+   * `formerUrlKeys` (feature 163, T155 CACHE-1) — the redirect keys and former Global keys the deletion
    * removed, so a subscriber dropping the product's cached pages can still name them.
    */
   'product.deleted.v1': EventBase & { productId: string; formerUrlKeys?: string[] };
@@ -118,6 +118,8 @@ export interface AdminProductListQuery {
    * It narrows the page, its total and `resolveProductIds`; the tab badges ignore it, as every other filter.
    */
   attributeFilters?: AdminProductAttributeFilters;
+  /** Issue #3088 — exactly the products these stored slugs mean: by the Global key, or by one they had before. */
+  slugs?: readonly string[];
 }
 
 /** Spec 208 (S8) — the bound of the list and total statements while an attribute filter is asked. */
@@ -176,6 +178,7 @@ import { Product } from '../entities/product.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
 import { allocateFreeSlug } from './url-key.service.js';
 import { currentCategorySlug } from './category-former-slugs.js';
+import { dropFormerProductSlugs, formerProductSlugs, productsByStoredSlugs } from './product-former-slugs.js';
 import { bumpScopeVersion } from './scoped-values-state.js';
 import { ProductVariant } from '../entities/product-variant.entity.js';
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
@@ -600,14 +603,6 @@ export class CatalogAdminService {
       throw err;
     }
 
-    // Feature 005 / FR-011 — bind to Default unless this product was
-    // already given memberships through some other path. Stays OUTSIDE the
-    // Command: the membership service writes on its own em, which cannot see
-    // the product row until the Command's transaction has committed.
-    if (this.salesChannelMembership) {
-      await this.salesChannelMembership.bindToDefaultIfEmpty('product', product.id);
-    }
-
     return product;
   }
 
@@ -669,6 +664,10 @@ export class CatalogAdminService {
         if (categoryIds.length > 0) {
           await this.#reconcileProductCategories(em, product.id, categoryIds);
         }
+        // Feature 005 / FR-011 — bind to Default unless this product was already given memberships
+        // through some other path. On this transaction (issue #3268): a wait for the channel that
+        // runs out leaves no product behind, so the client can send the same create again.
+        await this.salesChannelMembership?.bindToDefaultIfEmpty('product', product.id, { em });
         return {
           result: product,
           after: {
@@ -1282,8 +1281,7 @@ export class CatalogAdminService {
     // Feature 174 (FR-119, T151) — the copy is ONE Command: the product row, every catalog-owned
     // bridge and every scoped value at Global, Channel and Channel × language, empty overrides and
     // inherit states included, commit or roll back together with the one audit entry. What other
-    // modules own runs through their own audited Commands after it (the channel memberships, the
-    // warehouse thresholds): a Command cannot nest inside another's transaction. URL keys are never
+    // modules own runs through their own audited Commands after it (the warehouse thresholds): a Command cannot nest inside another's transaction. URL keys are never
     // copied beyond the fresh Global key, and status is reset at every scope (163 Q1-d).
     const dupId = randomUUID();
     // `specs/193-admin-form-extensions/` T110 (D-300.35, D-300.50) — the duplicate is a scoped
@@ -1356,6 +1354,9 @@ export class CatalogAdminService {
         [dupId, source.id],
       )) as Array<{ id: string }>;
       ({ categoryIds: copiedCategoryIds, scopes: copiedScopes } = await this.#copiedValues(cem, dupId));
+      // The channel assortment, through the kernel's membership service (issue #185, Principles XII
+      // and XIII): each membership is audited. On this transaction, as the create's (issue #3268).
+      await this.salesChannelMembership?.copyMemberships('product', source.id, dupId, { em: cem });
       return {
         result: created,
         before: null,
@@ -1368,16 +1369,6 @@ export class CatalogAdminService {
         },
       };
     }, undefined, (result) => productDuplicateHookData(result, copiedCategoryIds, copiedScopes));
-
-    // The channel assortment, through the kernel's membership service (issue
-    // #185). This was an `insert … select` against the bridge table, which is
-    // Principle XII's accessor clause and Principle XIII in one statement: the
-    // bridge was written directly and not one of the memberships the duplicate
-    // gained was audited. `copyMemberships` adds them one audited call at a
-    // time.
-    if (this.salesChannelMembership) {
-      await this.salesChannelMembership.copyMemberships('product', source.id, dup.id);
-    }
 
     // Per-(product, warehouse) low-stock thresholds, so the duplicate inherits
     // the source's alerting profile. `inventory`'s rows and `inventory`'s
@@ -1972,13 +1963,14 @@ export class CatalogAdminService {
           key: row.key,
         }));
         if (urlRedirects.length > 0) await em.nativeDelete(ProductUrlRedirect, { productId: id });
+        const formerSlugs = await dropFormerProductSlugs(em, id);
         product.deletedAt = new Date();
         // Issue #693 — the variants are deleted with their product, at the same instant, so
         // their SKUs are freed with the product's: uniqueness holds among live rows only.
         await em.nativeUpdate(ProductVariant, { parentProductId: id, deletedAt: null }, { deletedAt: product.deletedAt });
         await em.flush();
         return {
-          result: { id: product.id, formerUrlKeys: urlRedirects.map((row) => row.key) },
+          result: { id: product.id, formerUrlKeys: [...new Set([...urlRedirects.map((row) => row.key), ...formerSlugs])] },
           before: { ...stateBefore, urlRedirects },
           after: {
             ...stateBefore,
@@ -2088,6 +2080,11 @@ export class CatalogAdminService {
 
   // --- Read methods (admin lists / detail) --------------------------------
 
+  /** Issue #3088 — the Global keys these products had before, by product id. */
+  async formerSlugs(productIds: readonly string[]): Promise<Map<string, string[]>> {
+    return formerProductSlugs(this.emFactory(), productIds);
+  }
+
   /**
    * Spec 202 (FR-030, FR-031, R-7) — a narrowed `scope` puts `product_visibility_rules`'
    * predicate inside both statements (the page and its `total`) and the tab badges, so paging
@@ -2119,6 +2116,7 @@ export class CatalogAdminService {
       options.categoryId !== undefined ||
       options.salesChannelId !== undefined ||
       options.stock !== undefined ||
+      options.slugs !== undefined ||
       hasAttributeFilters(options) ||
       visible !== null;
 
@@ -2141,6 +2139,7 @@ export class CatalogAdminService {
         options.salesChannelId === undefined &&
         options.stock === undefined &&
         options.type === undefined &&
+        options.slugs === undefined &&
         // Spec 208 — the badges ignore the attribute filter, so its total is never theirs.
         !hasAttributeFilters(options);
       const badgeRows = visibilityOnly ? await this.#productListCountRows(em, visible) : null;
@@ -2360,6 +2359,11 @@ export class CatalogAdminService {
       const needle = `%${escapeLikePattern(trimmedQ.toLowerCase())}%`;
       where.push('(LOWER("sku") LIKE ? or LOWER("slug") LIKE ? or LOWER("name"::text) LIKE ?)');
       params.push(needle, needle, needle);
+    }
+    if (options.slugs) {
+      const stored = productsByStoredSlugs(options.slugs);
+      where.push(stored.sql);
+      params.push(...stored.params);
     }
     if (attributeClause) {
       where.push(attributeClause.sql);

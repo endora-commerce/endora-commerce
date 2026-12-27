@@ -27,7 +27,7 @@
  * `domain/transition-effects.ts`, rather than whether a port is asked.
  */
 export function mayHoldCreditLimitReservation(order: {
-  paymentMethodSnapshot?: { kind?: string } | null;
+  paymentMethodSnapshot?: { kind?: string } | null | undefined;
 }): boolean {
   return order.paymentMethodSnapshot?.kind === 'credit_limit';
 }

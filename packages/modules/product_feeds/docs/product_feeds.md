@@ -290,16 +290,25 @@ saved, and the message names the field that is wrong, for example "The hour must
 - a value outside its field's range;
 - a step of 0;
 - a range whose start is above its end, such as `5-1`;
-- a day of the month that none of the chosen months has, such as `30 2` (30 February). With a day
-  of the week the day of the month is only an alternative, so `0 0 31 4,6 1` runs on the Mondays of
-  April and June. The scheduler reads a day of week that expands to eight values (`*`, `0-7`,
-  `1-7`, `*/1`) as every day, and then the day of the month decides alone; `0-6` is a restriction
-  like any other.
+- a value named twice in one field, such as `0,0`, `*/15,0`, `1-5,3` or `2,2`, which the scheduler
+  refuses. In the day of the week both 0 and 7 are Sunday, so `0,7` and `1-7,0` name it twice; a
+  range through 7 on its own, such as `0-7`, names each day once. With a single month the days it
+  does not have are left out first, so `30,30,1 2` is 1 February once;
+- a day of the month that none of the chosen months has, such as `30 2` (30 February), when the day
+  of the week is `*`. Any other day of the week is an alternative to the day of the month, so
+  `0 0 31 4,6 1` runs on the Mondays of April and June, `0 0 30 2 1` on the Mondays of February and
+  `0 0 31 4 0-7` every day of April.
 
 A feed saved before these schedules were refused may still hold one. It loads and lists as before
 and never runs on schedule. Its Settings tab shows the schedule as not valid, with the reason, and
 says that it never runs; you can save the rest of the feed without changing it. Choose a valid
-schedule to make the feed run again.
+schedule to make the feed run again. A schedule that names a value twice in one field ran until the
+platform moved to BullMQ 6 (0.118.0), which refuses it: its Settings tab names the field and says
+that the feed has stopped being generated on schedule. Save it without the repeat. The list of feeds
+shows *Schedule not valid* in the *Next run* column for every such feed, and each start of the
+platform writes the name of the feed to the log. The
+`product_feeds.taxonomy_fetch_cron` setting is read the same way: a stored value the scheduler
+refuses is replaced by the default schedule, and the log says so.
 
 - A tick that arrives while the previous run is still going is **skipped, with a reason** — never
   queued behind it. Skipped ticks appear greyed in the run list.
@@ -307,6 +316,26 @@ schedule to make the feed run again.
 - Disabling a feed stops both the schedule and the public URL.
 - Postgres is the source of truth for schedules; the queue is a derived index rebuilt at start, so a
   flushed Redis loses nothing.
+
+#### Choosing the time
+
+A feed changes only when it is generated. A product that is switched off, archived or taken off the
+channel stays in the published file until the next run, and in the channel until it fetches that
+file. So match the schedule to the channel's own fetch, which you find in the channel's settings:
+
+- **The channel fetches once a day:** generate shortly before the fetch, for example an hour. Leave
+  more time than a run takes; the run list shows the duration. A feed generated just after the
+  fetch reaches the channel almost a day late.
+- **The channel fetches every hour, or you push the file to a partner:** generate every hour. With a
+  large catalogue, first check that a run takes much less than an hour.
+
+When a product must leave the feed at once, use **Generate now**: it publishes a new file without
+waiting for the schedule. The channel still shows the product until it fetches that file.
+
+**When the last product leaves a feed**, the run ends as `empty`, nothing new is published, and the
+previous file, with that product in it, **stays available at the link**. No notification is sent.
+If the feed is to stay without products, disable it: that stops the public URL. A file already
+delivered to a partner's server stays there, so remove it on their side.
 
 ### The link, and rotating it
 
@@ -614,8 +643,8 @@ message names the field that is wrong, in the operator's language. `details` car
 `field: "schedule.cron"`, `code` and, unless the expression is not five numeric fields,
 `cronField` (`minute`, `hour`, `dayOfMonth`, `month` or `dayOfWeek`). `code` is one of
 `invalid_cron_expression`, `<field>_out_of_range`, `<field>_step_below_one`,
-`<field>_range_reversed` (where `<field>` is `minute`, `hour`, `day_of_month`, `month` or
-`weekday`) and `date_never_occurs`. A `PATCH` that sends back the schedule a feed already holds,
+`<field>_range_reversed`, `<field>_value_repeated` (where `<field>` is `minute`, `hour`,
+`day_of_month`, `month` or `weekday`) and `date_never_occurs`. A `PATCH` that sends back the schedule a feed already holds,
 unchanged, is accepted even when that schedule can never run. Until issue #3271 these refusals were
 `400 VALIDATION_FAILED` with an English `schedule: …` text that named no field.
 

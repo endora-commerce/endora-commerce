@@ -48,7 +48,7 @@ function build(
     mayReadCustomFields: async () => mayReadCustomFields,
   } as never);
   const list = (limit = 50, cursor?: string) =>
-    withSystemScopeActingFor(ADMIN, 'test: task history', () => service.list(TASK, { limit, ...(cursor ? { cursor } : {}) }));
+    withSystemScopeActingFor(ADMIN, 'test: task history', () => service.list(TASK, { limit, ...(cursor ? { cursor } : {}) }, 'en'));
   return { list, execute };
 }
 

@@ -1,5 +1,8 @@
 import type { FederatedSignInErrorCode } from '@endora-commerce/contracts';
 
+/** The language of everything in this file, for `<html lang>` (issue #3458). */
+export const PREAUTH_LANGUAGE = 'en';
+
 /**
  * Copy for the screens that render **before** a session exists.
  *

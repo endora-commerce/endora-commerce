@@ -460,6 +460,43 @@ export interface ListingPriceOrderPort {
   pageDisplayMode(input: { context: ListingPriceViewerContext }): Promise<DisplayMode>;
 }
 
+/**
+ * Container name: `pricingService`. Owner: `price_lists`.
+ *
+ * The slice a listing narrowed by a **price range** asks for (issue #3437):
+ * whether a product's stored price for one viewer lies in the range, as a
+ * condition the caller places in its own statement, so the page, the count and
+ * the facets are cut from the matching products. `ListingPriceOrderPort` cannot
+ * give it: it answers ids in price order, and the listing's order is the caller's.
+ *
+ * What {@link ListingPriceOrderPort} says of visibility holds here: the condition
+ * may pass products the viewer must never see, and the caller's statement narrows
+ * them by its own predicates. A product whose price the viewer is not shown never
+ * passes.
+ *
+ * The stored prices follow a price change within a minute or so. A caller that
+ * renders a price checks the live one against the range.
+ *
+ * **Owner off:** fails closed, like {@link ListingPriceOrderPort}.
+ */
+export interface ListingPriceRangePort {
+  /**
+   * A boolean condition on one product, for the statement built right after this
+   * call. `sql` takes the caller's product id column (`p."id"`); `?` in it binds
+   * `params` in order. `null` while this viewer's prices are not stored yet: they
+   * are asked for, and the caller decides on live prices meanwhile.
+   */
+  productPricedWithinCondition(input: {
+    context: ListingPriceViewerContext;
+    /**
+     * Inclusive decimal bounds of the unit price at quantity 1, in the viewer's
+     * currency: of the net price, or with `grossAtRate` (a VAT rate as a fraction)
+     * of the gross one a card shows at that rate, `grossUnitPriceHalfUp`.
+     */
+    amountRange: { min?: string; max?: string; grossAtRate?: number };
+  }): Promise<{ sql: (productId: string) => string; params: string[] } | null>;
+}
+
 /** Who the ordering is resolved for — the rule dimensions, and nothing else. */
 export interface ListingPriceViewerContext {
   salesChannel: { id: string; defaultCurrency: string };

@@ -19,6 +19,7 @@ const COMMERCE_API_ERROR_KEYS = {
   CART_LINE_CAP_EXCEEDED: 'commerce.error.CART_LINE_CAP_EXCEEDED',
   CART_PRODUCT_QUOTE_ONLY: 'commerce.error.CART_PRODUCT_QUOTE_ONLY',
   CART_PRODUCT_UNPRICED: 'commerce.error.CART_PRODUCT_UNPRICED',
+  CART_PRODUCT_COMPOSITE: 'commerce.error.CART_PRODUCT_COMPOSITE',
   CART_QUANTITY_INVALID: 'commerce.error.CART_QUANTITY_INVALID',
   LINE_QUANTITY_EXCEEDED: 'commerce.error.LINE_QUANTITY_EXCEEDED',
   CART_PRICE_CHANGED: 'commerce.error.CART_PRICE_CHANGED',
@@ -37,6 +38,8 @@ const COMMERCE_API_ERROR_KEYS = {
   'ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected': 'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected',
   ORDER_DELIVERY_METHOD_UNAVAILABLE: 'commerce.error.ORDER_DELIVERY_METHOD_UNAVAILABLE',
   ORDER_CURRENCY_MISMATCH: 'commerce.error.ORDER_CURRENCY_MISMATCH',
+  'ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch':
+    'commerce.error.ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch',
   'ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_allowed_for_organization':
     'commerce.error.ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_allowed_for_organization',
   'ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_in_sales_channel':

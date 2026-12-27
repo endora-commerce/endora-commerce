@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  CUSTOMER_ACCOUNT_CREATED_EVENT,
   ERROR_CODES,
   type CustomerAccountMemberCommandPort,
 } from '@endora-commerce/contracts';
@@ -26,6 +27,11 @@ describe('organization.join_request.create — the registration origin (191 T034
   let accounts: CustomerAccountMemberCommandPort;
   const stamp = Date.now().toString().slice(-8);
   let seq = 0;
+  const announced: string[] = [];
+  let stopHearing: () => void = () => {};
+  const hear = (payload: unknown): void => {
+    announced.push((payload as { customerAccountId: string }).customerAccountId);
+  };
   const bus = () => (h.container.cradle as unknown as { commandBus: { run<T>(command: Command<T>): Promise<T> } }).commandBus;
   const sql = <T extends object[] = object[]>(query: string, params: unknown[] = []) =>
     h.em().fork().getConnection().execute(query, params) as Promise<T>;
@@ -36,7 +42,6 @@ describe('organization.join_request.create — the registration origin (191 T034
     taxId: string;
     email?: string;
     personalStatus?: 'active' | 'pending_verification';
-    events?: string[];
   }) {
     const email = options.email ?? `join-reg-${stamp}-${seq++}@example.test`;
     const account = await accounts.prepareCreate({
@@ -49,7 +54,6 @@ describe('organization.join_request.create — the registration origin (191 T034
     });
     const built = makeRegistrationJoinRequestCommand(
       {
-        events: { emit: (name: string) => void options.events?.push(name) } as never,
         settings: async () => ({ expiryDays: 14, dailyLimit: 20, timeZone: 'Europe/Warsaw' }),
         provisionCommand: (input) =>
           makeProvisionPersonalOrganizationCommand({ name: PersonalOrganizationService.personalName }, input, { child: true }),
@@ -86,16 +90,21 @@ describe('organization.join_request.create — the registration origin (191 T034
   beforeAll(async () => {
     h = await setupBackendServer();
     accounts = h.container.resolve<CustomerAccountMemberCommandPort>('customerAccountMemberCommandPort');
+    stopHearing = h.eventBus.on(CUSTOMER_ACCOUNT_CREATED_EVENT, hear);
+  });
+
+  beforeEach(() => {
+    announced.length = 0;
   });
 
   afterAll(async () => {
+    stopHearing();
     await teardownBackendServer(h);
   });
 
   it('writes the personal Organization, the account, the request and the token on one transaction', async () => {
     const company = await seedAdHocOrganization(h.em().fork(), `Join reg ${stamp} ${seq++}`);
-    const events: string[] = [];
-    const { built, accountId } = await command({ organizationId: company.id, taxId: company.taxId!, events, personalStatus: 'pending_verification' });
+    const { built, accountId } = await command({ organizationId: company.id, taxId: company.taxId!, personalStatus: 'pending_verification' });
 
     const result = await asSystem(() => bus().run(built));
 
@@ -119,7 +128,7 @@ describe('organization.join_request.create — the registration origin (191 T034
       language: 'pl',
     });
     expect(rows.tokens).toHaveLength(1);
-    expect(events).toContain('customer_account.created.v1');
+    expect(announced).toEqual([accountId]);
 
     // One entry for the request, one for the child account; the personal
     // Organization is recorded by the caller's entry (its child is `skipAudit`).
@@ -146,6 +155,25 @@ describe('organization.join_request.create — the registration origin (191 T034
     });
 
     expect(await rowsFor(second.accountId)).toEqual({ organizations: [], accounts: [], requests: [], tokens: [] });
+  });
+
+  it('announces no account when the registration fails after the account was written (#2654)', async () => {
+    const company = await seedAdHocOrganization(h.em().fork(), `Join reg ${stamp} ${seq++}`);
+    const { built, accountId } = await command({ organizationId: company.id, taxId: company.taxId! });
+    let written = 0;
+    const failsLate: typeof built = {
+      ...built,
+      run: async (ctx) => {
+        await built.run(ctx);
+        written = (await ctx.em.getConnection().execute('select 1 from customer_accounts where id = ?', [accountId], 'all', ctx.em.getTransactionContext())).length;
+        throw new Error('fails after the account');
+      },
+    };
+
+    await expect(asSystem(() => bus().run(failsLate))).rejects.toThrow('fails after the account');
+    expect(written, 'the account was written before the failure').toBe(1);
+    expect(await rowsFor(accountId)).toEqual({ organizations: [], accounts: [], requests: [], tokens: [] });
+    expect(announced).toEqual([]);
   });
 
   it.each([

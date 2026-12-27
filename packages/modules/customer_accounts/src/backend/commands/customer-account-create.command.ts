@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import {
+  CUSTOMER_ACCOUNT_CREATED_EVENT,
   ERROR_CODES,
   normalizeEmailAddress,
   type CustomerAccountCreateHookData,
   type CustomerAccountCreatePreparation,
+  type CustomerAccountCreatedEventV1,
   type CustomerAccountOutbox,
   type CustomerAccountRecord,
 } from '@endora-commerce/contracts';
@@ -41,6 +43,10 @@ import { accountCreatedAuditState, withBuyerSelfServiceCaller } from '../service
  * confirmed (`specs/conventions/audit-state.md`, D-288). Since issue #2470 it
  * also names, as `changedCustomFields`, the keys of the custom fields the
  * account was created with — never their values, and only when there are any.
+ *
+ * Issue #2654 — the Command announces `customer_account.created.v1` itself, once
+ * the transaction it belongs to has committed, so every way an account comes to
+ * exist is announced exactly once and no caller has to.
  *
  * Issue #2146 — a personal Organization belongs to the customer it was created
  * for (#1407). The Command asks `organizations`' rule first, on its own `em`, so
@@ -142,6 +148,15 @@ function makeCreateCustomerAccountCommand(
     ...(deps.buyerSelfService ? { buyerSelfService: deps.buyerSelfService } : {}),
     // `specs/193-admin-form-extensions/` FR-110: hookable, both phases.
     hookData: (record): CustomerAccountCreateHookData => ({ customerAccount: record }),
+    event: (record) => ({
+      eventName: CUSTOMER_ACCOUNT_CREATED_EVENT,
+      payload: {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        customerAccountId: record.id,
+        organizationId: input.organizationId,
+      } satisfies CustomerAccountCreatedEventV1,
+    }),
     outboxData: (record): CustomerAccountOutbox => ({
       customerAccountId: record.id,
       organizationId: record.organizationId,

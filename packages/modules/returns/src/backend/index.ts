@@ -26,10 +26,15 @@ import type {
   CorrectiveInvoicePort,
   DebitNotePort,
   CreditTopupPort,
+  CreditTopupReadPort,
+  IssuedCorrectionReadPort,
+  PaymentRefundRecordReadPort,
+  UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
   EmailMailerPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
@@ -56,13 +61,18 @@ import {
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
 import { ReturnEmailNotifier } from './services/return-email-notifier.js';
+import { SettlementAttempts } from './services/settlement-attempts.js';
+import { UnfinishedSettlementReadService } from './services/unfinished-settlement-read-service.js';
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
 import { ReturnStoredFileService } from './services/return-stored-file-service.js';
 import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
 import { createAwaitingFirstInvoiceReader, createFirstInvoiceReader, createVatInvoiceIssuerReader } from './services/order-invoiced.js';
 import {
+  createCaseLanguageResolver,
   createChannelLanguageResolver,
+  createLanguageStorefrontAddress,
+  type CaseLanguageResolver,
   createCustomerEmailResolver,
 } from './services/notification-context.js';
 import {
@@ -203,7 +213,9 @@ export interface ReturnsCradle {
   /** The deployment's storefront, for a channel without its own **Storefront URL**. */
   readonly storefrontBaseUrl: string;
   /** Where a customer's case page lives: `<origin of the case's channel>/returns/<id>` (R-5). */
-  readonly returnsStorefrontOrigin: (salesChannelId: string) => Promise<string>;
+  readonly returnsStorefrontOrigin: (salesChannelId: string, language: string) => Promise<string>;
+  /** The language of the messages to the person who filed a case (issue #3346). */
+  readonly returnsCaseLanguage: CaseLanguageResolver;
   readonly returnsNotificationProducer: ReturnsNotificationProducer;
   readonly returnsNotificationDispatch: ReturnsNotificationDispatch;
   readonly returnsNotificationProcessor: (job: ReturnsNotificationJobLike) => Promise<unknown>;
@@ -274,12 +286,12 @@ export function registerModule(ctx: ModuleContext): void {
           ),
           {
             getTransactionalEmailSender: () => cradle().transactionalEmailSenderAccessor(),
-            resolveLanguage: createChannelLanguageResolver(emFactory),
+            resolveLanguage: (rc) => cradle().returnsCaseLanguage(rc),
             // `specs/181-guest-complaints/` FR-044 — the guest twins carry the case's
             // current link, re-derived at send time.
-            guestTrackingUrl: async (rc, trackingVersion) =>
+            guestTrackingUrl: async (rc, trackingVersion, language) =>
               trackingUrlOf(
-                await cradle().returnsStorefrontOrigin(rc.salesChannelId),
+                await cradle().returnsStorefrontOrigin(rc.salesChannelId, language),
                 cradle().returnsGuestLinks.trackingToken(rc.id, trackingVersion),
               ),
           },
@@ -320,6 +332,18 @@ export function registerModule(ctx: ModuleContext): void {
           paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
           correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
           creditTopup: lazyPort<CreditTopupPort>(ctx, 'creditTopupPort'),
+          // Issue #2903 — what an unfinished settlement left behind, each
+          // owner asked only while it is present (`degrades-without`).
+          attempts: new SettlementAttempts({
+            isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+            isOff: (moduleId) => {
+              const state = effectiveState.presence(moduleId);
+              return state !== undefined && state.platformState !== 'not-installed' && !effectiveState.isPresent(moduleId);
+            },
+            refundRecords: lazyPort<PaymentRefundRecordReadPort>(ctx, 'paymentRefundRecordReadPort'),
+            creditTopups: lazyPort<CreditTopupReadPort>(ctx, 'creditTopupReadPort'),
+            issuedCorrections: lazyPort<IssuedCorrectionReadPort>(ctx, 'issuedCorrectionReadPort'),
+          }),
           // Issue #2754 — whether the order still waits for its first VAT invoice,
           // through `invoices`' published reader; asked only while that owner is present.
           awaitingFirstInvoice: createAwaitingFirstInvoiceReader({
@@ -385,19 +409,32 @@ export function registerModule(ctx: ModuleContext): void {
   // drives. Modelled on `forms`' notifications.
   ctx.di.register({
     returnsStorefrontOrigin: ctx
-      .asFunction(({ storefrontBaseUrl }: ReturnsCradle) => {
+      .asFunction(({ storefrontBaseUrl, emFactory }: ReturnsCradle) => {
         const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
-        return createStorefrontAddressResolver(
-          (salesChannelId) => settings.get('sales_channels.storefront_url', salesChannelId, z.string()),
-          storefrontBaseUrl,
+        return createLanguageStorefrontAddress(
+          emFactory,
+          createStorefrontAddressResolver(
+            (salesChannelId) => settings.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            storefrontBaseUrl,
+          ),
         );
       })
+      .singleton(),
+    returnsCaseLanguage: ctx
+      .asFunction(({ emFactory }: ReturnsCradle) =>
+        createCaseLanguageResolver({
+          emFactory,
+          orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          orderLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
+          accounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+        }),
+      )
       .singleton(),
     returnsNotificationProducer: ctx
       .asFunction(({ moduleQueueRedis }: ReturnsCradle) => createReturnsNotificationProducer(moduleQueueRedis))
       .singleton(),
     returnsNotificationDispatch: ctx
-      .asFunction(({ emFactory, returnsStorefrontOrigin, returnsGuestLinks }: ReturnsCradle) => {
+      .asFunction(({ emFactory, returnsStorefrontOrigin, returnsCaseLanguage, returnsGuestLinks }: ReturnsCradle) => {
         const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
         return new ReturnsNotificationDispatch({
           isPresent: () => effectiveState.isPresent('returns'),
@@ -406,6 +443,7 @@ export function registerModule(ctx: ModuleContext): void {
           customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           language: createChannelLanguageResolver(emFactory),
+          filerLanguage: returnsCaseLanguage,
           // The zone the filing date is shown in; an unknown value falls back to the
           // manifest default, as the return windows do.
           timeZone: async (salesChannelId) => {
@@ -613,6 +651,20 @@ export function registerModule(ctx: ModuleContext): void {
               isPresent: () => effectiveState.isPresent('invoices'),
               invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort'),
             }),
+          ),
+      )
+      .singleton(),
+  );
+
+  /** Issue #2903 — whether a settlement of an order was started and not finished; `invoices` asks before the first VAT invoice. */
+  ctx.di.providePort<UnfinishedSettlementReadPort>(
+    'unfinishedSettlementReadPort',
+    ctx
+      .asFunction(
+        ({ emFactory }: ReturnsCradle) =>
+          new UnfinishedSettlementReadService(
+            emFactory,
+            createReturnsTimeZoneResolver(lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort')),
           ),
       )
       .singleton(),

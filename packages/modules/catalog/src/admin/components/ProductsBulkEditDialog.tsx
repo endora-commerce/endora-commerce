@@ -1,3 +1,5 @@
+import type { BulkUpdateProductResult } from '@endora-commerce/contracts';
+import { bulkReasonText } from '../lib/bulk-outcome.js';
 import {
   useCallback,
   useEffect,
@@ -120,13 +122,7 @@ interface AttributeSetSummary {
   name: Record<string, string>;
 }
 
-interface BulkUpdateResultRow {
-  productId: string;
-  status: 'succeeded' | 'skipped' | 'failed';
-  reason?: string;
-  details?: { code?: string; message?: string; attribute?: string };
-  changedFields?: string[];
-}
+type BulkUpdateResultRow = BulkUpdateProductResult;
 
 interface BulkUpdateSyncData {
   bulkOperationId: string;
@@ -1199,7 +1195,7 @@ function BulkEditSummary(props: BulkEditSummaryProps): ReactNode {
     : null;
   const reasonText = (r: BulkUpdateResultRow): string => {
     if (r.status === 'succeeded') return t('productsList.bulkEdit.result.savedIncomplete');
-    return r.reason ? t(`productsList.bulkEdit.reason.${r.reason}`) : '';
+    return bulkReasonText(r, t);
   };
   return (
     <div className="flex flex-col gap-3">

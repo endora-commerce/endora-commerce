@@ -51,7 +51,7 @@ function fakeWorker(name = 'fixture-queue'): FakeWorker {
   const worker = {
     name,
     pause: vi.fn(async () => {}),
-    resume: vi.fn(),
+    resume: vi.fn(async () => {}),
     isPaused: vi.fn(() => false),
     processFn: async () => undefined,
     on: (event: string, handler: () => void) => {

@@ -8,6 +8,8 @@ import { randomUUID } from 'crypto';
  * the order is paid (releasedReason='invoice_paid') or cancelled
  * (releasedReason='order_cancelled') — both transitions flip status to
  * 'released' and the available amount on the parent CreditLimit grows back.
+ * A settled return lowers `amount` by what it credits (issue #3377); one that
+ * leaves nothing owed releases the row (releasedReason='returned').
  */
 @GlobalEntity()
 @Entity({ tableName: 'credit_limit_reservations' })
@@ -42,6 +44,7 @@ export class CreditLimitReservation {
   @Index()
   reservingOrganizationId!: string;
 
+  /** What is still owed for the order: its total at placement, less the returns settled since. */
   @Property({ type: 'decimal', precision: 14, scale: 2 })
   amount!: string;
 
@@ -56,7 +59,7 @@ export class CreditLimitReservation {
   releasedAt?: Date | null;
 
   @Property({ type: 'string', length: 32, nullable: true })
-  releasedReason?: 'invoice_paid' | 'order_cancelled' | 'admin_revocation' | null;
+  releasedReason?: 'invoice_paid' | 'order_cancelled' | 'admin_revocation' | 'returned' | null;
 
   @Property({ type: 'datetime', onCreate: () => new Date() })
   createdAt: Date = new Date();

@@ -46,6 +46,7 @@ _Brak._
 
 | Kod | Nazwa | Typ |
 | --- | --- | --- |
+| `shipments.created_email_recipients` | Shipment e-mail recipients | `string_list` |
 | `shipments.enabled` | Shipments enabled | `boolean` |
 
 ## Tłumaczenia

@@ -666,7 +666,8 @@ describe('RuleForm (T065)', () => {
       const query = field('form.field.queryHandling');
       await waitFor(() => expect(query).toHaveAttribute('aria-invalid', 'true'));
       expect(descriptionOf(query)).toContain(k(`errors.URL_REDIRECT_SOURCE_INVALID.${reason}`));
-      expect(document.querySelector('details')).toHaveAttribute('open');
+      // An effect opens the section, after the render that marks the field.
+      await waitFor(() => expect(document.querySelector('details')).toHaveAttribute('open'));
       expect(field('form.field.source')).not.toHaveAttribute('aria-invalid', 'true');
     });
 

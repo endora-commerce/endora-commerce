@@ -69,6 +69,12 @@ interface TranslationContextValue {
    */
   ready: boolean;
   /**
+   * The language of the bundle on screen (issue #3458). It trails `language`
+   * while a flip's bundle is in flight, and stays behind when that fetch fails,
+   * because the previous texts stay too; `null` until a first bundle landed.
+   */
+  shownLanguage: TranslationLanguage | null;
+  /**
    * Translate a key under a module-scoped namespace (defaults to `core`), as
    * plain text. A key whose text has formatting tags answers its words with the
    * tags dropped (and warns once in development) — render it with `tRich`.
@@ -143,6 +149,9 @@ export function TranslationProvider(props: TranslationProviderProps): ReactNode 
     initialBundle ? language : null,
   );
   const [ready, setReady] = useState<boolean>(initialBundle !== undefined);
+  const [shownLanguage, setShownLanguage] = useState<TranslationLanguage | null>(
+    initialBundle ? language : null,
+  );
 
   // Fetch the requested-language bundle whenever the language prop flips
   // (or on first mount when no initialBundle was supplied).
@@ -154,6 +163,7 @@ export function TranslationProvider(props: TranslationProviderProps): ReactNode 
         const res: GetBundlesResponse = await getBundles(language);
         if (cancelled) return;
         setBundle(res.bundles);
+        setShownLanguage(language);
         setReady(true);
         lastFetchedRef.current = language;
         // Pre-fetch EN once for cross-language fallback (FR-013) — only
@@ -270,8 +280,8 @@ export function TranslationProvider(props: TranslationProviderProps): ReactNode 
   );
 
   const value = useMemo<TranslationContextValue>(
-    () => ({ language, bundle, fallbackBundle, ready, t, tPlural, tRich }),
-    [language, bundle, fallbackBundle, ready, t, tPlural, tRich],
+    () => ({ language, bundle, fallbackBundle, ready, shownLanguage, t, tPlural, tRich }),
+    [language, bundle, fallbackBundle, ready, shownLanguage, t, tPlural, tRich],
   );
 
   return (

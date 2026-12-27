@@ -1,6 +1,7 @@
-import { Queue, UnrecoverableError, Worker } from 'bullmq';
+import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { ModuleDisabledError, enterSystemScope } from '@endora-commerce/platform/kernel';
+import { enterSystemScope } from '@endora-commerce/platform/kernel';
+import { emailJobError } from './email-job-error.js';
 import type { EmailVerificationDelivery, EmailVerificationJob } from '../services/email-verification-delivery.js';
 
 /**
@@ -75,8 +76,7 @@ export function emailVerificationProcessor(
           recordSent: () => job.updateProgress({ sent: true }),
         });
       } catch (err) {
-        if (err instanceof ModuleDisabledError) throw new UnrecoverableError(err.message);
-        throw err;
+        throw emailJobError(err);
       }
     });
 }
