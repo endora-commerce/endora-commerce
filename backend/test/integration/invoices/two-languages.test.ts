@@ -42,6 +42,8 @@ describe('invoices — two languages (#2556)', () => {
     language?: string | null;
     /** `false`: an order placed before the names were kept for every language. */
     kept?: boolean;
+    /** 6.15 off the line, gross: 5.00 net (issue #926). */
+    discounted?: boolean;
   }
 
   /** A paid order of one product line, 3 × 10.00 net at 23 %, with a delivery of 10.00. */
@@ -68,7 +70,7 @@ describe('invoices — two languages (#2556)', () => {
         language: over.language === undefined ? 'en-US' : over.language,
         status: 'completed',
         paymentStatus: 'paid',
-        vatMethod: 'per_rate',
+        vatMethod: over.discounted ? 'per_rate_discount' : 'per_rate',
         deliveryAddress: { recipientName: 'A', street: 'S', city: 'C', postalCode: '00-000', country: 'PL' },
         billingAddress: {
           recipientName: 'Buyer',
@@ -89,10 +91,10 @@ describe('invoices — two languages (#2556)', () => {
           ...(kept ? { names: { 'pl-PL': 'Primary transfer', 'en-US': 'Bank transfer' } } : {}),
         },
         subtotal: '30.00',
-        taxTotal: '6.90',
+        taxTotal: over.discounted ? '5.75' : '6.90',
         deliveryTotal: '10.00',
-        discountTotal: '0.00',
-        total: '46.90',
+        discountTotal: over.discounted ? '6.15' : '0.00',
+        total: over.discounted ? '40.75' : '46.90',
         currency: 'PLN',
         placedAt: new Date(),
       });
@@ -107,6 +109,7 @@ describe('invoices — two languages (#2556)', () => {
         unitPrice: '10.00',
         taxRate: '0.2300',
         lineTotal: '36.90',
+        ...(over.discounted ? { discountAmount: '6.15', discountNet: '5.00' } : {}),
       });
       await em.persist(line).flush();
       return { orderId: order.id, itemId: line.id, productId: product.id };
@@ -311,6 +314,18 @@ describe('invoices — two languages (#2556)', () => {
         [later.id],
       );
       expect(Number(size!.bytes)).toBeLessThan(4096);
+    });
+
+    it('the net discount’s column among them, in both languages (#926)', async () => {
+      const { orderId, itemId } = await seedOrder({ discounted: true });
+      const invoice = await issue(orderId);
+      expect(invoice.lines[0]).toMatchObject({ discountNet: 5, netValue: 25, secondaryName: 'Cordless drill' });
+      expect(invoice.lines.map((l) => l.lineKind)).not.toContain('discount');
+      const before = await printed(invoice.id);
+      expect(before.join(' ')).toMatch(/Rabat netto\s+Net discount/);
+      await override('pl', 'pdf.column.discountNet', 'Upust');
+      expect(await printed(invoice.id)).toEqual(before);
+      expect((await correct(orderId, itemId)).total).toBe(10.25);
     });
 
     it('and one without them reads the labels of today', async () => {

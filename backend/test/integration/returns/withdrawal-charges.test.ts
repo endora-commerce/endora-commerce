@@ -99,6 +99,8 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
       nonReturnableLine?: boolean;
       /** Issue #904 — the delivery's parts per rate, as placement stores them now. Absent: charged without VAT. */
       chargeLines?: Array<{ kind: 'delivery' | 'payment_surcharge'; rate: string; gross: string; net: string }>;
+      /** The language it was placed in; its documents get it beside Polish. */
+      language?: string;
       /** The kettle's unit net, two of them at 23 %; 50.00 by default. */
       unitPrice?: string;
     } = {},
@@ -115,6 +117,7 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
       organizationId: business ? TEST_ORGANIZATION_ID : consumer.organizationId,
       placedByCustomerAccountId: business ? TEST_CUSTOMER_ID : consumer.id,
       salesChannelId: opts.channel ?? CH,
+      language: opts.language ?? null,
       status: 'completed',
       paymentStatus: 'paid',
       vatMethod: opts.chargeLines ? 'per_rate_charges' : 'per_rate',
@@ -384,6 +387,34 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
       ['0.2300', '100.00', '123.00', 'goods'],
       ['0.2300', '13.00', '15.99', 'delivery'],
     ]);
+  });
+
+  it('#904 — a delivery at two rates is listed and credited per rate, in both languages of the order', async () => {
+    const { orderId, item } = await seedOrder({
+      language: 'en-US',
+      delivery: '14.31',
+      chargeLines: [
+        { kind: 'delivery', rate: '0.23', gross: '12.15', net: '9.88' },
+        { kind: 'delivery', rate: '0.08', gross: '2.16', net: '2.00' },
+      ],
+    });
+    expect((await issueInvoice(orderId)).statusCode).toBe(201);
+    const rc = await openCase(orderId, [{ orderItemId: item, quantity: 2 }]);
+    expect((await settle(rc.id)).totalRefundAmount).toBe(137.31);
+    const { original, correction, lines } = await documentsOf(orderId);
+    expect([correction.netTotal, correction.taxTotal, correction.total]).toEqual([original.netTotal, original.taxTotal, original.total]);
+    expect(lines).toEqual([
+      ['0.2300', '100.00', '123.00', 'goods'],
+      ['0.2300', '9.88', '12.15', 'delivery'],
+      ['0.0800', '2.00', '2.16', 'delivery'],
+    ]);
+    const named = await h.em().fork().find(InvoiceLine, { invoiceId: { $in: [original.id, correction.id] }, lineKind: 'delivery' });
+    expect(named).toHaveLength(4);
+    for (const line of named) {
+      expect(line.name).toMatch(/dostaw/i);
+      expect(line.secondaryName).toMatch(/delivery/i);
+      expect(line.secondaryUnit).toBe('svc');
+    }
   });
 
   it('#904 — a surcharge whose line rounds to another gross is still credited whole', async () => {
