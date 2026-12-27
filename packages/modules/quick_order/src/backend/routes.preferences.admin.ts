@@ -66,7 +66,7 @@ export async function registerQuickOrderPreferenceAdminRoutes(
       if (!(await canManagePreference(actor, { scope, scopeId }, targetCustomerOrgId))) {
         throw new HttpError(403, ERROR_CODES.FORBIDDEN, 'Not allowed to read these defaults.');
       }
-      return { data: await service.readRaw(scope, scopeId) };
+      return { data: await service.read(scope, scopeId) };
     },
   );
 

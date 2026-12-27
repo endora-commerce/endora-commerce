@@ -68,7 +68,7 @@ export interface QuoteRequestAdminSearchProviderDeps {
 
 /**
  * The Quote Request provider. Visibility is the quote request list's: the
- * `rfqs:handle` gate its route enforces, and its organization visibility
+ * `rfqs:read` or `rfqs:handle` gate its route enforces, and its organization visibility
  * (tenant scope, then the sales-representative rule for any role other than
  * the platform administrator) applied in the service's statement.
  */
@@ -80,7 +80,7 @@ export function createQuoteRequestAdminSearchProvider(
     moduleId: 'quote_requests',
     labelKey: 'adminSearch.group.label',
     icon: 'ClipboardList',
-    requiredPermission: 'rfqs:handle',
+    requiredPermission: ['rfqs:read', 'rfqs:handle'],
     weight: 200,
     fields: QUOTE_REQUEST_ADMIN_SEARCH_FIELDS,
     async search(query: AdminSearchProviderQuery) {

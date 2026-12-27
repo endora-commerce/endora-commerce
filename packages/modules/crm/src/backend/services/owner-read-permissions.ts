@@ -6,11 +6,18 @@ import { actingAdminUserId } from './opportunity-assignment-service.js';
 export const ORDERS_READ_PERMISSION = 'orders:read';
 
 /**
- * The permission `quote_requests` gates its admin list and detail with. That
- * module declares one code, the right to handle quotes, and reads are behind
- * it too — so it is what "may read a Quote Request" means.
+ * The codes `quote_requests` opens its admin list and detail with, either one
+ * enough (issue #3238): the read-only `rfqs:read` and `rfqs:handle` — so they
+ * are what "may read a Quote Request" means.
  */
-export const QUOTE_REQUESTS_READ_PERMISSION = 'rfqs:handle';
+export const QUOTE_REQUESTS_READ_PERMISSIONS = ['rfqs:read', 'rfqs:handle'] as const;
+
+/**
+ * The code every write of `quote_requests` asks for. Linking a Quote Request to
+ * an Opportunity, and the picker it chooses from, stay on it: a link is a change
+ * made about the request, not a read of it.
+ */
+export const QUOTE_REQUESTS_HANDLE_PERMISSION = 'rfqs:handle';
 
 /**
  * The permission `tasks` gates its admin reads with — what "may read a Task"
@@ -50,8 +57,10 @@ export type OwnerReadCheck = () => Promise<boolean>;
 export interface OwnerReadChecks {
   /** `orders:read` — an Order's number, status, total and currency. */
   orders: OwnerReadCheck;
-  /** `rfqs:handle` — a Quote Request's number, status and amount. */
+  /** `rfqs:read` or `rfqs:handle` — a Quote Request's number, status and amount. */
   quoteRequests: OwnerReadCheck;
+  /** `rfqs:handle` — linking a Quote Request, and offering one to link (issue #3238). */
+  linkQuoteRequests: OwnerReadCheck;
   /** `catalog:read` — a Product's name. */
   products: OwnerReadCheck;
   /** `tasks:read` — a Task's number and title. */
@@ -67,7 +76,8 @@ export interface OwnerReadChecks {
  * `crm:read` is not a permission to read it
  * (`specs/143-crm-sales-opportunities/research.md` N-R3, N-R13): the number,
  * status and total of an Order are rendered only for a caller who also holds
- * `orders:read`, those of a Quote Request for one who holds `rfqs:handle`, a
+ * `orders:read`, those of a Quote Request for one who holds `rfqs:read` or
+ * `rfqs:handle`, a
  * Task's for one who holds `tasks:read`, a Project's for one who holds
  * `projects:read`, and a Product's name for one who holds
  * `catalog:read`. Anybody else sees that a
@@ -77,18 +87,20 @@ export interface OwnerReadChecks {
  * Functions rather than literals at the composition site, as the notifier is
  * and for its reason: `check:port-catches` follows the port through the value.
  */
-export function createOwnerReadCheck(permissions: PermissionReadPort, permission: string): OwnerReadCheck {
+export function createOwnerReadCheck(permissions: PermissionReadPort, permission: string | readonly string[]): OwnerReadCheck {
+  const accepted: readonly string[] = typeof permission === 'string' ? [permission] : permission;
   return async () => {
     const adminUserId = actingAdminUserId();
     if (adminUserId === null) return true;
     const held = await permissions.listPermissions(adminUserId);
-    return held.includes('*') || held.includes(permission);
+    return held.includes('*') || accepted.some((code) => held.includes(code));
   };
 }
 
 /**
  * 403 for a caller who asks for something of a Quote Request without the code
- * that module reads one with.
+ * that module reads one with — or, handed {@link OwnerReadChecks.linkQuoteRequests},
+ * without the code linking one asks for.
  *
  * **Asked by a service, after `quote_requests`' presence is decided — never by
  * a `requireAdmin` on a route.** That module can be switched off, and while it
@@ -97,19 +109,22 @@ export function createOwnerReadCheck(permissions: PermissionReadPort, permission
  * the platform's foreign-gate sweep refuses (D-173). `orders` cannot be
  * switched off, so its code is asked on the route.
  */
-export async function assertMayReadQuoteRequests(check: OwnerReadCheck): Promise<void> {
+export async function assertMayReadQuoteRequests(check: OwnerReadCheck, purpose: 'read' | 'link' = 'read'): Promise<void> {
   if (await check()) return;
   throw new HttpError(
     403,
     ERROR_CODES.FORBIDDEN,
-    'This needs the permission to handle quote requests as well.',
+    purpose === 'link'
+      ? 'This needs the permission to handle quote requests as well.'
+      : 'This needs the permission to view or handle quote requests as well.',
   );
 }
 
 export function createOwnerReadChecks(permissions: PermissionReadPort): OwnerReadChecks {
   return {
     orders: createOwnerReadCheck(permissions, ORDERS_READ_PERMISSION),
-    quoteRequests: createOwnerReadCheck(permissions, QUOTE_REQUESTS_READ_PERMISSION),
+    quoteRequests: createOwnerReadCheck(permissions, QUOTE_REQUESTS_READ_PERMISSIONS),
+    linkQuoteRequests: createOwnerReadCheck(permissions, QUOTE_REQUESTS_HANDLE_PERMISSION),
     products: createOwnerReadCheck(permissions, CATALOG_READ_PERMISSION),
     tasks: createOwnerReadCheck(permissions, TASKS_READ_PERMISSION),
     projects: createOwnerReadCheck(permissions, PROJECTS_READ_PERMISSION),

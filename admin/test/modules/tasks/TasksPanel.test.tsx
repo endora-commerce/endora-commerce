@@ -110,7 +110,8 @@ describe('tasks contributes the Tasks panel', () => {
 
   for (const entry of ZONES) {
     it(`${entry.zone}: lists the linked Tasks with status, assignees and due date, and offers Add task`, async () => {
-      renderZone(entry);
+      // A Task started from a quote request is linked to it, which asks for rfqs:handle (issue #3238).
+      renderZone(entry, { permissions: ['tasks:read', 'tasks:write', 'rfqs:handle'] });
       const heading = await screen.findByRole('heading', { name: en('panel.title') });
       const panel = heading.closest('section') as HTMLElement;
       const first = await within(panel).findByRole('link', { name: /TSK-000001/ });
@@ -151,6 +152,16 @@ describe('tasks contributes the Tasks panel', () => {
     renderZone(ZONES[0]);
     expect(await screen.findByText(en('panel.empty'))).toBeInTheDocument();
     expect(screen.getByRole('link', { name: en('panel.add') })).toBeInTheDocument();
+  });
+
+  it('issue #3238 — on a quote request, offers no Add task without rfqs:handle: the new Task would be linked to it', async () => {
+    const quote = ZONES.find((entry) => entry.kind === 'quote_request')!;
+    renderZone(quote, { permissions: ['tasks:read', 'tasks:write', 'rfqs:read'] });
+    expect(await screen.findByRole('link', { name: /TSK-000001/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: en('panel.add') })).toBeNull();
+    // Any other record keeps it.
+    renderZone(ZONES.find((entry) => entry.kind === 'order')!, { permissions: ['tasks:read', 'tasks:write', 'rfqs:read'] });
+    expect(await screen.findByRole('link', { name: en('panel.add') })).toBeInTheDocument();
   });
 
   it('offers no Add task to a reader without tasks:write', async () => {

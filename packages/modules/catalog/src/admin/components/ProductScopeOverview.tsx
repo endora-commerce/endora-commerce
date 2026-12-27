@@ -15,13 +15,14 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i18n';
-import type { ScopeRef } from '@endora-commerce/contracts';
+import type { CustomFieldAdminAccess, ScopeRef } from '@endora-commerce/contracts';
 import { scopeSaveErrorMessage } from '../lib/product-scopes-api.js';
 import {
   describeOverviewField,
   getScopeOverview,
   isTextField,
   orphanDeleteRequest,
+  overviewWithoutHidden,
   pickLocalized,
   resetRequestFor,
   sendScopeFieldRequest,
@@ -68,6 +69,12 @@ export interface ScopeMapLinks {
 export interface ProductScopeOverviewProps {
   productId: string;
   links?: ScopeMapLinks | undefined;
+  /**
+   * Issue #1336 (feature 175 FR-036) — the admin access level of a field as the editor applies it:
+   * a `hidden` field is left out of the map, a `read` one is shown with no reset and no removal.
+   * Absent, every field is `edit`.
+   */
+  fieldAccess?: ((field: string) => CustomFieldAdminAccess) | undefined;
 }
 
 /** A real `<a href>` whose activation runs the editor's guard instead of a page load. */
@@ -109,7 +116,7 @@ interface AttributeSummary {
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
-export function ProductScopeOverview({ productId, links }: ProductScopeOverviewProps): ReactNode {
+export function ProductScopeOverview({ productId, links, fieldAccess }: ProductScopeOverviewProps): ReactNode {
   const t = useTranslation('catalog');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('catalog:write');
@@ -128,7 +135,15 @@ export function ProductScopeOverview({ productId, links }: ProductScopeOverviewP
   /** Where focus lands when the confirmation closes: the heading after a done action, else the opener. */
   const dialogFinalFocus = useRef<HTMLElement | null>(null);
 
-  const [overview, setOverview] = useState<ScopeOverview | null>(null);
+  const [fetched, setOverview] = useState<ScopeOverview | null>(null);
+  const overview = useMemo(
+    () => (fetched ? overviewWithoutHidden(fetched, (field) => fieldAccess?.(field) === 'hidden') : null),
+    [fetched, fieldAccess],
+  );
+  /** Whether values that no longer apply exist at a field the map leaves out (issue #1336). */
+  const hiddenOrphans = fetched?.orphans.some((orphan) => fieldAccess?.(orphan.field) === 'hidden') ?? false;
+  /** A `read` field is shown, never changed from here (issue #1336). */
+  const changeable = (field: string): boolean => (fieldAccess?.(field) ?? 'edit') === 'edit';
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
@@ -376,7 +391,7 @@ export function ProductScopeOverview({ productId, links }: ProductScopeOverviewP
                             fields={rowFields}
                             fieldLabel={fieldLabel}
                             resetFor={(field): ScopeFieldRequest | null =>
-                              canWrite
+                              canWrite && changeable(field)
                                 ? resetRequestFor({ field, level: 'channel', channelId: channel.channelId, languageCode: '' })
                                 : null
                             }
@@ -411,6 +426,7 @@ export function ProductScopeOverview({ productId, links }: ProductScopeOverviewP
                                 channelName={name}
                                 links={links}
                                 canWrite={canWrite}
+                                changeable={changeable}
                                 busy={busy}
                                 fieldLabel={fieldLabel}
                                 onReset={(request, field): void => reset(request, field, scopeName, name)}
@@ -434,7 +450,10 @@ export function ProductScopeOverview({ productId, links }: ProductScopeOverviewP
       <EditorSection as="h3" title={t('productEditor.scopeOverview.orphans.title')}>
         {overview.orphans.length === 0 ? (
           <p className="m-0 text-xs text-muted-foreground">
-            {t('productEditor.scopeOverview.orphans.none')}
+            {/* Issue #1336 — the orphans of hidden attributes are left out, not absent: never "none". */}
+            {hiddenOrphans
+              ? t('productEditor.scopeOverview.orphans.hidden')
+              : t('productEditor.scopeOverview.orphans.none')}
           </p>
         ) : (
           <>
@@ -447,7 +466,7 @@ export function ProductScopeOverview({ productId, links }: ProductScopeOverviewP
                   key={`${orphan.field}|${orphan.channelId ?? ''}|${orphan.languageCode ?? ''}|${index}`}
                   orphan={orphan}
                   scope={orphanScope(orphan, channelName)}
-                  canWrite={canWrite}
+                  canWrite={canWrite && changeable(orphan.field)}
                   busy={busy}
                   fieldLabel={fieldLabel}
                   onDelete={(request): void => {
@@ -547,6 +566,7 @@ function OverviewCell({
   channelName,
   links,
   canWrite,
+  changeable,
   busy,
   fieldLabel,
   onReset,
@@ -558,6 +578,7 @@ function OverviewCell({
   channelName: string;
   links?: ScopeMapLinks | undefined;
   canWrite: boolean;
+  changeable: (field: string) => boolean;
   busy: boolean;
   fieldLabel: (field: string) => string;
   onReset: (request: ScopeFieldRequest | null, field: string) => void;
@@ -596,7 +617,7 @@ function OverviewCell({
           {cell.overriddenFields.map(({ field, level }) => {
             // A channel or language value is reset in its own header, not here.
             const request =
-              canWrite && level === 'channel_language'
+              canWrite && changeable(field) && level === 'channel_language'
                 ? resetRequestFor({ field, level, channelId: cell.channelId, languageCode: cell.languageCode })
                 : null;
             return (
