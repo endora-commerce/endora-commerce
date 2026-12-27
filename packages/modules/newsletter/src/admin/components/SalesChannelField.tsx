@@ -14,16 +14,17 @@ export interface SalesChannelFieldProps {
   options: MethodSalesChannelOptions;
   value: string | null;
   onChange: (next: string | null) => void;
-  hint: string;
+  /** Who gets no e-mail in this channel's name, said below the field: a hint is cut to one line. */
+  note?: string;
   disabled?: boolean;
   t: ReturnType<typeof useTranslation>;
 }
 
 /** The sales channel in whose name a campaign or an automation writes. A shop with one channel has nothing to choose. */
-export function SalesChannelField({ options, value, onChange, hint, disabled = false, t }: SalesChannelFieldProps): ReactNode {
+export function SalesChannelField({ options, value, onChange, note, disabled = false, t }: SalesChannelFieldProps): ReactNode {
   if (options.channels.length < 2 && !value) return null;
-  return (
-    <FormField label={t('campaign.field.salesChannel')} hint={hint} className="max-w-md">
+  const field = (
+    <FormField label={t('campaign.field.salesChannel')} hint={t('campaign.field.salesChannel.hint')} className="max-w-md">
       <Select value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} disabled={disabled}>
         <option value="">{t('campaign.field.salesChannel.none')}</option>
         {options.channels.map((channel) => (
@@ -36,5 +37,12 @@ export function SalesChannelField({ options, value, onChange, hint, disabled = f
         ) : null}
       </Select>
     </FormField>
+  );
+  if (!note) return field;
+  return (
+    <div className="space-y-1">
+      {field}
+      <p className="max-w-md text-xs text-muted-foreground">{note}</p>
+    </div>
   );
 }

@@ -501,7 +501,6 @@ export function CampaignEditor(): React.ReactElement {
             setSalesChannelId(next);
             if (!next) setAudienceByChannel(false);
           }}
-          hint={t('campaign.field.salesChannel.hint')}
           disabled={!canWrite}
           t={t}
         />

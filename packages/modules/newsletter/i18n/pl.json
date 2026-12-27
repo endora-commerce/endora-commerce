@@ -298,7 +298,7 @@
   "automation.trigger.title": "Wyzwalacz",
   "automation.field.name": "Nazwa automatyzacji",
   "automation.field.language": "Język",
-  "automation.field.salesChannel.hint": "E-maile dostają logo, kolor i adres tego kanału. Kto dał zgodę marketingową tylko w innym kanale, nie dostaje ich.",
+  "automation.field.salesChannel.note": "Kto dał zgodę marketingową tylko w innym kanale, nie dostaje e-maili.",
   "automation.field.trigger": "Uruchamia się dla",
   "automation.field.triggerTags": "Tagi",
   "automation.field.reentry": "Ponowne uruchomienie",

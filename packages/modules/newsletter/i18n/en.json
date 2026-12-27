@@ -298,7 +298,7 @@
   "automation.trigger.title": "Trigger",
   "automation.field.name": "Automation name",
   "automation.field.language": "Language",
-  "automation.field.salesChannel.hint": "The e-mails get the logo, the colour and the address of this channel. Whoever gave their marketing consent only in another channel does not get them.",
+  "automation.field.salesChannel.note": "Whoever gave their marketing consent only in another channel does not get the e-mails.",
   "automation.field.trigger": "Starts for",
   "automation.field.triggerTags": "Tags",
   "automation.field.reentry": "Re-entry",

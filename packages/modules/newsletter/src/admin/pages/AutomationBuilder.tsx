@@ -288,7 +288,7 @@ export function AutomationBuilder(): React.ReactElement {
           options={channels}
           value={salesChannelId}
           onChange={setSalesChannelId}
-          hint={t('automation.field.salesChannel.hint')}
+          note={t('automation.field.salesChannel.note')}
           disabled={!canWrite}
           t={t}
         />

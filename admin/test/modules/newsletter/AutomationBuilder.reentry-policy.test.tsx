@@ -238,7 +238,7 @@ describe('AutomationBuilder — the sales channel (#3590)', () => {
     client.updateAutomation.mockResolvedValue({ ...STORED, salesChannelId: B2B, version: 2 });
     await renderStored();
     expect(await picker()).toHaveValue('');
-    expect(await picker()).toHaveAccessibleDescription('automation.field.salesChannel.hint');
+    expect(screen.getByText('automation.field.salesChannel.note')).toBeInTheDocument();
     await userEvent.selectOptions(await picker(), B2B);
     expect(screen.getByText('form.unsavedChanges.hint')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'common.action.save' }));
