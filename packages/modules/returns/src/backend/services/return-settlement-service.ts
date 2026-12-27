@@ -1238,7 +1238,8 @@ export class ReturnSettlementService {
       if (plan.resolutionType === 'refund') {
         gatewayOutcome = await this.#asked(rc, plan, attempt.decidedNow, async () => {
           if (plan.lowersDebt) paidPart = await this.#lowerDebt(rc, context, plan);
-          if (paidPart === 0 && total > 0) return { state: 'issued' };
+          // Nothing to pay out: all of it lowered the debt, or nothing is refunded at all.
+          if (paidPart === 0) return { state: 'issued' };
           // No method was confirmed for it, so nobody was told to pay: never `issued` (issue #3395).
           if (!plan.refundPaymentMethodId) return { state: 'pending_manual' };
           return this.deps.paymentRefund.refund({
@@ -1309,8 +1310,8 @@ export class ReturnSettlementService {
 
     // Step 3 — the outcomes, as the values the row and the response carry.
     const result: SettlementResult = { totalRefundAmount: total };
-    // Nothing went out by a method when all of it lowered a debt (issue #3395).
-    const paidOutBy = paidPart === 0 && total > 0 ? null : plan.refundPaymentMethodId;
+    // No method paid anything when nothing went out (issue #3395).
+    const paidOutBy = paidPart === 0 ? null : plan.refundPaymentMethodId;
     const refundFields = movesMoney
       ? {
           returnCaseId: id,
