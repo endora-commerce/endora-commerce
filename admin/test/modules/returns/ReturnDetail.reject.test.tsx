@@ -179,6 +179,28 @@ describe('ReturnDetail — rejecting a return asks for the reason in a dialog (#
     await waitFor(() => expect(document.querySelector('[data-actions-card]')).toHaveFocus());
   });
 
+  it('focuses the card when the page is drawn again later than the next frame (#3498)', async () => {
+    postSpy.mockImplementation(() => {
+      statusCode = 'rejected';
+      return Promise.resolve({ data: { ...CASE, statusCode } });
+    });
+    renderDetail();
+    const { dialog } = await openDialog();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'reject.reason' }), 'Too late');
+    // A frame that comes at once, so before React has drawn the case that was read again.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 0;
+    });
+    try {
+      await userEvent.click(within(dialog).getByRole('button', { name: 'reject.confirm' }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'reject.action' })).not.toBeInTheDocument());
+      await waitFor(() => expect(document.querySelector('[data-actions-card]')).toHaveFocus());
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
   it('shows an API error inside the dialog and keeps the typed reason', async () => {
     postSpy.mockRejectedValue(
       new ApiError(409, { error: { code: 'INVALID_TRANSITION', message: 'The case can no longer be rejected.' } }),

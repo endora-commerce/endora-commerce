@@ -156,6 +156,32 @@ describe('price surface — sort and range equal the cards, every buyer, every p
         expect(await walk(context, 'asc', { amountRange: { min: '40', max: '100' } }), `${preset} ${name}`).toEqual(expected);
       }
     });
+
+    it(`${preset} — the price-range condition passes exactly the cards in range, for every buyer (issue #3437)`, async () => {
+      await usePreset(preset);
+      for (const [name, buyer] of buyers()) {
+        const context: ListingPriceViewerContext = { salesChannel: { id: f.channels.CH1.id, defaultCurrency: 'PLN' }, ...buyer };
+        const priced = await cards(context);
+        expect(priced.length).toBeGreaterThan(0);
+        // Every price as both bounds, then a range, an open end each way, and one nothing is in.
+        const ranges: Array<{ min?: string; max?: string }> = [
+          ...priced.map((c) => ({ min: c.amount, max: c.amount })),
+          { min: '40', max: '100' },
+          { min: '40' },
+          { max: '100' },
+          { min: '900000', max: '900001' },
+        ];
+        for (const amountRange of ranges) {
+          const condition = await f.pricing.productPricedWithinCondition({ context, amountRange });
+          expect(condition, `${preset} ${name}: stored`).not.toBeNull();
+          const rows = (await sql(`select p."id" from "products" p where ${condition!.sql('p."id"')}`, condition!.params)) as Array<{ id: string }>;
+          const expected = priced.filter(
+            (c) => (amountRange.min === undefined || Number(c.amount) >= Number(amountRange.min)) && (amountRange.max === undefined || Number(c.amount) <= Number(amountRange.max)),
+          );
+          expect(rows.map((r) => r.id).sort(), `${preset} ${name} ${JSON.stringify(amountRange)}`).toEqual(expected.map((c) => c.productId).sort());
+        }
+      }
+    });
   }
 
   it('a buyer surface holding every product reads no everyone stream (SC-005, the all-products percentage)', async () => {

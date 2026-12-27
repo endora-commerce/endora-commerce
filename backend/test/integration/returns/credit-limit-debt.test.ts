@@ -379,6 +379,20 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
     expect(await refundOf(caseId)).toMatchObject({ state: 'pending_manual', amount: '100.00' });
   });
 
+  it('leaves a refund of nothing for nobody to pay', async () => {
+    const { orderId, orderItemId } = await orderOnCredit();
+    const refund = payouts();
+    const caseId = await received(orderId, orderItemId);
+    const returnCaseItemId = (await detailOf(caseId)).items[0]!.id;
+    const lines = [{ returnCaseItemId, approvedRefundAmount: 0, deductionKind: 'fee', deductionReason: 'Worn' }];
+    const res = await settle(caseId, { resolutionType: 'refund', lines });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await refundOf(caseId)).toMatchObject({ state: 'issued', amount: '0.00' });
+    expect((await detailOf(caseId)).creditDebt).toBeUndefined();
+    expect(await standing(orderId)).toMatchObject({ owed: '300.00', status: 'active' });
+    expect(refund).not.toHaveBeenCalled();
+  });
+
   it('says that the rest of a credit is still open for an organization without a limit', async () => {
     const { orderId, orderItemId } = await orderOnCredit();
     await owe(orderId, '70.00');
