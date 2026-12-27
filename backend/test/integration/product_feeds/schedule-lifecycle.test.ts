@@ -14,7 +14,6 @@ import {
   reconcileSchedulers,
   type FeedScheduler,
   type FeedScheduleSpec,
-  type FeedSchedulerEntry,
   type ReconcileResult,
   type SchedulerBackend,
   type SchedulerBackendEntry,
@@ -65,15 +64,6 @@ class InMemoryScheduler implements FeedScheduler {
 
   async remove(productFeedId: string): Promise<void> {
     await this.backend.remove(feedSchedulerId(productFeedId));
-  }
-
-  async list(): Promise<FeedSchedulerEntry[]> {
-    return [...this.entries.values()].map((entry) => ({
-      productFeedId: entry.id.slice('feed:'.length),
-      pattern: entry.pattern ?? '',
-      timezone: entry.tz,
-      nextRunAt: entry.next === null ? null : new Date(entry.next),
-    }));
   }
 
   async reconcile(specs: FeedScheduleSpec[]): Promise<ReconcileResult> {
@@ -158,6 +148,12 @@ let sync: (() => void) | null = null;
     return (res.json() as { data: { feed: { id: string } } }).data.feed.id;
   }
 
+  async function nextRunOfFeed(feedId: string): Promise<string | null> {
+    const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/product-feeds/${feedId}`, ...ADMIN });
+    expect(res.statusCode, res.body).toBe(200);
+    return (res.json() as { data: { nextRunAt: string | null } }).data.nextRunAt;
+  }
+
   const WARSAW = { cron: '0 */4 * * *', timezone: 'Europe/Warsaw' };
 
   describe('the boot reconciler (research §R5.2)', () => {
@@ -222,16 +218,11 @@ let sync: (() => void) | null = null;
       expect(scheduler.entries).toEqual(snapshot);
     });
 
-    it('caches BullMQ’s next occurrence onto the feed row for display', async () => {
-      freshReconciler();
+    it('says when a feed is due next at each read, with no scheduler to ask', async () => {
+      // Redis holds nothing here: the answer comes from the stored schedule.
       const feedId = await createFeed({ schedule: WARSAW });
-
-      await schedules.reconcile();
-
-      const feed = await h.orm.em.fork().findOneOrFail(ProductFeed, { id: feedId });
-      expect(feed.nextRunAt).toBeInstanceOf(Date);
-      // Display only — never read to decide whether to run.
-      expect(feed.nextRunAt!.getTime()).toBe(Date.UTC(2026, 7, 3, 4, 0, 0));
+      const next = await nextRunOfFeed(feedId);
+      expect(new Date(next!).getTime()).toBeGreaterThan(Date.now());
     });
   });
 
@@ -277,8 +268,7 @@ let sync: (() => void) | null = null;
       });
 
       expect(scheduler.ids()).toEqual([]);
-      const feed = await h.orm.em.fork().findOneOrFail(ProductFeed, { id: feedId });
-      expect(feed.nextRunAt ?? null).toBeNull();
+      expect(await nextRunOfFeed(feedId)).toBeNull();
     });
 
     it('removes the scheduler when the feed is disabled, and restores it when re-enabled', async () => {
@@ -341,9 +331,6 @@ let sync: (() => void) | null = null;
           throw new Error('redis unavailable');
         },
         remove: async () => {
-          throw new Error('redis unavailable');
-        },
-        list: async () => {
           throw new Error('redis unavailable');
         },
         reconcile: async () => ({ upserted: 0, removed: 0, failed: 1 }),

@@ -66,7 +66,7 @@ export class NewsletterSendRecord {
   @Property({ type: 'datetime', fieldName: 'sent_at', nullable: true })
   sentAt: Date | null = null;
 
-  /** The run that sends this record now, and until when no other may (issue #3471). A campaign's records only. */
+  /** The run that sends this record now, and until when no other may (issue #3471). */
   @Property({ type: 'uuid', fieldName: 'claim_token', nullable: true })
   claimToken: string | null = null;
 

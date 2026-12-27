@@ -2,7 +2,8 @@ import { Queue, UnrecoverableError, Worker, type Processor, type QueueOptions, t
 import type { Redis } from 'ioredis';
 
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
-import type { SendRecordOutcome, SendRecordTaken } from '../campaign-dispatch.service.js';
+import type { SendRecordOutcome } from '../campaign-dispatch.service.js';
+import type { SendRecordTaken } from '../send-record-claim.js';
 import { ConfirmationEmailNotSentError, type ConfirmationEmailAttempt, type ConfirmationEmailJob } from '../confirmation-email.js';
 
 /**
@@ -134,6 +135,17 @@ export function createCampaignPlanWorker(
   });
 }
 
+/** Runs `giveUp` for a job that was tried for the last time, or stopped its worker twice. */
+function afterLastAttempt<T extends object>(worker: Worker<T>, scope: string, giveUp: (data: T, reason: string) => Promise<void>): void {
+  worker.on('failed', (job, err) => {
+    // No time of finishing: the job is tried again.
+    if (!job?.finishedOn) return;
+    void enterSystemScope(scope, () => giveUp(job.data, err.message)).catch((error: unknown) => {
+      console.error('[newsletter] an e-mail was given up and could not be marked failed', { ...job.data, error });
+    });
+  });
+}
+
 /**
  * The e-mails of the campaigns (issue #3471). A job that finds its record taken
  * queues another for later; one that was tried for the last time, or stopped
@@ -161,34 +173,38 @@ export function createSendWorker(
     limiter: { max: Math.max(1, ratePerSecond), duration: 1_000 },
     ...overrides,
   });
-  worker.on('failed', (job, err) => {
-    // No time of finishing: the job is tried again.
-    if (!job?.finishedOn) return;
-    const { recordId, campaignId } = job.data;
-    void enterSystemScope('newsletter send', async () => {
-      const outcome = await sends.giveUp(recordId, campaignId, err.message);
-      if (outcome === 'failed') console.error('[newsletter] gave up on a campaign e-mail', { recordId, campaignId });
-      await later(job.data, outcome);
-    }).catch((error: unknown) => {
-      console.error('[newsletter] a campaign e-mail was given up and could not be marked failed', { recordId, campaignId, error });
-    });
+  afterLastAttempt(worker, 'newsletter send', async ({ recordId, campaignId }, reason) => {
+    const outcome = await sends.giveUp(recordId, campaignId, reason);
+    if (outcome === 'failed') console.error('[newsletter] gave up on a campaign e-mail', { recordId, campaignId });
+    await later({ recordId, ...(campaignId ? { campaignId } : {}) }, outcome);
   });
   return worker;
 }
 
+/** The steps of the automations. An e-mail that was tried for the last time is marked failed, and the subscriber moves on (issue #3501). */
 export function createAutomationStepWorker(
   redis: Redis,
-  processor: Processor<AutomationStepJobData>,
+  steps: {
+    processStep(runId: string, stepIndex: number): Promise<void>;
+    giveUpStep(runId: string, stepIndex: number, reason: string): Promise<string | null>;
+  },
   /** Per-second throughput cap, as the send worker's: *Activate* may queue many due steps at once. */
   ratePerSecond: number,
   overrides?: Partial<WorkerOptions>,
 ): Worker<AutomationStepJobData> {
-  return new Worker<AutomationStepJobData>(AUTOMATION_STEP_QUEUE, (job) => enterSystemScope('newsletter automation-step', () => processor(job)), {
+  const worker = new Worker<AutomationStepJobData>(AUTOMATION_STEP_QUEUE, (job) => enterSystemScope('newsletter automation-step', () =>
+    steps.processStep(job.data.runId, job.data.stepIndex),
+  ), {
     connection: redis,
     concurrency: 4,
     limiter: { max: Math.max(1, ratePerSecond), duration: 1_000 },
     ...overrides,
   });
+  afterLastAttempt(worker, 'newsletter automation-step', async ({ runId, stepIndex }, reason) => {
+    const recordId = await steps.giveUpStep(runId, stepIndex, reason);
+    if (recordId) console.error('[newsletter] gave up on an automation e-mail', { recordId, runId, stepIndex });
+  });
+  return worker;
 }
 
 export function createAutomationResumeWorker(

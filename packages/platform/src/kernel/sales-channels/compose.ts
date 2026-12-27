@@ -12,6 +12,7 @@ import { SalesChannelResolverService } from './sales-channel-resolver.service.js
 import { SalesChannelMembershipService } from './sales-channel-membership.service.js';
 import { channelBridges, type ChannelBridgeRegistry } from './channel-bridge-registry.js';
 import { ChannelMembershipGovernorRegistry } from './membership-governors.js';
+import { ChannelMembershipAdmissionRegistry } from './membership-admission.js';
 import { registerSalesChannelResolverMiddleware } from './sales-channel-resolver.middleware.js';
 import {
   SALES_CHANNEL_ACCESS_CACHE_NAMESPACE,
@@ -101,6 +102,11 @@ export interface SalesChannelsKernel {
    */
   readonly membershipGovernors: ChannelMembershipGovernorRegistry;
   /**
+   * The admission checks of this composition (issue #3268), contributed as
+   * `salesChannelMembershipAdmissionChecks` and sealed after `runBootHooks()` as the governors are.
+   */
+  readonly membershipAdmission: ChannelMembershipAdmissionRegistry;
+  /**
    * Withdraws this process's cache from the operator-facing clear. Released
    * for tests; in production it lives until process exit.
    */
@@ -121,6 +127,9 @@ export function composeSalesChannelsKernel(
   const membershipGovernors = new ChannelMembershipGovernorRegistry(
     options.isModulePresent !== undefined ? { isPresent: options.isModulePresent } : {},
   );
+  const membershipAdmission = new ChannelMembershipAdmissionRegistry(
+    options.isModulePresent !== undefined ? { isPresent: options.isModulePresent } : {},
+  );
   let membershipService!: SalesChannelMembershipService;
   const accessCache = new SalesChannelAccessCache(options.redis, (organizationId) =>
     membershipService.listChannelIdsForEntity('organization', organizationId),
@@ -132,6 +141,7 @@ export function composeSalesChannelsKernel(
     bridgeRegistry,
     accessCache,
     membershipGovernors,
+    membershipAdmission,
   );
   const accessPolicy = new SalesChannelAccessPolicy(accessCache, (id) => resolver.getById(id));
   /**
@@ -160,6 +170,7 @@ export function composeSalesChannelsKernel(
     accessPolicy,
     bridgeRegistry,
     membershipGovernors,
+    membershipAdmission,
     cacheRegistration: {
       dispose: () => {
         unregister();
