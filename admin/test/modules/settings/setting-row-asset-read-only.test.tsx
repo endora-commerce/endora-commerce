@@ -70,7 +70,7 @@ function uploadRequests(): unknown[][] {
   });
 }
 
-function renderRow(row: SettingDto, readOnly: boolean): HTMLElement {
+function renderRow(row: SettingDto, readOnly: boolean, onChange = vi.fn()): HTMLElement {
   const text = deriveDisplayValue(row, null);
   const ui: ReactElement = withSession(
     <SettingRowEditor
@@ -80,7 +80,7 @@ function renderRow(row: SettingDto, readOnly: boolean): HTMLElement {
       isCopied={false}
       resetting={false}
       readOnly={readOnly}
-      onChange={vi.fn()}
+      onChange={onChange}
       onCopyCode={vi.fn()}
       onReset={vi.fn()}
     />,
@@ -117,6 +117,21 @@ describe('SettingRowEditor — a locked image URL row (issue #3238)', () => {
     const container = renderRow(imageRow, true);
     await dropEverywhere(container);
     expect(uploadRequests()).toHaveLength(0);
+  });
+
+  it('still lets a reader open and read the full URL, which typing does not change', () => {
+    const onChange = vi.fn();
+    renderRow(imageRow, true, onChange);
+    const toggle = screen.getByRole('button', { name: en['editor.image.toggleUrl']! });
+    expect(toggle).toBeEnabled();
+    fireEvent.click(toggle);
+    const url = screen.getByDisplayValue('https://cdn.example.test/placeholder.png') as HTMLInputElement;
+    expect(url).toHaveAttribute('readonly');
+    expect(url).not.toBeDisabled();
+    expect(screen.queryByRole('button', { name: en['editor.image.upload']! })).toBeNull();
+    expect(screen.queryByRole('button', { name: en['editor.image.remove']! })).toBeNull();
+    fireEvent.change(url, { target: { value: 'https://elsewhere.test/x.png' } });
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('is the control: an editable row uploads a dropped file', async () => {

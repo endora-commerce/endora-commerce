@@ -49,6 +49,25 @@ const boardFields = setting({
   editable: true,
 });
 const flag = setting({ code: 'demo.flag', name: 'Demo flag' });
+// A switched-off module's row: not editable, and not for want of a permission.
+const moduleOff = setting({
+  id: '00000000-0000-4000-8000-000000000003',
+  code: 'demo.archived_note',
+  name: 'Archived note',
+  valueType: 'string',
+  defaultValue: 'kept',
+  editable: false,
+});
+// A row locked for want of the owning module's own permission.
+const ownerLocked = setting({
+  id: '00000000-0000-4000-8000-000000000004',
+  code: 'demo.owner_note',
+  name: 'Owner note',
+  valueType: 'string',
+  defaultValue: 'owned',
+  editable: false,
+  missingWritePermission: 'demo:configure_more',
+});
 
 vi.mock('../../../../packages/modules/settings/src/admin/components/SettingsSectionTabs', () => ({
   SettingsSectionTabs: () => null,
@@ -63,7 +82,7 @@ vi.mock('../../../../packages/modules/settings/src/admin/api/settings-client', (
           name: 'Demo',
           isSystemProtected: false,
           salesChannelCodes: [],
-          settings: [boardFields, flag],
+          settings: [boardFields, flag, moduleOff, ownerLocked],
         },
       ],
     })),
@@ -111,6 +130,13 @@ function renderPage(permissions: readonly string[]): void {
 }
 
 const READER = ['settings:read', 'demo:configure'];
+
+/** The row a setting's control sits in. */
+function rowOf(control: HTMLElement): HTMLElement {
+  const row = control.closest<HTMLElement>('div.relative.py-3');
+  if (!row) throw new Error('the control sits in no setting row');
+  return row;
+}
 const WRITER = ['settings:read', 'settings:write', 'demo:configure'];
 
 describe('SettingsPage — a role without settings:write (issue #3238)', () => {
@@ -161,6 +187,20 @@ describe('SettingsPage — a role without settings:write (issue #3238)', () => {
     expect(screen.queryByRole('region')).toBeNull();
     expect(document.querySelector('[data-dirty="true"]')).toBeNull();
   });
+
+  it('reads at full contrast: a row locked for want of settings:write is not faded', async () => {
+    renderPage(READER);
+    const field = await screen.findByRole('textbox', { name: 'Board fields' });
+    expect(rowOf(field).className).not.toMatch(/opacity-/);
+    expect(rowOf(screen.getByRole('switch', { name: 'Demo flag' })).className).not.toMatch(/opacity-/);
+    expect(rowOf(screen.getByRole('textbox', { name: 'Owner note' })).className).not.toMatch(/opacity-/);
+  });
+
+  it("still fades a switched-off module's row", async () => {
+    renderPage(READER);
+    const field = await screen.findByRole('textbox', { name: 'Archived note' });
+    expect(rowOf(field).className).toMatch(/opacity-70/);
+  });
 });
 
 describe('SettingsPage — a role with settings:write and the owning module code', () => {
@@ -179,5 +219,13 @@ describe('SettingsPage — a role with settings:write and the owning module code
     expect(field.value).toBe('titlex');
     await waitFor(() => expect(screen.getByRole('region')).toBeInTheDocument());
     expect(screen.getByRole('switch', { name: 'Demo flag' })).not.toBeDisabled();
+  });
+
+  it("fades only a switched-off module's row", async () => {
+    renderPage(WRITER);
+    const field = await screen.findByRole('textbox', { name: 'Board fields' });
+    expect(rowOf(field).className).not.toMatch(/opacity-/);
+    expect(rowOf(screen.getByRole('textbox', { name: 'Owner note' })).className).not.toMatch(/opacity-/);
+    expect(rowOf(screen.getByRole('textbox', { name: 'Archived note' })).className).toMatch(/opacity-70/);
   });
 });
