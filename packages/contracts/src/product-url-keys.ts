@@ -207,19 +207,20 @@ export const urlKeyTakenDetailsSchema = z.object({
 });
 export type UrlKeyTakenDetails = z.infer<typeof urlKeyTakenDetailsSchema>;
 
-/** The most products a `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` names. */
-export const CHANNEL_LANGUAGE_CONFLICTS_MAX = 5;
+/** The most products a `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` lists, and how many of them its sentence names. */
+export const CHANNEL_LANGUAGE_CONFLICTS_MAX = 50;
+export const CHANNEL_LANGUAGE_CONFLICTS_NAMED = 5;
 
 /**
  * `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` details (issue #3268): products of the channel that would
  * use a key another product has there, in a language the channel does not offer yet.
  */
 export const channelLanguageUrlKeyConflictsDetailsSchema = z.object({
-  /** Every such product, those not named below included. */
+  /** Every such product, those not listed below included. */
   total: z.number().int(),
   /** The new languages, comma-separated. */
   languages: z.string(),
-  /** The first products with their keys, as the sentence says them. */
+  /** The first {@link CHANNEL_LANGUAGE_CONFLICTS_NAMED} products with their keys, as the sentence says them. */
   examples: z.string(),
   /** At most {@link CHANNEL_LANGUAGE_CONFLICTS_MAX}. A product hidden from the caller is left unnamed. */
   conflicts: z.array(

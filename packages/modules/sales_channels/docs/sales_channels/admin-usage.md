@@ -97,7 +97,7 @@ if you put the value back.
 - **A new language can be refused** (`409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS`): a product with a URL key
   of its own in each language of the channel would use its Global key in the new one, and another
   product may have that key there. A key stored for that language earlier counts too. The message gives the number of such products and names the first
-  five. Give each its own key for the whole channel, then save the languages again.
+  five; the API answer lists up to 50. Give each its own key for the whole channel, then save the languages again.
 - The redirects between the old and the new addresses are not kept by browsers. Each storefront
   server learns of the change within about a minute, so where several serve the shop, they can
   redirect to different addresses for that minute.

@@ -33,6 +33,7 @@ describe('URL keys when a sales channel changes its languages (#3268)', () => {
   };
   const redirects = async (id: string) =>
     (await fx.sql<{ at: string }>(`select language_code || ' ' || key as at from product_url_redirects where product_id = ? order by 1`, [id])).map((r) => r.at);
+  const ofText = async (id: string) => (await redirects(id)).filter((at) => at.endsWith(` ${text}`));
   const resolve = async (key: string, language: string) =>
     (
       JSON.parse(
@@ -78,9 +79,12 @@ describe('URL keys when a sales channel changes its languages (#3268)', () => {
     const { error } = JSON.parse(res.body) as { error: { code: string; message: string; details: { total: number; languages: string; conflicts: unknown[] } } };
     expect(error.code).toBe(ERROR_CODES.CHANNEL_LANGUAGE_URL_KEY_CONFLICTS);
     expect(error.details).toMatchObject({ total: 6, languages: 'en-US' });
-    expect(error.details.conflicts).toHaveLength(5);
+    // The answer lists them all, the sentence the first five.
+    expect(error.details.conflicts).toHaveLength(6);
     expect(error.message).toContain('6');
     expect(error.message).toContain(`${text}-0`);
+    expect(error.message).toContain(`${text}-4`);
+    expect(error.message).not.toContain(`${text}-5`);
     expect(await fx.sql(`select languages from sales_channels where id = ?`, [channel])).toEqual([{ languages: ['pl-PL'] }]);
 
     // A key for the whole channel is what the new language uses instead.
@@ -108,11 +112,54 @@ describe('URL keys when a sales channel changes its languages (#3268)', () => {
     expect((await resolve(text, 'pl-PL')).data).toMatchObject({ kind: 'product', productId: joined });
     await setKeys(joined, [null, `${text}-own`]);
     // The old address is the other product's text now: no redirect takes it, to either of the two.
-    expect((await redirects(joined)).filter((at) => at.endsWith(` ${text}`))).toEqual([]);
+    expect(await ofText(joined)).toEqual([]);
     expect((await resolve(text, 'pl-PL')).error?.code).toBe(ERROR_CODES.PRODUCT_NOT_FOUND);
     expect((await resolve(`${text}-own`, 'pl-PL')).data).toMatchObject({ kind: 'product', productId: joined });
     expect((await offer('pl-PL', 'en-US')).statusCode).toBe(200);
     expect((await resolve(text, 'en-US')).data).toMatchObject({ kind: 'product', productId: stored });
+  });
+
+  it('gives a key in use the place of another product’s redirect that a returning language wakes', async () => {
+    await on('pl-PL', 'en-US');
+    const [former, current] = [await fx.product({ channels: [channel] }), await fx.product()];
+    // The first product leaves a redirect in both languages; only the English one stays, asleep.
+    await setKeys(former, [null, text]);
+    await setKeys(former, [null, `${text}-new`]);
+    await fx.sql(`delete from product_url_redirects where product_id = ? and language_code = 'pl-PL'`, [former]);
+    expect((await offer('pl-PL')).statusCode).toBe(200);
+    await fx.sql(`update products set slug = ? where id = ?`, [text, current]);
+    const join = await inject('PUT', `/admin/sales-channels/${code}/product/${current}`, {});
+    expect(join.statusCode, join.body).toBe(201);
+    expect(await ofText(former)).toEqual([`en-US ${text}`]);
+
+    expect((await offer('pl-PL', 'en-US')).statusCode).toBe(200);
+    expect(await ofText(former)).toEqual([]);
+    expect((await resolve(text, 'en-US')).data).toMatchObject({ kind: 'product', productId: current });
+    const [entry] = await fx.sql<{ before: object }>(
+      `select state_before as before from audit_log_entries where action = 'sales_channel.product_url_redirects.follow_languages' and object_id = ? order by acted_at desc limit 1`,
+      [channel],
+    );
+    expect(entry!.before).toMatchObject({ redirectsDeletedCount: 1, redirectsTakenFromOthersCount: 1, redirectsDeleted: [{ productId: former, languageCode: 'en-US', key: text }] });
+    // Its next key change leaves the redirect in both languages; none was in the way.
+    await setKeys(current, [null, `${text}-own`]);
+    expect(await ofText(current)).toEqual([`en-US ${text}`, `pl-PL ${text}`]);
+  });
+
+  it('gives a key the new language begins to use the place of another product’s redirect, whichever language it is in', async () => {
+    await on('pl-PL', 'en-US');
+    const [former, current] = [await fx.product({ channels: [channel] }), await fx.product()];
+    await setKeys(current, ['en-US', text], ['pl-PL', `${text}-pl`]);
+    expect((await offer('pl-PL')).statusCode).toBe(200);
+    expect((await inject('PUT', `/admin/sales-channels/${code}/product/${current}`, {})).statusCode).toBe(201);
+    await fx.sql(
+      `insert into product_url_redirects (id, product_id, sales_channel_id, language_code, key, created_at) select gen_random_uuid(), ?, ?, l, ?, now() from unnest(array['pl-PL', 'en-US']) l`,
+      [former, channel, text],
+    );
+    const res = await offer('pl-PL', 'en-US');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await ofText(former)).toEqual([]);
+    expect((await resolve(text, 'en-US')).data).toMatchObject({ kind: 'product', productId: current });
+    expect((await resolve(text, 'pl-PL')).data).toMatchObject({ kind: 'redirect', key: `${text}-pl`, permanent: false });
   });
 
   it('drops the redirect of a key the new language uses, so the other language answers for now, not for good', async () => {

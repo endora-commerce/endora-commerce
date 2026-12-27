@@ -233,14 +233,19 @@ ponownie. To samo dotyczy tworzenia produktu: po odmowie nie zostaje żaden prod
 
 - **Nowy język** jest odrzucany z kodem `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS`, gdy produkt używałby w
   nim klucza globalnego, który w tym kanale ma inny produkt, albo gdy klucz zapisany dla tego języka
-  jest tam kluczem globalnym innego produktu. W pozostałych przypadkach usuwane jest
+  jest tam kluczem globalnym innego produktu. `details.conflicts` wymienia pierwszych 50 takich
+  produktów, komunikat pięć, a liczbę wszystkich podają oba. W pozostałych przypadkach usuwane jest
   przekierowanie, którego klucza używa nowy język: klucz otwiera w nim produkt, a w pozostałych
   prowadzi do niego przekierowaniem tymczasowym (307).
+- **Przekierowanie innego produktu** nie blokuje nowego języka. Klucz, którego produkt używa w kanale,
+  ma pierwszeństwo: przekierowania innych produktów pod tym kluczem są usuwane, także te zachowane z
+  czasu, gdy kanał wcześniej oferował ten język.
 - **Usunięty język** mógł być jedynym, który używał klucza kanału albo klucza globalnego produktu. Taki
   klucz zachowuje wtedy trwałe przekierowanie (308) w każdym z pozostałych języków.
 
 Wpis kanału w dzienniku zdarzeń, `sales_channel.product_url_redirects.follow_languages`, zawiera liczbę
-dodanych i usuniętych przekierowań oraz listę pierwszych 100 z każdej grupy. Sklep uwzględnia zmianę w
+dodanych i usuniętych przekierowań, informację, ile usuniętych prowadziło do innego produktu, oraz
+listę pierwszych 100 dodanych i usuniętych. Sklep uwzględnia zmianę w
 ciągu około minuty.
 
 ## Dwa produkty pod jednym adresem {#two-products-at-one-address}

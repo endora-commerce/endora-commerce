@@ -223,14 +223,19 @@ No key is ever chosen for you.
 
 - **A new language** is refused with `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` when a product would use its
   Global key there and another product has that key on the channel, or when a key stored for that
-  language is another product's Global key there. Otherwise a redirect whose key the
+  language is another product's Global key there. `details.conflicts` lists the first 50 of these
+  products, the message names five, and both give the number of all. Otherwise a redirect whose key the
   new language uses is removed: the key opens the product in that language, and leads to it with a
   temporary redirect (307) in the others.
+- **Another product's redirect** does not stop a new language. A key a product uses on the channel comes
+  first: redirects of other products at that key are removed, also one kept from the time the channel
+  offered the language before.
 - **A removed language** may have been the only one to use a product's Channel or Global key. That key
   then keeps a permanent redirect (308) in each language that is left.
 
 The channel's audit entry `sales_channel.product_url_redirects.follow_languages` holds the number of
-redirects added and removed and lists the first 100 of each. The storefront follows within about a
+redirects added and removed, how many of the removed ones led to another product, and lists the first
+100 added and removed. The storefront follows within about a
 minute.
 
 ## Two products at one address {#two-products-at-one-address}

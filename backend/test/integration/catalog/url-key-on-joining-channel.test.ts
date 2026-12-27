@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { SalesChannel, type SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { ADMIN, scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/scoped-values-fixture.js';
 
@@ -214,6 +214,22 @@ describe('a product joining a sales channel where its URL key is taken (#3268)',
       await joining;
       expect([await isOn(p, a), await isOn(p, b)]).toEqual([true, true]);
     }, 30_000);
+
+    it('reads the channel’s languages under the lock, also when the transaction had read the channel before', async () => {
+      const own = await fx.channel(['pl-PL']);
+      const [holder, joiner] = [await fx.product({ channels: [own] }), await fx.product({ channels: [elsewhere] })];
+      const text = key('fresh');
+      await fx.sql(`insert into product_url_keys (id, product_id, sales_channel_id, language_code, key, created_at, updated_at) values (gen_random_uuid(), ?, ?, 'en-US', ?, now(), now())`, [holder, own, text]);
+      await fx.sql(`update products set slug = ? where id = ?`, [text, joiner]);
+      const membership = h.container.resolve<SalesChannelMembershipPort>('salesChannelMembershipPort');
+      const added = await h.em().fork().transactional(async (em) => {
+        await em.findOneOrFail(SalesChannel, { id: own });
+        // Another transaction adds the language the other product's key is stored for.
+        await fx.sql(`update sales_channels set languages = '["pl-PL","en-US"]' where id = ?`, [own]);
+        return membership.addToChannel(own, 'product', joiner, { em });
+      });
+      expect(added).toMatchObject({ changed: false, admissionRefusals: [{ entityId: joiner, code: ERROR_CODES.URL_KEY_TAKEN }] });
+    });
 
     it('leaves the caller’s own lock_timeout as it was', async () => {
       const p = await fx.product({ channels: [elsewhere] });
