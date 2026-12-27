@@ -168,14 +168,17 @@ rather than work it asserts. Neither changes what a case asserts — only when i
 `mapBounded` runs at most *n* calls at once and returns results in input order;
 `spawnConcurrency()` is *n*: half the machine's threads locally, **one under CI** for the reason
 the worker count is one there, and `BACKEND_TEST_SPAWN_CONCURRENCY` overrides both.
-`test/unit/scripts/moved-module-tree.test.ts` spawns every check over its four fixture trees in
-its hooks — the moved-tree fixture's `prefetch`, through `prefetchChecks` so the four trees share
-one pool — and each case then reads the result of the spawn it used to make itself, identical
-script, arguments and tree; a request two cases shared is spawned once. Measured on a 16-thread
-machine (2026-10-20): **410 s → 101 s**. The hook budget is the per-spawn budget the cases
-carried, once per round of the pool, so a CI run at one gets what it had. The rule for a caller:
-only spawns that read a tree nothing writes to may be prefetched, and `run` reuses **only**
-prefetched results — a test that changes the tree between two runs still gets two spawns.
+`test/unit/scripts/moved-module-tree.test.ts` and its two split siblings
+(`moved-module-tree-split.test.ts`, `moved-module-tree-whole.test.ts`) each spawn their checks
+over their own fixture trees in their hooks — the fixture's `prefetch`, through `prefetchChecks`
+so a file's trees share one pool — and each case then reads the result of the spawn it used to
+make itself, identical script, arguments and tree; a request two cases shared is spawned once.
+Measured on a 16-thread machine (2026-10-20): **410 s → 101 s**. One file per fixture tree is
+what lets the workers run the three side by side; no spawn pass is shared between files.
+The hook budget is the per-spawn budget the cases carried, once per round of the pool, so a CI
+run at one gets what it had. The rule for a caller: only spawns that read a tree nothing writes
+to may be prefetched, and `run` reuses **only** prefetched results — a test that changes the
+tree between two runs still gets two spawns.
 
 **A file that needs a freshly migrated database clones one.** `test/helpers/migrated-database.ts`'s
 `migratedDatabase()` clones the template this invocation was cloned from

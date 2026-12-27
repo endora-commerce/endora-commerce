@@ -20,6 +20,7 @@ import { DISCOVERED_MANIFESTS } from '../../src/manifest-index.generated.js';
 import { discoverModulePackages } from '../../scripts/lib/module-packages.js';
 import { findAdminShellRoot } from '../../scripts/lib/admin-surfaces.js';
 import { MANIFEST_INDEX_FILENAME } from '../../scripts/lib/module-roots.js';
+import { MODULE_MAP_ARTEFACT } from '@endora-commerce/cli/lib/module-docs.js';
 import {
   adminUiPackages,
   nodeWorkspaceFs,
@@ -274,26 +275,6 @@ export function keptModuleSpecifier(): string {
 
 const KEPT_BUNDLE = routedModuleShippingABundle();
 
-// ---------------------------------------------------------------------------
-// Which modules a split fixture relocates — the selection, not the choice
-// ---------------------------------------------------------------------------
-
-/**
- * The modules the application tree still holds, in the order they were offered.
- *
- * The split fixture relocates a module by copying `backend/src/modules/<id>` and
- * deleting the original, so a candidate that has really become a package fails
- * the copy outright — `ENOENT … lstat backend/src/modules/<id>`, which took all
- * 73 proofs of `moved-module-tree.test.ts` with it the day `google_analytics`
- * moved. Answering that question here is what lets the caller offer a **pool**
- * rather than a roster: a member that leaves needs no edit, because it stops
- * being available in the same commit that makes it a real package, and
- * `createSplitModuleTreeFixture` copies every real module package anyway.
- */
-export function modulesInTheApplicationTree(candidates: readonly string[]): readonly string[] {
-  return candidates.filter((id) => existsSync(join(BACKEND_ROOT, 'src', 'modules', id)));
-}
-
 /** The module packages this repository really ships, filtered to registered ids. */
 export function packagedModuleIds(): readonly string[] {
   return discoverModulePackages(REPO_ROOT)
@@ -319,59 +300,6 @@ export function routedModuleIds(): readonly string[] {
   )
     .map((entry) => entry.id)
     .sort();
-}
-
-/**
- * How many modules must sit **outside** the application tree for the split
- * fixture to be staging anything.
- *
- * Several, not one: a single module outside `backend/src` would leave every
- * check's walk more than 98% inside the application tree, which is comfortably
- * inside the shape that made issue #215 possible in the first place — a walk
- * that comes back short, is read, and reports clean. Six is the number T040a
- * measured the estate against and it is the floor rather than the target; the
- * relocation pool above it is headroom, and the real module packages count
- * toward it, because "outside the application tree" is the property and
- * "relocated by this fixture" is only one way of getting there.
- */
-export const MINIMUM_MODULES_OUTSIDE_THE_APPLICATION_TREE = 6;
-
-export interface SplitRelocationPlan {
-  readonly candidates: readonly string[];
-  /** Of those, the ones `backend/src/modules` still holds. */
-  readonly available: readonly string[];
-  /** The ids this repository already ships as module packages. */
-  readonly alreadyPackaged: readonly string[];
-  readonly floor?: number;
-}
-
-/**
- * Which candidates a split fixture relocates, and the refusal when there are
- * not enough modules outside the application tree for the fixture to mean
- * anything.
- *
- * Pure and injected, so the refusal is provable without building a 120-second
- * fixture: the inputs enter above the decision rather than being values the
- * builder has already computed.
- */
-export function planSplitRelocation(plan: SplitRelocationPlan): readonly string[] {
-  const packaged = new Set(plan.alreadyPackaged);
-  const available = new Set(plan.available);
-  const relocate = plan.candidates.filter((id) => available.has(id) && !packaged.has(id));
-  const floor = plan.floor ?? MINIMUM_MODULES_OUTSIDE_THE_APPLICATION_TREE;
-  const outside = new Set([...relocate, ...plan.alreadyPackaged]);
-  if (outside.size < floor) {
-    throw new Error(
-      `[moved-module-tree-fixture] the split tree would hold ${outside.size} module(s) outside ` +
-        `the application tree and needs at least ${floor}. The relocation pool ` +
-        `(${plan.candidates.join(', ') || 'empty'}) has ${relocate.length} member(s) left under ` +
-        'backend/src/modules. Add free modules to it — ones no artefact under backend/scripts ' +
-        'keys on their location — rather than lowering the floor: below it every check\'s walk ' +
-        'is inside the application tree by so much that a check reading one root passes, which ' +
-        'is the shape this fixture exists to refuse.',
-    );
-  }
-  return relocate;
 }
 
 /**
@@ -1247,14 +1175,12 @@ export function createMovedModuleTreeFixture(
  */
 export interface SplitModuleTreeOptions extends BorrowedNodeModulesOption {
   /**
-   * Candidates for relocation into a declared workspace package — a pool, and
-   * every member of it that `backend/src/modules` still holds is relocated. One
-   * that has meanwhile become a real package is skipped rather than refused;
-   * see `planSplitRelocation`.
+   * Stage {@link MADE_UP_MODULES} as well — two in packages, one in the
+   * application tree — so the whole tree is split across both roots. With
+   * `stranded`, one made-up package's `package.json` is withheld: the half-moved
+   * state.
    */
-  readonly packaged: readonly string[];
-  /** Modules relocated into a directory nothing declares — the half-moved state. */
-  readonly stranded?: readonly string[];
+  readonly madeUp?: MadeUpSplitOptions;
 }
 
 /** The workspace globs the fixture declares — the authority for what a member is. */
@@ -1286,52 +1212,6 @@ const SPLIT_WORKSPACE_GLOBS: readonly string[] = [
  */
 function packagedModulePath(id: string): string {
   return join('packages', 'modules', id);
-}
-
-/** Every `.ts` file under `dir`. */
-function typeScriptFilesUnder(dir: string, out: string[] = []): string[] {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) typeScriptFilesUnder(full, out);
-    else if (entry.name.endsWith('.ts')) out.push(full);
-  }
-  return out;
-}
-
-/**
- * Re-point the relative specifiers of a module that has just been relocated.
- *
- * A module's own internal specifiers (`./services/x.js`) are untouched — they
- * travel with it. One that **escapes** the module directory named a platform
- * file at a depth that is now wrong: `packages/modules/<id>/src` happens to sit
- * exactly as deep as `backend/src/modules/<id>`, so `../../kernel/index.js`
- * still *resolves* and resolves to `packages/modules/kernel/index.js` — a
- * directory that does not exist and, worse, one every module walk reads as a
- * module called `kernel`. Left alone it turns this fixture into a report about a
- * defect it invented.
- *
- * In the real move those specifiers become bare host-package ones, which is
- * T042a's deliverable and does not exist yet; here they are re-pointed at the
- * same file through its new relative distance, which is the same edge with the
- * same owner. The rewrite is the ~20 lines the F4 spike measured, and it is a
- * property of the fixture rather than of the check estate.
- */
-function repointEscapingSpecifiers(root: string, id: string): void {
-  const oldPrefix = `backend/src/modules/${id}`;
-  const newPrefix = `${packagedModulePath(id)}/src`.split('\\').join('/');
-  for (const file of typeScriptFilesUnder(join(root, newPrefix))) {
-    const within = relative(join(root, newPrefix), file).split('\\').join('/');
-    const oldDir = posix.dirname(posix.join(oldPrefix, within));
-    const newDir = posix.dirname(posix.join(newPrefix, within));
-    const source = readFileSync(file, 'utf8');
-    const rewritten = source.replace(/'(\.[^']*)'/g, (whole, specifier: string) => {
-      const target = posix.normalize(posix.join(oldDir, specifier));
-      if (target === oldPrefix || target.startsWith(`${oldPrefix}/`)) return whole;
-      const repointed = posix.relative(newDir, target);
-      return `'${repointed.startsWith('.') ? repointed : `./${repointed}`}'`;
-    });
-    if (rewritten !== source) writeFileSync(file, rewritten, 'utf8');
-  }
 }
 
 /**
@@ -1373,8 +1253,8 @@ function stagedPackageSpecifier(root: string, id: string): string | null {
 }
 
 /** The index, rewritten so a relocated module's manifest still resolves. */
-function splitManifestIndex(root: string): string {
-  const ids = DISCOVERED_MANIFESTS.map((entry) => entry.id);
+function splitManifestIndex(root: string, extra: ReadonlyMap<string, string> = new Map()): string {
+  const ids = [...DISCOVERED_MANIFESTS.map((entry) => entry.id), ...extra.keys()];
   // Computed from the two paths rather than written as a shape, because the
   // index moved out of the module tree with T040b (D-160.3) and every one of
   // these specifiers is relative to wherever it sits.
@@ -1384,6 +1264,8 @@ function splitManifestIndex(root: string): string {
     return specifier.startsWith('.') ? specifier : `./${specifier}`;
   };
   const specifierOf = (id: string): string => {
+    const declared = extra.get(id);
+    if (declared !== undefined) return declared;
     const bare = stagedPackageSpecifier(root, id);
     if (bare !== null) return bare;
     // The kept module is neither: it lives inside the platform package, and how
@@ -1714,8 +1596,407 @@ function copyAdminShellPackage(root: string): void {
   stageWorkspacePackage(root, owner.dir);
 }
 
+// ---------------------------------------------------------------------------
+// The made-up split tree — modules placed by hand in both roots
+// ---------------------------------------------------------------------------
+
+/** A file of a made-up module, relative to the module's own directory. */
+type MadeUpFiles = Readonly<Record<string, string>>;
+
+export interface MadeUpModule {
+  readonly id: string;
+  /** Where it sits: a workspace package, or the application's own source tree. */
+  readonly root: 'package' | 'application';
+  readonly files: MadeUpFiles;
+}
+
+interface MadeUpModuleSpec {
+  readonly id: string;
+  readonly name: string;
+  /** The class its backend composes, as a container singleton. */
+  readonly service: string;
+  /** An operator-visible error code it declares, raises and translates, if any. */
+  readonly errorCode?: string;
+  /** Whether it declares demo data, with a seed and a reset of its own. */
+  readonly demo?: boolean;
+}
+
+const camel = (pascal: string): string => `${pascal[0]!.toLowerCase()}${pascal.slice(1)}`;
+
+function madeUpManifest(spec: MadeUpModuleSpec): string {
+  return [
+    "import { defineModuleManifest } from '@endora-commerce/contracts';",
+    '',
+    'export const manifest = defineModuleManifest({',
+    `  id: '${spec.id}',`,
+    `  name: '${spec.name}',`,
+    "  description: 'A made-up module the split fixture places by hand.',",
+    "  version: '1.0.0',",
+    '  dependencies: [],',
+    "  i18n: { bundlesDir: 'i18n' },",
+    '  docs: false,',
+    ...(spec.errorCode === undefined ? [] : [`  errorCodes: [{ code: '${spec.errorCode}', tokens: [] }],`]),
+    ...(spec.demo === true
+      ? [
+          '  demo: {',
+          "    summary: 'One greeting the demo seeds and resets.',",
+          "    seed: async (context) => (await import('./backend/demo/seed.js')).seedDemo(context),",
+          "    reset: async (context) => (await import('./backend/demo/reset.js')).resetDemo(context),",
+          '  },',
+        ]
+      : []),
+    '});',
+    '',
+  ].join('\n');
+}
+
+/** The emitted twin of {@link madeUpManifest}: the same declaration, without types. */
+function madeUpEmittedManifest(spec: MadeUpModuleSpec): string {
+  return madeUpManifest(spec);
+}
+
+function madeUpService(spec: MadeUpModuleSpec): string {
+  return [
+    ...(spec.errorCode === undefined ? [] : ["import { HttpError } from '@endora-commerce/platform/http';", '']),
+    `export class ${spec.service} {`,
+    '  greeting(name: string): string {',
+    ...(spec.errorCode === undefined
+      ? []
+      : [`    if (name.length === 0) throw new HttpError(409, '${spec.errorCode}', 'A name is required.');`]),
+    '    return `hello ${name}`;',
+    '  }',
+    '}',
+    '',
+    `export const ${camel(spec.service)} = new ${spec.service}();`,
+    '',
+  ].join('\n');
+}
+
+function madeUpServiceTest(spec: MadeUpModuleSpec, serviceFile: string): string {
+  return [
+    "import { describe, expect, it } from 'vitest';",
+    '',
+    `import { ${spec.service} } from './${serviceFile}.js';`,
+    '',
+    `describe('${spec.service}', () => {`,
+    "  it('greets', () => {",
+    `    expect(new ${spec.service}().greeting('x')).toBe('hello x');`,
+    '  });',
+    '});',
+    '',
+  ].join('\n');
+}
+
+function madeUpBackend(spec: MadeUpModuleSpec, serviceFile: string, contextFrom: string): string {
+  return [
+    `import type { ModuleContext } from '${contextFrom}';`,
+    '',
+    `import { ${camel(spec.service)} } from './${serviceFile}.js';`,
+    '',
+    'export function registerModule(ctx: ModuleContext): void {',
+    `  ctx.di.register({ ${camel(spec.service)}: ctx.asValue(${camel(spec.service)}) });`,
+    '}',
+    '',
+  ].join('\n');
+}
+
+function madeUpBundle(spec: MadeUpModuleSpec, language: 'en' | 'pl'): string {
+  const entries: Record<string, string> = {
+    'module.name': language === 'en' ? spec.name : `Modul ${spec.name.toLowerCase()}`,
+    'module.description':
+      language === 'en'
+        ? 'A made-up module the split fixture places by hand.'
+        : 'Zmyslony modul, ktory fikstura podzialu umieszcza recznie.',
+  };
+  if (spec.errorCode !== undefined) {
+    entries[`errors.${spec.errorCode}`] =
+      language === 'en' ? 'A name is required.' : 'Nazwa jest wymagana.';
+  }
+  return `${JSON.stringify(entries, null, 2)}\n`;
+}
+
+function madeUpDemoLayer(spec: MadeUpModuleSpec, under: string): MadeUpFiles {
+  if (spec.demo !== true) return {};
+  return {
+    [`${under}/demo/seed.ts`]: [
+      'export async function seedDemo(context: unknown): Promise<void> {',
+      '  void context;',
+      '}',
+      '',
+    ].join('\n'),
+    [`${under}/demo/reset.ts`]: [
+      'export async function resetDemo(context: unknown): Promise<void> {',
+      '  void context;',
+      '}',
+      '',
+    ].join('\n'),
+  };
+}
+
+function madeUpPackage(spec: MadeUpModuleSpec): MadeUpModule {
+  const serviceFile = spec.id.replace(/_/g, '-');
+  return {
+    id: spec.id,
+    root: 'package',
+    files: {
+      ...madeUpDemoLayer(spec, 'src/backend'),
+      'src/manifest.ts': madeUpManifest(spec),
+      'dist/manifest.js': madeUpEmittedManifest(spec),
+      [`src/backend/${serviceFile}.ts`]: madeUpService(spec),
+      [`src/backend/${serviceFile}.test.ts`]: madeUpServiceTest(spec, serviceFile),
+      'src/backend/index.ts': madeUpBackend(spec, serviceFile, '@endora-commerce/platform/kernel'),
+      'i18n/en.json': madeUpBundle(spec, 'en'),
+      'i18n/pl.json': madeUpBundle(spec, 'pl'),
+      'tsconfig.json': `${JSON.stringify({ compilerOptions: { noEmit: true }, include: ['src/**/*'] }, null, 2)}\n`,
+      'tsconfig.build.json': `${JSON.stringify(
+        {
+          extends: './tsconfig.json',
+          compilerOptions: { rootDir: './src', outDir: './dist', noEmit: false },
+          exclude: ['src/**/*.test.ts'],
+        },
+        null,
+        2,
+      )}\n`,
+      'vitest.config.ts': [
+        "import { defineConfig, mergeConfig } from 'vitest/config';",
+        "import baseConfig from '../../../vitest.config.base.js';",
+        '',
+        'export default mergeConfig(',
+        '  baseConfig,',
+        "  defineConfig({ test: { environment: 'node', include: ['src/**/*.test.ts'] } }),",
+        ');',
+        '',
+      ].join('\n'),
+    },
+  };
+}
+
+function madeUpApplicationModule(spec: MadeUpModuleSpec): MadeUpModule {
+  const serviceFile = spec.id.replace(/_/g, '-');
+  return {
+    id: spec.id,
+    root: 'application',
+    files: {
+      ...madeUpDemoLayer(spec, 'backend'),
+      'manifest.ts': madeUpManifest(spec),
+      [`${serviceFile}.ts`]: madeUpService(spec),
+      'backend.ts': madeUpBackend(spec, serviceFile, '@endora-commerce/platform/kernel'),
+      'i18n/en.json': madeUpBundle(spec, 'en'),
+      'i18n/pl.json': madeUpBundle(spec, 'pl'),
+    },
+  };
+}
+
+/**
+ * The made-up modules: two packages and one module in the application tree.
+ *
+ * The stranded package and the application module each declare, raise and
+ * translate an error code, because `check-error-translations` floors only the
+ * modules that **declare** one — so a module in either root that declared none
+ * would leave that check's reading of its root unproven.
+ */
+function madeUpModules(): readonly MadeUpModule[] {
+  return [
+  madeUpPackage({
+    id: 'split_alpha',
+    name: 'Split alpha',
+    service: 'SplitAlphaGreeter',
+    demo: true,
+  }),
+  madeUpPackage({
+    id: 'split_beta',
+    name: 'Split beta',
+    service: 'SplitBetaGreeter',
+    errorCode: 'SPLIT_BETA_NAME_REQUIRED',
+  }),
+  madeUpApplicationModule({
+    id: 'split_gamma',
+    name: 'Split gamma',
+    service: 'SplitGammaGreeter',
+    errorCode: 'SPLIT_GAMMA_NAME_REQUIRED',
+  }),
+  ];
+}
+
+export const MADE_UP_MODULES: readonly MadeUpModule[] = madeUpModules();
+
+/** The made-up module the half-moved tree withholds the `package.json` of. */
+export const MADE_UP_STRANDED_MODULE = 'split_beta';
+
+export interface MadeUpSplitOptions {
+  /** Withhold {@link MADE_UP_STRANDED_MODULE}'s `package.json` — the half-moved state. */
+  readonly stranded?: boolean;
+  /**
+   * Add the made-up modules' error codes to the fixture's copy of the contracts'
+   * `ERROR_CODES` (source and build). Over the whole tree the enumeration and
+   * the declarations are reconciled in both directions, so a declared code the
+   * enumeration lacks is a finding; over the made-up tree that check is not
+   * expected to pass, and the copy is left as this checkout has it.
+   */
+  readonly enumerateErrorCodes?: boolean;
+}
+
+/**
+ * Adds every made-up error code to the fixture's contracts enumeration, in both
+ * the source the type-checker reads and the build every spawned check imports.
+ * The copy is the fixture's own (`copyContractsPackage`), never this checkout's.
+ */
+function enumerateMadeUpErrorCodes(root: string): void {
+  const codes = MADE_UP_MODULES.flatMap((module) => {
+    const manifest = module.files['src/manifest.ts'] ?? module.files['manifest.ts'] ?? '';
+    const declared = /errorCodes: \[\{ code: '([A-Z_]+)'/.exec(manifest);
+    return declared === null ? [] : [declared[1]!];
+  });
+  const anchor = 'export const ERROR_CODES = {\n';
+  for (const file of [join('src', 'errors.ts'), join('dist', 'errors.js')]) {
+    const path = join(root, 'packages', 'contracts', file);
+    const text = readFileSync(path, 'utf8');
+    if (!text.includes(anchor)) {
+      throw new Error(`${path} no longer opens ERROR_CODES with ${JSON.stringify(anchor)}`);
+    }
+    const entries = codes.map((code) => `    ${code}: '${code}',\n`).join('');
+    writeFileSync(path, text.replace(anchor, `${anchor}${entries}`), 'utf8');
+  }
+}
+
+/** The npm name a made-up package declares, in this workspace's `mod-<id>` shape. */
+export function madeUpPackageName(id: string): string {
+  return `${WORKSPACE_SCOPE}/mod-${id.replace(/_/g, '-')}`;
+}
+
+function madeUpPackageJson(id: string): string {
+  return `${JSON.stringify(
+    {
+      name: madeUpPackageName(id),
+      version: '1.0.0',
+      private: true,
+      type: 'module',
+      endora: { type: 'module', id },
+      exports: {
+        '.': './dist/manifest.js',
+        './package.json': './package.json',
+      },
+      scripts: { test: 'vitest run' },
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+/**
+ * Writes every made-up module into `root` and answers the specifier the index
+ * names each one by.
+ */
+function stageMadeUpModules(root: string, options: MadeUpSplitOptions): Map<string, string> {
+  const backend = join(root, 'backend');
+  const applicationRoot = 'modules';
+  const specifiers = new Map<string, string>();
+  for (const module of madeUpModules()) {
+    const directory =
+      module.root === 'package'
+        ? join(root, packagedModulePath(module.id))
+        : join(backend, 'src', applicationRoot, module.id);
+    for (const [file, content] of Object.entries(module.files)) {
+      mkdirSync(dirname(join(directory, file)), { recursive: true });
+      writeFileSync(join(directory, file), content, 'utf8');
+    }
+    if (module.root === 'package') {
+      const stranded = options.stranded === true && module.id === MADE_UP_STRANDED_MODULE;
+      if (!stranded) writeFileSync(join(directory, 'package.json'), madeUpPackageJson(module.id), 'utf8');
+      specifiers.set(
+        module.id,
+        stranded
+          ? posix.relative('backend/src', `${packagedModulePath(module.id)}/src/manifest.js`)
+          : madeUpPackageName(module.id),
+      );
+    } else {
+      specifiers.set(module.id, `./${posix.join(applicationRoot, module.id, 'manifest.js')}`);
+    }
+  }
+  return specifiers;
+}
+
+/**
+ * The generated module map's rows for the made-up modules, in the generator's
+ * own shape for a module with no page (`emitModuleMap`), so a tree that registers
+ * them has a map that says so.
+ */
+function appendMadeUpModuleMapRows(root: string): void {
+  const map = join(root, 'docs', 'docs', 'modules', MODULE_MAP_ARTEFACT);
+  const rows = MADE_UP_MODULES.map(
+    (module) =>
+      `| \`${module.id}\` | _no page yet_ | ${
+        module.root === 'package' ? madeUpPackageName(module.id) : 'core'
+      } |`,
+  );
+  writeFileSync(map, `${readFileSync(map, 'utf8').trimEnd()}\n${rows.join('\n')}\n`, 'utf8');
+}
+
+/** The fixture's own scope entries for the made-up packages, which the host has none of. */
+function linkMadeUpPackages(root: string): void {
+  for (const module of MADE_UP_MODULES) {
+    if (module.root !== 'package') continue;
+    symlinkSync(
+      join(root, packagedModulePath(module.id)),
+      join(root, FIXTURE_NODE_MODULES[0], ...madeUpPackageName(module.id).split('/')),
+    );
+  }
+}
+
+export function createMadeUpSplitFixture(options: MadeUpSplitOptions = {}): MovedModuleTreeFixture {
+  const root = mkdtempSync(join(tmpdir(), 'made-up-split-tree-'));
+  const backend = join(root, 'backend');
+  mkdirSync(backend, { recursive: true });
+  writeFileSync(
+    join(root, 'pnpm-workspace.yaml'),
+    'packages:\n  - backend\n  - packages/*\n  - packages/modules/*\n',
+    'utf8',
+  );
+  writeFileSync(
+    join(root, 'package.json'),
+    `${JSON.stringify({ name: 'made-up-split-tree-fixture', type: 'module', private: true }, null, 2)}\n`,
+    'utf8',
+  );
+  cpSync(join(BACKEND_ROOT, 'package.json'), join(backend, 'package.json'));
+  cpSync(join(BACKEND_ROOT, 'scripts'), join(backend, 'scripts'), { recursive: true });
+  copyRootScriptLibrary(root);
+  cpSync(join(BACKEND_ROOT, 'src'), join(backend, 'src'), { recursive: true });
+  copyApplicationTests(backend);
+  copyContractsPackage(root);
+  copyPlatformPackage(root);
+  copyTestKitPackage(root);
+
+  const specifiers = stageMadeUpModules(root, options);
+  specifiers.set(KEPT_MODULE, keptModuleSpecifier());
+  const ids = [...specifiers.keys()];
+  writeFileSync(
+    join(backend, 'src', MANIFEST_INDEX_FILENAME),
+    [
+      '// Fixture stand-in for the generated manifest index, over a made-up split tree.',
+      "import { resolveManifestPath } from './manifest-locations.js';",
+      ...ids.map((id, index) => `import { manifest as manifest${index} } from '${specifiers.get(id)!}';`),
+      'export const DISCOVERED_MANIFESTS = [',
+      ...ids.map(
+        (id, index) =>
+          `  { id: '${id}', manifest: manifest${index}, ` +
+          `manifestPath: resolveManifestPath(import.meta.url, '${specifiers.get(id)!}') },`,
+      ),
+      '];',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  installFixtureNodeModules(root, false);
+  linkMadeUpPackages(root);
+  return {
+    root,
+    ...checkRunner(backend),
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
+
 export function createSplitModuleTreeFixture(
-  options: SplitModuleTreeOptions,
+  options: SplitModuleTreeOptions = {},
 ): MovedModuleTreeFixture {
   const root = mkdtempSync(join(tmpdir(), 'split-module-tree-'));
   const backend = join(root, 'backend');
@@ -1751,30 +2032,6 @@ export function createSplitModuleTreeFixture(
   copyDocumentationSite(root);
   copyPageBuilderPackages(root);
   copyAdminUiPackages(root);
-
-  const relocate = (id: string, declared: boolean): void => {
-    const from = join(backend, 'src', 'modules', id);
-    const to = join(root, packagedModulePath(id));
-    cpSync(from, join(to, 'src'), { recursive: true });
-    rmSync(from, { recursive: true, force: true });
-    repointEscapingSpecifiers(root, id);
-    if (!declared) return;
-    writeFileSync(
-      join(to, 'package.json'),
-      `${JSON.stringify(
-        {
-          name: `@endora-commerce/mod-${id.replace(/_/g, '-')}`,
-          version: '1.0.0',
-          private: true,
-          type: 'module',
-          endora: { type: 'module', id, platform: '0.x' },
-        },
-        null,
-        2,
-      )}\n`,
-      'utf8',
-    );
-  };
 
   // Modules this repository has **already** moved (feature 080, T040b). They
   // are not under `backend/src` for `cpSync` to have brought over, so without
@@ -1839,63 +2096,13 @@ export function createSplitModuleTreeFixture(
     // with a check that looks at either — is gone with the workaround.
   }
 
-  // `options.packaged` is a **pool**, not a roster: a candidate this repository
-  // has meanwhile packaged for real is carried by the loop above, at the same
-  // address and with its own real `package.json`, and relocating it as well
-  // would be an ENOENT on a directory that is correctly gone. The refusal that
-  // matters is the other one — too few modules outside the application tree for
-  // the split to stage anything — and `planSplitRelocation` raises it here,
-  // before a single file is copied.
-  const toRelocate = planSplitRelocation({
-    candidates: options.packaged,
-    available: modulesInTheApplicationTree(options.packaged),
-    alreadyPackaged: alreadyPackaged.map((pkg) => pkg.moduleId),
-  });
-  // The half-moved state has **two** sources, and the second is what makes the
-  // stranded pool stop draining (feature 080, T040b, batch five).
-  //
-  // Until now it could only be staged out of `backend/src/modules`: relocate a
-  // module the application tree still owns and withhold its `package.json`. That
-  // pool shrank with every batch — its members have to be routed by
-  // `routedModuleIds()` *and* unkeyed by any check's ledger *and* still
-  // unmoved — and batch four measured it down to one. Batch five took that one.
-  //
-  // A module that has **already** become a package stages the identical state
-  // for free: the `alreadyPackaged` loop above has just copied it to
-  // `packages/modules/<id>/`, so deleting the manifest it copied leaves sources
-  // at a package address that no glob produces and no root covers — which is
-  // exactly what the relocation built by hand. Nothing moves, so no path
-  // changes, so a ledger keyed on this module stays valid; and the population
-  // this draws from grows with every batch instead of shrinking.
-  const packagedIds = new Set(alreadyPackaged.map((pkg) => pkg.moduleId));
-  const toStrand = options.stranded ?? [];
-  for (const id of toStrand) {
-    if (modulesInTheApplicationTree([id]).length === 1) continue;
-    if (packagedIds.has(id)) continue;
-    throw new Error(
-      `[moved-module-tree-fixture] cannot strand '${id}': it is neither under ` +
-        'backend/src/modules nor a module package this repository ships. The half-moved state ' +
-        'is a module whose sources sit at a package address with no `package.json` beside ' +
-        'them; pick a candidate from the stranded pool instead of naming one that exists ' +
-        'nowhere.',
-    );
-  }
-
-  for (const id of toRelocate) relocate(id, true);
-  for (const id of toStrand) {
-    if (packagedIds.has(id)) {
-      rmSync(join(root, packagedModulePath(id), 'package.json'), { force: true });
-      continue;
-    }
-    relocate(id, false);
-  }
-
-  // After the relocation and the stranding, because which spelling each module
-  // takes is read off what the fixture staged for it and not off the sets that
-  // drove the staging (feature 111, FR-001).
+  // After the staging, because which spelling each module takes is read off
+  // what the fixture staged for it and not off the sets that drove the staging
+  // (feature 111, FR-001).
+  const madeUp = options.madeUp === undefined ? new Map<string, string>() : stageMadeUpModules(root, options.madeUp);
   writeFileSync(
     join(backend, 'src', MANIFEST_INDEX_FILENAME),
-    splitManifestIndex(root),
+    splitManifestIndex(root, madeUp),
     'utf8',
   );
   // Last, and after the stranding: which packages the fixture holds is read off
@@ -1905,6 +2112,11 @@ export function createSplitModuleTreeFixture(
   // and not the borrowed tree's answer, where it resolved to the real
   // checkout's complete package.
   installFixtureNodeModules(root, options.borrowNodeModules ?? false);
+  if (options.madeUp !== undefined) {
+    linkMadeUpPackages(root);
+    appendMadeUpModuleMapRows(root);
+    if (options.madeUp.enumerateErrorCodes === true) enumerateMadeUpErrorCodes(root);
+  }
 
   return {
     root,
