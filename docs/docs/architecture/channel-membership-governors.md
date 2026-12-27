@@ -135,6 +135,42 @@ Rules of the contribution point:
 - **`ruleLabel` is user-authored text.** It appears in the refusal's message and in its `rule`
   detail; render it as text only.
 
+## Admission checks {#admission-checks}
+
+A governor decides about a **channel**. The owner of an entity type may also know why one **entity**
+cannot join a channel beside those already there: `catalog` refuses a product whose URL key another
+product of the channel has. It registers a check from a boot hook, on
+`salesChannelMembershipAdmissionChecks`:
+
+```ts
+registry.register({
+  moduleId: 'my_module',
+  entityTypes: ['product'],
+  async refusals(em, { channelId, entityIds, actorAdminUserId }) {
+    // Answers the entities that cannot join: `{ entityId, entityName?, code, message, details? }`.
+    return [];
+  },
+});
+```
+
+- It is asked by every method that adds a pair, on the mutation's `EntityManager` and always in a
+  transaction, about the entities that would really join. It gets a whole batch at once: read it with
+  one query. Nobody passes it, the governing token included.
+- A refused entity is left off and listed in `admissionRefusals`. With `onAdmissionRefused: 'refuse'`
+  the whole call is refused with `409`, the check's code and its details. A move to the default channel
+  and `replaceChannelsForEntity` are always refused, never skipped.
+- `admissionRefusals(entityType, channelId, ids, { em, actorAdminUserId })` asks without writing, for a
+  caller that writes the pairs itself; the channel delete does.
+- `movedToDefault` is set when the entities would lose their last channel and move to the default one,
+  so that the message can say what to do instead of "add it again".
+- `changed: false` alone means the entity was a member already. With `admissionRefusals` beside it, the
+  entity was refused.
+- The check runs in the caller's transaction. Take locks for as short a time as you can, and read on
+  the `em` you are given: a second connection may not be free while others wait for your lock.
+- Leave `entityName` out, and name nothing in `details`, that `actorAdminUserId` may not see.
+- As with governors: one check per module, during boot only; a check of a module that is off refuses
+  nothing; a check that throws refuses the mutation.
+
 ## The write token {#write-token}
 
 Every module can resolve anything in the DI container, so the token cannot live there.

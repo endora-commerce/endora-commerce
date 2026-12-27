@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { priceWalkCorpus, PRICE_WALK_CHANNEL, PRICE_WALK_ORG_A, type PriceWalkItem, type PriceWalkPage } from '../../helpers/price-walk-corpus.js';
 import { seedPriceBookSql } from '../../helpers/price-book-sql.js';
 import { countRebuildRequests, settlePriceSurface, warmPriceSort } from '../../helpers/price-surface.js';
@@ -206,6 +206,37 @@ describe('a price range answers full pages (issue #3437)', () => {
       await sql(`delete from "price_list_matrix_entries" where "product_id" in (select "id" ${many})`);
       await sql(`delete from "price_profile_prices" where "product_id" in (select "id" ${many})`);
       await sql(`delete ${many}`);
+    }
+  });
+
+  it('goes on past products deleted while the page was searched', async () => {
+    const at = (key: string, n: number, age: number): PriceWalkItem[] =>
+      Array.from({ length: n }, (_, i) => ({ key: `${key}${i}`, price: `7150.0${i}`, age: age + i }));
+    // A first chunk repriced out of the range, a slice deleted after it was named, then three cards.
+    await w.seed([...at('MOVED', 6, 0), ...at('GONE', 6, 100), ...at('KEPT', 3, 200)]);
+    for (let i = 0; i < 6; i += 1) await w.reprice(`MOVED${i}`, '20.00');
+    const gone = Array.from({ length: 6 }, (_, i) => w.idOf(`GONE${i}`));
+    const em = h.em();
+    const proto = Object.getPrototypeOf(em) as { find: (...args: unknown[]) => Promise<unknown> };
+    const find = proto.find;
+    let deleted = false;
+    const spy = vi.spyOn(proto, 'find').mockImplementation(async function (this: unknown, ...args: unknown[]) {
+      const ids = (args[1] as { id?: { $in?: string[] } } | undefined)?.id?.$in;
+      if (!deleted && ids?.includes(gone[0]!)) {
+        deleted = true;
+        for (const [table, column] of [['price_list_matrix_entries', 'product_id'], ['price_profile_prices', 'product_id'], ['products', 'id']]) {
+          await em.getConnection().execute(`delete from "${table}" where "${column}" = any(?::uuid[])`, [`{${gone.join(',')}}`]);
+        }
+      }
+      return find.apply(this, args);
+    });
+    try {
+      const page = await w.page(`&limit=5${RANGE}`);
+      expect(deleted).toBe(true);
+      expect(page.data.map((d) => d.sku)).toEqual(['KEPT0', 'KEPT1', 'KEPT2'].map(w.skuOf));
+      expect(page.pagination.hasMore).toBe(false);
+    } finally {
+      spy.mockRestore();
     }
   });
 

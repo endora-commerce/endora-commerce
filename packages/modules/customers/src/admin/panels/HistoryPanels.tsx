@@ -6,7 +6,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { cartStatusLabels, orderStatusName, quoteRequestStatusLabels } from '../lib/labels.js';
 
 /** Generic read-only fetch-on-mount section for the customer detail's Activity tab. */
-function usePanelData<T>(path: string, enabled: boolean): { rows: T[]; loading: boolean; error: string | null } {
+export function usePanelData<T>(path: string, enabled: boolean): { rows: T[]; loading: boolean; error: string | null } {
   const t = useTranslation('customers');
   const [rows, setRows] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);

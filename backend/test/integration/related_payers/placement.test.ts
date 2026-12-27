@@ -261,6 +261,53 @@ describe('related payers — placement with a payer (US2)', () => {
     expect(await ordersOfX()).toBe(before);
   });
 
+  it('refuses a persisted foreign surcharge without side effects and places after the payer method matches', async () => {
+    const surcharge = '10.00';
+    await withSystemScope('test seed: payer surcharge credit', async () => {
+      const em = h.em().fork();
+      const limit = await em.findOne(CreditLimit, { organizationId: y });
+      if (limit) limit.grantedAmount = '100000.00';
+      else em.create(CreditLimit, { organizationId: y, grantedAmount: '100000.00', currency: 'PLN' });
+      await em.flush();
+    });
+    await sql(`update payment_methods set additional_price = ?, currency = 'EUR' where id = ?`, [surcharge, creditMethod]);
+    await allowPayments(y, [creditMethod]);
+    await allowPayments(X, [otherMethod]);
+    try {
+      const financialState = async () => ({
+        orders: await ordersOfX(),
+        cart: await sql(`select * from carts where organization_id = ? order by id`, [X]),
+        lines: await sql(`select i.* from cart_items i join carts c on c.id = i.cart_id where c.organization_id = ? order by i.id`, [X]),
+        stock: await sql('select id, on_hand, reserved from stock_levels where product_id = ? order by id', [SEED_PRODUCT_101_ID]),
+        credit: await sql('select * from credit_limit_reservations order by id'),
+        payments: await sql('select * from payments order by id'),
+      });
+      const before = await financialState();
+      const refused = await place({ paymentMethodId: creditMethod });
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json()).toMatchObject({ error: { code: 'ORDER_CURRENCY_MISMATCH', details: {
+        code: 'payment_surcharge_currency_mismatch', paymentCurrency: 'EUR', orderCurrency: 'PLN',
+      } } });
+      expect(await financialState()).toEqual(before);
+
+      await sql(`update payment_methods set currency = 'PLN' where id = ?`, [creditMethod]);
+      const accepted = await place({ paymentMethodId: creditMethod });
+      expect(accepted.statusCode, accepted.body).toBe(201);
+      const order = accepted.json().data;
+      expect(order).toMatchObject({ organizationId: X, currency: 'PLN', payer: { organizationId: y } });
+      const reservations = await sql<{ organization_id: string; amount: string; currency: string }>(
+        `select l.organization_id, r.amount, r.currency from credit_limit_reservations r
+         join credit_limits l on l.id = r.credit_limit_id where r.order_id = ?`, [order.id]);
+      expect(reservations).toMatchObject([{ organization_id: y, currency: 'PLN' }]);
+      expect(Number(reservations[0]!.amount)).toBe(Number(order.total));
+      expect(await sql('select id from payments where order_id = ?', [order.id])).toHaveLength(1);
+    } finally {
+      await sql(`update payment_methods set additional_price = 0, currency = null where id = ?`, [creditMethod]);
+      await allowPayments(y, []);
+      await allowPayments(X, []);
+    }
+  });
+
   it('FR-065: credit is reserved on Y\'s inherited credit owner (Y\'s parent, shared_pool)', async () => {
     const parent = await makeOrganization(h.em(), 'Payer parent P');
     const child = await makeOrganization(h.em(), 'Payer branch Y2');

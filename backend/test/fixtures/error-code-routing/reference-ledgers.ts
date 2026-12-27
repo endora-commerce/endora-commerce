@@ -3627,6 +3627,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
       'key writer.',
   },
+  PRODUCT_URL_KEYS_BUSY: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3268 for a product URL key write, or a product joining a sales channel, that ' +
+      'waited its 5 s for a channel, product or key lock another such write holds. The noun is a ' +
+      'product URL key, a `catalog` row; the one raise site is the product key writer.',
+  },
   CATEGORY_NOT_FOUND: {
     to: 'catalog',
     reason:

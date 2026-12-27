@@ -386,11 +386,13 @@ describe('TasksPage — the filter bar (#512, #1505, Hick’s law)', () => {
 
   it('counts the filters it hides that are in use, so a collapsed bar never hides that the list is narrowed', async () => {
     renderTasks(<TasksPage />, {
-      path: '/tasks?priority=high&tagId=00000000-0000-4000-8000-0000000000a1&creator=me&status=done',
+      path: '/tasks?priority=high&tagId=00000000-0000-4000-8000-0000000000a1&creator=me&status=done&parentId=00000000-0000-4000-8000-0000000000a2',
       pattern: '/tasks',
     });
     await screen.findByText('Order the racking');
-    expect(screen.getByRole('button', { name: 'More filters (3)' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'More filters (4)' })).toHaveAttribute('aria-expanded', 'false');
+    // Narrowed to one record, mostly by a link: said above the list too.
+    expect(screen.getByText(en('filter.record'))).toBeInTheDocument();
   });
 
   it('clears every filter from the bar and returns focus to the search', async () => {

@@ -1830,6 +1830,7 @@ export class OrderService {
         productId: unpricedProductId,
       });
     }
+    assertPaymentSurchargeCurrency(paymentMethod, orderCurrency, items);
 
     // Tax country: prefer the selected billing address (matches placeOrder),
     // else the organization's registered country.
@@ -2586,6 +2587,7 @@ export class OrderService {
           throw cartPriceChanged(priceDrift);
         }
         assertLineCurrencies(orderCurrency, items);
+        assertPaymentSurchargeCurrency(paymentMethod, orderCurrency, items);
 
         // Feature 038 (FR-035) — 0 or a resolver failure means no minimum value.
         if (this.resolveMinOrderValue) {
@@ -3690,6 +3692,24 @@ export function isQuoteSourcedBasket(
 }
 
 type CurrencyLines = ReadonlyArray<{ readonly currency: string }>;
+
+/** Refuse a paid method whose surcharge is not denominated in this channel's order currency. */
+export function assertPaymentSurchargeCurrency(
+  method: { readonly additionalPrice: string | number; readonly currency?: string | null },
+  orderCurrency: string,
+  items: CurrencyLines,
+): void {
+  if (Number(method.additionalPrice) === 0) return;
+  if (method.currency === orderCurrency) return;
+  throw new HttpError(
+    409,
+    ERROR_CODES.ORDER_CURRENCY_MISMATCH,
+    'The payment surcharge must use the sales channel currency. Choose a compatible payment method.',
+    { code: 'payment_surcharge_currency_mismatch', orderCurrency,
+      lineCurrencies: [...new Set(items.map((item) => item.currency))].sort(),
+      paymentCurrency: method.currency ?? null, methodType: 'payment' },
+  );
+}
 
 function orderCurrencyMismatch(orderCurrency: string, items: CurrencyLines, deliveryMethodCurrency?: string): HttpError {
   return new HttpError(

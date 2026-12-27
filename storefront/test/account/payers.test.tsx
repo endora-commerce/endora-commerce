@@ -253,4 +253,3 @@ describe('the payer reads the prices column from its own side (issue #3382)', ()
     expect(html).toContain(`<td>${label}</td>`);
   });
 });
-

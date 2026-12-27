@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskContextDescriptor, TaskContextSearchHit } from '@endora-commerce/contracts';
-import { CONTEXT_LOOKUP_LIMIT, lookupContexts } from './context-lookup.js';
+import { CONTEXT_LOOKUP_LIMIT, lookupContexts, lookupFilterContexts } from './context-lookup.js';
 import { TaskContextRegistry } from './task-context-registry.js';
 
 /**
@@ -93,5 +93,36 @@ describe('lookupContexts', () => {
 
     expect(legacy.allVisibleContextIds).toHaveBeenCalledTimes(1);
     expect(found.map((option) => option.label)).toEqual(['Żółw']);
+  });
+});
+
+describe('lookupFilterContexts (issue #502)', () => {
+  const viewer = { adminUserId: null, seePrivate: false };
+  const seeing = (contextType: string, ids: string[]) => ({
+    scope: vi.fn(async () => ({ unrestricted: false as const, contexts: [{ contextType, ids }], viewer })),
+    canSeeContext: vi.fn(async (task: { contextId: string | null }) => ids.includes(task.contextId ?? '')),
+  });
+
+  it('answers only what the list’s own visibility lets through, whatever the descriptor finds', async () => {
+    const searching = { ...scanning('project', []), search: vi.fn(async () => [hit(2, 'P-2'), hit(1, 'P-1'), hit(3, 'P-3')]) };
+    const found = await lookupFilterContexts(registryOf(searching), seeing('project', [id(1), id(3)]), { q: ' p ' });
+    expect(searching.search).toHaveBeenCalledWith({ q: 'p', limit: CONTEXT_LOOKUP_LIMIT, changeableOnly: false });
+    expect(found.map((option) => option.label)).toEqual(['P-1', 'P-3']);
+  });
+
+  it('scans a descriptor without search over those ids only, and asks nobody what may be changed', async () => {
+    const legacy = scanning('legacy', ['Żółw', 'zolwik', 'Other', 'Zółty'], () => false);
+    const found = await lookupFilterContexts(registryOf(legacy), seeing('legacy', [id(0), id(2), id(3)]), { q: 'zol' });
+    expect(found.map((option) => option.label)).toEqual(['Zółty', 'Żółw']);
+    expect(legacy.canChangeTasks).not.toHaveBeenCalled();
+  });
+
+  it('describes one context by id only when the list’s rule shows it', async () => {
+    const legacy = scanning('legacy', ['A', 'B']);
+    const visibility = seeing('legacy', [id(0)]);
+    const one = (n: number) => lookupFilterContexts(registryOf(legacy), visibility, { contextType: 'legacy', contextId: id(n) });
+    expect((await one(0)).map((option) => option.label)).toEqual(['A']);
+    expect(await one(1)).toEqual([]);
+    expect(legacy.describe).toHaveBeenCalledTimes(1);
   });
 });
