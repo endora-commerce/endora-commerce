@@ -47,6 +47,8 @@ export const ERROR_CODES = {
   // `'price'` occurrences in `catalog-query.service.ts` are an attribute
   // *value type*, so the message would read as though an operator could switch
   // price filtering on in the attribute editor.
+  /** 503 with `Retry-After` — a product listing, or its filter counts, needed more than 5 seconds in the database. Not an empty list. */
+  CATALOG_LISTING_TIMED_OUT: 'CATALOG_LISTING_TIMED_OUT',
   PRICE_ORDERING_UNAVAILABLE: 'PRICE_ORDERING_UNAVAILABLE',
   PRICE_RANGE_INVALID: 'PRICE_RANGE_INVALID',
   PRODUCT_ARCHIVED: 'PRODUCT_ARCHIVED',

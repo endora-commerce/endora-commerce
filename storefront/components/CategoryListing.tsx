@@ -35,7 +35,8 @@ export interface CategoryListingProps {
   products: Awaited<ReturnType<typeof listProducts>>;
   /** The products' average ratings, from `readProductRatings`. */
   ratings: ProductRatings;
-  filters: FilterDefinition[];
+  /** `null`: the backend could not count them in time. */
+  filters: FilterDefinition[] | null;
   /** The filter values the listing is narrowed by, shown as selected in the panel. */
   selected: Record<string, string[]>;
   chrome: ListingChrome;

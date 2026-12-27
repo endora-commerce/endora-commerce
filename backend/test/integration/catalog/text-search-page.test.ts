@@ -204,7 +204,7 @@ describe('#3552 — a text search in the default order [integration]', () => {
 
   async function read(url: string, headers: Record<string, string>) {
     const res = await h.app.inject({ method: 'GET', url, headers });
-    return { status: res.statusCode, body: res.json() as Page & { error?: { code: string } } };
+    return { status: res.statusCode, headers: res.headers, body: res.json() as Page & { error?: { code: string } } };
   }
 
   /** What an export does: pages until there is no cursor, asking again for a page that was refused. */
@@ -295,14 +295,28 @@ describe('#3552 — a text search in the default order [integration]', () => {
       await whileHeldUp(async () => {
         const started = Date.now();
         const refused = await read(`${url()}&limit=2&cursor=${encodeURIComponent(cursor)}`, headers());
-        expect(refused.status).toBe(500);
-        expect(refused.body.error?.code).toBe('INTERNAL');
+        expect(refused.status).toBe(503);
+        expect(refused.body.error?.code).toBe('CATALOG_LISTING_TIMED_OUT');
+        expect(refused.headers).toMatchObject({ 'retry-after': '10', 'cache-control': 'private, no-store' });
         expect(refused.body).not.toHaveProperty('data');
         expect(refused.body).not.toHaveProperty('pagination');
         expect(Date.now() - started).toBeGreaterThanOrEqual(4_500);
         expect(Date.now() - started).toBeLessThan(15_000);
       });
       expect([...first.body.data.map((p) => p.id), ...(await walk(url(), headers(), cursor))]).toEqual(all);
+    }, 30_000);
+
+    it('the filter counts are refused the same way', async () => {
+      const url = `/api/v1/catalog/filters?q=${encodeURIComponent(drill)}`;
+      await whileHeldUp(async () => {
+        const started = Date.now();
+        const refused = await read(url, RETAIL);
+        expect(refused.status).toBe(503);
+        expect(refused.body.error?.code).toBe('CATALOG_LISTING_TIMED_OUT');
+        expect(refused.headers).toMatchObject({ 'retry-after': '10', 'cache-control': 'private, no-store' });
+        expect(Date.now() - started).toBeLessThan(15_000);
+      });
+      expect((await read(url, RETAIL)).status).toBe(200);
     }, 30_000);
   });
 });

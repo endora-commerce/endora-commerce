@@ -628,10 +628,13 @@ export type ResolveSeoProductMeta = (input: {
 
 /**
  * `specs/221-numbered-pagination/` FR-050 — the statement time limit of a numbered page read, of a
- * listing with a text search (issue #3552) and of the product count. A page read that reaches it fails as any failed listing read does; a count
- * answers `null`.
+ * listing with a text search (issue #3552), of the filter counts and of the product count. A page read or the filter
+ * counts that reach it are refused, `503 CATALOG_LISTING_TIMED_OUT`; a product count answers `null`.
  */
 export const LISTING_STATEMENT_TIME_LIMIT = '5s';
+
+/** `Retry-After` of a listing that reached its time limit: long enough that callers do not pile up on a slow database. */
+const LISTING_RETRY_AFTER_SECONDS = 10;
 
 /** PostgreSQL's `query_canceled`, which a reached `statement_timeout` raises; MikroORM copies `code` onto its exception. */
 const isStatementTimeout = (error: unknown): boolean =>
@@ -1331,8 +1334,8 @@ export class CatalogQueryService {
     // early return, nothing that can throw.
     //
     // A numbered page (`specs/221-numbered-pagination/`) is the same statement with an offset, under
-    // the listing's statement time limit (FR-050): one that reaches it fails the request as any
-    // failed listing read does. The availability condition stays in its row-by-row form — the
+    // the listing's statement time limit (FR-050): one that reaches it is refused with `503
+    // CATALOG_LISTING_TIMED_OUT`. The availability condition stays in its row-by-row form — the
     // statement stops at `limit + 1` rows, which is what that form is for (issue #2845). A text
     // search is under the same limit: it reads every product it may match, and it is asked of the
     // database by every visitor at once when the search index is down (issue #3552).
@@ -1340,7 +1343,7 @@ export class CatalogQueryService {
       named !== null
         ? named.products
         : found !== null
-        ? await this.#underListingTimeLimit(em, (tx) =>
+        ? await this.#listingRead(em, (tx) =>
             tx.find(
               Product,
               { $and: [where, { [raw(found.sql, found.params)]: [] }] },
@@ -1349,8 +1352,8 @@ export class CatalogQueryService {
             { compile: false },
           )
         : pageInfo === undefined
-        ? await (searched ? this.#underListingTimeLimit(em, walked, { compile: false }) : walked(em))
-        : await this.#underListingTimeLimit(em, (tx) =>
+        ? await (searched ? this.#listingRead(em, walked, { compile: false }) : walked(em))
+        : await this.#listingRead(em, (tx) =>
             tx.find(
               Product,
               { $and: [where, ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] }))] },
@@ -3304,7 +3307,8 @@ export class CatalogQueryService {
       matches: (value, wanted) => this.#attributeCondition(value, wanted),
     });
     if (statement === null) return new Map();
-    const rows = await em.execute<FacetCountsRow[]>(statement.sql, statement.params);
+    const read = (tx: EntityManager) => tx.execute<FacetCountsRow[]>(statement.sql, statement.params);
+    const rows = await this.#listingRead(em, read, { compile: false });
     return facetResults(attributes, statement.tally(rows), selected);
   }
 
@@ -3404,6 +3408,24 @@ export class CatalogQueryService {
         }
       },
     };
+  }
+
+  /**
+   * {@link #underListingTimeLimit} for a read the caller waits for: reaching the limit is the
+   * caller's `503 CATALOG_LISTING_TIMED_OUT`, with `Retry-After` and never kept by a cache.
+   */
+  async #listingRead<T>(em: EntityManager, run: (tx: EntityManager) => Promise<T>, options?: { compile?: boolean }): Promise<T> {
+    try {
+      return await this.#underListingTimeLimit(em, run, options);
+    } catch (error) {
+      if (!isStatementTimeout(error)) throw error;
+      const refusal = new HttpError(503, ERROR_CODES.CATALOG_LISTING_TIMED_OUT, 'The product list took too long to load. Try again in a moment.', undefined, {
+        'Retry-After': String(LISTING_RETRY_AFTER_SECONDS),
+        'Cache-Control': 'private, no-store',
+      });
+      // The error handler logs a 5xx; the cancelled statement goes into that log line with it.
+      throw Object.assign(refusal, { cause: error });
+    }
   }
 
   /**
@@ -3753,7 +3775,7 @@ export class CatalogQueryService {
       limit: params.limit + 1,
     });
     const read = (tx: EntityManager) => tx.execute<NameOrderedRow[]>(statement.sql, statement.params);
-    const rows = params.q ? await this.#underListingTimeLimit(em, read, { compile: false }) : await read(em);
+    const rows = params.q ? await this.#listingRead(em, read, { compile: false }) : await read(em);
     const page = rows.slice(0, params.limit);
     const byId =
       page.length === 0
