@@ -33,6 +33,7 @@
  * No entity class leaves by this door, type-only included (D-168).
  */
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { OrderItemRecord, OrderRecord } from '@endora-commerce/contracts';
 
 /**
  * What {@link InvoicePlacementApplyPort.createProformaForOrder} answers — a
@@ -45,6 +46,17 @@ export interface ProformaInvoiceOpened {
   readonly id: string;
   readonly orderId: string;
   readonly number: string;
+}
+
+/**
+ * The placed order its proforma lists (issue #904), as `orderReadPort` would
+ * answer it: the caller's transaction is not committed, so nothing else can read
+ * it yet. The amounts are the order's own, as it stores them; nothing is computed
+ * again.
+ */
+export interface ProformaInvoiceContents {
+  readonly order: OrderRecord;
+  readonly items: readonly OrderItemRecord[];
 }
 
 /**
@@ -85,9 +97,15 @@ export interface InvoicePlacementApplyPort {
    * passes the `EntityManager` its own transaction runs on; an optional
    * parameter is what lets the same method double as a standalone transaction,
    * and that is a lie about a seam a foreign key holds together.
+   *
+   * With `contents` the proforma lists the goods, the delivery and the surcharge
+   * at each of their rates and each line's discount, with its VAT per rate, in the
+   * languages of the order's documents (issue #2556). Without it,
+   * it states the total alone. An order has one proforma, so this one is the one
+   * the buyer and the operator read.
    */
   createProformaForOrder(
     em: EntityManager,
-    input: { orderId: string; currency: string; total: string },
+    input: { orderId: string; currency: string; total: string; contents?: ProformaInvoiceContents },
   ): Promise<ProformaInvoiceOpened>;
 }

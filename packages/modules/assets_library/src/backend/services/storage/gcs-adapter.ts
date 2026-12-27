@@ -14,6 +14,7 @@ import type {
 } from './storage-adapter.js';
 import { computeLocator } from './locator.js';
 import { resolvePublicUrlBase } from './public-url-base.js';
+import { gcsRetryOptions } from './gcs-retry.js';
 import {
   BackendUnavailableError,
   ConfigurationError,
@@ -81,6 +82,7 @@ export class GcsStorageAdapter implements StorageAdapter {
     }
     const storage = new Storage({
       ...(credentials ? { credentials } : {}),
+      retryOptions: gcsRetryOptions,
     });
     this.bucket = storage.bucket(cfg.bucket);
   }
