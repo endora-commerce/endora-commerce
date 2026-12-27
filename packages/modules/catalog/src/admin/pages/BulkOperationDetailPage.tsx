@@ -1,3 +1,4 @@
+import { bulkReasonText } from '../lib/bulk-outcome.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { Link, useParams } from 'react-router-dom';
@@ -403,7 +404,7 @@ export function BulkOperationDetailPage(): ReactNode {
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {/* The reason in words, as the bulk edit dialog says it — never the raw value (spec 202). */}
-                        {r.reason ? t(`productsList.bulkEdit.reason.${r.reason}`) : (r.details?.message ?? '—')}
+                        {r.reason ? bulkReasonText(r, t) : (r.details?.message ?? '—')}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {r.changedFields && r.changedFields.length > 0

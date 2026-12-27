@@ -12,7 +12,7 @@ import { NewsletterAudienceResolver } from '../../../../packages/modules/newslet
 import { NewsletterContentService } from '../../../../packages/modules/newsletter/dist/backend/services/content.service.js';
 import { NewsletterCampaignDispatchService } from '../../../../packages/modules/newsletter/dist/backend/services/campaign-dispatch.service.js';
 import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/dist/backend/services/provider/console-provider.js';
-import { createSendQueue, createSendWorker, queueSend } from '../../../../packages/modules/newsletter/dist/backend/services/queues/newsletter-queues.js';
+import { createAutomationStepQueue, createAutomationStepWorker, createSendQueue, createSendWorker, queueSend } from '../../../../packages/modules/newsletter/dist/backend/services/queues/newsletter-queues.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { NewsletterCampaign, NewsletterSendRecord, NewsletterSubscriber } from '../../helpers/package-entities.js';
 
@@ -176,6 +176,26 @@ describe('newsletter send worker runtime (Principle X)', () => {
       });
     } finally {
       error.mockRestore();
+    }
+  });
+
+  it('gives an automation step up only after the last attempt (issue #3501)', async () => {
+    const own = { prefix: `${prefix}-step` };
+    const processStep = vi.fn(async () => {
+      throw new Error('settings unreachable');
+    });
+    const giveUpStep = vi.fn(async () => null);
+    const queue = createAutomationStepQueue(redis, own);
+    const worker = createAutomationStepWorker(redis, { processStep, giveUpStep }, 50, own);
+    try {
+      await queue.add('step', { runId: ids.record, stepIndex: 2 }, { attempts: 2, backoff: { type: 'fixed', delay: 50 } });
+      await vi.waitFor(() => expect(giveUpStep).toHaveBeenCalledTimes(1), 5_000);
+      expect(processStep).toHaveBeenCalledTimes(2);
+      expect(giveUpStep).toHaveBeenCalledWith(ids.record, 2, 'settings unreachable');
+    } finally {
+      await worker.close();
+      await queue.obliterate({ force: true }).catch(() => undefined);
+      await queue.close();
     }
   });
 });
