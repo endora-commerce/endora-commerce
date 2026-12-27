@@ -131,7 +131,7 @@ describe('newsletter campaign dispatch (US2)', () => {
 
   describe('which campaign a plan job may send (issue #3545)', () => {
     /** A campaign to one new subscriber, as it was left by what happened to it. */
-    async function campaignWith(state: Partial<NewsletterCampaign>) {
+    async function campaignWith(state: { status: 'draft' | 'scheduled' | 'cancelled' | 'sent' | 'partially_failed' | 'failed'; dispatchJobId: string | null }) {
       const em = db.em();
       const tag = em.create(NewsletterTag, { code: 'plan-job', name: 'Plan job' });
       const reader = em.create(NewsletterSubscriber, { email: 'plan-job@x.test', status: 'active' });

@@ -210,15 +210,13 @@ export class NewsletterCampaignService {
    * late is not sent any more and ends as failed. Answers how many it queued.
    */
   async requeueLostPlans(): Promise<number> {
-    // command-coverage-ignore: campaign send execution — repairs the queue of a
-    // send whose action is audited in `send`.
+    // Not a Command: it repairs the queue of a send whose action is audited in `send`.
     const plans = this.deps.plans;
     if (!plans) return 0;
     const em = this.deps.emFactory();
-    const run = <T>(sql: string, params: unknown[]) =>
-      em.getConnection().execute(sql, params, 'all', em.getTransactionContext()) as Promise<T[]>;
+    const connection = em.getConnection();
     // A `sending` campaign with send records was planned; its send jobs go on by themselves.
-    const waiting = await run<{ id: string; status: string; job_id: string | null; due_ms: number; late: boolean }>(
+    const waiting = (await connection.execute(
       `select c.id, c.status, c.dispatch_job_id as job_id,
               (extract(epoch from d.due - now()) * 1000)::float8 as due_ms,
               d.due < now() - interval '${LOST_PLAN_MAX_LATE_HOURS} hours' as late
@@ -228,7 +226,9 @@ export class NewsletterCampaignService {
            or (c.status = 'sending' and not exists (select 1 from newsletter_send_records r where r.campaign_id = c.id))
         order by d.due, c.id`,
       [],
-    );
+      'all',
+      em.getTransactionContext(),
+    )) as Array<{ id: string; status: string; job_id: string | null; due_ms: number; late: boolean }>;
     let queued = 0;
     for (const campaign of waiting) {
       if (campaign.job_id !== null && (await plans.isPending(campaign.job_id))) continue;
@@ -237,12 +237,18 @@ export class NewsletterCampaignService {
       const unchanged = `id = ? and status = ? and dispatch_job_id is not distinct from ?`;
       const read = [campaign.id, campaign.status, campaign.job_id];
       if (campaign.late) {
-        const [ended] = await run(`update newsletter_campaigns set status = 'failed', updated_at = now() where ${unchanged} returning id`, read);
+        const [ended] = (await connection.execute(
+          `update newsletter_campaigns set status = 'failed', updated_at = now() where ${unchanged} returning id`,
+          read, 'all', em.getTransactionContext(),
+        )) as unknown[];
         if (ended) console.error('[newsletter] a campaign lost its place in the queue and is too late to be sent', { campaignId: campaign.id });
         continue;
       }
       const jobId = newPlanJobId();
-      const [taken] = await run(`update newsletter_campaigns set dispatch_job_id = ? where ${unchanged} returning id`, [jobId, ...read]);
+      const [taken] = (await connection.execute(
+        `update newsletter_campaigns set dispatch_job_id = ? where ${unchanged} returning id`,
+        [jobId, ...read], 'all', em.getTransactionContext(),
+      )) as unknown[];
       if (!taken) continue;
       await plans.enqueue(campaign.id, jobId, campaign.due_ms > 0 ? Math.ceil(campaign.due_ms) : undefined);
       queued += 1;
