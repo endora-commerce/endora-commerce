@@ -157,6 +157,7 @@ const BUNDLE = {
     'settlement.approvedFor',
     'detail.settlement.earlierComplaint',
     'detail.settlement.earlierComplaintLower',
+    'detail.settlement.opensInNewTab',
   ]),
 };
 
@@ -210,7 +211,10 @@ describe('ReturnDetail — an earlier complaint on the same line (#921)', () => 
     render();
     const amount = await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' });
     expect(amount).toHaveAccessibleDescription(/earlierComplaint.*earlierComplaintLower/);
-    expect(screen.getByRole('link', { name: /detail\.settlement\.earlierComplaint/ })).toHaveAttribute('href', '/returns/c9');
+    const link = screen.getByRole('link', { name: /detail\.settlement\.earlierComplaint.*opensInNewTab/ });
+    expect(link).toHaveAttribute('href', '/returns/c9');
+    // The form keeps what was typed into it.
+    expect(link).toHaveAttribute('target', '_blank');
     await expectNoAxeViolations(document.body);
   });
 
