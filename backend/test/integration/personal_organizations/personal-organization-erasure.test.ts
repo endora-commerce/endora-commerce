@@ -78,7 +78,7 @@ describe('the personal-organisation scrub is an erasure no narrowed rule refuses
     const audit = new AuditLogService(() => em);
     const hookableActions = (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'organizations', ...declaration }));
     const moduleDependencies = { organizations: [], acme: ['organizations'] };
-    const forms = new FormRegistry();
+    const forms = new FormRegistry({ permissionChecker: () => undefined });
     forms.registerFieldSets('organizations', [organizationFieldSetRegistration]);
     // The seal binds the erasure to its owner and its record (#2105): it would
     // refuse here if `organization.anonymized` were not `organizations`' or not

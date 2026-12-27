@@ -79,6 +79,10 @@ shown in the **Roles** section of the configuration screen, on the role list and
 *Restricted* on this page means a role mapped to a category, or an unmapped role that sees no
 products.
 
+The role editor says so where it matters: as soon as `rfqs:read` or `rfqs:handle` is ticked, beside
+the permissions, it shows "While product visibility rules are on, a role that is not mapped there
+sees no products." It shows this for a new role too, before it is saved.
+
 ### Self-lifting permissions {#self-lifting-permissions}
 
 A role holding any of these permissions could undo its own restriction, so it is **always

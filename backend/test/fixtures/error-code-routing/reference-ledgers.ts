@@ -3111,6 +3111,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
       'not exist when the prefix chain was deleted: a create over the per-channel count of landing pages.',
   },
+  CHANNEL_LANGUAGE_URL_KEY_CONFLICTS: {
+    to: 'catalog',
+    reason:
+      'Minted with issue #3268, after the prefix chain was deleted: a sales channel\'s new language would ' +
+      'give a product a URL key another product has there. The key is a product\'s, so `catalog` owns it.',
+  },
   FILTER_LANDING_PAGE_VERSION_CONFLICT: {
     to: 'filter_landing_pages',
     reason:

@@ -9,6 +9,12 @@ interface Props {
   value: string;
   /** Emit the new URL when the admin uploads, clears, or edits the value. */
   onChange: (next: string) => void;
+  /**
+   * Issue #3238 — the row is locked. The stored image and its URL are shown,
+   * and nothing that changes it is offered: no uploader (so no drop target and
+   * no upload request), no remove, and the URL field is read-only.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -36,7 +42,7 @@ interface Props {
  * the current value, and a collapsible field still allows pasting a raw URL for
  * power users / externally-hosted images.
  */
-export function ImageSettingInput({ value, onChange }: Props): ReactNode {
+export function ImageSettingInput({ value, onChange, readOnly = false }: Props): ReactNode {
   const t = useTranslation('settings');
   const [showUrl, setShowUrl] = useState(false);
 
@@ -50,20 +56,24 @@ export function ImageSettingInput({ value, onChange }: Props): ReactNode {
             className="h-16 w-16 shrink-0 rounded border bg-background object-cover"
           />
           <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{value}</p>
-          <Button type="button" variant="ghost" size="sm" onClick={(): void => onChange('')}>
-            {t('editor.image.remove')}
-          </Button>
+          {readOnly ? null : (
+            <Button type="button" variant="ghost" size="sm" onClick={(): void => onChange('')}>
+              {t('editor.image.remove')}
+            </Button>
+          )}
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">{t('editor.image.none')}</p>
       )}
 
-      <AssetUploader
-        acceptPrefix="image/"
-        defaults={{ visibility: 'public' }}
-        onUploaded={(asset): void => onChange(toAbsoluteAssetUrl(asset.url))}
-        triggerLabel={t('editor.image.upload')}
-      />
+      {readOnly ? null : (
+        <AssetUploader
+          acceptPrefix="image/"
+          defaults={{ visibility: 'public' }}
+          onUploaded={(asset): void => onChange(toAbsoluteAssetUrl(asset.url))}
+          triggerLabel={t('editor.image.upload')}
+        />
+      )}
 
       <button
         type="button"
@@ -75,7 +85,10 @@ export function ImageSettingInput({ value, onChange }: Props): ReactNode {
       {showUrl ? (
         <Input
           value={value}
-          onChange={(e): void => onChange(e.target.value)}
+          onChange={(e): void => {
+            if (!readOnly) onChange(e.target.value);
+          }}
+          readOnly={readOnly}
           placeholder={t('editor.image.urlPlaceholder')}
         />
       ) : null}
