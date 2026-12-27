@@ -27,7 +27,9 @@ const FULL_DEFAULTS: QuickOrderResolvedDefaults = {
 };
 
 function prefStub(defaults: QuickOrderResolvedDefaults): DefaultPreferenceService {
-  return { resolveForCustomer: async () => defaults } as unknown as DefaultPreferenceService;
+  return {
+    resolveForCustomer: async () => defaults,
+  } as unknown as DefaultPreferenceService;
 }
 
 /** A placement port nothing may reach — the eligibility cases must not place. */

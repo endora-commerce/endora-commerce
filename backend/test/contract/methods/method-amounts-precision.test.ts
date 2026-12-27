@@ -55,6 +55,26 @@ describe('method amounts refuse more than two decimal places (#417)', () => {
     expect(error.message).toBe('An amount may have at most two decimal places.');
   });
 
+  it('keeps the localized payment precision refusal when currency is omitted', async () => {
+    const language = (preferredLanguage: 'pl' | null) =>
+      h.app.inject({ method: 'PATCH', url: '/api/v1/admin/me/preferred-language', cookies, payload: { preferredLanguage } });
+    expect((await language('pl')).statusCode).toBe(200);
+    try {
+      const res = await h.app.inject({
+        method: 'PUT', url: '/api/v1/admin/payment-methods/precision_transfer_pl', cookies,
+        payload: { name: { 'pl-PL': 'Przelew' }, kind: 'bank_transfer', additionalPrice: 2.675 },
+      });
+      expect(res.statusCode, res.body).toBe(400);
+      expect(res.json()).toMatchObject({ error: {
+        code: 'AMOUNT_PRECISION_EXCEEDED',
+        message: 'Kwota może mieć najwyżej dwa miejsca po przecinku.',
+        details: [{ path: 'additionalPrice', issue: 'AMOUNT_PRECISION_EXCEEDED' }],
+      } });
+    } finally {
+      expect((await language(null)).statusCode).toBe(200);
+    }
+  });
+
   it('stores two places as typed', async () => {
     const res = await h.app.inject({
       method: 'PUT',

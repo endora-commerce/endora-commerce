@@ -26,6 +26,7 @@ export async function saveOrderingPreferencesAction(formData: FormData): Promise
   };
   const organization = formData.get('scope') === 'organization';
   const organizationId = me.customerAccount.organizationId ?? me.organization?.id ?? null;
+  const payment = formData.get('defaultPaymentMethodId');
   if (organization && !organizationId) {
     return await localeRedirect('/preferences?error=SAVE_FAILED');
   }
@@ -34,7 +35,10 @@ export async function saveOrderingPreferencesAction(formData: FormData): Promise
     await upsertQuickOrderPreference(session, {
       scope: organization ? 'organization' : 'customer',
       scopeId: organization ? organizationId! : me.customerAccount.id,
-      defaultPaymentMethodId: field('defaultPaymentMethodId'),
+      // The form can retain an unavailable default. Only a submitted blank clears it.
+      ...(typeof payment === 'string' && payment !== 'keep'
+        ? { defaultPaymentMethodId: payment.trim() || null }
+        : {}),
       defaultDeliveryMethodId: field('defaultDeliveryMethodId'),
       defaultBillingAddressId: field('defaultBillingAddressId'),
       defaultShippingAddressId: field('defaultShippingAddressId'),
