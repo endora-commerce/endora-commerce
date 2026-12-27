@@ -155,6 +155,7 @@ vi.mock('../../lib/i18n/navigation', () => ({
 }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/account',
+  useSearchParams: () => new URLSearchParams(),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },

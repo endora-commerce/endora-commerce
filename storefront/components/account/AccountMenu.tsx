@@ -1,7 +1,7 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
-import { useRef, useState, type ReactNode } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { stripLocalePrefix } from '../../lib/i18n/locale-path';
 import { LocalizedLink, useUrlLanguageState } from '../../lib/i18n/localized-link';
 
@@ -12,11 +12,21 @@ export interface AccountMenuEntry {
 
 const pathOf = (href: string): string => href.split('?')[0]!;
 
-/** The entry of the page at `pathname`: its own, or the one of the list it belongs to; the closest wins. */
-export function currentAccountEntry(entries: readonly AccountMenuEntry[], pathname: string): AccountMenuEntry | null {
+/**
+ * The entry of the page at `pathname`: its own, or the one of the list it belongs to; the closest wins.
+ * An entry with a query (*Carts to approve*) is a part of its page, so it is current for that query alone.
+ */
+export function currentAccountEntry(
+  entries: readonly AccountMenuEntry[],
+  pathname: string,
+  search: URLSearchParams = new URLSearchParams(),
+): AccountMenuEntry | null {
   return entries
     .filter(({ href }) => {
-      const path = pathOf(href);
+      const [path = '', query] = href.split('?');
+      if (query !== undefined) {
+        return pathname === path && [...new URLSearchParams(query)].every(([name, value]) => search.get(name) === value);
+      }
       // The profile is no parent of the pages under `/account/`.
       return pathname === path || (path !== '/account' && pathname.startsWith(`${path}/`));
     })
@@ -43,14 +53,23 @@ export function AccountMenu({
   const urlState = useUrlLanguageState();
   const pathname = stripLocalePrefix(usePathname() ?? '/', urlState);
   const toggle = useRef<HTMLButtonElement>(null);
+  const search = useSearchParams();
   const [open, setOpen] = useState(false);
-  const current = currentAccountEntry(entries, pathname);
+  const current = currentAccountEntry(entries, pathname, new URLSearchParams(search ?? ''));
 
-  // The layout stays while the page changes, so a followed link folds the menu
-  // itself. Focus goes to the button before the link is hidden; on a wide
-  // screen the button is not rendered and the link keeps it.
-  const fold = (): void => {
-    if (!open) return;
+  // The layout stays while the page changes, by whatever way: a new address folds the menu.
+  const address = `${pathname}?${search ?? ''}`;
+  const [shownAt, setShownAt] = useState(address);
+  if (shownAt !== address) {
+    setShownAt(address);
+    setOpen(false);
+  }
+
+  // A followed link folds the menu at once. Focus goes to the button before the
+  // link is hidden; on a wide screen the button is not rendered and the link
+  // keeps it. A click that opens a new tab or window leaves the menu as it is.
+  const fold = (event: MouseEvent): void => {
+    if (!open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     toggle.current?.focus({ preventScroll: true });
     setOpen(false);
   };

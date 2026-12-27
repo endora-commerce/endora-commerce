@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react';
+import { act, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { cwd } from 'node:process';
+import type { UrlLanguageState } from '../../lib/i18n/locale-path';
 
 /**
  * Issue #3224 — the account menu does not fill the first screen of a phone, and every page of the
@@ -13,18 +14,20 @@ import { cwd } from 'node:process';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let pathname = '/account';
+let search = '';
+let newsletterOn = true;
 let session: string | null = null;
 const redirects: string[] = [];
 
-vi.mock('next/navigation', () => ({ usePathname: () => pathname }));
+vi.mock('next/navigation', () => ({ usePathname: () => pathname, useSearchParams: () => new URLSearchParams(search) }));
 vi.mock('next/headers', () => ({ headers: async () => new Headers({ 'x-pathname': pathname }) }));
 vi.mock('next/link', () => ({
-  default: ({ href, children, onClick, ...rest }: { href: string; children: ReactNode; onClick?: () => void }) => (
+  default: ({ href, children, onClick, ...rest }: { href: string; children: ReactNode; onClick?: (event: ReactMouseEvent) => void }) => (
     <a
       href={href}
       onClick={(event) => {
         event.preventDefault();
-        onClick?.();
+        onClick?.(event);
       }}
       {...rest}
     >
@@ -40,7 +43,7 @@ vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
     locale: 'en-US',
     ctx: { locale: 'en-US' },
-    modules: { isPresent: () => true, presentIds: [], absentIds: [] },
+    modules: { isPresent: (id: string) => id !== 'newsletter' || newsletterOn, presentIds: [], absentIds: [] },
   }),
 }));
 vi.mock('../../lib/i18n/navigation', () => ({
@@ -60,6 +63,7 @@ vi.mock('../../lib/api/account', async () => {
 vi.mock('../../lib/api/related-payers', () => ({ getRelatedPayersAvailability: async () => false }));
 vi.mock('../../lib/api/returns-guest', () => ({ getGuestAvailability: async () => false }));
 
+const { LocalePathProvider } = await import('../../lib/i18n/localized-link');
 const { AccountMenu, currentAccountEntry } = await import('../../components/account/AccountMenu');
 const { default: AccountLayout } = await import('../../app/(account)/layout');
 
@@ -87,6 +91,8 @@ const menu = (): HTMLElement => container.querySelector<HTMLElement>(`#${toggle(
 
 beforeEach(() => {
   pathname = '/account';
+  search = '';
+  newsletterOn = true;
   session = null;
   redirects.length = 0;
   container = document.createElement('div');
@@ -105,11 +111,17 @@ describe('the entry of the page (issue #3224)', () => {
     // The profile is no parent of the other pages under `/account/`.
     ['/account/password', undefined],
     ['/orders/123', 'Orders'],
-    ['/organization/carts/7', 'Carts to approve'],
+    ['/organization/carts/7', 'Organization'],
     ['/organization/members', 'Organization'],
     ['/ordersX', undefined],
   ])('%s belongs to %s', (path, label) => {
     expect(currentAccountEntry(ENTRIES, path)?.label).toBe(label);
+  });
+
+  it('marks Carts to approve for the carts that wait, not for all of them', () => {
+    const at = (query: string) => currentAccountEntry(ENTRIES, '/organization/carts', new URLSearchParams(query))?.label;
+    expect(at('approval=pending')).toBe('Carts to approve');
+    expect(at('')).toBe('Organization');
   });
 });
 
@@ -142,6 +154,54 @@ describe('the account menu (issue #3224)', () => {
   });
 });
 
+describe('the open menu and the address (issue #3224)', () => {
+  it('folds when the page changes by another way than the menu, and leaves the focus alone', () => {
+    pathname = '/orders';
+    render();
+    act(() => toggle().click());
+    (document.activeElement as HTMLElement | null)?.blur();
+    pathname = '/orders/7';
+    render();
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(document.body);
+    // Back again: still folded.
+    pathname = '/orders';
+    render();
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it.each(['ctrlKey', 'metaKey', 'shiftKey'] as const)('stays open for a click with %s, which opens the page elsewhere', (key) => {
+    render();
+    act(() => toggle().click());
+    const link = menu().querySelector<HTMLAnchorElement>('a[href="/orders"]')!;
+    act(() => void link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, [key]: true })));
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).not.toBe(toggle());
+  });
+
+  it('knows the page under a language prefix', () => {
+    pathname = '/pl/orders/7';
+    const urlState = {
+      languages: [
+        { languageCode: 'en-US', prefix: 'en', isDefault: true },
+        { languageCode: 'pl-PL', prefix: 'pl', isDefault: false },
+      ],
+      aliases: [],
+      current: 'pl-PL',
+    } as unknown as UrlLanguageState;
+    act(() =>
+      root.render(
+        <LocalePathProvider value={urlState}>
+          <AccountMenu entries={ENTRIES} label="Menu konta">
+            {null}
+          </AccountMenu>
+        </LocalePathProvider>,
+      ),
+    );
+    expect(menu().querySelector('[aria-current]')?.textContent).toBe('Orders');
+  });
+});
+
 describe('signing in from the newsletter page (issue #3177)', () => {
   it('leads back to it for a visitor who is signed out, and for one whose session has ended', async () => {
     pathname = '/newsletter';
@@ -149,6 +209,15 @@ describe('signing in from the newsletter page (issue #3177)', () => {
     session = 'ended';
     await expect(AccountLayout({ children: null })).rejects.toThrow();
     expect(redirects).toEqual(['/login?next=/newsletter', '/session-expired?next=/newsletter']);
+  });
+
+  it('leads to the profile while the newsletter module is off: there is no page to come back to', async () => {
+    pathname = '/newsletter';
+    newsletterOn = false;
+    await expect(AccountLayout({ children: null })).rejects.toThrow();
+    session = 'ended';
+    await expect(AccountLayout({ children: null })).rejects.toThrow();
+    expect(redirects).toEqual(['/login?next=/account', '/session-expired?next=/account']);
   });
 
   it('leads to the profile from any other page, as before', async () => {

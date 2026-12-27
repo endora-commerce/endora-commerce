@@ -62,7 +62,7 @@ export default async function AccountLayout({
     me = await getMe(session);
   } catch (err) {
     if (err instanceof StorefrontApiError && err.status === 401) {
-      return await localeRedirect(`/session-expired?next=${(await requestPath()) === NEWSLETTER_PATH ? NEWSLETTER_PATH : '/account'}`);
+      return await localeRedirect(`/session-expired?next=${(await fromNewsletter()) ? NEWSLETTER_PATH : '/account'}`);
     }
     throw err;
   }
@@ -158,6 +158,11 @@ async function requestPath(): Promise<string | null> {
   return (await headers()).get('x-pathname');
 }
 
+/** Whether the visitor asked for the newsletter page. Not while its module is off: there is no page to come back to. */
+async function fromNewsletter(): Promise<boolean> {
+  return (await requestPath()) === NEWSLETTER_PATH && (await getServerContext()).modules.isPresent('newsletter');
+}
+
 /**
  * Where a signed-out visitor is sent. `/login?next=/account`, except for *E-mail consents*, which an
  * e-mail may lead to (spec 215), for the newsletter page (issue #3177), and for the two returns
@@ -170,7 +175,7 @@ async function requestPath(): Promise<string | null> {
 async function signedOutTarget(): Promise<string> {
   const pathname = await requestPath();
   if (pathname === CONSENTS_PATH) return CONSENTS_SIGN_IN_PATH;
-  if (pathname === NEWSLETTER_PATH) return `/login?next=${NEWSLETTER_PATH}`;
+  if (await fromNewsletter()) return `/login?next=${NEWSLETTER_PATH}`;
   if (!isReturnsEntryPath(pathname)) return '/login?next=/account';
   const { ctx } = await getServerContext();
   return signedOutReturnsTarget(`${pathname}${(await headers()).get('x-search') ?? ''}`, await getGuestAvailability({ ctx }));
