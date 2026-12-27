@@ -115,6 +115,26 @@ describe('previewAfterStep', () => {
     const after = previewAfterStep(preview, buildStepIndices(preview), [{ index: 3, reason: 'product_not_found' }]);
     expect(after.rejected.map((rejected) => rejected.line)).toEqual([1, 5, 500]);
   });
+
+  it('marks the file lines this step gave a verdict, and only those: not an earlier verdict, not a full cart, not the import’s rows', () => {
+    const preview = previewOf(260, 3);
+    preview.recognized[0]!.notAdded = { reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' };
+    preview.stepVerdictLines = [2];
+    const step = buildStepIndices(preview); // preview indices 1…200
+    const after = previewAfterStep(preview, step, [
+      { index: 0, reason: 'refused', code: 'CART_PRODUCT_UNPRICED' },
+      { index: 9, reason: 'product_not_found' },
+      { index: 20, reason: 'refused', code: 'CART_LINE_CAP_EXCEEDED' },
+    ]);
+    // SKU-1 (line 3) and SKU-10 (line 12).
+    expect(after.stepVerdictLines).toEqual([3, 12]);
+  });
+
+  it('marks no line when the step added every line', () => {
+    const preview = previewOf(450, 2);
+    preview.stepVerdictLines = [2];
+    expect(previewAfterStep(preview, buildStepIndices(preview), []).stepVerdictLines).toEqual([]);
+  });
 });
 
 /**
@@ -168,6 +188,7 @@ describe('a line refused because the cart is full', () => {
       ['SKU-1', null],
       ['SKU-2', null],
     ]);
+    expect(after.stepVerdictLines).toBeUndefined();
   });
 
   it('buildReportCounts counts the lines given a verdict apart from the lines the full cart refused', () => {

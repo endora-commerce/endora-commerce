@@ -245,4 +245,40 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — a large preview
     expect(screen.getByText(tr(language, 'onBehalf.step.remaining', { count: 450 }))).toBeTruthy();
     expect((screen.getByRole('button', { name: stepName() }) as HTMLButtonElement).disabled).toBe(false);
   });
+
+  /**
+   * Coordinator review on PR #3537 — the step's report names the lines this step's build gave a
+   * verdict, and no others: not the import's own rejected rows, and not a line an earlier step
+   * left out.
+   */
+  it('the report lists only the lines this step gave a verdict, never the import’s rejected rows', async () => {
+    const withUnknown = {
+      ...IMPORT,
+      rejected: Array.from({ length: 3 }, (_, index) => ({ line: 1000 + index, raw: `NOPE-${index},1`, reason: 'product_not_found' })),
+      summary: { ...IMPORT.summary, rejectedCount: 3 },
+    };
+    const base = postSpy.getMockImplementation()!;
+    postSpy.mockImplementation((path: string, body: unknown) =>
+      path === '/api/v1/admin/quick-order/import' ? Promise.resolve({ data: withUnknown }) : base(path, body),
+    );
+    report = (items) => [
+      { index: 3, productId: items[3]!.productId, variantId: null, quantity: 1, reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' },
+    ];
+    const user = await renderWithPreview();
+    await user.click(screen.getByRole('button', { name: stepName() }));
+    const title = await screen.findByText(tr(language, 'onBehalf.build.rejectedTitle'));
+    const listed = within((title.closest('div') as HTMLElement).parentElement as HTMLElement).getAllByRole('listitem');
+    expect(listed).toHaveLength(1);
+    expect(listed[0]!.textContent).toContain('SKU-3');
+
+    report = (items) => [
+      { index: 0, productId: items[0]!.productId, variantId: null, quantity: 1, reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' },
+    ];
+    await user.click(screen.getByRole('button', { name: stepName() }));
+    await waitFor(() => expect(builds).toHaveLength(2));
+    const again = within(
+      ((await screen.findByText(tr(language, 'onBehalf.build.rejectedTitle'))).closest('div') as HTMLElement).parentElement as HTMLElement,
+    );
+    await waitFor(() => expect(again.getAllByRole('listitem').map((item) => item.textContent)).toEqual([expect.stringContaining('SKU-200')]));
+  });
 });

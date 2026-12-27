@@ -393,3 +393,97 @@ describe('quick order — a step into a cart that is full or fills up (issue #94
     expect(status.textContent).toContain(KEPT_PL);
   });
 });
+
+/**
+ * Coordinator review on PR #3537 — the step's report names the lines THIS step gave a verdict, and
+ * no others: not the import's own rejected rows (an unknown SKU from the file reads like a line the
+ * build did not find), and not a line an earlier step left out. Its list is bounded as the last
+ * build's report is: at most the count the URL carries, with "+N more" for the lines it cannot name.
+ */
+describe('quick order — the step report names only the lines this step gave a verdict', () => {
+  const quoteOnly = (index: number, items: Array<{ productId: string }>) => ({
+    index,
+    productId: items[index]!.productId,
+    variantId: null,
+    quantity: 1,
+    reason: 'refused',
+    code: 'CART_PRODUCT_QUOTE_ONLY',
+  });
+  const notFound = (index: number, items: Array<{ productId: string }>) => ({
+    index,
+    productId: items[index]!.productId,
+    variantId: null,
+    quantity: 1,
+    reason: 'product_not_found',
+  });
+
+  async function statusOf(to: string): Promise<HTMLElement> {
+    const host = dom(await html(Object.fromEntries(new URL(to, 'http://shop.test').searchParams)));
+    const status = host.querySelector('[role="status"][tabindex="-1"]') as HTMLElement | null;
+    expect(status, 'the status').not.toBeNull();
+    return status!;
+  }
+
+  it('3 000 unknown SKUs from the import: the report lists the step’s two lines, and none of them', async () => {
+    stored = previewOf(450, 3000);
+    report = (items) => [quoteOnly(3, items), notFound(5, items)];
+    const to = await step();
+    expect(to).toBe('/quick-order?built=cart_step&sent=200&rejected=2');
+    const status = await statusOf(to);
+    const listed = [...status.querySelectorAll('li')].map((item) => item.textContent ?? '');
+    expect(listed).toHaveLength(2);
+    expect(listed[0]).toContain('SKU-3');
+    expect(listed[1]).toContain('SKU-5');
+    expect(status.textContent).not.toContain('NOPE-');
+    // The import's rows are still in the list's rejected table, where they were.
+    expect((stored as ReturnType<typeof previewOf>).rejected).toHaveLength(3001);
+  });
+
+  it('a line an earlier step left out is not listed again by the next step', async () => {
+    stored = previewOf(450);
+    report = (items) => [quoteOnly(3, items)];
+    await step();
+    report = (items) => [quoteOnly(0, items)];
+    const to = await step();
+    const listed = [...(await statusOf(to)).querySelectorAll('li')].map((item) => item.textContent ?? '');
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toContain('SKU-200');
+  });
+
+  it('every line added: no line is listed, the import’s unknown SKUs included', async () => {
+    stored = previewOf(450, 3);
+    const status = await statusOf(await step());
+    expect(status.querySelectorAll('li')).toHaveLength(0);
+    expect(status.textContent).not.toContain('NOPE-');
+  });
+
+  it('lines it cannot name are counted: "+N more" when the rest of the list was not kept', async () => {
+    stored = previewOf(450, 3);
+    report = (items) => [quoteOnly(3, items), notFound(5, items)];
+    const to = await step();
+    stored = null;
+    const status = await statusOf(to);
+    expect(status.querySelectorAll('li')).toHaveLength(1);
+    expect(status.querySelector('li')!.textContent).toBe('+2 more');
+  });
+
+  it('never lists more lines than the step reported', async () => {
+    stored = previewOf(450);
+    report = (items) => [quoteOnly(3, items), quoteOnly(4, items)];
+    const to = await step();
+    const params = new URL(to, 'http://shop.test').searchParams;
+    params.set('rejected', '1');
+    const status = await statusOf(`/quick-order?${params.toString()}`);
+    expect(status.querySelectorAll('li')).toHaveLength(1);
+  });
+
+  it('an edit to the list forgets which lines the last step left out', async () => {
+    stored = previewOf(450);
+    report = (items) => [quoteOnly(3, items)];
+    await step();
+    expect((stored as { stepVerdictLines?: number[] }).stepVerdictLines).toEqual([5]);
+    const update = (await actions()).get('updateQuantityAction')!;
+    await redirectOf(() => update(form({ line: '205', quantity: '2' }) as never));
+    expect((stored as { stepVerdictLines?: number[] }).stepVerdictLines).toBeUndefined();
+  });
+});
