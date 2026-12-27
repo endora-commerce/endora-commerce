@@ -249,9 +249,12 @@ Each approval step sends an e-mail, after the step has been saved:
   each get it in a different language.
 - The subject and body of each message ship in English and Polish and can be
   edited per language and per store, or switched off, on the e-mail templates
-  screen (group *carts*). The messages carry no link: the reader signs in to
-  their account to act — an approver under **Carts to approve**
-  (`/organization/carts`), a buyer on their cart page.
+  screen (group *carts*).
+- Each message has a button to the page where its reader acts (template variable
+  `cart.url`): an approver's opens the basket among the Organization's, a
+  buyer's opens their cart page. The page is in the store the basket belongs to,
+  in the language of the message. A text you saved yourself stays as you wrote
+  it; add the variable to give it the button.
 - A message that cannot be sent — no mail server, the template switched off,
   the recipient's mail server refusing it — never undoes or fails the approval
   step. It is written to the server log as *"the cart approval e-mail was not
@@ -269,7 +272,7 @@ Each approval step sends an e-mail, after the step has been saved:
 | `DELETE /api/v1/cart/items/:itemId` | Remove line; answers the basket, as above — permission as above |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Push line to a Purchase List — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Explicit page-open ping; bumps `last_activity_at` and reactivates an abandoned cart |
-| `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`); each carries `vatRate`, the VAT rate this basket is charged for the product |
+| `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`); each carries `unitPrice`, the net price the catalogue shows this basket's buyer (`null` for a product sold on request only, or when the prices could not be read; the lowest one, with `priceVariesByVariant`, where variants differ), and `vatRate`, the VAT rate this basket is charged for the product |
 | `POST /api/v1/cart/coupon` | Apply (or replace, or clear) the active coupon code; answers the basket as `GET /api/v1/cart` does, the discount included; 422 `CART_COUPON_REJECTED` with reason on rejection — `carts.create` for a signed-in member; a guest is not judged |
 | `DELETE /api/v1/cart/coupon` | Alias for `POST {code: null}` — as above |
 | `POST /api/v1/cart/convert-to-quote-request` | Cart → Quote Request; source cart becomes `completed` with `converted_to_quote_request_id` set — `quote_requests.create` |

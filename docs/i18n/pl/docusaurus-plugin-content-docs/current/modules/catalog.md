@@ -424,9 +424,8 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
 - **Własną stawkę `vatRate` ma też każdy produkt powiązany, droższy zamiennik i pozycja zestawu.** W
   sklepie pokazującym tylko ceny brutto ich ceny na stronie produktu są cenami brutto, każda według
   własnej stawki. W sklepie pokazującym obie ceny te małe kafelki mają miejsce na jedną: cenę netto z
-  oznaczeniem „netto”. Tak samo jest w blokach produktów na stronach z treścią i w podpowiedziach
-  pod polem wyszukiwania. Podpowiedź nie zawiera stawki, więc w sklepie pokazującym tylko ceny brutto
-  pozostaje przy niej cena netto z oznaczeniem „netto”.
+  oznaczeniem „netto”. Tak samo jest w blokach produktów na stronach z treścią, w podpowiedziach
+  pod polem wyszukiwania, w porównaniu produktów i przy droższych zamiennikach w koszyku.
 
 Dla programistów: ścieżki list wyceniają całą stronę jednym zbiorczym wywołaniem —
 `resolveListingPrices` albo `resolveListingPriceDetails` tam, gdzie strona pokazuje podział
@@ -440,8 +439,9 @@ produktów, kategorii i atrybutów publikują zdarzenia, które subskrybuje `pri
 pamięć podręczną cen i oznaczają na powierzchni cen produkty, których dotyczy każde zdarzenie, do
 odświeżenia przez workera powierzchni.
 
-`vatRate` jest ustalana dla każdej odpowiedzi przez `createProductTaxRateResolver`
-(`@endora-commerce/contracts`) — tę samą regułę, której używa koszyk — na podstawie
+`vatRate` jest ustalana dla każdej odpowiedzi przez `createBuyerTaxRateReader`
+(`@endora-commerce/contracts`), który odczytuje profil podatkowy kupującego raz na żądanie i stosuje tę
+samą regułę, której używa koszyk — na podstawie
 `organizationTaxProfilePort` modułu `organizations` i `taxService` modułu `taxes`. Zależy wyłącznie
 od organizacji oglądającego, więc podlega tej samej regule pamięci podręcznej co cena: odpowiedź dla
 oglądającego wskazującego organizację ma `Cache-Control: private, no-store`, a odpowiedzią, którą

@@ -428,6 +428,7 @@ import { Migration20261022T182527PriceListsProductLines } from '@endora-commerce
 import { Migration20261023T152351PriceListsPriceSurfaceTargetedMarks } from '@endora-commerce/mod-price-lists/migrations';
 import { Migration20261110T073922PriceListsValueChanges } from '@endora-commerce/mod-price-lists/migrations';
 import { Migration20261125T133746PriceListsCatalogueChangeWatermark } from '@endora-commerce/mod-price-lists/migrations';
+import { Migration20261226T191500PriceListsPriceBookListSavedViews } from '@endora-commerce/mod-price-lists/migrations';
 
 // ── product_feeds ───────────────────────────────────────────────────────────
 import { Migration20260802T073547ProductFeedsInit } from '@endora-commerce/mod-product-feeds/migrations';
@@ -974,6 +975,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('price_lists', Migration20261023T152351PriceListsPriceSurfaceTargetedMarks),
   migration('price_lists', Migration20261110T073922PriceListsValueChanges),
   migration('price_lists', Migration20261125T133746PriceListsCatalogueChangeWatermark),
+  migration('price_lists', Migration20261226T191500PriceListsPriceBookListSavedViews),
 
   // ── product_feeds ───────────────────────────────────────────────────────────
   migration('product_feeds', Migration20260802T073547ProductFeedsInit),

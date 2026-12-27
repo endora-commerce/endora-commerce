@@ -6,6 +6,7 @@
  * No I/O and no entity: every function here takes plain JSON and answers
  * plain JSON, so the rule each one states has exactly one home.
  */
+import { shortenAtWord } from '@endora-commerce/contracts';
 
 /** One language's Page Builder document — opaque beyond being a JSON object. */
 export type PageBuilderDocument = Record<string, unknown>;
@@ -93,7 +94,7 @@ export function summarisePageBuilderDocument(document: PageBuilderDocument): Pag
   for (const block of content) {
     const text = blockText(block);
     if (text !== null) {
-      excerpt = text.slice(0, EXCERPT_MAX_LENGTH);
+      excerpt = shortenAtWord(text, EXCERPT_MAX_LENGTH);
       break;
     }
   }

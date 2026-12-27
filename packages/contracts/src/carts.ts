@@ -544,7 +544,13 @@ export const upsellProductSchema = z.object({
   productName: z.string(),
   productSlug: z.string(),
   productThumbnailUrl: z.string().nullable(),
+  /**
+   * The net price the catalogue shows for the product to this basket's buyer; the lowest one of a
+   * product with variants. `null` for a product sold on request only or that nothing prices.
+   */
   unitPrice: moneySchema.nullable(),
+  /** Issue #3195 — as {@link ProductSummary}'s: the variants differ in price, so `unitPrice` is a "from". */
+  priceVariesByVariant: z.boolean().optional(),
   /**
    * Issue #3164 — the VAT rate this basket is charged for the product, a fraction. Absent or `null`
    * when it could not be resolved: show the net, labelled net.

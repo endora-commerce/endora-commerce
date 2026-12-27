@@ -48,7 +48,9 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   ustawień newslettera. Wysłana kampania ma status **W trakcie wysyłki**, dopóki nie spróbowano
   wysłać e-maila do ostatniego odbiorcy, a potem kończy się statusem **Wysłana**, gdy każdy e-mail
   przekazano usłudze wysyłki, **Częściowo nieudana**, gdy części się nie udało, i **Nieudana**, gdy
-  nie udało się żadnego; statystyki kampanii liczą nieudane wysyłki.
+  nie udało się żadnego; statystyki kampanii liczą nieudane wysyłki. Tuż przed każdym e-mailem worker
+  jeszcze raz sprawdza odbiorcę: kto w międzyczasie opuścił newsletter albo czyj adres trafił na listę
+  wykluczeń, nic nie dostaje i jest liczony jako **Pominięte**, co nie jest błędem.
 - **Automatyzacja** — liniowa sekwencja kroków `send` / `wait N days`, uruchamiana dla odbiorców
   all / tag / tag-list. Kroki wysyłki korzystają z tego samego edytora e-maili. Model kroków
   zaprojektowano tak, by później można było dodać rozgałęzienia warunkowe bez przebudowy.
@@ -93,6 +95,15 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   `newsletter.rate_limit_per_second`. Subskrybent, który wypisze się w czasie wstrzymania, nic już
   nie dostaje.
 
+  Krok, którego zadanie przepadło, na przykład po utracie danych przez Redis, worker dodaje do kolejki
+  ponownie: co dziesięć minut szuka kroków, których termin minął co najmniej piętnaście minut temu.
+  Nikt nie musi w tym celu wstrzymywać i aktywować automatyzacji. Krok spóźniony o więcej niż siedem
+  dni nie jest już wysyłany: przebieg tego subskrybenta się kończy, a przy ustawieniu **raz na
+  subskrybenta** nie wchodzi on ponownie. Czas wstrzymania się nie liczy. Sekcja **Subskrybenci w tej
+  automatyzacji** na stronie automatyzacji pokazuje, ile przebiegów czeka, zostało ukończonych,
+  skończyło się, bo subskrybent opuścił newsletter, albo skończyło się w ten sposób. Obok **Aktywuj**
+  przy wstrzymanej automatyzacji widać, ilu subskrybentów od razu dostanie kolejną wiadomość.
+
   Każdy krok ma `id`, więc kroki wstrzymanej automatyzacji można zmieniać i nikt nie traci swojego
   miejsca:
 
@@ -103,8 +114,12 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   | Ten krok został usunięty | rusza od kroku, który zajął jego miejsce |
   | Za jego miejscem nie ma już żadnego kroku | przebieg kończy się po najbliższej aktywacji |
 
+  Skrócone lub usunięte opóźnienie dotyczy tych, którzy dojdą do niego później. Nie skraca czekania
+  subskrybentowi, który już w nim jest.
+
   W API krok bez `id` jest nowy. Zapis, w którym żaden krok nie ma `id`, jest porównywany z zapisaną
-  listą: niezmienione kroki na początku i na końcu zachowują swoje `id`, a przy tej samej liczbie
+  listą: niezmienione kroki na początku i na końcu zachowują swoje `id`, krok przeniesiony między nimi
+  zachowuje swoje dzięki tej samej treści, a przy tej samej liczbie
   kroków zachowują je także kroki zmienione. Dwa kroki o tym samym `id` są odrzucane z
   `400 VALIDATION_FAILED`.
 - **Bloki e-mail** — wielokrotnego użytku fragmenty bezpieczne dla programów pocztowych, edytowane
@@ -117,7 +132,9 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   kanał subskrybenta.
 - **Zmienne** — katalog zmiennych newslettera obejmuje `subscriber.email`, `customFields.*`,
   `unsubscribeUrl`, `channel.id` oraz klucze identyfikacji wizualnej; **Insert
-  variable** w panelu działa w temacie i w treści.
+  variable** w panelu działa w temacie i w treści. Podwójne klamry bez `var`, na przykład
+  `{{subscriber.email}}`, są wysyłane bez zmian; edytor kampanii i automatyzacji wymienia je przed
+  wysyłką lub aktywacją.
 - **Identyfikacja wizualna** — logo i kolor akcentu pochodzą z kanału sprzedaży kampanii lub
   automatyzacji. Kampania albo automatyzacja utworzona bez kanału sprzedaży jest podglądana
   i wysyłana z identyfikacją wizualną **domyślnego** kanału sprzedaży.
@@ -231,7 +248,11 @@ statusu; formularz odpowiada tak samo.
 Przy pojedynczym potwierdzeniu zapis od razu uaktywnia adres, także po wypisaniu i po dezaktywacji
 przez operatora, chyba że wiadomość z niego wróciła albo zgłosił skargę.
 
-E-mail wychodzi raz. Kupujący, do którego nie dotarł, zapisuje się ponownie i dostaje nowy.
+Gdy serwer poczty nie przyjmie e-maila, worker ponawia próby przez około pół godziny, za każdym razem
+z tym samym linkiem; wszystkie próby liczą się do limitu jako jeden e-mail. Nie ponawia e-maila, który
+serwer odrzucił na stałe (status SMTP 5xx). Nie wysyła nic, jeśli zapis
+w tym czasie potwierdzono, zakończono albo zastąpiono nowym. Kupujący, do którego e-mail mimo to nie
+dotarł, zapisuje się ponownie. Bez Redisa e-mail próbuje wysłać API, jeden raz.
 
 Adres dodany przez operatora przez `POST /api/v1/admin/newsletter/subscribers` nie wymaga
 drugiego potwierdzenia, jeśli raz go potwierdzono.
@@ -328,8 +349,9 @@ Zapis z adresem klienta, który nie należy do żadnego konta, to osobne pytanie
 
 Dla integracji `GET /api/v1/admin/newsletter/subscribers` przyjmuje `customerAccountId` i zwraca zapisy
 należące do tego konta. `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` zwraca to,
-o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`), bez tych, których adres zweryfikowało od tego czasu inne konto, oraz zapis z jego adresem, który
-nie należy do nikogo (`sameAddress`).
+o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`), oraz zapis z jego adresem, który
+nie należy do nikogo (`sameAddress`). Zapis, którego adres zweryfikowało od tego czasu inne konto, jest w `owned`
+tego konta.
 
 Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Anonimizację, która nastąpiła przy
 wyłączonym newsletterze, wychwytuje codzienne sprawdzenie, które usuwa też subskrybentów kont, które
@@ -359,6 +381,12 @@ Wysyłka działa na kolejkach Redis/BullMQ:
 - `newsletter.automation.step` — wykonuje krok; kroki `wait` planują następny krok jako **zadanie
   opóźnione** BullMQ. Przebieg sam się anuluje, gdy subskrybent wypisze się w trakcie sekwencji,
   a gdy jego automatyzacja jest wstrzymana — czeka. Tempo ma ten sam limit co worker wysyłki.
+- `newsletter.automation.resume` — **Aktywuj** dodaje tu zadanie, a worker umieszcza w kolejce kroki
+  wszystkich, którzy czekają w tej automatyzacji. Zadanie cykliczne co dziesięć minut umieszcza w kolejce
+  kroki aktywnych automatyzacji, których zadania przepadły.
+- `newsletter.confirmation` — wysyła e-mail z potwierdzeniem zapisu, w najwyżej ośmiu próbach. Zadanie
+  zawiera identyfikatory, nigdy adres ani link, a nieudane zachowuje tylko kod błędu i status SMTP. Pełna
+  odpowiedź serwera poczty jest w dzienniku wysyłki.
 
 Workery działają w osobnym punkcie wejścia `worker.ts` i wstrzymują się, gdy moduł jest wyłączony.
 Producenci tylko dodają zadania do kolejki — nigdy nie wykonują ich od razu — więc przy dwóch lub
@@ -400,7 +428,7 @@ bez kanału sprzedaży korzysta z wartości domyślnego kanału sprzedaży):
 Kampania utworzona przez API z `trackingEnabled: false` jest wysyłana bez obu rodzajów śledzenia.
 E-maile automatyzacji nie są śledzone.
 
-Liczniki wysłanych / dostarczonych / nieudanych / otwartych / klikniętych dla każdej kampanii
+Liczniki wysłanych / dostarczonych / nieudanych / pominiętych / otwartych / klikniętych dla każdej kampanii
 (oraz kliknięcia poszczególnych linków) są sumowane z `newsletter_send_records` i
 `newsletter_engagement_events`. E-mail liczy się jako otwarty, gdy został wysłany, a potem otwarto go lub
 kliknięto w nim link, zawsze raz, niezależnie od liczby otwarć; wskaźniki dzielą przez liczbę wysłanych

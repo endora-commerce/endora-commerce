@@ -245,9 +245,11 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
   sprzedaży), do którego należy koszyk, go oferuje, a w przeciwnym razie w domyślnym języku sklepu.
   Dwie osoby zatwierdzające ten sam koszyk mogą dostać ją w różnych językach.
 - Temat i treść każdej wiadomości są dostarczane po angielsku i po polsku; można je edytować dla
-  każdego języka i sklepu albo wyłączyć na ekranie szablonów e-maili (grupa *carts*). Wiadomości nie
-  zawierają linku: odbiorca loguje się na swoje konto, aby działać — akceptujący w sekcji
-  **Koszyki do akceptacji** (`/organization/carts`), kupujący na stronie swojego koszyka.
+  każdego języka i sklepu albo wyłączyć na ekranie szablonów e-maili (grupa *carts*).
+- Każda wiadomość ma przycisk do strony, na której odbiorca działa (zmienna szablonu `cart.url`):
+  akceptującemu otwiera ten koszyk wśród koszyków organizacji, a kupującemu stronę jego koszyka.
+  Strona otwiera się w sklepie, do którego należy koszyk, i w języku wiadomości. Treść, którą
+  zapisano samodzielnie, pozostaje bez zmian; aby miała przycisk, trzeba dodać do niej tę zmienną.
 - Wiadomość, której nie da się wysłać — brak serwera poczty, wyłączony szablon, serwer poczty odbiorcy
   ją odrzuca — nigdy nie cofa ani nie przerywa kroku akceptacji. Trafia do logu serwera jako
   *„the cart approval e-mail was not sent”*, z koszykiem, kodem szablonu i powodem.
@@ -264,7 +266,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | `DELETE /api/v1/cart/items/:itemId` | Usunięcie pozycji; odpowiada koszykiem jak wyżej — uprawnienie jak wyżej |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Przeniesienie pozycji na listę zakupów — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Jawny sygnał otwarcia strony; aktualizuje `last_activity_at` i przywraca porzucony koszyk |
-| `GET /api/v1/cart/upsells?limit=N` | Pasek droższych zamienników z `product_links` katalogu (kind = `up_sell`); każdy zawiera `vatRate` — stawkę VAT, którą ten koszyk płaci za dany produkt |
+| `GET /api/v1/cart/upsells?limit=N` | Pasek droższych zamienników z `product_links` katalogu (kind = `up_sell`); każdy zawiera `unitPrice` — cenę netto, którą katalog pokazuje kupującemu z tego koszyka (`null` dla produktu sprzedawanego tylko na zapytanie albo gdy cen nie udało się odczytać; najniższą, z `priceVariesByVariant`, gdy warianty różnią się ceną) — oraz `vatRate` — stawkę VAT, którą ten koszyk płaci za dany produkt |
 | `POST /api/v1/cart/coupon` | Zastosowanie (albo zamiana, albo usunięcie) aktywnego kodu kuponu; odpowiada koszykiem tak jak `GET /api/v1/cart`, razem z rabatem; przy odrzuceniu 422 `CART_COUPON_REJECTED` z powodem — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
 | `DELETE /api/v1/cart/coupon` | To samo co `POST {code: null}` — jak wyżej |
 | `POST /api/v1/cart/convert-to-quote-request` | Koszyk → zapytanie ofertowe; koszyk źródłowy przechodzi w stan `completed` z ustawionym `converted_to_quote_request_id` — `quote_requests.create` |
