@@ -10,6 +10,7 @@ import {
   SEARCH_INDEX_PRODUCTS_SYNCED_EVENT,
   createBuyerTaxRateReader,
   type ListingPriceOrderPort,
+  type ListingPriceRangePort,
   type ListingPricePort,
   type ListingPriceDetailPort,
   type WebhookEventRegistryPort,
@@ -1355,7 +1356,7 @@ export function registerModule(ctx: ModuleContext): void {
             // same declared edge. Two `lazyPort` calls rather than one widened
             // type, because a captured gate keeps answering after its owner is
             // switched off and both of these are handed to a singleton.
-            lazyPort<ListingPriceOrderPort>(ctx, 'pricingService'),
+            lazyPort<ListingPriceOrderPort & ListingPriceRangePort>(ctx, 'pricingService'),
             ctx.log,
             cursorSeal,
           ),

@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Redis } from 'ioredis';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type {
@@ -29,12 +30,14 @@ import type {
   PaidOrderRecipientsPort,
   PaymentReadPort,
   ReturnCaseCommandPort,
+  ReturnRefundSettledEventV1,
+  UnfinishedSettlementReadPort,
   ReturnRefundReadPort,
   SettingWriteValidatorRegistryPort,
   SettingsAdminPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { moneySum, supportedLanguageOf } from '@endora-commerce/contracts';
+import { RETURN_REFUND_SETTLED_EVENT, moneySum, supportedLanguageOf } from '@endora-commerce/contracts';
 
 /**
  * A payment attempt whose amount was captured: paid, or paid and since
@@ -53,6 +56,7 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { FastifyRequest } from 'fastify';
 import type { InvoicePlacementApplyPort } from '../ports/index.js';
 import { invoicesModule, type InvoicesModuleOptions, type InvoicesModuleHandle } from './plugin.js';
+import { startDeferredInvoiceSweep } from './workers/deferred-invoice-sweep-worker.js';
 import { CorrectiveInvoiceProvider } from './services/corrective-invoice.js';
 import { ErpSaleDocumentWritePortService } from './services/erp-sale-document-write-port.js';
 import { InvoicePdfBlockRegistry } from './services/invoice-pdf-block-registry.js';
@@ -74,6 +78,7 @@ import {
 import { INVOICE_ISSUED_DEFAULT } from './email-templates/invoice-issued.default.js';
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
+import { InvoiceDeferredIssue } from './entities/invoice-deferred-issue.entity.js';
 import { InvoiceNumberCounter } from './entities/invoice-number-counter.entity.js';
 import { DebitNote } from './entities/debit-note.entity.js';
 import { DebitNoteLine } from './entities/debit-note-line.entity.js';
@@ -138,6 +143,9 @@ import {
  */
 
 export interface InvoicesCradle {
+  /** Whether this process consumes queues, and the connection to build a consumer on (issue #2903). */
+  readonly processRunsWorkers: boolean;
+  readonly moduleQueueRedis: Redis | undefined;
   readonly commandBus: CommandBus;
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
@@ -313,6 +321,8 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #2754 — the corrections a complaint settled before the
             // order's first VAT invoice waits for, issued straight after it.
             () => lazyPort<ReturnCaseCommandPort>(ctx, 'returnCaseCommandPort'),
+            // Issue #2903 — a return being settled, which that invoice waits for.
+            () => lazyPort<UnfinishedSettlementReadPort>(ctx, 'unfinishedSettlementReadPort'),
           ),
           ledgerRouting: {
             numberingModeFor: async (salesChannelId) => {
@@ -512,6 +522,35 @@ export function registerModule(ctx: ModuleContext): void {
       .invoices.handle.autoIssueReactor.onOrderStatusChanged(payload);
   });
 
+  /**
+   * Issue #2903 — a return finished: the order's automatic invoice that waited
+   * for it is issued. A settlement whose decision was dropped finishes nothing
+   * and emits nothing, and an event can be lost; the sweep below covers both.
+   */
+  ctx.subscribe(RETURN_REFUND_SETTLED_EVENT, async (payload) => {
+    const { orderId } = payload as unknown as ReturnRefundSettledEventV1;
+    if (orderId) await ctx.cradle<InvoicesCradle>().invoices.handle.autoIssueReactor.resume(orderId);
+  });
+
+  // The clock of the waiting invoices (issue #2903): a Job Scheduler and its
+  // consumer, attached in a routes body as every worker in the tree is —
+  // see `workers/deferred-invoice-sweep-worker.ts`.
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<InvoicesCradle>();
+    const { deferredInvoices, autoIssueReactor } = cradle.invoices.handle;
+    await startDeferredInvoiceSweep({
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      hasWaiting: () => deferredInvoices.hasWaiting(),
+      resumeAll: () => autoIssueReactor.resumeAll(),
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
+  });
+
   ctx.routes(async (app) => {
     const plugin = ctx.cradle<InvoicesCradle>().invoices.plugin as (
       a: typeof app,
@@ -659,6 +698,7 @@ export function registerModule(ctx: ModuleContext): void {
 export const entities = [
   InvoiceLine,
   InvoiceNumberCounter,
+  InvoiceDeferredIssue,
   DebitNote,
   DebitNoteLine,
   InvoiceExternalAttachment,

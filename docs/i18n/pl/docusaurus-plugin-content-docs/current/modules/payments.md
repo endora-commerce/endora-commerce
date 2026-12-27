@@ -166,16 +166,38 @@ klucz jest wyszukiwany w zapisach zwrotów (`payment_refund_records`, jeden wier
   zostało już nic do zwrotu.
 - **Klucz użyty już dla innej kwoty** jest odrzucany kodem `422 PAYMENT_REFUND_AMOUNT_CHANGED`;
   `recorded` to kwota, o którą poproszono za pierwszym razem.
-- **Klucz nadal oczekujący** — wywołanie bramki skończyło się bez odpowiedzi — jest wysyłany do bramki
-  ponownie z tym samym kluczem, aby moduł bramki go rozpoznał.
-- **Klucz, którego zwrot się nie powiódł**, jest ograniczany ponownie jak nowy.
+- **Klucz nadal oczekujący** — wywołanie bramki skończyło się bez odpowiedzi albo błędem, którego nic nie
+  potwierdza — jest wysyłany do bramki ponownie z tym samym kluczem, aby moduł bramki go rozpoznał.
+  Chyba że operator płatności zgłosił już ten zwrot: jego webhook podnosi zwróconą kwotę płatności. Gdy
+  mieści ona cały ten zwrot, niczego nie zgłoszono przed nim, a płatność nie ma innego zapisanego zwrotu,
+  klucz liczy się jako zwrócony i bramka nie jest pytana. W każdym innym przypadku kwota może należeć do
+  innego zwrotu, zgłoszonego późno albo dwa razy, i o tym, co się stało, oświadcza pracownik sklepu po
+  sprawdzeniu u operatora płatności.
+- **Klucz, którego zwrotu na pewno nie wykonano**, jest ograniczany ponownie jak nowy.
+
+Moduł bramki odpowiada `failed` tylko wtedy, gdy bramka na pewno odmówiła zwrotu, zanim ruszyły
+pieniądze, i ustawia wtedy `nothingMoved: true`. Gdy czegoś nie wie — przekroczony czas, zerwane
+połączenie, błąd po przyjęciu zwrotu przez bramkę — rzuca wyjątek. Odpowiedź `failed` bez `nothingMoved`
+pozostaje oczekująca, bo może kryć wykonany zwrot. Tak samo każda odpowiedź `failed` na powtórzoną
+prośbę: bramka może ją odrzucić właśnie dlatego, że pierwsza się udała. Niepowodzenie zapisane przez
+wcześniejszą wersję też jest odczytywane jako oczekujące. Taki zwrot kończy się, gdy potwierdzi go
+bramka, gdy zgłosi go operator płatności albo gdy pracownik sklepu, po sprawdzeniu u operatora płatności,
+oświadczy przy zwrocie towaru, co się z nim stało: że go wykonano, z numerem u operatora i datą
+(`paymentRefundPort.stateMade`, w dzienniku audytu `payment.refund_stated_made`), albo że go nie wykonano
+(`stateNotMade`, `payment.refund_stated_not_made`). To drugie nie jest przyjmowane, dopóki operator
+płatności zgłasza zwrot, który może być właśnie tym.
+
+Do niczego z tego nie jest potrzebny moduł bramki. Gdy jest wyłączony lub odinstalowany, zwrot już
+wykonany nadal jest odczytywany z zapisu. Oczekujący zwrot odinstalowanej bramki pozostaje oczekujący i nie
+trafia do rozliczenia ręcznego, gdzie można by go wypłacić drugi raz.
 
 Bramka jest wywoływana po zwolnieniu blokady płatności, a jej odpowiedź zostaje zapisana przy kluczu.
 Zlecenie i jego wynik trafiają do dziennika audytu jako `payment.refund_claim` i
 `payment.refund_record`, z identyfikatorem zapisu, kluczem i stanem, bez kwoty.
 
 Zamówienie opłacone przez bramkę bez opłaconego wiersza płatności nie ma czego ograniczać: jego zwrot
-trafia do bramki jak dotąd i nic nie jest zapisywane.
+trafia do bramki bez ograniczenia. Mimo to jest zapisywany, więc ponowienie z tym samym kluczem zostaje
+rozpoznane, a gdy zamówienie ma już opłaconą płatność, zwrot się do niej wlicza.
 
 ## Emitowane zdarzenia
 

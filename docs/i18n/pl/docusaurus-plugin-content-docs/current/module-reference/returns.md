@@ -41,10 +41,13 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `transactional_emails` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `admin_notifications` | nie | degrades-without `adminNotificationRecordPort` — przy nowym zwrocie lub reklamacji nie powstaje wpis w dzwonku; sprawa, wiadomość do sklepu i wiadomości do klienta działają bez zmian |
 | `credit_limits` | nie | refuses-without `creditTopupPort` — zwrotu nie można rozliczyć jako środków na koncie w sklepie — takie rozliczenie jest odrzucane; zwroty pieniędzy, wymiany i naprawy działają bez zmian |
+| `credit_limits` | nie | degrades-without `creditTopupReadPort` — sprawa z niedokończonym rozliczeniem nie może powiedzieć, czy środki przyznano; rozliczenie środkami jest odrzucane, gdy limity kredytowe są wyłączone, a każde inne rozstrzygnięcie działa bez zmian |
 | `invoices` | nie | refuses-without `correctiveInvoicePort` — nie można rozliczyć żadnego zwrotu z przepływem pieniędzy, gdy wymagana jest faktura korygująca — odznaczenie tego pola w rozliczeniu pozwala zamknąć sprawę, a wymiana i naprawa działają bez zmian |
 | `invoices` | nie | degrades-without `debitNotePort` — odszkodowanie potrącone przy zwrocie jest rozliczane bez noty księgowej, którą sprawa zapisuje jako niewystawioną, a operator wystawia ją po ponownym włączeniu faktur; opłata i każde inne rozstrzygnięcie działają bez zmian |
 | `invoices` | nie | degrades-without `invoiceReadPort` — reklamacja rozliczona pieniędzmi przed pierwszą fakturą VAT zamówienia może, jak każda inna sprawa, nie dostać faktury korygującej; poza tym rozliczenie działa bez zmian |
+| `invoices` | nie | degrades-without `issuedCorrectionReadPort` — sprawa, której rozliczenia nie dokończyła starsza wersja, nie jest rozpoznawana po fakturze korygującej; poza tym rozliczenie się nie zmienia |
 | `payments` | nie | refuses-without `paymentRefundPort` — zwrotu nie można rozliczyć jako zwrotu pieniędzy — takie rozliczenie jest odrzucane, a sprawa zostaje w dotychczasowym stanie i można spróbować ponownie; pozostałe rodzaje rozliczeń i reszta obsługi zwrotów działają bez zmian |
+| `payments` | nie | degrades-without `paymentRefundRecordReadPort` — sprawa z niedokończonym rozliczeniem nie może powiedzieć, czy zwrot pieniędzy został wysłany; rozliczenie zwrotem pieniędzy jest odrzucane, gdy płatności są wyłączone, a każde inne rozstrzygnięcie działa bez zmian |
 
 ## Uprawnienia
 
