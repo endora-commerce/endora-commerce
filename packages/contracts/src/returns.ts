@@ -3,6 +3,7 @@ import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
+import type { OrderChargeLine } from './orders.js';
 
 /**
  * Returns & Complaints (Refunds, RMA) — feature 046.
@@ -1600,6 +1601,14 @@ export interface OrderReturnedQuantity {
    */
   discount: string;
   /**
+   * The default refund of the line in those cases, gross and before anything
+   * was withheld (issue #3406), summed, as a two-place decimal string. A document
+   * of the kept goods charges at a VAT rate what was paid there less it, so it
+   * equals the money kept to the grosz. Absent: the document computes from the
+   * kept quantities alone, which can be 0.01 more.
+   */
+  refund?: string;
+  /**
    * What those cases withheld for the line (issue #854, owner ruling of
    * 2026-11-07: the amount withheld on a return is part of the goods' price, at
    * the goods' VAT rate) — per case line, its stored default refund less what
@@ -1921,6 +1930,12 @@ export interface OrderReturnContextLine {
   /** The line's VAT rate as a fraction, as stored (`0.2300`). */
   taxRate: string;
   /**
+   * Issue #3406 — what the order's discount took off this line, gross, as
+   * stored (two places). Absent or zero on every line of an order placed before
+   * the discount was on its lines: which lines it came from is not on record.
+   */
+  discountAmount?: string;
+  /**
    * Feature 155 (FR-016a) — the product's returnable flag recorded when the order was placed.
    * `null`: the order was placed before the flag was recorded. `orders` reports the fact; the
    * policy for `null` (returnable, FR-025) is `returns`'.
@@ -1962,16 +1977,28 @@ export interface OrderReturnContext {
    * The VAT method the order was placed under (issue #417): `per_rate` — VAT
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the
    * stored totals followed the rule of their day. Decides how a return groups
-   * what was paid.
+   * what was paid. An order whose delivery and payment surcharge carry VAT
+   * (issue #904) is `per_rate` too; `chargeLines` tells it apart.
    */
   vatMethod: 'per_rate' | null;
   /**
-   * What the order charged for its products, as stored: subtotal + tax total −
-   * discount total (two places). The discount is taken off the gross without tax
-   * of its own; delivery and the payment surcharge are not products.
+   * Issue #904 — how the delivery and the surcharge split over the VAT rates, as
+   * placement stored it: the charges are part of their rate's VAT, so what a
+   * rate's goods are worth is read beside them. `null` on an order whose charges
+   * carry no VAT.
+   */
+  chargeLines: OrderChargeLine[] | null;
+  /**
+   * What the order charged for its products, as stored (two places): the total
+   * less the delivery and the payment surcharge, which are not products, after
+   * the discount.
    */
   productsPaidTotal: string;
-  /** The order-level discount, as stored (two places) — the part of it a return carries is credited back as a discount. */
+  /**
+   * The whole discount, gross, as stored (two places). Where the lines carry it
+   * (`discountAmount`), a return takes back its own lines' part; on an order
+   * placed before, a part of this amount by value.
+   */
   discountTotal: string;
   /**
    * Issue #876 — the order's delivery cost, as stored (two places): a
