@@ -10,7 +10,7 @@ import { ReturnCase } from '../../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../../entities/return-case-attachment.entity.js';
 import { ReturnCaseItem } from '../../entities/return-case-item.entity.js';
 import { ReturnGuestVerification } from '../../entities/return-guest-verification.entity.js';
-import { isAlreadyGone } from '../return-erasure-service.js';
+import { eraseDecisionReasons, isAlreadyGone } from '../return-erasure-service.js';
 
 /**
  * Erasing a guest's personal data (`specs/181-guest-complaints/` FR-070 – FR-073,
@@ -188,6 +188,7 @@ export class GuestDataErasure {
         if (files.length > 0) await em.nativeDelete(ReturnCaseAttachment, { id: { $in: files.map((f) => f.id) } });
         await em.nativeUpdate(ReturnCase, { id: caseId }, { contact: null, returnAddress: null, personalDataErasedAt: at });
         await em.nativeUpdate(ReturnCaseItem, { returnCaseId: caseId, deductionReason: { $ne: null } }, { deductionReason: null });
+        await eraseDecisionReasons(em, [caseId]);
         return {
           result: at,
           before: null,
