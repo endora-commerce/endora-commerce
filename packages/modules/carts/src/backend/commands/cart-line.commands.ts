@@ -41,13 +41,8 @@ export class StaleCartLinePlan extends Error {
   }
 }
 
-/**
- * The cart was completed or rejected after the caller read it: a change of what
- * it holds is refused with nothing written, as a line that keeps changing under
- * its write is (`409 VERSION_CONFLICT`). A caller that keeps a basket up to date
- * on the system's behalf skips the change instead.
- */
-export class CartNoLongerOpen extends HttpError {
+/** The cart kept changing, or was closed, while a change of it was being made: nothing is written. */
+export class CartChangedMeanwhile extends HttpError {
   constructor() {
     super(
       409,
@@ -56,6 +51,13 @@ export class CartNoLongerOpen extends HttpError {
     );
   }
 }
+
+/**
+ * The cart was completed or rejected after the caller read it, so a change of
+ * what it holds is refused. An add is made again in the buyer's next cart, and a
+ * caller that keeps a basket up to date on the system's behalf skips the change.
+ */
+export class CartNoLongerOpen extends CartChangedMeanwhile {}
 
 /** Whether the cart's life is over: an order was placed from it, or it was rejected. */
 export function cartIsClosed(cart: Pick<Cart, 'status'>): boolean {

@@ -121,8 +121,10 @@ zmiany”.
 Zapisz widzi operator z `customers:manage` albo taki, który może zmienić któryś z paneli.
 
 **Dwie zakładki.** Ekran to jedna karta z dwiema zakładkami. **Profil** zawiera informacje o koncie z
-polami **Organizacja** i **Grupa klientów**, adresy, panele dodawane przez inne moduły i pola
-niestandardowe; **Aktywność** zawiera zamówienia, zapytania ofertowe, koszyki i zgody na e-maile. Link może otworzyć
+polami **Organizacja** i **Grupa klientów**, adresy (tutaj tylko do odczytu, z linkiem do
+organizacji, w której się je edytuje), panele dodawane przez inne moduły i pola
+niestandardowe; **Aktywność** zawiera zamówienia, zapytania ofertowe, koszyki i zgody
+na e-maile. Link może otworzyć
 od razu Aktywność (`/customers/:id?tab=activity`). Gdy coś na Profilu czeka na zapis, zakładka to
 pokazuje, a przejście do Aktywności zachowuje zmianę.
 

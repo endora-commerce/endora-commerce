@@ -119,7 +119,9 @@ device you sign in from, and so are the filters you set while switching.
 **My tasks** (`/tasks/mine`) is your own open work: the published tasks
 assigned to you that are not closed, the soonest due first and those without a
 due date last until you sort it otherwise, as a list or a board, with the same
-filters. Your drafts are not
+filters. It keeps **saved views of its own**: one saved here is offered here
+only, and one saved on **Tasks** only there, so both may use the same name. A
+shared view of *My tasks* shows everybody their own work. Your drafts are not
 in it — find them with the *Only my drafts* filter on **Tasks**. The **Daily
 digest** button in the page header says whether your digest is on and at what
 hour; press it to open the control that turns the digest on and off and sets
@@ -281,8 +283,11 @@ tasks. Two tasks can be linked as **related**: the link shows on both and can
 be removed from either; it needs the permission to change both.
 
 **Linked records.** A task can be linked to up to twenty opportunities, orders
-and quote requests — each by somebody who may read it — besides the one
-record it may belong to. Linking a record twice keeps one link. A linked record
+and quote requests — each by somebody who may read it; a quote request by somebody
+who holds `rfqs:handle`, since `rfqs:read` reads one and does not link it — besides the
+one record it may belong to. On a quote request's *Tasks* panel, *Add task* is offered
+only with `rfqs:handle` for that reason; filtering the task list by a linked quote request is
+reading it, so `rfqs:read` is enough there. Linking a record twice keeps one link. A linked record
 you may not see, one that is gone, or one whose module is switched off is shown
 as *Unavailable record*; the link is kept, and shows the record again when its
 module is back.
@@ -491,7 +496,7 @@ does not exist.
 | `PUT`, `DELETE /:id/relations/:otherId` | `tasks:write` on both | `204`, idempotent both ways. |
 | `POST /:id/links`; `DELETE /:id/links/:linkId` | `tasks:write` | `{ kind, id }` → `201` a new link, `200` the existing one; `422` `TASK_LINK_INVALID`. |
 | `GET`, `POST /:id/reminders`; `DELETE /:id/reminders/:reminderId` | `tasks:read` to list, `tasks:write` to add | `{ remindAt }` or `{ offsetMinutes }`, and `recipientIds`; `422` `TASK_REMINDER_INVALID`. Its creator, or a holder of `tasks:write`, removes one. |
-| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`, `records`: `tasks:read`) | The pickers: assignees, people to mention, the `@@` document list (groups `order`, `quote_request`, `task`, `opportunity`, `project`, each for its readers while its module is on), link targets (`?kind=` with `?q=`, or with `?id=` for one; empty for a kind the caller may not read), and projects with their stages. |
+| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`, `records`: `tasks:read`) | The pickers: assignees, people to mention, the `@@` document list (groups `order`, `quote_request`, `task`, `opportunity`, `project`, each for its readers while its module is on), link targets (`?kind=` with `?q=`, or with `?id=` for one; `?purpose=link`, the default, offers what the caller may link, `?purpose=filter` what the list may be filtered by, which is what the caller may read — for a quote request `rfqs:handle` and either `rfqs:read` or `rfqs:handle` respectively; empty for a kind the caller may not use so), and projects with their stages. |
 | `GET /lookups/context-filters` | `tasks:read` | The records whose tasks the list may be narrowed to: `?q=`, or `?contextType=` with `?contextId=` for one. The answer of `/lookups/contexts`, for what the caller may see rather than change, by the list's own visibility. |
 | `GET /lookups/people` | `tasks:read` | Whom the list may be filtered by: `?q=` (part of a name) or `?id=` (at most 20, not both) → `{ data: { id, name }[] }`, at most 20 — the creators and assignees of the tasks the caller may see. Never an e-mail address: somebody without a name gets a neutral label, and an id that is not among them is left out. |
 | `GET /custom-field-filters` | `tasks:read` | The task custom fields usable as list filters. |
@@ -499,7 +504,8 @@ does not exist.
 | `GET`, `POST /priorities`; `PUT /priorities/order`; `PATCH`, `DELETE /priorities/:code` | `tasks:read` to read, `tasks:configure` to change | As statuses; `replacement` may be `none`. |
 | `GET`, `POST /tags`; `PATCH`, `DELETE /tags/:id` | `tasks:read` to read, `tasks:configure` to change | `409` `TASK_TAG_NAME_TAKEN`. |
 | `GET`, `PUT /board/card-fields`; `GET`, `PUT /settings/time-zone` | `tasks:read` to read, `tasks:configure` to change | Written through the Settings module's own audited write. |
-| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | `tasks:read` | Saved views; `409` `TASK_VIEW_NAME_TAKEN`. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | `tasks:read` | Saved views of the list and the board; `409` `TASK_VIEW_NAME_TAKEN`. |
+| `GET`, `POST /mine/list-views`; `PATCH`, `DELETE /mine/list-views/:id` | `tasks:read` | Saved views of *My tasks*, on the same rules. A view of the other screen is `404` on either address. |
 | `GET`, `PUT`, `DELETE /me/digest` | `tasks:read` | The caller's digest: `{ hour }`, or `null` when it is off. |
 
 Every write also refuses `403` `TASK_PRIVATE_READ_ONLY` to a holder of

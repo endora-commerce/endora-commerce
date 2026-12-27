@@ -62,7 +62,7 @@ export function AddressBook({
 
   return (
     <>
-      <h2>{t(heading)}</h2>
+      <h1>{t(heading)}</h1>
       {notice ? <p className="b2b-auth__success">{t(notice)}</p> : null}
       {errorKey ? (
         <p className="b2b-auth__error" role="alert">
@@ -127,7 +127,7 @@ export function AddressBook({
 
       {canManage ? (
         <>
-          <h3>{t('account.addresses.add.heading')}</h3>
+          <h2>{t('account.addresses.add.heading')}</h2>
           <AddressForm action={createAddressAction} locale={locale} returnTo={returnTo} />
         </>
       ) : (

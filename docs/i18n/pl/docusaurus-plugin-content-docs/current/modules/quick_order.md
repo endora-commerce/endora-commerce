@@ -239,7 +239,7 @@ nadal dopuszczalna (aktywna, dozwolona dla organizacji, adres istnieje — w prz
   (`GET /api/v1/quick-order/preferences?scope=organization`) wartości domyślne własnej organizacji,
   czyli te, które dziedziczy. Strona podaje je w pustej opcji każdego pola („Domyślnie
   w organizacji: …” albo „Brak ustawienia organizacji”).
-- Domyślny adres jest zawsze jednym z adresów organizacji — jedynej książki adresowej klienta.
+- Domyślny adres jest zawsze jednym z adresów organizacji — jedynej książki adresowej klienta. Usunięcie adresu usuwa też to ustawienie: pole jest puste, a ekran organizacji mówi o tym obok pola, jeśli adres usunięto właśnie tam.
 - Panel: `/api/v1/admin/quick-order/preferences` — administrator platformy zarządza dowolnym
   zakresem, a handlowiec tylko organizacjami w swoim zasięgu (przypisanymi mu oraz każdą, do której nie jest przypisany żaden inny handlowiec) i ich klientami; zapis wskazujący nieistniejącą organizację otrzymuje `404 NOT_FOUND`. Każda zmiana jest
   audytowana.

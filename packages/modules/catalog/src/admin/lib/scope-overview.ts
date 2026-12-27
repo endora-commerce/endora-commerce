@@ -152,6 +152,23 @@ export function orphanDeleteRequest(orphan: ScopeOverviewOrphan): ScopeFieldRequ
   return null;
 }
 
+/**
+ * Issue #1336 (feature 175 FR-036) — the overview as the editor shows it: a field the editor leaves
+ * out (a `hidden` attribute) is in no cell, no channel row, no missing list and no orphan.
+ */
+export function overviewWithoutHidden(overview: ScopeOverview, hidden: (field: string) => boolean): ScopeOverview {
+  return {
+    ...overview,
+    cells: overview.cells.map((cell) => ({
+      ...cell,
+      overriddenFields: cell.overriddenFields.filter(({ field }) => !hidden(field)),
+      ...(cell.missing ? { missing: cell.missing.filter((field) => !hidden(field)) } : {}),
+    })),
+    channelRows: overview.channelRows.map((row) => ({ ...row, overriddenFields: row.overriddenFields.filter((field) => !hidden(field)) })),
+    orphans: overview.orphans.filter((orphan) => !hidden(orphan.field)),
+  };
+}
+
 /** Sends a {@link ScopeFieldRequest} to its owner. */
 export async function sendScopeFieldRequest(productId: string, request: ScopeFieldRequest): Promise<void> {
   const base = `/api/v1/admin/catalog/products/${encodeURIComponent(productId)}`;

@@ -393,6 +393,8 @@ export const PERMISSION_CATALOGUE = [
   { code: 'orders:read', module: 'orders', label: 'View orders' },
   { code: 'orders:write', module: 'orders', label: 'Edit orders / change status' },
   { code: 'rfqs:handle', module: 'quote_requests', label: 'Handle quote requests' },
+  // Issue #3238 — reads the quote requests the holder may see; every write stays on `rfqs:handle`.
+  { code: 'rfqs:read', module: 'quote_requests', label: 'View quote requests' },
   { code: 'customers:read', module: 'customers', label: 'View customers' },
   { code: 'customers:impersonate', module: 'customers', label: 'Impersonate customers' },
   // Shared gate for the API-keys and webhooks admin surfaces. The name predates

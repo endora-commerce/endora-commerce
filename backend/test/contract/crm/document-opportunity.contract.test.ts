@@ -199,6 +199,48 @@ describe('crm document → opportunity (contract)', () => {
       expect((await get('quote_request', '00000000-0000-4000-8000-00000000dead', crmReader.cookies)).statusCode).toBe(403);
     });
 
+    it('issue #3238 — reads it for a role holding crm:read and rfqs:read, and keeps linking on rfqs:handle', async () => {
+      const quoteViewer = await seedCrmAdmin(h.em(), 'doc-quote-viewer', ['crm:read', 'crm:write', 'rfqs:read']);
+      try {
+        const opportunity = await createCrmOpportunity(h, { title: 'Read through rfqs:read' });
+        const linked = await submitCrmQuoteRequest(h);
+        expect((await linkCrmQuoteRequest(h, opportunity.id, linked.id)).statusCode).toBe(201);
+
+        const response = await get('quote_request', linked.id, quoteViewer.cookies);
+        expect(response.statusCode, response.body).toBe(200);
+        expect(OpportunityOfDocumentResponseSchema.parse(response.json()).data).toMatchObject({
+          id: opportunity.id,
+          title: 'Read through rfqs:read',
+        });
+        const none = await get('quote_request', (await submitCrmQuoteRequest(h)).id, quoteViewer.cookies);
+        expect(none.statusCode, none.body).toBe(200);
+        expect(none.json()).toEqual({ data: null });
+
+        // The Opportunity's own links show the Quote Request to the same role.
+        const detail = await h.app.inject({
+          method: 'GET',
+          url: `${CRM_API}/opportunities/${opportunity.id}`,
+          cookies: quoteViewer.cookies,
+        });
+        expect(detail.statusCode, detail.body).toBe(200);
+        const links = (detail.json() as { data: { links: Array<{ documentId: string; available: boolean; number?: string }> } }).data.links;
+        expect(links.find((link) => link.documentId === linked.id)).toMatchObject({ available: true, number: linked.businessId });
+
+        // Linking, and the picker it chooses from, still ask for rfqs:handle.
+        const other = await createCrmOpportunity(h, { title: 'Not linked by a reader' });
+        const refused = await linkCrmQuoteRequest(h, other.id, (await submitCrmQuoteRequest(h)).id, quoteViewer.cookies);
+        expect(refused.statusCode, refused.body).toBe(403);
+        const lookup = await h.app.inject({
+          method: 'GET',
+          url: `${CRM_API}/lookups/quote-requests?organizationId=${TEST_ORGANIZATION_ID}`,
+          cookies: quoteViewer.cookies,
+        });
+        expect(lookup.statusCode, lookup.body).toBe(403);
+      } finally {
+        quoteViewer.undo();
+      }
+    });
+
     it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
       'answers 503 MODULE_DISABLED naming quote_requests while that module is %s, whoever asks — and Orders are unaffected',
       async (axis) => {

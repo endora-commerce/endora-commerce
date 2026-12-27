@@ -13,6 +13,7 @@ import type { MeResult } from '../../lib/api/account';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/account',
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND');

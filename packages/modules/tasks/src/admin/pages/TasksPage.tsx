@@ -3,19 +3,17 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ListChecks, Plus, SlidersHorizontal } from 'lucide-react';
 import { TASK_LIST_LIMIT_MAX, type TaskSummary } from '@endora-commerce/contracts';
 import { useAuth, useListViewModePreference, usePageSizePreference } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Button, EmptyState, PageHeader } from '@endora-commerce/admin-kit/ui';
+import { Button, EmptyState, PageHeader } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
   ResponsiveTable,
   fitPageSize,
   pageSizesUpTo,
-  SavedViewsControl,
   ViewModeToggle,
   customFieldFilterRefusal,
   writeCustomFieldFilterParams,
   withoutCustomFieldFilter,
   type ListPageLoad,
-  type SavedViewState,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { tasksApi } from '../api.js';
@@ -28,12 +26,11 @@ import { BOARD_CARD_ANCHOR, TASK_WORKFLOW_PATH } from '../lib/settings-paths.js'
 import {
   apiQuery,
   customFilters,
-  fromSavedView,
   hasFilters,
   readSort,
-  toSavedFilters,
   withSort,
 } from '../lib/task-filters.js';
+import { useTaskViews } from '../lib/use-task-views.js';
 import { useTaskVocabulary } from '../lib/use-task-vocabulary.js';
 
 const VIEWS_ENDPOINT = '/api/v1/admin/tasks/list-views';
@@ -92,8 +89,6 @@ export function TasksPage(): ReactNode {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refusedCustomField, setRefusedCustomField] = useState<string | null>(null);
-  const [viewsError, setViewsError] = useState<string | null>(null);
-  const [staleNotice, setStaleNotice] = useState<string | null>(null);
   const sequence = useRef(0);
 
   /** Replace the address's filters; the history keeps one entry for the screen. */
@@ -142,24 +137,7 @@ export function TasksPage(): ReactNode {
 
   const clear = (): void => navigate(new URLSearchParams());
 
-  const savedState = useMemo<SavedViewState>(
-    () => ({
-      filters: toSavedFilters(params),
-      sort: params.has('sort') ? { field: sort.sort, dir: sort.dir } : null,
-      visibleColumns: null,
-    }),
-    [params, sort.sort, sort.dir],
-  );
-
-  const applyView = (state: SavedViewState): void => {
-    const { params: next, dropped } = fromSavedView(state.filters, state.sort ?? null, {
-      statuses: vocabulary.workflow ? new Set(vocabulary.workflow.statuses.map((status) => status.code)) : null,
-      priorities: vocabulary.priorities ? new Set(vocabulary.priorities.map((priority) => priority.code)) : null,
-      tags: vocabulary.tags ? new Set(vocabulary.tags.map((tag) => tag.id)) : null,
-    });
-    setStaleNotice(dropped > 0 ? t('views.stale', { count: dropped }) : null);
-    navigate(next);
-  };
+  const views = useTaskViews({ endpoint: VIEWS_ENDPOINT, idPrefix: 'tasks', params, sort, vocabulary, onChange: navigate });
 
   const newTask = (
     <Button className="min-h-11 sm:min-h-9" asChild>
@@ -206,15 +184,7 @@ export function TasksPage(): ReactNode {
 
   const toolbar = (
     <div className="min-w-0 flex-1 space-y-3">
-      {viewsError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{viewsError}</AlertDescription>
-        </Alert>
-      ) : null}
-      {/* Mounted before it has text, so the notice is announced (WCAG 4.1.3). */}
-      <p id="tasks-views-notice" role="status" className={staleNotice ? 'text-sm text-muted-foreground' : 'sr-only'}>
-        {staleNotice ?? ''}
-      </p>
+      {views.messages}
       <TaskFilters
         idPrefix="tasks"
         searchRef={searchRef}
@@ -230,7 +200,7 @@ export function TasksPage(): ReactNode {
             {mode === 'list' ? (
               <TaskSortSelect id="tasks-sort" sort={sort} params={params} onChange={navigate} />
             ) : null}
-            <SavedViewsControl endpoint={VIEWS_ENDPOINT} current={savedState} onApply={applyView} onError={setViewsError} />
+            {views.control}
           </>
         }
       />

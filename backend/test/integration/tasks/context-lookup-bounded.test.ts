@@ -140,6 +140,21 @@ describe('tasks — the Project/Stage picker reads one bounded page (issue #504)
       );
     });
 
+    it('reads one bounded page: the same statements for three matches as for thirty, and never every Project', async () => {
+      const kot = `q=${encodeURIComponent(`${tag} kot`)}`;
+      const zolw = `q=${encodeURIComponent(`${tag} zolw`)}`;
+      await filters(kot);
+      await filters(zolw);
+      const three = await statements(() => filters(kot));
+      const thirty = await statements(() => filters(zolw));
+      expect(three.result).toHaveLength(3);
+      expect(thirty.result).toHaveLength(20);
+      expect(thirty.queries.length).toBe(three.queries.length);
+      const projectReads = thirty.queries.filter((query) => /from "projects"/.test(query.sql));
+      expect(projectReads).toHaveLength(1);
+      expect(projectReads[0]!.sql).toMatch(/limit 20\s*$/);
+    });
+
     it('offers no Project to a reader of Tasks alone, nor to anybody while Projects is off', async () => {
       const plain = await seedCrmAdmin(h.em(), 'cl502-plain', ['tasks:read']);
       const outsider = await seedCrmAdmin(h.em(), 'cl502-outsider', ['projects:read']);
