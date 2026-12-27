@@ -23,6 +23,7 @@ import type {
   TaskLinkKind,
   TaskListResponse,
   TaskLookupOption,
+  TaskPerson,
   TaskPriorityConfig,
   TaskReminder,
   TaskStatusChangeResult,
@@ -293,6 +294,15 @@ export const tasksApi = {
     if (query.trim()) qs.set('q', query.trim());
     const tail = qs.toString();
     return data(apiClient.get<{ data: TaskAssigneeOption[] }>(`${BASE}/lookups/mentionable${tail ? `?${tail}` : ''}`));
+  },
+
+  /** Whom the list may be filtered by — by name, or the named ids. `tasks:read`. */
+  people(query: { q: string } | { ids: readonly string[] }): Promise<TaskPerson[]> {
+    const qs = new URLSearchParams();
+    if ('ids' in query) for (const id of query.ids) qs.append('id', id);
+    else if (query.q.trim()) qs.set('q', query.q.trim());
+    const tail = qs.toString();
+    return data(apiClient.get<{ data: TaskPerson[] }>(`${BASE}/lookups/people${tail ? `?${tail}` : ''}`));
   },
 
   /** The `@@` document list, grouped — `tasks:write`. */

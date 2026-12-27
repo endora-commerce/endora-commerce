@@ -24,7 +24,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
 | `GET /api/v1/catalog/products` | storefront / klucz API | Lista, wyszukiwanie i filtrowanie produktów w aktywnym kanale sprzedaży; `?page=` odczytuje jedną numerowaną stronę w domyślnej kolejności — zob. [Numerowane strony](#numbered-pages) |
-| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Szczegóły produktu (bez kwoty, gdy tryb wyświetlania cen oglądającego to *Żaden*); `?include=content` dodaje treść Page Buildera produktu ([Treść produktu](./catalog/product-content.md)) |
+| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Szczegóły produktu (bez kwoty, gdy tryb wyświetlania cen oglądającego to *Żaden*); `?include=content` dodaje treść Page Buildera produktu ([Treść produktu](./catalog/product-content.md)); `?formerSlug=accept` znajduje go także po kluczu globalnym, który miał wcześniej ([Bloki zachowują produkt](./catalog/url-keys-and-redirects.md#blocks-keep-the-product)) |
 | `GET /api/v1/catalog/categories` | storefront | Zagnieżdżone drzewo kategorii |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | Treść strony jednej kategorii, dobrana do języka wywołującego |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów pokazywanych przez listę obok: produktów widocznych dla wywołującego, zawężonych tymi samymi `q`, `filter[category]` i `filter[attr.<key>]` co w `GET /api/v1/catalog/products` — zob. [Liczniki filtrów](#facet-counts) |
@@ -39,7 +39,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `POST /api/v1/admin/catalog/products/:id/restore` | administrator (`catalog:write`) | Przywrócenie jednego zarchiwizowanego produktu |
 | `GET`, `POST /api/v1/admin/catalog/products/list-views`; `PATCH`, `DELETE …/list-views/:id` | administrator | Zapisane widoki listy produktów — zob. *Zapisane widoki* niżej |
 | `GET /api/v1/admin/catalog/bulk-operations`, `GET …/bulk-operations/:id` | administrator (`catalog:read`) | Operacje zbiorcze w tle i wynik jednej operacji dla każdego produktu |
-| `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | administrator (`catalog:write`) | Cofnięcie zakończonej operacji zbiorczej; odrzucane z `409 BULK_OPERATION_RUNNING`, dopóki operacja czeka lub trwa, `409 BULK_OPERATION_ALREADY_REVERTED`, gdy została już cofnięta, i `409 BULK_OPERATION_NOT_REVERSIBLE`, gdy nie ma czego przywrócić (do issue #501 wszystkie trzy były `409 VERSION_CONFLICT`) |
+| `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | administrator (`catalog:write`) | Cofnięcie zakończonej operacji zbiorczej; odrzucane z `409 BULK_OPERATION_RUNNING`, dopóki operacja czeka lub trwa, `409 BULK_OPERATION_ALREADY_REVERTED`, gdy została już cofnięta, i `409 BULK_OPERATION_NOT_REVERSIBLE`, gdy nie ma czego przywrócić albo edycja zmieniła kanały sprzedaży lub kategorie, których cofnięcie nie przywraca (do issue #501 wszystkie trzy były `409 VERSION_CONFLICT`) |
 | `GET /api/v1/admin/catalog/attributes` | administrator | Lista atrybutów |
 | `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | administrator | Dane do listy wyboru — wszystkie atrybuty z żądaną flagą: `id`, `key`, `label`, `labelDefault`, `valueType`, `isVariantAxis` oraz `options: [{ value, label, labelDefault }]` dla atrybutów typu select, multiselect i enum |
 | `GET /api/v1/admin/catalog/attributes/:idOrKey` | administrator | Odczyt jednego atrybutu |
@@ -424,9 +424,8 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
 - **Własną stawkę `vatRate` ma też każdy produkt powiązany, droższy zamiennik i pozycja zestawu.** W
   sklepie pokazującym tylko ceny brutto ich ceny na stronie produktu są cenami brutto, każda według
   własnej stawki. W sklepie pokazującym obie ceny te małe kafelki mają miejsce na jedną: cenę netto z
-  oznaczeniem „netto”. Tak samo jest w blokach produktów na stronach z treścią i w podpowiedziach
-  pod polem wyszukiwania. Podpowiedź nie zawiera stawki, więc w sklepie pokazującym tylko ceny brutto
-  pozostaje przy niej cena netto z oznaczeniem „netto”.
+  oznaczeniem „netto”. Tak samo jest w blokach produktów na stronach z treścią, w podpowiedziach
+  pod polem wyszukiwania, w porównaniu produktów i przy droższych zamiennikach w koszyku.
 
 Dla programistów: ścieżki list wyceniają całą stronę jednym zbiorczym wywołaniem —
 `resolveListingPrices` albo `resolveListingPriceDetails` tam, gdzie strona pokazuje podział
@@ -440,8 +439,9 @@ produktów, kategorii i atrybutów publikują zdarzenia, które subskrybuje `pri
 pamięć podręczną cen i oznaczają na powierzchni cen produkty, których dotyczy każde zdarzenie, do
 odświeżenia przez workera powierzchni.
 
-`vatRate` jest ustalana dla każdej odpowiedzi przez `createProductTaxRateResolver`
-(`@endora-commerce/contracts`) — tę samą regułę, której używa koszyk — na podstawie
+`vatRate` jest ustalana dla każdej odpowiedzi przez `createBuyerTaxRateReader`
+(`@endora-commerce/contracts`), który odczytuje profil podatkowy kupującego raz na żądanie i stosuje tę
+samą regułę, której używa koszyk — na podstawie
 `organizationTaxProfilePort` modułu `organizations` i `taxService` modułu `taxes`. Zależy wyłącznie
 od organizacji oglądającego, więc podlega tej samej regule pamięci podręcznej co cena: odpowiedź dla
 oglądającego wskazującego organizację ma `Cache-Control: private, no-store`, a odpowiedzią, którą
@@ -568,7 +568,9 @@ Dla integracji `GET /api/v1/admin/catalog/products` i
 `out`) — na liście jako parametry zapytania, a w `resolve-ids` jako pola treści żądania. Błędna
 wartość daje `400 VALIDATION_FAILED` ze wskazaniem pola. Lista zwraca obok strony pole
 `stockFilterAvailable`: `false`, gdy moduł Magazyn jest wyłączony, a wtedy żądanie z `stock` daje
-`503 MODULE_DISABLED` zamiast pominąć filtr. Kształty to `adminProductListFiltersSchema`
+`503 MODULE_DISABLED` zamiast pominąć filtr. Sama lista przyjmuje też `slugs`: najwyżej 50 kluczy globalnych
+oddzielonych przecinkami; zob. [Bloki zachowują produkt](./catalog/url-keys-and-redirects.md#blocks-keep-the-product).
+Kształty to `adminProductListFiltersSchema`
 i `resolveProductIdsRequestSchema` w `@endora-commerce/contracts`.
 
 ### Według wartości atrybutu {#by-attribute-value}

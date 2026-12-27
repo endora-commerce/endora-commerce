@@ -49,7 +49,10 @@ korekta, gdy ma już numer, wychodzi jako *Wystawienie faktury korygującej*
 (`debit_note_issued`). Każdy jest wysyłany raz, przy wystawieniu dokumentu; dla dokumentów
 wystawionych wcześniej nic nie jest wysyłane. Faktura i korekta, której numer nadaje system
 księgowy, też podlega temu ustawieniu i wychodzi, gdy numer nadejdzie. E-mail jest pisany w języku zamówienia
-(`orderEmailLanguagePort` modułu `orders`). Plik PDF nie jest przechowywany: każde
+(`orderEmailLanguagePort` modułu `orders`). Przy zamówieniu opłacanym przez powiązanego płatnika
+e-mail o fakturze i o fakturze korygującej dostają też członkowie płatnika z *Podglądem zamówień,
+za które płacimy*, gdy moduł `related_payers` jest włączony; nota księgowa trafia tylko do
+kupującego. Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).
 
 ### Ceny jednostkowe i wartości pozycji

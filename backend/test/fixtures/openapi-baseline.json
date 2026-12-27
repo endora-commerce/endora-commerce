@@ -5004,6 +5004,15 @@
         }
       }
     },
+    "/api/v1/admin/newsletter/accounts/{customerAccountId}/subscriptions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/newsletter/automations": {
       "get": {
         "responses": {
@@ -6355,6 +6364,38 @@
     },
     "/api/v1/admin/price-books/internal/sweep": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/price-books/list-views": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/price-books/list-views/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "patch": {
         "responses": {
           "200": {
             "description": "OK"
@@ -9353,6 +9394,15 @@
         }
       }
     },
+    "/api/v1/admin/tasks/lookups/people": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/tasks/lookups/records": {
       "get": {
         "responses": {
@@ -11503,6 +11553,15 @@
       }
     },
     "/api/v1/organizations/invitations/accept": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/invitations/inspect": {
       "post": {
         "responses": {
           "200": {

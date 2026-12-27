@@ -49,6 +49,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
               withheld: items.flatMap((it) => (it.deductionAmount != null ? [it.deductionAmount] : [])),
             }
           : null,
+        language: rc.language ?? null,
       };
     },
     async loadGuestVerification(verificationId) {
@@ -58,6 +59,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         id: row.id,
         salesChannelId: row.salesChannelId,
         email: row.email,
+        language: row.language,
         linkExpiresAt: row.linkExpiresAt,
         redeemedAt: row.redeemedAt ?? null,
       };

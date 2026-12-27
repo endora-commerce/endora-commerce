@@ -126,6 +126,27 @@ describe('MyTasksPage', () => {
     await waitFor(() => expect(lastQuery(MINE_PATH)?.getAll('status')).toEqual(['in_progress']));
   });
 
+  it('is sorted by the soonest due until a header or the control says otherwise (issue #502)', async () => {
+    renderTasks(<MyTasksPage />, { path: '/tasks/mine', pattern: '/tasks/mine' });
+    await screen.findByText('Sign the handover');
+    const due = () => screen.getByRole('columnheader', { name: en('list.col.due') });
+    expect(due()).toHaveAttribute('aria-sort', 'ascending');
+    expect(screen.getByLabelText(en('list.sort.label'))).toHaveValue('due:asc');
+    // The server's own order, undated last: nothing is asked for.
+    expect(lastQuery(MINE_PATH)?.has('sort')).toBe(false);
+    await userEvent.click(within(due()).getByRole('button'));
+    await waitFor(() => expect(lastQuery(MINE_PATH)?.get('sort')).toBe('due'));
+    expect(lastQuery(MINE_PATH)?.get('dir')).toBe('desc');
+    await userEvent.selectOptions(screen.getByLabelText(en('list.sort.label')), 'created:desc');
+    await waitFor(() => expect(lastQuery(MINE_PATH)?.get('sort')).toBe('created'));
+    expect(due()).not.toHaveAttribute('aria-sort');
+    // The board is ordered by itself.
+    await userEvent.click(viewButton('board'));
+    await waitFor(() => expect(lastQuery(BOARD_PATH)).not.toBeNull());
+    expect(lastQuery(BOARD_PATH)?.has('sort')).toBe(false);
+    expect(screen.queryByLabelText(en('list.sort.label'))).toBeNull();
+  });
+
   it('switches to the board under its own list id, asking the board for what My Tasks implies', async () => {
     renderTasks(<MyTasksPage />, { path: '/tasks/mine', pattern: '/tasks/mine', preferences: { listViewModes: { tasks: 'board' } } });
     // The Tasks screen's choice is not My Tasks': this one opens as a list.

@@ -21,6 +21,7 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
+import { claimFormerCategorySlugs, dropFormerCategorySlugs, moveFormerCategorySlug } from './category-former-slugs.js';
 import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import { CategoryUrlKey } from '../entities/category-url-key.entity.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
@@ -586,6 +587,7 @@ export class CategoryUrlKeyService {
     }
     if (final.slug !== category.slug) category.slug = final.slug;
     await this.#flush(em, final.slug);
+    if (final.slug !== before.slug) await moveFormerCategorySlug(em, categoryId, before.slug, final.slug);
 
     const beforeState = { slug: before.slug, urlKeys: categoryKeyList(before.rows) };
     const afterState = { slug: final.slug, urlKeys: categoryKeyList(final.rows) };
@@ -653,6 +655,7 @@ export class CategoryUrlKeyService {
     const category = em.create(Category, { ...init, slug: plan.slug } as Category);
     em.persist(category);
     await this.#flush(em, plan.slug);
+    await claimFormerCategorySlugs(em, [plan.slug]);
     if (writes.length === 0) {
       return { category, effects: { after: { slug: plan.slug, urlKeys: [] }, outcomes: [] } };
     }
@@ -705,15 +708,17 @@ export class CategoryUrlKeyService {
       return category;
     });
     await this.#flush(em, keys[0]!);
+    await claimFormerCategorySlugs(em, keys);
     return created;
   }
 
-  /** The delete Command's release: every key row of the category goes; answers what was removed. */
+  /** The delete Command's release: every key row and former key of the category goes; answers the key rows removed. */
   async releaseAll(em: EntityManager, categoryId: string): Promise<CategoryKeyList> {
     // command-coverage-ignore: runs only on the caller's Command `em` (category.delete).
     // The same order as a key write: the namespace shared, the category lock, the read, the key locks.
     await lockNamespaceShared(em, this.#timeouts.namespace);
     await lockCategory(em, categoryId, this.#timeouts.key);
+    await dropFormerCategorySlugs(em, categoryId);
     const rows = await em.find(CategoryUrlKey, { categoryId }, { refresh: true });
     if (rows.length === 0) return [];
     await lockKeysUnder(em, rows.map((row) => row.key), undefined, this.#timeouts.key);

@@ -1,9 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { AutomationStep } from '@endora-commerce/contracts';
-
-/** A step as it is stored: every one has the id that tells it from the others after an edit. */
-export type StoredAutomationStep = AutomationStep & { readonly id: string };
 
 type StepLike = Readonly<Record<string, unknown>>;
 
@@ -11,11 +7,24 @@ const idOf = (step: StepLike | undefined): string | undefined =>
   typeof step?.['id'] === 'string' ? step['id'] : undefined;
 
 /**
+ * The id a step is claimed under. Every step this module stores has one; for one
+ * written without it, always the same id for the same place of the same
+ * automation, so that this step too is sent once (issue #3185).
+ */
+export function stepIdOf(automationId: string, step: object, index: number): string {
+  const own = idOf(step as StepLike);
+  if (own !== undefined) return own;
+  const hex = createHash('sha256').update(`${automationId}:${index}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
  * The submitted steps, each with an id. A step without one is new, except
  * where **no** submitted step has one: such a client does not know of ids, so
  * its list is compared with the stored one. The steps that are the same at the
- * front and at the back keep their ids, and what is between them takes the
- * stored ids over by position when there are as many steps as before.
+ * front and at the back keep their ids; between them a step keeps the id of the
+ * one with the same content, wherever that was; and when there are as many steps
+ * as before, the ones left take over the ids left, in order.
  */
 export function withStepIds(
   submitted: ReadonlyArray<StepLike>,
@@ -34,11 +43,21 @@ function idsByComparison(submitted: ReadonlyArray<StepLike>, stored: ReadonlyArr
   let back = 0;
   while (back < shorter - front && same(submitted.at(-1 - back), stored.at(-1 - back))) back += 1;
   const shift = stored.length - submitted.length;
-  return submitted.map((_step, index) => {
-    if (index < front) return idOf(stored[index]);
-    if (index >= submitted.length - back) return idOf(stored[index + shift]);
-    return shift === 0 ? idOf(stored[index]) : undefined;
+  const matches = submitted.map((_step, index) => {
+    if (index < front) return index;
+    return index >= submitted.length - back ? index + shift : -1;
   });
+  const free = new Set(stored.keys());
+  for (const match of matches) free.delete(match);
+  for (const [index, step] of submitted.entries()) {
+    if (matches[index] !== -1) continue;
+    const match = [...free].find((candidate) => same(step, stored[candidate]));
+    if (match === undefined) continue;
+    matches[index] = match;
+    free.delete(match);
+  }
+  const left = [...free];
+  return matches.map((match) => idOf(stored[match === -1 && shift === 0 ? left.shift()! : match]));
 }
 
 /**

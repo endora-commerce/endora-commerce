@@ -77,6 +77,9 @@ export const manifest = defineModuleManifest({
   // storage URL. The module is non-deactivatable, so the edge owes no degrade
   // classification.
   //
+  // `taxes` joined in issue #3195: a column answers the reader's VAT rate, so a
+  // store that shows gross prices shows them here too. Non-deactivatable as well.
+  //
   // `_i18n` joined with issue #2605: the document editor's sample comparison
   // names its products and rows from this module's bundle in the preview
   // language, through `adminI18nService`. It is non-deactivatable too.
@@ -89,6 +92,7 @@ export const manifest = defineModuleManifest({
     'price_lists',
     'sales_channels',
     'settings',
+    'taxes',
     'auth',
   ],
   settings,

@@ -229,6 +229,7 @@ describe('search — the catalog and organizations reads go through ports', () =
       catalogProducts: products,
       organizations,
       pricingService,
+      productTaxRates: async () => new Map(),
     });
 
     const items = [{ id: 'p1' }, { id: 'p2' }] as unknown as ProductSummary[];
@@ -274,6 +275,7 @@ describe('search — the catalog and organizations reads go through ports', () =
             ]),
           ),
       },
+      productTaxRates: async () => new Map(),
     });
 
     const out = await enrich([{ id: 'p1' }] as unknown as ProductSummary[], {

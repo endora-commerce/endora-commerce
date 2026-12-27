@@ -169,6 +169,7 @@ export function Header(props: {
               listPriceLabel={t('product.listPrice')}
               yourPriceLabel={t('product.yourPrice')}
               netLabel={t('commerce.common.net')}
+              grossLabel={t('commerce.common.gross')}
               showKeyboardHint
               salesChannelCode={props.salesChannelCode}
             />

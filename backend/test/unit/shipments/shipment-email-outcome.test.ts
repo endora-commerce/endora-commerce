@@ -67,6 +67,8 @@ function notifier(
   rows: {
     order?: OrderRecord | null;
     customer?: CustomerAccountRecord | null;
+    /** `shipments.created_email_recipients`. */
+    recipients?: string[];
   } = {},
 ): ShipmentEmailNotifier {
   const order = {
@@ -83,6 +85,7 @@ function notifier(
       'customer' in rows ? (rows.customer ?? null) : customer,
     ),
     getTransactionalEmailSender: () => sender,
+    settings: { get: (async () => rows.recipients ?? []) as never },
     log: (message, context) => logged.push({ message, context }),
   });
 }
@@ -200,6 +203,7 @@ describe('shipments — the shipment-created notifier reports what happened (#78
       orderRead: refusing,
       customerAccountRead: customerAccountReadPort(null),
       getTransactionalEmailSender: () => new CapturingSender(),
+      settings: { get: (async () => []) as never },
       log: (message, context) => logged.push({ message, context }),
     });
 
@@ -234,5 +238,53 @@ describe('shipments — the shipment-created notifier reports what happened (#78
     await expect(
       notifier(disabled, logged).notify(ORDER_ID, SHIPMENT_ID, 'pending'),
     ).rejects.toBeInstanceOf(ModuleDisabledError);
+  });
+});
+
+describe('shipments — the copies of the shipment e-mail (#3121)', () => {
+  const OFFICE = ['office@shop.example'];
+  const to = (sender: CapturingSender) => sender.sent.map((message) => message.to);
+
+  it('go to the listed addresses after the customer, with the same content', async () => {
+    const sender = new CapturingSender();
+    await expect(notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, SHIPMENT_ID, 'pending')).resolves.toEqual({ sent: true });
+    expect(to(sender)).toEqual(['buyer@example.com', 'office@shop.example']);
+    expect(sender.sent[1]!.variables).toEqual(sender.sent[0]!.variables);
+    expect(sender.sent[1]!.language).toBe(sender.sent[0]!.language);
+  });
+
+  it('go out also when the customer has no address, or their own message fails', async () => {
+    const none = new CapturingSender();
+    await expect(notifier(none, [], { recipients: OFFICE, customer: null }).notify(ORDER_ID, SHIPMENT_ID, 'pending')).resolves.toEqual({
+      sent: false,
+      reason: 'no_recipient',
+    });
+    expect(to(none)).toEqual(OFFICE);
+
+    const refused: string[] = [];
+    const sender: TransactionalEmailSender = {
+      send: async (input) => {
+        refused.push(input.to);
+        if (input.to === 'buyer@example.com') throw new Error('refused');
+        return { status: 'sent' };
+      },
+    };
+    await expect(notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, SHIPMENT_ID, 'pending')).resolves.toEqual({
+      sent: false,
+      reason: 'failed',
+    });
+    expect(refused).toEqual(['buyer@example.com', 'office@shop.example']);
+  });
+
+  it('go to nobody when the e-mail is switched off', async () => {
+    const sender = new CapturingSender({ status: 'deactivated' });
+    await notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, SHIPMENT_ID, 'pending');
+    expect(to(sender)).toEqual(['buyer@example.com']);
+  });
+
+  it('sends no copy of a shipment no carrier was asked for', async () => {
+    const sender = new CapturingSender();
+    await notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, SHIPMENT_ID, 'pending_manual');
+    expect(sender.sent).toEqual([]);
   });
 });

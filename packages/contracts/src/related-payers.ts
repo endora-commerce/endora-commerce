@@ -527,6 +527,8 @@ export const checkoutPayerSchema = z.object({
    * method for the payer by the rule it applies to the buyer's own credit.
    */
   creditAvailable: z.number().finite().nullable(),
+  /** The currency `creditAvailable` is held in; `null` with it. An order in another cannot draw on it. */
+  creditCurrency: z.string().nullable().default(null),
 });
 export type CheckoutPayer = z.infer<typeof checkoutPayerSchema>;
 
@@ -623,6 +625,21 @@ export interface RelatedPayerLinkReadPort {
     buyerOrganizationId: string,
     opts: { salesChannelId: string | null; at: Date },
   ): Promise<readonly LinkedPayer[]>;
+}
+
+/**
+ * Container name: `paidOrderRecipientsPort`. Owner: `related_payers`. Consumer: `invoices`
+ * (`degrades-without`), for the invoice e-mail of an order another Organization pays for.
+ *
+ * **Owner off:** resolving throws `ModuleDisabledError`. The consumer asks
+ * `effectiveState.isPresent('related_payers')` first and, when it is absent, writes to nobody at
+ * the payer.
+ */
+export interface PaidOrderRecipientsPort {
+  /** The payer's active members whose role holds *View orders we pay for*; read under a system scope. */
+  recipientsOf(payerOrganizationId: string): Promise<ReadonlyArray<{ customerAccountId: string; email: string }>>;
+  /** The storefront page a payer reads such an order on, as a logical path (no language prefix). */
+  orderPagePath(orderId: string): string;
 }
 
 /** `RelatedPayerWritePort.addPayer`'s input, validated by the port (FR-030, FR-031). */

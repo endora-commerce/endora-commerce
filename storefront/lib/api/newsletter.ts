@@ -4,7 +4,9 @@ import {
   type NewsletterStatusResponse,
   type NewsletterSubscribeResponse,
   type PublicNewsletterConsent,
+  type PublicUnsubscribeResponse,
   type SelfNewsletterStatus,
+  type SelfUnsubscribeRequest,
 } from '@endora-commerce/contracts';
 import { apiGet, StorefrontApiError, type RequestContext } from './client';
 import { apiMutate, apiGetAuthed } from './mutations';
@@ -154,12 +156,14 @@ export async function subscribeNewsletter(input: {
   }
 }
 
-export async function publicUnsubscribe(token: string, reason?: string): Promise<void> {
-  await apiMutate({
+/** Whether the link ended the subscription; `false`: it is no longer valid. */
+export async function publicUnsubscribe(token: string, reason?: string): Promise<boolean> {
+  const res = await apiMutate<PublicUnsubscribeResponse>({
     method: 'POST',
     path: '/api/v1/newsletter/unsubscribe',
     body: { token, reason },
   });
+  return res.data?.ok === true;
 }
 
 export async function getSelfNewsletter(sessionCookie: string): Promise<SelfNewsletterStatus> {
@@ -175,20 +179,22 @@ export async function selfSubscribeNewsletter(
   sessionCookie: string,
   body: { consents?: string[]; language?: string } = {},
   ctx?: RequestContext,
-): Promise<void> {
+): Promise<NewsletterSubscribeResponse> {
   try {
-    await apiMutate({
+    const res = await apiMutate<NewsletterSubscribeResponse>({
       method: 'POST',
       path: '/api/v1/me/newsletter/subscribe',
       body,
       sessionCookie,
       ...(ctx !== undefined ? { ctx } : {}),
     });
+    return res.data ?? { status: 'pending' };
   } catch (error) {
     throw consentRefusalOf(error);
   }
 }
 
-export async function selfUnsubscribeNewsletter(sessionCookie: string, reason?: string): Promise<void> {
-  await apiMutate({ method: 'POST', path: '/api/v1/me/newsletter/unsubscribe', body: { reason }, sessionCookie });
+/** Ends the account's subscription of its own address, or with `earlierAddress` only what still goes to an address it used before. */
+export async function selfUnsubscribeNewsletter(sessionCookie: string, body: SelfUnsubscribeRequest = {}): Promise<void> {
+  await apiMutate({ method: 'POST', path: '/api/v1/me/newsletter/unsubscribe', body, sessionCookie });
 }

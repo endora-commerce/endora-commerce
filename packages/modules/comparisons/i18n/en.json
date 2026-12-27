@@ -51,6 +51,8 @@
   "documentTypes.comparison.label": "Product comparison",
   "pdf.title": "Product comparison",
   "pdf.removedProduct": "(removed product)",
+  "pdf.price.net": "net",
+  "pdf.price.gross": "gross",
   "pdf.mode.all": "Mode: All attributes",
   "pdf.mode.common": "Mode: Common attributes only",
   "pdf.mode.differences": "Mode: Differences only",
