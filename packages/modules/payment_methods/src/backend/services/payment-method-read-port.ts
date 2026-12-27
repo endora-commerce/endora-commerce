@@ -81,6 +81,7 @@ export function toPaymentMethodRecord(method: PaymentMethod): PaymentMethodRecor
     adapter: method.adapter,
     status: method.status,
     additionalPrice: method.additionalPrice,
+    currency: method.currency,
     statusOnPending: method.statusOnPending,
     statusOnSuccess: method.statusOnSuccess,
     statusOnFailure: method.statusOnFailure,

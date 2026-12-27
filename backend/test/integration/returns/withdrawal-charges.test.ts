@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { moneyDifference } from '@endora-commerce/contracts';
-import { Invoice, InvoiceLine, Order, OrderItem, Organization, Refund } from '../../helpers/package-entities.js';
+import { Invoice, InvoiceLine, Order, OrderItem, Organization, PaymentMethod, Refund } from '../../helpers/package-entities.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
@@ -298,6 +298,45 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
     expect((await settle(rc.id)).totalRefundAmount).toBe(141.49);
   });
 
+  it('refunds the historical surcharge in the order currency after the live method changes (#2467)', async () => {
+    const { orderId, item } = await seedOrder({ surcharge: 2.5 });
+    const methodId = await withSystemScope('test: link the historical withdrawal payment method', async () => {
+      const em = h.em().fork();
+      const method = em.create(PaymentMethod, {
+        code: `withdrawal-${randomUUID()}`, name: { default: 'Historical transfer' },
+        kind: 'bank_transfer', adapter: 'bank_transfer', additionalPrice: '2.50', currency: 'PLN',
+        statusOnPending: 'new', statusOnSuccess: 'paid', statusOnFailure: 'on_hold',
+      });
+      const order = await em.findOneOrFail(Order, { id: orderId });
+      order.paymentMethodId = method.id;
+      order.paymentMethodSnapshot = { code: method.code, name: 'Historical transfer', kind: 'bank_transfer', additionalPrice: 2.5 };
+      await em.persist(method).flush();
+      return method.id;
+    });
+    await withSystemScope('test: change the live withdrawal payment method', async () => {
+      const em = h.em().fork();
+      const method = await em.findOneOrFail(PaymentMethod, { id: methodId });
+      method.additionalPrice = '9.00';
+      method.currency = 'EUR';
+      await em.flush();
+    });
+
+    const rc = await openCase(orderId, [{ orderItemId: item, quantity: 2 }]);
+    expect(rc.chargeRefunds).toEqual({ delivery: 15.99, surcharge: 2.5 });
+    expect((await prefill(rc.id)).charges).toEqual({
+      delivery: { cap: 15.99, approved: 15.99 },
+      surcharge: { cap: 2.5, approved: 2.5 },
+    });
+    const refused = await settleRaw(rc.id, { surchargeRefundAmount: 9 });
+    expect(refused.statusCode, refused.body).toBe(422);
+    expect((refused.json() as { error: { code: string; details: unknown } }).error).toMatchObject({
+      code: 'RETURN_REFUND_EXCEEDS_PAID',
+      details: { code: 'surcharge', requested: '9.00', maximum: '2.50', currency: 'PLN' },
+    });
+    expect((await settle(rc.id)).totalRefundAmount).toBe(141.49);
+    expect(await refundOf(rc.id)).toMatchObject({ amount: '141.49', currency: 'PLN' });
+  });
+
   it('E1 — two partial cases refund 61.50, then 61.50 + 15.99', async () => {
     const { orderId, item } = await seedOrder();
     const first = await openCase(orderId, [{ orderItemId: item, quantity: 1 }]);
@@ -470,4 +509,3 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
     expect(data.grossTotal).toBe(138.99);
   });
 });
-

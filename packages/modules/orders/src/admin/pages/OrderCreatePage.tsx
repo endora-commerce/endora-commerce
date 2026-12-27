@@ -155,6 +155,8 @@ interface MethodSummary {
   code: string;
   name: Record<string, string>;
   status: string;
+  additionalPrice?: number;
+  currency?: string | null;
   /** The channels the method is restricted to; empty means every channel. */
   salesChannelIds?: string[];
 }
@@ -780,9 +782,14 @@ export function OrderCreatePage(): ReactNode {
   // channel offers, so the lists follow the channel select.
   const [paymentMethods, setPaymentMethods] = useState<MethodSummary[]>([]);
   const [deliveryMethods, setDeliveryMethods] = useState<MethodSummary[]>([]);
+  const [rejectedPayment, setRejectedPayment] = useState<{ channelId: string; methodId: string } | null>(null);
+  const orderCurrency = channelChoices?.find((channel) => channel.id === salesChannelId)?.defaultCurrency;
   const paymentOptions = useMemo(
-    () => toMethodOptions(methodsOfferedInChannel(paymentMethods, salesChannelId), adminName),
-    [paymentMethods, salesChannelId, adminName],
+    () => toMethodOptions(methodsOfferedInChannel(paymentMethods, salesChannelId).filter((method) =>
+      !(rejectedPayment?.channelId === salesChannelId && rejectedPayment.methodId === method.id) &&
+      (!salesChannelId || Number(method.additionalPrice ?? 0) === 0 ||
+      (orderCurrency !== undefined && method.currency === orderCurrency))), adminName),
+    [paymentMethods, salesChannelId, orderCurrency, rejectedPayment, adminName],
   );
   const deliveryOptions = useMemo(
     () => toMethodOptions(methodsOfferedInChannel(deliveryMethods, salesChannelId), adminName),
@@ -807,10 +814,12 @@ export function OrderCreatePage(): ReactNode {
   const [addressesLoading, setAddressesLoading] = useState(false);
 
   // Live pricing preview.
-  const [preview, setPreview] = useState<PreviewResponse | null>(null);
+  const [pricedReply, setPricedReply] = useState<{ key: string; value: PreviewResponse } | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewCurrencyMismatch, setPreviewCurrencyMismatch] = useState(false);
+  const [paymentCurrencyNotice, setPaymentCurrencyNotice] = useState(false);
+  const [deliveryCurrencyNotice, setDeliveryCurrencyNotice] = useState(false);
   /**
    * `specs/202-product-visibility-rules/` (FR-037, FR-039) — the lines the preview or the create
    * was refused for (`PRODUCT_NOT_IN_VISIBILITY_CATEGORY`), by key, with the server's sentence.
@@ -917,6 +926,8 @@ export function OrderCreatePage(): ReactNode {
     () => JSON.parse(pricingKey) as Array<{ productId: string; quantity: number }>,
     [pricingKey],
   );
+  const previewKey = JSON.stringify({ customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, pricingKey });
+  const preview = pricedReply?.key === previewKey ? pricedReply.value : null;
 
   // Runs before the preview's effect in the same commit, so the preview reads the keys of
   // exactly the lines it sends.
@@ -927,7 +938,7 @@ export function OrderCreatePage(): ReactNode {
   // Live pricing preview — debounced; fires whenever the priced inputs change
   // (FR-023: lines, quantities, customer, channel, delivery and payment method).
   useEffect(() => {
-    setPreview(null);
+    setPricedReply(null);
     setPreviewError(null);
     if (!customerAccountId || !salesChannelId || validItems.length === 0) {
       setPreviewLoading(false);
@@ -950,7 +961,7 @@ export function OrderCreatePage(): ReactNode {
         })
         .then((res) => {
           if (!alive) return;
-          setPreview(res.data);
+          setPricedReply({ key: previewKey, value: res.data });
           setPreviewCurrencyMismatch(false);
           setVisibilityRefusal(null);
         })
@@ -966,8 +977,23 @@ export function OrderCreatePage(): ReactNode {
           }
           setVisibilityRefusal(null);
           const currencyMismatch = err instanceof ApiError && err.envelope.error.code === 'ORDER_CURRENCY_MISMATCH';
+          const details = err instanceof ApiError ? err.envelope.error.details as {
+            code?: unknown; methodType?: unknown; orderCurrency?: unknown; deliveryMethodCurrency?: unknown;
+          } | undefined : undefined;
+          const paymentMismatch = currencyMismatch &&
+            (details?.code === 'payment_surcharge_currency_mismatch' || details?.methodType === 'payment');
           setPreviewCurrencyMismatch(currencyMismatch);
-          setPreviewError(currencyMismatch ? tGroups('admin.preview.currencyMismatch') : t('orderCreate.preview.error'));
+          setPreviewError(currencyMismatch ? tGroups(paymentMismatch
+            ? 'admin.preview.paymentCurrencyMismatch' : 'admin.preview.currencyMismatch') : t('orderCreate.preview.error'));
+          if (paymentMismatch && paymentMethodId) {
+            setPaymentCurrencyNotice(true);
+            setRejectedPayment({ channelId: salesChannelId, methodId: paymentMethodId });
+            setPaymentMethodId('');
+          } else if (currencyMismatch && details?.deliveryMethodCurrency &&
+            details.deliveryMethodCurrency !== details.orderCurrency && deliveryMethodId) {
+            setDeliveryCurrencyNotice(true);
+            setDeliveryMethodId('');
+          }
         })
         .finally(() => {
           if (alive) setPreviewLoading(false);
@@ -977,7 +1003,7 @@ export function OrderCreatePage(): ReactNode {
       alive = false;
       clearTimeout(handle);
     };
-  }, [customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, validItems, t, tGroups]);
+  }, [customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, validItems, previewKey, t, tGroups]);
 
   /**
    * Append products as lines, in the order given — a product already a line
@@ -1040,6 +1066,9 @@ export function OrderCreatePage(): ReactNode {
     allQuantitiesValid &&
     !hasUnavailable &&
     !refusedOnForm &&
+    !previewLoading &&
+    !previewError &&
+    preview !== null &&
     !previewCurrencyMismatch;
 
   const addressPayload = (
@@ -1258,16 +1287,18 @@ export function OrderCreatePage(): ReactNode {
             'paymentMethodId',
             t('orderCreate.field.paymentMethod'),
             paymentMethodId,
-            setPaymentMethodId,
+            (id): void => { setPaymentMethodId(id); setPaymentCurrencyNotice(false); },
             paymentOptions,
           )}
+          {paymentCurrencyNotice ? <p role="alert">{tGroups('admin.preview.paymentCurrencyMismatch')}</p> : null}
           {selectField(
             'deliveryMethodId',
             t('orderCreate.field.deliveryMethod'),
             deliveryMethodId,
-            setDeliveryMethodId,
+            (id): void => { setDeliveryMethodId(id); setDeliveryCurrencyNotice(false); },
             deliveryOptions,
           )}
+          {deliveryCurrencyNotice ? <p role="alert">{tGroups('admin.preview.deliveryCurrencyMismatch')}</p> : null}
           <AddressPicker
             idPrefix="deliveryAddress"
             heading={t('orderCreate.address.deliveryHeading')}
