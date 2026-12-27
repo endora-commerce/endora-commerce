@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ListingPriceViewerContext } from '@endora-commerce/contracts';
+import { grossUnitPriceHalfUp, type ListingPriceViewerContext } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -154,6 +154,44 @@ describe('price surface — sort and range equal the cards, every buyer, every p
         const context: ListingPriceViewerContext = { salesChannel: { id: f.channels.CH1.id, defaultCurrency: 'PLN' }, ...buyer };
         const expected = (await cards(context)).filter((c) => Number(c.amount) >= 40 && Number(c.amount) <= 100);
         expect(await walk(context, 'asc', { amountRange: { min: '40', max: '100' } }), `${preset} ${name}`).toEqual(expected);
+      }
+    });
+
+    it(`${preset} — the price-range condition passes exactly the cards in range, for every buyer (issue #3437)`, async () => {
+      await usePreset(preset);
+      for (const [name, buyer] of buyers()) {
+        const context: ListingPriceViewerContext = { salesChannel: { id: f.channels.CH1.id, defaultCurrency: 'PLN' }, ...buyer };
+        const priced = await cards(context);
+        expect(priced.length).toBeGreaterThan(0);
+        // Every price as both bounds, then a range, an open end each way, and one nothing is in.
+        const ranges: Array<{ min?: string; max?: string }> = [
+          ...priced.map((c) => ({ min: c.amount, max: c.amount })),
+          { min: '40', max: '100' },
+          { min: '40' },
+          { max: '100' },
+          { min: '900000', max: '900001' },
+        ];
+        for (const amountRange of ranges) {
+          const condition = await f.pricing.productPricedWithinCondition({ context, amountRange });
+          expect(condition, `${preset} ${name}: stored`).not.toBeNull();
+          const rows = (await sql(`select p."id" from "products" p where ${condition!.sql('p."id"')}`, condition!.params)) as Array<{ id: string }>;
+          const expected = priced.filter(
+            (c) => (amountRange.min === undefined || Number(c.amount) >= Number(amountRange.min)) && (amountRange.max === undefined || Number(c.amount) <= Number(amountRange.max)),
+          );
+          expect(rows.map((r) => r.id).sort(), `${preset} ${name} ${JSON.stringify(amountRange)}`).toEqual(expected.map((c) => c.productId).sort());
+        }
+        // Issue #3340 — the same over the gross price a card shows at a VAT rate, every price as both bounds.
+        for (const rate of [0.23, 0.08, 0]) {
+          const gross = priced.map((c) => ({ id: c.productId, amount: grossUnitPriceHalfUp(c.amount, rate, 'fraction') }));
+          for (const { amount } of gross) {
+            const amountRange = { min: amount, max: amount, grossAtRate: rate };
+            const condition = (await f.pricing.productPricedWithinCondition({ context, amountRange }))!;
+            const rows = (await sql(`select p."id" from "products" p where ${condition.sql('p."id"')}`, condition.params)) as Array<{ id: string }>;
+            expect(rows.map((r) => r.id).sort(), `${preset} ${name} ${JSON.stringify(amountRange)}`).toEqual(
+              gross.filter((g) => Number(g.amount) === Number(amount)).map((g) => g.id).sort(),
+            );
+          }
+        }
       }
     });
   }

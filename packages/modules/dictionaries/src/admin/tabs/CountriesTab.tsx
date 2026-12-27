@@ -60,7 +60,7 @@ const emptyCountry: CountryFormState = {
   sortOrder: 1000,
 };
 
-export function CountriesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): ReactNode {
+export function CountriesTab({ ref, onEmptyChange, canWrite = false }: DictionaryTabProps = {}): ReactNode {
   const t = useTranslation('dictionaries');
   const { confirm, confirmDialog } = useConfirmDialog();
   const [rows, setRows] = useState<Country[]>([]);
@@ -300,8 +300,8 @@ export function CountriesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): R
               <EmptyState
                 icon={<Globe size={20} />}
                 title={t('countries.emptyState.title')}
-                description={t('countries.emptyState.body')}
-                action={addButton}
+                description={t(canWrite ? 'countries.emptyState.body' : 'countries.emptyState.bodyReadOnly')}
+                {...(canWrite ? { action: addButton } : {})}
               />
             )
           ) : (
@@ -338,6 +338,7 @@ export function CountriesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): R
                     <TableCell>
                       <div className="flex justify-end gap-1 items-center">
                         <RowReorder
+                          canWrite={canWrite}
                           onMove={(direction) => void move(row, direction)}
                           first={index === 0}
                           last={index === filtered.length - 1}
@@ -346,6 +347,7 @@ export function CountriesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): R
                           code={row.code}
                           isDefault={row.isDefault}
                           isActive={row.isActive}
+                          canWrite={canWrite}
                           onEdit={() => {
                             actionStatus.clear();
                             openEdit(row);
@@ -364,13 +366,14 @@ export function CountriesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): R
       </Card>
 
       <CountryEditor
-        title={creating ? t('countries.editor.newCountry') : selected ? t('countries.editor.editTitle', { code: selected.code }) : t('countries.editor.title')}
+        title={creating ? t('countries.editor.newCountry') : selected ? t(canWrite ? 'countries.editor.editTitle' : 'editor.viewTitle', { code: selected.code }) : t('countries.editor.title')}
         form={form}
         setForm={setForm}
         currencies={currencies}
         languages={languages}
         firstFieldRef={firstFieldRef}
         lockedCode={!creating}
+        canWrite={canWrite}
         disabled={!creating && !selected}
         saving={saving}
         onSubmit={() => void save()}
@@ -392,6 +395,7 @@ function CountryEditor({
   languages,
   firstFieldRef,
   lockedCode,
+  canWrite,
   disabled,
   saving,
   onSubmit,
@@ -405,6 +409,12 @@ function CountryEditor({
   /** The code field — focused when the header's Add opens the editor (#1562). */
   firstFieldRef: RefObject<HTMLInputElement | null>;
   lockedCode: boolean;
+  /**
+   * Issue #3238 — whether the operator holds `dictionary.write`. Without it every
+   * field is read-only (a text field stays focusable; a select or a checkbox,
+   * which has no read-only state, is disabled), and there is no Save.
+   */
+  canWrite: boolean;
   disabled: boolean;
   saving: boolean;
   onSubmit: () => void;
@@ -413,7 +423,7 @@ function CountryEditor({
   const t = useTranslation('dictionaries');
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    onSubmit();
+    if (canWrite) onSubmit();
   };
 
   return (
@@ -423,7 +433,9 @@ function CountryEditor({
       </CardHeader>
       <CardContent>
         {disabled ? (
-          <p className="text-sm text-muted-foreground">{t('countries.editor.selectHint')}</p>
+          <p className="text-sm text-muted-foreground">
+            {canWrite ? t('countries.editor.selectHint') : t('editor.selectHintReadOnly')}
+          </p>
         ) : (
           <form className="space-y-4" onSubmit={submit}>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -431,7 +443,7 @@ function CountryEditor({
                 <Input
                   ref={firstFieldRef}
                   value={form.code}
-                  disabled={lockedCode}
+                  readOnly={lockedCode || !canWrite}
                   maxLength={2}
                   onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
                   required
@@ -439,6 +451,7 @@ function CountryEditor({
               </FormField>
               <FormField label={t('field.alpha3')}>
                 <Input
+                  readOnly={!canWrite}
                   value={form.alpha3Code}
                   maxLength={3}
                   onChange={(e) => setForm({ ...form, alpha3Code: e.target.value.toUpperCase() })}
@@ -447,6 +460,7 @@ function CountryEditor({
               </FormField>
               <FormField label={t('field.numeric')}>
                 <Input
+                  readOnly={!canWrite}
                   value={form.numericCode}
                   maxLength={3}
                   onChange={(e) => setForm({ ...form, numericCode: e.target.value })}
@@ -455,6 +469,7 @@ function CountryEditor({
               </FormField>
               <FormField label={t('field.dialCode')}>
                 <Input
+                  readOnly={!canWrite}
                   value={form.dialCode}
                   placeholder="+48"
                   onChange={(e) => setForm({ ...form, dialCode: e.target.value })}
@@ -463,6 +478,7 @@ function CountryEditor({
             </div>
             <FormField label={t('field.label')}>
               <Input
+                readOnly={!canWrite}
                 value={form.label}
                 onChange={(e) => setForm({ ...form, label: e.target.value })}
                 required
@@ -471,6 +487,7 @@ function CountryEditor({
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField label={t('field.region')}>
                 <Select
+                  disabled={!canWrite}
                   value={form.region}
                   onChange={(e) => setForm({ ...form, region: e.target.value as Region })}
                 >
@@ -483,6 +500,7 @@ function CountryEditor({
               </FormField>
               <FormField label={t('field.subregion')}>
                 <Input
+                  readOnly={!canWrite}
                   value={form.subregion}
                   onChange={(e) => setForm({ ...form, subregion: e.target.value })}
                 />
@@ -490,6 +508,7 @@ function CountryEditor({
             </div>
             <FormField label={t('field.defaultCurrency')}>
               <Select
+                disabled={!canWrite}
                 value={form.defaultCurrencyCode}
                 onChange={(e) => setForm({ ...form, defaultCurrencyCode: e.target.value })}
               >
@@ -507,6 +526,7 @@ function CountryEditor({
               help={t('countries.sortOrder.help')}
             >
               <Input
+                readOnly={!canWrite}
                 type="number"
                 value={form.sortOrder}
                 onChange={(e) => setForm({ ...form, sortOrder: Number(e.target.value) })}
@@ -515,6 +535,7 @@ function CountryEditor({
             <div className="flex flex-wrap gap-4">
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
+                  disabled={!canWrite}
                   checked={form.isEuMember}
                   onChange={(e) => setForm({ ...form, isEuMember: e.target.checked })}
                 />
@@ -522,6 +543,7 @@ function CountryEditor({
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
+                  disabled={!canWrite}
                   checked={form.isActive}
                   onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
                 />
@@ -530,16 +552,19 @@ function CountryEditor({
             </div>
             <div className="flex justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={onCancel}>
-                {t('action.cancel')}
+                {canWrite ? t('action.cancel') : t('action.close')}
               </Button>
-              <Button type="submit" disabled={saving} aria-busy={saving}>
-                {t('action.save')}
-              </Button>
+              {canWrite ? (
+                <Button type="submit" disabled={saving} aria-busy={saving}>
+                  {t('action.save')}
+                </Button>
+              ) : null}
             </div>
             <TranslationsDrawer
               entryType="country"
               entryCode={lockedCode ? form.code : null}
               languages={languages}
+              canWrite={canWrite}
             />
           </form>
         )}

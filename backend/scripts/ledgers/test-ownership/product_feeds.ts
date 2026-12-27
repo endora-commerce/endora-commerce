@@ -8,10 +8,9 @@
  * deletes its entry in the same merge request. Delete this file when the last entry goes;
  * an empty shard is refused, because a done signal that says nothing is not one.
  *
- * Every entry here is **scheduled**, not retained: the file is `product_feeds`'s and the
- * only thing between it and its package is the batch that moves it. A retained entry — a
- * plain string — is the other claim, that the file is right to stay under
- * `backend/test`, and there is none in this shard.
+ * A **scheduled** entry is `product_feeds`'s file, and the only thing between it and its
+ * package is the batch that moves it. The one plain string is the other claim, that the
+ * file is right to stay under `backend/test`.
  */
 import type { TestOwnershipLedgerEntry } from '../../check-test-ownership.js';
 
@@ -34,6 +33,9 @@ const SCHEDULED: TestOwnershipLedgerEntry = {
 };
 
 export const entries: Readonly<Record<string, TestOwnershipLedgerEntry>> = {
+  'backend/test/integration/product_feeds/stopped-schedule.test.ts':
+    'The loop it holds (issue #3486) is BullMQ\'s own, so it runs against a live Redis. A ' +
+    'package\'s suite has no services; the backend integration suite has them.',
   'backend/test/unit/product_feeds/boot-hook-presence.test.ts': SCHEDULED,
   'backend/test/unit/product_feeds/boot-reconcile-presence.test.ts': SCHEDULED,
   'backend/test/unit/product_feeds/feed-token.test.ts': SCHEDULED,

@@ -27,6 +27,7 @@ import { CategoryUrlKey } from '../entities/category-url-key.entity.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
 import { resumeCategoryWriteWait } from './category-write-wait.js';
+import { lockNotAvailable } from './lock-wait.js';
 import { effectiveKeyAt, lockUrlKeys, type KeyRowLike } from './url-key.service.js';
 
 /**
@@ -91,13 +92,6 @@ interface LockTimeouts {
 const DEFAULT_TIMEOUTS: LockTimeouts = { namespace: NAMESPACE_LOCK_TIMEOUT, key: KEY_LOCK_TIMEOUT };
 
 const NAMESPACE_ISSUER = Symbol('CategoryUrlKeyNamespaceLock');
-
-/** PostgreSQL's `lock_not_available`, raised when `lock_timeout` elapses. */
-const LOCK_NOT_AVAILABLE = '55P03';
-
-/** Whether a lock statement failed because `lock_timeout` elapsed. */
-export const lockNotAvailable = (err: unknown): boolean =>
-  ((err as { code?: unknown })?.code ?? (err as { cause?: { code?: unknown } })?.cause?.code) === LOCK_NOT_AVAILABLE;
 
 /**
  * Proof that the transaction of one entity manager holds {@link CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY}

@@ -38,6 +38,8 @@ export interface RejectedQuickOrderItem {
   minimum?: number;
   /** Feature 155 — on `below_minimum`: the file total the verdict used. */
   productTotal?: number;
+  /** Issue #3410 — on `product_not_found`: more than one product has this SKU in a different letter case. */
+  ambiguousLetterCase?: boolean;
 }
 
 export interface QuickOrderImportSummary {
@@ -213,9 +215,12 @@ export async function getOneClickEligibility(
   // Required: one-click buy is switched on per sales channel, so the question
   // has to be asked for the channel the buyer is on — see `placeOneClickOrder`.
   ctx: RequestContext,
+  variantId?: string | null,
 ): Promise<QuickOrderOneClickEligibility> {
+  const query = new URLSearchParams({ productId });
+  if (variantId) query.set('variantId', variantId);
   return apiGetAuthed<QuickOrderOneClickEligibility>({
-    path: `/api/v1/quick-order/one-click/eligibility?productId=${encodeURIComponent(productId)}`,
+    path: `/api/v1/quick-order/one-click/eligibility?${query}`,
     sessionCookie,
     ctx,
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideRefundClaim, refundableRemainder } from './refund-claim.js';
+import { decideRefundClaim, refundStanding, refundableRemainder, reportedElsewhere } from './refund-claim.js';
 
 /**
  * Issue #1630 — what a gateway refund may still ask of a payment, decided per
@@ -154,5 +154,58 @@ describe('decideRefundClaim', () => {
         others: [],
       }),
     ).toEqual({ kind: 'exceeds', maximum: '50.00' });
+  });
+
+  it('claims without a cap when there is no paid payment, and still recognises the key (#2903)', () => {
+    const ask = { requested: '500.00', payment: null, others: [] };
+    expect(decideRefundClaim({ ...ask, record: null })).toEqual({ kind: 'claim' });
+    expect(decideRefundClaim({ ...ask, record: { amount: '500.00', state: 'pending', result: null } })).toEqual({ kind: 'resume' });
+    expect(decideRefundClaim({ ...ask, record: { amount: '500.00', state: 'issued', result: { state: 'issued' } } })).toEqual({
+      kind: 'replay',
+      result: { state: 'issued' },
+    });
+  });
+});
+
+/** Issue #2903 — the provider's webhook moves the payment's refunded total and names no refund. */
+describe('refundStanding', () => {
+  const lost = { amount: '100.00', state: 'pending', result: null, reportedElsewhere: '0.00' } as const;
+  const other = (state: 'issued' | 'pending' | 'failed' | 'pending_manual', nothingMoved?: true) => ({
+    amount: '50.00',
+    state,
+    result: state === 'pending' ? null : { state, ...(nothingMoved ? { nothingMoved } : {}) },
+  });
+  const standing = (refundedAmount: string | null, others: ReturnType<typeof other>[] = [], record: object = {}) =>
+    refundStanding({ record: { ...lost, ...record }, refundedAmount, others });
+
+  it.each([
+    ['nothing reported', '0.00', [], 'pending', '0.00'],
+    ['reported in full', '100.00', [], 'issued', '100.00'],
+    ['reported in part', '40.00', [], 'pending', '40.00'],
+    ['reported, and explained by an issued refund', '50.00', [other('issued')], 'pending', '0.00'],
+    ['reported beside an issued refund, whose own report may be late', '150.00', [other('issued')], 'pending', '100.00'],
+    ['reported, and it may be another unconfirmed one', '100.00', [other('pending')], 'pending', '100.00'],
+    ['reported, and it may be an old failure nothing confirms', '100.00', [other('failed')], 'pending', '100.00'],
+    ['reported with all the unconfirmed ones', '150.00', [other('pending')], 'pending', '150.00'],
+    ['reported beside a refund confirmed as not made', '100.00', [other('failed', true)], 'pending', '100.00'],
+    ['no paid payment to report on', null, [], 'pending', '0.00'],
+  ] as const)('%s', (_name, refunded, others, state, reported) => {
+    expect(standing(refunded, [...others])).toEqual({ state, reported });
+  });
+
+  it('counts out what was reported before this refund was asked for', () => {
+    expect(reportedElsewhere('120.00', [other('issued')])).toBe('70.00');
+    expect(reportedElsewhere('20.00', [other('issued')])).toBe('0.00');
+    expect(standing('100.00', [], { reportedElsewhere: '100.00' })).toEqual({ state: 'pending', reported: '0.00' });
+    expect(standing('200.00', [], { reportedElsewhere: '100.00' })).toEqual({ state: 'pending', reported: '100.00' });
+  });
+
+  it('never takes a record that did not keep that for made', () => {
+    expect(standing('100.00', [], { reportedElsewhere: null })).toEqual({ state: 'pending', reported: '100.00' });
+  });
+
+  it('leaves an answer that is final as it is', () => {
+    expect(standing('100.00', [], other('failed', true))).toEqual({ state: 'failed', reported: '0.00' });
+    expect(standing('0.00', [], other('issued'))).toEqual({ state: 'issued', reported: '0.00' });
   });
 });

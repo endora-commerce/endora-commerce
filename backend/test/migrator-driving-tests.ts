@@ -56,6 +56,13 @@ export interface MigratorDrivingTest {
 
 export const MIGRATOR_DRIVING_TESTS: readonly MigratorDrivingTest[] = [
   {
+    path: 'test/integration/payment_methods/surcharge-currency-migration.test.ts',
+    reason:
+      'Issue #2467 provisional upgrade proof: reverts the surcharge currency migration, seeds ' +
+      'persisted legacy methods, and drives the registered migrator through successful backfill ' +
+      'and transactional refusal without changing migration policy.',
+  },
+  {
     path: 'test/integration/catalog/attributes-migration-parity.test.ts',
     reason:
       'Feature 061 SC-001 parity: reverts the attributes-on-custom-fields migration, seeds ' +

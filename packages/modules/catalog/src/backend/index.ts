@@ -10,6 +10,7 @@ import {
   SEARCH_INDEX_PRODUCTS_SYNCED_EVENT,
   createBuyerTaxRateReader,
   type ListingPriceOrderPort,
+  type ListingPriceRangePort,
   type ListingPricePort,
   type ListingPriceDetailPort,
   type WebhookEventRegistryPort,
@@ -17,7 +18,7 @@ import {
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
-import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
+import { createCatalogAdminProductVisibility, hiddenProductIds, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
 import { toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
 import type {
@@ -80,7 +81,7 @@ import {
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import { CATALOG_MERGE_PARTICIPATION_KEY, CatalogMergeParticipant } from './merge/organization-merge-participant.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import type { ChannelMembershipAdmissionRegistryPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
@@ -1355,7 +1356,7 @@ export function registerModule(ctx: ModuleContext): void {
             // same declared edge. Two `lazyPort` calls rather than one widened
             // type, because a captured gate keeps answering after its owner is
             // switched off and both of these are handed to a singleton.
-            lazyPort<ListingPriceOrderPort>(ctx, 'pricingService'),
+            lazyPort<ListingPriceOrderPort & ListingPriceRangePort>(ctx, 'pricingService'),
             ctx.log,
             cursorSeal,
           ),
@@ -1668,6 +1669,25 @@ export function registerModule(ctx: ModuleContext): void {
    * hook: it pushes inert sources into the ungated registry and does nothing else, so it carries no
    * presence probe; the registry lists only sources whose contributor is present.
    */
+  ctx.onBoot(() => {
+    // Issue #3268 — a sales channel has one product per URL key. The kernel's membership mutator asks
+    // before it adds a product to a channel. A contribution hook: presence is asked per mutation.
+    const urlKeys = new UrlKeyService(() => cradle().emFactory(), lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'));
+    lazyPort<ChannelMembershipAdmissionRegistryPort>(ctx, 'salesChannelMembershipAdmissionChecks').register({
+      moduleId: 'catalog',
+      entityTypes: ['product'],
+      refusals: async (em, { channelId, entityIds, actorAdminUserId, movedToDefault }) => {
+        // Ahead of the check's locks: under them nothing may need a second connection.
+        const scope = actorAdminUserId === null ? null : await adminProductVisibility.scopeFor(actorAdminUserId);
+        return urlKeys.joinRefusals(
+          em,
+          { channelId, productIds: entityIds, movedToDefault },
+          async (ids) => (scope === null ? new Set<string>() : hiddenProductIds(em, adminProductVisibility, scope, ids)),
+        );
+      },
+    });
+  });
+
   ctx.onBoot(() => {
     const registry = lazyPort<UrlAddressSourceRegistryPort>(ctx, 'urlAddressSourceRegistry');
     registry.register(
