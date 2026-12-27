@@ -105,7 +105,7 @@ describe('placeOrder — the payment row apply port, against a live transaction'
    * the suite already covers throw before this port is reached, so they say
    * nothing about whether the port's own statement is inside the caller's
    * transaction. Here the real `payments` port has already written the row when
-   * the placement throws — from the basket completion, which is the last write
+   * the placement throws — from the proforma, which is the last write
    * placement makes — and the row must be gone afterwards, along with the order.
    *
    * A port that had taken its own `EntityManager` — the natural shape, and the
@@ -127,20 +127,14 @@ describe('placeOrder — the payment row apply port, against a live transaction'
         },
         markDeferred: (em, input) => real.paymentPlacementApply.markDeferred(em, input),
       },
-      cartPlacementApply: {
-        readActiveForPlacement: (em, ctx) => real.cartPlacementApply.readActiveForPlacement(em, ctx),
-        findPriceDrift: (em, input) => real.cartPlacementApply.findPriceDrift(em, input),
-        refreshLinePrices: (input) => real.cartPlacementApply.refreshLinePrices(input),
-        readWorkingForPlacement: (em, ctx) => real.cartPlacementApply.readWorkingForPlacement(em, ctx),
-        discardWorkingBasket: (input) => real.cartPlacementApply.discardWorkingBasket(input),
-        awaitsApproval: (input) => real.cartPlacementApply.awaitsApproval(input),
-        completeForOrder: async (em, input) => {
-          // Let the real completion write first: the point is that a *committed*
-          // statement would survive, so the failure has to land after one.
-          await real.cartPlacementApply.completeForOrder(em, input);
+      // The proforma is written after the payment row: let it be written first, so the failure
+      // lands after every statement of the seam.
+      invoicePlacementApply: () => ({
+        createProformaForOrder: async (em, input) => {
+          await real.invoicePlacementApply()!.createProformaForOrder(em, input);
           throw new Error('T048: placement fails after the payment row has been written');
         },
-      },
+      }),
     });
 
     await expect(place(service)).rejects.toThrow(/placement fails after/);

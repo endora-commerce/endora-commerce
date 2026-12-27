@@ -190,14 +190,14 @@ const copy = [
   { language: 'en-US', delivery: /choose (?:a|another) delivery method\b[^.!]*\bPLN/i,
     chooseDelivery: /(?:choose|select|change)\b[^.!]*delivery method/i,
     previewFallback: 'The selected delivery method no longer matches your basket’s currency',
-    several: /(?:different|multiple|several) currencies|more than one currency/i, changed: 'The prices in your cart have changed',
+    several: /(?:different|multiple|several) currencies|more than one currency/i, cartChanged: 'Your cart changed while you were ordering', changed: 'The prices in your cart have changed',
     offDefault: /(?:cannot|can[’']t) (?:be )?order(?:ed)?\b[^.!]*\b(?:shop|store)[^.!]*\bcurrent currency/i,
     seller: /contact (?:the|your) seller/i, tryAgain: 'Try again', backToCart: 'Back to cart',
     subtotal: 'Subtotal', netTotal: 'Net total', placeOrder: 'Place order' },
   { language: 'pl-PL', delivery: /wybierz\b[^.!]*metodę dostawy\b[^.!]*\bPLN/i,
     chooseDelivery: /(?:wybierz|zmień)\b[^.!]*metodę dostawy/i,
     previewFallback: 'Wybrana metoda dostawy nie odpowiada już walucie koszyka',
-    several: /(?:różnych|wielu|kilku) walutach|więcej niż jednej walucie/i, changed: 'Ceny w Twoim koszyku uległy zmianie',
+    several: /(?:różnych|wielu|kilku) walutach|więcej niż jednej walucie/i, cartChanged: 'Twój koszyk zmienił się w trakcie składania zamówienia', changed: 'Ceny w Twoim koszyku uległy zmianie',
     offDefault: /nie (?:można|możesz)\b[^.!]*(?:zamówić|złożyć zamówienia)[^.!]*\b(?:aktualnej|obecnej|bieżącej) walucie sklepu/i,
     seller: /skontaktuj się ze? sprzedawcą/i, tryAgain: 'Spróbuj ponownie', backToCart: 'Wróć do koszyka',
     subtotal: 'Suma częściowa', netTotal: 'Razem netto', placeOrder: 'Złóż zamówienie' },
@@ -387,6 +387,28 @@ describe.each(copy)('checkout currency recovery ($language)', (words) => {
     expect(requests.map(({ path }) => path)).toEqual([previewPath, placementPath, previewPath]);
     expect(cart.items.map(({ quantity }) => quantity)).toEqual([3, 3]);
     expect(await submitCheckout(retriedPage, 'delivery-1')).toBe('/checkout/success?id=o1');
+    expect(placementRequests()).toHaveLength(2);
+  });
+
+  it('tells that the cart changed, shows it as it is now, and places the order at the second attempt', async () => {
+    cart = basket(['PLN', 'PLN']);
+    placementReply = () => {
+      // Another request changed the cart while the order was being placed; nothing was started.
+      cart = { ...cart, items: cart.items.slice(0, 1), subtotal: { amount: 30, currency: 'PLN' }, grandTotal: { amount: 30, currency: 'PLN' } };
+      placementReply = orderPlaced;
+      return refusal('VERSION_CONFLICT', { code: 'cart_changed', cartId: 'c1' });
+    };
+
+    const target = new URL(await submitCheckout(await checkoutPage(), 'delivery-1'), 'http://store.test');
+    expect(target.pathname).toBe('/checkout/failure');
+    expect(target.searchParams.get('reason')).toBe('VERSION_CONFLICT.cart_changed');
+    const failurePage = markup(await FailurePage({ searchParams: Promise.resolve(Object.fromEntries(target.searchParams)) }));
+    expect(visibleText(failurePage.innerHTML)).toContain(words.cartChanged);
+    expect(failurePage.querySelector('a[href="/checkout"]')?.textContent).toContain(words.tryAgain);
+
+    const again = await checkoutPage();
+    expect(checkoutDisplay(markup(again))).toContain(pln(30));
+    expect(await submitCheckout(again, 'delivery-1')).toBe('/checkout/success?id=o1');
     expect(placementRequests()).toHaveLength(2);
   });
 });

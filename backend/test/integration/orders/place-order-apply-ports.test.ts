@@ -114,21 +114,16 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
     const real = orderServiceNeighbours(h.em);
     let completionRan = false;
     const service = buildService({
-      cartPlacementApply: {
-        readActiveForPlacement: (em, ctx) => real.cartPlacementApply.readActiveForPlacement(em, ctx),
-        findPriceDrift: (em, input) => real.cartPlacementApply.findPriceDrift(em, input),
-        refreshLinePrices: (input) => real.cartPlacementApply.refreshLinePrices(input),
-        readWorkingForPlacement: (em, ctx) => real.cartPlacementApply.readWorkingForPlacement(em, ctx),
-        discardWorkingBasket: (input) => real.cartPlacementApply.discardWorkingBasket(input),
-        awaitsApproval: (input) => real.cartPlacementApply.awaitsApproval(input),
-        completeForOrder: async (em, input) => {
-          // Let the real completion write first: the point is that a *committed*
-          // statement would survive, so the failure has to land after one.
-          await real.cartPlacementApply.completeForOrder(em, input);
+      invoicePlacementApply: () => ({
+        createProformaForOrder: async (em, input) => {
+          // Let the real write land first: the point is that a *committed*
+          // statement would survive, so the failure has to land after one. The
+          // cart was closed before the payment, so it is written by now too.
+          await real.invoicePlacementApply()!.createProformaForOrder(em, input);
           completionRan = true;
           throw new Error('T048: placement fails after every apply port has written');
         },
-      },
+      }),
     });
 
     await expect(place(service)).rejects.toThrow(/placement fails after/);
@@ -209,6 +204,9 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
           throw new Error('unreachable: no working basket is named');
         },
         awaitsApproval: async () => {
+          throw new Error('unreachable: the read refuses first');
+        },
+        closeForOrder: async () => {
           throw new Error('unreachable: the read refuses first');
         },
         completeForOrder: async () => {

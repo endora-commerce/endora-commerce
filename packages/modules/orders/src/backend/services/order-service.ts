@@ -2354,7 +2354,7 @@ export class OrderService {
           : await this.neighbours.cartPlacementApply.readActiveForPlacement(tx, basketCtx);
         const cart = basket?.cart ?? null;
         const items = basket?.items ?? [];
-        if (!cart || items.length === 0) {
+        if (!basket || !cart || items.length === 0) {
           throw new HttpError(409, ERROR_CODES.CART_EMPTY, 'Cart is empty.');
         }
         assertCartOfOrganization(cart, ctx.organizationId);
@@ -3219,6 +3219,23 @@ export class OrderService {
         }
         await tx.flush();
 
+        // Close the cart, before the payment and everything after it that may have
+        // an effect outside the database (issue #3526). `carts` locks it and
+        // compares it with `basket`, which this order was allowed and priced on: a
+        // changed cart is refused with 409 while nothing has been started, and a
+        // second order from the same cart waits here and is refused in turn. A
+        // line added meanwhile moves to the buyer's next cart.
+        //
+        // Written by `carts`, on **this** transaction, and held by
+        // `carts_completed_order_fk` (`carts.completed_order_id` -> `orders.id`,
+        // `on delete set null`): the pointer cannot be written before the order
+        // exists, and a second transaction would commit the completion for a
+        // placement that then failed — which is the property
+        // `test/integration/orders/place-order-failure-preserves-cart.test.ts`
+        // asserts. Not a `cartWritePort` call: that port opens its own
+        // transaction, and this one may not.
+        await this.neighbours.cartPlacementApply.closeForOrder(tx, { judged: basket, orderId: order.id });
+
         // Inside the placement transaction, and required to be: `payments_order_fk`
         // (`on delete restrict`) means this row cannot exist before the order does,
         // and the order does not commit until this method returns. See the import.
@@ -3398,31 +3415,6 @@ export class OrderService {
           });
         }
 
-        // Clear cart — the cart produced an Order, so its lifecycle terminates
-        // in `completed` per feature 027's renamed status vocabulary. Also
-        // release the anonymous-cart token (always null on an authenticated
-        // checkout today, but defensively cleared for future edge cases
-        // where a customer might check out from an anon-derived cart that
-        // still carries the token).
-        // Written by `carts`, on **this** transaction, and held by
-        // `carts_completed_order_fk` (`carts.completed_order_id` -> `orders.id`,
-        // `on delete set null`): the pointer cannot be written before the order
-        // exists, and a second transaction would commit the completion for a
-        // placement that then failed — which is the property
-        // `test/integration/orders/place-order-failure-preserves-cart.test.ts`
-        // asserts. The cart-side column is the direction that forces that;
-        // `orders.cart_id` would have been satisfiable by a split.
-        //
-        // It was four statements written here against `carts`' two tables until
-        // feature 080's T048. The transaction is unchanged and so is the
-        // constraint — a foreign key needs the table and never the class (D-169)
-        // — and what moved is the statements, to the module that owns them. Not a
-        // `cartWritePort` call even now: that port opens its own transaction, and
-        // this one may not.
-        await this.neighbours.cartPlacementApply.completeForOrder(tx, {
-          cartId: cart.id,
-          orderId: order.id,
-        });
         await tx.flush();
 
         const occurredAt = new Date().toISOString();

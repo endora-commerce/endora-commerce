@@ -311,6 +311,10 @@ export const commerce = defineMessages({
     'commerce.error.CART_QUANTITY_INVALID': 'This quantity cannot be ordered. Change it and try again.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
+    'commerce.error.VERSION_CONFLICT.cart_busy':
+      'An order is being placed from this cart. Nothing was changed; try again in a moment.',
+    'commerce.error.VERSION_CONFLICT.cart_changed':
+      'Your cart changed while you were ordering. Review your cart and place the order again.',
     'commerce.error.VERSION_CONFLICT.cart_organization_changed':
       'Your organization changed while you were ordering. Review your cart and place the order again.',
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'The basket prices and delivery method must use one currency. Review the basket; if its prices match, choose a delivery method in that currency.',
@@ -688,6 +692,10 @@ export const commerce = defineMessages({
     'commerce.error.CART_QUANTITY_INVALID': 'Tej ilości nie można zamówić. Zmień ją i spróbuj ponownie.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',
+    'commerce.error.VERSION_CONFLICT.cart_busy':
+      'Z tego koszyka jest właśnie składane zamówienie. Nic nie zostało zmienione; spróbuj ponownie za chwilę.',
+    'commerce.error.VERSION_CONFLICT.cart_changed':
+      'Twój koszyk zmienił się w trakcie składania zamówienia. Sprawdź koszyk i złóż zamówienie ponownie.',
     'commerce.error.VERSION_CONFLICT.cart_organization_changed':
       'Twoja organizacja zmieniła się w trakcie składania zamówienia. Sprawdź koszyk i złóż zamówienie ponownie.',
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'Ceny w koszyku i metoda dostawy muszą być w jednej walucie. Sprawdź koszyk; jeśli ceny są w jednej walucie, wybierz metodę dostawy w tej walucie.',

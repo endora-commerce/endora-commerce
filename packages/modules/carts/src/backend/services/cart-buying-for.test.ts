@@ -75,6 +75,8 @@ function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean; approvalSt
   // The Command that writes a change of a cart in approval, with the history rows it stages observed.
   const recorded: Array<Record<string, unknown>> = [];
   const tx = {
+    // `lockCart` reads and sets the transaction's `lock_timeout`.
+    execute: async () => [],
     findOne: async () => cart,
     find: async () => items,
     create: (_entity: unknown, data: Record<string, unknown>) => data,
