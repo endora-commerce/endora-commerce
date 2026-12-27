@@ -34,7 +34,10 @@ refuses (#3238).
   requests".
 - The CRM, Projects and Tasks panels and links on a quote request read it with `rfqs:read` or
   `rfqs:handle`. Linking a quote request, the pickers that offer one to link, creating an
-  opportunity linked to one and adding a task from its panel stay on `rfqs:handle`.
+  opportunity linked to one and adding a task from its panel stay on `rfqs:handle`. The task list's
+  filter by a linked record offers and names quote requests with `rfqs:read` or `rfqs:handle`:
+  `GET /api/v1/admin/tasks/lookups/records` takes `purpose=link` (the default, as before) or
+  `purpose=filter` (`TaskRecordLookupQuerySchema.purpose`).
 - The saved-views control takes an `applyOnly` prop, `false` by default: the views are listed and
   applied, with no Save view or Delete view.
 - A customer's page offers block, unblock, password reset, delete and restore only with
