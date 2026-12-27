@@ -3,6 +3,7 @@ import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
+import type { OrderChargeLine } from './orders.js';
 
 /**
  * Returns & Complaints (Refunds, RMA) — feature 046.
@@ -433,6 +434,8 @@ export type ReturnCaseCorrectiveInvoice = z.infer<typeof returnCaseCorrectiveInv
 export const returnCreditDebtSchema = z.object({
   lowered: z.number().finite().nonnegative(),
   rest: z.number().finite().nonnegative(),
+  /** On a case settled as a credit: the organization has no limit to raise by `rest`, so the shop settles it by hand. */
+  restOutstanding: z.literal(true).optional(),
 });
 export type ReturnCreditDebt = z.infer<typeof returnCreditDebtSchema>;
 
@@ -455,7 +458,10 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * "not requested" (D-92).
    */
   correctiveInvoice: returnCaseCorrectiveInvoiceSchema.nullable(),
-  /** Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit. */
+  /**
+   * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
+   * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).
+   */
   creditDebt: returnCreditDebtSchema.optional(),
   /**
    * Issue #876 — the order's delivery cost and payment surcharge this case
@@ -941,6 +947,11 @@ export const ReturnRefundSettledEventV1Schema = z.strictObject({
   resolutionType: z.string().nullable(),
   /** The settled total, in `currency`; `0` when no money moved. */
   amount: z.number(),
+  /**
+   * Issue #3395 — of a refund, the part of `amount` that is paid out. The rest only lowered what was
+   * owed for the order on a credit limit, and no money left the shop for it. Absent on every other resolution.
+   */
+  paidOutAmount: z.number().optional(),
   currency: z.string(),
   settlementState: z.string().nullable(),
 });
@@ -1106,7 +1117,17 @@ export type RefundUnconfirmed = z.infer<typeof refundUnconfirmedSchema>;
  * `null` when there is nothing to say. For the administrator only.
  */
 export const closedCaseRefundSchema = z.object({
-  outcome: z.enum(['unconfirmed', 'made', 'not_made']),
+  /** `settled`: the return was settled with this refund; answered only with `excess` (issue #3342). */
+  outcome: z.enum(['unconfirmed', 'made', 'not_made', 'settled']),
+  /** Issue #3342 — see {@link PaymentRefundRecordView.excess}. */
+  excess: z.object({ refunded: z.number().finite(), accounted: z.number().finite() }).optional(),
+  /** Issue #3342 — the case is open: nothing is settled, and the statement took a started settlement back. */
+  open: z.literal(true).optional(),
+  /**
+   * Issue #3342 — it was stated that no refund was made, and the provider has
+   * reported one since (`reported`) that no other refund explains.
+   */
+  reportedAfterStatement: z.literal(true).optional(),
   amount: z.number().finite().nonnegative(),
   currency: z.string().length(3),
   /** When the gateway was first asked. */
@@ -1633,6 +1654,18 @@ export interface PaymentRefundResult {
 }
 
 /**
+ * A Command of the module that owns a settlement's money, which `returns` hands
+ * unchanged to `ctx.run` as a child of its own (issue #3342). Named structurally,
+ * because this package names no `EntityManager`; its `run` belongs to the bus.
+ */
+export interface SettlementChildCommand<TResult> {
+  readonly action: string;
+  readonly objectType: string;
+  readonly objectId: string;
+  run(ctx: never): Promise<{ readonly result: TResult }>;
+}
+
+/**
  * Container name: `paymentRefundPort`. Owner: `payments`.
  *
  * The interface through which `returns` asks the payments domain to return
@@ -1658,6 +1691,12 @@ export interface PaymentRefundPort {
    */
   stateNotMade(idempotencyKey: string, statement?: { reason: string; despiteReported?: true }): Promise<boolean>;
   /**
+   * Issue #3342 — {@link stateNotMade} as a Command, for `returns` to run as a
+   * child of its own, so that the statement and the settlement it takes back
+   * commit together. `null` when no refund is recorded under the key.
+   */
+  stateNotMadeCommand(idempotencyKey: string, statement?: { reason: string; despiteReported?: true }): Promise<SettlementChildCommand<boolean> | null>;
+  /**
    * Issues #2903, #3342 — the operator checked with the provider that the
    * unconfirmed refund under this key was made. It then counts as issued, with
    * this reference, and `refund` answers it without asking the gateway. `false`,
@@ -1674,6 +1713,13 @@ export interface PaymentRefundPort {
    * clears none.
    */
   eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number>;
+  /**
+   * Issue #3412 — the operator paid this refund by hand, so nobody pays it again:
+   * one waiting to be paid by hand counts as issued, and so does one that was
+   * never recorded or was not made. Asks no gateway. `false`, with nothing
+   * changed, when a gateway was asked and nothing confirms its answer.
+   */
+  statePaidByHand(input: PaymentRefundInput): Promise<boolean>;
 }
 
 /**
@@ -1704,6 +1750,19 @@ export interface PaymentRefundRecordView {
   otherStatedMade: boolean;
   /** Issue #3419 — when the gateway was first asked, ISO-8601. Absent from an older implementation. */
   askedAt?: string;
+  /**
+   * Issue #3342 — an operator stated that the refund was not made, and the
+   * provider has reported one since that no other refund explains: `state` is
+   * `pending` again, never `issued`, and `reported` is what came since.
+   */
+  reportedAfterStatement?: true;
+  /**
+   * Issue #3342 — on an `issued` refund: the provider has reported more refunded
+   * on its payment (`refunded`) than the refunds known on the platform and what
+   * was reported before this one was asked for (`accounted`). The money may have
+   * gone out twice.
+   */
+  excess?: { refunded: number; accounted: number };
   /** Issue #3419 — on a `pending` refund: see {@link reportedOnOtherPaymentsSchema}. Absent: nothing. */
   reportedOnOtherPayments?: Array<{ amount: number; currency: string }>;
   /**
@@ -1785,6 +1844,14 @@ export interface OrderReturnedQuantity {
    * its discount line, so the line carries only the kept goods' share.
    */
   discount: string;
+  /**
+   * The default refund of the line in those cases, gross and before anything
+   * was withheld (issue #3406), summed, as a two-place decimal string. A document
+   * of the kept goods charges at a VAT rate what was paid there less it, so it
+   * equals the money kept to the grosz. Absent: the document computes from the
+   * kept quantities alone, which can be 0.01 more.
+   */
+  refund?: string;
   /**
    * What those cases withheld for the line (issue #854, owner ruling of
    * 2026-11-07: the amount withheld on a return is part of the goods' price, at
@@ -2015,6 +2082,11 @@ export interface LowerDebtResult {
   lowered: string;
   /** What the customer had paid of the amount, and is still to get back. */
   remainder: string;
+  /**
+   * Issue #3395 — `remainder` is not the one the caller expected, so nothing was
+   * changed: both amounts say what the call would have done now.
+   */
+  unexpected?: true;
 }
 
 /**
@@ -2031,8 +2103,12 @@ export interface CreditTopupPort {
   /**
    * Issue #3377 — a return refunded to the credit limit the order was bought on.
    * Once per return case: a repeat answers what the first call did.
+   *
+   * `expectedRemainder` (issue #3395) — what the operator confirmed is left to
+   * pay out. The order may have been paid for since: with another remainder now,
+   * nothing is changed and the answer says `unexpected`. Two-place decimal string.
    */
-  lowerDebtFromReturn(input: CreditTopupInput): Promise<LowerDebtResult>;
+  lowerDebtFromReturn(input: CreditTopupInput & { expectedRemainder?: string }): Promise<LowerDebtResult>;
   /**
    * Issue #3395 — takes back what {@link lowerDebtFromReturn} did for the case,
    * whose rest was certainly not paid out, so that it can be settled another way.
@@ -2040,6 +2116,8 @@ export interface CreditTopupPort {
    * (`owedOrderId: null`). Does nothing for a case that lowered none.
    */
   restoreDebtFromReturn(input: Pick<CreditTopupInput, 'organizationId' | 'returnCaseId' | 'owedOrderId'>): Promise<void>;
+  /** Issue #3342 — {@link restoreDebtFromReturn} as a Command, to run as a child through `ctx.run`. */
+  restoreDebtFromReturnCommand(input: Pick<CreditTopupInput, 'organizationId' | 'returnCaseId' | 'owedOrderId'>): SettlementChildCommand<void>;
 }
 
 /** A return case whose settlement was decided and not finished (issue #2903). */
@@ -2116,6 +2194,12 @@ export interface OrderReturnContextLine {
   /** The line's VAT rate as a fraction, as stored (`0.2300`). */
   taxRate: string;
   /**
+   * Issue #3406 — what the order's discount took off this line, gross, as
+   * stored (two places). Absent or zero on every line of an order placed before
+   * the discount was on its lines: which lines it came from is not on record.
+   */
+  discountAmount?: string;
+  /**
    * Feature 155 (FR-016a) — the product's returnable flag recorded when the order was placed.
    * `null`: the order was placed before the flag was recorded. `orders` reports the fact; the
    * policy for `null` (returnable, FR-025) is `returns`'.
@@ -2157,16 +2241,28 @@ export interface OrderReturnContext {
    * The VAT method the order was placed under (issue #417): `per_rate` — VAT
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the
    * stored totals followed the rule of their day. Decides how a return groups
-   * what was paid.
+   * what was paid. An order whose delivery and payment surcharge carry VAT
+   * (issue #904) is `per_rate` too; `chargeLines` tells it apart.
    */
   vatMethod: 'per_rate' | null;
   /**
-   * What the order charged for its products, as stored: subtotal + tax total −
-   * discount total (two places). The discount is taken off the gross without tax
-   * of its own; delivery and the payment surcharge are not products.
+   * Issue #904 — how the delivery and the surcharge split over the VAT rates, as
+   * placement stored it: the charges are part of their rate's VAT, so what a
+   * rate's goods are worth is read beside them. `null` on an order whose charges
+   * carry no VAT.
+   */
+  chargeLines: OrderChargeLine[] | null;
+  /**
+   * What the order charged for its products, as stored (two places): the total
+   * less the delivery and the payment surcharge, which are not products, after
+   * the discount.
    */
   productsPaidTotal: string;
-  /** The order-level discount, as stored (two places) — the part of it a return carries is credited back as a discount. */
+  /**
+   * The whole discount, gross, as stored (two places). Where the lines carry it
+   * (`discountAmount`), a return takes back its own lines' part; on an order
+   * placed before, a part of this amount by value.
+   */
   discountTotal: string;
   /**
    * Issue #876 — the order's delivery cost, as stored (two places): a

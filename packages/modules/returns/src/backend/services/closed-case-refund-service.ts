@@ -9,11 +9,12 @@ import type {
   PaymentRefundRecordView,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { refundStatementRefused } from '../domain/settlement-decision.js';
+import { hasUnfinishedSettlement, refundStatementRefused } from '../domain/settlement-decision.js';
 import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { isoDay } from './correction-input.js';
 import { withOrderSettlementLock } from './order-settlement-lock.js';
+import type { ReturnSettlementService } from './return-settlement-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 
 export interface ClosedCaseRefundServiceDeps {
@@ -23,6 +24,8 @@ export interface ClosedCaseRefundServiceDeps {
   paymentsPresent: () => boolean;
   refundRecords: PaymentRefundRecordReadPort;
   paymentRefund: Pick<PaymentRefundPort, 'stateMade' | 'stateNotMade'>;
+  /** Takes a started settlement back with the statement that its refund was not made (issue #3342). */
+  settlement: Pick<ReturnSettlementService, 'takeBackUnfinishedRefund'>;
   /** Absent: whoever made a statement is not named. */
   adminUsers?: Pick<AdminUserReadPort, 'findByIds'>;
   resolveTimeZone: (salesChannelId: string) => Promise<string>;
@@ -36,6 +39,10 @@ type ClosedCase = ReturnCase & { orderId: string };
  * until the operator says once what they read at the provider. The statement is
  * kept on the refund's record, in one transaction with what it changes; nothing
  * on the case changes, and no document or e-mail follows.
+ *
+ * On an open case whose settlement was started and not finished, the statement
+ * that no refund was made takes that settlement back (issue #3342). What the
+ * provider reports after a statement is shown for good, on either kind of case.
  */
 export class ClosedCaseRefundService {
   constructor(private readonly deps: ClosedCaseRefundServiceDeps) {}
@@ -43,24 +50,38 @@ export class ClosedCaseRefundService {
   /** What the case page shows, or `null` when there is nothing to say or to state. */
   async read(id: string): Promise<ClosedCaseRefund | null> {
     const rc = await this.#case(id);
-    if (!this.deps.paymentsPresent() || !(await this.#hasEnded(rc))) return null;
+    if (rc.orderId == null || !this.deps.paymentsPresent()) return null;
+    const open = !(await this.#hasEnded(rc));
+    // Its own card shows a started settlement, the refund included.
+    if (open && hasUnfinishedSettlement(rc)) return null;
     const record = await this.deps.refundRecords.findByIdempotencyKey(rc.id);
-    return record ? this.#view(rc, record) : null;
+    return record ? this.#view(rc, record, open) : null;
   }
 
   async state(id: string, input: ClosedCaseRefundStatementRequest): Promise<ClosedCaseRefund> {
-    const rc = await this.#case(id);
-    if (!(await this.#hasEnded(rc))) throw refundStatementRefused(rc, 'case_open');
+    const found = await this.#case(id);
+    if (found.orderId == null) throw refundStatementRefused(found, 'case_open');
     // The lock a settlement of the order takes: what is stated here and another
     // refund are decided one after the other.
-    return withOrderSettlementLock(this.deps.emFactory(), rc.orderId, async () => {
+    return withOrderSettlementLock(this.deps.emFactory(), found.orderId, async () => {
+      // Read again: the settlement this waited for may have ended the case.
+      const rc = await this.#case(id);
+      if (!(await this.#hasEnded(rc))) return this.#takeBack(rc, input);
       const record = await this.deps.refundRecords.findByIdempotencyKey(rc.id);
       if (record?.statement) throw await this.#alreadyStated(rc, record.statement);
-      if (record?.state !== 'pending') throw refundStatementRefused(rc, 'none_unconfirmed');
+      // What the provider reported after a statement cannot be stated away.
+      if (record?.state !== 'pending' || record.reportedAfterStatement) throw refundStatementRefused(rc, 'none_unconfirmed');
       const stated = input.outcome === 'made' ? await this.#made(rc, record, input) : await this.#notMade(rc, record, input);
       if (!stated) throw refundStatementRefused(rc, 'none_unconfirmed');
       return this.#view(rc, (await this.deps.refundRecords.findByIdempotencyKey(rc.id))!) as Promise<ClosedCaseRefund>;
     });
+  }
+
+  /** On an open case only a started settlement is taken back; anything else is stated when the case is settled. */
+  async #takeBack(rc: ClosedCase, input: ClosedCaseRefundStatementRequest): Promise<ClosedCaseRefund> {
+    if (input.outcome !== 'not_made' || !hasUnfinishedSettlement(rc)) throw refundStatementRefused(rc, 'case_open');
+    await this.deps.settlement.takeBackUnfinishedRefund(rc, { reason: input.reason });
+    return this.#show((await this.deps.refundRecords.findByIdempotencyKey(rc.id))!, true);
   }
 
   async #made(
@@ -106,11 +127,25 @@ export class ClosedCaseRefundService {
     return (await this.deps.graphService.loadGraph()).isTerminal(rc.statusCode);
   }
 
-  async #view(rc: ReturnCase, record: PaymentRefundRecordView): Promise<ClosedCaseRefund | null> {
+  async #view(rc: ReturnCase, record: PaymentRefundRecordView, open = false): Promise<ClosedCaseRefund | null> {
     const { statement } = record;
-    // Settled by this very refund, or refused for certain: nothing to say.
+    // On an open case the settlement form asks about the refund: here only what was stated of it.
+    if (open) return record.state !== 'issued' && (statement || record.reportedAfterStatement) ? this.#show(record, true) : null;
+    // Settled by this very refund: only that the provider reports more than the platform accounts for.
+    if (!statement && record.state === 'issued' && rc.resolutionType === 'refund') {
+      return record.excess ? { ...(await this.#show(record, false)), outcome: 'settled' } : null;
+    }
+    // Refused for certain: nothing to say.
     if (!statement && record.state !== 'pending' && !(record.state === 'issued' && rc.resolutionType !== 'refund')) return null;
+    return this.#show(record, false);
+  }
+
+  async #show(record: PaymentRefundRecordView, open: boolean): Promise<ClosedCaseRefund> {
+    const { statement } = record;
     return {
+      ...(open ? { open: true as const } : {}),
+      ...(record.excess ? { excess: record.excess } : {}),
+      ...(record.reportedAfterStatement ? { reportedAfterStatement: true as const } : {}),
       outcome: record.state === 'pending' ? 'unconfirmed' : record.state === 'issued' ? 'made' : 'not_made',
       amount: Number(record.amount),
       currency: record.currency,

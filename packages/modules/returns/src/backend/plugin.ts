@@ -26,6 +26,7 @@ import { ReturnStatusGraphService } from './services/return-status-graph-service
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { ReturnCaseService, organizationWasConsumerAt } from './services/return-case-service.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
+import { createDebitNoteEmail } from './services/debit-note-email.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import type { SettlementAttempts } from './services/settlement-attempts.js';
@@ -322,6 +323,7 @@ export function returnsModule(
     ...(options.enqueueNotification ? { enqueueNotification: options.enqueueNotification } : {}),
   });
 
+  const emailDebitNote = createDebitNoteEmail({ debitNote: options.debitNote, orderContext, scope: caseScope });
   const settlementService = new ReturnSettlementService({
     emFactory,
     events: eventBus,
@@ -339,12 +341,14 @@ export function returnsModule(
     commandBus: options.commandBus,
     debitNote: options.debitNote,
     debitNoteAvailable: options.debitNoteAvailable,
+    emailDebitNote,
   });
   // Issue #3419 — the unconfirmed refund of a case that has ended.
   const closedCaseRefundService = new ClosedCaseRefundService({
     emFactory,
     graphService,
     ...options.closedCaseRefund,
+    settlement: settlementService,
     paymentRefund: options.paymentRefund,
     resolveTimeZone,
   });
@@ -368,6 +372,7 @@ export function returnsModule(
     commandBus: options.commandBus,
     debitNote: options.debitNote,
     available: options.debitNoteAvailable,
+    emailDebitNote,
     resolveTimeZone,
   });
 

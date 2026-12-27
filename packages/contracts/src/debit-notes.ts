@@ -92,6 +92,17 @@ export interface DebitNotePort {
    * {@link validateForReturn} refuses them.
    */
   issueForReturn(input: DebitNoteInput): Promise<DebitNoteResult>;
+  /**
+   * Issue #3284 — e-mail the case's note to the buyer of its order, when the
+   * operator has documents mailed on issue. Asked once the case is settled with
+   * the note recorded on it, because the e-mail says that its amount was
+   * already deducted. Asked again, it sends nothing new; a case without a note
+   * has nothing to send. Answers before the e-mail is sent, and never fails for it.
+   *
+   * `buyerReadsReturn` — whether that buyer can open the return in the
+   * storefront. Otherwise the e-mail has no link, and always carries the PDF.
+   */
+  emailForReturn(input: { returnCaseId: string; buyerReadsReturn: boolean }): Promise<void>;
 }
 
 /** One line of an issued debit note: no quantity, no VAT. */
@@ -99,8 +110,10 @@ export const debitNoteLineSchema = z.object({
   ordinal: z.number().int().positive(),
   /** The order line the damages were withheld on; `null` when it is no longer known. */
   orderItemId: uuidSchema.nullable(),
-  /** The line's text, written in the document's language at issue. */
+  /** The line's text, written in the note's primary language at issue. */
   name: z.string(),
+  /** The line's text in the note's second language; `null` or absent when it has none or it is the same. */
+  secondaryName: z.string().nullable().optional(),
   /** Gross, above 0. */
   amount: z.number().finite().positive(),
 });
@@ -120,6 +133,12 @@ export const debitNoteSchema = z.object({
   issuedAt: isoDateTimeSchema,
   /** The day of the set-off against the refund: the day the case was settled. */
   settledOn: calendarDateSchema,
+  /**
+   * Issue #3389 — the languages the note was issued in: those of the VAT invoice it refers to, else
+   * those the order's invoice would have. `null` on a note issued before, printed in Polish only.
+   */
+  primaryLanguage: z.string().nullable().optional(),
+  secondaryLanguage: z.string().nullable().optional(),
   currency: z.string().length(3),
   total: z.number().finite().positive(),
   /** The order's VAT invoice and the case's correction, when they existed at issue. */

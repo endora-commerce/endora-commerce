@@ -159,19 +159,17 @@ describe('placeOrder — customer-group targeted promotion (issue #177)', () => 
       { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID },
       request,
     );
-    const memberSubtotal = Number(memberOrder.subtotal);
     // Issue #1350 — 10 % of what the buyer pays for the goods: the gross,
     // net plus the VAT per rate on the nets, not 10 % of the net.
     expect(Number(memberOrder.taxTotal)).toBeGreaterThan(0);
-    const expectedDiscount = Number(
-      percentOfHalfUp(decimalSum(memberOrder.subtotal, memberOrder.taxTotal), 10),
-    );
+    // (Seeded goods carry 23 %; the order's own VAT is after the discount since issue #926.)
+    const goodsGross = decimalSum(memberOrder.subtotal, percentOfHalfUp(memberOrder.subtotal, 23));
+    const expectedDiscount = Number(percentOfHalfUp(goodsGross, 10));
     expect(expectedDiscount).toBeGreaterThan(0);
     expect(Number(memberOrder.discountTotal)).toBeCloseTo(expectedDiscount, 2);
     expect(Number(memberOrder.total)).toBeCloseTo(
       Math.round(
-        (memberSubtotal +
-          Number(memberOrder.taxTotal) +
+        (Number(goodsGross) +
           Number(memberOrder.deliveryTotal) -
           expectedDiscount) *
           100,

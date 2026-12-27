@@ -73,6 +73,7 @@ export interface PaymentMethodSeedDefaults {
   /** Translations by language tag, with a `default` key. */
   name: Record<string, string>;
   additionalPrice?: string;
+  currency?: string | null;
   /**
    * `'active'` when omitted. **Pass it explicitly when the module wants anything
    * else**: all five gateway seeds wrote `'inactive'`, and taking the default
@@ -105,6 +106,7 @@ export interface PaymentMethodSeedRecord {
   readonly adapter: string;
   readonly status: 'active' | 'inactive';
   readonly additionalPrice: string;
+  readonly currency?: string | null;
   readonly statusOnPending: string;
   readonly statusOnSuccess: string;
   readonly statusOnFailure: string;

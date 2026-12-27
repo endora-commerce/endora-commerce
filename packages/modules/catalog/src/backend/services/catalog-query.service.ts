@@ -19,6 +19,7 @@ import { GroupedItem } from '../entities/grouped-item.entity.js';
 import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.js';
 import { BundleSlot } from '../entities/bundle-slot.entity.js';
 import { BundleSlotOption } from '../entities/bundle-slot-option.entity.js';
+import { grossRangeRates, listingPriceRange, type ListingPriceRange } from './listing-price-range.js';
 import { vatRateFieldFor, type BuyerVatRates } from './product-vat-rates.js';
 import { resolvePrimaryAssetUrls } from './primary-asset-url.js';
 import { effectiveGallery, loadGalleryScopes } from './gallery-scopes.js';
@@ -61,11 +62,10 @@ import {
   ANONYMOUS_PRODUCT_AUDIENCE,
   ERROR_CODES,
   type DisplayMode,
+  type PriceRangeBasisRequest,
   compareDecimal,
   productDefaultPath,
   productPath,
-  decimalText,
-  formatUnits,
   isOrderMinimumEligibleType,
   effectiveOrderRules,
   normaliseAmount,
@@ -85,6 +85,7 @@ import {
   type GalleryLabel,
   type ListingPriceOrderCursor,
   type ListingPriceOrderPort,
+  type ListingPriceRangePort,
   type ListingPrice,
   type ListingPriceDetail,
   type ListingPriceDetailPort,
@@ -224,7 +225,10 @@ export interface CatalogQueryContext {
    * by nobody. Two route files pass it; `tsc` names the third.
    */
   audience: ProductAudience;
-  /** Issue #3164 — the buyer's VAT rates, for the products a product answers with it. */
+  /**
+   * Issue #3164 — the buyer's VAT rates, for the products a product answers with
+   * it, and for a price range over gross prices (issue #3340).
+   */
   vatRates?: BuyerVatRates | undefined;
   /**
    * Language preference — BCP-47. Used to pick the right string out of the
@@ -306,6 +310,15 @@ export interface FilterNarrowing {
    * a key that is not filterable is refused as `listProducts` refuses it.
    */
   attributeFilters?: Record<string, string[]> | undefined;
+  /**
+   * Issue #3437 — the listing's price range, over the viewer's own prices. Not
+   * applied while those are not stored yet: the counts are then over the listing
+   * without the range.
+   */
+  minPrice?: number | undefined;
+  maxPrice?: number | undefined;
+  /** Issue #3340 — which prices the bounds compare; absent is `net`. */
+  priceBasis?: PriceRangeBasisRequest | undefined;
 }
 
 export interface ListProductsParams {
@@ -326,6 +339,8 @@ export interface ListProductsParams {
   /** Feature 086 — inclusive bounds on the viewer's own resolved unit price. */
   minPrice?: number | undefined;
   maxPrice?: number | undefined;
+  /** Issue #3340 — which prices the bounds compare; absent is `net`. */
+  priceBasis?: PriceRangeBasisRequest | undefined;
   /**
    * `specs/221-numbered-pagination/` FR-041 — page N of the default ordering, `limit` a page: read
    * by `offset (N − 1) × limit` under {@link LISTING_STATEMENT_TIME_LIMIT}. The route refuses it
@@ -365,6 +380,16 @@ export interface ListProductsOptions {
  * is additive.
  */
 export const PRICE_PAGE_SCAN_BUDGET_MULTIPLE = 8;
+
+/**
+ * How many products a page narrowed by stored prices looks through, once its
+ * first chunk came out short: the stored prices it met had moved since (issue
+ * #3437). A catalogue repriced a moment ago then answers a short page, which
+ * may hold no card, and its cursor goes on.
+ */
+export const STORED_PRICE_READ_AHEAD = 2_000;
+/** How many of them are read at a time once a page has spent its scan budget without one card. */
+const EMPTY_PRICE_PAGE_CHUNK = 200;
 
 /**
  * What a price walk seals its cursors with (issue #497): the platform's
@@ -433,41 +458,6 @@ type PriceListingCursor =
   | { stream: 'tail'; createdAt: string; id: string }
   | { stream: 'unordered'; cursor: string }
   | { stream: 'rest'; amount: string; productId: string; after: ListingKeysetCursor };
-
-/**
- * A price range's bounds as four-place decimal strings — the one conversion
- * every price path reads them through (review 3 of release 0.108.0, B3).
- *
- * An amount has four places, so the exact bound is the minimum rounded **up**
- * and the maximum rounded **down** to four places: `minPrice=9.04504` keeps
- * 9.0451 and not 9.0450, which is what comparing with the number as typed
- * answers. `toFixed(4)` rounded the double instead, and the range walk under
- * any other sort compared `Number(amount)` with the bound as typed, so the same
- * filter selected different products under different sorts.
- */
-interface AmountRange {
-  min?: string;
-  max?: string;
-}
-
-function amountBound(value: number, side: 'min' | 'max'): string {
-  const [whole = '0', fraction = ''] = decimalText(value).split('.');
-  let units = BigInt(whole) * 10_000n + BigInt(fraction.slice(0, 4).padEnd(4, '0'));
-  if (side === 'min' && /[1-9]/.test(fraction.slice(4))) units += 1n;
-  return formatUnits(units);
-}
-
-/** Whether a resolved amount lies in the range, compared as decimals; an amount that does not parse does not. */
-function withinAmountRange(amount: string, range: AmountRange | undefined): boolean {
-  if (range === undefined) return true;
-  try {
-    if (range.min !== undefined && compareDecimal(amount, range.min) < 0) return false;
-    if (range.max !== undefined && compareDecimal(amount, range.max) > 0) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * What a price walk reads once per page for its viewer: the pricing context
@@ -738,7 +728,7 @@ export class CatalogQueryService {
      * silently serving the default ordering under a `sort=price` the buyer
      * chose.
      */
-    private readonly listingPriceOrder?: ListingPriceOrderPort,
+    private readonly listingPriceOrder?: ListingPriceOrderPort & ListingPriceRangePort,
     /**
      * Feature 086 — where the scan budget says it bound.
      *
@@ -909,7 +899,7 @@ export class CatalogQueryService {
     return this.listingPrices;
   }
 
-  #requireListingPriceOrder(): ListingPriceOrderPort {
+  #requireListingPriceOrder(): ListingPriceOrderPort & ListingPriceRangePort {
     if (!this.listingPriceOrder) {
       throw new Error(
         'CatalogQueryService: the pricing ordering port is not wired — a price sort or a ' +
@@ -1574,13 +1564,36 @@ export class CatalogQueryService {
     };
   }
 
-  /** The two range bounds as four-place decimal strings ({@link amountBound}), for every price path. */
-  #amountRange(params: ListProductsParams): AmountRange | undefined {
+  /** The request's price range, over the prices `priceBasis` names; `undefined` without a bound. */
+  async #priceRange(
+    params: Pick<ListProductsParams, 'minPrice' | 'maxPrice' | 'priceBasis'>,
+    ctx: CatalogQueryContext,
+  ): Promise<ListingPriceRange | undefined> {
     if (params.minPrice === undefined && params.maxPrice === undefined) return undefined;
-    return {
-      ...(params.minPrice !== undefined ? { min: amountBound(params.minPrice, 'min') } : {}),
-      ...(params.maxPrice !== undefined ? { max: amountBound(params.maxPrice, 'max') } : {}),
-    };
+    return listingPriceRange(params, await grossRangeRates(params.priceBasis, ctx.pageDisplayMode, ctx.vatRates));
+  }
+
+  /**
+   * Issue #3437 — the products whose stored price for this viewer lies in
+   * `range`, as a condition of the caller's own statement; `null` while the
+   * viewer's prices are not stored yet. It says nothing of who may see them:
+   * every statement it goes into carries the availability condition as well.
+   */
+  async #storedPriceCondition(range: ListingPriceRange, context: ListingPriceViewerContext): Promise<ListingCondition | null> {
+    const parts: ListingCondition[] = [];
+    for (const { types, amountRange } of range.parts) {
+      const priced = await this.#requireListingPriceOrder().productPricedWithinCondition({ context, amountRange });
+      if (priced === null) return null;
+      parts.push(
+        types === null
+          ? { sql: (alias) => priced.sql(`${alias}.id`), params: priced.params }
+          : {
+              sql: (alias) => `(${alias}.type in (${types.map(() => '?').join(',')}) and ${priced.sql(`${alias}.id`)})`,
+              params: [...types, ...priced.params],
+            },
+      );
+    }
+    return { sql: (alias) => `(${parts.map((p) => p.sql(alias)).join(' or ')})`, params: parts.flatMap((p) => p.params) };
   }
 
   /**
@@ -1636,7 +1649,7 @@ export class CatalogQueryService {
     if (decoded?.stream === 'rest') {
       return this.#listRemainder(em, params, ctx, where, direction, scope, decoded, decoded.after);
     }
-    const amountRange = this.#amountRange(params);
+    const range = await this.#priceRange(params, ctx);
     const { restrictToProductIds } = scope;
 
     // A cursor issued under another sort is discarded rather than
@@ -1653,7 +1666,7 @@ export class CatalogQueryService {
     // a second round trip on every full page — measured at four extra
     // statements, and invisible to a ceiling expressed as an absolute number.
     const target = params.limit + 1;
-    const chunkSize = params.limit + 1;
+    let chunkSize = params.limit + 1;
     let spent = 0;
     let bound = false;
 
@@ -1666,8 +1679,14 @@ export class CatalogQueryService {
     // --- the priced stream -------------------------------------------------
     while (!pricedExhausted && collected.length < target) {
       if (spent >= budget) {
-        bound = true;
-        break;
+        // At several VAT rates the net bounds hold products whose gross is out of
+        // the range (issue #3340). A page they emptied reads on, in larger chunks and
+        // as far as the default order looks.
+        if (collected.length > 0 || range === undefined || range.parts.length === 1 || spent >= STORED_PRICE_READ_AHEAD) {
+          bound = true;
+          break;
+        }
+        chunkSize = Math.max(chunkSize, EMPTY_PRICE_PAGE_CHUNK);
       }
       const chunk = await this.#requireListingPriceOrder().orderByUnitPrice({
         context,
@@ -1675,7 +1694,7 @@ export class CatalogQueryService {
         after: priceCursor,
         limit: chunkSize,
         ...(restrictToProductIds !== undefined ? { restrictToProductIds } : {}),
-        ...(amountRange ? { amountRange } : {}),
+        ...(range ? { amountRange: range.net } : {}),
       });
       // Feature 160 (`specs/160-pricing-model-v2/contracts/price-surface.md` §3)
       // — no price order exists yet for this channel and currency, and none is
@@ -1714,7 +1733,7 @@ export class CatalogQueryService {
       );
       for (const row of chunk.rows) {
         const product = byId.get(row.productId);
-        if (!product) continue;
+        if (!product || range?.passes(row.amount, product.type) === false) continue;
         collected.push(product);
         cursors.push({ stream: 'priced', amount: row.amount, productId: row.productId });
         if (collected.length >= target) break;
@@ -1725,7 +1744,7 @@ export class CatalogQueryService {
     // Skipped entirely under a range filter (FR-012), and only entered once the
     // priced stream is genuinely over — `exhausted`, which a short chunk does
     // not imply, because the provider may have stopped on its own bound.
-    const wantsTail = amountRange === undefined && pricedExhausted && !bound;
+    const wantsTail = range === undefined && pricedExhausted && !bound;
     if (wantsTail) {
       const categoryIds = scope.categoryIds;
       while (collected.length < target) {
@@ -1923,13 +1942,14 @@ export class CatalogQueryService {
    * A price **range** under an ordering that is not a price ordering (research
    * §R12).
    *
-   * The ordering is this module's own and the price is a predicate it cannot
-   * spell, so the page is walked in chunks and each chunk is narrowed by the
-   * prices it was **already going to resolve** — `resolveListingPrices` is
-   * called for the page whatever the sort, so in the common case this costs no
-   * additional query at all. The failure mode is a short page under a highly
-   * selective range, which is this listing's existing behaviour rather than a
-   * new one, and it is bounded by the same scan budget.
+   * The matching products are found from the stored prices, in the page's own
+   * statement ({@link #storedPriceCondition}, issue #3437), so a page is full
+   * while enough products match. Each card's live price is still checked: a
+   * stored one follows a change within a minute or so.
+   *
+   * While the viewer's prices are not stored yet, the listing is walked in
+   * chunks and each is narrowed by the live prices alone. A selective range then
+   * answers short pages, bounded by the scan budget.
    *
    * A product no applicable list prices is excluded, exactly as it is under a
    * price ordering: the chain's `none` and `product` arms are both absences of
@@ -1943,14 +1963,17 @@ export class CatalogQueryService {
     scope: PageAvailabilityScope,
     filters: ListingFilters,
   ): Promise<ListResult<ProductSummary>> {
-    const range = this.#amountRange(params);
+    const range = await this.#priceRange(params, ctx);
+    const context = await this.#viewerPricingContext(ctx);
+    const stored = range === undefined ? null : await this.#storedPriceCondition(range, context);
     // The chunk walk and the page it hands back page by the same keyset, and
     // that keyset is the one this ordering sorts on — `keysetFor`.
     const keyset = this.#keysetFor(params.sort, ctx);
-    return this.#walkKeepingByPrice(em, params, ctx, where, await this.#priceWalkScope(em, params, ctx, scope, filters), {
+    return this.#walkKeepingByPrice(em, params, ctx, where, { context, availability: scope, filters }, {
+      ...(stored !== null ? { stored } : {}),
       sort: params.sort,
       start: params.cursor ? keyset.parse(this.#openCursor(PRICE_RANGE_WALK_CURSOR_PURPOSE, params.cursor)) : null,
-      keep: (price) => price !== null && withinAmountRange(price.amount, range),
+      keep: (price, product) => price !== null && range?.passes(price.amount, product.type) !== false,
       // Sealed (issue #497): a page cut by the budget names the row its scan
       // stopped at, which may be a product the viewer may not see.
       cursorOf: (after) => this.#sealCursor(PRICE_RANGE_WALK_CURSOR_PURPOSE, after),
@@ -2000,7 +2023,7 @@ export class CatalogQueryService {
     boundary: ListingPriceOrderCursor,
     after: ListingKeysetCursor | null,
   ): Promise<ListResult<ProductSummary>> {
-    const range = this.#amountRange(params);
+    const range = await this.#priceRange(params, ctx);
     const sign = direction === 'asc' ? 1 : -1;
     const afterBoundary = (amount: string, productId: string): boolean => {
       const byAmount = compareDecimal(amount, boundary.amount);
@@ -2012,7 +2035,7 @@ export class CatalogQueryService {
       start: after,
       keep: (price, product) => {
         if (price === null) return range === undefined;
-        return withinAmountRange(price.amount, range) && afterBoundary(price.amount, product.id);
+        return range?.passes(price.amount, product.type) !== false && afterBoundary(price.amount, product.id);
       },
       cursorOf: (next) =>
         this.#sealCursor(PRICE_WALK_CURSOR_PURPOSE, {
@@ -2032,14 +2055,23 @@ export class CatalogQueryService {
    * budget; a bound answers a short, possibly empty, page whose cursor
    * continues from the scan position. `cursorOf` seals it: that position may
    * be a product the viewer may not see (issue #497).
+   *
+   * With `stored` the chunks hold only products whose stored price passes, so a
+   * live price drops one only where it moved since. The first chunk then fills
+   * the page. One that does not has the next {@link STORED_PRICE_READ_AHEAD}
+   * matches named in one statement, so the matches are gathered at most twice a
+   * request, and past the budget the scan goes on through them until it has one
+   * card (issue #3437).
    */
   async #walkKeepingByPrice(
     em: EntityManager,
     params: ListProductsParams,
     ctx: CatalogQueryContext,
     where: Record<string, unknown>,
-    scope: PriceWalkScope,
+    scope: Pick<PriceWalkScope, 'context' | 'availability' | 'filters'>,
     walk: {
+      /** The stored-price condition, where the viewer's prices are stored. */
+      stored?: ListingCondition;
       sort: ListProductsParams['sort'];
       start: ListingKeysetCursor | null;
       /** `price` is `null` for a product no price book prices for this viewer. */
@@ -2049,56 +2081,85 @@ export class CatalogQueryService {
     },
   ): Promise<ListResult<ProductSummary>> {
     const channel = ctx.resolvedChannel;
-    const categoryFilteredIds = scope.categoryIds;
     const filters = scope.filters;
     const keyset = this.#keysetFor(walk.sort, ctx);
+    // The category is part of the statement too, so a small category under a
+    // price range does not spend the budget on the rest of the catalogue.
+    const categoryIds = await this.#listingCategoryIds(em, params, scope.availability.channel.id);
     let cursor: ListingKeysetCursor | null = walk.start;
     const budget = PRICE_PAGE_SCAN_BUDGET_MULTIPLE * params.limit;
     const target = params.limit + 1;
     // Over-fetch by one, for the same reason the price path does: a full page
     // and its `hasMore` should come out of one chunk.
-    const chunkSize = params.limit + 1;
+    let chunkSize = params.limit + 1;
     let spent = 0;
     let bound = false;
+    /** The matches after the first chunk, in the page's order, and how many of them are read. */
+    let ahead: { ids: string[]; read: number } | null = null;
 
     const collected: Product[] = [];
     const prices = new Map<string, ListingPriceDetail>();
 
     while (collected.length < target) {
       if (spent >= budget) {
-        bound = true;
-        break;
+        if (walk.stored === undefined || collected.length > 0) {
+          bound = true;
+          break;
+        }
+        chunkSize = Math.max(chunkSize, EMPTY_PRICE_PAGE_CHUNK);
       }
       // Feature 163 — availability in the chunk's own statement (issue #151);
       // the `raw()` key is made in the expression that executes it.
-      const narrowing = this.#availabilityNarrowing(scope.availability);
-      const rows = await em.find(
-        Product,
-        {
-          $and: [
-            where,
-            ...(cursor ? [keyset.after(cursor)] : []),
-            ...[narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
-          ],
-        },
-        {
-          limit: chunkSize,
-          orderBy: keyset.orderBy(),
-        },
-      );
+      const narrowing = this.#narrowingFor(categoryIds, scope.availability);
+      // The category names nothing a storefront may browse.
+      if (narrowing === null) break;
+      const matching = () => ({
+        $and: [
+          where,
+          ...(cursor ? [keyset.after(cursor)] : []),
+          ...[...narrowing, ...filters.conditions, ...(walk.stored ? [walk.stored] : [])].map((c) => ({
+            [raw(c.sql, c.params)]: [],
+          })),
+        ],
+      });
+      let rows: Product[];
+      let ended: boolean;
+      if (walk.stored === undefined || spent === 0) {
+        rows = await em.find(Product, matching(), { limit: chunkSize, orderBy: keyset.orderBy() });
+        ended = rows.length < chunkSize;
+      } else {
+        if (ahead === null) {
+          try {
+            const named = await this.#underListingTimeLimit(em, (tx) =>
+              tx.find(Product, matching(), { fields: ['id'], limit: STORED_PRICE_READ_AHEAD, orderBy: keyset.orderBy() }),
+            );
+            ahead = { ids: named.map((p) => p.id), read: 0 };
+          } catch (error) {
+            rethrowIfModuleDisabled(error);
+            if (!isStatementTimeout(error)) throw error;
+            bound = true;
+            break;
+          }
+        }
+        const ids = ahead.ids.slice(ahead.read, ahead.read + chunkSize);
+        ahead.read += ids.length;
+        const byId = new Map((await em.find(Product, { id: { $in: ids } })).map((p) => [p.id, p]));
+        rows = ids.flatMap((id) => byId.get(id) ?? []);
+        ended = ahead.read >= ahead.ids.length;
+        if (ended && ahead.ids.length === STORED_PRICE_READ_AHEAD) bound = true;
+      }
       spent += rows.length;
-      if (rows.length === 0) break;
+      if (rows.length === 0) {
+        if (ended) break;
+        // Every product of this slice was deleted since it was named; the next slice may hold cards.
+        continue;
+      }
       const lastRow = rows[rows.length - 1]!;
       cursor = keyset.of(lastRow, await this.#cursorNames(em, keyset, [lastRow], ctx));
 
       const visibleIds = await this.#availableAmong(em, rows, scope.availability, true);
       const passing = await filters.passes(em, rows);
-      const candidates = rows.filter(
-        (r) =>
-          visibleIds.has(r.id) &&
-          passing.has(r.id) &&
-          (categoryFilteredIds === null || categoryFilteredIds.has(r.id)),
-      );
+      const candidates = rows.filter((r) => visibleIds.has(r.id) && passing.has(r.id));
       // The walk decides on the viewer's own price — the figure the price
       // order is made of. It asks the resolution directly, not through
       // `#listingPricesFor`, which once answered no price at all on a channel
@@ -2119,7 +2180,7 @@ export class CatalogQueryService {
         if (detail !== undefined) prices.set(product.id, detail);
         if (collected.length >= target) break;
       }
-      if (rows.length < chunkSize) break;
+      if (ended) break;
     }
 
     if (bound) {
@@ -3076,6 +3137,14 @@ export class CatalogQueryService {
     if (narrowing.q !== undefined && narrowing.q.trim().length > 0) {
       matched.push(await this.#textSearchCondition(narrowing.q, ctx, effective));
     }
+    if (narrowing.minPrice !== undefined || narrowing.maxPrice !== undefined) {
+      ctx = await this.#refusePriceControlsWherePricesHidden(ctx);
+    }
+    const range = await this.#priceRange(narrowing, ctx);
+    if (range !== undefined) {
+      const stored = await this.#storedPriceCondition(range, await this.#viewerPricingContext(ctx));
+      if (stored !== null) matched.push(stored);
+    }
 
     // Build option / range facets by scanning Products available in the
     // channel. Issue #227 — a facet count is a disclosure too. "Brass (3)" on a
@@ -3182,9 +3251,19 @@ export class CatalogQueryService {
    * form — every matching row is read, so the scope tables are joined once (issue #2845) — under the
    * listing's statement time limit; reaching it is the outcome `'timeout'` (FR-050). A category that
    * names nothing a storefront may browse counts 0 without a statement.
+   *
+   * Issue #3437 — a price range counts over the caller's own stored prices and is
+   * `'unknown'` while there are none. Such a count is this caller's alone, so it
+   * is run per request, not through the cache.
    */
   async prepareProductCount(
-    filter: { categorySlug?: string | undefined; attributeFilters?: Record<string, string[]> | undefined },
+    filter: {
+      categorySlug?: string | undefined;
+      attributeFilters?: Record<string, string[]> | undefined;
+      minPrice?: number | undefined;
+      maxPrice?: number | undefined;
+      priceBasis?: PriceRangeBasisRequest | undefined;
+    },
     ctx: CatalogQueryContext,
   ): Promise<{ listing: ProductCountListing; count: (audience: ProductAudience) => Promise<ProductCountOutcome> }> {
     const params: ListProductsParams = {
@@ -3198,10 +3277,16 @@ export class CatalogQueryService {
       attributeViews = await this.#requireAttributeRead().listAll();
       this.#assertFilterable(keys, attributeViews);
     }
+    if (filter.minPrice !== undefined || filter.maxPrice !== undefined) {
+      ctx = await this.#refusePriceControlsWherePricesHidden(ctx);
+    }
+    const range = await this.#priceRange(filter, ctx);
     const em = this.emFactory();
     const scope = this.#availabilityScope(ctx);
     const categoryIds = await this.#listingCategoryIds(em, params, scope.channel.id);
     const filters = await this.#listingFilters(params, ctx, attributeViews);
+    const stored =
+      range === undefined ? undefined : await this.#storedPriceCondition(range, await this.#viewerPricingContext(ctx));
     const listing: ProductCountListing = {
       channelId: scope.channel.id,
       languageCode: scope.languageCode,
@@ -3213,8 +3298,9 @@ export class CatalogQueryService {
       count: async (audience) => {
         const narrowing = this.#narrowingFor(categoryIds, { ...scope, audience });
         if (narrowing === null) return 0;
+        if (stored === null) return 'unknown';
         const [availability, ...rest] = narrowing;
-        const conditions = [...rest, ...filters.conditions];
+        const conditions = [...rest, ...filters.conditions, ...(stored !== undefined ? [stored] : [])];
         const { joins, where } = availability.joined('p');
         try {
           return await this.#underListingTimeLimit(em, async (tx) => {

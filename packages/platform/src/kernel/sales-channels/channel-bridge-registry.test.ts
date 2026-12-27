@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, ChannelMemberEntityTypeSchema } from '@endora-commerce/contracts';
+import { ChannelMembershipAdmissionRegistry } from './membership-admission.js';
 import { ChannelBridgeRegistry } from './channel-bridge-registry.js';
 import { SalesChannelMembershipService } from './sales-channel-membership.service.js';
 import { HttpError } from '../../http/error-envelope.js';
@@ -154,6 +155,8 @@ describe('clearChannelsForEntity and the at-least-one-channel floor', () => {
 });
 
 describe('the membership service over an unregistered member (FR-017)', () => {
+  const admission = new ChannelMembershipAdmissionRegistry();
+  admission.register({ moduleId: 'test', entityTypes: ['cms-page'], refusals: async () => [] });
   const registry = new ChannelBridgeRegistry();
   registry.register(BRIDGE);
   const service = new SalesChannelMembershipService(
@@ -161,6 +164,9 @@ describe('the membership service over an unregistered member (FR-017)', () => {
     new EventBus(),
     undefined,
     registry,
+    undefined,
+    undefined,
+    admission,
   );
 
   /**
@@ -188,6 +194,8 @@ describe('the membership service over an unregistered member (FR-017)', () => {
     ['listChannelsForEntity', () => service.listChannelsForEntity('cms-page', 'e')],
     ['listChannelIdsForEntity', () => service.listChannelIdsForEntity('cms-page', 'e')],
     ['listEntityIdsForChannel', () => service.listEntityIdsForChannel('c', 'cms-page')],
+    // Asked only when the type has an admission check; the harness below registers one.
+    ['admissionRefusals', () => service.admissionRefusals('cms-page', 'c', ['e'], { em: noDatabase() as never })],
     // Synchronous — it builds a fragment and reads nothing — so it is wrapped to
     // refuse the way the rest of the table does.
     ['entityIdsInChannelSubquery', async () => service.entityIdsInChannelSubquery('c', 'cms-page')],

@@ -45,7 +45,7 @@ export interface InvoicesCustomerDeps {
   invoiceService: InvoiceService;
   transferDetails: OrderTransferDetailsPort;
   /** Issue #3284 — the debit notes of the buyer's returns, and the language they are drawn in. */
-  debitNotes: Pick<DebitNoteService, 'getOfOrder'>;
+  debitNotes: Pick<DebitNoteService, 'getOfOrder' | 'issuedLabels'>;
   debitNoteProse: DebitNoteProse;
   /** `document_templates`' render port (`specs/152-compare-pdf-template/`). */
   documents: Pick<DocumentRenderPort, 'render'>;
@@ -189,7 +189,10 @@ export async function registerInvoicesCustomerRoutes(
     async (request, reply) => {
       await ownedOrderOr404(request, request.params.id);
       const note = await deps.debitNotes.getOfOrder(request.params.id, request.params.noteId);
-      const pdf = await renderDebitNotePdf(note, deps.debitNoteProse);
+      const pdf = await renderDebitNotePdf(note, {
+        ...deps.debitNoteProse,
+        labels: await deps.debitNotes.issuedLabels(note.id),
+      });
       reply
         .header('content-type', 'application/pdf')
         .header('content-disposition', `attachment; filename="debit-note-${note.number.replace(/\W+/g, '_')}.pdf"`);

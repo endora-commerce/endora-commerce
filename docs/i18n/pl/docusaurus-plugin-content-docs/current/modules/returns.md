@@ -187,7 +187,8 @@ Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku ka
 - **Rozliczenie** (zgłoszenie #3284) — rozliczenie sprawy zawsze wysyła jedną wiadomość, która mówi,
   jak ją rozstrzygnięto: zwrot pieniędzy albo kredyt, kwota, o którą zmniejszył się dług na limicie
   kredytowym, i to, co zostaje do wypłaty, wymiana, naprawa albo zakończenie poza sklepem, oraz ile
-  łącznie potrącono. Zastępuje ona wiadomość o statusie dla tego przejścia, niezależnie od oznaczenia
+  łącznie potrącono. Kredytu dla organizacji bez limitu kredytowego nie obiecuje: wiadomość i strona
+  kupującego mówią, że sklep rozliczy tę kwotę z klientem. Zastępuje ona wiadomość o statusie dla tego przejścia, niezależnie od oznaczenia
   statusu. Nigdy nie mówi, że przelew został wykonany, i nigdy nie zawiera wewnętrznej notatki.
   Przeniesienie sprawy w *Resolved* bez rozliczenia podlega oznaczeniu statusu, jak każde inne.
 - **Zwrot czy reklamacja** — *Akceptacja zwrotu lub reklamacji* i *Odrzucenie zwrotu lub
@@ -499,14 +500,21 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   to spadek wartości towarów, które kupujący zatrzymuje: to, co pozostało zapłacone, pomniejszone o
   wartość zatrzymanych towarów po zwrocie (VAT dla każdej stawki od zatrzymanych wartości netto,
   pomniejszony o przypadający na nie rabat), więc może różnić się o grosz od wartości samych
-  zwracanych sztuk, a wszystkie zwroty zamówienia razem nadal zwracają dokładnie to, co zapłacono. Sposoby rozliczenia: zwrot pieniędzy, środki na koncie (zasilają limit
+  zwracanych sztuk, a wszystkie zwroty zamówienia razem nadal zwracają dokładnie to, co zapłacono. Rabat
+  odejmuje się od tej pozycji, na którą go udzielono: za pozycję zapłaconą w całości wraca cała jej
+  cena, za darmową nic, a kupon na całe zamówienie liczy się na każdej pozycji proporcjonalnie do
+  zwracanych sztuk. Przy zamówieniu złożonym, zanim rabaty trafiły na pozycje zamówienia, nie
+  zapisano, z których produktów pochodził rabat, więc zwrot nadal dzieli rabat zamówienia według
+  wartości. Sposoby rozliczenia: zwrot pieniędzy, środki na koncie (zasilają limit
   kredytowy organizacji w `credit_limits`), wymiana albo naprawa; odstąpienie konsumenta od umowy
   rozlicza się zwrotem pieniędzy, chyba że zapisano zgodę konsumenta na inne rozliczenie (zob.
   *Odstąpienie konsumenta od umowy*). Przy zamówieniu
   kupionym na limit kredytowy i nieoznaczonym jako opłacone środki albo zwrot pieniędzy najpierw obniżają
   kwotę należną za zamówienie. Wypłacane jest, albo podnosi limit, tylko to, o co wartość zwrotu ją
   przewyższa. Formularz pokazuje obie kwoty, nie pyta o metodę płatności, gdy nic nie jest wypłacane, i
-  nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Kwoty
+  nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Jeśli
+  zamówienie zostanie opłacone między decyzją a wypłatą, nic się nie dzieje: rozliczenie jest odrzucane
+  z kodem `RETURN_PAYOUT_MISMATCH`, a operator decyduje ponownie według nowych kwot. Kwoty
   potrącone pozostają należne. Gdy moduł `credit_limits` jest wyłączony, żadne z tych rozwiązań nie jest
   możliwe: włącz go albo oznacz zamówienie jako opłacone, jeśli je opłacono (zob. *Limity kredytowe*). Przy rozliczeniu pieniędzmi lub
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,
@@ -528,7 +536,9 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   w tej samej korekcie, a reklamacja nie dostaje własnej korekty dla tej pozycji; jej sprawa pokazuje
   korektę jako wystawioną z tym dokumentem. Na zamówieniu, które
   zostało zafakturowane, korekta zwrotu uznaje zwrócone towary i zostawia na fakturze VAT dla każdej
-  stawki od wartości netto, które kupujący zatrzymał. Zwrócone towary oddają całą swoją część rabatu
+  stawki od wartości netto, które kupujący zatrzymał. Gdy faktura ma rabat na pozycjach, towary są
+  uznawane w wysokości zatwierdzonej kwoty. Gdy ma go w osobnej pozycji ze stawką 0 %, zwrócone
+  towary oddają całą swoją część rabatu
   zamówienia, niezależnie od zatwierdzonej kwoty: korekta uznaje towary w wysokości zatwierdzonej
   kwoty powiększonej o tę część, a tę część w pozycji rabatu, więc zatrzymana opłata zostaje według
   stawki VAT towarów, tak jak na fakturze wystawionej po zwrocie; odszkodowanie jest uznawane razem
@@ -611,8 +621,8 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   `chargeRefunds`, a wpis `return.settled` w dzienniku audytu wymienia zwrócone opłaty
   (`refundedCharges`), bez kwot. Zwrot klienta firmowego i każda reklamacja działają bez zmian.
 
-  W zamówieniu z fakturą korekta zwraca dostawę i dopłatę w osobnych wierszach, ze stawką VAT,
-  z jaką faktura je naliczyła (dziś 0 %). Gdy wszystko wróciło i zostało zwrócone, faktura po
+  W zamówieniu z fakturą korekta zwraca dostawę i dopłatę w osobnych wierszach, ze stawkami VAT,
+  z jakimi faktura je naliczyła. Gdy wszystko wróciło i zostało zwrócone, faktura po
   korekcie wynosi zero. W zamówieniu bez faktury wystawiona później faktura nalicza dostawę i
   dopłatę w całości, a korekta odstąpienia, wystawiana zaraz po niej, uznaje je tak samo
   (zgłoszenie #2787). Dostawa ekspresowa obniżona do ceny zwykłej zostawia więc różnicę na fakturze.
@@ -834,6 +844,15 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
     ręcznie i oświadcz, że go wykonano), wystawiono fakturę korygującą (`corrected`) albo moduł
     `invoices` jest wyłączony, a może o niej wiedzieć (`invoices_off`). Wtedy go włącz; rozliczenie bez
     faktury korygującej go nie potrzebuje.
+  - **Zwrotu nie wykonano, a sprawy nie chcesz teraz rozliczać** (zgłoszenie #3342).
+    *Zwrotu nie wykonano: wycofaj rozliczenie* przyjmuje oświadczenie z powodem i jest odrzucane w tych
+    samych przypadkach. Rozpoczęte rozliczenie znika, a sprawa pozostaje otwarta: możesz ją rozliczyć
+    później, odrzucić albo anulować, jeśli Twój obieg ma taki krok (domyślny nie ma go dla sprawy
+    odebranej). Pieniądze nie są wysyłane. Kwota, o którą rozliczenie zmniejszyło
+    dług w limicie kredytowym, znów jest do zapłaty, a wszystko dzieje się razem albo wcale. Jeśli
+    pieniądze jednak wyszły, zostaną wypłacone drugi raz, gdy ktoś ponownie rozliczy sprawę. Dziennik
+    audytu zapisuje `payment.refund_stated_not_made` i `return.settlement_decision_dropped`. API to
+    `POST /api/v1/admin/returns/:id/refund-statement`, tak jak dla sprawy zakończonej.
 
   Zwrot, który operator płatności zgłosił od tego czasu w całości, liczy się jako wykonany, jeśli jest
   jedynym zwrotem tej płatności i niczego nie zgłoszono przed nim: *Dokończ rozliczenie* zamyka wtedy
@@ -859,6 +878,25 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   zostaje w sprawie i pokazuje złożone oświadczenie; nie widać jej, gdy moduł `payments` jest wyłączony.
   Zwrot, którego bramka na pewno odmówiła, niczego nie zajmuje i nie pokazuje karty. API to
   `GET` i `POST /api/v1/admin/returns/:id/refund-statement`.
+- **Gdy operator płatności zgłosi zwrot po oświadczeniu, że go nie wykonano** (zgłoszenie #3342),
+  pierwszeństwo ma jego zgłoszenie. Zwrot jest znów niepotwierdzony (`reportedAfterStatement`), a nigdy
+  sam z siebie wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy. Liczy się tylko to, czego nie
+  tłumaczy żaden inny zwrot tej płatności i czego nie zgłoszono jeszcze w chwili oświadczenia.
+  Oświadczenie zostaje w dzienniku audytu.
+  - **W sprawie otwartej** strona ostrzega, a rozliczenie pyta o zwrot tak jak przed oświadczeniem. Jeśli
+    pieniądze wyszły, rozlicz sprawę jako zwrot pieniędzy i oświadcz, że go wykonano: nic nie jest wtedy
+    wysyłane.
+  - **W sprawie zakończonej** strona ostrzega już na stałe i podaje zgłoszoną kwotę. Zapytaj operatora i
+    rozlicz to z klientem poza systemem. Kolejne oświadczenie nie jest przyjmowane.
+  - Sprawa rozliczona ponownie jako zwrot pieniędzy, zanim przyszło zgłoszenie, została wypłacona dwa
+    razy, jak zapowiadał formularz. Strona ostrzega wtedy, że operator zgłasza przy płatności więcej
+    zwrotów, niż tłumaczą zwroty znane platformie, i podaje obie kwoty oraz link do zamówienia. To, co
+    zgłoszono przed prośbą o zwrot w tej sprawie, się nie liczy, więc wcześniejszy zwrot wykonany w panelu
+    operatora nie wywołuje ostrzeżenia, a późniejszy tak.
+- **Zanim odinstalujesz `payments`, `invoices` albo `credit_limits`**, dokończ każde rozpoczęte
+  rozliczenie. Po zwykłym odinstalowaniu zainstaluj moduł ponownie i dokończ je. Nigdy nie odinstalowuj
+  żadnego z nich z `--hard`, gdy jakieś rozliczenie jest rozpoczęte: zapis o tym, co wypłacono, zostaje
+  usunięty i nie da się go przywrócić.
 - **Zwrot zgłoszony przy innej płatności.** Gdy zamówienie ma inną opłaconą płatność, przy której operator
   płatności zgłosił zwrot, którego nie tłumaczy żadna sprawa, strona podaje jego kwotę
   (`reportedOnOtherPayments`). Nigdy nie jest liczony jako ten.
@@ -869,8 +907,10 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   nie wysyła pieniędzy, wystawia notę z tej decyzji i zamyka sprawę, która nie wstrzymuje już ani
   innych zwrotów zamówienia, ani jego pierwszej faktury VAT.
   - Pieniądze muszą być już wypłacone: według zapisu platformy, według oświadczenia operatora, że
-    niepotwierdzony zwrot przez bramkę wykonano (`refundMade`), albo, gdy platforma nie ma zapisu o
-    zwrocie, według oświadczenia, że wypłacono go ręcznie (`refundPaidByHand`).
+    niepotwierdzony zwrot przez bramkę wykonano (`refundMade`), albo, gdy platforma nie ma zapisu, że
+    zwrot wypłacono, według oświadczenia, że wypłacono go ręcznie (`refundPaidByHand`). Moduł
+    `payments` zapisuje go wtedy jako wykonany, więc zwrot czekający na ręczną wypłatę nie zostanie
+    wypłacony drugi raz. Odrzucone żądanie niczego nie oświadcza.
   - Operator może podać numer i datę **dokumentu, który zastępuje korektę**. Strona sprawy go pokazuje,
     dziennik audytu go odnotowuje, a dla sprawy nic więcej nie jest wystawiane (`replaced`). Kupujący
     go nie widzi.

@@ -1,4 +1,4 @@
-import { productListSortSchema, type ProductListSort } from '@endora-commerce/contracts';
+import { productListSortSchema, type ProductListCapabilities, type ProductListSort } from '@endora-commerce/contracts';
 
 /**
  * The listing chrome's two feature-086 query parameters, parsed once for both
@@ -60,4 +60,14 @@ export function priceControlsActive(query: CatalogPriceQuery): boolean {
     query.minPrice !== undefined ||
     query.maxPrice !== undefined
   );
+}
+
+/**
+ * Issue #3340 — the prices the two fields compare, where the page has to say it: gross as the server
+ * answered it, else net beside cards that show a gross price. A page of net prices only says nothing,
+ * as its cards do. An older backend names no basis and compares net prices.
+ */
+export function priceFieldBasis(capabilities: ProductListCapabilities | undefined): 'net' | 'gross' | undefined {
+  if (capabilities?.priceRangeBasis === 'gross') return 'gross';
+  return capabilities?.priceDisplayMode === 'gross_only' || capabilities?.priceDisplayMode === 'both' ? 'net' : undefined;
 }

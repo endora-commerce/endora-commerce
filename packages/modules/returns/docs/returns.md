@@ -204,7 +204,9 @@ The shop's own copy (*New return or complaint*) is always in the channel's defau
 - **Settlement** (issue #3284) — settling a case always sends one e-mail that says
   how: the refund or the credit, what lowered a debt on a credit limit and what is
   left to be paid out, a replacement, a repair, or a settlement outside the shop,
-  and what was withheld in total. It replaces the status e-mail of that transition,
+  and what was withheld in total. A credit for an organization without a credit
+  limit is not promised: the e-mail and the buyer's page say that the shop settles
+  it with the customer. It replaces the status e-mail of that transition,
   whether or not the status is marked. It never says that a transfer was made, and
   never carries the internal note. Moving a case to *Resolved* without settling it
   follows the status's mark, as any other move.
@@ -544,7 +546,12 @@ from it only the files that no row of `return_case_attachments` still names.
   was left paid less what the kept goods are worth after the return (VAT per
   rate on the kept nets, less the discount they carry), so it can differ by a
   cent from the returned units' own value and the order's returns together still
-  refund exactly what was paid. Resolutions: refund (money), credit (tops up
+  refund exactly what was paid. A discount is taken off the line it was given on:
+  a line paid in full is refunded in full, a free one refunds nothing, and a
+  coupon on the whole order counts on each line in proportion to the units that
+  come back. On an order placed before discounts were on the order lines, which
+  products a discount came from is not on record, so a return keeps sharing the
+  order's discount by value. Resolutions: refund (money), credit (tops up
   the organization's `credit_limits` grant), replacement, or repair; a consumer
   withdrawal settles as a refund unless the consumer's consent to another
   resolution is on record (see *Consumer withdrawal*). For an order bought on a
@@ -552,7 +559,10 @@ from it only the files that no row of `return_case_attachments` still names.
   owed for the order. Only what the return is worth above that is paid out, or
   raises the limit. The form shows both amounts, offers no payment method when
   nothing is paid out, and never the credit limit itself, and the buyer's page
-  says the same once the case is settled. Money withheld stays owed. While
+  says the same once the case is settled. When the order is paid for between the
+  decision and the payout, nothing moves: the settlement is refused with
+  `RETURN_PAYOUT_MISMATCH` and the operator decides again with the new amounts.
+  Money withheld stays owed. While
   `credit_limits` is switched off, neither resolution is possible: switch it on, or
   mark the order as paid if it was (see *Credit limits*). A corrective
   invoice (`invoices` kind `correction`) is requested for money/credit settlements.
@@ -576,7 +586,9 @@ from it only the files that no row of `return_case_attachments` still names.
   correction, and the complaint gets none of its own for that line; its case
   shows the correction as issued with that document. On an order that was
   invoiced, a return's correction credits the returned goods and leaves on the
-  invoice the VAT per rate on the nets the buyer kept. The returned goods carry
+  invoice the VAT per rate on the nets the buyer kept. Where the invoice has the
+  discount on its lines, the goods are credited at the approved amount. Where it
+  has it on a line of its own, at 0 %, the returned goods carry
   their whole share of the order discount back, whatever amount was approved:
   the correction credits the goods at the approved amount plus that share and
   the share on the discount line, so a fee withheld stays at the goods' VAT
@@ -678,7 +690,7 @@ from it only the files that no row of `return_case_attachments` still names.
   return and every complaint are unchanged.
 
   On an invoiced order, the correction credits the delivery and the surcharge on
-  lines of their own, at the VAT rate the invoice charged them at (0 % today).
+  lines of their own, at the VAT rates the invoice charged them at.
   When everything came back and was refunded, the invoice nets to zero. On an
   order not invoiced yet, the invoice issued later charges the delivery and the
   surcharge in full, and the withdrawal's correction issued straight after it
@@ -943,6 +955,16 @@ issued, and the day. Closing the case clears it.
     corrective invoice was issued (`corrected`), or `invoices` is switched off and
     may know of one (`invoices_off`). Switch it on then; a settlement that issues
     no corrective invoice does not need it.
+  - **No refund was made, and the return is not to be settled now** (issue #3342).
+    *No refund was made: take the settlement back* takes the statement with a reason,
+    and is refused in the same cases. The started settlement is gone and the return
+    stays open: settle it later, reject it, or cancel it where your workflow has that step
+    (the default one does not, for a received return). No money is sent. What the
+    settlement took off a debt on a credit limit is owed again, and all of it happens
+    together or not at all. If the money did go out after all, it is paid a second time
+    when somebody settles the return again. The audit log records
+    `payment.refund_stated_not_made` and `return.settlement_decision_dropped`. The API is
+    `POST /api/v1/admin/returns/:id/refund-statement`, as for a return that has ended.
 
   A refund the provider has reported in full since counts as made when it is the
   payment's only one and nothing was reported before it: *Finish the settlement*
@@ -974,6 +996,26 @@ issued, and the day. Closing the case clears it.
   `payments` is off. A refund the gateway definitely refused holds nothing and shows no
   card. The API is
   `GET` and `POST /api/v1/admin/returns/:id/refund-statement`.
+- **When the provider reports a refund after it was stated that none was made**
+  (issue #3342), its word goes first. The refund is unconfirmed again
+  (`reportedAfterStatement`), never made by itself, because the report does not name the
+  refund it is about. Only what no other refund of the payment explains, and what was not
+  reported yet when the statement was made, counts. The statement stays in the audit log.
+  - **On an open return** the page warns, and the settlement asks about the refund as
+    before the statement. If the money did go out, settle the return as a refund and state
+    that it was made: no money is sent then.
+  - **On a return that has ended** the page warns for good, with the amount reported. Ask
+    the provider, and settle it with the customer outside the system. No other statement is
+    taken.
+  - A return settled again as a refund before the report came has been paid twice, as the
+    form said it would be. The page then warns that the provider reports more refunded on
+    the payment than the refunds known on the platform explain, with both amounts and a link
+    to the order. What was reported before the return's refund was asked for is not counted,
+    so an older refund made in the provider's panel raises no warning; a later one does.
+- **Before you uninstall `payments`, `invoices` or `credit_limits`**, finish every started
+  settlement. After a normal uninstall, install the module again and finish it. Never
+  uninstall one of them with `--hard` while a settlement is started: the record of what was
+  paid is deleted and cannot be restored.
 - **A refund reported on another payment.** When the order has another paid
   payment on which the provider reported a refund no return explains, the page
   names its amount (`reportedOnOtherPayments`). It is never counted as this one.
@@ -986,8 +1028,9 @@ issued, and the day. Closing the case clears it.
   returns nor its first VAT invoice.
   - It needs the money to have moved: by the platform's record, by the operator's
     statement that an unconfirmed gateway refund was made (`refundMade`), or, where
-    nothing on the platform records the refund, by their statement that they paid it
-    by hand (`refundPaidByHand`).
+    the platform holds no record that it was paid, by their statement that they paid it
+    by hand (`refundPaidByHand`). `payments` then records it as made, so a refund that
+    was waiting to be paid by hand is not paid again. A refused request states nothing.
   - The operator may enter the number and the date of the **document that replaces the
     correction**. The case page shows it, the audit log records it, and nothing more
     is issued for the case (`replaced`). The buyer does not see it.

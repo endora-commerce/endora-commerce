@@ -89,8 +89,8 @@ interface DocumentEmail {
   readonly salesChannelId: string | null;
   readonly messageId: string;
   readonly mode?: 'attachment' | 'link';
-  /** The storefront page the document is downloaded from. */
-  readonly path: string;
+  /** The storefront page the document is downloaded from; `null` when the buyer cannot open one. */
+  readonly path: string | null;
   readonly variables: (downloadUrl: string, order: OrderRecord) => Record<string, unknown>;
   readonly filename: string;
   readonly render: () => Promise<Buffer>;
@@ -175,22 +175,41 @@ export class InvoiceEmailDispatcher {
    * An invoice (issue #3452) or a correction (issue #3284) just issued is
    * e-mailed when `invoices.email.send_on_issue` is on for its channel. One that
    * waits for a vendor's number is not issued yet: it comes here once it has it.
+   *
+   * Contained as the sending is: the number is stored by now, so a read that
+   * fails must not fail the vendor's call, whose repeat has nothing left to do.
+   * The log then says that nothing was sent, as when the sending fails.
    */
   async issued(invoiceId: string): Promise<void> {
-    const detail = await this.deps.invoiceService.buildDetail(invoiceId);
-    if (detail.status === 'ready' && (await this.sendOnIssueEnabled(detail.salesChannelId))) await this.dispatch(invoiceId);
+    const wanted = async (): Promise<boolean> => {
+      const detail = await this.deps.invoiceService.buildDetail(invoiceId);
+      return detail.status === 'ready' && (await this.sendOnIssueEnabled(detail.salesChannelId));
+    };
+    if (await this.asked({ invoiceId }, wanted)) await this.dispatch(invoiceId);
+  }
+
+  private async asked(subject: Record<string, string>, wanted: () => Promise<boolean>): Promise<boolean> {
+    try {
+      return await wanted();
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      this.notSent(subject, 'failed', error);
+      return false;
+    }
   }
 
   /** The same for a debit note that was just issued. Its download is on the return's page. */
-  async debitNoteIssued(note: DebitNote): Promise<void> {
-    if (!(await this.sendOnIssueEnabled(note.salesChannelId))) return;
+  async debitNoteIssued(note: DebitNote, { buyerReadsReturn }: { buyerReadsReturn: boolean }): Promise<void> {
+    if (!(await this.asked({ debitNoteId: note.id }, () => this.sendOnIssueEnabled(note.salesChannelId)))) return;
     await this.contained({ debitNoteId: note.id }, (sender) =>
       this.deliver(sender, {
         code: 'debit_note_issued',
         orderId: note.orderId,
         salesChannelId: note.salesChannelId,
         messageId: `debit_note_issued:${note.id}`,
-        path: `/returns/${encodeURIComponent(note.returnCaseId)}`,
+        // A guest's order, or a colleague's return the buyer may not read: no link, so the PDF itself.
+        path: buyerReadsReturn ? `/returns/${encodeURIComponent(note.returnCaseId)}` : null,
+        ...(buyerReadsReturn ? {} : { mode: 'attachment' as const }),
         variables: (downloadUrl, order) => ({
           debitNote: {
             number: note.number,
@@ -221,14 +240,14 @@ export class InvoiceEmailDispatcher {
     const mode = doc.mode ?? (await this.resolveMode(channelId));
     const baseUrl = await this.resolveBaseUrl(channelId);
     const channel = this.deps.channelUrlFactsFor ? await this.deps.channelUrlFactsFor(channelId) : null;
-    const pageUrl = (path: string): string =>
-      baseUrl ? `${baseUrl.replace(/\/$/, '')}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}` : '';
+    const pageUrl = (path: string | null): string =>
+      baseUrl && path !== null ? `${baseUrl.replace(/\/$/, '')}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}` : '';
     const attachments =
       mode === 'attachment'
         ? [{ filename: doc.filename, content: await doc.render(), contentType: 'application/pdf' }]
         : undefined;
 
-    const send = (recipient: string, messageId: string, path: string) =>
+    const send = (recipient: string, messageId: string, path: string | null) =>
       sender.send({
         code: doc.code,
         salesChannelId: channelId,

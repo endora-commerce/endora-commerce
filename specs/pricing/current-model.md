@@ -21,7 +21,9 @@ the four-place unit-price ruling: §1.2's consumers paragraph; and on
 cursors): §1.3's paragraph on the walk; and on
 `fix/492-retire-ispublic` on 2026-10-28 for issue #492 (the sales channel's `isPublic` retired into
 the display-mode chain): §1.2's display-mode paragraphs; and on `feat/193-product-visibility-rules` (from
-`c3e8a8755`) on 2026-11-25 for spec 202's catalogue reference price: §1.2's consumers paragraph. The old model — the Application rule, the per-list
+`c3e8a8755`) on 2026-11-25 for spec 202's catalogue reference price: §1.2's consumers paragraph; and on
+`fix/3437-price-range-full-pages` on 2026-12-27 for issue #3437 (a price range in another order):
+§1.3. The old model — the Application rule, the per-list
 product roster and brackets, the `Default` list, the product *default price* and the variant price
 override — is gone from the code and, after the conversion migration, from the database. How it
 worked is recorded in this file's history (`git log -- specs/pricing/current-model.md`); the
@@ -250,7 +252,30 @@ not open — altered, of the unsealed format, or sealed before the session key c
 walk again, as an unreadable cursor always has. **No request builds a
 surface**: the order may lag a change by the worker's turnaround (SC-005: ≤ 60 s for a targeted
 change, ≤ 150 s at 200 profiles for a catalogue-wide one), a displayed
-price never — cards are always resolved live. Measured in
+price never — cards are always resolved live.
+
+**A price range in another order** (issue #3437), the product total and the facet counts under it
+read the same rows through `productPricedWithinCondition`: a condition on one product that the
+catalogue places in its own statement, beside availability, category and attribute filters. The
+buyer's own row wins over the everyone row. The listing still checks each card's live price, so a
+product repriced out of the range is dropped at once; one repriced **into** it is missing, and the
+total and the counts can differ from the list, until the worker has refreshed the row. A product
+withheld from every viewer since its row was written is left out of the condition itself, while its
+profile waits for the worker, because a total and a count read no live price. While the buyer's
+profile is not built the answer is `null`: the listing is walked over live prices, the total is
+unknown and the counts leave the range out. A page whose first chunk came out short looks through
+at most `STORED_PRICE_READ_AHEAD` (2 000) further matches and then answers short, possibly with no
+card, with a cursor. Held for every buyer under every preset by `price-surface-identity.test.ts`.
+
+**A range over the displayed prices** (issue #3340, `priceBasis=displayed`) compares gross amounts on
+a page whose display mode for the viewer is `gross_only`, and net ones otherwise. The surface stays
+net. Each VAT rate among the product types becomes one condition with `amountRange.grossAtRate`: the
+net bounds that hold every such gross (`netRangeOfGrossUnitRange`) narrow the read through the index,
+and the gross, rounded as `grossUnitPriceHalfUp` rounds it for the card, decides. The price sort reads
+the net bounds that hold the matches of every rate and drops the rest by each product's own, so at
+several rates a page can be short. Held against the cards by `price-range-displayed.test.ts`.
+
+Measured in
 `backend/test/perf/price_lists/price-surface.bench.ts` and `read-paths-and-performance.md` §7.
 
 ### 1.4 What is still open

@@ -37,7 +37,7 @@ import type {
   SettingsAdminPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { RETURN_REFUND_SETTLED_EVENT, moneySum, supportedLanguageOf } from '@endora-commerce/contracts';
+import { RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
 
 /**
  * A payment attempt whose amount was captured: paid, or paid and since
@@ -61,6 +61,7 @@ import { CorrectiveInvoiceProvider } from './services/corrective-invoice.js';
 import { ErpSaleDocumentWritePortService } from './services/erp-sale-document-write-port.js';
 import { InvoicePdfBlockRegistry } from './services/invoice-pdf-block-registry.js';
 import { InvoiceAttachmentFetchRegistry } from './services/invoice-attachment-fetch-registry.js';
+import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
 import { InvoicePlacementApplyService } from './services/invoice-placement-apply-port.js';
 import { InvoiceCopyHostService } from './services/invoice-copy-host.service.js';
 import { IssuedCorrectionReadService } from './services/issued-correction-read-port.js';
@@ -83,7 +84,7 @@ import { InvoiceDeferredIssue } from './entities/invoice-deferred-issue.entity.j
 import { InvoiceNumberCounter } from './entities/invoice-number-counter.entity.js';
 import { DebitNote } from './entities/debit-note.entity.js';
 import { DebitNoteLine } from './entities/debit-note-line.entity.js';
-import { createInvoiceDocumentType, INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
+import { createInvoiceDocumentType } from './document/invoice-document-type.js';
 import type { InvoicesTranslate } from './invoices-prose.js';
 import { GRANT_DONE_SETTING, grantDocumentTemplatesAccess } from './document/document-templates-grant.js';
 import { Invoice } from './entities/invoice.entity.js';
@@ -454,7 +455,17 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<InvoicePlacementApplyPort>(
     'invoicePlacementApplyPort',
-    ctx.asFunction(() => new InvoicePlacementApplyService()).singleton(),
+    ctx
+      .asFunction(() => 
+        new InvoicePlacementApplyService(
+          { translate },
+          createInvoiceLanguagesResolver(
+            lazyPort<InvoicesModuleOptions['settingsService']>(ctx, 'settingsReadPort'),
+            (order) => lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort').languageOf(order),
+          ),
+        ),
+      )
+      .singleton(),
   );
 
   /**
@@ -502,8 +513,9 @@ export function registerModule(ctx: ModuleContext): void {
                 ).activeVendorModuleId();
               },
             },
-            // A price-reduction line is named in the document's language (issue #885).
-            { translate, language: supportedLanguageOf(INVOICE_RENDER_LANGUAGE) },
+            // A line is named in the languages of the invoice it corrects (issues #885, #2556).
+            { translate },
+            lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
           ),
       )
       .singleton(),
@@ -645,6 +657,7 @@ export function registerModule(ctx: ModuleContext): void {
         contributed: invoicePdfBlockRegistry,
         loadAssetImage: invoices.handle.loadAssetImage,
         translate,
+        issuedLabels: invoices.handle.issuedLabels,
       }),
     );
   });

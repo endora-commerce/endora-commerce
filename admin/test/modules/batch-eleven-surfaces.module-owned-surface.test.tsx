@@ -619,7 +619,10 @@ describe('the axis each module has is read off its manifest, never carried in th
  * `newsletter`'s question in the customer delete dialog arrived with issue #3099.
  */
 const ZONES: Readonly<Record<string, readonly { readonly zone: string; readonly provedBy: string }[]>> = {
-  newsletter: [{ zone: 'customer.delete.choices', provedBy: 'test/modules/customers/customer-delete-newsletter.test.tsx' }],
+  newsletter: [
+    { zone: 'customer.delete.choices', provedBy: 'test/modules/customers/customer-delete-newsletter.test.tsx' },
+    { zone: 'organization.member.remove.choices', provedBy: 'test/modules/organizations/remove-member-newsletter.test.tsx' },
+  ],
 };
 
 describe('the zones each module contributes, derived from the contribution set', () => {

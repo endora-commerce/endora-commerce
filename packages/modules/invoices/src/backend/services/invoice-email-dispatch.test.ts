@@ -95,12 +95,12 @@ describe('the e-mails about a correction and a debit note', () => {
     currency: 'PLN',
   } as unknown as DebitNote;
 
-  function dispatcher(opts: { sendOnIssue: boolean; status?: string; kind?: string; payer?: PayerNotice }) {
+  function dispatcher(opts: { sendOnIssue: boolean; mode?: 'attachment' | 'link'; status?: string; broken?: object; log?: InvoiceEmailDispatchDeps['log']; kind?: string; payer?: PayerNotice }) {
     const sent: TransactionalEmailSendInput[] = [];
     const base = deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, async () => ({ bytes: Buffer.from('correction pdf') }));
     const detail = { ...DETAIL, kind: opts.kind ?? 'correction', number: 'KOR 1/2026', status: opts.status ?? 'ready' } as unknown as InvoiceDetail;
     const values: Record<string, unknown> = {
-      [INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE]: 'attachment',
+      [INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE]: opts.mode ?? 'attachment',
       [INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE]: opts.sendOnIssue,
       [INVOICES_SETTING_CODES.STOREFRONT_BASE_URL]: 'https://shop.example',
     };
@@ -108,8 +108,9 @@ describe('the e-mails about a correction and a debit note', () => {
       sent,
       service: new InvoiceEmailDispatcher({
         ...base,
-        invoiceService: { buildDetail: async () => detail } as unknown as InvoiceEmailDispatchDeps['invoiceService'],
-        settingsService: { get: async (code, _channel, schema) => schema.parse(values[code]) },
+        invoiceService: { buildDetail: async () => detail, ...opts.broken } as unknown as InvoiceEmailDispatchDeps['invoiceService'],
+        settingsService: { get: async (code, _channel, schema) => schema.parse(values[code]), ...opts.broken },
+        ...(opts.log ? { log: opts.log } : {}),
         resolvePayerNotice: async () => opts.payer ?? null,
       }),
     };
@@ -150,7 +151,7 @@ describe('the e-mails about a correction and a debit note', () => {
     ]);
     expect(sent[0]).toMatchObject({ variables: { invoice: { downloadUrl: 'https://shop.example/paid-orders/ORDER' } } });
     sent.length = 0;
-    await service.debitNoteIssued(NOTE);
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: true });
     expect(sent.map((m) => m.to)).toEqual(['buyer@example.com']);
   });
 
@@ -162,7 +163,7 @@ describe('the e-mails about a correction and a debit note', () => {
 
   it('sends the debit note, with the link to its return', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: true });
-    await service.debitNoteIssued(NOTE);
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: true });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
       code: 'debit_note_issued',
@@ -173,10 +174,28 @@ describe('the e-mails about a correction and a debit note', () => {
     expect(sent[0]!.attachments).toEqual([{ filename: 'debit-note-NK_1_2026.pdf', content: Buffer.from('note pdf'), contentType: 'application/pdf' }]);
   });
 
+  it('sends the debit note itself, without a link, to a buyer who cannot open the return', async () => {
+    const { service, sent } = dispatcher({ sendOnIssue: true, mode: 'link' });
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: false });
+    expect(sent[0]).toMatchObject({ variables: { debitNote: { number: 'NK 1/2026', downloadUrl: '' } } });
+    expect(sent[0]!.attachments).toHaveLength(1);
+  });
+
+  it.each([
+    ['the document', { buildDetail: async () => Promise.reject(new Error('connection lost')) }],
+    ['the setting', { get: async () => Promise.reject(new Error('connection lost')) }],
+  ] as const)('never fails the caller when %s cannot be read, and logs it (#3452)', async (_label, broken) => {
+    const logged: unknown[] = [];
+    const { service, sent } = dispatcher({ sendOnIssue: true, broken, log: (_message, context) => void logged.push(context) });
+    await service.issued(DETAIL.id);
+    expect(sent).toEqual([]);
+    expect(logged).toEqual([{ invoiceId: DETAIL.id, reason: 'failed', error: 'connection lost' }]);
+  });
+
   it('sends neither while the setting is off', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: false });
     await service.issued(DETAIL.id);
-    await service.debitNoteIssued(NOTE);
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: true });
     expect(sent).toEqual([]);
   });
 });

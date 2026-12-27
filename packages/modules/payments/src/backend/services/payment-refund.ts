@@ -135,12 +135,22 @@ export class PaymentRefundProvider implements PaymentRefundPort {
     return this.ledger.stateNotMade(idempotencyKey, statement);
   }
 
+  stateNotMadeCommand(idempotencyKey: string, statement?: NotMadeStatement): ReturnType<RefundLedger['stateNotMadeCommand']> {
+    return this.ledger.stateNotMadeCommand(idempotencyKey, statement);
+  }
+
   stateMade(idempotencyKey: string, made: RefundMade): Promise<boolean> {
     return this.ledger.stateMade(idempotencyKey, made);
   }
 
   eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number> {
     return this.ledger.eraseStatementReasons(idempotencyKeys);
+  }
+
+  /** Only a gateway refund is recorded ({@link refund}), so only of one is there anything to state. */
+  async statePaidByHand(input: PaymentRefundInput): Promise<boolean> {
+    const order = await this.orderRead.findById(input.orderId);
+    return order?.paymentMethodSnapshot?.kind === 'gateway' ? this.ledger.statePaidByHand(input) : true;
   }
 
   /**

@@ -271,6 +271,8 @@
   "stats.metric.sent": "Sent",
   "stats.metric.delivered": "Delivered",
   "stats.metric.failed": "Failed",
+  "stats.metric.skipped": "Skipped",
+  "stats.skippedHint": "Skipped: {count}. These subscribers left the newsletter before their e-mail was sent.",
   "stats.metric.opened": "Opened",
   "stats.metric.clicked": "Clicked",
   "stats.links.title": "Clicks by link",

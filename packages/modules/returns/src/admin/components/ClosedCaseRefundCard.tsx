@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { ApiError, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -20,14 +21,22 @@ import { NO_REFUND_MADE, OtherPaymentsReported, RefundMadeFields, completeRefund
 /**
  * On a case that has ended: a refund a gateway was asked for and nothing
  * confirms, which the operator states the outcome of once, and what was stated
- * (issue #3419).
+ * (issue #3419). On an open case, only what was stated when its settlement was
+ * taken back. A refund the provider reports after a statement is a warning that
+ * stays (issue #3342).
  */
 export function ClosedCaseRefundCard({
   caseId,
   settledAs,
   canWrite,
+  revision,
+  orderId,
 }: {
   caseId: string;
+  /** Changes when the case was read again; the refund is then read again too. */
+  revision?: unknown;
+  /** The order whose page shows the payment. */
+  orderId?: string | null;
   /** How the case ended, in words. */
   settledAs: string;
   canWrite: boolean;
@@ -49,25 +58,45 @@ export function ClosedCaseRefundCard({
     return () => {
       live = false;
     };
-  }, [caseId, settledAs]);
+  }, [caseId, revision]);
 
   if (!refund) return null;
   const amount = formatMoney(refund.amount, refund.currency);
   const reported = formatMoney(refund.reported, refund.currency);
   const { statement } = refund;
+  const late = refund.reportedAfterStatement === true;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{tr('detail.closedRefund.title')}</CardTitle>
+        <CardTitle>{tr(refund.outcome === 'settled' ? 'detail.closedRefund.excessTitle' : 'detail.closedRefund.title')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         <div ref={resultRef} tabIndex={-1} className="space-y-3">
-          {refund.outcome === 'not_made' ? (
+          {refund.excess && (
+            <Alert variant="warning">
+              <AlertDescription className="space-y-1">
+                <p>
+                  {tr('detail.closedRefund.excess', {
+                    refunded: formatMoney(refund.excess.refunded, refund.currency),
+                    accounted: formatMoney(refund.excess.accounted, refund.currency),
+                  })}
+                </p>
+                {orderId && (
+                  <Link to={`/orders/${orderId}`} className="underline underline-offset-2">
+                    {tr('detail.closedRefund.excessLink')}
+                  </Link>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+          {refund.outcome === 'settled' ? null : refund.outcome === 'not_made' ? (
             <p className="text-sm">{tr('detail.closedRefund.notMade', { amount })}</p>
           ) : (
             <Alert variant="warning">
               <AlertDescription>
-                {refund.outcome === 'unconfirmed'
+                {late
+                  ? tr(refund.open ? 'detail.closedRefund.lateOpen' : 'detail.closedRefund.lateEnded', { amount, reported })
+                  : refund.outcome === 'unconfirmed'
                   ? tr('detail.closedRefund.unconfirmed', {
                       amount,
                       askedAt: refund.askedAt ? formatDateTime(refund.askedAt, language) : '—',
@@ -88,10 +117,10 @@ export function ClosedCaseRefundCard({
         </div>
         {refund.outcome === 'unconfirmed' && (
           <>
-            {refund.reported > 0 && <p className="text-sm">{tr('detail.closedRefund.reported', { amount, reported })}</p>}
+            {!late && refund.reported > 0 && <p className="text-sm">{tr('detail.closedRefund.reported', { amount, reported })}</p>}
             {refund.otherStatedMade && <p className="text-sm">{tr('detail.refundUnconfirmed.otherStatedMade')}</p>}
             <OtherPaymentsReported payments={refund.reportedOnOtherPayments} />
-            {canWrite && !stating && (
+            {canWrite && !late && !stating && (
               <>
                 <p id={hintId} className="text-sm">{tr('detail.closedRefund.check')}</p>
                 <div className="flex flex-wrap gap-2">
@@ -104,7 +133,7 @@ export function ClosedCaseRefundCard({
                 </div>
               </>
             )}
-            {canWrite && stating && (
+            {canWrite && !late && stating && (
               <StatementForm
                 key={stating}
                 caseId={caseId}
@@ -126,17 +155,23 @@ export function ClosedCaseRefundCard({
   );
 }
 
-function StatementForm({
+/** What the operator states of a refund, always with a reason. */
+export function StatementForm({
   caseId,
   outcome,
   refund,
+  effect,
+  submitLabel,
   onCancel,
   onReread,
   onStated,
 }: {
   caseId: string;
   outcome: 'made' | 'not_made';
-  refund: ClosedCaseRefund;
+  refund: Pick<ClosedCaseRefund, 'amount' | 'currency' | 'reported'>;
+  /** What the statement does; by default, what it does on a return that has ended. */
+  effect?: ReactNode;
+  submitLabel?: string;
   onCancel: () => void;
   /** The statement was refused, so what is known has moved. */
   onReread: (refund: ClosedCaseRefund | null) => void;
@@ -186,7 +221,7 @@ function StatementForm({
         void save();
       }}
     >
-      <p className="text-sm">{tr(outcome === 'made' ? 'detail.closedRefund.madeEffect' : 'detail.closedRefund.notMadeEffect')}</p>
+      {effect ?? <p className="text-sm">{tr(outcome === 'made' ? 'detail.closedRefund.madeEffect' : 'detail.closedRefund.notMadeEffect')}</p>}
       {outcome === 'made' && <RefundMadeFields value={made} onChange={setMade} />}
       <div className="space-y-1">
         <Label htmlFor={`${id}-reason`}>{tr('detail.closedRefund.reason')}</Label>
@@ -209,7 +244,7 @@ function StatementForm({
       )}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" type="submit" disabled={busy} aria-busy={busy}>
-          {tr(outcome === 'made' ? 'detail.closedRefund.stateMade' : 'detail.closedRefund.stateNotMade')}
+          {submitLabel ?? tr(outcome === 'made' ? 'detail.closedRefund.stateMade' : 'detail.closedRefund.stateNotMade')}
         </Button>
         <Button size="sm" type="button" variant="outline" disabled={busy} onClick={onCancel}>
           {t('common.action.cancel')}

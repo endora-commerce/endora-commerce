@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '@endora-commerce/platform/http';
-import { assertDeliveryCurrency, assertLineCurrencies, isQuoteSourcedBasket } from './order-service.js';
+import { assertDeliveryCurrency, assertLineCurrencies, assertPaymentSurchargeCurrency, isQuoteSourcedBasket } from './order-service.js';
 
 describe('checkout currency guards (#2151)', () => {
   const mixedLines = [{ currency: 'PLN' }, { currency: 'EUR' }, { currency: 'EUR' }];
@@ -23,6 +23,27 @@ describe('checkout currency guards (#2151)', () => {
   ] as const)('refuses incompatible %s with exact currency details', (_name, check, details) => {
     expect(check).toThrow(HttpError);
     expect(check).toThrow(expect.objectContaining({ statusCode: 409, code: 'ORDER_CURRENCY_MISMATCH', details }));
+  });
+});
+
+describe('payment surcharge follows the resolved order channel (#2467, #2151)', () => {
+  const historicalQuoteLines = [{ currency: 'EUR' }];
+
+  it('refuses an off-channel paid method even when its currency matches a historical quote line', () => {
+    expect(() => assertPaymentSurchargeCurrency({ additionalPrice: '10.00', currency: 'EUR' }, 'PLN', historicalQuoteLines))
+      .toThrow(expect.objectContaining({ statusCode: 409, code: 'ORDER_CURRENCY_MISMATCH', details: {
+        code: 'payment_surcharge_currency_mismatch', methodType: 'payment', orderCurrency: 'PLN',
+        paymentCurrency: 'EUR', lineCurrencies: ['EUR'],
+      } }));
+    expect(() => assertLineCurrencies('PLN', historicalQuoteLines)).toThrow(HttpError);
+  });
+
+  it('leaves free methods currency-independent without bypassing priced-line validation', () => {
+    expect(() => assertPaymentSurchargeCurrency({ additionalPrice: 0, currency: null }, 'PLN', historicalQuoteLines))
+      .not.toThrow();
+    expect(() => assertLineCurrencies('PLN', historicalQuoteLines)).toThrow(HttpError);
+    expect(() => assertPaymentSurchargeCurrency({ additionalPrice: 5, currency: 'PLN' }, 'PLN', historicalQuoteLines))
+      .not.toThrow();
   });
 });
 

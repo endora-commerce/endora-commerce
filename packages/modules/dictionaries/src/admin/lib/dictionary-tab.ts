@@ -18,6 +18,12 @@ export interface DictionaryTabProps {
    * the header's (Von Restorff).
    */
   onEmptyChange?: ((empty: boolean) => void) | undefined;
+  /**
+   * Issue #3238 — whether the operator holds `dictionary.write`. Without it the
+   * tab lists and opens every entry read-only and offers no write. Absent is
+   * read-only: the page always says.
+   */
+  canWrite?: boolean | undefined;
 }
 
 /**
