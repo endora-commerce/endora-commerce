@@ -134,7 +134,7 @@ function serviceWith(gallery: CatalogGalleryPort, bridgeRows: unknown[]): Compar
     gallery,
     settingsStub,
     attributePortStub,
-    { resolveListingPrices: async () => new Map() },
+    { resolveListingPriceDetails: async () => new Map() },
   );
 }
 

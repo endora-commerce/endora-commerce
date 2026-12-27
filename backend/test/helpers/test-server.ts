@@ -191,6 +191,7 @@ import { seedUs1Catalog, seedUs1CatalogSettings } from './seed-catalog.js';
 import { seedTestOrganizations, TEST_ORGANIZATION_TAX_ID } from './seed-organizations.js';
 import { seedUs2Commerce } from './seed-commerce.js';
 import { seedTestAdmins } from './seed-admins.js';
+import { leftBehind, readSharedRows, type SharedRows } from './shared-rows.js';
 import { TRANSLATION_PROOF } from './translation-proof.js';
 import {
   registerTestAuth,
@@ -2590,7 +2591,7 @@ export async function setupBackendServer(
 
   const app = handle.app;
 
-  return {
+  const server: BackendServerHandle = {
     app,
     orm,
     em,
@@ -2733,7 +2734,12 @@ export async function setupBackendServer(
     },
     cartService: () => (container.cradle as unknown as CartsCradle).cartService,
   };
+  sharedRowsAtSetup.set(server, await readSharedRows(em()));
+  return server;
 }
+
+/** The rows other files read, as they were when each server started ({@link leftBehind}). */
+const sharedRowsAtSetup = new WeakMap<BackendServerHandle, SharedRows>();
 
 /**
  * Issue #87 — the composed resolver's refusal, for the anonymous actor of a
@@ -2789,7 +2795,17 @@ export async function teardownBackendServer(h: BackendServerHandle | undefined):
   // subscription per composition became ~1 GB of retention — and finally closes
   // the ORM. Every step is now shared with a module package's own test rather
   // than being a second copy that cannot learn about a new resource.
-  await teardownTestServer(h.composition);
+  const before = (await h.orm.isConnected()) ? sharedRowsAtSetup.get(h) : undefined;
+  sharedRowsAtSetup.delete(h);
+  let left: string[] = [];
+  try {
+    left = before ? leftBehind(before, await readSharedRows(h.em())) : [];
+  } finally {
+    await teardownTestServer(h.composition);
+  }
+  if (left.length > 0) {
+    throw new Error(`This file left rows behind that later files read (test/helpers/shared-rows.ts):\n  ${left.join('\n  ')}`);
+  }
 }
 
 /**

@@ -1300,7 +1300,7 @@ export type CustomerAddOrderCommentRequest = z.infer<typeof customerAddOrderComm
 export const reorderUnavailableItemSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema.nullable().optional(),
-  reason: z.enum(['discontinued', 'out_of_catalog_scope', 'out_of_stock', 'no_price']),
+  reason: z.enum(['discontinued', 'out_of_catalog_scope', 'out_of_stock', 'no_price', 'composite_product']),
 });
 
 export const customerReorderResponseSchema = z.object({

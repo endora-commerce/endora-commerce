@@ -186,4 +186,16 @@ describe('cart page — the buyer changed organization (issue #3375)', () => {
     expect(html).toContain(sentence);
     expect(html.includes('Retired bolt')).toBe(!quoteLeftBehind);
   });
+
+  it.each([
+    ['en-US', 'Your role in the new organization does not allow creating a cart, so the products in your previous cart were not moved.'],
+    ['pl-PL', 'Twoja rola w nowej organizacji nie pozwala tworzyć koszyków, dlatego produkty z poprzedniego koszyka nie zostały przeniesione.'],
+  ])('says in %s that the new role may not create a cart', async (l, sentence) => {
+    locale = l;
+    cart = {
+      ...summary([]),
+      previousOrganization: { carriedLineCount: 0, quoteLeftBehind: false, skippedLines: [], creationNotAllowed: true },
+    };
+    expect(await render()).toContain(sentence);
+  });
 });

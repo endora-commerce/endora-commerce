@@ -87,10 +87,10 @@ export function createCartWritePort(
   emFactory: () => EntityManager,
   getService: () => CartService,
   /**
-   * The approval re-arm a replaced basket stages beside its new lines
-   * (`replaceItemsForCustomer`); absent, the seed touches no approval.
+   * Writes a replaced basket's lines together with the approval re-arm they
+   * cause (`replaceItemsForCustomer`); absent, the seed touches no approval.
    */
-  getApproval?: () => Pick<CartApprovalService, 'reArmWithin'>,
+  getApproval?: () => Pick<CartApprovalService, 'writeContents'>,
 ): CartWritePort {
   const read = new CartReadService(emFactory);
 
@@ -132,8 +132,6 @@ export function createCartWritePort(
       // lines is, and its own Command has already recorded the decision.
       const em = emFactory();
       const cart = await getService().getOrCreateForCustomer(ctx);
-      const existing = await em.find(CartItem, { cartId: cart.id });
-      if (existing.length > 0) em.remove(existing);
       // Lines seeded from an accepted Quote Request carry their agreement: the
       // price holds at the quantity it was agreed for and at no other
       // (`cart-line-pricing.ts`). Any other seed — a reorder — carries none, and
@@ -152,6 +150,7 @@ export function createCartWritePort(
       // would meet them, in no stable order.
       const seedBase = Date.now();
       for (const [index, line] of lines.entries()) {
+        // Persisted below, by the manager that writes the seed.
         const item = em.create(CartItem, {
           cartId: cart.id,
           createdAt: new Date(seedBase + index),
@@ -171,24 +170,25 @@ export function createCartWritePort(
                 priceSource: 'agreed' as const,
               }
             : {}),
-        });
+        }, { persist: false });
         created.push(item);
       }
       // A seed without an agreement (a reorder) copies prices from the past;
       // the basket holds the prices the customer may order the lines at now,
       // so the buyer reviews and places at what they are shown.
       const unorderable: CartSeedUnorderableLine[] = [];
+      let seededLines: readonly CartItem[] = created;
       if (!agreed) {
         const refused = await getService().repriceLinesForCustomer(em, ctx, created);
         // Issue #166 — a reorder asks for the lines nobody may order now to be
         // left out and named, rather than seeded at a past price placement
         // would refuse.
         if (options?.dropUnorderable) {
+          seededLines = created.filter((item) => !refused.has(item.id));
           for (const item of created) {
             const reason = refused.get(item.id);
             if (!reason) continue;
             unorderable.push({ productId: item.productId, variantId: item.variantId ?? null, reason });
-            em.remove(item);
           }
         }
       }
@@ -197,15 +197,25 @@ export function createCartWritePort(
       // object is flushed by nobody — which is how `lastActivityAt` below went
       // unwritten here, and why the source mark is set on this one.
       const seededCart = await em.findOneOrFail(Cart, { id: cart.id });
-      // Replaced, never merged: the lines above are now the whole basket, so
-      // what an earlier seed said about their origin is no longer true of it.
-      seededCart.sourceQuoteRequestId = options?.sourceQuoteRequestId ?? null;
-      seededCart.lastActivityAt = new Date();
+      const write = async (target: EntityManager, row: Cart): Promise<void> => {
+        const existing = await target.find(CartItem, { cartId: row.id });
+        if (existing.length > 0) target.remove(existing);
+        for (const item of seededLines) target.persist(item);
+        // Replaced, never merged: the lines above are now the whole basket, so
+        // what an earlier seed said about their origin is no longer true of it.
+        row.sourceQuoteRequestId = options?.sourceQuoteRequestId ?? null;
+        row.lastActivityAt = new Date();
+      };
       // The basket now holds other lines than any approval covered: an approved
       // basket goes back to its approver and a submitted one to its buyer, as a
-      // line edited by hand sends it, in the flush that writes the seed.
-      getApproval?.().reArmWithin(em, seededCart, { customerAccountId: ctx.customerAccountId });
-      await em.flush();
+      // line edited by hand sends it, in the transaction that writes the seed.
+      const approval = getApproval?.();
+      if (approval) {
+        await approval.writeContents(em, seededCart, ctx.customerAccountId, write);
+      } else {
+        await write(em, seededCart);
+        await em.flush();
+      }
 
       const seeded = await read.findById(cart.id);
       // The cart was created or loaded one statement ago in this same

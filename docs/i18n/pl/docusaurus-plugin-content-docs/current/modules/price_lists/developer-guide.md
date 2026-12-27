@@ -59,6 +59,7 @@ rozwinięcie dawnego cennika, dlatego tabele zachowały stare nazwy.
 | `price_profiles`, `price_profile_prices`, `price_profile_stale_products` | Powierzchnia cen i jej znaczniki odświeżenia (niżej). |
 | `price_display_mode_overrides` | Tryby prezentacji dla organizacji, kategorii i produktu. |
 | `price_list_value_changes`, `price_list_row_value_changes` | Własna historia zmian cen cennika (zgłoszenie #470): jeden wiersz na każde polecenie, które zmieniło wartości — akcja, autor, czas, zmienione wartości nagłówka i liczba linii — i jedna linia na każdy wiersz ceny, który dodało, zmieniło lub usunęło, z wyborem wiersza, jego przedziałem ilości i obiema stronami ceny. Obie są `@RuleScoped` jak cennik i usuwane kaskadowo razem z nim, więc usunięcie cennika usuwa jego historię. Zapisuje je każde polecenie cennika, które zmienia wartości, we własnej transakcji; API administracyjne je odczytuje (*Historia cen*, niżej). |
+| `price_book_list_saved_views` | Zapisane widoki listy cenników (zgłoszenie #408): właściciel, `name` (niepowtarzalna u właściciela, bez względu na wielkość liter), `shared`, `filters`. Własny wiersz administratora, `@GlobalEntity`; zawiera wartości filtrów, a nie cenniki. |
 | `cart_items.price_source` (`carts`), `order_items.price_source` (`orders`) | Który krok wycenił pozycję: `agreed`, `base`, `catalogue`, `buyer`, `sale`; `null` dla pozycji wycenionej przed tym wydaniem. |
 
 Produkt nie ma własnej ceny: cena produktu to jego wiersze w cenniku cen bazowych każdej waluty. Pola
@@ -476,6 +477,7 @@ zapisuje jego wartość.
 | Metoda i ścieżka | Do czego służy |
 | --- | --- |
 | `GET /` | Lista cenników: `type`, `status`, `currency`, `channelId`, `audienceKind`, `memberId`, `search`, `page`, `pageSize`; z `productId` (i `variantId`) tylko cenniki z wierszem wskazującym go bezpośrednio, każdy z `matches`. `meta.creatableAudienceKinds` mówi, jakiego rodzaju cenniki wywołujący może tworzyć. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | Zapisane widoki listy, na uprawnieniu `price_lists:read`: twoje własne i każdy udostępniony. Widok to `{ name, shared, filters }`; `filters` zawiera parametry adresu listy. |
 | `POST /` | Utworzenie szkicu: `name`, `type`, `currencyCode`, `channelIds`, `audience { kind, memberIds }`, `priority`, `startsAt`, `endsAt`. |
 | `GET /:id` | Jeden cennik: nagłówek, `channels[]` z `dormant`, odbiorcy, `version`, `everActivated`, `rowCount`, `tierStarts`, `writable`. |
 | `PATCH /:id` | Nazwa, priorytet, daty, kanały, odbiorcy — z `expectedVersion` w treści albo nagłówkiem `If-Match`. Nie waluta ani typ; rodzaj odbiorców tylko przed pierwszą aktywacją; nic w cenniku cen bazowych. |
@@ -538,6 +540,7 @@ nagłówka zawierają identyfikatory. Historia zaczyna się od wydania, które p
 | `PRECEDENCE_CHANGE_UNAVAILABLE` | 409 | każdy zapis pod `…/precedence` |
 | `PRICE_BOOK_BASE_PRICE_REQUIRED` | 400 | zapis cen bazowych, który zachowuje procentową lub kwotową korektę wariantu, ale zostawia produkt bez własnej ceny bazowej w tej walucie (`details.productId`, `currency` i tablica `issues`) |
 | `PRICE_BOOK_BASE_HAS_NO_CHANNELS` | 400 | zbiór kanałów zapisywany dla cennika cen bazowych, który obowiązuje we wszystkich kanałach (`details.priceBookId`, `currency`) |
+| `PRICE_BOOK_SAVED_VIEW_NAME_TAKEN` | 409 | zapisany widok listy cenników o nazwie, którą jego właściciel już ma |
 
 Odrzucona partia wymienia **każdy** błędny wiersz w `details.errors: [{ index?, rowId?, field, code,
 reason, message }]` — `index` to pozycja wiersza w `upsert`, `rowId` — zapisany wiersz. `reason` to

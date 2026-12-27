@@ -16,6 +16,7 @@ import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkelet
 import { CustomFieldValuesPanel, DetailHeaderActions, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
+import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
@@ -715,6 +716,10 @@ export function OrderDetail(): ReactNode {
       {confirmDialog}
 
       <OrderPendingEffectsNotice pendingEffects={order.pendingEffects} />
+      <DeferredInvoiceNotice
+        orderId={id}
+        awaitingInvoice={invoicesLoaded && !invoices.some((inv) => inv.kind === 'invoice')}
+      />
 
       {/* Issue #1445 (DS-12) — the kit's record tabs: one tab in the tab order,
           ←/→/Home/End, every tab controlling the one panel. Payment is a tab

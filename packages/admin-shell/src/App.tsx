@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
-import type { AdminModulePresenceResponse } from '@endora-commerce/contracts';
+import { supportedLanguageOf, type AdminModulePresenceResponse } from '@endora-commerce/contracts';
 import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { AppShell } from './components/AppShell.js';
 import { LoginPage } from './components/LoginPage.js';
@@ -20,7 +20,7 @@ import {
   useTranslationContext,
   AppLanguageContext,
 } from '@endora-commerce/admin-kit/i18n';
-import { appBootstrapCopy } from './i18n/preauth-login-copy.js';
+import { PREAUTH_LANGUAGE, appBootstrapCopy } from './i18n/preauth-login-copy.js';
 import { adminBootLabel } from './i18n/admin-boot-copy.js';
 import { AdminBootSkeleton } from './components/AdminBootSkeleton.js';
 import { AdminActionsProvider } from './lib/admin-actions/AdminActionsProvider.js';
@@ -31,6 +31,7 @@ import {
   type AdminRegistryEntry,
 } from './lib/module-registry/index.js';
 import type { Bundle, TranslationLanguage } from '@endora-commerce/admin-kit/i18n';
+import { useDocumentLanguage } from './lib/use-document-language.js';
 import { useReportNotFound } from './lib/not-found-context.js';
 import { HomePage } from './modules/home/HomePage.js';
 import { ModulesPage as PlatformModulesPage } from './modules/platform/ModulesPage.js';
@@ -144,12 +145,17 @@ function BootGate({
   language: TranslationLanguage;
   children: ReactNode;
 }): ReactNode {
-  const { ready: translationsReady } = useTranslationContext();
+  const { ready: translationsReady, shownLanguage } = useTranslationContext();
   const { isLoading, modules, error } = useModulePresence();
   // "Still on the first request": a refresh keeps the rows it already has, so
   // an empty projection that is loading without an error can only be the boot.
   const presenceBooting = isLoading && modules.length === 0 && error === null;
-  if (!translationsReady || presenceBooting) {
+  const booting = !translationsReady || presenceBooting;
+  // The language of what is on screen: the skeleton's one line exists in the
+  // shipped languages only, and the panel's texts are those of the bundle that
+  // landed — not yet the new language while a flip is still fetching.
+  useDocumentLanguage(booting ? supportedLanguageOf(language) : (shownLanguage ?? language));
+  if (booting) {
     return <AdminBootSkeleton label={adminBootLabel(language)} />;
   }
   return children;
@@ -232,6 +238,10 @@ export function App({ contributions, modulePresence, translations }: AppProps): 
     // `language` change would clobber the user's in-session override.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionLanguage]);
+
+  // The screens before a session say their own language; the signed-in tree
+  // answers for itself in `BootGate`.
+  useDocumentLanguage(status === 'authenticated' ? null : PREAUTH_LANGUAGE);
 
   if (status === 'loading') {
     // The same frame the boot gate below holds, so the page does not change

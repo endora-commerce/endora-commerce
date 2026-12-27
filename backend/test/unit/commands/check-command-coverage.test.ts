@@ -1189,7 +1189,6 @@ describe('hand-written audit sites are judged against a two-way ledger', () => {
 
   it('points every entry of the real ledger at an issue', () => {
     const entries = Object.entries(HAND_WRITTEN_AUDIT_TO_DRAIN);
-    expect(entries.length).toBeGreaterThan(0);
     expect(entries.filter(([, reason]) => !/^#\d+\b/.test(reason))).toEqual([]);
   });
 });

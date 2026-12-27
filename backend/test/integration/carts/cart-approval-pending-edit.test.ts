@@ -250,8 +250,28 @@ describe('an edit to a pending cart returns it to its pre-submission state (issu
     await expectWithdrawn(3);
   });
 
-  it('removing a coupon', async () => {
+  it('a coupon that is refused leaves the submission as it was and records nothing', async () => {
     await submit();
+    const before = await stored();
+    const entries = async (): Promise<number> => {
+      const [row] = (await h
+        .em()
+        .getConnection()
+        .execute(`select count(*)::int as "n" from "audit_log_entries" where "object_id" = ?`, [cartId])) as Array<{
+        n: number;
+      }>;
+      return row!.n;
+    };
+    const entriesBefore = await entries();
+    const res = await call(MEMBER, 'POST', '/api/v1/cart/coupon', { code: `NONE${RUN.toUpperCase()}` });
+    expect(res.statusCode, res.body).toBeGreaterThanOrEqual(400);
+    expect(await stored()).toEqual(before);
+    expect(await withdrawals()).toHaveLength(4);
+    expect(await entries()).toBe(entriesBefore);
+    expect(await pendingIds()).toContain(cartId);
+  });
+
+  it('removing a coupon', async () => {
     const res = await call(MEMBER, 'DELETE', '/api/v1/cart/coupon');
     expect(res.statusCode, res.body).toBe(200);
     expect((await stored()).applied_promotion_code).toBeNull();

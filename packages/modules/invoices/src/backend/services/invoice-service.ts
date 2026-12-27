@@ -16,6 +16,7 @@ import {
   type OrderPriceReduction,
   type PendingCorrectiveInvoices,
   type OrderItemRecord,
+  type UnfinishedSettlement,
   type OrderReadPort,
   type OrderRefundedCharges,
   type OrderReturnRefund,
@@ -25,6 +26,7 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { Invoice } from '../entities/invoice.entity.js';
+import { InvoiceDeferredIssue } from '../entities/invoice-deferred-issue.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
 import { orgInScope } from '@endora-commerce/platform/tenancy';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
@@ -107,6 +109,13 @@ export interface ReturnRefundsLookup {
    * issued nor failed when `returns` is absent.
    */
   issuePendingCorrections(orderId: string): Promise<PendingCorrectiveInvoices>;
+  /**
+   * Issue #2903 — a return of the order whose settlement was started and not
+   * finished; `null` when there is none, or when `returns` is absent.
+   */
+  unfinishedSettlementFor(orderId: string): Promise<UnfinishedSettlement | null>;
+  /** The zone the channel's returns count calendar days in; `UTC` when `returns` is absent. */
+  returnsTimeZoneFor(salesChannelId: string): Promise<string>;
 }
 
 /** An issued invoice, and the corrections issued straight after it (issue #2754). */
@@ -273,6 +282,19 @@ export class InvoiceService {
       if (existing && existing.status !== 'pending') throw proformaAlreadyIssued(existing.number);
     } else if (existing) {
       throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `An ${kind} already exists for this order.`);
+    }
+
+    // Issue #2903 — a settlement that was started and not finished may have
+    // refunded money no record says yet, so the invoice waits for it. Read
+    // under the order's returns lock: no settlement starts in between.
+    const unfinished = kind === 'invoice' ? await this.returnRefunds?.unfinishedSettlementFor(orderId) : null;
+    if (unfinished) {
+      throw new HttpError(
+        409,
+        ERROR_CODES.INVOICE_RETURN_UNFINISHED,
+        `The settlement of return ${unfinished.reference} was started and not finished. Finish return ${unfinished.reference} first.`,
+        { reference: unfinished.reference, returnCaseId: unfinished.returnCaseId },
+      );
     }
 
     const seller = await this.sellerSettings.resolve(order.salesChannelId);
@@ -503,6 +525,10 @@ export class InvoiceService {
     const paidTotal = position.paid;
     const paymentMethod = paymentMethodName(order, languages);
     const issuedLabels = await labelsAtIssue(this.lineProse.translate, { ...prose, primary: primaryProse });
+    const saleDate =
+      opts.saleDate ??
+      (kind === 'invoice' ? await this.#dayDue(em, orderId, order.salesChannelId) : null) ??
+      issuedAt.toISOString().slice(0, 10);
     const buyer = {
       name: order.billingAddress.companyName ?? order.billingAddress.recipientName,
       taxId: order.billingAddress.taxId ?? '',
@@ -539,7 +565,7 @@ export class InvoiceService {
         salesChannelId: order.salesChannelId,
         number,
         issuedAt,
-        saleDate: opts.saleDate ?? issuedAt.toISOString().slice(0, 10),
+        saleDate,
         paymentDueDate: opts.paymentDueDate ?? null,
         paymentMethod: paymentMethod?.primary.slice(0, 64) ?? null,
         secondaryPaymentMethod: paymentMethod?.secondary?.slice(0, 64) ?? null,
@@ -579,6 +605,8 @@ export class InvoiceService {
         });
       }
       await tx.flush();
+      // Issue #2903 — an automatic invoice that waited is this one, whoever issued it.
+      if (kind === 'invoice') await tx.nativeDelete(InvoiceDeferredIssue, { orderId });
       return inv;
     };
     // Issue #2474 — the `invoice.issued` Command: the document, its lines, its
@@ -603,6 +631,19 @@ export class InvoiceService {
     });
 
     return this.buildDetail(invoice.id);
+  }
+
+  /**
+   * Issue #2903 — the day an invoice that waited for a return was due, which
+   * is the day of the sale it documents: a wait past the end of a month does
+   * not move the sale into the next. `null` when it did not wait.
+   */
+  async #dayDue(em: EntityManager, orderId: string, salesChannelId: string | null): Promise<string | null> {
+    const waiting = await em.findOne(InvoiceDeferredIssue, { orderId });
+    if (!waiting) return null;
+    const timeZone = salesChannelId ? ((await this.returnRefunds?.returnsTimeZoneFor(salesChannelId)) ?? 'UTC') : 'UTC';
+    // `en-CA` writes a date as `YYYY-MM-DD`.
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(waiting.createdAt);
   }
 
   /**

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADMIN_PRODUCT_SLUGS_MAX,
   adminProductListFiltersSchema,
   productStockFilterSchema,
   resolveProductIdsRequestSchema,
 } from './catalog.js';
+import { productHasSlug } from './product-url-keys.js';
 
 /**
  * Issue #1624 — the admin products list narrows by category, sales channel and
@@ -42,5 +44,22 @@ describe('resolveProductIdsRequestSchema — the list\'s narrowing filters (issu
   it('refuses what the list refuses', () => {
     expect(resolveProductIdsRequestSchema.safeParse({ categoryId: 'shoes' }).success).toBe(false);
     expect(resolveProductIdsRequestSchema.safeParse({ stock: 'high' }).success).toBe(false);
+  });
+});
+
+describe('stored slugs (issue #3088)', () => {
+  it('takes 1 to 50 slugs, none of them empty', () => {
+    const slugs = (count: number) => Array.from({ length: count }, (_, i) => `drill-${i}`);
+    expect(adminProductListFiltersSchema.parse({ slugs: slugs(ADMIN_PRODUCT_SLUGS_MAX) }).slugs).toHaveLength(50);
+    for (const refused of [slugs(ADMIN_PRODUCT_SLUGS_MAX + 1), [], ['drill', '']]) {
+      expect(adminProductListFiltersSchema.safeParse({ slugs: refused }).success).toBe(false);
+    }
+  });
+
+  it('a slug names a product by its key or by one it had before', () => {
+    expect(productHasSlug({ slug: 'drill' }, 'drill')).toBe(true);
+    expect(productHasSlug({ slug: 'drill', formerSlugs: ['old-drill'] }, 'old-drill')).toBe(true);
+    expect(productHasSlug({ slug: 'drill', formerSlugs: ['old-drill'] }, 'dril')).toBe(false);
+    expect(productHasSlug({ slug: 'drill' }, 'old-drill')).toBe(false);
   });
 });

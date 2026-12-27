@@ -41,6 +41,7 @@ import type {
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
+import { droppedReasonOf, isCompositeProduct, refuseCompositeProduct } from './cart-composite-products.js';
 import { basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
 import type { CartRecomputeCache } from './cart-recompute-cache.js';
 import { discardWorkingBasketOn } from './working-basket.js';
@@ -385,10 +386,9 @@ export class CartService {
       }));
     if (!source) return null;
     const fromQuote = held !== null && Boolean(held.sourceQuoteRequestId);
-    const lines = fromQuote
-      ? []
-      : await em.find(CartItem, { cartId: source.id }, { orderBy: { createdAt: 'asc', id: 'asc' } });
-    const carries = lines.length > 0 && (await this.#mayCreateCarts(ctx));
+    const lines = await em.find(CartItem, { cartId: source.id }, { orderBy: { createdAt: 'asc', id: 'asc' } });
+    const startsWithLines = lines.length > 0 && !fromQuote;
+    const carries = startsWithLines && (await this.#mayCreateCarts(ctx));
     if (!held && !carries) return null;
 
     const plan = carries ? await this.#planOpeningLines(cartId, ctx, lines) : { lines: [], added: 0, skippedLines: [] };
@@ -398,7 +398,8 @@ export class CartService {
         fromCartId: held.id,
         carriedLineCount: plan.added,
         skippedLines: plan.skippedLines,
-        quoteLeftBehind: fromQuote,
+        quoteLeftBehind: fromQuote && lines.length > 0,
+        creationNotAllowed: startsWithLines && !carries,
       };
       record = { action: CARRIED_FROM_ORGANIZATION, metadata: { ...metadata } };
     } else {
@@ -451,7 +452,7 @@ export class CartService {
       if (!(err instanceof HttpError)) throw err;
       skipped.set(index, {
         productName: source[index]!.productId,
-        reason: err.statusCode === 404 ? 'not_purchasable' : 'no_price_in_customer_list',
+        reason: droppedReasonOf({ status: err.statusCode, code: err.code }),
       });
     };
 
@@ -1254,6 +1255,8 @@ export class CartService {
       ...(judge.admitRuleExcluded ? { admitRuleExcluded: true as const } : {}),
     });
     if (!available.has(product.id)) throw notFound();
+    // Issue #3376 — asked after the visibility: a set this shopper may not see is not found.
+    refuseCompositeProduct(product);
 
     // Feature 043 — ordering by a packaging unit (e.g. a pallet): the line is
     // measured in base pieces (`baseQuantity × units`) and snapshots the unit
@@ -1765,8 +1768,8 @@ export class CartService {
     em: EntityManager,
     customer: CustomerContext,
     items: CartItem[],
-  ): Promise<Map<string, 'unpriced' | 'quote_only'>> {
-    const refused = new Map<string, 'unpriced' | 'quote_only'>();
+  ): Promise<Map<string, 'unpriced' | 'quote_only' | 'composite'>> {
+    const refused = new Map<string, 'unpriced' | 'quote_only' | 'composite'>();
     if (items.length === 0) return refused;
     // `specs/182-related-payers/` FR-111 — the lines take the price of the basket they now sit
     // in: a basket bought for a payer on its terms prices them for the payer (the sign-in merge
@@ -1808,10 +1811,11 @@ export class CartService {
     for (const item of items) {
       const answer = answers.get(item.id);
       if (!answer) continue;
-      if (!answer.ok) {
-        refused.set(item.id, answer.reason);
-        continue;
-      }
+      if (!answer.ok) refused.set(item.id, answer.reason);
+      // Issue #3376 — a set without its products: a reorder leaves it out, whatever it costs.
+      const product = productById.get(item.productId);
+      if (product && isCompositeProduct(product)) refused.set(item.id, 'composite');
+      if (!answer.ok) continue;
       item.unitPrice = answer.unitPrice;
       item.currency = answer.currency;
       item.priceSource = answer.priceSource;
