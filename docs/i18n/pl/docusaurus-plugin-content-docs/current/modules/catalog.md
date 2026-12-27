@@ -238,9 +238,9 @@ pokazuje „Nie udało się wczytać tej strony” z przyciskiem „Spróbuj pon
 (`src/backend/services/gathered-products.sql.ts`) znajduje produkty kategorii, potem te, które pasują
 do filtrów, i dopiero wtedy dołącza kanał. PostgreSQL nie potrafi oszacować, ile produktów pasuje do
 tekstu, i w jednym zapytaniu porównywał każdy pasujący produkt z każdym produktem kanału.
-[Liczby przy filtrach](#facet-counts) dla wyszukiwania tekstu w kategorii liczone są z tych samych
-produktów. Bez kategorii lista w kolejności domyślnej czyta produkty od najnowszych i kończy, gdy
-strona jest pełna, a lista po nazwie sprawdza filtry tylko dla produktów kanału.
+[Liczby przy filtrach](#facet-counts) dla wyszukiwania tekstu i lista po nazwie są odczytywane tak
+samo, a bez kategorii: z produktów kanału. Lista w kolejności domyślnej bez kategorii czyta zamiast
+tego produkty od najnowszych i kończy, gdy strona jest pełna.
 
 ### Liczba produktów {#product-count}
 

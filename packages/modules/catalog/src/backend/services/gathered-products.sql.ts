@@ -1,7 +1,7 @@
 import { AVAILABILITY_PRODUCT_COLUMNS, type ListingCondition, type ListingFragment } from './product-availability.sql.js';
 
 export interface GatheredProductsInput {
-  /** Conditions of the listing beside availability and the attribute and text filters. */
+  /** What the listing is narrowed to beside its filters: a category, or the channel's products without one. */
   narrowing: readonly ListingCondition[];
   /** The attribute and free-text filters. */
   filters: readonly ListingCondition[];
@@ -18,20 +18,19 @@ export interface GatheredProductsInput {
  * 8 889, and had every one compared with every product of the channel: 50 s (issue #3552, the
  * plan of #3480). In a part of its own the filter has no say in how the channel is joined.
  *
- * The category is a part of its own too: its size is known, so a small category's products are
- * read by id and the filter is asked of them alone, not of the whole catalogue. Without a category
- * the caller decides: a statement that stops at a page's last row is faster without this.
+ * What the listing is narrowed to is a part of its own too: a category, or the whole channel where
+ * there is none. Its size is known, and the filter is asked of those products alone, not of the
+ * whole catalogue. `offset 0` keeps the read of each by its id: joined freely, 50 000 listed
+ * products were compared with 50 000 matches, 60 s.
  */
 export function gatheredProductsSql({ narrowing, filters, columns }: GatheredProductsInput): ListingFragment {
   const present = 'p.deleted_at is null and p.archived_at is null';
-  const own = narrowing.map((c) => c.sql('p'));
-  const listed = own.length > 0;
   return {
     sql:
-      `with ${listed ? `listed as materialized (select p.id from products p where ${[present, ...own].join(' and ')}), ` : ''}` +
-      `narrowed as materialized (select ${[...AVAILABILITY_PRODUCT_COLUMNS, ...columns].map((c) => `p.${c}`).join(', ')} ` +
-      `from ${listed ? 'listed l join products p on p.id = l.id' : 'products p'} ` +
-      `where ${[present, ...filters.map((c) => c.sql('p'))].join(' and ')}) `,
+      `with listed as materialized (select p.id from products p where ${[present, ...narrowing.map((c) => c.sql('p'))].join(' and ')}), ` +
+      `narrowed as materialized (select m.* from listed l cross join lateral ` +
+      `(select ${[...AVAILABILITY_PRODUCT_COLUMNS, ...columns].map((c) => `p.${c}`).join(', ')} from products p ` +
+      `where p.id = l.id and ${[present, ...filters.map((c) => c.sql('p'))].join(' and ')} offset 0) m) `,
     params: [...narrowing.flatMap((c) => c.params), ...filters.flatMap((c) => c.params)],
   };
 }

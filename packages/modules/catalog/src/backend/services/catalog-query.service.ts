@@ -3181,7 +3181,7 @@ export class CatalogQueryService {
     this.#assertFilterable(Object.keys(selected), attrs);
     const effective = this.#overrideContext(channel, ctx.preferredLanguage);
     const matched: ListingCondition[] = [];
-    let searchedCategory = false;
+    let searched = false;
     if (narrowing.ids !== undefined) {
       const ids = [...narrowing.ids];
       matched.push(
@@ -3192,7 +3192,7 @@ export class CatalogQueryService {
     }
     if (narrowing.q !== undefined && narrowing.q.trim().length > 0) {
       matched.push(await this.#textSearchCondition(narrowing.q, ctx, effective));
-      searchedCategory = narrowing.categorySlug !== undefined;
+      searched = true;
     }
     if (narrowing.minPrice !== undefined || narrowing.maxPrice !== undefined) {
       ctx = await this.#refusePriceControlsWherePricesHidden(ctx);
@@ -3224,8 +3224,10 @@ export class CatalogQueryService {
     // counted products is omitted (an option facet with no hit, a range with no
     // min/max), unless something in it is selected (issue #1380). No product facet
     // at all when the category names nothing.
-    // The products of a text search in a category are found first, as the listing finds them (issue #3552).
-    const narrowed = listing === null ? [] : listing.slice(1);
+    // The products of a text search are found first (issue #3552): every one is counted, so unlike a
+    // page of the listing there is no last row to stop at.
+    const narrowed: ListingCondition[] = listing === null ? [] : listing.slice(1);
+    if (searched && narrowed.length === 0) narrowed.push(this.#channelProducts(ctx));
     const counted =
       listing === null
         ? new Map<string, FacetResult>()
@@ -3235,7 +3237,7 @@ export class CatalogQueryService {
             selected,
             effective,
             listing[0],
-            searchedCategory ? [gatheredProductsCondition({ narrowing: narrowed, filters: matched })] : [...narrowed, ...matched],
+            searched ? [gatheredProductsCondition({ narrowing: narrowed, filters: matched })] : [...narrowed, ...matched],
           );
     const nonEmpty: FilterDefinition[] = [];
     for (const a of attrs) {
@@ -3714,6 +3716,15 @@ export class CatalogQueryService {
   }
 
   /**
+   * The channel's products, for a statement without a category that reads every product its filters
+   * match: they are then asked of these alone, and a small channel does not pay for the catalogue.
+   */
+  #channelProducts(ctx: CatalogQueryContext): ListingCondition {
+    const inChannel = this.#requireChannelMembership().entityIdsInChannelSubquery(ctx.resolvedChannel.id, 'product');
+    return { sql: (alias) => `${alias}.id in (${inChannel.sql})`, params: inChannel.params };
+  }
+
+  /**
    * Issue #2851 — one page in the order of the effective name: `nameOrderedPageSql` names its rows
    * and the products are read by id. `cursor` is what `#keysetFor`'s `of` answers for the last row.
    *
@@ -3728,16 +3739,13 @@ export class CatalogQueryService {
     filters: ListingFilters,
     after: ListingKeysetCursor | null,
   ): Promise<{ products: Product[]; hasMore: boolean; cursor: NameOrderedRow | null }> {
-    // This statement names every product its filters match, so without a category they are asked of
-    // the channel's products only: a small channel of a large catalogue would pay for all of it.
-    const inChannel = this.#requireChannelMembership().entityIdsInChannelSubquery(ctx.resolvedChannel.id, 'product');
-    const channel: ListingCondition[] =
-      filters.conditions.length === 0 || params.categorySlug
-        ? []
-        : [{ sql: (alias) => `${alias}.id in (${inChannel.sql})`, params: inChannel.params }];
     const statement = nameOrderedPageSql({
       availability,
-      narrowing: [...narrowing, ...channel, ...changedSinceCondition(params)],
+      narrowing: [
+        ...narrowing,
+        ...(filters.conditions.length > 0 && !params.categorySlug ? [this.#channelProducts(ctx)] : []),
+        ...changedSinceCondition(params),
+      ],
       filters: filters.conditions,
       scope: this.#overrideContext(ctx.resolvedChannel, ctx.preferredLanguage),
       direction: params.sort === '-name' ? 'desc' : 'asc',
