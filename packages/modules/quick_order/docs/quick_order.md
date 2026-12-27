@@ -45,7 +45,10 @@ normalized to the same row model and validated against the catalog:
   row then shows the product's real SKU. When more than one has it, the row is
   rejected as `product_not_found` with `ambiguousLetterCase: true`, and both
   previews say: "More than one product has this SKU in a different letter
-  case. Enter the SKU exactly as it is written."
+  case. Enter the SKU exactly as it is written." A deleted product or variant
+  holding the SKU as written does not count as a match: the row answers
+  `product_archived` only when no single live product or variant in another
+  letter case fits.
 - Duplicate SKUs are merged (quantities summed); rows beyond
   `quick_order.import_max_rows` are rejected. The setting is clamped to
   **1–10 000** whatever its stored value.

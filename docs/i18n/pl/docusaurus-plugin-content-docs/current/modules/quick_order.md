@@ -40,8 +40,10 @@ sprawdzane względem katalogu:
   znajduje, pasuje do produktu lub wariantu, którego SKU różni się tylko wielkością liter, gdy ma je
   dokładnie jeden produkt widoczny dla kupującego (albo operatora); rozpoznany wiersz pokazuje wtedy
   prawdziwe SKU produktu. Gdy ma je więcej niż jeden, wiersz jest odrzucany jako `product_not_found`
-  z `ambiguousLetterCase: true`, a oba podglądy mówią: „Ten SKU ma więcej niż jeden produkt, różniący
-  się wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.”
+  z `ambiguousLetterCase: true`, a oba podglądy mówią: „Więcej niż jeden produkt ma ten SKU zapisany
+  inną wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.” Usunięty produkt lub wariant z
+  SKU w dokładnym brzmieniu nie jest dopasowaniem: wiersz dostaje `product_archived` tylko wtedy, gdy
+  nie pasuje żaden pojedynczy aktywny produkt ani wariant z inną wielkością liter.
 - Powtórzone SKU są łączone (ilości się sumują); wiersze powyżej `quick_order.import_max_rows` są
   odrzucane. Ustawienie jest ograniczane do zakresu **1–10 000** bez względu na zapisaną wartość.
 - Plik jest odrzucany przed odczytem, gdy ma ponad **5 MB** (CSV lub `.xlsx`), gdy skoroszyt `.xlsx`

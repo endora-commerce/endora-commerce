@@ -1305,8 +1305,11 @@ Te wyszukiwania porównują SKU dokładnie: SKU jest unikalne z uwzględnieniem 
 odpowiedź. `findBySkus` i `findVariantsBySkus` przyjmują też `{ matchCase: 'insensitive' }`, które
 zwraca każdy aktywny produkt lub wariant, którego SKU jest równe żądanemu bez względu na wielkość
 liter, każdy z zapisanym SKU i nie tylko jeden na SKU, więc wywołujący odróżnia jedno dopasowanie od
-kilku. `liveOnly` jest wtedy domyślne; `activeOnly` i `include` działają jak bez tej opcji. Import
-szybkiego zamówienia używa jej dla SKU, których nie znalazł w dokładnym brzmieniu.
+kilku. `liveOnly` jest wtedy domyślne; `activeOnly` i `include` działają jak bez tej opcji. Każdy
+wiersz ma wtedy `matchedSkus`: żądane SKU, do których pasuje, porównane tak jak robi to `lower()` w
+Postgresie. Grupuj według tego pola, nigdy według `toLowerCase()` z JavaScriptu, które niektóre znaki
+(np. `İ`) zamienia inaczej. Import szybkiego zamówienia używa tej opcji dla SKU, których nie znalazł
+w dokładnym brzmieniu wśród aktywnych produktów.
 
 ### Zmiana zestawu atrybutów
 

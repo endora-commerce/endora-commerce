@@ -1359,8 +1359,11 @@ gets the exact answer. `findBySkus` and `findVariantsBySkus` also take
 `{ matchCase: 'insensitive' }`, which answers every live product or variant
 whose SKU equals a requested one ignoring letter case, each with its stored
 SKU, and not only one per SKU, so the caller can tell one match from several.
-`liveOnly` is implied; `activeOnly` and `include` apply as without it. The
-quick-order import uses it for the SKUs it found no exact match for.
+`liveOnly` is implied; `activeOnly` and `include` apply as without it. Each
+row then carries `matchedSkus`: the requested SKUs it matched, as Postgres
+`lower()` compares them. Group by that, never by JavaScript's `toLowerCase()`,
+which lowers some characters (such as `İ`) differently. The quick-order import
+uses it for the SKUs it found no live exact match for.
 
 ### Attribute Set swap
 
