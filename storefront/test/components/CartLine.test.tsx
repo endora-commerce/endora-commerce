@@ -26,6 +26,9 @@ const STRINGS = {
     out_of_stock: 'Out of stock.',
     not_purchasable: 'No longer available.',
     no_price_in_customer_list: 'Pricing unavailable.',
+    variant_required: 'Choose a variant.',
+    variant_unavailable: 'The variant is gone.',
+    awaiting_seller: 'The seller has to complete the quote.',
   },
 };
 
@@ -180,5 +183,26 @@ describe('CartLine — SSR rendering', () => {
     const hiddenCount = (html.match(/type="hidden"[^>]*name="itemId"[^>]*value="line-1"/g) ?? [])
       .length;
     expect(hiddenCount).toBe(3);
+  });
+
+  it('a line without a variant leads to the product page to choose one; a quoted one waits for the seller (#3558)', () => {
+    const html = (reason: 'variant_required' | 'variant_unavailable' | 'awaiting_seller'): string =>
+      renderToString(
+        <CartLine
+          line={{ ...LINE, productSlug: 'widget', unavailable: true, unavailableReason: reason }}
+          updateAction={noopAction}
+          removeAction={noopAction}
+          saveToListAction={noopAction}
+          locale="en-US"
+          strings={STRINGS}
+        />,
+      );
+    for (const reason of ['variant_required', 'variant_unavailable'] as const) {
+      expect(html(reason)).toContain(STRINGS.unavailable[reason]);
+      expect(html(reason)).toContain('/p/widget#variants');
+      expect(html(reason)).toContain('Remove');
+    }
+    expect(html('awaiting_seller')).toContain(STRINGS.unavailable.awaiting_seller);
+    expect(html('awaiting_seller')).not.toContain('#variants');
   });
 });

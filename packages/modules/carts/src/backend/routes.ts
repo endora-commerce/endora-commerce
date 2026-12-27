@@ -35,6 +35,7 @@ import {
   type UpsellsResponse,
   type CouponDropReason,
   requestScopeLanguage,
+  type LineVariantCode,
 } from '@endora-commerce/contracts';
 import {
   availableRecords,
@@ -47,6 +48,7 @@ import { cartAudience, type CartActor, type CartService } from './services/cart-
 import type { CartUpsellService, UpsellPrice } from './services/cart-upsell-service.js';
 import type { CartCouponService } from './services/cart-coupon-service.js';
 import type { CartConversionService } from './services/cart-conversion-service.js';
+import { lineVariantCodes } from './services/cart-line-variants.js';
 import type { CartPricingRecompute, RecomputeRefusal } from './services/cart-pricing-recompute.js';
 import type { CartBuyingForService } from './services/cart-buying-for.js';
 
@@ -599,6 +601,10 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
       await withBasketOrderRules(deps.catalogAvailability, [...products, ...quoteLineProducts], actor.salesChannelId),
     );
 
+    // Issue #3558 — a line stored before a variant was asked for, or whose variant was deleted,
+    // stays and says so; placement refuses it.
+    const variantCodes = await lineVariantCodes(deps.catalogProducts, items, records);
+
     // Feature 027 §R5 — re-pricing on read (FR-008), through the chain
     // placement charges by (issue #168): the agreed price, the price list, the
     // Product's own price, and a refusal for a line placement would refuse.
@@ -716,6 +722,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
             }
           : null,
         buyingForReset,
+        variantCodes,
       ),
     );
   }
@@ -1160,6 +1167,8 @@ function serializeCart(
   buyingFor: CartFullPayload['buyingFor'] = null,
   /** FR-116 — set on the one read that dropped the context. */
   buyingForReset: CartFullPayload['buyingForReset'] = null,
+  /** Issue #3558 — the lines that name no variant, or one that is gone. */
+  variantCodes: ReadonlyMap<string, LineVariantCode> = new Map(),
 ): CartFullPayload {
   let currency = items[0]?.currency ?? 'PLN';
   // Each line at the price it is shown at, for the subtotal (issue #417: exact).
@@ -1188,6 +1197,7 @@ function serializeCart(
     const meta = productMeta.get(it.productId) ?? null;
     const minimum = minimumViews?.get(it.id) ?? null;
     const refusal = pricingRefusals?.get(it.id);
+    const variantCode = variantCodes.get(it.id);
     // Feature 043 — append the packaging-unit name to the display name when the
     // line was added as a packaging unit (e.g. "<name> (Paleta)").
     const packagingUnitName = it.packagingUnitName ?? null;
@@ -1203,7 +1213,7 @@ function serializeCart(
       quantity: it.quantity,
       unitPrice: { amount: unitPriceAmount, currency: lineCurrency },
       lineTotal: { amount: cartLineAmount(recomputed ? recomputed.amount : it.unitPrice, it.quantity), currency: lineCurrency },
-      unavailable: (minimum?.unavailable ?? false) || refusal !== undefined,
+      unavailable: (minimum?.unavailable ?? false) || refusal !== undefined || variantCode !== undefined,
       // FR-037 — a line whose product record is gone, in the vocabulary the
       // storefront already renders. Issue #168 — a line placement would refuse
       // reads the same way: sold on request only is `not_purchasable`, no
@@ -1211,9 +1221,15 @@ function serializeCart(
       unavailableReason:
         minimum?.unavailable || refusal === 'quote_only' || refusal === 'product_missing'
           ? ('not_purchasable' as const)
-          : refusal === 'unpriced'
-            ? ('no_price_in_customer_list' as const)
-            : null,
+          : variantCode !== undefined
+            ? it.quoteRequestId != null
+              ? ('awaiting_seller' as const)
+              : variantCode === 'PRODUCT_VARIANT_REQUIRED'
+                ? ('variant_required' as const)
+                : ('variant_unavailable' as const)
+            : refusal === 'unpriced'
+              ? ('no_price_in_customer_list' as const)
+              : null,
       ...(minimum
         ? { minOrderQuantity: minimum.minOrderQuantity, belowMinimum: minimum.belowMinimum }
         : {}),

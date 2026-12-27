@@ -16,7 +16,9 @@ import { LocalizedAnchor } from '../lib/i18n/localized-link';
  * Each variant shows:
  *   - the localized attribute combination (e.g. "M / Red")
  *   - SKU as small caption
- *   - a stock badge if set
+ *
+ * It says nothing about stock: the only figure it had was the variant row's own
+ * legacy number, not the inventory's (issue #3558).
  *
  * **Each variant's resolved price** (feature 160, FR-031), when the page
  * passes one: the price the cart will charge for that variant, resolved by the
@@ -31,7 +33,6 @@ interface Variant {
   id: string;
   sku: string;
   variantAttributeValues: Record<string, unknown>;
-  stockLevel?: number | null;
   /** Feature 160 — the variant's resolved unit price for this viewer; `null` when unpriced. */
   price?: { amount: string; currency: string } | null;
 }
@@ -51,8 +52,6 @@ export interface VariantPickerProps {
   labels: {
     heading: string;
     sku: string;
-    stockLevel: string;
-    outOfStock: string;
     selectThisVariant: string;
   };
 }
@@ -69,29 +68,21 @@ export function VariantPicker({
   if (variants.length === 0) return null;
 
   return (
-    <fieldset className="mt-6 rounded-md border border-line p-[16px]">
+    <fieldset id="variants" className="mt-6 rounded-md border border-line p-[16px]">
       <legend className="font-semibold">{labels.heading}</legend>
       <ul className="m-0 grid list-none gap-2 p-0">
         {variants.map((v) => {
           const isSelected = selectedSku === v.sku;
           const description = describeAttributeValues(v.variantAttributeValues);
-          const outOfStock = v.stockLevel != null && v.stockLevel <= 0;
           return (
             <li key={v.id}>
               <LocalizedAnchor
                 href={`/p/${productSlug}?variant=${encodeURIComponent(v.sku)}`}
                 aria-current={isSelected ? 'true' : undefined}
-                aria-disabled={outOfStock ? 'true' : undefined}
-                title={
-                  outOfStock
-                    ? labels.outOfStock
-                    : isSelected
-                      ? labels.selectThisVariant
-                      : undefined
-                }
-                className={`flex flex-col gap-1 p-[8px] text-inherit no-underline ${
+                title={isSelected ? labels.selectThisVariant : undefined}
+                className={`flex flex-col gap-1 bg-transparent p-[8px] text-inherit no-underline ${
                   isSelected ? 'border-2 border-current' : 'border border-line'
-                } ${outOfStock ? 'pointer-events-none bg-surface-alt' : 'bg-transparent'}`}
+                }`}
                 rel="nofollow"
               >
                 <span className={isSelected ? 'font-semibold' : 'font-normal'}>{description}</span>
@@ -105,11 +96,6 @@ export function VariantPicker({
                 ) : v.price ? (
                   <span data-testid={`variant-price-${v.sku}`} className="font-mono text-[0.875rem] font-semibold">
                     {formatMoney(Number(v.price.amount), v.price.currency, locale, { unitPrice: true })}
-                  </span>
-                ) : null}
-                {v.stockLevel != null ? (
-                  <span className="text-[0.875rem]">
-                    {outOfStock ? labels.outOfStock : `${labels.stockLevel}: ${v.stockLevel}`}
                   </span>
                 ) : null}
               </LocalizedAnchor>

@@ -70,6 +70,13 @@ export const commerce = defineMessages({
     'commerce.cart.line.unavailable.outOfStock': 'Out of stock.',
     'commerce.cart.line.unavailable.notPurchasable': 'No longer available.',
     'commerce.cart.line.unavailable.noPriceInCustomerList': 'Pricing unavailable for your account.',
+    'commerce.cart.line.unavailable.variantRequired':
+      'This product is sold in variants and this line has none. Choose a variant on the product page, then remove this line.',
+    'commerce.cart.line.unavailable.variantUnavailable':
+      'The chosen variant is no longer available. Choose another one on the product page, then remove this line.',
+    'commerce.cart.line.unavailable.awaitingSeller':
+      'The seller has to complete the quote this line comes from. Remove the line and order from the quote again once it is complete.',
+    'commerce.cart.line.unavailable.chooseVariant': 'Choose a variant',
     'commerce.cart.totals.subtotal.one': 'Subtotal ({count} item)',
     'commerce.cart.totals.subtotal.few': 'Subtotal ({count} items)',
     'commerce.cart.totals.subtotal.many': 'Subtotal ({count} items)',
@@ -99,6 +106,8 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.outOfStock': 'out of stock',
     'commerce.cart.dropped.reason.noPriceInCustomerList': 'no price available',
     'commerce.cart.dropped.reason.compositeProduct': 'it is a set, so add it from its product page',
+    'commerce.cart.dropped.reason.variantRequired': 'it is sold in variants, so choose one on its product page',
+    'commerce.cart.dropped.reason.variantUnavailable': 'the chosen variant is no longer available',
     'commerce.cart.dropped.reason.removedByConversion': 'skipped during conversion',
     // `specs/170-organization-roles/` — approval follows the member's role, and an approver is
     // anyone holding `carts.approve`, not only the administrator (FR-031, FR-032).
@@ -319,6 +328,12 @@ export const commerce = defineMessages({
     'commerce.error.CART_PRODUCT_UNPRICED': 'This product has no price, so it cannot be added to the cart.',
     'commerce.error.CART_PRODUCT_COMPOSITE':
       'This product is a set, so it cannot be added to the cart on its own. Open its product page, choose what it contains and add it there.',
+    'commerce.error.PRODUCT_VARIANT_REQUIRED':
+      'This product is sold in variants. Open its product page, choose a variant and add it from there.',
+    'commerce.error.PRODUCT_VARIANT_NOT_FOUND':
+      'The chosen variant is no longer available. Open the product page and choose another one.',
+    'commerce.error.QUOTE_AWAITING_SELLER':
+      'The seller has to complete this quote before you can order from it.',
     'commerce.error.CART_QUANTITY_INVALID': 'This quantity cannot be ordered. Change it and try again.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
@@ -466,6 +481,13 @@ export const commerce = defineMessages({
     'commerce.cart.line.unavailable.outOfStock': 'Brak na stanie.',
     'commerce.cart.line.unavailable.notPurchasable': 'Produkt nie jest już dostępny.',
     'commerce.cart.line.unavailable.noPriceInCustomerList': 'Brak ceny dla Twojego konta.',
+    'commerce.cart.line.unavailable.variantRequired':
+      'Ten produkt ma warianty, a w tej pozycji żadnego nie wybrano. Wybierz wariant na stronie produktu, a potem usuń tę pozycję.',
+    'commerce.cart.line.unavailable.variantUnavailable':
+      'Wybrany wariant nie jest już dostępny. Wybierz inny na stronie produktu, a potem usuń tę pozycję.',
+    'commerce.cart.line.unavailable.awaitingSeller':
+      'Sprzedawca musi uzupełnić ofertę, z której pochodzi ta pozycja. Usuń ją i zamów z oferty ponownie, gdy będzie kompletna.',
+    'commerce.cart.line.unavailable.chooseVariant': 'Wybierz wariant',
     'commerce.cart.totals.subtotal.one': 'Suma ({count} pozycja)',
     'commerce.cart.totals.subtotal.few': 'Suma ({count} pozycje)',
     'commerce.cart.totals.subtotal.many': 'Suma ({count} pozycji)',
@@ -494,6 +516,8 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.outOfStock': 'brak na stanie',
     'commerce.cart.dropped.reason.noPriceInCustomerList': 'brak ceny dla Twojego konta',
     'commerce.cart.dropped.reason.compositeProduct': 'to zestaw, dodaj go ze strony produktu',
+    'commerce.cart.dropped.reason.variantRequired': 'produkt ma warianty, wybierz jeden na jego stronie',
+    'commerce.cart.dropped.reason.variantUnavailable': 'wybrany wariant nie jest już dostępny',
     'commerce.cart.dropped.reason.removedByConversion': 'pominięto podczas konwersji',
     'commerce.cart.approval.pending': 'Twój koszyk oczekuje na akceptację w Twojej organizacji.',
     'commerce.cart.approval.approved': 'Twój koszyk został zaakceptowany i jest gotowy do realizacji.',
@@ -706,6 +730,12 @@ export const commerce = defineMessages({
     'commerce.error.CART_PRODUCT_UNPRICED': 'Ten produkt nie ma ceny, dlatego nie można dodać go do koszyka.',
     'commerce.error.CART_PRODUCT_COMPOSITE':
       'Ten produkt jest zestawem, dlatego nie można dodać do koszyka jego samego. Otwórz stronę produktu, wybierz zawartość zestawu i dodaj go stamtąd.',
+    'commerce.error.PRODUCT_VARIANT_REQUIRED':
+      'Ten produkt ma warianty. Otwórz jego stronę, wybierz wariant i dodaj go stamtąd.',
+    'commerce.error.PRODUCT_VARIANT_NOT_FOUND':
+      'Wybrany wariant nie jest już dostępny. Otwórz stronę produktu i wybierz inny.',
+    'commerce.error.QUOTE_AWAITING_SELLER':
+      'Sprzedawca musi uzupełnić tę ofertę, zanim złożysz z niej zamówienie.',
     'commerce.error.CART_QUANTITY_INVALID': 'Tej ilości nie można zamówić. Zmień ją i spróbuj ponownie.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',

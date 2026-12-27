@@ -120,6 +120,7 @@ function rig(
         return { eligibility, relation: eligibility === 'not_member' ? 'none' : account!.organizationId === ORG ? 'branch' : 'head_office' };
       }),
     },
+    catalogProducts: { findByIds: vi.fn(async () => []), listVariantsByProductIds: vi.fn(async () => []) },
     now: () => NOW,
     orderQuoteSource: { lockForSupersession: vi.fn(async () => ({ orderExists: false })) },
     log: { warn: vi.fn() },

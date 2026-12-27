@@ -25,6 +25,7 @@ import {
   unpricedLinesRefusal,
   type ApplyShareDeps,
 } from '../services/operator-quote-sharing.js';
+import { missingVariantRefusal, type QuoteLineVariantReads } from '../services/quote-line-variants.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import { payerFreezeRefusal } from '../services/party-rules.js';
 import { assertNotSuperseded } from '../services/superseded-guard.js';
@@ -45,7 +46,7 @@ import { makeSupersedeQuoteRequestCommand } from './supersede-command.js';
  * Not reversible: a share sends e-mail, which no undo can recall.
  *
  * The checks run in the contract's order and each refusal writes nothing:
- * visibility → already shared → status → version → unpriced lines → payer →
+ * visibility → already shared → status → version → unpriced lines → lines without a variant → payer →
  * customer. `specs/199-quote-request-parties/` T024: the payer must be picked
  * and still one of the branch's candidates, and the share fixes it (research
  * R-03); the customer may be a head-office account holding roll-up (R-05). The row is read `for update`, so concurrent shares serialise and
@@ -59,6 +60,8 @@ export interface ShareCommandDeps extends ApplyShareDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
   /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
   readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
+  /** Issue #3558 — the products and variants the quote's lines name. */
+  readonly catalogProducts: QuoteLineVariantReads;
   /** `specs/199-quote-request-parties/` — the branch's root and payer candidates now. */
   readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'>;
   /** Whether the ambient scope reaches every organisation. Injectable for the unit test only. */
@@ -170,8 +173,11 @@ export function makeShareQuoteRequestCommand(
       if (input.expectedVersion !== null && quote.version !== input.expectedVersion) {
         throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
       }
-      const unpriced = unpricedLinesRefusal(await loadArrangedQuoteLines(em, quote.id));
+      const arranged = await loadArrangedQuoteLines(em, quote.id);
+      const unpriced = unpricedLinesRefusal(arranged);
       if (unpriced) throw unpriced;
+      const variantMissing = await missingVariantRefusal(deps.catalogProducts, arranged);
+      if (variantMissing) throw variantMissing;
       const parties = await deps.partyCandidates.resolve(quote.organizationId, quote.salesChannelId ?? null);
       const payerRefusal = payerFreezeRefusal(
         quote.payerOrganizationId ?? null,

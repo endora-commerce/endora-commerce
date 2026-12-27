@@ -560,6 +560,12 @@ jest wśród nich.
 
 Bez uprawnienia `catalog:read` obie te opcje są nieaktywne i każda pokazuje podpowiedź.
 
+Pozycja produktu sprzedawanego w wariantach pyta o **wariant** i żaden nie jest wybrany z góry:
+**Utwórz zamówienie** pozostaje nieaktywne, dopóki każda taka pozycja go nie ma. Zamówienie wysłane
+bez wariantu — tutaj albo przez API — jest odrzucane z kodem `422 PRODUCT_VARIANT_REQUIRED`,
+a z wariantem, którego produkt nie ma, z kodem `422 PRODUCT_VARIANT_NOT_FOUND`, zanim cokolwiek
+zostanie zapisane.
+
 Każda pozycja pokazuje nazwę i SKU produktu, edytowalną ilość, cenę jednostkową, wartość pozycji
 i akcję usunięcia. Zmiana ilości, klienta, kanału sprzedaży, metody dostawy albo metody płatności
 ponownie wycenia pozycje przez `POST /api/v1/admin/orders/preview` (`orders:write`). Ilość, która

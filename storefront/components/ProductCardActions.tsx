@@ -20,7 +20,7 @@ import {
 import { cardAddToCartPayload, quoteAddQuantity } from '../lib/orderMinimum';
 import { productCardActionLabels, type CardActionState } from '../lib/buyActionLabels';
 import { useTranslator } from '../lib/i18n/translation-overrides';
-import { useLocalizedPath } from '../lib/i18n/localized-link';
+import { LocalizedAnchor, useLocalizedPath } from '../lib/i18n/localized-link';
 import { withModulePresence, type ModuleActionPresence } from '../lib/module-action-presence';
 
 /**
@@ -106,6 +106,11 @@ export function ProductCardActions(props: {
    * they were Polish literals whatever the page's language). Polish when absent, as before.
    */
   locale?: string | undefined;
+  /**
+   * Issue #3558 — a configurable product: basket, list and quote all need a variant, so the card
+   * leads to the product page to choose one instead of adding.
+   */
+  needsVariant?: boolean | undefined;
   /** Which action modules are present, resolved by the server page (issue #672). */
   presence: ModuleActionPresence;
 }): ReactNode {
@@ -230,6 +235,21 @@ export function ProductCardActions(props: {
     props.buyable,
   );
   if (!visible.cart && !visible.list && !visible.quote) return null;
+
+  if (props.needsVariant) {
+    const label = translate('card.chooseVariant');
+    return (
+      <div className="mt-[10px] flex flex-wrap gap-[6px]">
+        <LocalizedAnchor
+          href={`/p/${encodeURIComponent(props.productSlug)}#variants`}
+          className="btn btn--outline btn--sm"
+          aria-label={`${label}: ${props.productName}`}
+        >
+          {label}
+        </LocalizedAnchor>
+      </div>
+    );
+  }
 
   // Order: shopping list → quote → cart. Each action is an icon button (icons
   // consistent with the header) and reveals its label as a tooltip on hover.

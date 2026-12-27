@@ -72,6 +72,8 @@ answered an error makes one quote request, not two.
 | `PUT /api/v1/admin/quote-requests/:id/base-quote-choice` | admin | `{ onShare }` (`close` or `keep_open`): what sharing this draft does to its base quote. Optional `If-Match`. |
 | `POST /api/v1/admin/quote-requests/:id/share` | admin | Share an unshared quote with its customer — see *Unshared quotes and sharing*. Optional `If-Match`; optional body `confirmedBaseQuoteStatus` for a quote based on another one. |
 | `PATCH /api/v1/admin/quote-requests/:id` | admin | Modify a Pending or Created from admin RFQ → triggers customer re-acceptance (an unshared quote: nobody is told). |
+| `GET /api/v1/admin/quote-requests/:id/items/:itemId/variants` | admin | The variants an operator can set on a line — see *The variant of a line*. |
+| `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant` | admin | `{ variantId, expiresInDays? }`: set the variant of a line that has none, and optionally a later validity date. Optional `If-Match`. |
 | `POST /api/v1/admin/quote-requests/:id/approve` | admin | Approve a Pending RFQ whose every line has an agreed unit price. |
 | `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket` | admin | Seed the basket of the customer who owns an Approved RFQ at the agreed unit prices, replacing what it held, for that customer to check out. The basket is the one of the channel the request was raised on. The same rules as the customer's own conversion; audited as `quote_request.prepare_customer_basket`. |
 | `POST /api/v1/admin/quote-requests/:id/cancel` | admin | Cancel with optional reason. |
@@ -166,6 +168,7 @@ A share is refused, with nothing written and nobody told, when:
 | The quote is `Superseded` | `409 RFQ_SUPERSEDED` |
 | `If-Match` names an older version | `409 VERSION_CONFLICT` |
 | A line has no agreed unit price | `409 QUOTE_INCOMPLETE`; `details.code` is `share` and `details.lines` names each such line (`id`, `position`, `productName`, `variantLabel`, `groupName`) in display order |
+| A line of a product sold in variants names none, or one that was deleted | `409 QUOTE_LINE_VARIANT_MISSING`; `details.lines` names each such line in the same way |
 | The customer account no longer belongs to the quote's Organization, was deleted or anonymised, or is blocked | `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE`; `details.code` is `not_member`, `inactive` or `blocked` |
 | A module's hook refuses it | the hook's own status, code and `details` — see [Hookable action](#hookable-action) |
 | The share would close the quote's base quote, which the customer accepted after the confirmation showed another status | `409 RFQ_BASE_QUOTE_ACCEPTED`; `details.status` is the base quote's status — see [Quotes based on another one](#based-on-another-share) |
@@ -542,6 +545,48 @@ What this means in practice:
   existed cannot be converted into an order. Its lines can no longer be
   edited, so the way forward is `resubmit`, which raises a new request for the
   seller to price.
+
+## The variant of a line {#line-variant}
+
+A product sold in variants is quoted as one of them, so that the order made from
+the quote says what to ship.
+
+- **A customer's request** names the variant of every such line. A line without
+  one is refused with `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was
+  deleted or belongs to another product with `422 PRODUCT_VARIANT_NOT_FOUND`.
+- **An operator's line** may be saved without a variant, as it may be saved
+  without a price. Sharing the quote, approving it and preparing the customer's
+  basket are then refused with `409 QUOTE_LINE_VARIANT_MISSING`, which names the
+  lines.
+- **The detail screen marks such a line** *No variant* and offers **Set variant**.
+  It works on a quote that is `Pending`, `Created from admin` or `Approved`, a
+  shared one included: only the variant changes. The agreed price, the quantity,
+  the status and the revision stay, and the customer is not asked to accept
+  again. The change is audited as `quote_request.complete_line_variant` and
+  appears in the History, which the customer sees too. A line whose variant can
+  still be ordered answers `409 QUOTE_LINE_HAS_VARIANT`: another variant is a
+  change of the offer and goes through *Modify*.
+- **The customer** of a quote with such a line — one shared or accepted before
+  this rule, or one whose variant was deleted since — reads that the seller has
+  to complete the quote, and cannot order it until then
+  (`409 QUOTE_AWAITING_SELLER`). When the last missing variant is set, they are
+  told once, by e-mail (`quote_request_customer_variant_completed`), in the
+  notification centre and by push. A basket already filled from the quote keeps its line without a
+  variant; the customer orders from the quote again.
+- **The validity date can move with the variant**, because the customer waited
+  for the seller. The dialog shows the date and proposes a new one when it has
+  passed or is less than a week away: the store's default validity, else 14 days
+  from today. The operator confirms, changes or clears it. In the API it is the
+  optional `expiresInDays` (1 to 3650, counted from now). The date only moves to
+  a later one (`400 VALIDATION_FAILED` otherwise), a quote without a date gets
+  none, and the customer does not accept again. It is in the audit entry, in the
+  History and in the message. A quote left past its date still cannot be
+  ordered, so nobody is told then. A quote that is already `Expired` answers
+  `410 RFQ_EXPIRED`: the customer submits it again. A PDF sent earlier keeps the
+  old date; send it again if the customer needs it.
+
+Both detail replies carry `awaitingSeller` on the quote and `needsVariant` on
+each line.
 
 ## Validity date
 
@@ -1907,6 +1952,7 @@ There are two sides.
 | An operator saves a new offer (revision) | e-mail, centre entry, push | — |
 | An operator approves the request | e-mail, centre entry, push | — |
 | An operator cancels the request | e-mail, centre entry, push | — |
+| An operator sets the last missing variant of a quote the customer waits for | e-mail, centre entry, push | — |
 | An order completes the request | nothing — the order confirmation covers it | — |
 
 The buyer whose own action caused a change gets the **e-mail** as a
@@ -1923,7 +1969,7 @@ role change after the change was saved adds nobody.
 
 ### What each channel carries
 
-- **Buyer e-mail** — one of nine e-mails in the *Quote requests* group of
+- **Buyer e-mail** — one of ten e-mails in the *Quote requests* group of
   **E-mail templates**, in the recipient's language when the request's sales
   channel offers it, else in that channel's default language (for a request
   raised with no channel, the language on the account, else English). It names the request number
@@ -1962,7 +2008,7 @@ number and nothing more.
 
 ### The e-mails
 
-All eleven are switched on by default. Their subject and content are edited
+All twelve are switched on by default. Their subject and content are edited
 per language and sales channel, or each e-mail is switched off, under
 **E-mail templates**; each ships English and Polish defaults.
 
@@ -1977,6 +2023,7 @@ per language and sales channel, or each e-mail is switched off, under
 | `quote_request_customer_revised` | buyer side | an operator saves an offer awaiting the buyer |
 | `quote_request_customer_approved` | buyer side | an operator approves the request |
 | `quote_request_customer_canceled` | buyer side | an operator cancels the request |
+| `quote_request_customer_variant_completed` | buyer side | an operator sets the last missing variant of a quote the customer was waiting for |
 | `quote_request_operator_submitted` | operator side | a buyer submits a request |
 | `quote_request_operator_resubmitted` | operator side | a buyer re-submits a request |
 

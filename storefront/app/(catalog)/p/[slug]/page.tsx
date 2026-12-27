@@ -282,12 +282,18 @@ export default async function ProductPage({
 
   // The "Add to compare" toggle rides in the ProductBuyActions second row when
   // that row renders; otherwise it's shown on its own below the action zone.
-  const buyShowCart = !!price && !stock?.showNotifyButton && abilities.editCart;
+  // Issue #3558 — a configurable product is ordered, listed and quoted as one of its variants, so
+  // until one is chosen the page asks for it; with no variant left there is nothing to sell.
+  const notForSale = product.type === 'configurable' && product.variants.length === 0;
+  const variantToChoose = product.type === 'configurable' && !notForSale && selectedVariantId === null;
+  const buyShowCart = !!price && !stock?.showNotifyButton && abilities.editCart && !notForSale && !variantToChoose;
   const buyShowQuote = rfqSettings.showAddToQuoteOnPdp && abilities.requestQuote;
   const buyRowOffered = (!!price && abilities.editCart) || buyShowQuote;
   const buyActionsRendered =
     (product.type === 'simple' || product.type === 'configurable') &&
     !isQuoteOnly &&
+    !notForSale &&
+    !variantToChoose &&
     buyRowOffered &&
     (buyShowCart || buyShowQuote);
 
@@ -451,11 +457,23 @@ export default async function ProductPage({
               * - bundle → BundleConfigurator
               * - virtual → VirtualCta
               */}
-            {product.type === 'simple' || product.type === 'configurable' ? (
+            {notForSale ? (
+              <p className="m-0 text-[14px] text-fg-soft">{t('product.variants.noneForSale')}</p>
+            ) : variantToChoose ? (
+              <div className="flex flex-col items-start gap-3">
+                <p className="m-0 text-[14px] text-fg-soft">{t('product.variants.chooseFirst')}</p>
+                <a href="#variants" className="btn btn--dark btn--lg">
+                  {t('card.chooseVariant')}
+                </a>
+              </div>
+            ) : product.type === 'simple' || product.type === 'configurable' ? (
               isQuoteOnly ? (
                 abilities.requestQuote ? (
                   <QuoteRequestCta
                     productId={product.id}
+                    {...(selectedVariantId && selectedVariantSku
+                      ? { variantId: selectedVariantId, variantSku: selectedVariantSku }
+                      : {})}
                     productSlug={product.slug}
                     productName={product.name}
                     unitPrice={price ?? null}
@@ -491,6 +509,7 @@ export default async function ProductPage({
                       productName={product.name}
                       unitPrice={price ?? null}
                       {...(selectedVariantId ? { variantId: selectedVariantId } : {})}
+                      {...(selectedVariantId && selectedVariantSku ? { variantSku: selectedVariantSku } : {})}
                       showCart={buyShowCart}
                       showQuote={buyShowQuote}
                       packagingUnits={product.packagingUnits}
@@ -596,8 +615,6 @@ export default async function ProductPage({
               labels={{
                 heading: t('product.variants.heading'),
                 sku: t('product.variants.sku'),
-                stockLevel: t('product.variants.stockLevel'),
-                outOfStock: t('product.variants.outOfStock'),
                 selectThisVariant: t('product.variants.selectThisVariant'),
               }}
             />

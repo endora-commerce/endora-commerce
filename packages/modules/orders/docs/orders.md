@@ -594,6 +594,12 @@ one is among them.
 
 Both are disabled, each with a hint, for an operator without `catalog:read`.
 
+A line of a product sold in variants asks for the **variant**, and none is
+chosen in advance: **Create order** stays disabled until every such line has one.
+An order sent without it — here or through the API — is refused with
+`422 PRODUCT_VARIANT_REQUIRED`, and one with a variant the product does not have
+with `422 PRODUCT_VARIANT_NOT_FOUND`, before anything is written.
+
 Each line shows the product's name and SKU, an editable quantity, the unit
 price, the line total and a remove action. Changing a quantity, the customer,
 the sales channel, the delivery method or the payment method prices the lines

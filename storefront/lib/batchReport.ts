@@ -271,6 +271,7 @@ export function isConversionSkip(value: unknown): value is CarriedConversionSkip
       skip.reason === 'variant_unavailable' ||
       skip.reason === 'product_not_found' ||
       skip.reason === 'composite_product' ||
+      skip.reason === 'variant_required' ||
       skip.reason === 'below_minimum') &&
     (skip.minimum === undefined || Number.isInteger(skip.minimum))
   );

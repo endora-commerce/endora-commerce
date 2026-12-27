@@ -787,6 +787,8 @@ export const manifest = defineModuleManifest({
     { code: 'PRICE_SET_IN_PRICE_BOOKS' },
     { code: 'PRODUCT_ARCHIVED' },
     { code: 'PRODUCT_BELOW_MINIMUM_QUANTITY' },
+    { code: 'PRODUCT_VARIANT_NOT_FOUND' },
+    { code: 'PRODUCT_VARIANT_REQUIRED' },
     { code: 'PRODUCT_DELETE_BLOCKED' },
     { code: 'PRODUCT_FEED_CONFIRMATION_REQUIRED' },
     { code: 'PRODUCT_FEED_DISABLED' },

@@ -1329,8 +1329,18 @@ export type CustomerAddOrderCommentRequest = z.infer<typeof customerAddOrderComm
 export const reorderUnavailableItemSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema.nullable().optional(),
-  reason: z.enum(['discontinued', 'out_of_catalog_scope', 'out_of_stock', 'no_price', 'composite_product']),
+  reason: z.enum([
+    'discontinued',
+    'out_of_catalog_scope',
+    'out_of_stock',
+    'no_price',
+    'composite_product',
+    /** Issue #3558 — the earlier order names no variant, or one that is gone. */
+    'variant_required',
+    'variant_unavailable',
+  ]),
 });
+export type ReorderUnavailableReason = z.infer<typeof reorderUnavailableItemSchema>['reason'];
 
 export const customerReorderResponseSchema = z.object({
   cartId: uuidSchema,

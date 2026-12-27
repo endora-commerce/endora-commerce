@@ -66,6 +66,7 @@ import {
   useOrderSplitLineLabels,
 } from '../line-groups.js';
 import { orderTotalRows, type OrderAmounts } from '../order-total-rows.js';
+import { OrderLineVariantSelect } from '../components/OrderLineVariantSelect.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
 /**
@@ -84,6 +85,9 @@ interface ItemRow {
   sku: string;
   name: string;
   quantityInput: string;
+  /** Issue #3558 — sold in variants: the line cannot be ordered before one is chosen. */
+  needsVariant: boolean;
+  variantId: string | null;
 }
 
 /** The order's selectability rules for the picker and the quick search (Clarifications). */
@@ -148,6 +152,8 @@ function productLine(item: ProductBrowserItem, groupKey: string | null, key: str
     sku: item.sku,
     name: productDisplayName(item),
     quantityInput: '1',
+    needsVariant: item.type === 'configurable',
+    variantId: null,
   };
 }
 
@@ -914,9 +920,15 @@ export function OrderCreatePage(): ReactNode {
     const quantity = parsePositiveInt(it.quantityInput);
     return quantity === null ? [] : [{ row: it, quantity }];
   });
-  const pricingKey = JSON.stringify(pricedRows.map(({ row, quantity }) => ({ productId: row.productId, quantity })));
+  const pricingKey = JSON.stringify(
+    pricedRows.map(({ row, quantity }) => ({
+      productId: row.productId,
+      ...(row.variantId !== null ? { variantId: row.variantId } : {}),
+      quantity,
+    })),
+  );
   const validItems = useMemo(
-    () => JSON.parse(pricingKey) as Array<{ productId: string; quantity: number }>,
+    () => JSON.parse(pricingKey) as Array<{ productId: string; variantId?: string; quantity: number }>,
     [pricingKey],
   );
   const previewKey = JSON.stringify({ customerAccountId, salesChannelId, deliveryMethodId, paymentMethodId, pricingKey });
@@ -1017,6 +1029,8 @@ export function OrderCreatePage(): ReactNode {
   };
   const setQuantity = (key: string, quantityInput: string): void =>
     setItems((prev) => prev.map((row) => (row.key === key ? { ...row, quantityInput } : row)));
+  const setVariant = (key: string, variantId: string | null): void =>
+    setItems((prev) => prev.map((row) => (row.key === key ? { ...row, variantId } : row)));
   const removeLine = (key: string): void => setItems((prev) => prev.filter((row) => row.key !== key));
 
   // Per-line price lookup for the items table: the preview answers one line per
@@ -1043,6 +1057,7 @@ export function OrderCreatePage(): ReactNode {
   // What the preview's alert says: its failure, or the sentence of a refused preview.
   const previewMessage = previewError ?? (visibilityRefusal?.source === 'preview' ? visibilityRefusal.message : null);
   const allQuantitiesValid = validItems.length === items.length;
+  const allVariantsChosen = items.every((row) => !row.needsVariant || row.variantId !== null);
 
   // Every group needs a name before the order can be created (FR-002).
   const groupsNamed = groups.every((group) => group.name.trim() !== '');
@@ -1057,6 +1072,7 @@ export function OrderCreatePage(): ReactNode {
     addressComplete(billingChoice) &&
     items.length > 0 &&
     allQuantitiesValid &&
+    allVariantsChosen &&
     !hasUnavailable &&
     !refusedOnForm &&
     !previewLoading &&
@@ -1097,6 +1113,7 @@ export function OrderCreatePage(): ReactNode {
       groups.length > 0
         ? pricedRows.map(({ row, quantity }) => ({
             productId: row.productId,
+            ...(row.variantId !== null ? { variantId: row.variantId } : {}),
             quantity,
             groupKey: row.groupKey !== null && knownGroupKeys.has(row.groupKey) ? row.groupKey : null,
           }))
@@ -1484,6 +1501,16 @@ export function OrderCreatePage(): ReactNode {
                           {row.name}
                         </div>
                         <div className="font-mono text-xs text-muted-foreground">{row.sku}</div>
+                        {row.needsVariant ? (
+                          <OrderLineVariantSelect
+                            id={`${rowId}-variant`}
+                            productId={row.productId}
+                            productName={row.name}
+                            value={row.variantId}
+                            disabled={busy}
+                            onChange={(variantId): void => setVariant(row.key, variantId)}
+                          />
+                        ) : null}
                         {refused ? (
                           <p
                             id={`${rowId}-refused`}

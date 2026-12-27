@@ -158,6 +158,7 @@ import {
   availableOnly,
   quoteBoundProductIds,
 } from './placement-minimums.js';
+import { refuseLinesWithoutVariant } from './placement-variants.js';
 import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
@@ -2542,6 +2543,10 @@ export class OrderService {
           quoteSource.quoteRequest,
         );
         if (quoteCommitment !== null) throw quoteCommitmentEnded(quoteCommitment);
+
+        // Issue #3558 — the last word on a line's variant, for every way in and for lines stored
+        // before the ways in asked. A line sold at a quote's price is the seller's to complete.
+        await refuseLinesWithoutVariant(this.neighbours.catalogProductRead, items, productById);
 
         // `specs/182-related-payers/` — a named payer is vouched for inside this
         // transaction (FR-068: nothing is reserved or written before), and its billing

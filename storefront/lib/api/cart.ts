@@ -53,6 +53,9 @@ export interface CartItem {
     | 'out_of_stock'
     | 'not_purchasable'
     | 'no_price_in_customer_list'
+    | 'variant_required'
+    | 'variant_unavailable'
+    | 'awaiting_seller'
     | null;
   /** Feature 027 — display-ready name resolved against Accept-Language. */
   productName?: string | null;
@@ -121,7 +124,10 @@ export interface CartSummary {
       | 'removed_by_conversion'
       /** Feature 155 — the line would leave its product below a minimum. */
       | 'below_minimum'
-      | 'composite_product';
+      | 'composite_product'
+      /** Issue #3558 — a configurable product without a variant, or with one that is gone. */
+      | 'variant_required'
+      | 'variant_unavailable';
     /** Feature 155 — the minimum a `below_minimum` line missed. */
     minimum?: number;
   }>;

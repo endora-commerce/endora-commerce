@@ -144,7 +144,7 @@ function world(cartState: { status?: string; approvalStatus?: string } = {}) {
     cartAuditService,
     { can: async () => false, rolesHolding: async () => [] },
     {},
-    {},
+    { findByIds: async () => [], listVariantsByProductIds: async () => [] },
     {},
     {},
     commandBus,

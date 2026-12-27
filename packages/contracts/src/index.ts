@@ -17,6 +17,8 @@ export * from './scope-notice.js';
 export * from './catalog.js';
 // Feature 155 — the minimum-order rule (specs/155-catalog-order-constraints/).
 export * from './order-minimums.js';
+// Issue #3558 — the rule for the variant a line names.
+export * from './line-variants.js';
 // Issue #351 — the line quantity and line count bounds every line-carrying request shares.
 export * from './line-bounds.js';
 export * from './localized-name.js';

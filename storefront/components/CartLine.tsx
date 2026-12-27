@@ -46,7 +46,14 @@ export interface CartLineViewModel {
   taxRate?: number | null;
   lineGross?: { amount: number; currency: string } | null;
   unavailable?: boolean;
-  unavailableReason?: 'out_of_stock' | 'not_purchasable' | 'no_price_in_customer_list' | null;
+  unavailableReason?:
+    | 'out_of_stock'
+    | 'not_purchasable'
+    | 'no_price_in_customer_list'
+    | 'variant_required'
+    | 'variant_unavailable'
+    | 'awaiting_seller'
+    | null;
   /** Resolved + display-ready name; the parent looked it up. */
   productName: string;
   /** Optional SKU surfaced above the name. */
@@ -102,6 +109,9 @@ interface CartLineProps {
       out_of_stock: string;
       not_purchasable: string;
       no_price_in_customer_list: string;
+      variant_required: string;
+      variant_unavailable: string;
+      awaiting_seller: string;
     };
   };
 }
@@ -155,7 +165,16 @@ export function CartLine({
   const activeLocale = locale ?? 'en-US';
   // Feature 155 (FR-037) — the product record is gone: nothing about the line can be
   // changed or kept, so the only action left is to remove it.
-  const gone = line.unavailable === true && line.unavailableReason === 'not_purchasable';
+  // Issue #3558 — nor about a line whose product needs a variant it does not have: the buyer
+  // chooses one on the product page, which adds a new line, and removes this one.
+  const needsVariant =
+    line.unavailable === true &&
+    (line.unavailableReason === 'variant_required' || line.unavailableReason === 'variant_unavailable');
+  // On a line priced by a quote it is the seller who sets the variant, so nothing is offered here.
+  const gone =
+    needsVariant ||
+    (line.unavailable === true &&
+      (line.unavailableReason === 'not_purchasable' || line.unavailableReason === 'awaiting_seller'));
   // Feature 155 (FR-013) — the server's below-minimum verdict, worded beside the name.
   const belowText = gone ? null : belowMinimumText(line, activeLocale);
   const belowId = `cart-line-${line.id}-minimum`;
@@ -209,6 +228,14 @@ export function CartLine({
           <span className={`mt-[2px] text-[11px] ${gone ? 'font-semibold text-bad' : 'text-muted'}`}>
             {unavailableLabel}
           </span>
+        ) : null}
+        {needsVariant && line.productSlug ? (
+          <LocalizedAnchor
+            href={`/p/${encodeURIComponent(line.productSlug)}#variants`}
+            className="mt-[2px] w-fit text-[12px] font-medium text-accent-text underline underline-offset-2"
+          >
+            {tForLocale(activeLocale)('commerce.cart.line.unavailable.chooseVariant')}
+          </LocalizedAnchor>
         ) : null}
         {belowText ? (
           <div className="mt-[2px] flex flex-wrap items-center gap-x-2 gap-y-1">

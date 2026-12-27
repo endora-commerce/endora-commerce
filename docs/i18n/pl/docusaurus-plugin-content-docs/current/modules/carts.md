@@ -346,6 +346,15 @@ Pozycja koszyka jest zamawiana po zapisanej cenie `unit_price`, dlatego ta cena 
   taką pozycję, a lista zakupowa i ponowne zamówienie pomijają ją i wymieniają (`composite_product`).
   Pozycja z zaakceptowanej oferty oraz taka, która była w koszyku przed wprowadzeniem tej reguły,
   zostaje.
+- Produkt **sprzedawany w wariantach** (`configurable`) zamawia się jako jeden z jego wariantów.
+  Pozycja, która nie wskazuje wariantu, jest odrzucana na każdej drodze do koszyka z kodem
+  `422 PRODUCT_VARIANT_REQUIRED`, a pozycja z wariantem usuniętym albo należącym do innego produktu
+  z kodem `422 PRODUCT_VARIANT_NOT_FOUND` (`details.lines`). Produkt bez żadnego wariantu nie jest
+  w sprzedaży. Pozycja, która była w koszyku przed wprowadzeniem tej reguły albo której wariant
+  usunięto później, zostaje w nim i jest oznaczona (`unavailableReason` `variant_required` albo
+  `variant_unavailable`): kupujący wybiera wariant na stronie produktu i usuwa starą pozycję. Koszyk
+  nigdy sam nie wybiera wariantu. Przy pozycji z ceną z oferty powodem jest `awaiting_seller`:
+  wariant ustala sprzedawca w ofercie.
 - Pozycja wypełniona z zaakceptowanego zapytania ofertowego zachowuje uzgodnioną cenę tylko przy
   uzgodnionej ilości. Przy każdej innej ilości jest wyceniana z cenników, a po powrocie do
   uzgodnionej ilości odzyskuje uzgodnioną cenę.

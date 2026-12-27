@@ -8,6 +8,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { createMinimumVariant } from '../../helpers/order-minimum-fixture.js';
 
 
 /**
@@ -59,11 +60,12 @@ describe('POST /api/v1/cart/items — 200-line cap', () => {
     }
     await em.flush();
 
-    // 201st attempt — via the route, expect 422.
+    // 201st attempt — via the route, expect 422. A variant the product has: another one is refused as such.
+    const variantId = await createMinimumVariant(em, '00000000-0000-4000-8000-000000000101', `CAP-${randomUUID()}`);
     const overflow = await h.app.inject({
       method: 'POST',
       url: '/api/v1/cart/items',
-      payload: { productId: '00000000-0000-4000-8000-000000000101', variantId: randomUUID(), quantity: 1 },
+      payload: { productId: '00000000-0000-4000-8000-000000000101', variantId, quantity: 1 },
       cookies: { b2b_cart_anon: anonToken },
     });
     expect(overflow.statusCode).toBe(422);

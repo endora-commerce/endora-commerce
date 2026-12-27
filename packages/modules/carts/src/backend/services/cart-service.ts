@@ -12,6 +12,7 @@ import {
   type ProductAudience,
   isUuidShape,
   LINE_QUANTITY_MAX,
+  type CartSeedUnorderableLine,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -44,6 +45,7 @@ import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { droppedReasonOf, isCompositeProduct, refuseCompositeProduct } from './cart-composite-products.js';
+import { lineVariantCodes, refuseLineVariant } from './cart-line-variants.js';
 import { basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
 import type { CartRecomputeCache } from './cart-recompute-cache.js';
 import { discardWorkingBasketOn } from './working-basket.js';
@@ -1288,6 +1290,7 @@ export class CartService {
     if (!available.has(product.id)) throw notFound();
     // Issue #3376 — asked after the visibility: a set this shopper may not see is not found.
     refuseCompositeProduct(product);
+    await refuseLineVariant(this.catalogProducts, product, input.variantId);
 
     // Feature 043 — ordering by a packaging unit (e.g. a pallet): the line is
     // measured in base pieces (`baseQuantity × units`) and snapshots the unit
@@ -1799,8 +1802,8 @@ export class CartService {
     em: EntityManager,
     customer: CustomerContext,
     items: CartItem[],
-  ): Promise<Map<string, 'unpriced' | 'quote_only' | 'composite'>> {
-    const refused = new Map<string, 'unpriced' | 'quote_only' | 'composite'>();
+  ): Promise<Map<string, CartSeedUnorderableLine['reason']>> {
+    const refused = new Map<string, CartSeedUnorderableLine['reason']>();
     if (items.length === 0) return refused;
     // `specs/182-related-payers/` FR-111 — the lines take the price of the basket they now sit
     // in: a basket bought for a payer on its terms prices them for the payer (the sign-in merge
@@ -1839,6 +1842,7 @@ export class CartService {
           : [];
       }),
     );
+    const variantCodes = await lineVariantCodes(this.catalogProducts, items, products);
     for (const item of items) {
       const answer = answers.get(item.id);
       if (!answer) continue;
@@ -1846,6 +1850,9 @@ export class CartService {
       // Issue #3376 — a set without its products: a reorder leaves it out, whatever it costs.
       const product = productById.get(item.productId);
       if (product && isCompositeProduct(product)) refused.set(item.id, 'composite');
+      // Issue #3558 — nor is a variant chosen for the buyer.
+      const variantCode = variantCodes.get(item.id);
+      if (variantCode) refused.set(item.id, variantCode === 'PRODUCT_VARIANT_REQUIRED' ? 'variant_required' : 'variant_unavailable');
       if (!answer.ok) continue;
       item.unitPrice = answer.unitPrice;
       item.currency = answer.currency;

@@ -35,6 +35,8 @@ normalized to the same row model and validated against the catalog:
   per-row reason: `sku_missing`, `quantity_invalid`, `product_not_found`,
   `product_archived`, `malformed_row`, `variant_not_resolved`,
   `variant_ambiguous`, `row_limit_exceeded`, `below_minimum`) plus a `summary`.
+  A row with only the SKU of a product sold in variants is
+  `variant_not_resolved`: name the variant's SKU, or add its attribute columns.
   `product_archived` means the product is archived (the catalogue's Archive
   action), whatever its status; a product that is merely switched off for the
   buyer's channel answers `product_not_found`, like any product the buyer cannot
@@ -124,7 +126,9 @@ before anything else, for both targets and for buyer and operator alike.
   - `refused`: the product resolved but the cart would not take the line. The
     entry has `code`, the API error code: `CART_PRODUCT_QUOTE_ONLY`,
     `CART_PRODUCT_UNPRICED`, `CART_PRODUCT_COMPOSITE` (a bundle or a grouped
-    product), `CART_LINE_CAP_EXCEEDED` or
+    product), `PRODUCT_VARIANT_REQUIRED` or `PRODUCT_VARIANT_NOT_FOUND` (a
+    product sold in variants without one, or with a variant it does not have),
+    `CART_LINE_CAP_EXCEEDED` or
     `LINE_QUANTITY_EXCEEDED`.
 
   The response also has `addedCount`, the number of lines added, so

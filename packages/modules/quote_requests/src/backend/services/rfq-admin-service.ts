@@ -31,6 +31,7 @@ import {
   type AdminQuoteRequestPartyCandidatesQuery,
   type AdminQuoteRequestPartyCandidatesResponse,
   type OrderQuoteSourcePort,
+  type QuoteLineVariantOption,
   type RfqStatus,
   type BaseQuoteOnShare,
 } from '@endora-commerce/contracts';
@@ -49,6 +50,7 @@ import type {
 import {
   makeApproveQuoteRequestCommand,
   makeAssignQuoteRequestCommand,
+  makeCompleteLineVariantCommand,
   makeCancelQuoteRequestCommand,
   makeCreateOnBehalfCommand,
   makeModifyQuoteRequestCommand,
@@ -919,6 +921,43 @@ export class RfqAdminService {
     );
   }
 
+  /** Issue #3558 — the variants a line can be completed with: those of its product this operator may see. */
+  async lineVariantOptions(ctx: AdminContext, rfqId: string, itemId: string): Promise<QuoteLineVariantOption[]> {
+    const em = this.deps.emFactory();
+    const rfq = await this.findVisibleForAdmin(em, ctx, rfqId);
+    const line = isUuidShape(itemId) ? await em.findOne(QuoteRequestItem, { id: itemId, quoteRequestId: rfq.id }) : null;
+    if (!line) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request line not found.');
+    const variants = await this.deps.catalogProducts.listVariantsByProductIds([line.productId]);
+    const visible = await this.deps.productVisibility.visibleLines(
+      RfqAdminService.operatorOf(ctx),
+      variants.map((variant) => ({ productId: line.productId, variantId: variant.id })),
+    );
+    const labels = variantLabelDirectory(variants);
+    return variants
+      .filter((_, index) => visible[index])
+      .map((variant) => ({ id: variant.id, sku: variant.sku, label: labels.get(variant.id)! }));
+  }
+
+  /** Issue #3558 — the variant of a line that has none, without a new negotiation. */
+  async completeLineVariant(
+    ctx: AdminContext,
+    rfqId: string,
+    expectedVersion: number | null,
+    line: { itemId: string; variantId: string; expiresInDays?: number },
+  ): Promise<RfqDto> {
+    return this.#writeAnswered(
+      ctx,
+      'completeLineVariant',
+      makeCompleteLineVariantCommand(this.deps, {
+        quoteRequestId: rfqId,
+        operator: RfqAdminService.operatorOf(ctx),
+        expectedVersion,
+        ...line,
+      }),
+      { notifies: true },
+    );
+  }
+
   // -------------------------------------------------------------------------
   // Prepare the customer's basket (issue #170)
   // -------------------------------------------------------------------------
@@ -979,7 +1018,7 @@ export class RfqAdminService {
       makePrepareCustomerBasketCommand({
         quoteRequestId: rfq.id,
         customerAccountId: owner.customerAccountId,
-        seed: (within) => this.deps.rfqService.seedBasketFromApproved(within, rfq, owner),
+        seed: (within) => this.deps.rfqService.seedBasketFromApproved(within, rfq, owner, 'operator'),
       }),
       { notifies: false },
     );
@@ -1058,6 +1097,7 @@ export class RfqAdminService {
             notificationService: this.deps.notificationService,
             revisionService: this.deps.revisionService,
             partyCandidates: this.deps.partyCandidates,
+            catalogProducts: this.deps.catalogProducts,
             ...(this.deps.orderQuoteSource ? { orderQuoteSource: this.deps.orderQuoteSource } : {}),
             log: { warn: (context, message) => this.deps.log.warn(context, message) },
           },
@@ -1362,7 +1402,7 @@ export class RfqAdminService {
 }
 
 /** The operator's writes whose answer carries the "no fixed price" marker. */
-type AdminWriteOperation = 'createOnBehalf' | 'modify' | 'share' | 'approve' | 'cancel' | 'assign' | 'changeParties' | 'setBaseQuoteChoice';
+type AdminWriteOperation = 'createOnBehalf' | 'modify' | 'completeLineVariant' | 'share' | 'approve' | 'cancel' | 'assign' | 'changeParties' | 'setBaseQuoteChoice';
 
 /** What an operator's write answers once committed, beside what it wrote. */
 interface AnsweredWrite<R, A> {

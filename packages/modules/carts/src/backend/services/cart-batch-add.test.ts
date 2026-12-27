@@ -226,6 +226,8 @@ function rig(
     findById: vi.fn(options.findById ?? (async (id: string) => products.get(id) ?? null)),
     findPackagingUnitInProduct: async (productId: string, unitId: string) =>
       UNITS.find((u) => u.id === unitId && u.productId === productId) ?? null,
+    listVariantsByProductIds: async (ids: readonly string[]) =>
+      [RED, BLUE].filter(() => ids.includes(A)).map((id) => ({ id, parentProductId: A })),
     listPackagingUnitsByProductIds: vi.fn(async (ids: readonly string[]) =>
       UNITS.filter((u) => ids.includes(u.productId)),
     ),
@@ -704,7 +706,7 @@ describe('addItems — two passes with the cart (D1, FR-006a)', () => {
       ACTOR,
       [
         { productId: B, quantity: 1 },
-        { productId: A, quantity: 2 },
+        { productId: A, variantId: RED, quantity: 2 },
         { productId: UNKNOWN, quantity: 1 },
         { productId: B, quantity: 2 },
       ],
@@ -733,7 +735,7 @@ describe('addItems — the add step and the error modes', () => {
         [
           { productId: B, quantity: 1 },
           { productId: Q, quantity: 1 },
-          { productId: B, quantity: 1, variantId: RED },
+          { productId: A, quantity: 10, variantId: RED },
         ],
         { onLineError: 'throw' },
       ),
@@ -748,7 +750,7 @@ describe('addItems — the add step and the error modes', () => {
       [
         { productId: B, quantity: 1 },
         { productId: Q, quantity: 1 },
-        { productId: B, quantity: 1, variantId: RED },
+        { productId: A, quantity: 10, variantId: RED },
       ],
       { onLineError: 'report' },
     );
@@ -768,6 +770,25 @@ describe('addItems — the add step and the error modes', () => {
       },
       { index: 2, status: 'added' },
     ]);
+  });
+
+  it('a product sold in variants is refused without one, and so is a variant of another product (#3558)', async () => {
+    const r = rig({ carts: [existingCart()] });
+    const result = await r.service.addItems(
+      ACTOR,
+      [
+        { productId: A, quantity: 10 },
+        { productId: B, quantity: 1, variantId: RED },
+        { productId: B, quantity: 1 },
+      ],
+      { onLineError: 'report' },
+    );
+    expect(result.outcomes).toMatchObject([
+      { index: 0, status: 'failed', error: { status: 422, code: ERROR_CODES.PRODUCT_VARIANT_REQUIRED, details: { productId: A } } },
+      { index: 1, status: 'failed', error: { status: 422, code: ERROR_CODES.PRODUCT_VARIANT_NOT_FOUND, details: { variantId: RED } } },
+      { index: 2, status: 'added' },
+    ]);
+    expect(r.items.map((i) => i.productId)).toEqual([B]);
   });
 
   it('a switched-off catalogue is rethrown in either mode, never reported as a line', async () => {

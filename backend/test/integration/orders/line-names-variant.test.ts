@@ -1,0 +1,270 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
+import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-catalog.js';
+import {
+  SEED_ADDRESS_BILLING_ID,
+  SEED_ADDRESS_DELIVERY_ID,
+  SEED_DELIVERY_METHOD_ID,
+  SEED_PAYMENT_METHOD_ID,
+  topUpStock,
+} from '../../helpers/seed-commerce.js';
+import { StockLevel } from '../../helpers/package-entities.js';
+import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+
+/**
+ * Issue #3558 — a product sold in variants is ordered as one of them. Every way into a basket or an
+ * order refuses it without a variant, and refuses a variant that is another product's or was deleted.
+ */
+const CUSTOMER = { b2b_session: 'stub-customer-session' };
+const ADMIN = { b2b_session: 'stub-admin-session' };
+/** Sold in variants for the length of this file; the other product stays simple. */
+const SHIRT = SEED_PRODUCT_102_ID;
+const SIMPLE = SEED_PRODUCT_101_ID;
+
+const ONE_CLICK_ENABLED = 'quick_order.one_click_buy_enabled';
+
+const SENTENCE = {
+  en: /sold in variants/i,
+  pl: /wariant/i,
+} as const;
+
+describe('a line names the variant it orders (issue #3558)', () => {
+  let h: BackendServerHandle;
+  let channelId: string;
+  let typeBefore: string;
+  const red = randomUUID();
+  const ofAnother = randomUUID();
+
+  const sql = async <T>(statement: string, params: unknown[] = []): Promise<T[]> =>
+    (await h.em().getConnection().execute(statement, params)) as T[];
+  const setType = (type: string) => sql(`update "products" set "type" = ? where "id" = ?`, [type, SHIRT]);
+  const addVariant = (id: string, productId: string) =>
+    sql(
+      `insert into "product_variants" ("id", "parent_product_id", "sku", "created_at", "updated_at") values (?, ?, ?, now(), now())`,
+      [id, productId, `V-${id.slice(0, 8)}`],
+    );
+  const removeVariant = (id: string) => sql(`delete from "product_variants" where "id" = ?`, [id]);
+
+  const call = (method: 'GET' | 'POST', url: string, payload?: Record<string, unknown>, language: 'en' | 'pl' = 'en') =>
+    h.app.inject({
+      method,
+      url,
+      cookies: url.startsWith('/api/v1/admin') ? ADMIN : CUSTOMER,
+      headers: { 'accept-language': language },
+      ...(payload ? { payload } : {}),
+    });
+  const errorOf = (res: { json(): unknown }) => (res.json() as { error: { code: string; message: string; details?: unknown } }).error;
+
+  const basket = async () => {
+    const res = await call('GET', '/api/v1/cart');
+    expect(res.statusCode, res.body).toBe(200);
+    return (res.json() as { data: { items: Array<{ productId: string; variantId: string | null; unavailableReason?: string | null }> } }).data.items;
+  };
+
+  const checkout = {
+    deliveryMethodId: SEED_DELIVERY_METHOD_ID,
+    paymentMethodId: SEED_PAYMENT_METHOD_ID,
+    deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,
+    billingAddressId: SEED_ADDRESS_BILLING_ID,
+  };
+  const ordersCount = async () => Number((await sql<{ n: string }>(`select count(*) as n from "orders"`))[0]!.n);
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    channelId = await systemDefaultSalesChannelId(h.em());
+    typeBefore = (await sql<{ type: string }>(`select "type" from "products" where "id" = ?`, [SHIRT]))[0]!.type;
+    // The seed stocks one product; the reorder's first order needs the other one too.
+    const em = h.em();
+    em.create(StockLevel, { productId: SHIRT, warehouseId: '00000000-0000-4000-8000-00000000d017', onHand: 100, reserved: 0 });
+    await em.flush();
+    await topUpStock(em, [SIMPLE, SHIRT]);
+  }, 60_000);
+
+  beforeEach(async () => {
+    await sql(`update "carts" set "status" = 'completed' where "customer_account_id" = ? and "status" = 'active'`, [TEST_CUSTOMER_ID]);
+    await sql(`delete from "product_variants" where "id" in (?, ?)`, [red, ofAnother]);
+    await setType('configurable');
+    await addVariant(red, SHIRT);
+    await addVariant(ofAnother, SIMPLE);
+  });
+
+  afterAll(async () => {
+    await sql(`delete from "product_variants" where "id" in (?, ?)`, [red, ofAnother]);
+    await setType(typeBefore);
+    await teardownBackendServer(h);
+  });
+
+  it.each(['en', 'pl'] as const)('the basket refuses the product without a variant, in the buyer’s language (%s)', async (language) => {
+    const res = await call('POST', '/api/v1/cart/items', { productId: SHIRT, quantity: 1 }, language);
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res)).toMatchObject({ code: 'PRODUCT_VARIANT_REQUIRED', details: { productId: SHIRT } });
+    expect(errorOf(res).message).toMatch(SENTENCE[language]);
+    expect(await basket()).toEqual([]);
+  });
+
+  it('the basket refuses another product’s variant and an unknown one, and takes the product’s own', async () => {
+    for (const variantId of [ofAnother, randomUUID()]) {
+      const res = await call('POST', '/api/v1/cart/items', { productId: SHIRT, variantId, quantity: 1 });
+      expect(res.statusCode, res.body).toBe(422);
+      expect(errorOf(res)).toMatchObject({ code: 'PRODUCT_VARIANT_NOT_FOUND', details: { variantId } });
+    }
+    const own = await call('POST', '/api/v1/cart/items', { productId: SHIRT, variantId: red, quantity: 1 });
+    expect(own.statusCode, own.body).toBe(200);
+    expect(await basket()).toMatchObject([{ productId: SHIRT, variantId: red }]);
+  });
+
+  it('a product whose variants were all deleted is not for sale, by any variant or none', async () => {
+    await removeVariant(red);
+    expect(errorOf(await call('POST', '/api/v1/cart/items', { productId: SHIRT, quantity: 1 })).code).toBe('PRODUCT_VARIANT_REQUIRED');
+    expect(errorOf(await call('POST', '/api/v1/cart/items', { productId: SHIRT, variantId: red, quantity: 1 })).code).toBe('PRODUCT_VARIANT_NOT_FOUND');
+  });
+
+  it('quick order adds the other lines and reports the one without a variant', async () => {
+    const res = await call('POST', '/api/v1/quick-order/build', {
+      target: 'cart',
+      items: [
+        { productId: SHIRT, quantity: 1 },
+        { productId: SIMPLE, quantity: 1 },
+      ],
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((res.json() as { data: { rejected: unknown[] } }).data.rejected).toMatchObject([{ index: 0, code: 'PRODUCT_VARIANT_REQUIRED' }]);
+    expect((await basket()).map((line) => line.productId)).toEqual([SIMPLE]);
+  });
+
+  it('quick order to a quote request reports the line without a variant', async () => {
+    const res = await call('POST', '/api/v1/quick-order/build', { target: 'quote_request', items: [{ productId: SHIRT, quantity: 1 }] });
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res).code).toBe('PRODUCT_VARIANT_REQUIRED');
+  });
+
+  it('one-click buy refuses it and places nothing', async () => {
+    const [channel] = await sql<{ code: string }>(`select "code" from "sales_channels" where "id" = ?`, [channelId]);
+    await h.settings.adminService.setValueForSubset(ONE_CLICK_ENABLED, [channel!.code], true, null, { actorAdminUserId: null });
+    await h.settings.cache.invalidate(ONE_CLICK_ENABLED);
+    const saved = await h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/quick-order/preferences',
+      cookies: CUSTOMER,
+      payload: {
+        scope: 'customer',
+        scopeId: TEST_CUSTOMER_ID,
+        defaultPaymentMethodId: SEED_PAYMENT_METHOD_ID,
+        defaultDeliveryMethodId: SEED_DELIVERY_METHOD_ID,
+        defaultBillingAddressId: SEED_ADDRESS_BILLING_ID,
+        defaultShippingAddressId: SEED_ADDRESS_DELIVERY_ID,
+      },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const before = await ordersCount();
+    const res = await call('POST', '/api/v1/quick-order/one-click', { productId: SHIRT, quantity: 1 });
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res).code).toBe('PRODUCT_VARIANT_REQUIRED');
+    expect(await ordersCount()).toBe(before);
+  });
+
+  it('an order sent through the API names a variant by its SKU, not the product', async () => {
+    const key = await call('POST', '/api/v1/admin/api-keys', {
+      name: 'Variant intake',
+      scopes: ['orders:read', 'orders:write'],
+      binding: { organizationId: TEST_ORGANIZATION_ID, salesChannelId: channelId, customerAccountId: TEST_CUSTOMER_ID },
+    });
+    expect(key.statusCode, key.body).toBe(201);
+    const token = (key.json() as { data: { bearerToken: string } }).data.bearerToken;
+    const [product] = await sql<{ sku: string }>(`select "sku" from "products" where "id" = ?`, [SHIRT]);
+    const before = await ordersCount();
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/external/orders',
+      headers: { authorization: `Bearer ${token}`, 'idempotency-key': randomUUID() },
+      payload: { lines: [{ sku: product!.sku, quantity: 1 }], ...checkout },
+    });
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res).code).toBe('PRODUCT_VARIANT_REQUIRED');
+    expect(await ordersCount()).toBe(before);
+  });
+
+  it('a shopping list adds the other lines and says why it left this one out', async () => {
+    const list = await call('POST', '/api/v1/shopping-lists', { name: `Variants ${randomUUID().slice(0, 8)}` });
+    const listId = (list.json() as { data: { id: string } }).data.id;
+    // Stored while the product was still simple, as lists from before this rule are.
+    await setType('simple');
+    for (const productId of [SHIRT, SIMPLE]) {
+      expect((await call('POST', `/api/v1/shopping-lists/${listId}/items`, { productId, quantity: 1 })).statusCode).toBeLessThan(300);
+    }
+    await setType('configurable');
+    const res = await call('POST', `/api/v1/shopping-lists/${listId}/convert-to-cart`, {});
+    expect(res.statusCode, res.body).toBe(200);
+    expect((res.json() as { data: unknown }).data).toMatchObject({
+      added: 1,
+      skipped: [{ productId: SHIRT, reason: 'variant_required' }],
+    });
+    expect((await basket()).map((line) => line.productId)).toEqual([SIMPLE]);
+  });
+
+  describe('a basket line from before the rule', () => {
+    beforeEach(async () => {
+      await setType('simple');
+      expect((await call('POST', '/api/v1/cart/items', { productId: SHIRT, quantity: 1 })).statusCode).toBe(200);
+      await setType('configurable');
+    });
+
+    it('is shown with the reason, unchanged, and placement refuses it without writing an order', async () => {
+      expect(await basket()).toMatchObject([{ productId: SHIRT, variantId: null, unavailableReason: 'variant_required' }]);
+      const before = await ordersCount();
+      const placed = await call('POST', '/api/v1/orders', checkout);
+      expect(placed.statusCode, placed.body).toBe(422);
+      expect(errorOf(placed)).toMatchObject({ code: 'PRODUCT_VARIANT_REQUIRED', details: { productId: SHIRT } });
+      expect(await ordersCount()).toBe(before);
+      expect(await basket()).toHaveLength(1);
+    });
+
+    it('does not trap the basket: the buyer removes it and orders the rest', async () => {
+      expect((await call('POST', '/api/v1/cart/items', { productId: SIMPLE, quantity: 1 })).statusCode).toBe(200);
+      const res = await call('GET', '/api/v1/cart');
+      const line = (res.json() as { data: { items: Array<{ id: string; productId: string }> } }).data.items.find((i) => i.productId === SHIRT)!;
+      const removed = await h.app.inject({ method: 'DELETE', url: `/api/v1/cart/items/${line.id}`, cookies: CUSTOMER });
+      expect(removed.statusCode, removed.body).toBeLessThan(300);
+      const placed = await call('POST', '/api/v1/orders', checkout);
+      expect(placed.statusCode, placed.body).toBe(201);
+    });
+  });
+
+  it('a variant deleted while it lies in a basket is named as gone, and placement refuses it', async () => {
+    expect((await call('POST', '/api/v1/cart/items', { productId: SHIRT, variantId: red, quantity: 1 })).statusCode).toBe(200);
+    await removeVariant(red);
+    expect(await basket()).toMatchObject([{ variantId: red, unavailableReason: 'variant_unavailable' }]);
+    const placed = await call('POST', '/api/v1/orders', checkout);
+    expect(placed.statusCode, placed.body).toBe(422);
+    expect(errorOf(placed)).toMatchObject({ code: 'PRODUCT_VARIANT_NOT_FOUND', details: { variantId: red } });
+  });
+
+  it('an administrator’s order is refused without a variant, and nothing is written', async () => {
+    const before = await ordersCount();
+    const body = (items: unknown[]) => ({ customerAccountId: TEST_CUSTOMER_ID, salesChannelId: channelId, items, ...checkout });
+    const missing = await call('POST', '/api/v1/admin/orders', body([{ productId: SHIRT, quantity: 1 }]));
+    expect(missing.statusCode, missing.body).toBe(422);
+    expect(errorOf(missing)).toMatchObject({ code: 'PRODUCT_VARIANT_REQUIRED', details: { productId: SHIRT } });
+    const foreign = await call('POST', '/api/v1/admin/orders', body([{ productId: SHIRT, variantId: ofAnother, quantity: 1 }]));
+    expect(foreign.statusCode, foreign.body).toBe(422);
+    expect(errorOf(foreign).code).toBe('PRODUCT_VARIANT_NOT_FOUND');
+    expect(await ordersCount()).toBe(before);
+  });
+
+  it('a reorder of an old order leaves the line out and says why', async () => {
+    await setType('simple');
+    for (const productId of [SHIRT, SIMPLE]) {
+      expect((await call('POST', '/api/v1/cart/items', { productId, quantity: 1 })).statusCode).toBe(200);
+    }
+    const placed = await call('POST', '/api/v1/orders', checkout);
+    expect(placed.statusCode, placed.body).toBe(201);
+    const orderId = (placed.json() as { data: { id: string } }).data.id;
+    await setType('configurable');
+    const res = await call('POST', `/api/v1/orders/${orderId}/reorder`, {});
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    expect(JSON.stringify(res.json())).toContain('variant_required');
+    expect((await basket()).map((line) => line.productId)).toEqual([SIMPLE]);
+  });
+});

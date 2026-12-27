@@ -357,6 +357,16 @@ price for the line's **current** quantity:
   ship. Quick order reports the line, a shopping list and a reorder leave it out
   and name it (`composite_product`). A line from an accepted quote, and one that
   was in a cart before this rule, stay.
+- A product **sold in variants** (`configurable`) is ordered as one of its
+  variants. A line that names none is refused on every way into the cart with
+  `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was deleted or belongs to
+  another product with `422 PRODUCT_VARIANT_NOT_FOUND` (`details.lines`). A
+  product with no variants left is not for sale. A line that was in a cart
+  before this rule, or whose variant is deleted later, stays there and is marked
+  (`unavailableReason` `variant_required` or `variant_unavailable`): the buyer
+  chooses a variant on the product page and removes the old line. The cart never
+  picks a variant by itself. On a line priced by a quote the reason is
+  `awaiting_seller`: the seller sets the variant on the quote.
 - A line seeded from an accepted quote keeps the agreed price only while it
   holds the agreed quantity. At any other quantity it is priced from the price
   books, and it gets the agreed price back at the agreed quantity.
