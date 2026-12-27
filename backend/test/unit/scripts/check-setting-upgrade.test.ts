@@ -1,0 +1,171 @@
+/**
+ * Companion test of `check-setting-upgrade` (issue #3482): a shop on the last
+ * release has to start on this tree.
+ *
+ * What the check reports is held to what the boot refuses in
+ * `test/unit/settings/manifest-reconciler.test.ts`, over the same cases.
+ */
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { compareSettingSurfaces } from '../../../scripts/lib/setting-upgrade.js';
+import {
+  createSettingCheckout,
+  declaring,
+  SETTING_UPGRADE_CASES,
+  settingUpgradeFindings,
+  type SettingCheckout,
+} from '../../helpers/setting-upgrade-fixture.js';
+
+const BACKEND = fileURLToPath(new URL('../../../', import.meta.url));
+const TIMEOUT = 60_000;
+
+let checkout: SettingCheckout | undefined;
+afterEach(() => {
+  checkout?.dispose();
+  checkout = undefined;
+});
+
+function run(target: SettingCheckout, ...args: string[]): { status: number | null; output: string } {
+  const result = spawnSync(
+    'pnpm',
+    ['exec', 'tsx', 'scripts/check-setting-upgrade.ts', '--root', target.root, ...args],
+    { cwd: BACKEND, encoding: 'utf8' },
+  );
+  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+}
+
+/** A checkout whose first commit is release v0.1.0 and whose working tree is `head`. */
+function released(base: Parameters<typeof createSettingCheckout>[0]): SettingCheckout {
+  const target = createSettingCheckout(base);
+  checkout = target;
+  target.git('init', '--quiet');
+  target.git('add', '-A');
+  target.git('commit', '--quiet', '-m', 'release');
+  target.git('tag', 'v0.1.0');
+  return target;
+}
+
+describe('check-setting-upgrade — what it reports', () => {
+  for (const { name, base, head, expected } of SETTING_UPGRADE_CASES) {
+    it(`${expected ?? 'nothing'}: ${name}`, () => {
+      const findings = compareSettingSurfaces(base, head);
+      expect(findings.map((finding) => finding.kind)).toEqual(expected === null ? [] : [expected]);
+    });
+  }
+
+  it('names the value to add and the module to add it to', () => {
+    const [finding] = compareSettingSurfaces(declaring(), declaring({ defaultValue: '' }));
+    expect(finding?.subject).toBe('probe.zone');
+    expect(finding?.message).toContain('"Europe/Warsaw"');
+    expect(finding?.message).toContain('`previousDefaultValues` in the manifest of `probe`');
+  });
+
+  it('refuses to forget a default the last release still accepted', () => {
+    // A shop that skipped the last release holds the older value.
+    const base = declaring({ defaultValue: 'B', previousDefaultValues: ['A'] });
+    const kinds = (previousDefaultValues: string[]): string[] =>
+      compareSettingSurfaces(base, declaring({ defaultValue: 'C', previousDefaultValues })).map(({ kind }) => kind);
+    expect(kinds(['B'])).toEqual(['default-changed-without-previous']);
+    expect(kinds(['A', 'B'])).toEqual([]);
+  });
+
+  it('reads declarations by evaluating them, in the tree they belong to', () => {
+    expect(settingUpgradeFindings(declaring(), declaring({ defaultValue: '' }))).toHaveLength(1);
+    expect(settingUpgradeFindings(declaring(), declaring())).toEqual([]);
+  }, TIMEOUT);
+});
+
+describe('check-setting-upgrade — over a checkout with a release tag', () => {
+  it('exits 1 on a default the release does not know, and 0 once it is named', () => {
+    const target = released(declaring());
+    target.declare(declaring({ defaultValue: '' }));
+    const refused = run(target);
+    expect(refused.status, refused.output).toBe(1);
+    expect(refused.output).toContain('[default-changed-without-previous] probe.zone');
+    expect(refused.output).toContain('base=v0.1.0');
+
+    target.declare(declaring({ defaultValue: '', previousDefaultValues: ['Europe/Warsaw'] }));
+    const passed = run(target);
+    expect(passed.status, passed.output).toBe(0);
+    expect(passed.output).toContain('read: files=1 sites=1 sources=manifest-index:1/1');
+    expect(passed.output).toContain('violations=0');
+  }, TIMEOUT);
+
+  it('reads the settings a module declares beside its manifest', () => {
+    const activity = (defaultValue: number): string =>
+      `export const recentActivity = { settings: [${JSON.stringify({ code: 'probe.days', name: 'Days', valueType: 'number', defaultValue })}] };\n`;
+    const manifestOf = (defaultValue: number): string =>
+      `export const manifest = { id: 'probe', settings: ${JSON.stringify(declaring()[0])} };\n${activity(defaultValue)}`;
+    const target = createSettingCheckout(declaring());
+    checkout = target;
+    target.write('packages/modules/probe/src/manifest.ts', manifestOf(7));
+    target.git('init', '--quiet');
+    target.git('add', '-A');
+    target.git('commit', '--quiet', '-m', 'release');
+    target.git('tag', 'v0.1.0');
+    target.write('packages/modules/probe/src/manifest.ts', manifestOf(14));
+    const result = run(target);
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain('probe.days');
+  }, TIMEOUT);
+});
+
+describe('check-setting-upgrade — it never passes over what it did not read', () => {
+  it('exits 2 without a release tag, as in a shallow clone', () => {
+    const target = released(declaring());
+    target.git('tag', '-d', 'v0.1.0');
+    const result = run(target);
+    expect(result.status, result.output).toBe(2);
+    expect(result.output).toContain('no `v*` release tag is reachable from HEAD');
+    expect(result.output).toContain('`--base`');
+  }, TIMEOUT);
+
+  it('exits 2 on a registered module whose manifest is not there', () => {
+    const target = released(declaring());
+    target.write(
+      'backend/src/manifest-index.generated.ts',
+      "import { manifest as manifest0 } from '@endora-commerce/mod-probe';\n" +
+        "import { manifest as manifest1 } from '@endora-commerce/mod-gone';\n",
+    );
+    const result = run(target);
+    expect(result.status, result.output).toBe(2);
+    expect(result.output).toContain('produced none for 1 of the 2 registered modules');
+    expect(result.output).toContain('@endora-commerce/mod-gone');
+  }, TIMEOUT);
+
+  it('exits 2 on an index that registers nothing', () => {
+    const target = released(declaring());
+    target.write('backend/src/manifest-index.generated.ts', '');
+    const result = run(target);
+    expect(result.status, result.output).toBe(2);
+    expect(result.output).toContain('the manifest index registers no module');
+  }, TIMEOUT);
+
+  it('exits 2 on a manifest that does not evaluate, and names it', () => {
+    const target = released(declaring());
+    target.write('packages/modules/probe/src/manifest.ts', "import './gone.js';\nexport const manifest = {};\n");
+    const result = run(target);
+    expect(result.status, result.output).toBe(2);
+    expect(result.output).toContain('packages/modules/probe/src/manifest.ts');
+  }, TIMEOUT);
+
+  it('exits 2 on a release that holds no manifest to read', () => {
+    const target = released(declaring());
+    target.git('rm', '--quiet', '--cached', 'packages/modules/probe/src/manifest.ts');
+    target.git('commit', '--quiet', '-m', 'release without its manifest');
+    target.git('tag', 'v0.2.0');
+    const result = run(target);
+    expect(result.status, result.output).toBe(2);
+    expect(result.output).toContain('@endora-commerce/mod-probe');
+  }, TIMEOUT);
+
+  it('exits 2 on `--base` with no value or one that does not resolve', () => {
+    const target = released(declaring());
+    expect(run(target, '--base').status).toBe(2);
+    const missing = run(target, '--base', 'v9.9.9');
+    expect(missing.status, missing.output).toBe(2);
+    expect(missing.output).toContain('`--base v9.9.9` does not resolve to a commit');
+  }, TIMEOUT);
+});

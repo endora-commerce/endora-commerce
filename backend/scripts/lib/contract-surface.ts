@@ -1825,6 +1825,11 @@ export function readContractTree(root: string): ContractTree {
 export function resolveContractBase(
   repoRoot: string,
   override: string | undefined,
+  /** How the caller's refusal names its override flag and what goes uncompared. */
+  asked: { readonly flag: string; readonly subject: string } = {
+    flag: '--contract-base',
+    subject: 'the contract surface has',
+  },
 ): { readonly ref: string; readonly tag: string } | ContractSurfaceRefusal {
   const git = (args: readonly string[]): string | null => {
     try {
@@ -1835,11 +1840,11 @@ export function resolveContractBase(
   };
   if (override !== undefined) {
     if (git(['rev-parse', '--verify', '--quiet', `${override}^{commit}`]) === null) {
-      return { reason: `\`--contract-base ${override}\` does not resolve to a commit` };
+      return { reason: `\`${asked.flag} ${override}\` does not resolve to a commit` };
     }
     const tag = versionOfTag(override) !== null ? override : git(['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', override]);
     if (tag === null || versionOfTag(tag) === null) {
-      return { reason: `no \`v*\` release tag is reachable from \`--contract-base ${override}\`` };
+      return { reason: `no \`v*\` release tag is reachable from \`${asked.flag} ${override}\`` };
     }
     return { ref: override, tag };
   }
@@ -1847,8 +1852,8 @@ export function resolveContractBase(
   if (tag === null || versionOfTag(tag) === null) {
     return {
       reason:
-        'no `v*` release tag is reachable from HEAD (a shallow clone has none) and no `--contract-base` was given — ' +
-        'the contract surface has nothing to be compared against',
+        `no \`v*\` release tag is reachable from HEAD (a shallow clone has none) and no \`${asked.flag}\` was given — ` +
+        `${asked.subject} nothing to be compared against`,
     };
   }
   return { ref: tag, tag };

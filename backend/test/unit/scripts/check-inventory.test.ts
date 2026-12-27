@@ -435,6 +435,7 @@ import {
   type BranchOptions as ReleaseIntentBranch,
   type FileMap as ReleaseIntentFiles,
 } from '../../helpers/release-intent-check-fixture.js';
+import { SETTING_UPGRADE_CASES, settingUpgradeFindings } from '../../helpers/setting-upgrade-fixture.js';
 
 /**
  * The inventory of static checks, and the two properties none of them had
@@ -588,7 +589,7 @@ interface CheckEntry extends ProvenCheck {
   /** The package script that runs it, or `null` when it is only invoked directly. */
   readonly npmScript: string | null;
   /** Which CI job runs it. `none` is a statement, not an oversight — say why. */
-  readonly job: 'quality' | 'quality:static' | 'none';
+  readonly job: 'quality' | 'quality:static' | 'release:changeset' | 'none';
   /** Where the shapes it refuses are enumerated in detail. */
   readonly companionTest: string;
   readonly vacuousGuard: VacuousGuard;
@@ -7045,6 +7046,35 @@ const CHECKS: readonly CheckEntry[] = [
     },
   },
   {
+    // Issue #3482. The boot reconciles every declared setting with its stored
+    // row and throws on four changes, and a fresh database has no stored row:
+    // the suites, the boot gate and every new instance pass over a tree on which
+    // an upgraded shop does not start. The base is the last release tag, so the
+    // check runs where a full fetch already is.
+    script: 'backend/scripts/check-setting-upgrade.ts',
+    npmScript: 'check:setting-upgrade',
+    job: 'release:changeset',
+    companionTest: 'backend/test/unit/scripts/check-setting-upgrade.test.ts',
+    vacuousGuard: 'exit-2',
+    // Recorded over `--base HEAD`, which reads the same tree without a tag: the
+    // unit job's clone has none.
+    readSize: 'reported',
+    residueGuard: 'deferred-shared-proof',
+    // Each proof writes two checkouts and reads them as a run does. Which of
+    // them the boot refuses is asked of the reconciler in its own test.
+    red: Object.fromEntries(
+      SETTING_UPGRADE_CASES.filter(({ expected }) => expected !== null).map(
+        ({ name, base, head, expected }) => [
+          name,
+          top(
+            () =>
+              settingUpgradeFindings(base, head).filter(({ kind }) => kind === expected).length,
+          ),
+        ],
+      ),
+    ),
+  },
+  {
     // Three spellings of one act, and each is a separate detector: the ORM
     // filter left empty, a `truncate`, and a `delete from` with no `where`. A
     // proof per spelling, because a check that kept seeing `nativeDelete(X, {})`
@@ -13264,6 +13294,9 @@ describe('every red proof enters at the top of the analysis', () => {
       // one. A single proof over a literal at the construction site would go
       // green over the very tree that took `master` down.
       'backend/scripts/check-queue-names.ts': 4,
+      // The four changes the boot refuses, and the default change twice: with
+      // no `previousDefaultValues`, and with a list that names another value.
+      'backend/scripts/check-setting-upgrade.ts': 5,
       // One per rebuild shape. `binding-owner-mismatch` is proven in the
       // companion test, where the owner map it reads is built.
       'backend/scripts/check-extensible-tables.ts': 5,
@@ -13479,6 +13512,18 @@ const DEFERRED_SHARED_PROOFS: Readonly<
       'same staging `check:divergence` waits for — or a registered module ships a renderer ' +
       'layer, at which point the split tree answers 0 and the check joins `CHECKS` in ' +
       '`moved-module-tree.test.ts` as `derived-population`.',
+  },
+  'backend/scripts/check-setting-upgrade.ts': {
+    reason:
+      'it compares the module tree with a release read out of git, and the shared fixture is a ' +
+      'staged directory with no repository and no tag. Over the split tree, the one that has to ' +
+      'answer 0, the run would exit 2 on the missing tag, as it does over the moved one on the ' +
+      'missing modules. Its own companion test proves the module floor over a checkout with a ' +
+      'tag: a registered module whose manifest is not there exits 2 and is named.',
+    retiredBy:
+      'the shared fixture commits what it stages, at which point `--base HEAD` answers 0 over the ' +
+      'split tree and the check joins `CHECKS` in `moved-module-tree.test.ts` as ' +
+      '`derived-population`.',
   },
   'backend/scripts/check-divergence.ts': {
     reason:
@@ -13741,6 +13786,7 @@ describe('the inventory agrees with the CI jobs', () => {
 
   const qualityBlock = jobCommands('quality');
   const staticBlock = jobCommands('quality:static');
+  const releaseBlock = jobCommands('release:changeset');
 
   const mentions = (block: string, check: CheckEntry): boolean => {
     const basename = check.script.slice(check.script.lastIndexOf('/') + 1);
@@ -13756,6 +13802,10 @@ describe('the inventory agrees with the CI jobs', () => {
     it(`${check.script} runs in ${check.job}`, () => {
       expect(mentions(qualityBlock, check), 'quality job').toBe(check.job === 'quality');
       expect(mentions(staticBlock, check), 'quality:static job').toBe(check.job === 'quality:static');
+      // One way only: `check:release-intent` runs a second mode there beside its own job.
+      if (check.job === 'release:changeset') {
+        expect(mentions(releaseBlock, check), 'release:changeset job').toBe(true);
+      }
     });
   }
 });
