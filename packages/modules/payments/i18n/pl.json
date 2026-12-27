@@ -12,6 +12,8 @@
   "errors.PAYMENT_REFUND_AMOUNT_CHANGED": "Zlecono już zwrot {recorded} {currency}, więc nie można go ponowić z kwotą {requested} {currency}. Ponów go z tą samą kwotą.",
   "settingGroups.payments.name": "Płatności",
   "settingLabels.payments.enabled.name": "Płatności włączone",
+  "settingLabels.payments.status_email_recipients.name": "Odbiorcy e-maili o płatności",
+  "settingLabels.payments.status_email_recipients.description": "Do 10 adresów, które dostają kopię każdego e-maila o płatności do klienta. Te osoby widzą w niej dane klienta.",
   "email.paymentStatus.paid": "opłacone",
   "email.paymentStatus.failed": "płatność nieudana",
   "transactionalEmails.payment_status_changed.name": "Zmiana statusu płatności",

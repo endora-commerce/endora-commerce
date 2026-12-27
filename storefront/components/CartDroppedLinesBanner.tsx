@@ -21,7 +21,8 @@ export type DroppedLineReason =
   | 'out_of_stock'
   | 'no_price_in_customer_list'
   | 'removed_by_conversion'
-  | 'below_minimum';
+  | 'below_minimum'
+  | 'composite_product';
 
 interface DroppedLine {
   productId: string;
@@ -40,6 +41,8 @@ interface CartDroppedLinesBannerProps {
     reasonNotPurchasable: string;
     reasonOutOfStock: string;
     reasonNoPriceInCustomerList: string;
+    /** Issue #3376 — a bundle or a grouped set. */
+    reasonCompositeProduct: string;
     reasonRemovedByConversion: string;
     /** Feature 155 — `droppedBelowMinimumReason(minimum, locale)` from `lib/batchReport`. */
     reasonBelowMinimum: (minimum: number | undefined) => string;
@@ -77,6 +80,8 @@ function labelFor(line: DroppedLine, strings: CartDroppedLinesBannerProps['strin
       return strings.reasonOutOfStock;
     case 'no_price_in_customer_list':
       return strings.reasonNoPriceInCustomerList;
+    case 'composite_product':
+      return strings.reasonCompositeProduct;
     case 'removed_by_conversion':
       return strings.reasonRemovedByConversion;
     case 'below_minimum':

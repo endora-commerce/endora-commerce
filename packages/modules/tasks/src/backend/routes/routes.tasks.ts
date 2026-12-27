@@ -11,6 +11,7 @@ import {
   TaskDocumentLookupQuerySchema,
   TaskListQuerySchema,
   TaskMentionableLookupQuerySchema,
+  TaskPersonLookupQuerySchema,
   TaskRecordLookupQuerySchema,
   TaskStatusChangeBodySchema,
   UpdateTaskBodySchema,
@@ -21,6 +22,7 @@ import type { TaskBoardCardFieldService } from '../services/board-card-field-ser
 import { lookupContexts } from '../services/context-lookup.js';
 import type { TaskDocumentLookupService } from '../services/document-lookup-service.js';
 import type { TaskMentionService } from '../services/mention-service.js';
+import type { TaskPersonLookupService } from '../services/person-lookup-service.js';
 import type { TaskRecordLinkService } from '../services/record-link-service.js';
 import type { TaskContextRegistry } from '../services/task-context-registry.js';
 import type { TaskHistoryService } from '../services/task-history-service.js';
@@ -31,6 +33,8 @@ export interface TaskRoutesDeps {
   historyService: TaskHistoryService;
   mentionService: TaskMentionService;
   documentLookupService: TaskDocumentLookupService;
+  /** Whom the list may be filtered by (issue #502). */
+  personLookupService: Pick<TaskPersonLookupService, 'people'>;
   /** The link picker's source (R-16). */
   recordLinkService: Pick<TaskRecordLinkService, 'records'>;
   /** The Project/Stage picker's source: each present context owner's descriptor. */
@@ -114,6 +118,14 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRoutesD
   // Who a text of a Task may mention (admin-api §3): somebody who may see it.
   app.get(`${API}/lookups/mentionable`, { preHandler: requireAdmin('tasks:read') }, async (request) => ({
     data: await mentionService.mentionable(TaskMentionableLookupQuerySchema.parse(request.query ?? {})),
+  }));
+
+  // Whom the list may be filtered by (issue #502): names and ids only, for anybody who reads the list.
+  app.get(`${API}/lookups/people`, { preHandler: requireAdmin('tasks:read') }, async (request) => ({
+    data: await deps.personLookupService.people(
+      TaskPersonLookupQuerySchema.parse(request.query ?? {}),
+      await request.responseLanguage(),
+    ),
   }));
 
   // What a text of a Task may refer to after `@@` (admin-api §3): `tasks:write`,

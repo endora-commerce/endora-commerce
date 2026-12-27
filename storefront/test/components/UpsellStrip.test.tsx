@@ -9,6 +9,7 @@ import { UpsellStrip, type UpsellLineViewModel } from '../../components/UpsellSt
 const STRINGS = {
   heading: 'You might also need',
   noPriceLabel: 'Price on request',
+  fromVariantsLabel: 'from, depending on the variant',
 };
 
 const ONE_UPSELL: UpsellLineViewModel = {
@@ -57,6 +58,13 @@ describe('UpsellStrip — SSR rendering', () => {
         .replace(/\u00a0/g, ' ');
     expect(show(0.08)).toContain('108,00 zł brutto');
     for (const none of [undefined, null]) expect(show(none)).toContain('100,00 zł netto');
+  });
+
+  it('says that the price is the lowest one only where the variants differ in price (#3195)', () => {
+    const show = (priceVariesByVariant?: boolean): string =>
+      renderToString(<UpsellStrip upsells={[{ ...ONE_UPSELL, priceVariesByVariant }]} strings={STRINGS} />);
+    expect(show(true)).toContain('from, depending on the variant');
+    expect(show()).not.toContain('from, depending on the variant');
   });
 
   it('falls back to noPriceLabel when an up-sell has no resolved price', () => {

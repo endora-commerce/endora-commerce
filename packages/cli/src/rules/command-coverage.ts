@@ -46,6 +46,9 @@
  * migration with no operator and no Command in scope** — a system-initiated
  * write recorded with a null actor (issue #2474): there is nobody to attribute
  * a Command to, so the reason says so where the row is written.
+ * The deployment's own `module:*` commands are of this kind: nobody is signed in,
+ * no Command Bus is composed, and migrations and hooks cannot share the one
+ * transaction a Command needs.
  *
  * And it is legitimate on **a refusal or access event with no data change
  * beyond session or last-used bookkeeping, recorded where it is decided**
@@ -322,8 +325,6 @@ const SQL_WRITE = /\b(insert\s+into|update\s+["`']?[a-z_]|delete\s+from|truncate
 const NON_SQL_WRITE_METHODS = new Set([
   'removeJobScheduler',
   'upsertJobScheduler',
-  'removeRepeatable',
-  'removeRepeatableByKey',
   'obliterate',
   'drain',
   'clean',

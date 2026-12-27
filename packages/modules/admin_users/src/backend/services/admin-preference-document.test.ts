@@ -8,8 +8,10 @@ import {
   importListPageSizes,
   mergeListPageSizes,
   mergeListViewModes,
+  mergePageBuilderSettingsPanel,
   readStoredListPageSizes,
   readStoredListViewModes,
+  readStoredPageBuilderSettingsPanel,
 } from './admin-preference-document.js';
 
 /**
@@ -52,6 +54,7 @@ describe('assemblePreferences', () => {
       listPageSizes: { orders: 50, returns: 7 },
       // `specs/165-task-management/` R-14: a key with no row reads as its default.
       listViewModes: {},
+      pageBuilderSettingsPanel: {},
     });
     expect(log.warn).not.toHaveBeenCalled();
   });
@@ -172,5 +175,24 @@ describe('listViewModes (PATCH per list)', () => {
       expect((error as HttpError).code).toBe(ERROR_CODES.VALIDATION_FAILED);
     }
     expect(() => assertListViewModesBound({ tasks: 'list' })).not.toThrow();
+  });
+});
+
+describe('pageBuilderSettingsPanel (issue #482)', () => {
+  it('reads a stored map as it is and anything else as empty', () => {
+    expect(readStoredPageBuilderSettingsPanel({ wide: 'closed' })).toEqual({ wide: 'closed' });
+    expect(readStoredPageBuilderSettingsPanel('0')).toEqual({});
+    expect(readStoredPageBuilderSettingsPanel(null)).toEqual({});
+  });
+
+  it('sets the class it is given, forgets one on `null`, and leaves the other alone', () => {
+    expect(mergePageBuilderSettingsPanel({ narrow: 'open' }, { wide: 'closed' })).toEqual({
+      narrow: 'open',
+      wide: 'closed',
+    });
+    expect(mergePageBuilderSettingsPanel({ narrow: 'open', wide: 'closed' }, { wide: null })).toEqual({
+      narrow: 'open',
+    });
+    expect(mergePageBuilderSettingsPanel({ wide: 'closed' }, { wide: undefined })).toEqual({ wide: 'closed' });
   });
 });

@@ -56,7 +56,7 @@ vi.mock('../../lib/api/shopping-lists', () => ({
   updateShoppingList: refuse,
 }));
 vi.mock('../../lib/api/catalog', () => ({
-  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt' }),
+  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt', variants: [] }),
 }));
 vi.mock('../../lib/actions/shoppingList', () => ({
   addToDefaultListAction: async () => ({ ok: true }),

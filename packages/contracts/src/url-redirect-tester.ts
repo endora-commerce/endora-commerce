@@ -111,14 +111,17 @@ export const urlRedirectSimulateOutcomeSchema = z.enum(URL_REDIRECT_SIMULATE_OUT
 
 /**
  * A live row's outcome (data-model.md §5). `pass` and `fail` are only for a row compared with an
- * expected address; without one it is `redirected` or `not_redirected`. A line that is no address is
- * an `error` with code {@link URL_REDIRECT_TEST_NOT_AN_ADDRESS}: nothing is requested for it.
+ * expected address: `pass` needs that address and a final status under 400. A row without one is
+ * `redirected`, `gone` (it ends in a 410) or `not_redirected`. A line that is no address is
+ * `not_an_address`, with that `errorCode` as well: nothing is requested for it.
  */
 export const URL_REDIRECT_LIVE_OUTCOMES = [
   'pass',
   'fail',
   'redirected',
+  'gone',
   'not_redirected',
+  'not_an_address',
   'loop',
   'too_many_hops',
   'left_allowed_hosts',
@@ -146,9 +149,13 @@ export const urlRedirectSimulatedRowSchema = z
     /** `410` when the chain ends with a rule answering "gone"; `null` when the storefront answers on its own. */
     finalStatus: z.number().int().nullable(),
     outcome: urlRedirectSimulateOutcomeSchema,
+    /** `ruleId`: the rule, or for a former key its owner redirects, the id of its read-only row in the rule list. */
     chain: z.array(z.object({ url: z.string(), status: z.number().int(), ruleId: z.string() }).strict()),
-    /** A product or blog former key that its owner redirects, when no rule answers the address. */
-    formerKey: z.object({ entityType: z.string() }).strict().nullable(),
+    /**
+     * The first product or blog former key on the way, and whether its owner redirects it now.
+     * `false`: `seo` is off, or the entity has no page in this language.
+     */
+    formerKey: z.object({ entityType: z.string(), redirects: z.boolean() }).strict().nullable(),
   })
   .strict();
 export type UrlRedirectSimulatedRow = z.infer<typeof urlRedirectSimulatedRowSchema>;

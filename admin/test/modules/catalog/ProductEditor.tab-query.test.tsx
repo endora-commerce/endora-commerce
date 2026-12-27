@@ -50,8 +50,8 @@ describe('the product editor opens on the tab its address names', () => {
     await waitFor(() => expect(media).toHaveAttribute('aria-selected', 'true'));
     await waitFor(() => expect(currentSearch(view).get('tab')).toBe('media'));
     const panel = screen.getByRole('tabpanel');
-    expect(within(panel).getByRole('heading', { name: new RegExp(en['productEditor.gallery.title']!) })).toBeInTheDocument();
-    expect(within(panel).getByRole('heading', { name: new RegExp(en['productEditor.attachments.title']!) })).toBeInTheDocument();
+    expect(await within(panel).findByRole('heading', { name: new RegExp(en['productEditor.gallery.title']!) })).toBeInTheDocument();
+    expect(await within(panel).findByRole('heading', { name: new RegExp(en['productEditor.attachments.title']!) })).toBeInTheDocument();
   });
 
   it('the scope bar link opens the drawer, and closing it drops ?scopeMap', async () => {

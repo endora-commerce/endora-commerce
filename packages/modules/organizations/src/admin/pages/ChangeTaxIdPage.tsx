@@ -23,7 +23,7 @@ export function ChangeTaxIdPage(): ReactNode {
   const pickerId = useId();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2>(1);
-  const [current, setCurrent] = useState<{ taxId: string | null } | null>(null);
+  const [current, setCurrent] = useState<{ taxId: string | null; country: string | null } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -32,9 +32,9 @@ export function ChangeTaxIdPage(): ReactNode {
     setCurrent(null);
     setLoadError(null);
     apiClient
-      .get<{ data: { taxId: string | null } }>(`/api/v1/admin/organizations/${organizationId}`)
+      .get<{ data: { taxId: string | null; registeredAddress?: { country?: string } | null } }>(`/api/v1/admin/organizations/${organizationId}`)
       .then((res) => {
-        if (live) setCurrent({ taxId: res.data.taxId ?? null });
+        if (live) setCurrent({ taxId: res.data.taxId ?? null, country: res.data.registeredAddress?.country ?? null });
       })
       .catch((err: unknown) => {
         if (live) setLoadError(err instanceof ApiError ? err.envelope.error.message : t('changeTaxId.page.loadError'));
@@ -95,6 +95,7 @@ export function ChangeTaxIdPage(): ReactNode {
             <ChangeTaxIdForm
               organizationId={organizationId!}
               currentTaxId={current.taxId}
+              registeredCountry={current.country}
               canValidate={canValidate}
               onCancel={(): void => setStep(1)}
               onChanged={(result): void => {

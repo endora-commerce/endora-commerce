@@ -17,6 +17,7 @@ import type {
   TranslateOptions,
 } from '@endora-commerce/contracts';
 import {
+  accountMessageLanguage,
   pickOperatorText,
   storefrontPagePathFor,
   translationLanguageOf,
@@ -444,9 +445,10 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
         const { rfq, record } = context;
         const account = await viewer(rfq, record.recipientId);
         if (!account || !account.email) return { status: 'skipped_no_recipient' };
-        // The request's channel decides the language (FR-021); without one, English.
+        // The recipient's language while the request's channel offers it, else that
+        // channel's default (FR-021, issue #3346).
         const channel = await channelOf(rfq);
-        const language = channel?.defaultLanguage || 'en-US';
+        const language = accountMessageLanguage(channel, account.preferredLanguage);
         const known = await facts(context, channel, language);
         const base = channel ? (await deps.storefrontUrl(channel.id))?.trim().replace(/\/+$/, '') ?? '' : '';
         // Issue #2003 — the request's page in the e-mail's language, under the
@@ -515,13 +517,14 @@ export function createChannelAdapters(deps: ChannelAdapterDeps): Record<Delivere
         // The centre's re-check: a push needs no e-mail address either.
         const account = await viewer(rfq, record.recipientId);
         if (!account) return { status: 'skipped_no_recipient' };
-        // The centre's sentence, rendered once in the channel's default language
-        // (matrix §2): the device shows it as it is. A request raised with no
-        // channel is pushed on the system default channel, so in its language.
+        // The centre's sentence, rendered once in the recipient's language as the
+        // e-mail is (matrix §2, issue #3346): the device shows it as it is. A request
+        // raised with no channel is pushed on the system default channel, so that
+        // channel's languages count.
         const channel = rfq.salesChannelId
           ? await deps.channels.getById(rfq.salesChannelId)
           : await deps.channels.getSystemDefault();
-        const language = pushLanguage(channel?.defaultLanguage);
+        const language = pushLanguage(accountMessageLanguage(channel, account.preferredLanguage));
         const text = quoteRequestCentreText(record.change, quoteRequestNumber(rfq));
         // Spec 206 (FR-008 c) — composed outside any request: worded for the
         // channel whose language it is pushed in.
