@@ -633,9 +633,13 @@ export function OrderDetail(): ReactNode {
           // slot stays empty: a primary that appears and then jumps into the
           // menu would break that rule and move a control under the pointer.
           const hasInvoice = invoices.some((inv) => inv.kind === 'invoice');
-          // Newest invoice first (the list is ordered issuedAt desc); only a
-          // fully rendered invoice exposes a downloadable PDF.
-          const readyPdf = invoices.find((inv) => inv.pdfReady);
+          // Newest document first (the list is ordered issuedAt desc); only a
+          // ready one exposes a downloadable PDF. Each kind has its own item, so
+          // *Invoice PDF* is never the proforma (issue #3448).
+          const pdfs = [
+            { document: invoices.find((inv) => inv.kind === 'invoice' && inv.pdfReady), label: t('orderDetail.invoicePdf') },
+            { document: invoices.find((inv) => inv.kind === 'proforma' && inv.pdfReady), label: tOrders('detail.proformaPdf') },
+          ];
           const busy = pendingAction !== null;
           // Issue #3448 — a proforma is asked for before the invoice, once, and not for a cancelled order.
           const offersProforma =
@@ -690,18 +694,16 @@ export function OrderDetail(): ReactNode {
                   {issueInvoiceLabel}
                 </RowActionMenuItem>
               ) : null}
-              {readyPdf ? (
-                <RowActionMenuItem asChild>
-                  <a
-                    href={`${apiBaseUrl}/api/v1/admin/invoices/${readyPdf.id}/pdf`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <FileDown aria-hidden="true" />
-                    {t('orderDetail.invoicePdf')}
-                  </a>
-                </RowActionMenuItem>
-              ) : null}
+              {pdfs.map(({ document, label }) =>
+                document ? (
+                  <RowActionMenuItem key={document.id} asChild>
+                    <a href={`${apiBaseUrl}/api/v1/admin/invoices/${document.id}/pdf`} target="_blank" rel="noreferrer">
+                      <FileDown aria-hidden="true" />
+                      {label}
+                    </a>
+                  </RowActionMenuItem>
+                ) : null,
+              )}
             </DetailHeaderActions>
           );
         })()}

@@ -614,7 +614,10 @@ export class InvoiceService {
     // names the operator in scope — the one who issued it, or the one whose
     // order status change auto-issued it — or nobody under a system scope.
     const invoice = await this.runIssuance(
-      makeIssueInvoiceCommand({ invoiceId, orderId, salesChannelId: order.salesChannelId }, write),
+      makeIssueInvoiceCommand(
+        { invoiceId, orderId, salesChannelId: order.salesChannelId, takenOverNumber: existing?.number },
+        write,
+      ),
       () => drawnNumber,
       order.salesChannelId,
       opts.language,

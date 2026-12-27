@@ -172,6 +172,9 @@ Złożenie zamówienia nie zapisuje żadnego dokumentu. Do wersji 0.118.0 z każ
 zapisywana była pusta proforma w stanie `pending`. Te wiersze zostają, żadna lista faktur ich nie
 pokazuje, a wystawienie proformy do zamówienia uzupełnia jego wiersz.
 
+Menu *Więcej* zamówienia nazywa każdy plik PDF tym, czym jest: *PDF faktury* to faktura VAT,
+*PDF proformy* to proforma.
+
 **Pierwsza faktura VAT zamówienia czeka na rozliczany zwrot** (zgłoszenie #2903). Gdy rozliczenie
 zwrotu do zamówienia rozpoczęto i nie dokończono, nie jest pewne, ile zwrócono, więc
 `409 INVOICE_RETURN_UNFINISHED` odrzuca fakturę i wskazuje zwrot, który trzeba najpierw dokończyć

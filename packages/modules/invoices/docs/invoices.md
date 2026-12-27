@@ -185,6 +185,9 @@ Checkout writes no document. Until 0.118.0 it stored an empty `pending` proforma
 with every order. Those rows stay, no invoice list shows them, and issuing the
 order's proforma fills its row in.
 
+The order's *More* menu names each PDF for what it is: *Invoice PDF* is the VAT
+invoice, *Proforma PDF* the proforma.
+
 **An order's first VAT invoice waits for a return being settled** (issue #2903).
 While a return of the order has a settlement started and not finished, what it
 refunded is not certain, so `409 INVOICE_RETURN_UNFINISHED` refuses the invoice and
