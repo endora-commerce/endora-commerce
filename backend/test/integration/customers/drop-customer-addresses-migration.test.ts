@@ -177,4 +177,45 @@ describe('customers — the guarded drop of customer_addresses (spec 173 release
     expect(await applied()).toBe(true);
     expect(await tableExists()).toBe(false);
   });
+
+  it('refuses inside a full upgrade run and leaves no migration of the run applied', async () => {
+    // The state of an instance on the previous release: the drop pending, and
+    // another migration of the same release pending before it — whichever the
+    // database ran last before the drop. `allOrNothing` holds the whole run in
+    // one transaction, so the refusal takes the other one back with it.
+    const executed = (await db.orm.migrator.getExecuted()).map((row) => row.name);
+    const previous = executed[executed.length - 1]!;
+    expect(previous).not.toBe(target);
+    await db.orm.migrator.down({ migrations: [previous] });
+    const before = (await db.orm.migrator.getExecuted()).map((row) => row.name).sort();
+    await insertRow({});
+
+    await expect(db.orm.migrator.up()).rejects.toThrow(/1 live row\(s\) not yet processed/);
+
+    expect((await db.orm.migrator.getExecuted()).map((row) => row.name).sort()).toEqual(before);
+    expect(await tableExists()).toBe(true);
+    expect(await sql('select "id" from "customer_addresses" where "deleted_at" is null')).toHaveLength(1);
+
+    // And the same run passes once the table is empty, so the clone ends as it began.
+    await sql('delete from "customer_addresses"');
+    await db.orm.migrator.up();
+    const after = (await db.orm.migrator.getExecuted()).map((row) => row.name);
+    expect(after).toEqual(expect.arrayContaining([previous, target]));
+  });
+
+  it('stops on an object a deployment built on the table, rather than dropping it along', async () => {
+    await sql('create view "deployment_customer_addresses_view" as select "id" from "customer_addresses"');
+    try {
+      await expect(up()).rejects.toThrow(/depend/);
+      expect(await applied()).toBe(false);
+      expect(await tableExists()).toBe(true);
+      const [view] = await sql<{ present: boolean }>(
+        `select to_regclass('deployment_customer_addresses_view') is not null as "present"`,
+      );
+      expect(view!.present).toBe(true);
+    } finally {
+      await sql('drop view if exists "deployment_customer_addresses_view"');
+    }
+  });
 });
+
