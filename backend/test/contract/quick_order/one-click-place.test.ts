@@ -181,6 +181,41 @@ describe('POST /api/v1/quick-order/one-click — placement', () => {
     expect(data).toEqual({ enabled: true, reason: null });
   });
 
+  it('checks a saved surcharge against the channel without purchase context and preserves the preference', async () => {
+    const sql = (statement: string, params: unknown[] = []) => h.em().getConnection().execute(statement, params);
+    const [original] = await sql('select additional_price, currency from payment_methods where id = ?', [SEED_PAYMENT_METHOD_ID]);
+    if (original === undefined) throw new Error('Seed payment method was not found');
+    const channel = await h.em().findOneOrFail(SalesChannel, { systemDefault: true });
+    expect(channel.defaultCurrency).toBe('PLN');
+    const eligibility = async (product = true) => {
+      const res = await h.app.inject({ method: 'GET', cookies: COOKIE,
+        url: `/api/v1/quick-order/one-click/eligibility${product ? `?productId=${SEED_PRODUCT_101_ID}` : ''}` });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().data;
+    };
+    const configure = (amount: string, currency: string | null) => sql(
+      'update payment_methods set additional_price = ?, currency = ? where id = ?', [amount, currency, SEED_PAYMENT_METHOD_ID]);
+    const storedPreference = () => sql("select * from quick_order_default_preferences where scope = 'customer' and scope_id = ?", [TEST_CUSTOMER_ID]);
+    try {
+      const before = await storedPreference();
+      expect(before).toMatchObject([{ default_payment_method_id: SEED_PAYMENT_METHOD_ID }]);
+      await configure('10.00', 'PLN');
+      expect.soft(await eligibility()).toEqual({ enabled: true, reason: null });
+      expect.soft(await eligibility(false)).toEqual({ enabled: true, reason: null });
+      expect(await storedPreference()).toEqual(before);
+
+      await configure('10.00', 'EUR');
+      expect(await eligibility()).toEqual({ enabled: false, reason: 'missing_defaults' });
+      expect(await eligibility(false)).toEqual({ enabled: false, reason: 'missing_defaults' });
+
+      await configure('0.00', null);
+      expect(await eligibility()).toEqual({ enabled: true, reason: null });
+      expect(await storedPreference()).toEqual(before);
+    } finally {
+      await configure(original.additional_price, original.currency);
+    }
+  });
+
   it('places a real order from the buyer defaults', async () => {
     const res = await h.app.inject({
       method: 'POST',

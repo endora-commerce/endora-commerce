@@ -37,7 +37,6 @@ function feed(over: Partial<ProductFeed> = {}): ProductFeed {
     tokenPrefix: PREFIX,
     tokenRotatedAt: ROTATED_AT,
     tokenRevokedAt: null,
-    nextRunAt: null,
     publishedArtefactId: null,
     currentRunId: null,
     avgRunDurationMs: null,

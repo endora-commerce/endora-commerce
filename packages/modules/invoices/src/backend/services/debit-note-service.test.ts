@@ -6,10 +6,12 @@ import type { DebitNoteInput, OrderReadPort, OrderRecord } from '@endora-commerc
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Invoice } from '../entities/invoice.entity.js';
+import { InvoiceLine } from '../entities/invoice-line.entity.js';
 import { DebitNote } from '../entities/debit-note.entity.js';
 import { DebitNoteLine } from '../entities/debit-note-line.entity.js';
 import { fillPlaceholders, type InvoicesTranslate } from '../invoices-prose.js';
 import { DebitNoteService } from './debit-note-service.js';
+import type { InvoiceLanguages } from './invoice-languages.js';
 
 /**
  * Issue #2787 (PR 3) — the debit note ("nota księgowa") damages withheld on a
@@ -54,9 +56,10 @@ const ORDER = {
   },
 } as unknown as OrderRecord;
 
-function store(seed: { invoices?: Array<Record<string, unknown>> } = {}) {
+function store(seed: Pick<Over, 'invoices' | 'invoiceLines'> = {}) {
   const tables = new Map<unknown, Array<Record<string, unknown>>>([
     [Invoice, seed.invoices ?? []],
+    [InvoiceLine, seed.invoiceLines ?? []],
     [DebitNote, []],
     [DebitNoteLine, []],
   ]);
@@ -76,8 +79,18 @@ function store(seed: { invoices?: Array<Record<string, unknown>> } = {}) {
   return { tables, em: em as unknown as EntityManager };
 }
 
-function harness(over: { invoices?: Array<Record<string, unknown>>; seller?: () => Promise<unknown>; language?: 'pl' | 'en' } = {}) {
-  const { tables, em } = store({ ...(over.invoices ? { invoices: over.invoices } : {}) });
+interface Over {
+  invoices?: Array<Record<string, unknown>>;
+  invoiceLines?: Array<Record<string, unknown>>;
+  items?: Array<Record<string, unknown>>;
+  seller?: () => Promise<unknown>;
+  /** `null`: the note's own languages, as the composition reads them. */
+  language?: 'pl' | 'en' | null;
+  languages?: InvoiceLanguages;
+}
+
+function harness(over: Over = {}) {
+  const { tables, em } = store(over);
   const recorded: Array<{ action: string; objectType: string; after: unknown }> = [];
   const commandBus: Pick<CommandBus, 'run'> = {
     run: <T>(command: Command<T>): Promise<T> =>
@@ -92,11 +105,15 @@ function harness(over: { invoices?: Array<Record<string, unknown>>; seller?: () 
   const service = new DebitNoteService({
     email,
     emFactory: () => em,
-    orders: { findById: async (id: string) => (id === ORDER_ID ? ORDER : null) } as unknown as Pick<OrderReadPort, 'findById'>,
+    orders: {
+      findById: async (id: string) => (id === ORDER_ID ? ORDER : null),
+      listItems: async () => over.items ?? [],
+    } as unknown as Pick<OrderReadPort, 'findById' | 'listItems'>,
     numbers: () => ({ next }),
     sellerSettings: { resolve: over.seller ?? (async () => SELLER) } as never,
     commandBus,
-    lineProse: { translate, language: over.language ?? 'en' },
+    lineProse: { translate, ...(over.language === null ? {} : { language: over.language ?? 'en' }) },
+    ...(over.languages ? { languages: { forOrder: async () => over.languages! } } : {}),
   });
   return { service, tables, recorded, next, email };
 }
@@ -360,6 +377,86 @@ describe('DebitNoteService (#2787, PR 3)', () => {
     it('leaves a first issue with no line refused as DEBIT_NOTE_EMPTY', async () => {
       const { service } = harness();
       await expect(service.validateForReturn(input({ lines: [] }))).rejects.toMatchObject({ code: 'DEBIT_NOTE_EMPTY' });
+    });
+  });
+
+  // Issue #3389 — the pair of languages of the invoice the note refers to.
+  describe('in two languages (#3389)', () => {
+    const boltId = input().lines[0]!.orderItemId;
+    const one = (over: Partial<DebitNoteInput['lines'][number]> = {}) => input({ lines: [{ ...input().lines[0]!, ...over }] });
+    const item = (over: Record<string, unknown> = {}) => ({ id: boltId, productSnapshot: { name: 'Bolt' }, ...over });
+    const billed = (over: Record<string, unknown> = {}) => ({
+      invoiceId: 'inv-1',
+      orderItemId: boltId,
+      lineKind: 'goods',
+      quantity: '1.000',
+      name: 'Primary bolt',
+      secondaryName: 'Billed bolt',
+      ...over,
+    });
+    const invoice = (over: Record<string, unknown> = {}) => ({
+      id: 'inv-1',
+      orderId: ORDER_ID,
+      kind: 'invoice',
+      number: 'FV 1/2026',
+      primaryLanguage: 'pl-PL',
+      secondaryLanguage: 'en-US',
+      ...over,
+    });
+    const orderLanguages = { primary: 'pl-PL', secondary: 'de-DE' };
+
+    it('takes the languages and the names from the VAT invoice, never from the order', async () => {
+      const { service, tables } = harness({
+        language: null,
+        languages: orderLanguages,
+        invoices: [invoice()],
+        invoiceLines: [billed({ lineKind: 'retained', name: 'A sentence' }), billed()],
+        items: [item({ productNames: { 'pl-PL': 'Changed' } })],
+      });
+      await service.issueForReturn(one({ reason: '' }));
+      expect(tables.get(DebitNote)![0]).toMatchObject({ primaryLanguage: 'pl-PL', secondaryLanguage: 'en-US' });
+      expect(tables.get(DebitNoteLine)![0]).toMatchObject({
+        name: 'Odszkodowanie (związane ze zwrotem towaru) — zwrot RMA-7: Primary bolt',
+        secondaryName: 'Damages (return-related), return RMA-7: Billed bolt',
+      });
+    });
+
+    it('before the first invoice, takes the languages the invoice would have, and the names the order kept', async () => {
+      const { service, tables } = harness({
+        language: null,
+        languages: { primary: 'pl-PL', secondary: 'en-US' },
+        items: [item({ productNames: { 'pl-PL': 'Primary bolt', 'en-US': 'Bolt' } })],
+      });
+      await service.issueForReturn(one());
+      expect(tables.get(DebitNote)![0]).toMatchObject({ primaryLanguage: 'pl-PL', secondaryLanguage: 'en-US' });
+      expect(tables.get(DebitNoteLine)![0]).toMatchObject({
+        name: 'Odszkodowanie (Scratched housing) — zwrot RMA-7: Primary bolt',
+        secondaryName: 'Damages (Scratched housing), return RMA-7: Bolt',
+      });
+    });
+
+    it('an order that kept no names for its languages gives its one name to both', async () => {
+      const { service, tables } = harness({ language: null, languages: { primary: 'pl-PL', secondary: 'en-US' }, items: [item()] });
+      await service.issueForReturn(one());
+      expect(tables.get(DebitNoteLine)![0]).toMatchObject({
+        name: 'Odszkodowanie (Scratched housing) — zwrot RMA-7: Bolt',
+        secondaryName: 'Damages (Scratched housing), return RMA-7: Bolt',
+      });
+    });
+
+    it('is in Polish only beside an invoice issued before the two languages', async () => {
+      const { service, tables } = harness({
+        language: null,
+        languages: orderLanguages,
+        invoices: [invoice({ primaryLanguage: null, secondaryLanguage: null })],
+        invoiceLines: [billed({ secondaryName: null })],
+      });
+      await service.issueForReturn(one());
+      expect(tables.get(DebitNote)![0]).toMatchObject({ primaryLanguage: null, secondaryLanguage: null });
+      expect(tables.get(DebitNoteLine)![0]).toMatchObject({
+        name: 'Odszkodowanie (Scratched housing) — zwrot RMA-7: Primary bolt',
+        secondaryName: null,
+      });
     });
   });
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { PaymentMethodReadService } from './payment-method-read-port.js';
 import type { PaymentMethodChannelReads } from './channel-availability.js';
+import { PaymentMethod } from '../entities/payment-method.entity.js';
 
 /**
  * `isAvailableInChannel` for an id that names **no** method.
@@ -28,6 +29,20 @@ function rig(existing: number): { service: PaymentMethodReadService; bridgeAsked
 }
 
 describe('PaymentMethodReadService.isAvailableInChannel', () => {
+  it.each(['EUR', null])('preserves surcharge currency %s through every read projection (#2467)', async (currency) => {
+    // An in-memory entity isolates projection from the not-yet-added database column.
+    const row = Object.assign(new PaymentMethod(), {
+      code: 'currency_probe', name: { default: 'Probe' }, kind: 'bank_transfer',
+      adapter: 'bank_transfer', additionalPrice: currency ? '10.00' : '0.00', currency,
+      statusOnPending: 'new', statusOnSuccess: 'paid', statusOnFailure: 'on_hold',
+    });
+    const emFactory = (() => ({ findOne: async () => row, find: async () => [row] })) as unknown as () => EntityManager;
+    const service = new PaymentMethodReadService(emFactory, { filterEntityIdsAvailableInChannel: async (_channel, _type, ids) => [...ids] });
+    for (const result of [
+      await service.findById(row.id), await service.findByCode(row.code),
+      ...(await service.findByIds([row.id])), ...(await service.listAll()), ...(await service.listActive()),
+    ]) expect.soft(result).toMatchObject({ additionalPrice: row.additionalPrice, currency });
+  });
   it('answers false for an id that names no method, without asking the bridge', async () => {
     const { service, bridgeAsked } = rig(0);
 

@@ -1,4 +1,5 @@
 import { defaultRepeatStrategy, type RepeatStrategy } from 'bullmq';
+import type { ProductFeed } from '../../entities/product-feed.entity.js';
 import { isValidCronExpression } from '../cron-expression.js';
 
 /**
@@ -15,3 +16,18 @@ export const cronRepeatStrategy: RepeatStrategy = (millis, opts) =>
   opts.pattern !== undefined && !isValidCronExpression(opts.pattern)
     ? undefined
     : defaultRepeatStrategy(millis, opts);
+
+/**
+ * When a feed is due next, by the strategy its queue uses. Asked each time a
+ * feed is read, so that the answer cannot be a time that has passed (issue
+ * #3488). `null` for a feed that is not generated on a schedule.
+ */
+export function nextRunOf(
+  feed: Pick<ProductFeed, 'enabled' | 'scheduleCron' | 'scheduleTimezone'>,
+  now: Date = new Date(),
+): Date | null {
+  const { scheduleCron: pattern, scheduleTimezone: tz } = feed;
+  if (!feed.enabled || !pattern || !tz || !isValidCronExpression(pattern)) return null;
+  const next = defaultRepeatStrategy(now.getTime(), { pattern, tz });
+  return next === undefined ? null : new Date(next);
+}

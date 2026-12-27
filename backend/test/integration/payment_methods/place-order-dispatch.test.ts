@@ -24,6 +24,7 @@ describe('placeOrder — payment-method adapter dispatch', () => {
     const em = h.em();
     const method = await em.findOne(PaymentMethod, { id: SEED_PAYMENT_METHOD_ID });
     method!.additionalPrice = '5.00';
+    method!.currency = 'PLN';
     method!.statusOnPending = 'pending';
     await em.persist(method!).flush();
   });

@@ -52,6 +52,7 @@ vi.mock('../../../../packages/modules/payment_methods/src/admin/api/payment-meth
     list: vi.fn(async () => rows),
     orderStatuses: vi.fn(async () => []),
     adapters: vi.fn(async () => []),
+    currencies: vi.fn(async () => [{ code: 'PLN' }]),
     upsert: vi.fn(),
     setStatus: vi.fn(),
     remove: vi.fn(),

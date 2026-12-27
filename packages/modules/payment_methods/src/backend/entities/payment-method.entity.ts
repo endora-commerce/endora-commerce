@@ -36,9 +36,12 @@ export class PaymentMethod {
   @Property({ type: 'string', length: 16 })
   status: 'active' | 'inactive' = 'active';
 
-  /** Flat surcharge in the order currency added when this method is chosen. */
+  /** Flat surcharge denominated in currency; free methods have no denomination. */
   @Property({ type: 'decimal', precision: 14, scale: 2 })
   additionalPrice: string = '0';
+
+  @Property({ type: 'string', length: 3, nullable: true })
+  currency: string | null = null;
 
   /** Order-status references resolved through the OrderStatusRegistry port. */
   @Property({ type: 'string', length: 64 })
