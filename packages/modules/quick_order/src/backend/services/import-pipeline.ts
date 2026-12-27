@@ -49,6 +49,11 @@ export interface VariantBySku {
    * own SKU is judged against its product's minimum. Absent = no rule known.
    */
   parent?: ParentMinimumRule;
+  /**
+   * Issue #3410 — set when the variant is deleted. A variant is deleted only with its product, at
+   * the same instant (issue #693), so the lookup reads it off the parent. Absent for a live one.
+   */
+  deletedAt?: Date | null;
 }
 
 /**
@@ -274,11 +279,16 @@ export class QuickOrderImportPipeline {
     const skus = Array.from(new Set(candidates.map((c) => c.sku)));
     const exact = await this.find(skus, opts);
 
-    // Issue #3410 — a SKU nothing answered as written is asked again ignoring letter case. Only a
-    // candidate this requester may see counts, so a SKU whose only exact match is hidden answers
-    // as if that product did not exist.
-    const productBySku = new Map(exact.products.map((p) => [p.sku, p]));
-    const variantBySku = new Map(exact.variantsBySku.map((v) => [v.sku, v]));
+    // Issue #3410 — a SKU no live row answered as written is asked again ignoring letter case.
+    // Only a candidate this requester may see counts, so a SKU whose only exact match is hidden
+    // answers as if that product did not exist. A deleted exact match — which only the operator's
+    // lookup answers — does not count either: it is the answer (`product_archived`) only when no
+    // single live candidate in another letter case is.
+    const live = (row: { deletedAt?: Date | null }): boolean => !row.deletedAt;
+    const productBySku = new Map(exact.products.filter(live).map((p) => [p.sku, p]));
+    const variantBySku = new Map(exact.variantsBySku.filter(live).map((v) => [v.sku, v]));
+    const deletedProductBySku = new Map(exact.products.filter((p) => !live(p)).map((p) => [p.sku, p]));
+    const deletedVariantBySku = new Map(exact.variantsBySku.filter((v) => !live(v)).map((v) => [v.sku, v]));
     const unmatched = skus.filter((sku) => !productBySku.has(sku) && !variantBySku.has(sku));
     const letterCase = unmatched.length > 0 ? await this.find(unmatched, opts, exact) : null;
     const found = letterCase ? merge(exact, letterCase) : exact;
@@ -343,7 +353,7 @@ export class QuickOrderImportPipeline {
     };
     const judgeVariant = (c: Candidate, variant: VariantBySku): void => {
       const parent = productById.get(variant.parentProductId);
-      if (parent && !isPurchasable(parent)) {
+      if (variant.deletedAt || (parent && !isPurchasable(parent))) {
         rejected.push({ line: c.line, raw: c.raw, reason: 'product_archived' });
         return;
       }
@@ -369,13 +379,24 @@ export class QuickOrderImportPipeline {
         judgeVariant(c, variant);
         continue;
       }
-      // Issue #3410 — without an exact match, one candidate in another letter case is the match;
-      // two or more are not, and the row says why.
+      // Issue #3410 — without a live exact match, one candidate in another letter case is the
+      // match; two or more are not, and the row says why — unless the SKU names a deleted row as
+      // written, which then answers `product_archived`, as it did before.
       const matches = byLowerSku.get(c.sku.toLowerCase()) ?? [];
       const [only] = matches;
       if (matches.length === 1 && only) {
         if ('product' in only) judgeProduct(c, only.product);
         else judgeVariant(c, only.variant);
+        continue;
+      }
+      const deletedProduct = deletedProductBySku.get(c.sku);
+      if (deletedProduct) {
+        judgeProduct(c, deletedProduct);
+        continue;
+      }
+      const deletedVariant = deletedVariantBySku.get(c.sku);
+      if (deletedVariant) {
+        judgeVariant(c, deletedVariant);
         continue;
       }
       rejected.push({

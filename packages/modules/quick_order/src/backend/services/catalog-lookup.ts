@@ -147,13 +147,19 @@ export class CatalogPortLookup implements QuickOrderCatalogLookup {
     const ruleOf = new Map(
       parents.map((p) => [p.id, { type: p.type, minOrderQuantity: p.minOrderQuantity }]),
     );
+    // Issue #3410 — a variant is deleted only with its product (issue #693): the parent's
+    // deletion is the variant's, which the pipeline needs to let a live SKU in another letter
+    // case answer instead.
+    const deletedAtOf = new Map(parents.filter((p) => p.deletedAt).map((p) => [p.id, p.deletedAt]));
     const toVariant = (v: (typeof variants)[number]): VariantBySku => {
       const parent = ruleOf.get(v.parentProductId);
+      const deletedAt = deletedAtOf.get(v.parentProductId);
       return {
         id: v.id,
         sku: v.sku,
         parentProductId: v.parentProductId,
         ...(parent ? { parent } : {}),
+        ...(deletedAt ? { deletedAt } : {}),
       };
     };
     if (audience === 'unrestricted') return variants.map(toVariant);
