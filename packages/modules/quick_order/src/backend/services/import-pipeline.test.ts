@@ -28,10 +28,14 @@ function lookupOf(opts: {
   const products = opts.products ?? [];
   const variantsBySku = opts.variantsBySku ?? [];
   const variantsByParent = opts.variantsByParent ?? [];
+  // Issue #3410 — as the port: an exact lookup may answer a deleted row, an insensitive one never.
+  const live = (row: { deletedAt?: Date | null }, options?: { matchCase?: 'exact' | 'insensitive' }): boolean =>
+    options?.matchCase !== 'insensitive' || !row.deletedAt;
   return {
-    findProductsBySku: async (skus, _audience, _channel, options) => products.filter((p) => skuMatches(p.sku, skus, options)),
+    findProductsBySku: async (skus, _audience, _channel, options) =>
+      products.filter((p) => skuMatches(p.sku, skus, options) && live(p, options)),
     findVariantsBySku: async (skus, _audience, _channel, options) =>
-      variantsBySku.filter((v) => skuMatches(v.sku, skus, options)),
+      variantsBySku.filter((v) => skuMatches(v.sku, skus, options) && live(v, options)),
     findVariantsByParent: async (ids) =>
       variantsByParent.filter((v) => ids.includes(v.parentProductId)),
     channelMinimums: async (ids, _audience, salesChannelId) => {
@@ -722,5 +726,72 @@ describe('QuickOrderImportPipeline — SKU letter case (issue #3410)', () => {
       ['demo-x', 'pL', 3, [3]],
     ]);
     expect(result.rejected).toEqual([]);
+  });
+
+  describe('a deleted exact match does not block a live product in another letter case', () => {
+    const OPERATOR = 'unrestricted' as const;
+    const DELETED_AT = new Date('2026-12-01T10:00:00.000Z');
+    const GONE = (id: string, sku: string): ProductLike => ({ id, sku, status: 'active', deletedAt: DELETED_AT });
+
+    it('the operator gets the one live product whose SKU differs only in letter case', async () => {
+      const result = await new QuickOrderImportPipeline(lookupOf({ products: [GONE('pG', 'abc'), ACTIVE('pA', 'ABC')] })).run(
+        parseCsvRows('sku,quantity\nabc,2'),
+        { maxRows: 100, audience: OPERATOR },
+      );
+      expect(result.recognized.map((r) => [r.line, r.sku, r.productId, r.quantity])).toEqual([[2, 'ABC', 'pA', 2]]);
+      expect(result.rejected).toEqual([]);
+    });
+
+    it('the operator gets the one live variant whose SKU differs only in letter case', async () => {
+      const result = await new QuickOrderImportPipeline(
+        lookupOf({
+          variantsBySku: [
+            { id: 'vG', sku: 'shirt-red', parentProductId: 'pG', deletedAt: DELETED_AT },
+            { id: 'vL', sku: 'SHIRT-RED', parentProductId: 'pL' },
+          ],
+        }),
+      ).run(parseCsvRows('sku,quantity\nshirt-red,1'), { maxRows: 100, audience: OPERATOR });
+      expect(result.recognized.map((r) => [r.sku, r.productId, r.variantId])).toEqual([['SHIRT-RED', 'pL', 'vL']]);
+      expect(result.rejected).toEqual([]);
+    });
+
+    it('a live exact variant wins over a deleted exact product', async () => {
+      const result = await new QuickOrderImportPipeline(
+        lookupOf({
+          products: [GONE('pG', 'SAME-1')],
+          variantsBySku: [{ id: 'vS', sku: 'SAME-1', parentProductId: 'pP' }],
+        }),
+      ).run(parseCsvRows('sku,quantity\nSAME-1,1'), { maxRows: 100, audience: OPERATOR });
+      expect(result.recognized.map((r) => [r.sku, r.productId, r.variantId])).toEqual([['SAME-1', 'pP', 'vS']]);
+    });
+
+    it('with no live candidate, or several, the deleted exact match answers archived', async () => {
+      const result = await new QuickOrderImportPipeline(
+        lookupOf({
+          products: [GONE('pG', 'alone'), GONE('pT', 'twice'), ACTIVE('pT1', 'TWICE'), ACTIVE('pT2', 'Twice')],
+          variantsBySku: [
+            { id: 'vG', sku: 'var-alone', parentProductId: 'pVG', deletedAt: DELETED_AT },
+            { id: 'vT', sku: 'var-twice', parentProductId: 'pVT', deletedAt: DELETED_AT },
+            { id: 'vT1', sku: 'VAR-TWICE', parentProductId: 'pV1' },
+            { id: 'vT2', sku: 'Var-Twice', parentProductId: 'pV2' },
+          ],
+        }),
+      ).run(parseCsvRows('sku,quantity\nalone,1\ntwice,1\nvar-alone,1\nvar-twice,1'), { maxRows: 100, audience: OPERATOR });
+      expect(result.recognized).toEqual([]);
+      expect(result.rejected).toEqual([
+        { line: 2, raw: 'alone,1', reason: 'product_archived' },
+        { line: 3, raw: 'twice,1', reason: 'product_archived' },
+        { line: 4, raw: 'var-alone,1', reason: 'product_archived' },
+        { line: 5, raw: 'var-twice,1', reason: 'product_archived' },
+      ]);
+    });
+
+    it('the buyer, whose lookup never answers a deleted product, gets the same live product', async () => {
+      const result = await new QuickOrderImportPipeline(lookupOf({ products: [ACTIVE('pA', 'ABC')] })).run(
+        parseCsvRows('sku,quantity\nabc,2'),
+        { maxRows: 100, audience: AUDIENCE },
+      );
+      expect(result.recognized.map((r) => [r.sku, r.productId])).toEqual([['ABC', 'pA']]);
+    });
   });
 });

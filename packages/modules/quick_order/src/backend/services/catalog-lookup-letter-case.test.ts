@@ -48,3 +48,23 @@ describe('CatalogPortLookup — SKU letter case (issue #3410)', () => {
     expect(filterAvailable).toHaveBeenCalledWith(['p-on', 'p-off'], { channelId: 'ch-1', languageCode: null, audience: BUYER });
   });
 });
+
+describe('CatalogPortLookup — a deleted variant (issue #3410)', () => {
+  it('carries its product’s deletion, so the pipeline can tell a deleted exact match from a live one', async () => {
+    const deletedAt = new Date('2026-12-01T10:00:00.000Z');
+    const findVariantsBySkus = vi.fn(async () => [
+      { id: 'v-gone', sku: 'shirt-red', parentProductId: 'p-gone' },
+      { id: 'v-live', sku: 'SHIRT-RED', parentProductId: 'p-live' },
+    ]);
+    const findByIds = vi.fn(async () => [{ ...(rec('p-gone', 'SHIRT') as object), deletedAt }, rec('p-live', 'SHIRT-2')]);
+    const catalogProducts = { findVariantsBySkus, findByIds } as unknown as CatalogProductReadPort;
+    const subject = new CatalogPortLookup(catalogProducts, { filterAvailable: vi.fn(), effectiveOrderRules: vi.fn() });
+
+    const variants = await subject.findVariantsBySku(['shirt-red'], 'unrestricted');
+    expect(variants.map((v) => [v.id, v.deletedAt])).toEqual([
+      ['v-gone', deletedAt],
+      ['v-live', undefined],
+    ]);
+    expect(variants[1]).not.toHaveProperty('deletedAt');
+  });
+});

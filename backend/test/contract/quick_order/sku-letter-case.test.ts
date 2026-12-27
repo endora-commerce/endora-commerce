@@ -3,6 +3,7 @@ import type { CatalogProductReadPort } from '@endora-commerce/contracts';
 import {
   buyerChannelIds,
   createMinimumProduct,
+  createMinimumVariant,
   minimumFixtureRun,
   type MinimumProductFixture,
 } from '../../helpers/order-minimum-fixture.js';
@@ -30,6 +31,13 @@ describe('issue #3410 — quick-order import and SKU letter case', () => {
   let single: MinimumProductFixture;
   let pairUpper: MinimumProductFixture;
   let pairLower: MinimumProductFixture;
+  let deletedLower: MinimumProductFixture;
+  let liveUpper: MinimumProductFixture;
+  let liveVariantId: string;
+  let deletedVariantId: string;
+  let hiddenUpper: MinimumProductFixture;
+  let visibleLower: MinimumProductFixture;
+  const run = RUN.toLowerCase();
 
   interface ImportBody {
     data: {
@@ -49,6 +57,40 @@ describe('issue #3410 — quick-order import and SKU letter case', () => {
     // The fixture derives the slug from the lower-cased SKU, which the pair shares.
     await em.getConnection().execute(`update "products" set "slug" = "slug" || '-lc' where "id" = ?`, [pairLower.id]);
     pairUpper = await product(`QOL-PAIR-${RUN}`);
+
+    // A deleted product holds a SKU a live one has in another letter case; another deleted
+    // product, and a deleted variant, have no live counterpart.
+    const remove = async (productId: string): Promise<void> => {
+      await em.getConnection().execute(
+        `update "products" set "deleted_at" = now(), "slug" = "slug" || '-gone' where "id" = ?`,
+        [productId],
+      );
+      await em.getConnection().execute(
+        `update "product_variants" set "deleted_at" = (select "deleted_at" from "products" where "id" = ?) where "parent_product_id" = ?`,
+        [productId, productId],
+      );
+    };
+    deletedLower = await product(`qol-del-${run}`);
+    await remove(deletedLower.id);
+    liveUpper = await product(`QOL-DEL-${RUN}`);
+    await remove((await product(`qol-gone-${run}`)).id);
+    const goneParent = await createMinimumProduct(em, {
+      sku: `QOL-VPG-${RUN}`, nameEn: 'Gone parent', namePl: 'Usunięty rodzic', type: 'configurable', channelIds: channels,
+    });
+    deletedVariantId = await createMinimumVariant(em, goneParent.id, `qol-var-${run}`);
+    await createMinimumVariant(em, goneParent.id, `qol-vgone-${run}`);
+    await remove(goneParent.id);
+    const liveParent = await createMinimumProduct(em, {
+      sku: `QOL-VPL-${RUN}`, nameEn: 'Live parent', namePl: 'Rodzic', type: 'configurable', channelIds: channels,
+    });
+    liveVariantId = await createMinimumVariant(em, liveParent.id, `QOL-VAR-${RUN}`);
+
+    // Sold on no channel: hidden from the buyer, visible to the operator.
+    hiddenUpper = await createMinimumProduct(em, {
+      sku: `QOL-HID-${RUN}`, nameEn: 'Hidden', namePl: 'Ukryty', channelIds: [],
+    });
+    await em.getConnection().execute(`update "products" set "slug" = "slug" || '-uc' where "id" = ?`, [hiddenUpper.id]);
+    visibleLower = await product(`qol-hid-${run}`);
   });
 
   afterAll(async () => {
@@ -87,6 +129,72 @@ describe('issue #3410 — quick-order import and SKU letter case', () => {
       ]);
     });
   }
+
+  for (const [who, url, cookie] of [
+    ['the buyer', '/api/v1/quick-order/import', { b2b_session: 'stub-customer-session' }],
+    ['the operator', '/api/v1/admin/quick-order/import', { b2b_session: 'stub-admin-session' }],
+  ] as const) {
+    it(`${who}: a deleted exact match does not block the live product or variant in another letter case`, async () => {
+      const data = await importAs(url, cookie, ['sku,quantity', `qol-del-${run},1`, `qol-var-${run},2`].join('\n'));
+
+      expect(data.recognized.map((r) => [r.line, r.sku, r.productId, r.variantId])).toEqual([
+        [2, liveUpper.sku, liveUpper.id, null],
+        [3, `QOL-VAR-${RUN}`, expect.any(String), liveVariantId],
+      ]);
+      expect(data.rejected).toEqual([]);
+      expect(JSON.stringify(data)).not.toContain(deletedLower.id);
+      expect(JSON.stringify(data)).not.toContain(deletedVariantId);
+    });
+  }
+
+  it('the operator: a deleted product or variant with no live counterpart stays archived', async () => {
+    const data = await importAs(
+      '/api/v1/admin/quick-order/import',
+      { b2b_session: 'stub-admin-session' },
+      ['sku,quantity', `qol-gone-${run},1`, `qol-vgone-${run},1`].join('\n'),
+    );
+    expect(data.recognized).toEqual([]);
+    expect(data.rejected).toEqual([
+      { line: 2, raw: `qol-gone-${run},1`, reason: 'product_archived' },
+      { line: 3, raw: `qol-vgone-${run},1`, reason: 'product_archived' },
+    ]);
+  });
+
+  it('the buyer: a deleted product or variant with no live counterpart stays not found', async () => {
+    const data = await importAs(
+      '/api/v1/quick-order/import',
+      { b2b_session: 'stub-customer-session' },
+      ['sku,quantity', `qol-gone-${run},1`, `qol-vgone-${run},1`].join('\n'),
+    );
+    expect(data.recognized).toEqual([]);
+    expect(data.rejected).toEqual([
+      { line: 2, raw: `qol-gone-${run},1`, reason: 'product_not_found' },
+      { line: 3, raw: `qol-vgone-${run},1`, reason: 'product_not_found' },
+    ]);
+  });
+
+  it('the buyer: an exact match hidden from them gives way to the product in another letter case, and is never named', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/quick-order/import',
+      cookies: { b2b_session: 'stub-customer-session' },
+      payload: { csv: `sku,quantity\nQOL-HID-${RUN},1` },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const data = (res.json() as ImportBody).data;
+    expect(data.recognized.map((r) => [r.line, r.sku, r.productId])).toEqual([[2, visibleLower.sku, visibleLower.id]]);
+    expect(data.rejected).toEqual([]);
+    expect(res.body).not.toContain(hiddenUpper.id);
+  });
+
+  it('the operator, who sees it, gets the exact match', async () => {
+    const data = await importAs(
+      '/api/v1/admin/quick-order/import',
+      { b2b_session: 'stub-admin-session' },
+      `sku,quantity\nQOL-HID-${RUN},1`,
+    );
+    expect(data.recognized.map((r) => [r.sku, r.productId])).toEqual([[hiddenUpper.sku, hiddenUpper.id]]);
+  });
 
   it('an unknown SKU stays not found without ambiguousLetterCase', async () => {
     const data = await importAs('/api/v1/quick-order/import', { b2b_session: 'stub-customer-session' }, `sku,quantity\nQOL-NONE-${RUN},1`);
