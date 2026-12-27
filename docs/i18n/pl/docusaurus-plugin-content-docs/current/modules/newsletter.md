@@ -254,6 +254,11 @@ serwer odrzucił na stałe (status SMTP 5xx). Nie wysyła nic, jeśli zapis
 w tym czasie potwierdzono, zakończono albo zastąpiono nowym. Kupujący, do którego e-mail mimo to nie
 dotarł, zapisuje się ponownie. Bez Redisa e-mail próbuje wysłać API, jeden raz.
 
+Codzienne zadanie porządkowe usuwa znaczniki czasu wysłania potwierdzenia starsze niż 24 godziny.
+Usuwa też propozycję zapisu po upływie zapisanego terminu ważności linku potwierdzającego. Oczekujący
+subskrybent zachowuje ten sam identyfikator zapisu, więc porządkowanie go nie zastępuje. Starsze
+propozycje bez zapisanego terminu ważności pozostają bez zmian.
+
 Adres dodany przez operatora przez `POST /api/v1/admin/newsletter/subscribers` nie wymaga
 drugiego potwierdzenia, jeśli raz go potwierdzono.
 

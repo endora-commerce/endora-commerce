@@ -278,6 +278,12 @@ again. It sends nothing for a signup that was confirmed, ended or replaced in th
 meantime. A buyer who still does not get the e-mail signs up again. Without Redis
 the e-mail is tried once, by the API.
 
+The daily maintenance pass removes confirmation-send timestamps older than 24
+hours. It also clears a signup proposal after its recorded confirmation-link
+expiry has passed. A pending subscriber keeps the same signup ID, so cleanup
+does not replace the signup. Older proposals without a stored expiry are left
+untouched.
+
 An address an operator adds through `POST /api/v1/admin/newsletter/subscribers`
 needs no second confirmation when it was confirmed once.
 
