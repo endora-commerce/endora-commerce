@@ -159,7 +159,7 @@ answer is the listing's own, plus `pageInfo`:
 {
   "data": [ /* the page's products */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only" },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net" },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -168,9 +168,9 @@ answer is the listing's own, plus `pageInfo`:
   product, so a client can go on with cursor pages from there.
 - **Past the last page** the answer is `200` with no product, `hasMore: false` and no cursor.
 - `capabilities.priceDisplayMode` is how prices are shown to this caller (`net_only`, `both`, `gross_only`
-  or `none`), on every listing answer. `minPrice` and `maxPrice` always
-  compare net prices, so a page that shows gross ones labels its price range as net. The field is
-  absent when no price list module answers.
+  or `none`), on every listing answer. The field is absent when no price list module answers.
+- `capabilities.priceRangeBasis` says which prices `minPrice` and `maxPrice` compare, `net` or
+  `gross`, so a page can label its fields. See `priceBasis` below.
 - `pageInfo` holds no total. The number of pages comes from the [product count](#product-count).
 - **Refusals.** Each is `400 VALIDATION_FAILED`, with `details: [{ path, issue }]`:
 
@@ -223,7 +223,7 @@ storefront can link the last page. It is a read of its own, so a listing page ne
 | --- | --- |
 | `filter[category]=<slug>` | The category and its active subcategories, as far as the Sales Channel shows them. A slug that names no active category the channel shows counts `0` |
 | `filter[attr.<key>]=<value>`, repeatable | The selected values, with the listing's meaning: values of one attribute are alternatives, different attributes must all match |
-| `minPrice`, `maxPrice` | The products whose price for the caller lies in the range, as the listing filters by them |
+| `minPrice`, `maxPrice`, `priceBasis` | The products whose price for the caller lies in the range, as the listing filters by them |
 
 Every other parameter is ignored. A page that hides prices refuses a price range with
 `400 PRICE_ORDERING_UNAVAILABLE`. A `filter[attr.<key>]` naming an attribute that is not filterable
@@ -395,6 +395,15 @@ buyer pays is chosen.
   the position it continues from can be a product the viewer may not see. A cursor that does not
   open — altered, issued by a release before the seal, or before the instance's session key was
   changed — starts the listing again at its first page.
+- **The basis of a price range** — `priceBasis` says which prices
+  `minPrice` and `maxPrice` compare, on the listing, the product count and the facet counts. Without
+  it, and with `net`, they compare net prices. With `displayed` they compare the prices the caller is
+  shown: gross on a page that shows gross prices only (`gross_only`), at each product's own VAT rate
+  and rounded as its card rounds, and net on a page that shows net prices or both. Where the VAT rates
+  cannot be read the cards show net prices, and the range compares them. The basis is the page's: a
+  product with a display mode of its own is compared like the rest. Another value is refused with
+  `400 VALIDATION_FAILED`. The storefront sends `displayed`, and heads the filter *Gross price* or
+  *Net price* wherever its cards show a gross price.
 - **Paging and creation time** — the default ordering, and the order of the unpriced products that
   follow a price ordering, is the product's creation time, newest first. It is stored to the
   millisecond: a value written by SQL, such as an import's or a bulk insert's `now()`, is rounded

@@ -24,11 +24,8 @@ export interface FilterPanelProps {
    * which it cannot see.
    */
   priceRange?: boolean;
-  /**
-   * The cards show gross prices while the bounds compare net ones: the heading says so. The server's
-   * answer (`capabilities.priceDisplayMode`), which a page with no products carries too.
-   */
-  netPrice?: boolean;
+  /** Which prices the bounds compare, for the heading to say ({@link priceFieldBasis}); plain "Price" without one. */
+  priceBasis?: 'net' | 'gross' | undefined;
   /** The bounds currently applied, so the inputs round-trip through the URL. */
   selectedPriceRange?: { min?: number | undefined; max?: number | undefined };
   /**
@@ -40,6 +37,12 @@ export interface FilterPanelProps {
   /** Where the form submits to; the page itself when absent. */
   formAction?: string;
 }
+
+const PRICE_HEADINGS = {
+  net: 'catalog.price.headingNet',
+  gross: 'catalog.price.headingGross',
+  unnamed: 'catalog.price.heading',
+} as const;
 
 /**
  * Industria-themed filter panel. Submits as a plain HTML form so it
@@ -126,7 +129,7 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
         {showPriceRange ? (
           <div className="border-t border-line py-[14px]">
             <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
-              {t(props.netPrice ? 'catalog.price.headingNet' : 'catalog.price.heading')}
+              {t(PRICE_HEADINGS[props.priceBasis ?? 'unnamed'])}
             </h4>
             <div className="flex items-center gap-2">
               <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">

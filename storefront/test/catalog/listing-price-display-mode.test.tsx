@@ -1,6 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { DisplayMode, ProductSummary, SearchSuggestItem } from '@endora-commerce/contracts';
+import { priceFieldBasis } from '../../lib/catalog-price-query';
 import { FilterPanel } from '../../components/FilterPanel';
 import { GroupedSummary } from '../../components/GroupedSummary';
 import { ProductCard } from '../../components/ProductCard';
@@ -198,21 +199,40 @@ describe('a search suggestion', () => {
 });
 
 describe('the price filter', () => {
-  const panel = (netPrice: boolean, locale: string): string =>
+  type Basis = 'net' | 'gross' | undefined;
+  const panel = (mode: DisplayMode, priceRangeBasis: Basis, locale: string): string =>
     text(
       renderToString(
-        <FilterPanel filters={[]} selected={{}} baseQuery={{}} basePath="/catalog" locale={locale} priceRange netPrice={netPrice} />,
+        <FilterPanel
+          filters={[]}
+          selected={{}}
+          baseQuery={{}}
+          basePath="/catalog"
+          locale={locale}
+          priceRange
+          priceBasis={priceFieldBasis({ priceOrdering: true, priceDisplayMode: mode, ...(priceRangeBasis ? { priceRangeBasis } : {}) })}
+        />,
       ),
     );
 
-  it('says that it compares net prices where the cards show gross ones', () => {
-    expect(panel(true, 'en-US')).toContain('Net price');
-    expect(panel(true, 'pl-PL')).toContain('Cena netto');
+  it('says gross where the server compares the gross prices the cards show (#3340)', () => {
+    expect(panel('gross_only', 'gross', 'en-US')).toContain('Gross price');
+    expect(panel('gross_only', 'gross', 'pl-PL')).toContain('Cena brutto');
   });
 
-  it('keeps its label elsewhere', () => {
-    expect(panel(false, 'en-US')).not.toContain('Net price');
-    expect(panel(false, 'pl-PL')).not.toContain('netto');
+  it.each([
+    ['gross_only', 'net'],
+    ['both', 'net'],
+    ['gross_only', undefined],
+    ['both', undefined],
+  ] as const)('says net beside a gross price it does not compare (%s, the server says %s)', (mode, basis) => {
+    expect(panel(mode, basis, 'en-US')).toContain('Net price');
+    expect(panel(mode, basis, 'pl-PL')).toContain('Cena netto');
+  });
+
+  it.each(['net', undefined] as const)('keeps its label on a store that shows net prices (the server says %s)', (basis) => {
+    expect(panel('net_only', basis, 'en-US')).not.toMatch(/net price|gross/i);
+    expect(panel('net_only', basis, 'pl-PL')).not.toMatch(/netto|brutto/);
   });
 });
 
