@@ -77,7 +77,7 @@ function collaborators(
 
 /**
  * The stored row, returned by the only `em` reads the service still makes —
- * its own table. `readRaw`/`upsert` are not exercised here.
+ * its own table. `read`/`upsert` are not exercised here.
  */
 function emFactoryReturning(row: Record<string, unknown> | null): () => never {
   const em = {

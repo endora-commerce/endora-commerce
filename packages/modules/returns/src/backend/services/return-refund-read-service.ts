@@ -131,12 +131,12 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
     );
     const byLine = new Map<
       string,
-      { orderItemId: string; deliveryRefused: boolean; quantity: number; discounts: string[]; retained: string[] }
+      { orderItemId: string; deliveryRefused: boolean; quantity: number; discounts: string[]; refunds: string[]; retained: string[] }
     >();
     for (const item of items.filter(isOrderCaseItem)) {
       const deliveryRefused = refused.has(item.returnCaseId);
       const key = `${item.orderItemId}|${deliveryRefused ? 1 : 0}`;
-      const line = byLine.get(key) ?? { orderItemId: item.orderItemId, deliveryRefused, quantity: 0, discounts: [], retained: [] };
+      const line = byLine.get(key) ?? { orderItemId: item.orderItemId, deliveryRefused, quantity: 0, discounts: [], refunds: [], retained: [] };
       line.quantity += item.quantity;
       // The discount the settled refund carried — the figure the settlement
       // hands a correction for the invoice's discount line (product-owner
@@ -144,6 +144,7 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
       // #854), from what the case line recorded.
       const settled = settledReturnLine(item);
       line.discounts.push(settled.discount);
+      line.refunds.push(item.defaultRefundAmount);
       // Issue #2787 (PR 3) — only a fee stays in the goods' value; damages
       // are outside VAT, documented on a debit note. A line settled before
       // 0.117.0 has no kind: a fee.
@@ -159,6 +160,7 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
         orderItemId: line.orderItemId,
         quantity: line.quantity,
         discount: moneySum(line.discounts),
+        refund: moneySum(line.refunds),
         retained: moneySum(line.retained),
         ...(line.deliveryRefused ? { deliveryRefused: true as const } : {}),
       }));

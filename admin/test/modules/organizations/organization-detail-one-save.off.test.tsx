@@ -66,10 +66,13 @@ const MODE_URL = `/api/v1/admin/pricing/display-mode-overrides/organization/${OR
 const PREFERENCES_URL = '/api/v1/admin/quick-order/preferences';
 const NEGOTIATION_URL = `${ORG_URL}/quote-price-negotiation`;
 
-/** The request prefixes each participant module owns on this screen. */
+/**
+ * The request prefixes each participant module owns on this screen. The addresses are the host's
+ * own section too (issue #1294), so with `quick_order` off they are read by it alone: once.
+ */
 const OWNED: Record<string, readonly string[]> = {
   price_lists: ['/api/v1/admin/pricing/'],
-  quick_order: [PREFERENCES_URL, `${ORG_URL}/addresses`],
+  quick_order: [PREFERENCES_URL],
   quote_requests: [NEGOTIATION_URL],
 };
 
@@ -148,6 +151,7 @@ describe('organization detail one Save with a participant module off (FR-034)', 
       await new Promise((settle) => setTimeout(settle, 50));
 
       expect(requested().filter((url) => OWNED[moduleId]!.some((prefix) => url.startsWith(prefix)))).toEqual([]);
+      if (moduleId === 'quick_order') expect(requested().filter((url) => url === `${ORG_URL}/addresses`)).toHaveLength(1);
       expect(saveButton()).toHaveAccessibleName('Save');
 
       fireEvent.change(emails, { target: { value: 'ops@example.com' } });

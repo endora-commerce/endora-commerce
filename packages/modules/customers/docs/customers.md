@@ -133,8 +133,10 @@ own any more. Save reads "Save 2 changes" once there is something to save.
 
 Save is shown to an operator with `customers:manage`, or one who may change one of the panels.
 **Two tabs.** The screen is one card with two tabs. **Profile** holds the account information
-with the **Organization** and **Customer group** fields, the addresses, the panels other modules
-add, and the custom fields; **Activity** holds the orders, quote requests, carts and e-mail consents. A link can
+with the **Organization** and **Customer group** fields, the addresses (read-only here, with a link
+to the organization, where they are edited), the panels other modules
+add, and the custom fields; **Activity** holds the orders, quote requests, carts and e-mail
+consents. A link can
 open Activity directly (`/customers/:id?tab=activity`). While something on Profile is unsaved, its
 tab says so, and switching to Activity keeps the change.
 

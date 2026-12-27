@@ -34,7 +34,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       patch: vi.fn(),
       delete: vi.fn(),
     },
-    useAuth: () => ({ me: { role: { code: 'platform_admin' } } }),
+    useAuth: () => ({ me: { role: { code: 'platform_admin' } }, hasPermission: () => true }),
   };
 });
 

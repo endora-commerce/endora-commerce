@@ -148,6 +148,7 @@ beforeEach(() => {
     consentAt: '2026-12-02T10:00:00.000Z',
     createdAt: '2026-12-01T10:00:00.000Z',
     customerAccountId: null,
+    verifiedBy: null,
     customFields: {},
     confirmedAt: null,
     unsubscribedAt: '2026-12-03T10:00:00.000Z',

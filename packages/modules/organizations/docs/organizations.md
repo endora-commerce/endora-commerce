@@ -59,6 +59,7 @@ writes need `customers:manage`, unless a row names another code.
 | `PATCH /api/v1/admin/organizations/:id` | admin | Update name / `vatStatus` / `orderConfirmationEmails` / `fulfilmentStrategy` (with `fulfilmentStrategyWarehouseOrder`) and merge custom-field values (`customFieldValues`); optional `expectedUpdatedAt` → `409 VERSION_CONFLICT` when stale. **`status` is refused** with `400 VALIDATION_ERROR` at `status`, and nothing in the request is written: the status changes only through `POST …/approve`, `…/reject`, `…/block` and `…/unblock`. One audit entry, `organization.admin_patch`, written with the change: the status (as context; the PATCH never changes it), VAT and fulfilment-strategy codes before and after, and the names of the changed fields (`changedFields`) and custom fields (`changedCustomFields`) — never the name, the order-confirmation e-mails or a custom-field value |
 | `DELETE /api/v1/admin/organizations/:id` | admin (`customers:manage`) | Soft-delete (`204`); refused `409 ORGANIZATION_HAS_CHILDREN` while it has a sub-organization (see *Organization hierarchy*) |
 | `GET /api/v1/admin/organizations/:id/addresses` | admin | The Organization's address book |
+| `POST /api/v1/admin/organizations/:id/addresses` · `PATCH/DELETE .../:addressId` | admin (`customers:manage`) | Add, change or remove an address (see *Editing addresses in the admin panel* in the Addresses documentation) |
 | `POST /api/v1/admin/organizations/:id/members/invite` | admin | Invite by email (`{ email, roleId? }`, Member by default; platform-scope) |
 | `POST /api/v1/admin/organizations/:id/members` | admin | Direct-create member with password (`roleId?`, Member by default) and the account's custom-field values (`customFieldValues`). `extensions`, per module id, is handed to `customer_account.create` unchanged; a key no present hook module claims answers `422 COMMAND_EXTENSION_UNCLAIMED` and nobody is created |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/role` | admin | Assign a role (`{ roleId, expectedUpdatedAt? }`) |
@@ -317,8 +318,8 @@ and the address now reach its `beforeCommit` hooks, as they already reach
 `admin_patch`'s; its outbox data stays ids, codes and field names. The tax-ID
 correction's hooks are handed ids, codes and field names only — never the tax ID. A
 tax-ID correction to the same value changes nothing, and its hooks still run
-with an empty `changedFields`: no audit entry is recorded unless a hook noted a
-write, and then the one entry names only the hook's fields. Extension input
+with an empty `changedFields`: no audit entry is recorded and no `afterCommit`
+handler is told unless a hook noted a write, and then the one entry names only the hook's fields. Extension input
 (`extensions`) can be passed by server-side callers only, in the last argument
 of every `organizationCommandPort` method — and no HTTP body carries it yet.
 Moving an Organization in the hierarchy, moderation, restrictions and
@@ -2068,7 +2069,7 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 
 | Tab | What it holds |
 | --- | --- |
-| **Overview** | Moderation (the status and the actions it allows), the panels other modules add under it, the registered address, the hierarchy, custom fields |
+| **Overview** | Moderation (the status and the actions it allows), the panels other modules add under it, the registered address, the addresses buyers order with (see *Editing addresses in the admin panel* in the Addresses documentation), the hierarchy, custom fields |
 | **Members & roles** | The members, **Add member**, and the roles |
 | **Commerce** | Sales channels, order-confirmation e-mails, restrictions, fulfilment strategy, the price books that apply, and the panels other modules add (price display mode, ordering defaults, payers, price negotiation) |
 | **Tax** | The tax ID and VAT status with **Change tax ID…**, **Change VAT status…** or, for a personal organization, **Convert to company…**; then VAT validation |

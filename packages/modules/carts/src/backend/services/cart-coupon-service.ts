@@ -1,5 +1,7 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CartSnapshot, CouponDropReason, PromotionApplication } from '@endora-commerce/contracts';
+import { cartIsClosed } from '../commands/cart-line.commands.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
@@ -306,27 +308,20 @@ export class CartCouponService {
   ): Promise<CouponReevaluateResult> {
     if (!cart.appliedPromotionCode) return { dropped: null };
     const code = cart.appliedPromotionCode;
-
-    const em = this.emFactory();
     const promotion = await this.promotionCodes.resolveByCode(code);
-    if (!promotion) {
-      await this.persistDrop(em, cart);
-      return { dropped: { code, reason: 'invalid_code' } };
-    }
+    if (!promotion) return this.#drop(cart, code, 'invalid_code');
 
     const now = new Date();
     if (
       (promotion.validFrom && now < promotion.validFrom) ||
       (promotion.validUntil && now > promotion.validUntil)
     ) {
-      await this.persistDrop(em, cart);
-      return { dropped: { code, reason: 'expired' } };
+      return this.#drop(cart, code, 'expired');
     }
 
     if (promotion.minCartSubtotal != null) {
       if (cartShortfall(cartGoodsGross(items, taxRates), promotion.minCartSubtotal) !== null) {
-        await this.persistDrop(em, cart);
-        return { dropped: { code, reason: 'below_min_spend' } };
+        return this.#drop(cart, code, 'below_min_spend');
       }
     }
 
@@ -334,18 +329,24 @@ export class CartCouponService {
   }
 
   /**
-   * Persists a coupon drop. The caller's `cart` entity may belong to a
-   * different EntityManager fork; we reload on our own fork, mutate, and
-   * also mirror the change onto the caller's in-memory cart so the
-   * read-side serializer sees the dropped coupon.
+   * Stores the drop of `code`, on the cart read again and locked: the read that
+   * found the code unusable may meet an order being placed from the cart, or a
+   * new code being applied. A cart that is closed or gone, or that holds another
+   * code by then, is left as it is, and nothing is reported as dropped. The drop
+   * is mirrored onto the caller's copy, which the read then shows.
    */
-  private async persistDrop(em: EntityManager, cart: Cart): Promise<void> {
+  async #drop(cart: Cart, code: string, reason: CouponDropReason): Promise<CouponReevaluateResult> {
     // command-coverage-ignore: transient cart coupon state (see #storeCode()).
-    const managed = await em.findOne(Cart, { id: cart.id });
-    if (!managed) return;
-    managed.appliedPromotionCode = null;
-    await em.flush();
+    const dropped = await this.emFactory().transactional(async (tx) => {
+      const row = await tx.findOne(Cart, { id: cart.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+      if (!row || cartIsClosed(row) || row.appliedPromotionCode !== code) return false;
+      row.appliedPromotionCode = null;
+      await tx.flush();
+      return true;
+    });
+    if (!dropped) return { dropped: null };
     cart.appliedPromotionCode = null;
+    return { dropped: { code, reason } };
   }
 }
 
