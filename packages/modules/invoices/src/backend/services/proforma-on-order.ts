@@ -8,7 +8,7 @@ import {
   type ProformaMissingData,
   type SettingNoticeProvider,
 } from '@endora-commerce/contracts';
-import { rethrowIfModuleDisabled, SettingNotRegistered, SettingOutOfScopeForChannel } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, SalesChannel, SettingNotRegistered, SettingOutOfScopeForChannel } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { INVOICES_SETTING_CODES } from '../../manifest.js';
 import { Invoice } from '../entities/invoice.entity.js';
@@ -80,6 +80,11 @@ export class ProformaOnOrder {
     if (!asksForTransfer(order) || !(await this.#enabled(order.salesChannelId))) return [];
     if (await this.#documented(order.id)) return [];
     return this.deps.seller.missingForProforma(order.salesChannelId);
+  }
+
+  /** Every sales channel, for the notice beside the setting. */
+  async channelIds(): Promise<string[]> {
+    return (await this.deps.emFactory().fork().find(SalesChannel, {})).map(({ id }) => id);
   }
 
   /** What a sales channel with the setting on lacks. */

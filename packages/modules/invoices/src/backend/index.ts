@@ -2,7 +2,6 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type {
   AdminI18nTranslatePort,
   AdminRolePort,
@@ -603,6 +602,13 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('proforma_issued', PROFORMA_ISSUED_DEFAULT, 'invoices');
   });
 
+  // Issue #3448 — the setting that issues proformas says when it cannot. What it asks runs when the
+  // Settings screen is read, never at boot; the registry filters it by contributor, as below.
+  const proformaOnOrderNotice = createProformaOnOrderNotice({
+    channelIds: () => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.channelIds(),
+    missingIn: (channelId) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.missingIn(channelId),
+  });
+
   /**
    * Feature 078, D-95.2 — the settings-write validator, a **contribution**.
    *
@@ -620,14 +626,7 @@ export function registerModule(ctx: ModuleContext): void {
       'settingWriteValidatorRegistry',
     );
     validators.register(createNumberingPatternValidator());
-    // Issue #3448 — the setting that issues proformas says when it cannot. Filtered by contributor as above.
-    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
-      createProformaOnOrderNotice({
-        channelIds: async () =>
-          (await ctx.cradle<InvoicesCradle>().emFactory().fork().find(SalesChannel, {})).map(({ id }) => id),
-        missingIn: (channelId) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.missingIn(channelId),
-      }),
-    );
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(proformaOnOrderNotice);
   });
 
   /**
