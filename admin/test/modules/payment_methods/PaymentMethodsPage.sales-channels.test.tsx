@@ -57,6 +57,7 @@ vi.mock('../../../../packages/modules/payment_methods/src/admin/api/payment-meth
     upsert: (...args: unknown[]) => upsert(...(args as [string, Record<string, unknown>])),
     remove: vi.fn(),
     adapters: vi.fn(async () => ['bank_transfer']),
+    currencies: vi.fn(async () => [{ code: 'PLN' }]),
     setStatus: vi.fn(),
   },
 }));

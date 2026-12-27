@@ -6265,6 +6265,15 @@
         }
       }
     },
+    "/api/v1/admin/payment-methods/currencies": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/payment-methods/sales-channels": {
       "get": {
         "responses": {

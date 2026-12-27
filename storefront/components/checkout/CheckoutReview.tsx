@@ -81,6 +81,7 @@ function cartMinimums(cart: ReviewCart): CheckoutBelowMinimumLine[] {
 export function CheckoutReview({
   action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
   quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], payerCredits = {}, linesGross = false,
+  initialPaymentNotice = null,
 }: {
   action: CheckoutPreviewAction;
   initial: InitialCheckoutPreview;
@@ -97,6 +98,7 @@ export function CheckoutReview({
   payerCredits?: Readonly<Record<string, { availableAmount: number; currency: string; methodIds: readonly string[] }>>;
   /** Prices are shown gross only to this buyer, so the lines are too, and each says which it is. */
   linesGross?: boolean;
+  initialPaymentNotice?: string | null;
 }): ReactNode {
   const t = useTranslator(locale);
   const anchor = useRef<HTMLDivElement>(null);
@@ -237,6 +239,8 @@ export function CheckoutReview({
 
   return (
     <div ref={anchor}>
+      {initialPaymentNotice && selection.payerOrganizationId === initial.selection.payerOrganizationId
+        ? <p role="alert" className="b2b-auth__hint">{initialPaymentNotice}</p> : null}
       <QuoteValidityNotice id="checkout-quote-ended" refusal={quote} locale={locale} quoteRequestsPresent={quoteRequestsPresent} t={t} />
       <BelowMinimumSummary id="checkout-below-minimum" rows={checkoutBelowMinimumRows(lines, cart.items, locale)} locale={locale} t={t} />
       <div aria-live="polite">{checking ? <p id="checkout-preview-status" className="b2b-auth__hint">{notice}</p> : null}</div>
