@@ -11,11 +11,9 @@ import { Migration } from '@mikro-orm/migrations';
  */
 export class Migration20261227T122100CatalogDeletedProductUrlKeys extends Migration {
   override async up(): Promise<void> {
-    const [row] = (await this.execute(`with "gone" as (
-        delete from "product_url_keys" k using "products" p
-         where p."id" = k."product_id" and p."deleted_at" is not null returning 1
-      ) select count(*)::int as "n" from "gone";`)) as Array<{ n: number }>;
-    console.warn(`[catalog] Issue #3532: deleted ${row?.n ?? 0} URL key(s) of deleted products.`);
+    const deleted = (await this.execute(`delete from "product_url_keys" k using "products" p
+      where p."id" = k."product_id" and p."deleted_at" is not null returning 1;`)) as unknown[];
+    console.warn(`[catalog] Issue #3532: deleted ${deleted.length} URL key(s) of deleted products.`);
   }
 
   override async down(): Promise<void> {
