@@ -966,7 +966,9 @@ export class OrderService {
   private async confirmationTransferDetails(order: Order): Promise<OrderTransferDetails | null> {
     if (!orderAwaitsTransfer(order)) return null;
     try {
-      return (await this.neighbours.orderTransferDetails()?.forOrder(order)) ?? { kind: 'sent_by_shop' };
+      // Issue #3448 — `placed`: a proforma the shop issues by itself is issued before the e-mail names it.
+      const details = this.neighbours.orderTransferDetails();
+      return (await details?.forOrder(order, { placed: true })) ?? { kind: 'sent_by_shop' };
     } catch {
       return { kind: 'sent_by_shop' };
     }

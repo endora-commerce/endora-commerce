@@ -81,6 +81,8 @@ export interface InvoiceEmailDispatchDeps {
    * the logical path.
    */
   channelUrlFactsFor?: (salesChannelId: string | null) => Promise<ChannelUrlFacts | null>;
+  /** Issue #3448 — records that the document was e-mailed; its failure is logged, the message has left. */
+  recordSent?: (invoiceId: string) => Promise<void>;
   log?: InvoiceEmailLog;
   /**
    * Issue #3513 — hands the e-mail about an issued document to the queue; `false`
@@ -131,6 +133,8 @@ interface DocumentEmail {
   readonly render: () => Promise<Buffer>;
   /** Whether it also goes to the people of an Organization that pays for the order (issue #3387). */
   readonly payerToo?: true;
+  /** Called when the buyer's own message has left, not again when a job repeats the others. */
+  readonly buyerTold?: () => Promise<void>;
   readonly document: { readonly type: 'invoice' | 'debit_note'; readonly id: string };
   readonly meta: Record<string, unknown>;
 }
@@ -150,7 +154,7 @@ const EMAIL_OF: Partial<Record<InvoiceKind, { code: DocumentEmail['code']; file:
  * which is no invoice, has `proforma_issued` (issue #3459).
  * Builds template variables, optionally attaches the rendered PDF (attachment
  * mode) or supplies a storefront download link (link mode), and sends through
- * the transactional_emails sender. Idempotent on `messageId`.
+ * the transactional_emails sender. Idempotent on the message's id.
  *
  * **Best-effort, and now audible.** A failure still never throws to the caller
  * — issuance must not be undone (FR-029) — but the tolerance is narrow: a
@@ -180,7 +184,7 @@ export class InvoiceEmailDispatcher {
 
   async dispatch(
     invoiceId: string,
-    opts: { mode?: 'attachment' | 'link'; messageId?: string } = {},
+    opts: { mode?: 'attachment' | 'link'; /** Sent again on purpose, so under an id of its own. */ resend?: boolean } = {},
   ): Promise<InvoiceEmailDispatchResult> {
     return this.contained({ invoiceId }, async (sender) =>
       this.deliverInvoice(sender, await this.deps.invoiceService.buildDetail(invoiceId), opts, new Sending()),
@@ -190,7 +194,7 @@ export class InvoiceEmailDispatcher {
   private async deliverInvoice(
     sender: TransactionalEmailSender,
     detail: InvoiceDetail,
-    opts: { mode?: 'attachment' | 'link'; messageId?: string },
+    opts: { mode?: 'attachment' | 'link'; resend?: boolean },
     sending: Sending,
   ): Promise<InvoiceEmailNotSentReason | null> {
     if (!detail.orderId) return 'invoice_not_found';
@@ -203,7 +207,7 @@ export class InvoiceEmailDispatcher {
         code,
         orderId: detail.orderId,
         salesChannelId: detail.salesChannelId,
-        messageId: opts.messageId ?? `${code}:${detail.id}`,
+        messageId: `${code}:${detail.id}${opts.resend ? `:resend:${Date.now()}` : ''}`,
         ...(opts.mode ? { mode: opts.mode } : {}),
         // Owner ruling OR-14 (feature 167) — the storefront order page, which lists
         // the order's invoices with their PDF download, in the e-mail's language. The
@@ -222,10 +226,24 @@ export class InvoiceEmailDispatcher {
         // support question this whole record exists to answer.
         document: { type: 'invoice', id: detail.id },
         payerToo: true,
+        buyerTold: () => this.recordSent(detail.id),
         meta: { kind: code, invoiceId: detail.id, orderId: detail.orderId },
       },
       sending,
     );
+  }
+
+  /** Issue #3448 — the message has left by now, so a record that fails is logged and fails nothing. */
+  private async recordSent(invoiceId: string): Promise<void> {
+    try {
+      await this.deps.recordSent?.(invoiceId);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      this.log('[invoices] that the document was e-mailed was not recorded', {
+        invoiceId,
+        error: error instanceof Error ? error.message : error,
+      });
+    }
   }
 
   /**
@@ -386,7 +404,9 @@ export class InvoiceEmailDispatcher {
     if (sending.has(BUYER_KEY)) return null;
     const outcome = await send(to, doc.messageId, doc.path);
     await sending.answered(BUYER_KEY);
-    return outcome.status === 'sent' ? null : outcome.status;
+    if (outcome.status !== 'sent') return outcome.status;
+    await doc.buyerTold?.();
+    return null;
   }
 
   private async contained(

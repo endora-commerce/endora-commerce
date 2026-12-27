@@ -33,11 +33,12 @@ import type {
   ReturnRefundSettledEventV1,
   UnfinishedSettlementReadPort,
   ReturnRefundReadPort,
+  SettingNoticeRegistryPort,
   SettingWriteValidatorRegistryPort,
   SettingsAdminPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
+import { ORDER_HOOKABLE_ACTIONS, RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
 
 /**
  * A payment attempt whose amount was captured: paid, or paid and since
@@ -69,6 +70,7 @@ import { InvoiceReadService, createInvoicePdfPort } from './services/invoice-rea
 import type { InvoiceNumberGenerator } from './services/invoice-number-generator.js';
 import { NumberingConfigurationService } from './services/numbering-configuration.js';
 import { createNumberingPatternValidator } from './services/numbering-write-validator.js';
+import { createProformaOnOrderNotice } from './services/proforma-on-order.js';
 import {
   createAssetImageLoader,
   createChannelUrlFactsResolver,
@@ -534,6 +536,20 @@ export function registerModule(ctx: ModuleContext): void {
       .invoices.handle.autoIssueReactor.onOrderStatusChanged(payload);
   });
 
+  // Issue #3448 — the proforma of an order placed with a bank transfer, where the channel asks for
+  // it. An outbox row, written with the order and delivered after it commits, at least once.
+  ctx.commandHooks([
+    {
+      id: 'proforma-on-order',
+      on: ORDER_HOOKABLE_ACTIONS.place,
+      phase: 'afterCommit',
+      handler: ({ data }) =>
+        ctx
+          .cradle<InvoicesCradle>()
+          .invoices.handle.proformaOnOrder.afterPlacement({ id: data.orderId, salesChannelId: data.salesChannelId }),
+    },
+  ] as const);
+
   /**
    * Issue #2903 — a return finished: the order's automatic invoice that waited
    * for it is issued. A settlement whose decision was dropped finishes nothing
@@ -618,6 +634,13 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('proforma_issued', PROFORMA_ISSUED_DEFAULT, 'invoices');
   });
 
+  // Issue #3448 — the setting that issues proformas says when it cannot. What it asks runs when the
+  // Settings screen is read, never at boot; the registry filters it by contributor, as below.
+  const proformaOnOrderNotice = createProformaOnOrderNotice({
+    channelIds: () => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.channelIds(),
+    missingIn: (channelId) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.missingIn(channelId),
+  });
+
   /**
    * Feature 078, D-95.2 — the settings-write validator, a **contribution**.
    *
@@ -635,6 +658,7 @@ export function registerModule(ctx: ModuleContext): void {
       'settingWriteValidatorRegistry',
     );
     validators.register(createNumberingPatternValidator());
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(proformaOnOrderNotice);
   });
 
   /**
