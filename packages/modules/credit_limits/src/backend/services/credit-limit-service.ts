@@ -88,7 +88,12 @@ interface ReturnOutcome {
   /** The limit after it, when the organization holds one and the return is a credit. */
   readonly granted?: string;
   readonly reservationId?: string;
+  /** Another rest than the one expected: nothing was written. */
+  readonly unexpected?: true;
 }
+
+/** With what the caller expects to be left to pay out, when it knows (issue #3395). */
+type ExpectedReturn = SettledReturn & { readonly expectedRemainder?: string };
 
 const remainderOf = (amount: string | number, lowered: string, raised: string): string =>
   moneyDifference(amount, moneySum([lowered, raised]));
@@ -346,13 +351,14 @@ export class CreditLimitService {
   /**
    * Take a refunded return off what is still owed for the order, once per return
    * case (issue #3377). Answers what that covered, and what is left to pay out.
+   * Another rest than `expectedRemainder` changes nothing (issue #3395).
    */
-  async lowerDebtFromReturn(input: SettledReturn): Promise<LowerDebtResult> {
-    const { lowered, left } = await this.#settleReturn(input, 'refund');
-    return { lowered, remainder: left };
+  async lowerDebtFromReturn(input: SettledReturn & { expectedRemainder?: string }): Promise<LowerDebtResult> {
+    const { lowered, left, unexpected } = await this.#settleReturn(input, 'refund');
+    return { lowered, remainder: left, ...(unexpected ? { unexpected } : {}) };
   }
 
-  async #settleReturn(input: SettledReturn, resolution: 'credit' | 'refund'): Promise<ReturnOutcome> {
+  async #settleReturn(input: ExpectedReturn, resolution: 'credit' | 'refund'): Promise<ReturnOutcome> {
     if (this.commandBus) return this.commandBus.run(this.#settleReturnCommand(input, resolution));
     // Legacy fallback (no bus injected — e.g. unit tests): the same write,
     // unaudited, in the same single transaction.
@@ -363,7 +369,7 @@ export class CreditLimitService {
     return outcome;
   }
 
-  #settleReturnCommand(input: SettledReturn, resolution: 'credit' | 'refund'): Command<ReturnOutcome> {
+  #settleReturnCommand(input: ExpectedReturn, resolution: 'credit' | 'refund'): Command<ReturnOutcome> {
     return {
       action: `credit_limit.${resolution}_from_return`,
       objectType: 'credit_limit',
@@ -376,7 +382,7 @@ export class CreditLimitService {
         ];
         // Nothing moved: the case was settled before, nothing is owed, or the
         // organization holds no limit. Commit without an audit row, as `adjust` does.
-        if (outcome.already || changedFields.length === 0) return { result: outcome, skipAudit: true };
+        if (outcome.already || outcome.unexpected || changedFields.length === 0) return { result: outcome, skipAudit: true };
         return {
           result: outcome,
           before: null,
@@ -411,7 +417,7 @@ export class CreditLimitService {
    * No lock on the limit for the debt alone: lowering a reservation only frees
    * credit, and a placement that has just summed the reservations saw less.
    */
-  async #applyReturn(em: EntityManager, input: SettledReturn, resolution: 'credit' | 'refund'): Promise<ReturnOutcome> {
+  async #applyReturn(em: EntityManager, input: ExpectedReturn, resolution: 'credit' | 'refund'): Promise<ReturnOutcome> {
     const reservation = input.owedOrderId
       ? await em.findOne(
           CreditLimitReservation,
@@ -447,6 +453,10 @@ export class CreditLimitService {
 
     const owed = reservation?.status === 'active' && reservation.currency === input.currency ? reservation.amount : '0';
     const lowered = creditAmount(compareDecimals(owed, input.amount) < 0 ? owed : input.amount);
+    // Under the lock on the reservation: a payment for the order releases it.
+    if (input.expectedRemainder !== undefined && compareDecimals(moneyDifference(input.amount, lowered), input.expectedRemainder) !== 0) {
+      return { already: false, lowered, raised: '0.00', left: moneyDifference(input.amount, lowered), unexpected: true };
+    }
     if (reservation && compareDecimals(lowered, 0) > 0) {
       reservation.amount = moneyDifference(reservation.amount, lowered);
       if (compareDecimals(reservation.amount, 0) === 0) {
@@ -484,6 +494,57 @@ export class CreditLimitService {
       ...(limit ? { granted: limit.grantedAmount } : {}),
       ...(compareDecimals(lowered, 0) > 0 ? { reservationId: reservation!.id } : {}),
     };
+  }
+
+  /**
+   * Takes back what {@link lowerDebtFromReturn} did for a case whose rest was
+   * certainly not paid out (issue #3395), so the case can be settled another way.
+   * A reservation the return itself ended is active again only while the order is
+   * still owed; one that was paid off or cancelled since stays released.
+   */
+  async restoreDebtFromReturn(input: { organizationId: string; returnCaseId: string; owedOrderId?: string | null }): Promise<void> {
+    if (!this.commandBus) {
+      await this.emFactory().transactional((tx) => this.#restoreDebt(tx, input));
+      return;
+    }
+    await this.commandBus.run<void>({
+      action: 'credit_limit.refund_from_return_undone',
+      objectType: 'credit_limit',
+      objectId: input.organizationId,
+      run: async ({ em }) => {
+        const reservationId = await this.#restoreDebt(em, input);
+        if (!reservationId) return { result: undefined, skipAudit: true };
+        return {
+          result: undefined,
+          before: null,
+          after: { changedFields: ['reservationAmount'], returnCaseId: input.returnCaseId, reservationId },
+        };
+      },
+    });
+  }
+
+  /** The reservation given back, or `null` when the case lowered none. Locks as `#applyReturn` does. */
+  async #restoreDebt(em: EntityManager, input: { returnCaseId: string; owedOrderId?: string | null }): Promise<string | null> {
+    const find = () =>
+      em.findOne(CreditLimitReturnTopup, { returnCaseId: input.returnCaseId, resolution: 'refund' }, { filters: { org: false }, refresh: true });
+    const seen = await find();
+    if (!seen?.reservationId) return null;
+    const reservation = await em.findOneOrFail(
+      CreditLimitReservation,
+      { id: seen.reservationId },
+      { lockMode: LockMode.PESSIMISTIC_WRITE },
+    );
+    const settled = await find();
+    if (!settled) return null;
+    const endedByReturn = reservation.status === 'released' && reservation.releasedReason === 'returned';
+    if (reservation.status === 'active' || (endedByReturn && input.owedOrderId === reservation.orderId)) {
+      reservation.amount = moneySum([reservation.amount, settled.reservationLowered]);
+      reservation.status = 'active';
+      reservation.releasedAt = null;
+      reservation.releasedReason = null;
+    }
+    em.remove(settled);
+    return reservation.id;
   }
 
   #emitAdjusted(input: { organizationId: string; grantedAmount: number }): void {

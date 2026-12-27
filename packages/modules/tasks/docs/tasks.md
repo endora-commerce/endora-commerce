@@ -119,7 +119,9 @@ device you sign in from, and so are the filters you set while switching.
 **My tasks** (`/tasks/mine`) is your own open work: the published tasks
 assigned to you that are not closed, the soonest due first and those without a
 due date last until you sort it otherwise, as a list or a board, with the same
-filters. Your drafts are not
+filters. It keeps **saved views of its own**: one saved here is offered here
+only, and one saved on **Tasks** only there, so both may use the same name. A
+shared view of *My tasks* shows everybody their own work. Your drafts are not
 in it — find them with the *Only my drafts* filter on **Tasks**. The **Daily
 digest** button in the page header says whether your digest is on and at what
 hour; press it to open the control that turns the digest on and off and sets
@@ -502,7 +504,8 @@ does not exist.
 | `GET`, `POST /priorities`; `PUT /priorities/order`; `PATCH`, `DELETE /priorities/:code` | `tasks:read` to read, `tasks:configure` to change | As statuses; `replacement` may be `none`. |
 | `GET`, `POST /tags`; `PATCH`, `DELETE /tags/:id` | `tasks:read` to read, `tasks:configure` to change | `409` `TASK_TAG_NAME_TAKEN`. |
 | `GET`, `PUT /board/card-fields`; `GET`, `PUT /settings/time-zone` | `tasks:read` to read, `tasks:configure` to change | Written through the Settings module's own audited write. |
-| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | `tasks:read` | Saved views; `409` `TASK_VIEW_NAME_TAKEN`. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | `tasks:read` | Saved views of the list and the board; `409` `TASK_VIEW_NAME_TAKEN`. |
+| `GET`, `POST /mine/list-views`; `PATCH`, `DELETE /mine/list-views/:id` | `tasks:read` | Saved views of *My tasks*, on the same rules. A view of the other screen is `404` on either address. |
 | `GET`, `PUT`, `DELETE /me/digest` | `tasks:read` | The caller's digest: `{ hour }`, or `null` when it is off. |
 
 Every write also refuses `403` `TASK_PRIVATE_READ_ONLY` to a holder of

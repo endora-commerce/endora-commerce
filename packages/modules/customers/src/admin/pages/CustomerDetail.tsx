@@ -863,7 +863,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               {orgNotice ?? ''}
             </p>
           </EditorSection>
-          <AddressesPanel customerId={id} onChanged={(): void => void refresh()} />
+          <AddressesPanel customerId={id} organizationId={c.organizationId} onChanged={(): void => void refresh()} />
           {/* Feature 091 / P7b — the twin of `organization.detail.after`. **One mount**: the
               member carries no prop that could tell two mounts apart, so a second one would
               render every contribution twice; its own member rather than shared with the

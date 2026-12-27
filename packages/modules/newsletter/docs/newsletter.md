@@ -293,6 +293,9 @@ the account page or through an operator. It is linked
   who verified while the newsletter was off. It works through them in batches. A
   subscriber whose link is refused, because the account's organization is being
   merged or a deployment rule forbids it, is logged and tried again the next day.
+  Until then the customer who verified the address can already manage the
+  subscription, and the subscriber's page in the admin panel says so, with a link
+  to that account.
 
 When a customer changes their address, the subscriber stays with the account and the
 newsletter goes on to the earlier address, until another account verifies that
@@ -341,7 +344,8 @@ consent record of the subscriber, newest first: the code and type, the text as
 it was shown (links included), the language, when and through which surface it
 was given, and when it was withdrawn. A subscriber who subscribed before
 consents were recorded one by one shows the date of that consent and the note
-that it was recorded without an itemised text; nothing is made up for them.
+that it was recorded without an itemised text; nothing is made up for them. The
+page also names the customer account the subscriber belongs to.
 
 The **Missing consent** filter lists the subscribers with no record of the
 chosen consent that is still in force (never given, or withdrawn). The CSV
@@ -702,7 +706,9 @@ the subscriber (`consentRecordCount`) — never a consent's text or language.
 A form's signup under double opt-in is marked `awaitingConfirmation`: its codes
 are what was asked, and its confirmation names the codes that were recorded.
 Linking a subscriber to a customer account is `newsletter_subscriber.link_account`;
-it says that the owner changed, not to whom.
+it says that the owner changed, not to whom. A subscribe or an unsubscribe that a
+customer makes on a subscriber still to be linked to their account is marked
+`byAddressHolder`.
 Deleting the subscribers of an anonymised customer account is one entry,
 `newsletter_subscriber.erase_for_account`, filed under the account with the
 numbers of subscribers and records deleted. The address is on the subscriber, the

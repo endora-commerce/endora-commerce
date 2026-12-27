@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { randomUUID } from 'crypto';
-import { ERROR_CODES, RETURN_CASE_CREATED_EVENT, isUuidShape, returnCaseOrderLockKey } from '@endora-commerce/contracts';
+import { ERROR_CODES, RETURN_CASE_CREATED_EVENT, isUuidShape, moneyDifference, returnCaseOrderLockKey } from '@endora-commerce/contracts';
 import type {
   AdminUserReadPort,
   CatalogProductAvailabilityPort,
@@ -1133,6 +1133,16 @@ export class ReturnCaseService {
             invoiceId: refund.correctiveInvoiceId ?? null,
           }
         : null,
+      ...(refund?.creditDebtLowered != null
+        ? {
+            creditDebt: {
+              lowered: Number(refund.creditDebtLowered),
+              rest: Number(moneyDifference(refund.amount, refund.creditDebtLowered)),
+              // The settlement found no limit to raise.
+              ...(refund.resolutionType === 'credit' && !refund.creditLimitTopupApplied ? { restOutstanding: true as const } : {}),
+            },
+          }
+        : {}),
       // Issue #876 — what the case refunds of the order's delivery and surcharge.
       chargeRefunds: {
         delivery: Number(rc.approvedDeliveryRefund),

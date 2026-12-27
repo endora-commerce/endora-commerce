@@ -1514,6 +1514,11 @@ export interface OrganizationDetailZoneProps {
   readonly organizationId: string;
   /** Feature 180 — the organization screen's one Save (FR-002, FR-060). */
   readonly saveSession: EditorSaveSessionHandle;
+  /**
+   * How many times the page has changed the organization's addresses since it opened (issue #1294).
+   * A panel that lists them reads them again when it changes; absent where the host passes none.
+   */
+  readonly addressesRevision?: number;
 }
 
 /**

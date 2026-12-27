@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CustomerAccountOrganizationChangedEvent } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import type { CartApprovalService } from '../../../../packages/modules/carts/src/backend/services/cart-approval-service.js';
+import type { CartService } from '../../../../packages/modules/carts/src/backend/services/cart-service.js';
 import type { CartPlacementApplyPort } from '../../../../packages/modules/carts/src/ports/index.js';
 import {
   setupBackendServer,
@@ -54,7 +58,7 @@ describe('carts — a change and an approval that meet', () => {
   const sql = <T = Record<string, unknown>>(query: string, params: unknown[] = []): Promise<T[]> =>
     h.em().getConnection().execute(query, params) as Promise<T[]>;
 
-  function call(actor: Actor, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: Record<string, unknown>) {
+  function call(actor: Actor, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: Record<string, unknown>) {
     return h.app.inject({
       method,
       url,
@@ -213,8 +217,13 @@ describe('carts — a change and an approval that meet', () => {
   const setApproval = (status: 'pending' | 'approved') => ({
     sql: `update "carts" set "approval_status" = '${status}', "submitted_for_approval_at" = now(), "version" = "version" + 1 where "id" = ?`,
   });
+  /** An order closes the cart: it empties it and gives up a guest's token (`completeForOrder`). */
   const complete = {
-    sql: `update "carts" set "status" = 'completed', "version" = "version" + 1 where "id" = ?`,
+    sql: `with "closed" as (
+            update "carts" set "status" = 'completed', "anonymous_cart_token" = null, "version" = "version" + 1
+             where "id" = ? returning "id"
+          )
+          delete from "cart_items" i using "closed" c where i."cart_id" = c."id"`,
   };
 
   const basketCtx = () => ({ customerAccountId: MEMBER.id, organizationId: ORG, salesChannelId: channelId });
@@ -279,7 +288,7 @@ describe('carts — a change and an approval that meet', () => {
       const cartId = await basket(coupon);
       const outcome = await meeting(cartId, complete, change);
       expect(outcome).toMatchObject({ status: 'rejected', reason: { statusCode: 409, code: 'VERSION_CONFLICT' } });
-      expect(await stored(cartId)).toMatchObject({ status: 'completed', ...before });
+      expect(await stored(cartId)).toMatchObject({ ...before, status: 'completed', products: [] });
       expect(await reArms(cartId)).toEqual([]);
     });
 
@@ -329,21 +338,168 @@ describe('carts — a change and an approval that meet', () => {
 
     it('that meets an order placed from the cart is skipped', async () => {
       const cartId = await basket();
-      const current = await price(cartId);
       await sql(`update "cart_items" set "unit_price" = "unit_price" + 1 where "cart_id" = ?`, [cartId]);
       const outcome = await meeting(cartId, complete, () => refresh(cartId));
       expect(outcome).toMatchObject({ status: 'fulfilled' });
-      expect(await price(cartId)).toBe(current + 1);
+      expect(await stored(cartId)).toMatchObject({ status: 'completed', products: [] });
     });
   });
 
-  it('a line added while an order is placed from the cart is refused', async () => {
-    const cartId = await basket();
-    const outcome = await meeting(cartId, complete, () =>
-      ok(call(MEMBER, 'POST', '/api/v1/cart/items', { productId: SEED_PRODUCT_102_ID, quantity: 1 })),
-    );
-    expect(outcome).toMatchObject({ status: 'rejected', reason: { statusCode: 409, code: 'VERSION_CONFLICT' } });
-    expect(await stored(cartId)).toMatchObject({ status: 'completed', products: [SEED_PRODUCT_101_ID] });
+  describe('a line change that meets an order placed from the cart', () => {
+    const openBaskets = () =>
+      sql<{ id: string; products: string[] }>(
+        `select c."id"::text, array(select i."product_id"::text from "cart_items" i where i."cart_id" = c."id") as "products"
+           from "carts" c where c."customer_account_id" = ? and c."sales_channel_id" = ? and c."status" = 'active'`,
+        [MEMBER.id, channelId],
+      );
+
+    it.each([
+      ['a line', () => ok(call(MEMBER, 'POST', '/api/v1/cart/items', { productId: SEED_PRODUCT_102_ID, quantity: 1 }))],
+      [
+        'a batch',
+        () =>
+          h.container
+            .resolve<CartService>('cartService')
+            .addItems({ customer: basketCtx() }, [{ productId: SEED_PRODUCT_102_ID, quantity: 1 }], { onLineError: 'throw' }),
+      ],
+    ] as Array<[string, () => Promise<unknown>]>)('%s is added to the next cart', async (_name, add) => {
+      const cartId = await basket();
+      expect(await meeting(cartId, complete, add)).toMatchObject({ status: 'fulfilled' });
+      expect(await stored(cartId)).toMatchObject({ status: 'completed', products: [] });
+      const open = await openBaskets();
+      expect(open).toEqual([{ id: expect.not.stringMatching(cartId), products: [SEED_PRODUCT_102_ID] }]);
+    });
+
+    it("a guest's line is added to a new cart under the same token", async () => {
+      const service = h.container.resolve<CartService>('cartService');
+      const guest = { anonymousToken: randomUUID(), anonymousSalesChannelId: channelId };
+      const { cart } = await service.addItem(guest, { productId: SEED_PRODUCT_101_ID, quantity: 1 });
+      expect(
+        await meeting(cart.id, complete, () => service.addItem(guest, { productId: SEED_PRODUCT_102_ID, quantity: 1 })),
+      ).toMatchObject({ status: 'fulfilled' });
+      expect(
+        await sql(
+          `select c."status", c."anonymous_cart_token"::text as "token",
+                  array(select i."product_id"::text from "cart_items" i where i."cart_id" = c."id") as "products"
+             from "carts" c where c."id" = ? or c."anonymous_cart_token"::text = ? order by c."created_at"`,
+          [cart.id, guest.anonymousToken],
+        ),
+      ).toEqual([
+        { status: 'completed', token: null, products: [] },
+        { status: 'active', token: guest.anonymousToken, products: [SEED_PRODUCT_102_ID] },
+      ]);
+    });
+
+    it('a new quantity is refused, because the next cart does not hold the line', async () => {
+      const cartId = await basket();
+      const [line] = await sql<{ id: string }>(`select "id"::text from "cart_items" where "cart_id" = ?`, [cartId]);
+      const outcome = await meeting(cartId, complete, () =>
+        ok(call(MEMBER, 'PATCH', `/api/v1/cart/items/${line!.id}`, { quantity: 3 })),
+      );
+      expect(outcome).toMatchObject({ status: 'rejected', reason: { statusCode: 409, code: 'VERSION_CONFLICT' } });
+      expect(await openBaskets()).toEqual([]);
+    });
+  });
+
+  describe('a coupon a cart read drops', () => {
+    /**
+     * `CODE` names no promotion, so the read drops it and stands there. What is committed meanwhile
+     * leaves `version` alone: the read must judge the locked row, not only notice that it moved.
+     */
+    async function read(cartId: string, meanwhile: string): Promise<unknown> {
+      const outcome = await meeting(cartId, { sql: meanwhile }, () => call(MEMBER, 'GET', '/api/v1/cart'));
+      if (outcome.status === 'rejected') throw outcome.reason;
+      expect(outcome.value.statusCode, outcome.value.body).toBe(200);
+      return (outcome.value.json() as { data: { couponDroppedThisRead: unknown } }).data.couponDroppedThisRead;
+    }
+
+    it('is dropped from an open cart', async () => {
+      const cartId = await basket();
+      expect(await read(cartId, `update "carts" set "last_activity_at" = now() where "id" = ?`)).toEqual({
+        code: CODE,
+        reason: 'invalid_code',
+      });
+      expect(await stored(cartId)).toMatchObject({ applied_promotion_code: null });
+    });
+
+    it('stays on a cart an order was placed from', async () => {
+      const cartId = await basket();
+      expect(await read(cartId, `update "carts" set "status" = 'completed' where "id" = ?`)).toBeNull();
+      expect(await stored(cartId)).toMatchObject({ status: 'completed', applied_promotion_code: CODE });
+    });
+
+    it('does not take another code with it', async () => {
+      const cartId = await basket();
+      expect(await read(cartId, `update "carts" set "applied_promotion_code" = 'OTHER' where "id" = ?`)).toBeNull();
+      expect(await stored(cartId)).toMatchObject({ applied_promotion_code: 'OTHER' });
+    });
+  });
+
+  describe('the submissions withdrawn when a member leaves', () => {
+    /** Two submitted carts of the member; the second is one they left behind. */
+    async function twoSubmitted(): Promise<[string, string]> {
+      const first = await basket();
+      await submit();
+      const [second] = await sql<{ id: string }>(
+        `insert into "carts" select (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(), 'status', 'abandoned'))).*
+           from "carts" c where c."id" = ? returning "id"::text`,
+        [first],
+      );
+      return [first, second!.id];
+    }
+    const withdraw = () =>
+      withSystemScope('test: the subscriber', () =>
+        h.container.resolve<CartApprovalService>('cartApprovalService').onMemberLeftOrganization({
+          mode: 'move',
+          fromOrganizationId: ORG,
+          customerAccountId: MEMBER.id,
+        } as unknown as CustomerAccountOrganizationChangedEvent),
+      );
+    const resets = async (cartId: string): Promise<number> =>
+      (await sql(`select 1 from "cart_audit_entries" where "cart_id" = ? and "action" = 'approval_policy_reset'`, [cartId]))
+        .length;
+
+    it('a cart decided meanwhile is left as it was decided, and the others are withdrawn', async () => {
+      const carts = await twoSubmitted();
+      for (const [changed, other] of [carts, [carts[1], carts[0]]] as Array<[string, string]>) {
+        await sql(`update "carts" set "approval_status" = 'pending' where "id" in (?, ?)`, [changed, other]);
+        const before = [await resets(changed), await resets(other)];
+        expect(await meeting(changed, setApproval('approved'), withdraw)).toMatchObject({ status: 'fulfilled' });
+        expect(await stored(changed)).toMatchObject({ approval_status: 'approved' });
+        expect(await stored(other)).toMatchObject({ approval_status: 'not_required' });
+        expect([await resets(changed), await resets(other)]).toEqual([before[0], before[1]! + 1]);
+      }
+    });
+
+    it('a cart that fails stays submitted, and the others are withdrawn', async () => {
+      const carts = await twoSubmitted();
+      const name = `cart_release_${RUN}`;
+      for (const [failing, other] of [carts, [carts[1], carts[0]]] as Array<[string, string]>) {
+        await sql(`update "carts" set "approval_status" = 'pending' where "id" in (?, ?)`, [failing, other]);
+        await sql(
+          `create function "${name}"() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`,
+        );
+        await sql(
+          `create trigger "${name}" before insert on "cart_audit_entries"
+             for each row when (new."cart_id" = '${failing}'::uuid) execute function "${name}"()`,
+        );
+        try {
+          await withdraw();
+        } finally {
+          await sql(`drop trigger "${name}" on "cart_audit_entries"`);
+          await sql(`drop function "${name}"()`);
+        }
+        expect(await stored(failing)).toMatchObject({ approval_status: 'pending' });
+        expect(await stored(other)).toMatchObject({ approval_status: 'not_required' });
+      }
+    });
+
+    it('the submission of a cart left out is withdrawn when its buyer changes the cart', async () => {
+      const cartId = await basket();
+      await submit();
+      await ok(call(MEMBER, 'POST', '/api/v1/cart/items', { productId: SEED_PRODUCT_102_ID, quantity: 1 }));
+      expect(await stored(cartId)).toMatchObject({ approval_status: 'not_required' });
+    });
   });
 
   it('an approval that meets a change withdrawing the submission is refused as not pending', async () => {
@@ -356,6 +512,24 @@ describe('carts — a change and an approval that meet', () => {
     );
     expect(outcome).toMatchObject({ status: 'rejected', reason: { statusCode: 422, code: 'CART_APPROVAL_NOT_PENDING' } });
     expect(await stored(cartId)).toMatchObject({ approval_status: 'not_required' });
+  });
+
+  it('a submission that meets the removal of the last line is refused as empty', async () => {
+    const cartId = await basket();
+    const outcome = await meeting(cartId, { sql: `delete from "cart_items" where "cart_id" = ?` }, () =>
+      ok(call(MEMBER, 'POST', '/api/v1/cart/submit-for-approval')),
+    );
+    expect(outcome).toMatchObject({ status: 'rejected', reason: { statusCode: 422, code: 'CART_EMPTY' } });
+    expect(await stored(cartId)).toMatchObject({ approval_status: 'not_required' });
+  });
+
+  it('a submission that meets a new quantity is judged again and submits the cart as it is', async () => {
+    const cartId = await basket();
+    const outcome = await meeting(cartId, { sql: `update "cart_items" set "quantity" = 2 where "cart_id" = ?` }, () =>
+      ok(call(MEMBER, 'POST', '/api/v1/cart/submit-for-approval')),
+    );
+    expect(outcome).toMatchObject({ status: 'fulfilled' });
+    expect(await stored(cartId)).toMatchObject({ approval_status: 'pending' });
   });
 
   it('a submission that meets an order placed from the cart is refused', async () => {
