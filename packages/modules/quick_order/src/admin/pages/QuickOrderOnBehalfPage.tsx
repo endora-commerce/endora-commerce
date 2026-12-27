@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { EyeOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { ApiError, productVisibilityLineRefusalOf, refusedLineKeys, useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
+import { ApiError, productVisibilityLineRefusalOf, refusedLineKeys, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardHeader, CardTitle, Label, Textarea, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, PageHeader } from '@endora-commerce/admin-kit/ui';
 import { CustomerPicker, OrganizationPicker, FileDropzone } from '@endora-commerce/admin-kit/components';
 import { RouteTabsZone } from '@endora-commerce/admin-kit/zones';
@@ -142,10 +142,10 @@ export function QuickOrderOnBehalfPage(): ReactNode {
    * Issue #943, coordinator ruling (b) — the lines the customer's full cart refused are not listed
    * one by one: the cart being full is said once, and the lines stay on the preview to send again.
    * The link to the customer's cart is offered to an operator who may open it (`carts:read`, the
-   * cart screen's own gate, with `carts` present).
+   * cart screen's own gate). It needs no presence gate of its own: only a build `carts` answered
+   * carries the `cartId` it points at, and with `carts` off the build is refused whole.
    */
-  const isVisible = useSurfaceVisibility();
-  const canOpenCart = isVisible({ module: 'carts', requiredPermission: 'carts:read' });
+  const canOpenCart = useAuth().hasPermission('carts:read');
   const listedRejections = result?.rejected?.filter((line) => !isCartFullRefusal(line)) ?? [];
   const cartFull = result?.rejected?.some(isCartFullRefusal) ?? false;
 
