@@ -40,7 +40,9 @@ and surfaces the result in the cart and on the placed order.
   pool. Usage is counted only on successful order placement.
 - **Statistics** — `promotion_usages` records each finalized redemption with
   denormalized dimensions, aggregated into totals + breakdowns by customer,
-  customer group, organization, and sales channel.
+  customer group, organization, and sales channel. An administrator limited to
+  some organizations sees the figures of those organizations. The usage limits
+  always count the redemptions of every organization.
 
 ## Application flow
 

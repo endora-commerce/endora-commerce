@@ -162,6 +162,9 @@ describe('cart approval e-mails (issue #651)', () => {
     expect(message!.subject).toContain('przekazuje koszyk do Twojej akceptacji');
     expect(message!.text).toContain(email('member'));
     expect(message!.text).toContain(`Issue 651 Org ${RUN}`);
+    // Issue #3372 — the button opens this cart among the Organization's.
+    expect(message!.html).toMatch(new RegExp(`href="http[^"]*/organization/carts/${cartId}"`));
+    expect(message!.text).toContain(`/organization/carts/${cartId}`);
   });
 
   it('an approve tells the buyer, in Polish, who approved it', async () => {
@@ -174,6 +177,7 @@ describe('cart approval e-mails (issue #651)', () => {
     expect(messages.map((m) => m.to)).toEqual([email('second-member')]);
     expect(messages[0]!.subject).toBe('Twój koszyk został zaakceptowany');
     expect(messages[0]!.text).toContain('Issue651 admin');
+    expect(messages[0]!.html).toMatch(/href="http[^"]*\/cart"/);
   });
 
   it('a reject tells the buyer the reason', async () => {

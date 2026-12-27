@@ -342,6 +342,19 @@ export default async function CheckoutPage(_props: {
             moderationMessage={me?.organization?.moderationMessage ?? null}
             quoteRequestsPresent={modules.isPresent('quote_requests')}
             creditLimit={creditLimit ? { availableAmount: creditLimit.availableAmount, currency: creditLimit.currency } : null}
+            payerCredits={Object.fromEntries(
+              payers.flatMap((payer) =>
+                payer.creditAvailable !== null && payer.creditCurrency !== null
+                  ? [[payer.payerOrganizationId, {
+                      availableAmount: payer.creditAvailable,
+                      currency: payer.creditCurrency,
+                      methodIds: (methodsByPayer[payer.payerOrganizationId] ?? [])
+                        .filter((method) => method.kind === 'credit_limit')
+                        .map((method) => method.id),
+                    }]]
+                  : [],
+              ),
+            )}
             creditSummary={creditLimit ? <CreditLimitWidget limit={creditLimit} locale={locale} /> : null}
             side={side}
             buyerCreditMethodIds={paymentMethods.filter((method) => method.kind === 'credit_limit').map((method) => method.id)}

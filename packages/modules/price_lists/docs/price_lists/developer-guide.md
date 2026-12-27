@@ -58,6 +58,7 @@ list, which is why the tables keep their old names.
 | `price_profiles`, `price_profile_prices`, `price_profile_stale_products` | The price surface and its refresh marks (below). |
 | `price_display_mode_overrides` | Display modes per organization, category and product. |
 | `price_list_value_changes`, `price_list_row_value_changes` | A book's own price-change history (issue #470): one row per Command that changed values — action, actor, time, the changed header values and the line count — and one line per price row it added, changed or removed, with the row's selection, quantity window and both sides of its price. Both are `@RuleScoped` like the book and cascade from it, so deleting a book deletes its history. Every value-changing price-book Command writes them in its own transaction; the admin API reads them (*Price history*, below). |
+| `price_book_list_saved_views` | The book list's saved views (issue #408): owner, `name` (unique per owner, case-insensitively), `shared`, `filters`. An administrator's own row, `@GlobalEntity`; it holds filter values and no book. |
 | `cart_items.price_source` (`carts`), `order_items.price_source` (`orders`) | Which tier priced a line: `agreed`, `base`, `catalogue`, `buyer`, `sale`; `null` for a line priced before the release. |
 
 A product carries no price of its own: a product's price is its rows in the base book of each
@@ -238,7 +239,7 @@ Consumers resolve the `pricingService` container entry through a published slice
 | Consumer | Entry point |
 | --- | --- |
 | `catalog` — listings, the product page, product links, home cards | `resolveListingPrices` / `resolveListingPriceDetails`; `ProductSummary.price` and `ProductSummary.resolvedPrice` carry the answer |
-| `catalog` — price sort and price range (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds` |
+| `catalog` — price sort and price range (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds`, `productPricedWithinCondition` |
 | `catalog` — the external catalogue API | `resolveLinePrices`; the tier ladder through `listTierStarts` |
 | `search` — hits and suggestions | `resolveListingPriceDetails` (the Meilisearch index carries no price) |
 | `comparisons` | `resolveListingPrices` |
@@ -304,6 +305,14 @@ too slow, so price sorting and price-range filtering read a precomputed **price 
 - A buyer's page is a **two-stream merge**: the buyer profile's rows, then the everyone profile's
   rows minus the products the first stream holds — two index-ordered streams whatever the number of
   books.
+- A **price range in another order**, its total and its facet counts read the same rows through
+  `productPricedWithinCondition`: a condition on one product, which `catalog` places in its own
+  statement beside its visibility conditions. Up to 1 000 matching products are named by id; more are gathered
+  once and looked up in memory, so the speed does not depend on the planner's estimate of how many
+  match. A buyer's own rows win over the everyone rows. While the viewer's own surface is not built it answers `null`, and the listing
+  is walked over live prices; the everyone surface does not stand in, because it would leave out
+  products the buyer's own price puts in the range. A product withheld by display mode `none` a moment
+  ago is left out before the worker has refreshed its row, so no total or count shows it.
 - **No request builds a surface.** A write marks what it moved, and a marked profile keeps serving
   its rows until the worker has refreshed them, in one transaction. A profile never built is
   registered and its build requested, and the request is answered at once: a restriction of up to
@@ -351,6 +360,15 @@ too slow, so price sorting and price-range filtering read a precomputed **price 
   a product or category display-mode override marks the product, or the products of the category's
   subtree, in every profile, because a product whose own step is `none` is left out of the surface
   (below). Deleting a book also drops the buyer profiles whose vector holds it. When the marking itself fails, every profile is marked whole.
+- **A book marks only when its change can move a price now** (`marksOf` in `surface-change.ts`). A
+  book out of force before and after a write marks nothing: its rows, dates, priority, audience and
+  channels wait for the sweep that starts it. While a book stays in force, new dates and new audience
+  members mark nothing either, and a new channel set marks only the profiles of the channels it
+  joined or left. Whether a book is in force is read from its status under the row's lock, not from
+  its dates alone, by the database's clock; a book whose start or end has come but has not been
+  swept yet, or is within a minute, counts as uncertain and is marked whole. A price-book write marks
+  in its own transaction (`PriceSurface.markWithin`), because no later edit repairs a lost mark. The `SurfaceChange`
+  stays complete in every case, so `price_lists.catalogue_prices_changed` is announced as before.
 - The **worker** consumes the BullMQ queue `price_lists.surface` (one coalesced job id, three
   attempts with exponential backoff), attached with `ctx.worker` so it stops with the module, and
   runs only in a process that consumes queues (`BACKEND_ROLE` unset, `all` or `worker`) with a queue
@@ -397,7 +415,13 @@ products, 1 000 organizations): the figures are in `specs/pricing/read-paths-and
 `PriceListStatusWorker.sweep()` runs every five minutes in the API process (an in-process interval,
 skipped while the module is absent) and moves a book's **status** — `scheduled → active` at its
 start, `active → expired` at its end — for the admin's display. It decides no price: applicability
-is evaluated at request time. A sweep that flips a book bumps the pricing generation. The test-only
+is evaluated at request time. A sweep that flips a book bumps the pricing generation. It is what
+marks the price surface at a book's start and end, so it writes the marks in the transaction that
+flips the status: a sweep cut short leaves both to the next one, and a start or end that passed while
+the server was down is marked by the first sweep after it. It goes by the database's clock, as the
+prices do. Every tick also asks the worker for marks that still wait, for a process that ended after
+its commit or a queue that refused the request. A module that writes the status of a book
+itself has to mark the surface itself too. The test-only
 hook is `POST /api/v1/admin/price-books/internal/sweep`. A `PATCH` that moves an `active` or
 `scheduled` book's dates re-decides its status as activation does (`expired` once ended, `scheduled`
 before its start, `active` otherwise), so a book moved to a future start is `scheduled` and the
@@ -441,6 +465,7 @@ setting and records its value.
 | Method and path | Purpose |
 | --- | --- |
 | `GET /` | The book list: `type`, `status`, `currency`, `channelId`, `audienceKind`, `memberId`, `search`, `page`, `pageSize`; with `productId` (and `variantId`) only the books with a row naming it directly, each with its `matches`. `meta.creatableAudienceKinds` says which kinds the caller may create. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | The list's saved views, on `price_lists:read`: your own and every shared one. A view is `{ name, shared, filters }`; `filters` holds the list's address parameters. |
 | `POST /` | Create a draft: `name`, `type`, `currencyCode`, `channelIds`, `audience { kind, memberIds }`, `priority`, `startsAt`, `endsAt`. |
 | `GET /:id` | One book: header, `channels[]` with `dormant`, members, `version`, `everActivated`, `rowCount`, `tierStarts`, `writable`. |
 | `PATCH /:id` | Name, priority, dates, channels, members — with `expectedVersion` in the body or an `If-Match` header. Not the currency or the type; the audience kind only before the first activation; nothing on a base book. |
@@ -501,6 +526,7 @@ label and value) in the admin's language; a product gone from the catalogue keep
 | `PRECEDENCE_CHANGE_UNAVAILABLE` | 409 | any write under `…/precedence` |
 | `PRICE_BOOK_BASE_PRICE_REQUIRED` | 400 | a base-price write that keeps a variant's percentage or amount adjustment but leaves the product without its own base price in that currency (`details.productId`, `currency`, and the `issues` array) |
 | `PRICE_BOOK_BASE_HAS_NO_CHANNELS` | 400 | a channel set written to a base book, which applies in every channel (`details.priceBookId`, `currency`) |
+| `PRICE_BOOK_SAVED_VIEW_NAME_TAKEN` | 409 | a saved view of the book list named as one its owner already has |
 
 A refused batch lists **every** failing row in `details.errors: [{ index?, rowId?, field, code,
 reason, message }]` — `index` the row's position in `upsert`, `rowId` a stored row. `reason` is one
@@ -711,6 +737,7 @@ replacement.
 | The worked-example vectors (E1–E3, precedence, sale, priority, quantity tiers, audiences, channels, surcharges, variants) | `backend/test/integration/price_lists/worked-examples/` |
 | Exhaustive precedence, the resolver's order key and properties | `src/backend/services/precedence.test.ts`, `book-resolver.test.ts` |
 | Every surface agrees; batch = single; sorted order = cards | `backend/test/integration/price_lists/pricing-surfaces-agree.test.ts`, `listing-prices-batch.test.ts`, `line-prices-batch.test.ts`, `price-surface-identity.test.ts` |
+| What a changed price book marks, against a full rebuild | `backend/test/integration/price_lists/price-surface-list-changes.test.ts`, `src/backend/services/surface-change.test.ts` |
 | Cart read = placement | `backend/test/integration/carts/cart-read-equals-placement.test.ts` |
 | Admin API, scope, versions, dry run, removed routes | `backend/test/contract/price_lists/` |
 | The module write ports | `backend/test/integration/price_lists/price-book-write-port.test.ts`, `price-book-row-write-port.test.ts`, `src/backend/services/price-book-row-write.test.ts` |

@@ -85,7 +85,7 @@ const account: Command<CustomerAccountRecord> = {
 const GRANTS = sealedBuyerSelfServiceGrants((manifest.buyerSelfServiceActions ?? []).map((action) => ({ moduleId: 'organizations', action })));
 
 function registerCommand() {
-  return makeRegisterOrganizationCommand({ events: { emit: () => undefined } as never, buyerSelfService: GRANTS.grantOf('organization.register') }, {
+  return makeRegisterOrganizationCommand({ buyerSelfService: GRANTS.grantOf('organization.register') }, {
     request: { organization: createInput } as never,
     taxId: createInput.taxId,
     salesChannelId: CHANNEL,
@@ -306,7 +306,6 @@ describe('the manifest declares the field set, its forms and the buyer write (FR
     expect(
       makeRegistrationJoinRequestCommand(
         {
-          events: { emit: () => undefined } as never,
           settings,
           provisionCommand: () => ({}) as never,
           buyerSelfService: GRANTS.grantOf('organization.join_request.create'),

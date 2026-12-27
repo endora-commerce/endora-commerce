@@ -47,6 +47,7 @@ function rule(id: string, source: string, overrides: Partial<CompilerRule> = {})
     enabled: true,
     origin: 'manual',
     createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, seq)),
+    updatedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, seq)),
     ...overrides,
   };
 }
@@ -159,6 +160,7 @@ function harness() {
       channel: { id: A, active: true, anonymousAccess: true, defaultLanguage: 'en-US', prefixDefaultLanguage: false, languages: ['en-US'], caseSensitive: false, notFoundLog: false },
       rules,
       allowedHosts: [],
+      ownHosts: [],
       sources: { list: () => (cmsPresent ? [entry] : []), lookup: (type) => (cmsPresent && type === 'cms_page' ? entry : null) },
       previous: null,
     });
@@ -229,14 +231,14 @@ describe('url_redirect.automatic.purge (213 T087)', () => {
     expect(h.rules.map((r) => r.id)).toEqual(['auto-kept']);
   });
 
-  it('is not refused when it takes away the match that hid a loop: the next compile drops the loop with its warning (review N1)', async () => {
+  it('is not refused when it takes away the match that hid a loop: the next compile leaves one of its rules out with its warning (review N1)', async () => {
     const h = harness();
     // X exact /a → /b and Y prefix /b → /a, kept apart while the automatic rule answers /b.
     h.rules.push(rule('x', '/a', { targetPath: '/b' }), rule('y', '/b', { matchType: 'prefix', targetPath: '/a' }), automatic('c', '/b', GONE));
     await h.purge();
     expect(h.rules.map((r) => r.id)).toEqual(['x', 'y']);
     const codes = (await h.compile()).warnings.filter((w) => w.code === 'dropped_loop').map((w) => w.ruleId).sort();
-    expect(codes).toEqual(['x', 'y']);
+    expect(codes).toEqual(['x']);
   });
 });
 

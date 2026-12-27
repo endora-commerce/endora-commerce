@@ -31,6 +31,7 @@ import { findProductUrlKeys, toProductUrlKeyRow } from './product-url-key-rows.j
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { bumpScopeVersion } from './scoped-values-state.js';
 import { pendingChannelsFor, type GovernedChannelsSource } from './governed-pending.js';
+import { claimFormerProductSlug, moveFormerProductSlug } from './product-former-slugs.js';
 
 /**
  * Feature 174 (T039; `contracts/url-keys.md`, research R12) — URL keys at Global (`products.slug`),
@@ -154,7 +155,12 @@ export async function allocateFreeSlug(em: EntityManager, candidates: readonly s
   }
   if (probes.length === 0) return null;
   await lockUrlKeys(em, probes);
-  for (const candidate of probes) if (await isUrlKeyFree(em, candidate)) return candidate;
+  for (const candidate of probes) {
+    if (!(await isUrlKeyFree(em, candidate))) continue;
+    // Issue #3088 — it names the new product now, not the one that had it before.
+    await claimFormerProductSlug(em, candidate);
+    return candidate;
+  }
   return null;
 }
 
@@ -487,6 +493,8 @@ export class UrlKeyService {
       if (isKeyViolation(err)) throw new HttpError(409, ERROR_CODES.URL_KEY_TAKEN, 'This URL key is used by another product.', { conflicts: [] });
       throw err;
     }
+    // Issue #3088 — what stored the product by its slug finds it by the earlier one too.
+    if (slug !== slugBefore) await moveFormerProductSlug(em, productId, slugBefore, slug);
     const changed =
       slug !== slugBefore || JSON.stringify(keyList(beforeRows)) !== JSON.stringify(keyList(rows)) || inserted.length > 0 || deleted.length > 0;
     return {

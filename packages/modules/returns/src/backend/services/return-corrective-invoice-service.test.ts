@@ -49,6 +49,7 @@ const CONTEXT = {
   completingStatusEnteredAt: day(1),
   placedAt: day(1),
   paymentMethodId: null,
+  owedOnCreditLimit: false,
   vatMethod: 'per_rate',
   chargeLines: null,
   productsPaidTotal: '61.50',

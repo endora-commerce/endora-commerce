@@ -35,7 +35,7 @@ import {
 import { useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import { SectionTabs } from '../components/SectionTabs.js';
 import { issueOfError, refusalMessage } from '../components/IssueList.js';
-import { testErrorLabels, testOutcomeLabels, testRunStatusLabels } from '../lib/labels.js';
+import { entityTypeLabels, testErrorLabels, testOutcomeLabels, testRunStatusLabels } from '../lib/labels.js';
 import { cancelTestRun, getTestRun, listChannelStatus, simulateTest, startLiveTest, testRunResultsPath } from '../lib/api.js';
 
 /**
@@ -70,7 +70,7 @@ interface ReportRow {
   readonly finalStatus: number | null;
   readonly outcome: string;
   readonly errorCode: string | null;
-  readonly formerKey: { readonly entityType: string } | null;
+  readonly formerKey: UrlRedirectSimulatedRow['formerKey'];
 }
 
 /**
@@ -409,7 +409,7 @@ export function Tester(): ReactNode {
                   <Badge variant={row.outcome === 'pass' ? 'default' : 'secondary'}>{testOutcomeLabels.label(t, row.outcome)}</Badge>
                   {row.errorCode !== null ? <span className="block text-xs text-muted-foreground">{testErrorLabels.label(t, row.errorCode)}</span> : null}
                   {row.formerKey !== null ? (
-                    <span className="block text-xs text-muted-foreground">{t('tester.formerKey', { entityType: row.formerKey.entityType })}</span>
+                    <span className="block text-xs text-muted-foreground">{t(row.formerKey.redirects ? 'tester.formerKey' : 'tester.formerKey.inactive', { entityType: entityTypeLabels.label(t, row.formerKey.entityType) })}</span>
                   ) : null}
                 </TableCell>
               </TableRow>

@@ -412,6 +412,11 @@ export type ProductPageContentAttribute = z.infer<typeof productPageContentAttri
  */
 export const productDetailQuerySchema = z.object({
   include: z.enum(['content']).optional(),
+  /**
+   * Issue #3088 — `accept`: a slug no product has now also finds the product that had it as its
+   * Global key last. For a slug stored in a document; an address is resolved with `resolve`.
+   */
+  formerSlug: z.enum(['accept']).optional(),
 });
 export type ProductDetailQuery = z.infer<typeof productDetailQuerySchema>;
 
@@ -723,9 +728,10 @@ export interface CategoryNode {
    */
   urlKey: string;
   /**
-   * Issue #3087 — the slugs the 0.117.0 upgrade replaced, for a category the storefront served at
-   * them; left out when there are none. Page Builder documents still name the category by one, so
-   * a stored slug is matched with `categoryHasSlug`. Never a link: use `urlKey`.
+   * Issues #3087, #3088 — the Global keys this category had before, and the slugs the 0.117.0
+   * upgrade replaced where the storefront served them; left out when there are none, and without a
+   * key another live category has now. Page Builder documents may name the category by one, so a
+   * stored slug is matched with `categoryHasSlug`. Never a link: use `urlKey`.
    */
   formerSlugs?: string[] | undefined;
   sortOrder: number;
@@ -999,12 +1005,21 @@ export const adminProductAttributeFiltersSchema = z
   });
 export type AdminProductAttributeFilters = z.infer<typeof adminProductAttributeFiltersSchema>;
 
+/** Issue #3088 — the most stored slugs one admin products read takes. */
+export const ADMIN_PRODUCT_SLUGS_MAX = 50;
+
 export const adminProductListFiltersSchema = z.object({
   categoryId: uuidSchema.optional(),
   salesChannelId: uuidSchema.optional(),
   stock: productStockFilterSchema.optional(),
   /** Spec 208 — {@link adminProductAttributeFiltersSchema}. */
   attributeFilters: adminProductAttributeFiltersSchema.optional(),
+  /**
+   * Issue #3088 — `slugs=a,b` on the products list: exactly the products these stored slugs mean, by
+   * the Global key they have or one they had before. Each row then carries `formerSlugs`; match a
+   * slug to its row with `productHasSlug`.
+   */
+  slugs: z.array(z.string().min(1).max(160)).min(1).max(ADMIN_PRODUCT_SLUGS_MAX).optional(),
 });
 export type AdminProductListFilters = z.infer<typeof adminProductListFiltersSchema>;
 
@@ -2920,6 +2935,37 @@ export interface CatalogProductLookupOptions {
 }
 
 /**
+ * Issue #3410 — how {@link CatalogProductReadPort.findBySkus} and
+ * {@link CatalogProductReadPort.findVariantsBySkus} compare a requested SKU with a stored one.
+ *
+ * - `'exact'` (the default, and the answer when the option is absent): the SKU as written. A SKU
+ *   is unique case-sensitively, so `DEMO-X` and `demo-x` may both be live and are two SKUs.
+ * - `'insensitive'`: equal ignoring letter case, as Postgres `lower()` compares them. Only live
+ *   rows (`deletedAt` null) are candidates, and every one is answered — not one per SKU — so a
+ *   caller grouping the answer by the lower-cased SKU sees whether a requested SKU matched one row
+ *   or several.
+ */
+export interface CatalogSkuMatchOptions {
+  matchCase?: 'exact' | 'insensitive';
+}
+
+/**
+ * Issue #3410 — what a `matchCase: 'insensitive'` answer of
+ * {@link CatalogProductReadPort.findBySkus} / {@link CatalogProductReadPort.findVariantsBySkus}
+ * adds to each row, and the only thing a caller should group it by.
+ *
+ * `matchedSkus` is every requested SKU, as the caller wrote it, that this row's SKU equals
+ * ignoring letter case, as Postgres compares them: `lower(stored) = lower(requested)`, both
+ * lowered by the database. Never re-derive it with JavaScript's `toLowerCase()`, which lowers some
+ * characters differently (`İ`, U+0130, is `i` in the database and `i` + U+0307 in JavaScript), so
+ * two rows could count as one or a row miss its requested SKU. Each requested SKU appears once,
+ * sorted. An exact answer — no `matchCase`, or `'exact'` — never carries the field.
+ */
+export interface CatalogSkuMatch {
+  matchedSkus?: readonly string[];
+}
+
+/**
  * Container name: `catalogProductReadPort`. Owner: `catalog`.
  *
  * Forty-six of `catalog`'s inbound sites are a read of the `Product` entity,
@@ -2962,11 +3008,20 @@ export interface CatalogProductReadPort {
     sku: string,
     options?: CatalogProductLookupOptions & EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<CatalogProductRecord> | null>;
-  /** At most one product per SKU, chosen as {@link findBySku} chooses it. */
+  /**
+   * At most one product per SKU, chosen as {@link findBySku} chooses it.
+   *
+   * Issue #3410 — with `matchCase: 'insensitive'` ({@link CatalogSkuMatchOptions}) it answers
+   * instead every live product whose SKU equals one of `skus` ignoring letter case, an exact match
+   * among them, each with its own stored SKU; `liveOnly` is implied, and `activeOnly` and `include`
+   * apply as without it. Each row then carries `matchedSkus` ({@link CatalogSkuMatch}): the
+   * requested SKUs it matched, as the database lowers them. Without `matchCase`, the lookup is
+   * exact, as it always was, and no row carries `matchedSkus`.
+   */
   findBySkus(
     skus: readonly string[],
-    options?: CatalogProductLookupOptions & EntityExtensionReadOptions,
-  ): Promise<WithEntityExtensions<CatalogProductRecord>[]>;
+    options?: CatalogProductLookupOptions & EntityExtensionReadOptions & CatalogSkuMatchOptions,
+  ): Promise<Array<WithEntityExtensions<CatalogProductRecord> & CatalogSkuMatch>>;
   /** `count === ids.length` existence check, without loading the rows. */
   countByIds(ids: readonly string[]): Promise<number>;
   /** Every product, ordered by sku — the bulk export and the price-list backfill. */
@@ -2989,8 +3044,16 @@ export interface CatalogProductReadPort {
   /**
    * At most one variant per SKU: the live one, else the most recently deleted. A variant is
    * deleted with its product and its SKU may then be reused (issue #693).
+   *
+   * Issue #3410 — with `matchCase: 'insensitive'` ({@link CatalogSkuMatchOptions}) it answers
+   * instead every live variant whose SKU equals one of `skus` ignoring letter case, each with its
+   * own stored SKU and with `matchedSkus` ({@link CatalogSkuMatch}). Without `matchCase`, the
+   * lookup is exact, as it always was, and no row carries `matchedSkus`.
    */
-  findVariantsBySkus(skus: readonly string[]): Promise<CatalogProductVariantRecord[]>;
+  findVariantsBySkus(
+    skus: readonly string[],
+    options?: CatalogSkuMatchOptions,
+  ): Promise<Array<CatalogProductVariantRecord & CatalogSkuMatch>>;
   /** A variant, but only if it belongs to that parent. */
   findVariantInProduct(
     parentProductId: string,

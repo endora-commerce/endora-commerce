@@ -1238,6 +1238,19 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'C',
   },
   {
+    id: 'check:setting-upgrade',
+    script: 'backend/scripts/check-setting-upgrade.ts',
+    scope: 'repository-only',
+    reason:
+      'it compares the settings of every module the platform registers with the ones of this ' +
+      'repository’s own last release tag, read out of its git history. A module package has no ' +
+      'such tag beside it: its former releases are in a registry, and its checkout does not say ' +
+      'which of them a shop runs.',
+    subjectDeclaration: null,
+    readsArtefact: false,
+    tier: 'C',
+  },
+  {
     id: 'check:shared-table-wipes',
     script: 'backend/scripts/check-shared-table-wipes.ts',
     scope: 'repository-only',

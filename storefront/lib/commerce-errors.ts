@@ -19,9 +19,12 @@ const COMMERCE_API_ERROR_KEYS = {
   CART_LINE_CAP_EXCEEDED: 'commerce.error.CART_LINE_CAP_EXCEEDED',
   CART_PRODUCT_QUOTE_ONLY: 'commerce.error.CART_PRODUCT_QUOTE_ONLY',
   CART_PRODUCT_UNPRICED: 'commerce.error.CART_PRODUCT_UNPRICED',
+  CART_PRODUCT_COMPOSITE: 'commerce.error.CART_PRODUCT_COMPOSITE',
   CART_QUANTITY_INVALID: 'commerce.error.CART_QUANTITY_INVALID',
   LINE_QUANTITY_EXCEEDED: 'commerce.error.LINE_QUANTITY_EXCEEDED',
   CART_PRICE_CHANGED: 'commerce.error.CART_PRICE_CHANGED',
+  // Issue #3375 — the buyer was moved to another organization while the checkout was open.
+  'VERSION_CONFLICT.cart_organization_changed': 'commerce.error.VERSION_CONFLICT.cart_organization_changed',
   CART_APPROVAL_NOT_REQUIRED: 'commerce.error.CART_APPROVAL_NOT_REQUIRED',
   CART_APPROVAL_ALREADY_SUBMITTED: 'commerce.error.CART_APPROVAL_ALREADY_SUBMITTED',
   PRODUCT_NOT_FOUND: 'commerce.error.PRODUCT_NOT_FOUND',

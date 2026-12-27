@@ -12,6 +12,7 @@ import {
   useAdminPreferencesStatus,
   useAuth,
   useListViewModePreference,
+  usePageBuilderSettingsPanelPreference,
   type AdminMe,
 } from '@endora-commerce/admin-kit/lib';
 import { adminSession } from '../helpers/render-with-session';
@@ -67,6 +68,10 @@ function applyPatch(doc: AdminPreferences, body: Record<string, unknown>): Admin
       for (const [list, mode] of Object.entries(value as Record<string, string | null>)) {
         if (mode === null) delete next.listViewModes[list];
         else next.listViewModes[list] = mode;
+      }
+    } else if (key === 'pageBuilderSettingsPanel') {
+      for (const [widthClass, state] of Object.entries(value as Record<string, string>)) {
+        next.pageBuilderSettingsPanel[widthClass] = state;
       }
     } else {
       (next as Record<string, unknown>)[key] = value;
@@ -451,5 +456,67 @@ describe('list view modes (165 R-14)', () => {
     server = { ...structuredClone(ADMIN_PREFERENCES_DEFAULTS), listViewModes: { tasks: 'board' } };
     await act(async () => fireVisible());
     await waitFor(() => expect(text('tasks-mode')).toBe('board'));
+  });
+});
+
+// Issue #482 — the page builder's settings panel, kept per width class.
+describe('page builder settings panel', () => {
+  let panel!: ReturnType<typeof usePageBuilderSettingsPanelPreference>;
+
+  function PanelProbe(): ReactElement {
+    panel = usePageBuilderSettingsPanelPreference();
+    return <span data-testid="availability">{useAdminPreferencesStatus().availability}</span>;
+  }
+
+  function renderPanel(me: AdminMe) {
+    return render(
+      <StrictMode>
+        <AuthProvider initial={me}>
+          <PanelProbe />
+        </AuthProvider>
+      </StrictMode>,
+    );
+  }
+
+  const holding = (choice: Record<string, string>): AdminPreferences => ({
+    ...structuredClone(ADMIN_PREFERENCES_DEFAULTS),
+    pageBuilderSettingsPanel: choice,
+  });
+
+  it('reads each class on its own: a choice, none, or one it does not know', () => {
+    renderPanel(sessionWith(holding({ wide: 'closed' })));
+    expect(panel.read('wide')).toBe('closed');
+    expect(panel.read('narrow')).toBeNull();
+    cleanup();
+    renderPanel(sessionWith(holding({ wide: 'half' })));
+    expect(panel.read('wide')).toBeNull();
+  });
+
+  it('sends only the class that changed and keeps the other one', async () => {
+    server = holding({ narrow: 'open' });
+    renderPanel(sessionWith(structuredClone(server)));
+    act(() => panel.save('wide', 'closed'));
+    expect(panel.read('wide')).toBe('closed');
+    await waitFor(() => expect(server.pageBuilderSettingsPanel).toEqual({ narrow: 'open', wide: 'closed' }));
+    expect(patchBodies()).toEqual([{ pageBuilderSettingsPanel: { wide: 'closed' } }]);
+    expect(panel.read('narrow')).toBe('open');
+  });
+
+  it('keeps the choice on a failed save and sends it again on `online`', async () => {
+    renderPanel(sessionWith(ADMIN_PREFERENCES_DEFAULTS));
+    patchSpy.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => panel.save('narrow', 'open'));
+    expect(panel.read('narrow')).toBe('open');
+    await act(async () => window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(server.pageBuilderSettingsPanel).toEqual({ narrow: 'open' }));
+  });
+
+  it('with nothing loaded, saves the choice over what the server holds once loading succeeds', async () => {
+    server = holding({ wide: 'open', narrow: 'open' });
+    renderPanel(sessionWith(null));
+    expect(text('availability')).toBe('unavailable');
+    await act(async () => panel.save('wide', 'closed'));
+    await waitFor(() => expect(server.pageBuilderSettingsPanel).toEqual({ wide: 'closed', narrow: 'open' }));
+    expect(patchBodies()).toEqual([{ pageBuilderSettingsPanel: { wide: 'closed' } }]);
   });
 });

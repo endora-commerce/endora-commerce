@@ -120,7 +120,8 @@ export interface CartSummary {
       | 'no_price_in_customer_list'
       | 'removed_by_conversion'
       /** Feature 155 — the line would leave its product below a minimum. */
-      | 'below_minimum';
+      | 'below_minimum'
+      | 'composite_product';
     /** Feature 155 — the minimum a `below_minimum` line missed. */
     minimum?: number;
   }>;
@@ -135,6 +136,18 @@ export interface CartSummary {
    * again or ordered since.
    */
   previousRejection?: CartPreviousRejection | null;
+  /**
+   * Issue #3375 — this basket replaced the one of an organization the buyer has left; `null` once
+   * the buyer changes it.
+   */
+  previousOrganization?: {
+    carriedLineCount: number;
+    skippedLines: NonNullable<CartSummary['droppedLines']>;
+    /** The old basket was made from a quote, so nothing came along. */
+    quoteLeftBehind: boolean;
+    /** The buyer's role in the new organization may not create a cart, so nothing came along. */
+    creationNotAllowed?: boolean;
+  } | null;
   /**
    * Issue #436 — the cart's VAT per rate and its gross totals, computed by the
    * backend the way the order computes them. The storefront renders these and
@@ -472,6 +485,7 @@ export interface CartUpsellLine {
   productName: string;
   productSlug: string;
   unitPrice: { amount: number; currency: string } | null;
+  priceVariesByVariant?: boolean;
   /** The VAT rate this basket is charged for the product, a fraction. */
   vatRate?: number | null | undefined;
 }

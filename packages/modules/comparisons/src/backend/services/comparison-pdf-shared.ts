@@ -1,4 +1,9 @@
-import type { ComparisonAttributeRow, ComparisonDisplayMode } from '@endora-commerce/contracts';
+import {
+  grossUnitPriceHalfUp,
+  type ComparisonAttributeRow,
+  type ComparisonDisplayMode,
+  type ComparisonProductSummary,
+} from '@endora-commerce/contracts';
 
 /**
  * Pure helpers both comparison PDF paths use — the fixed renderer
@@ -20,6 +25,23 @@ export function filterRowsByMode(
   if (mode === 'all') return rows;
   if (mode === 'common') return rows.filter((r) => r.rowClass === 'common');
   return rows.filter((r) => r.rowClass === 'different');
+}
+
+/**
+ * The price a column prints (issue #3195), as the storefront's table shows it: the
+ * gross on a store that shows gross prices only, where the product's VAT rate is
+ * known; else the net. `kind` is the word to print beside it — `null` on a store
+ * that shows net prices only, where nothing needs telling apart.
+ */
+export function printedPrice(
+  product: Pick<ComparisonProductSummary, 'price' | 'priceDisplayMode' | 'vatRate'>,
+): { amount: number; currency: string; kind: 'net' | 'gross' | null } | null {
+  const { price, priceDisplayMode, vatRate } = product;
+  if (!price) return null;
+  if (priceDisplayMode === 'gross_only' && typeof vatRate === 'number') {
+    return { amount: Number(grossUnitPriceHalfUp(price.amount, vatRate, 'fraction')), currency: price.currency, kind: 'gross' };
+  }
+  return { ...price, kind: priceDisplayMode === 'net_only' ? null : 'net' };
 }
 
 /** Bytes as an inline image: pdfmake recognises PNG and JPEG by header. */

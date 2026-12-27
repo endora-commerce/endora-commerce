@@ -286,7 +286,7 @@ describe('checkout preview and placement use the same state (#2151)', () => {
 
   it('keeps non-default payer, delivery and payment through refresh and blocks form submission until their preview settles', async () => {
     payers = [{ payerOrganizationId: 'payer-y', name: 'Payer Y', taxId: 'PL1234567890', commercialTerms: 'buyer',
-      paymentMethodIds: null, creditAvailable: null,
+      paymentMethodIds: null, creditAvailable: null, creditCurrency: null,
       billingAddresses: [{ id: 'payer-address', recipientName: 'Payer Y', street: 'Main St 1', city: 'Berlin', postalCode: '10115', country: 'DE', phone: null }] }];
     await renderPage();
     await act(async () => {

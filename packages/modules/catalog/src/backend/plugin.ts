@@ -12,6 +12,7 @@ import {
   type EmailMailerPort,
   type LanguageReadPort,
   type ListingPriceOrderPort,
+  type ListingPriceRangePort,
   type ListingPricePort,
   type ListingPriceDetailPort,
   type OrgLinePricePort,
@@ -19,7 +20,7 @@ import {
   type CustomFieldDefinitionReadPort,
   type CustomFieldValuePort,
   type OrganizationDetailsPort,
-  type ProductTaxRateResolver,
+  type BuyerTaxRateReader,
   type SeoProductMetaWritePort,
 } from '@endora-commerce/contracts';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -167,7 +168,8 @@ export interface CatalogModuleOptions {
     LinePricesPort &
     ListingPricePort &
     ListingPriceDetailPort &
-    ListingPriceOrderPort;
+    ListingPriceOrderPort &
+    ListingPriceRangePort;
   /**
    * Feature 062 — inventory availability port for the external namespace's
    * `availability` indication. Optional: when omitted the field is omitted.
@@ -217,11 +219,11 @@ export interface CatalogModuleOptions {
   organizations?: OrganizationDetailsPort;
   /**
    * Issue #852 — the buyer's VAT rate per product tax class, by the rule the
-   * cart and the order use (`createProductTaxRateResolver`). The public
+   * cart and the order use (`createBuyerTaxRateReader`). The public
    * listing and product page answer it as `vatRate`; without it they answer
    * none, and the storefront shows the net.
    */
-  productTaxRates?: ProductTaxRateResolver;
+  productTaxRates?: BuyerTaxRateReader;
   /**
    * Feature 075 — `admin_users`' read port, for the one row the bulk-operation
    * completion notice reads: the requester's e-mail address.

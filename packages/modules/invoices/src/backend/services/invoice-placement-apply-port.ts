@@ -1,14 +1,15 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { supportedLanguageOf, type SupportedLanguage } from '@endora-commerce/contracts';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
-import { invoicesProseTable, type InvoicesTranslate } from '../invoices-prose.js';
-import { buildInvoiceLines, type BuiltInvoiceTotals } from './invoice-line-builder.js';
+import { labelsAtIssue } from '../document/issued-labels.js';
+import { buildInvoiceLines } from './invoice-line-builder.js';
+import { languagePair, type InvoiceLanguagesResolver } from './invoice-languages.js';
 import {
-  INVOICE_LINE_NAME_KEYS,
   chargeDocumentLines,
   createDocumentLines,
   discountDocumentLines,
+  documentTexts,
   goodsDocumentLine,
+  type LineProseSource,
 } from './order-document-lines.js';
 import { Invoice } from '../entities/invoice.entity.js';
 import type {
@@ -35,14 +36,16 @@ import type {
  * this is a proforma, which the numbering sequence this module owns does not
  * govern — `status` stays `pending` until an issuance path takes it further,
  * and `InvoiceNumberingService` is what assigns a real number then.
+ *
+ * **It is worded as `InvoiceService` words a document** (issue #2556): its lines
+ * in the two languages of the order's documents, which it stores with the labels
+ * as they read at placement.
  */
 export class InvoicePlacementApplyService implements InvoicePlacementApplyPort {
-  /** The language the lines beside the products are named in, as `InvoiceService` names them. */
   constructor(
-    private readonly lineProse: {
-      readonly translate?: InvoicesTranslate | undefined;
-      readonly language?: SupportedLanguage;
-    } = {},
+    private readonly lineProse: LineProseSource = {},
+    /** The composition always supplies it; without it (a unit test) the proforma is in Polish. */
+    private readonly languages?: InvoiceLanguagesResolver,
   ) {}
 
   async createProformaForOrder(
@@ -53,7 +56,7 @@ export class InvoicePlacementApplyService implements InvoicePlacementApplyPort {
     // inside that placement's own transaction. `orders` records the placement
     // as one operation through its own Command; a second audit entry for the
     // document it opened would record the same decision twice.
-    const built = input.contents ? await this.#linesOf(input.contents) : null;
+    const contents = input.contents ? await this.#contentsOf(input.contents) : null;
     const invoice = em.create(Invoice, {
       orderId: input.orderId,
       kind: 'proforma',
@@ -61,27 +64,35 @@ export class InvoicePlacementApplyService implements InvoicePlacementApplyPort {
       currency: input.currency,
       total: input.total,
       status: 'pending',
-      ...(built ? { netTotal: built.netTotal, taxTotal: built.taxTotal, vatSummary: built.storedVatSummary } : {}),
+      ...(contents?.columns ?? {}),
     });
     await em.persist(invoice).flush();
-    if (built) {
-      createDocumentLines(em, invoice.id, built);
+    if (contents) {
+      createDocumentLines(em, invoice.id, contents.built);
       await em.flush();
     }
     // A published record, never the managed entity (D-77's first narrowing).
     return { id: invoice.id, orderId: invoice.orderId!, number: invoice.number };
   }
 
-  async #linesOf(contents: ProformaInvoiceContents): Promise<BuiltInvoiceTotals> {
-    const names = await invoicesProseTable(
-      this.lineProse.translate,
-      INVOICE_LINE_NAME_KEYS,
-      this.lineProse.language ?? supportedLanguageOf(INVOICE_RENDER_LANGUAGE),
-    );
-    return buildInvoiceLines([
-      ...contents.goods.map((g) => goodsDocumentLine(g, names)),
-      ...chargeDocumentLines(contents.chargeLines, names),
-      ...discountDocumentLines(contents.discountTotal, names),
+  async #contentsOf({ order, items }: ProformaInvoiceContents) {
+    const languages = (await this.languages?.forOrder(order)) ?? languagePair(INVOICE_RENDER_LANGUAGE, null);
+    const texts = await documentTexts(this.lineProse, languages);
+    const built = buildInvoiceLines([
+      ...items.map((item) => goodsDocumentLine(item, item.quantity, texts)),
+      ...chargeDocumentLines(order.chargeLines ?? [], texts),
+      ...discountDocumentLines(order.discountTotal ?? '0', texts),
     ]);
+    return {
+      built,
+      columns: {
+        netTotal: built.netTotal,
+        taxTotal: built.taxTotal,
+        vatSummary: built.storedVatSummary,
+        primaryLanguage: this.languages ? languages.primary : null,
+        secondaryLanguage: languages.secondary,
+        issuedLabels: await labelsAtIssue(this.lineProse.translate, texts.prose),
+      },
+    };
   }
 }

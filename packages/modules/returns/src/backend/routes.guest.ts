@@ -24,7 +24,7 @@ import {
   type ReturnUploadDto,
 } from '@endora-commerce/contracts';
 import { HttpError, productAudienceOf } from '@endora-commerce/platform/http';
-import { getResolvedChannel, scopeRequestToActor } from '@endora-commerce/platform/kernel';
+import { getResolvedChannel, runAsAnonymous } from '@endora-commerce/platform/kernel';
 import { sendAttachment } from './attachment-response.js';
 import { RETURN_UPLOAD_MULTIPART_OPTIONS, readMultipartFile } from './routes.uploads.js';
 import type { GuestAvailability } from './services/guest/guest-availability.js';
@@ -130,17 +130,6 @@ function trackingTokenOf(request: FastifyRequest): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/**
- * The group's gate: the request runs anonymous, in the context the platform derives for
- * no actor. An actor the cookies resolved to — a customer, an admin, an API key — is
- * dropped first; a request that was anonymous already is left as it is.
- */
-async function asAnonymous(request: FastifyRequest): Promise<void> {
-  const carrier = request as unknown as { actor?: { kind?: string } | undefined };
-  if (carrier.actor !== undefined && carrier.actor.kind !== 'anonymous') carrier.actor = undefined;
-  await scopeRequestToActor(request);
-}
-
 const linkInvalid = (): HttpError =>
   new HttpError(404, ERROR_CODES.RETURN_TRACKING_LINK_INVALID, 'This link does not open a case. It may have expired or been replaced.');
 
@@ -180,7 +169,8 @@ export async function registerReturnsGuestRoutes(app: FastifyInstance, deps: Ret
   await app.register(async (guest) => {
     // The parser for G6 and G10, in this child context only (as `routes.uploads.ts`).
     await guest.register(multipart, RETURN_UPLOAD_MULTIPART_OPTIONS);
-    guest.addHook('preHandler', asAnonymous);
+    // No session on the request counts here: the guest's token does.
+    guest.addHook('preHandler', runAsAnonymous);
 
     // G1 — the storefront's switch for offering *Continue without an account* (FR-010).
     guest.get(`${API}/availability`, async (request): Promise<{ data: GuestAvailabilityDto }> => {
@@ -274,7 +264,7 @@ export async function registerReturnsGuestRoutes(app: FastifyInstance, deps: Ret
         const channel = getResolvedChannel(request);
         const { filed, created } = await caseService.createGuestCase(
           body,
-          { id: session.id, email: session.email, verifiedAt: session.verifiedAt },
+          { id: session.id, email: session.email, language: session.language, verifiedAt: session.verifiedAt },
           {
             channel: { id: channel.id, defaultCurrency: channel.defaultCurrency },
             language: await request.responseLanguage(),
