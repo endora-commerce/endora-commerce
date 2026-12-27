@@ -518,6 +518,8 @@ export class SalesChannelMembershipService {
     await this.auditMembership(channelId, entityType, entityId, 'remove', options, true, source);
     await this.afterChannelsChanged(entityType, entityId, options);
     this.emitMembershipChanged(channelId, entityType, entityId, 'remove');
+    // The default channel gained the entity: whoever follows that channel has to hear it too.
+    this.emitMembershipChanged(defaultId!, entityType, entityId, 'add');
     return { changed: true, fallbackAppliedToDefault: true };
   }
 
@@ -604,6 +606,7 @@ export class SalesChannelMembershipService {
     const bridge = this.bridges.require(entityType);
     const ids = normalizedIds(entityIds);
     if (ids.length === 0) return { changedIds: [] };
+    let defaultId: string | null = null;
     return this.atomicBatch(entityType, channelId, 'remove', options, async (em, within) => {
       const decision = await this.decide(em, entityType, channelId, within);
       if (decision === 'skip') return { changedIds: [], skippedGovernedChannelIds: [channelId] };
@@ -636,7 +639,6 @@ export class SalesChannelMembershipService {
           for (const row of rows) if (Number(row['n']) === 1) orphans.add(String(row['id']));
         }
       }
-      let defaultId: string | null = null;
       if (orphans.size > 0) {
         defaultId = within.fallbackToDefault ? await this.requireSystemDefaultId(em) : null;
         // A fallback onto a governed default is no fallback (R-10); the probe answers 'skip', never 409.
@@ -676,13 +678,14 @@ export class SalesChannelMembershipService {
         await this.auditMembership(channelId, entityType, id, 'remove', within, orphans.has(id) ? true : undefined, source);
       }
       return rebound.length > 0 ? { changedIds: existing, fallbackAppliedToDefaultIds: rebound } : { changedIds: existing };
-    });
+    }, () => defaultId);
   }
 
   /**
    * The transaction of a batch mutation (spec 202 R-11). `work` writes the bridge rows and the
    * audit rows on the manager it is given, with options that enlist on it; the access-cache drop
-   * and the event of every changed entity follow here, in order, once `work` has resolved.
+   * and the event of every changed entity follow here, in order, once `work` has resolved. An entity
+   * re-bound to the default channel (`fallbackChannel`) is announced there as well.
    *
    * - Enlisted in the caller's open transaction: `work` runs on it, and the drops and events go
    *   through the enclosing EventBus scope exactly as the single call's do (#1926).
@@ -696,13 +699,17 @@ export class SalesChannelMembershipService {
     op: 'add' | 'remove',
     options: MembershipMutationOptions,
     work: (em: EntityManager, within: MembershipMutationOptions & { em: EntityManager }) => Promise<MembershipBatchResult>,
+    fallbackChannel: () => string | null = () => null,
   ): Promise<MembershipBatchResult> {
     const result = this.enlists(options)
       ? await work(options.em, options)
       : await this.emFor(options).transactional((tx) => work(tx, { ...options, em: tx }));
+    const rebound = new Set(result.fallbackAppliedToDefaultIds);
+    const defaultId = fallbackChannel();
     for (const id of result.changedIds) {
       await this.afterChannelsChanged(entityType, id, options);
       this.emitMembershipChanged(channelId, entityType, id, op);
+      if (defaultId !== null && rebound.has(id)) this.emitMembershipChanged(defaultId, entityType, id, 'add');
     }
     return result;
   }
