@@ -156,7 +156,7 @@ describe('newsletter campaign dispatch (US2)', () => {
     await em.nativeDelete(NewsletterSubscriberTag, { subscriberId: subscribers[3]!.id });
     await em.nativeDelete(NewsletterSubscriber, { id: subscribers[3]!.id });
 
-    const outcomes: string[] = [];
+    const outcomes: unknown[] = [];
     for (const id of recordIds.slice(0, 3)) outcomes.push(await service.sendRecord(id, campaignId));
     outcomes.push(await service.sendRecord(recordIds[3]!, campaignId));
     expect(outcomes.sort()).toEqual(['sent', 'skipped', 'skipped', 'skipped']);
