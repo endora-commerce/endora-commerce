@@ -1417,6 +1417,7 @@
   "productEditor.scopeOverview.field.urlKey": "URL key",
   "productEditor.scopeOverview.orphans.title": "No longer applies",
   "productEditor.scopeOverview.orphans.none": "None — every value set for a channel or language is in use.",
+  "productEditor.scopeOverview.orphans.hidden": "Some values that no longer apply belong to attributes hidden in the admin panel, so they are not listed here.",
   "productEditor.scopeOverview.orphans.help": "These values are kept but ignored, because the product left the channel, the channel no longer offers the language, or the attribute is no longer set per channel or language. They apply again if that changes. Delete the ones you no longer need.",
   "productEditor.scopeOverview.orphans.reason.notAMember": "the product is not in this channel any more",
   "productEditor.scopeOverview.orphans.reason.languageNotOffered": "the channel no longer offers this language",

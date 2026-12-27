@@ -140,6 +140,8 @@ export function ProductScopeOverview({ productId, links, fieldAccess }: ProductS
     () => (fetched ? overviewWithoutHidden(fetched, (field) => fieldAccess?.(field) === 'hidden') : null),
     [fetched, fieldAccess],
   );
+  /** Whether values that no longer apply exist at a field the map leaves out (issue #1336). */
+  const hiddenOrphans = fetched?.orphans.some((orphan) => fieldAccess?.(orphan.field) === 'hidden') ?? false;
   /** A `read` field is shown, never changed from here (issue #1336). */
   const changeable = (field: string): boolean => (fieldAccess?.(field) ?? 'edit') === 'edit';
   const [loading, setLoading] = useState(true);
@@ -448,7 +450,10 @@ export function ProductScopeOverview({ productId, links, fieldAccess }: ProductS
       <EditorSection as="h3" title={t('productEditor.scopeOverview.orphans.title')}>
         {overview.orphans.length === 0 ? (
           <p className="m-0 text-xs text-muted-foreground">
-            {t('productEditor.scopeOverview.orphans.none')}
+            {/* Issue #1336 — the orphans of hidden attributes are left out, not absent: never "none". */}
+            {hiddenOrphans
+              ? t('productEditor.scopeOverview.orphans.hidden')
+              : t('productEditor.scopeOverview.orphans.none')}
           </p>
         ) : (
           <>

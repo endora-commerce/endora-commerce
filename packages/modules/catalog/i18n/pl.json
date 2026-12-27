@@ -1417,6 +1417,7 @@
   "productEditor.scopeOverview.field.urlKey": "Klucz URL",
   "productEditor.scopeOverview.orphans.title": "Nie obowiązuje już",
   "productEditor.scopeOverview.orphans.none": "Brak — każda wartość ustawiona dla kanału lub języka jest używana.",
+  "productEditor.scopeOverview.orphans.hidden": "Część wartości, które nie obowiązują już, należy do atrybutów ukrytych w panelu administracyjnym, więc nie są tu wymienione.",
   "productEditor.scopeOverview.orphans.help": "Te wartości są zachowane, ale pomijane, bo produkt opuścił kanał, kanał nie oferuje już języka albo atrybut nie jest już ustawiany dla kanału lub języka. Zaczną obowiązywać ponownie, jeśli to się zmieni. Usuń te, których już nie potrzebujesz.",
   "productEditor.scopeOverview.orphans.reason.notAMember": "produktu nie ma już w tym kanale",
   "productEditor.scopeOverview.orphans.reason.languageNotOffered": "kanał nie oferuje już tego języka",
