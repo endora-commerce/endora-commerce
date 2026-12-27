@@ -48,8 +48,10 @@ default) the invoice e-mail goes out, carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
 `attachment`). The same setting covers the documents of a return (issue #3284): a correction, once
 it has its number, goes out as *Corrective invoice issued* (`invoice_correction_issued`), and a
-debit note as *Debit note issued* (`debit_note_issued`). Each is sent once, when the document is
-issued; nothing is sent for one issued earlier. The e-mail is written in the language of the order
+debit note as *Debit note issued* (`debit_note_issued`). Each is sent once: a
+correction when it is issued, a debit note once its return is settled. Nothing is sent for one issued
+before the upgrade. The debit note's e-mail links the return only for a buyer who can open it: for a
+guest's order, or a colleague's return the buyer may not read, it has no link and always carries the PDF. The e-mail is written in the language of the order
 (`orderEmailLanguagePort` of `orders`). For an order paid by a related payer the e-mails about an
 invoice and a corrective invoice also go to the payer's members with *View orders we pay for*, when
 the `related_payers` module is on; a debit note goes to the buyer alone. The PDF is not stored: every download is rendered from the

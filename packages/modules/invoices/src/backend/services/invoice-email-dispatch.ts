@@ -89,8 +89,8 @@ interface DocumentEmail {
   readonly salesChannelId: string | null;
   readonly messageId: string;
   readonly mode?: 'attachment' | 'link';
-  /** The storefront page the document is downloaded from. */
-  readonly path: string;
+  /** The storefront page the document is downloaded from; `null` when the buyer cannot open one. */
+  readonly path: string | null;
   readonly variables: (downloadUrl: string, order: OrderRecord) => Record<string, unknown>;
   readonly filename: string;
   readonly render: () => Promise<Buffer>;
@@ -182,7 +182,7 @@ export class InvoiceEmailDispatcher {
   }
 
   /** The same for a debit note that was just issued. Its download is on the return's page. */
-  async debitNoteIssued(note: DebitNote): Promise<void> {
+  async debitNoteIssued(note: DebitNote, { buyerReadsReturn }: { buyerReadsReturn: boolean }): Promise<void> {
     if (!(await this.sendOnIssueEnabled(note.salesChannelId))) return;
     await this.contained({ debitNoteId: note.id }, (sender) =>
       this.deliver(sender, {
@@ -190,7 +190,9 @@ export class InvoiceEmailDispatcher {
         orderId: note.orderId,
         salesChannelId: note.salesChannelId,
         messageId: `debit_note_issued:${note.id}`,
-        path: `/returns/${encodeURIComponent(note.returnCaseId)}`,
+        // A guest's order, or a colleague's return the buyer may not read: no link, so the PDF itself.
+        path: buyerReadsReturn ? `/returns/${encodeURIComponent(note.returnCaseId)}` : null,
+        ...(buyerReadsReturn ? {} : { mode: 'attachment' as const }),
         variables: (downloadUrl, order) => ({
           debitNote: {
             number: note.number,
@@ -221,14 +223,14 @@ export class InvoiceEmailDispatcher {
     const mode = doc.mode ?? (await this.resolveMode(channelId));
     const baseUrl = await this.resolveBaseUrl(channelId);
     const channel = this.deps.channelUrlFactsFor ? await this.deps.channelUrlFactsFor(channelId) : null;
-    const pageUrl = (path: string): string =>
-      baseUrl ? `${baseUrl.replace(/\/$/, '')}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}` : '';
+    const pageUrl = (path: string | null): string =>
+      baseUrl && path !== null ? `${baseUrl.replace(/\/$/, '')}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}` : '';
     const attachments =
       mode === 'attachment'
         ? [{ filename: doc.filename, content: await doc.render(), contentType: 'application/pdf' }]
         : undefined;
 
-    const send = (recipient: string, messageId: string, path: string) =>
+    const send = (recipient: string, messageId: string, path: string | null) =>
       sender.send({
         code: doc.code,
         salesChannelId: channelId,

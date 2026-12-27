@@ -46,8 +46,11 @@ jest e-mail z fakturą, z plikiem PDF w załączniku albo z linkiem do panelu kl
 (`invoices.email.delivery_mode`, domyślnie `attachment`). To samo ustawienie obejmuje dokumenty zwrotu (zgłoszenie #3284):
 korekta, gdy ma już numer, wychodzi jako *Wystawienie faktury korygującej*
 (`invoice_correction_issued`), a nota księgowa jako *Wystawienie noty księgowej*
-(`debit_note_issued`). Każdy jest wysyłany raz, przy wystawieniu dokumentu; dla dokumentów
-wystawionych wcześniej nic nie jest wysyłane. E-mail jest pisany w języku zamówienia
+(`debit_note_issued`). Każdy jest wysyłany raz: korekta przy wystawieniu, nota po rozliczeniu
+zwrotu. Dla dokumentów wystawionych przed aktualizacją nic nie jest wysyłane. E-mail o nocie ma
+odnośnik do zwrotu tylko dla kupującego, który może go otworzyć: przy zamówieniu gościa albo zwrocie
+zgłoszonym przez współpracownika, którego kupujący nie może zobaczyć, odnośnika nie ma, a plik PDF
+jest zawsze dołączony. E-mail jest pisany w języku zamówienia
 (`orderEmailLanguagePort` modułu `orders`). Przy zamówieniu opłacanym przez powiązanego płatnika
 e-mail o fakturze i o fakturze korygującej dostają też członkowie płatnika z *Podglądem zamówień,
 za które płacimy*, gdy moduł `related_payers` jest włączony; nota księgowa trafia tylko do

@@ -60,6 +60,15 @@ export class ReturnCaseScope {
     return { ...extra, customerAccountId: customer.customerAccountId };
   }
 
+  /** Whether an account can open a case in the storefront: as {@link where}, for somebody who is not asking. */
+  async reads(
+    rc: { readonly customerAccountId?: string | null; readonly organizationId?: string | null },
+    customerAccountId: string,
+  ): Promise<boolean> {
+    if (rc.customerAccountId === customerAccountId) return true;
+    return this.viewsOrganization({ customerAccountId, organizationId: rc.organizationId ?? null });
+  }
+
   private async viewsOrganization(customer: ReturnCustomerContext): Promise<boolean> {
     if (!customer.organizationId) return false;
     return this.organizationPermissions.can(

@@ -95,12 +95,12 @@ describe('the e-mails about a correction and a debit note', () => {
     currency: 'PLN',
   } as unknown as DebitNote;
 
-  function dispatcher(opts: { sendOnIssue: boolean; status?: string; payer?: PayerNotice }) {
+  function dispatcher(opts: { sendOnIssue: boolean; mode?: 'attachment' | 'link'; status?: string; payer?: PayerNotice }) {
     const sent: TransactionalEmailSendInput[] = [];
     const base = deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, async () => ({ bytes: Buffer.from('correction pdf') }));
     const detail = { ...DETAIL, kind: 'correction', number: 'KOR 1/2026', status: opts.status ?? 'ready' } as unknown as InvoiceDetail;
     const values: Record<string, unknown> = {
-      [INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE]: 'attachment',
+      [INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE]: opts.mode ?? 'attachment',
       [INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE]: opts.sendOnIssue,
       [INVOICES_SETTING_CODES.STOREFRONT_BASE_URL]: 'https://shop.example',
     };
@@ -140,7 +140,7 @@ describe('the e-mails about a correction and a debit note', () => {
     ]);
     expect(sent[0]).toMatchObject({ variables: { invoice: { downloadUrl: 'https://shop.example/paid-orders/ORDER' } } });
     sent.length = 0;
-    await service.debitNoteIssued(NOTE);
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: true });
     expect(sent.map((m) => m.to)).toEqual(['buyer@example.com']);
   });
 
@@ -152,7 +152,7 @@ describe('the e-mails about a correction and a debit note', () => {
 
   it('sends the debit note, with the link to its return', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: true });
-    await service.debitNoteIssued(NOTE);
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: true });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
       code: 'debit_note_issued',
@@ -163,10 +163,17 @@ describe('the e-mails about a correction and a debit note', () => {
     expect(sent[0]!.attachments).toEqual([{ filename: 'debit-note-NK_1_2026.pdf', content: Buffer.from('note pdf'), contentType: 'application/pdf' }]);
   });
 
+  it('sends the debit note itself, without a link, to a buyer who cannot open the return', async () => {
+    const { service, sent } = dispatcher({ sendOnIssue: true, mode: 'link' });
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: false });
+    expect(sent[0]).toMatchObject({ variables: { debitNote: { number: 'NK 1/2026', downloadUrl: '' } } });
+    expect(sent[0]!.attachments).toHaveLength(1);
+  });
+
   it('sends neither while the setting is off', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: false });
     await service.correctionIssued(DETAIL.id);
-    await service.debitNoteIssued(NOTE);
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: true });
     expect(sent).toEqual([]);
   });
 });
