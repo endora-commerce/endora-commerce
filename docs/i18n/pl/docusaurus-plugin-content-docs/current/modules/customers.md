@@ -269,10 +269,7 @@ klienta indywidualnego do książki jego organizacji osobistej i wyczyściło ka
   wydania 1.
 
 Wpisy audytu o wierszach tabeli (`customer_address.*`) zostają, a dziennik audytu nadal je pokazuje.
-Zapisane w nich wartości to identyfikatory, kody, daty i flagi, nigdy adres. Gdy konto zostaje
-zanonimizowane po aktualizacji, adres IP i user agent we wpisach, które klient zapisał o swojej
-osobistej książce przed 0.110.0, nie są już usuwane, bo identyfikatory tych wierszy zniknęły razem z
-tabelą.
+Zapisane w nich wartości to identyfikatory, kody, daty i flagi, nigdy adres.
 
 ## API publiczne
 

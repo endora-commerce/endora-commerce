@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -38,6 +39,8 @@ describe('customers — erasure after the personal address book is dropped (spec
   let customerId: string;
   let organizationId: string;
   const addressIds: string[] = [];
+  /** An entry about the retired book as 0.109.0 wrote it when the customer edited their own address. */
+  const preActorEntryId = randomUUID();
 
   const PERSONAL = {
     recipientName: 'Ewa Prywatna R2',
@@ -111,6 +114,18 @@ describe('customers — erasure after the personal address book is dropped (spec
     });
     expect(removed.statusCode, removed.body).toBe(204);
 
+    // As 0.109.0 wrote the customer's own edit of their personal book: no
+    // acting customer (`actor_customer_account_id` came with 0.110.0, not
+    // backfilled) and no IP address or user agent (`recordAuditFromContext`
+    // recorded neither). The account is named only in the state.
+    await sql(
+      `insert into "audit_log_entries" ("id", "acted_at", "action", "object_type", "object_id",
+         "state_before", "state_after", "ip_address", "user_agent", "actor_customer_account_id")
+       values (?, now(), 'customer_address.update', 'customer_address', ?, null, ?::jsonb,
+               null, null, null)`,
+      [preActorEntryId, randomUUID(), JSON.stringify({ customerAccountId: customerId, kind: 'delivery' })],
+    );
+
     const del = await h.app.inject({
       method: 'DELETE',
       url: `/api/v1/admin/customers/${customerId}`,
@@ -174,6 +189,20 @@ describe('customers — erasure after the personal address book is dropped (spec
     for (const value of [PERSONAL.recipientName, PERSONAL.street, PERSONAL.postalCode, PERSONAL.phone]) {
       expect(serialised).not.toContain(value);
     }
+  });
+
+  it("leaves an entry the customer wrote about the retired book before 0.110.0 as it was, as the release before did", async () => {
+    // Not this release's change: such a row names no acting customer and holds
+    // no IP address, user agent or address, before the table was dropped or after.
+    const [entry] = await sql<{ ip_address: string | null; user_agent: string | null; state_after: unknown }>(
+      `select "ip_address", "user_agent", "state_after" from "audit_log_entries" where "id" = ?`,
+      [preActorEntryId],
+    );
+    expect(entry).toEqual({
+      ip_address: null,
+      user_agent: null,
+      state_after: { customerAccountId: customerId, kind: 'delivery' },
+    });
   });
 
   it('a second sweep finds nothing left for the subject', async () => {

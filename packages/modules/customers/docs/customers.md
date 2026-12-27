@@ -292,10 +292,7 @@ into their personal organization's book and erased every other row. Release 2
 
 The audit entries written about the table's rows (`customer_address.*`) stay,
 and the audit log still shows them. Their recorded values are ids, codes, dates
-and flags, never an address. When an account is anonymized after the upgrade,
-the IP address and user agent on the entries the customer wrote about their
-personal book before 0.110.0 are no longer erased, because the ids of those
-rows went with the table.
+and flags, never an address.
 
 ## Public surface
 

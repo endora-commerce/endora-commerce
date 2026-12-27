@@ -278,9 +278,10 @@ export class CustomerDeletionService {
    * The rows of the retired personal address book were a target too, until
    * `specs/173-b2c-address-book-merge/` release 2 dropped the table their ids
    * were read from. Their states hold only ids, codes, booleans and dates,
-   * which the redaction keeps in any case; what is no longer reached is the IP
-   * address and user agent of a pre-0.110.0 `customer_address.*` entry the
-   * customer wrote for themselves.
+   * which the redaction keeps in any case, so leaving them out changes nothing
+   * it writes. The entries a customer wrote about the book (before 0.110.0)
+   * carry no IP address or user agent and no acting customer, so there was
+   * nothing else on them for the redaction to erase.
    */
   private async redactHistory(customerAccountId: string, organizationId: string | null): Promise<void> {
     const targets: AuditRedactionTarget[] = [
