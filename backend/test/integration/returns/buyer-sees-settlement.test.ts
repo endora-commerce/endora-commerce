@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
-import { Order } from '../../helpers/package-entities.js';
+import { Order, Refund } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
@@ -96,6 +96,7 @@ describe('returns — the buyer sees how the case was settled', () => {
       data: (res.json() as {
         data: {
           resolutionType: string;
+          creditDebt?: { lowered: number; rest: number; restOutstanding?: true };
           resolutionNote: string | null;
           deliveryRefused?: boolean;
           items: Array<{ deduction?: { kind: string; amount: number; reason: string | null } }>;
@@ -129,6 +130,29 @@ describe('returns — the buyer sees how the case was settled', () => {
     // The amount is in the e-mail; the reason is on the page.
     expect(settled[0]!.text).toContain(`/returns/${caseId}`);
     expect(settled[0]!.text).not.toContain('Scratched housing');
+  });
+
+  it('calls a credit settled on 0.117.0 outstanding only when none was given', async () => {
+    const { caseId } = await settledReturn();
+    // The row 0.117.0 wrote: it knew no `creditDebtLowered`, and `creditLimitTopupApplied` said whether the limit was raised.
+    const settledOn0117 = (given: boolean) =>
+      withSystemScope('test: a credit settled before the upgrade', async () => {
+        const em = h.em().fork();
+        const refund = await em.findOneOrFail(Refund, { returnCaseId: caseId });
+        Object.assign(refund, {
+          resolutionType: 'credit',
+          paymentMethodId: null,
+          creditDebtLowered: null,
+          creditLimitTopupApplied: given,
+          settlementState: given ? 'issued' : 'pending_manual',
+        });
+        await em.flush();
+        return Number(refund.amount);
+      });
+    await settledOn0117(true);
+    expect((await caseAsBuyer(caseId)).data.creditDebt).toBeUndefined();
+    const amount = await settledOn0117(false);
+    expect((await caseAsBuyer(caseId)).data.creditDebt).toEqual({ lowered: 0, rest: amount, restOutstanding: true });
   });
 
   it('mails neither document while the setting is off', async () => {

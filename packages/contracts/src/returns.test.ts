@@ -786,6 +786,11 @@ describe('return.refund.settled.v1 — published (215 T035a)', () => {
     expect(ReturnRefundSettledEventV1Schema.safeParse({ ...event, note: 'x' }).success).toBe(false);
   });
 
+  it('may say how much of a refund is paid out (issue #3395)', () => {
+    expect(ReturnRefundSettledEventV1Schema.parse(event).paidOutAmount).toBeUndefined();
+    expect(ReturnRefundSettledEventV1Schema.parse({ ...event, paidOutAmount: 0 }).paidOutAmount).toBe(0);
+  });
+
   it('types the payload as the schema reads it', () => {
     expectTypeOf<ReturnRefundSettledEventV1['orderId']>().toEqualTypeOf<string | null>();
     expectTypeOf<ReturnRefundSettledEventV1['refundId']>().toEqualTypeOf<string | null>();

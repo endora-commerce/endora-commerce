@@ -899,9 +899,9 @@ function matchesQuery(terms: readonly string[], ...haystacks: string[]): boolean
  *    `packages/modules/delivery_methods/src/backend/routes.ts:106`);
  *  - `/api-keys` and `/webhooks` by one shared `integrations:manage`
  *    (`api_keys/routes.ts:20`, `webhooks/routes.ts:21`);
- *  - `/dictionary` and its audit view by `dictionary.write` — the module
- *    declares no read code, so reading the dictionary requires the write one
- *    (`dictionaries/routes.admin.ts:72`);
+ *  - `/dictionary` and its audit view by `['dictionary.read',
+ *    'dictionary.write']` — every dictionary `GET` answers either code, and
+ *    every write stays on `dictionary.write` (issue #3238);
  *  - `/organizations` by `requireAdminAny(['customers:read',
  *    'customers:manage'])`, which is why the field takes an any-of array.
  *

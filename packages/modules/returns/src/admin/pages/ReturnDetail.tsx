@@ -172,6 +172,13 @@ export function ReturnDetail(): ReactNode {
   const [rejecting, setRejecting] = useState(false);
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
   const actionsCardRef = useRef<HTMLDivElement>(null);
+  // A rejected case is not rejected again: once its button has gone, the card takes the focus.
+  const focusCardOnceRejected = useRef(false);
+  useEffect(() => {
+    if (!focusCardOnceRejected.current || rejectButtonRef.current !== null) return;
+    focusCardOnceRejected.current = false;
+    actionsCardRef.current?.focus();
+  });
 
   const [commentBody, setCommentBody] = useState('');
   // `specs/180-off-platform-complaints/` D-16 — a new comment is internal until the
@@ -617,12 +624,9 @@ export function ReturnDetail(): ReactNode {
             await returnsClient.reject(id, reason);
             setRejecting(false);
             setError(null);
+            focusCardOnceRejected.current = true;
             await refresh();
             actionsStatus.show(tr('reject.rejectedInfo'));
-            // A rejected case is not rejected again: its button is gone, so focus stays on the card.
-            requestAnimationFrame(() => {
-              if (!rejectButtonRef.current) actionsCardRef.current?.focus();
-            });
           }}
         />
       )}
@@ -654,7 +658,7 @@ export function ReturnDetail(): ReactNode {
               <>
                 <dt className="text-muted-foreground">{tr('detail.creditDebt.label')}</dt>
                 <dd>
-                  {tr(`detail.creditDebt.done.${rc.resolutionType}`, {
+                  {tr(`detail.creditDebt.done.${rc.creditDebt.restOutstanding ? (rc.creditDebt.lowered > 0 ? 'creditOutstanding' : 'creditWithoutLimit') : rc.resolutionType}`, {
                     lowered: formatMoney(rc.creditDebt.lowered, rc.currency),
                     rest: formatMoney(rc.creditDebt.rest, rc.currency),
                   })}

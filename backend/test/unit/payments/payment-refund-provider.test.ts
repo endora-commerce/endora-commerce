@@ -101,6 +101,7 @@ const ledgerAnswering = (answer: () => Promise<RefundLedgerClaim>): FakeLedger =
     stateNotMadeCommand: async () => null,
     stateMade: async () => true,
     eraseStatementReasons: async () => 0,
+    statePaidByHand: async () => true,
   };
 };
 

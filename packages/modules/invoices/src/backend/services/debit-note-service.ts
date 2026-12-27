@@ -46,8 +46,8 @@ export interface DebitNoteServiceDeps {
    * translator, English.
    */
   lineProse?: { readonly translate?: InvoicesTranslate | undefined; readonly language?: SupportedLanguage };
-  /** Told of each note once it is committed, and never of one answered again (issue #3284). Never throws. */
-  onIssued?: (note: DebitNoteRecord) => void;
+  /** Issue #3284 — sends the buyer's e-mail, without waiting for the mail server. */
+  email?: (note: DebitNoteRecord, to: { buyerReadsReturn: boolean }) => void;
 }
 
 /**
@@ -165,8 +165,13 @@ export class DebitNoteService implements DebitNotePort {
         write,
       ),
     );
-    this.deps.onIssued?.(await this.#record(note));
     return { id: note.id, number: note.number };
+  }
+
+  async emailForReturn({ returnCaseId, buyerReadsReturn }: Parameters<DebitNotePort['emailForReturn']>[0]): Promise<void> {
+    if (!this.deps.email) return;
+    const note = await this.deps.emFactory().findOne(DebitNote, { returnCaseId });
+    if (note) this.deps.email(await this.#record(note), { buyerReadsReturn });
   }
 
   /**

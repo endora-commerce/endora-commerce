@@ -88,9 +88,9 @@ function harness(over: { invoices?: Array<Record<string, unknown>>; seller?: () 
       }),
   };
   const next = vi.fn(async () => 'NK 1/DEFAULT/2026');
-  const onIssued = vi.fn();
+  const email = vi.fn();
   const service = new DebitNoteService({
-    onIssued,
+    email,
     emFactory: () => em,
     orders: { findById: async (id: string) => (id === ORDER_ID ? ORDER : null) } as unknown as Pick<OrderReadPort, 'findById'>,
     numbers: () => ({ next }),
@@ -98,7 +98,7 @@ function harness(over: { invoices?: Array<Record<string, unknown>>; seller?: () 
     commandBus,
     lineProse: { translate, language: over.language ?? 'en' },
   });
-  return { service, tables, recorded, next, onIssued };
+  return { service, tables, recorded, next, email };
 }
 
 const input = (over: Partial<DebitNoteInput> = {}): DebitNoteInput => ({
@@ -160,15 +160,25 @@ describe('DebitNoteService (#2787, PR 3)', () => {
   });
 
   it('answers the note already issued for the case, drawing no second number', async () => {
-    const { service, tables, next, onIssued } = harness();
+    const { service, tables, next, email } = harness();
     const first = await service.issueForReturn(input());
     const again = await service.issueForReturn(input());
     expect(again).toEqual(first);
     expect(next).toHaveBeenCalledTimes(1);
     expect(tables.get(DebitNote)).toHaveLength(1);
-    // Issue #3284 — the buyer's e-mail follows the issue, not the retry.
-    expect(onIssued).toHaveBeenCalledTimes(1);
-    expect(onIssued).toHaveBeenCalledWith(expect.objectContaining({ id: first.id, number: first.number, total: 22.5 }));
+    // Issue #3284 — the case is not settled yet, so nobody is told of the note.
+    expect(email).not.toHaveBeenCalled();
+  });
+
+  it('is e-mailed only when it is asked to, once the case is settled (#3284)', async () => {
+    const { service, email } = harness();
+    const { returnCaseId } = input();
+    await service.emailForReturn({ returnCaseId, buyerReadsReturn: true });
+    expect(email).not.toHaveBeenCalled();
+    const note = await service.issueForReturn(input());
+    await service.emailForReturn({ returnCaseId, buyerReadsReturn: false });
+    expect(email).toHaveBeenCalledTimes(1);
+    expect(email).toHaveBeenCalledWith(expect.objectContaining({ id: note.id, number: note.number, total: 22.5 }), { buyerReadsReturn: false });
   });
 
   it('names a note without an invoice or a correction, and a case without an RMA number', async () => {

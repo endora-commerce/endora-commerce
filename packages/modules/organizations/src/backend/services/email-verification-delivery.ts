@@ -113,7 +113,8 @@ export class EmailVerificationDelivery {
     const composed: { code: string; message: EmailMailerSendInput; variables: Record<string, unknown> } = joining
       ? joinRequestMessage(account, verifyUrl, joining)
       : customerMessage(account, verifyUrl);
-    // Each message is its own: the sender drops one whose id it has seen.
+    // Each message is its own. The id drops nothing over SMTP: a job that comes again after the
+    // e-mail went out sends another one, with a new link.
     const message = { ...composed.message, messageId: `${composed.code}:${row.id}` };
     const handled = await this.deps.templateEmail.trySend({
       code: composed.code,

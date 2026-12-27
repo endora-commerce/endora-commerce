@@ -159,6 +159,10 @@ dostarczanym języku; wpis angielski jest równy `sampleValue`. Lista zmiennych 
 w edytorze oraz podgląd po stronie serwera pokazują przykład w edytowanym języku; gdy klucz się
 nie rozwiązuje, obowiązuje `sampleValue` z manifestu.
 
+`offAfterUpgrade: true` we wpisie jest opcjonalne. Służy do e-maila, którego instalacja dotąd nie
+wysyłała: w nowej instalacji jest od początku włączony, a po aktualizacji wyłączony, dopóki
+operator go nie włączy.
+
 Moduł, do którego należy e-mail, wysyła go przez port `TransactionalEmailSender` (wstrzykiwany przez
 kompozycję), zachowując dotychczasową idempotentność opartą na `messageId`:
 
@@ -218,6 +222,11 @@ rejestru modułu, do którego należy e-mail (`EmailDefaults.nonDeactivatable`),
 utrzymywanej przez ten moduł czy panel administracyjny, a odrzucone przełączenie zwraca
 `409 TRANSACTIONAL_EMAIL_NOT_DEACTIVATABLE` z powodem podanym przez ten moduł — w tej samej postaci,
 jakiej używa odmowa na poziomie modułu.
+
+E-mail, który pojawia się w nowej wersji, może po aktualizacji być na początku wyłączony, żeby klienci nie
+dostawali nowej wiadomości, zanim zdecyduje o tym operator. Jego wpis w manifeście ma wtedy
+`offAfterUpgrade: true`. W nowej instalacji jest od początku włączony. Ustawienie jest czytane raz, gdy
+e-mail pojawia się po raz pierwszy; później o przełączniku decyduje operator.
 
 ## Zapis dostarczenia
 
