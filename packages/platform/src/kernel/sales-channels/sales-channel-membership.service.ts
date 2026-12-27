@@ -239,7 +239,7 @@ export class SalesChannelMembershipService {
     entityType: ChannelMemberEntityType,
     channelId: string,
     entityIds: readonly string[],
-    options: { em: EntityManager; actorAdminUserId?: string | null },
+    options: { em: EntityManager; actorAdminUserId?: string | null; movedToDefault?: boolean },
   ): Promise<MembershipAdmissionRefusal[]> {
     if (!this.admission?.checksType(entityType)) return [];
     const bridge = this.bridges.require(entityType);
@@ -262,6 +262,7 @@ export class SalesChannelMembershipService {
       channelId,
       entityIds: [...joining],
       actorAdminUserId: options.actorAdminUserId ?? null,
+      ...(options.movedToDefault ? { movedToDefault: true } : {}),
     });
   }
 
@@ -656,7 +657,11 @@ export class SalesChannelMembershipService {
           );
         }
         // Nobody can be left off here: an entity refused by the default channel would be on none.
-        const [refusal] = await this.admissionRefusals(entityType, defaultId!, [...orphans], within);
+        const [refusal] = await this.admissionRefusals(entityType, defaultId!, [...orphans], {
+          em,
+          actorAdminUserId: within.actorAdminUserId ?? null,
+          movedToDefault: true,
+        });
         if (refusal) throw SalesChannelMembershipService.admissionError(refusal);
       }
 
@@ -785,7 +790,7 @@ export class SalesChannelMembershipService {
     const rows = await em
       .getConnection()
       .execute<Array<{ sales_channel_id: string }>>(
-        `select "sales_channel_id" from "${bridge.table}" where "${bridge.entityIdColumn}" = ?`,
+        `select "sales_channel_id" from "${bridge.table}" where "${bridge.entityIdColumn}" = ? order by "sales_channel_id" asc`,
         [sourceEntityId],
         'all',
         em.getTransactionContext(),
@@ -1167,9 +1172,10 @@ export class SalesChannelMembershipService {
   async listChannelsForEntity(
     entityType: ChannelMemberEntityType,
     entityId: string,
+    options: { em?: EntityManager } = {},
   ): Promise<SalesChannel[]> {
     const bridge = this.bridges.require(entityType);
-    const em = this.emFactory();
+    const em = options.em ?? this.emFactory();
     const rows = await em
       .getConnection()
       .execute<Array<{ sales_channel_id: string }>>(

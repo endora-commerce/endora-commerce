@@ -1675,15 +1675,15 @@ export function registerModule(ctx: ModuleContext): void {
     lazyPort<ChannelMembershipAdmissionRegistryPort>(ctx, 'salesChannelMembershipAdmissionChecks').register({
       moduleId: 'catalog',
       entityTypes: ['product'],
-      refusals: (em, { channelId, entityIds, actorAdminUserId }) =>
-        urlKeys.joinRefusals(
+      refusals: async (em, { channelId, entityIds, actorAdminUserId, movedToDefault }) => {
+        // Ahead of the check's locks: under them nothing may need a second connection.
+        const scope = actorAdminUserId === null ? null : await adminProductVisibility.scopeFor(actorAdminUserId);
+        return urlKeys.joinRefusals(
           em,
-          { channelId, productIds: entityIds },
-          async (ids) =>
-            actorAdminUserId === null
-              ? new Set<string>()
-              : hiddenProductIds(cradle().emFactory(), adminProductVisibility, await adminProductVisibility.scopeFor(actorAdminUserId), ids),
-        ),
+          { channelId, productIds: entityIds, movedToDefault },
+          async (ids) => (scope === null ? new Set<string>() : hiddenProductIds(em, adminProductVisibility, scope, ids)),
+        );
+      },
     });
   });
 

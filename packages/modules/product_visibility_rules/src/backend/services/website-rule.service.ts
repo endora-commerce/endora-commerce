@@ -795,6 +795,8 @@ export class WebsiteRuleService {
     const options = { em: tx, governorToken: this.deps.governor.token(), source: websiteRuleAuditSource(ruleId) };
     const conn = tx.getConnection();
     if (op === 'join') {
+      // Read ahead of the join: it is on a connection of its own, and the join may hold the channel.
+      const statusOf = new Map((await this.deps.products().findByIds(productIds)).map(({ id, status }) => [id, status]));
       const { changedIds, admissionRefusals = [] } = await this.deps.membership().addManyToChannel(channelId, 'product', productIds, options);
       if (admissionRefusals.length > 0) {
         this.deps.log?.warn(
@@ -808,7 +810,7 @@ export class WebsiteRuleService {
         );
       }
       if (changedIds.length === 0) return 0;
-      const statuses = await this.#effectiveChannelStatuses(tx, channelId, changedIds);
+      const statuses = await this.#effectiveChannelStatuses(tx, channelId, changedIds, statusOf);
       await conn.execute(
         `insert into "website_rule_admissions" ("sales_channel_id", "product_id", "admitted_at", "post_admission_status_seen", "admitted_channel_status")
          select ?, t.p, now(), false, t.s from unnest(?::uuid[], ?::varchar[]) as t(p, s)
@@ -835,19 +837,19 @@ export class WebsiteRuleService {
   /**
    * Each product's effective channel status on the channel (R-11): the stored channel cell, read
    * on the admitting transaction, else the global status; absent when the product cannot be read.
-   * Two reads for the whole batch.
+   * One read for the whole batch; `statusOf` holds the global statuses.
    */
-  async #effectiveChannelStatuses(tx: EntityManager, channelId: string, productIds: readonly string[]): Promise<Map<string, ChannelStatus>> {
+  async #effectiveChannelStatuses(
+    tx: EntityManager,
+    channelId: string,
+    productIds: readonly string[],
+    statusOf: ReadonlyMap<string, ChannelStatus>,
+  ): Promise<Map<string, ChannelStatus>> {
     const stored = await this.deps.products().listChannelStatuses(channelId, productIds, { em: tx });
     const out = new Map<string, ChannelStatus>();
-    const inherit: string[] = [];
     for (const id of productIds) {
-      const status = stored.get(id) ?? null;
-      if (status !== null) out.set(id, status);
-      else inherit.push(id);
-    }
-    if (inherit.length > 0) {
-      for (const product of await this.deps.products().findByIds(inherit)) out.set(product.id, product.status);
+      const status = stored.get(id) ?? statusOf.get(id);
+      if (status !== undefined) out.set(id, status);
     }
     return out;
   }

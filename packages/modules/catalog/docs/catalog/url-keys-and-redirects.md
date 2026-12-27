@@ -193,7 +193,9 @@ records the old key, and all of those blocks find it.
 ## Adding a product to a sales channel {#adding-a-product-to-a-channel}
 
 A sales channel has one product per URL key. A product that would bring a key another product has
-there, or that is another product's former address there, is not added:
+there, or that is another product's former address there, is not added. A key kept for a language the
+channel no longer offers does not count, because no page answers there. A key for the whole channel
+counts also while every language has a key of its own.
 
 - **From the product editor's Channels tab** the refusal names the channel, the key, its languages and
   the other product, and shows a field: enter a key for this product on that channel and choose **Set
@@ -201,13 +203,19 @@ there, or that is another product's former address there, is not added:
   with `details.code` `joins_channel`, `joins_channel_former`, or `joins_channel_hidden` when the
   caller may not see the other product.
 - **A bulk edit** adds the other products and reports each one it left off (`url_key_taken`), with the
-  channel, the key and the other product. A bulk edit that replaces the channels leaves such a
-  product where it was.
+  channel, the key and the other product. Its own fields and the channels it did join are saved.
+  Nothing else is changed for it: it is taken off no channel, and its status in a channel stays.
 - **A website rule** adds the other products and writes a warning to the log with the number left off
   and the first few.
 - **Deleting a channel, or taking a product off its last channel,** moves products to the default
   channel. When that channel cannot take some of them, nothing is moved: the answer names them, and
-  the screen has the same field for each.
+  the screen has the same field for each. `details.code` is then `moves_to_default`,
+  `moves_to_default_former` or `moves_to_default_hidden`.
+
+Adding products to a channel and saving URL keys wait for each other when they concern the same
+product or the same key, and while a large batch (more than 64 products) is added to the channel. A
+write that has waited 5 seconds is refused with `409 PRODUCT_URL_KEYS_BUSY` and changes nothing; send
+it again. The same holds for creating a product: a refused create leaves no product behind.
 
 No key is ever chosen for you.
 
@@ -261,6 +269,7 @@ To repair a case, give the hidden product its own URL key on that channel. No ke
 | --- | --- | --- |
 | `URL_KEY_TAKEN` | 409 | The key is another product's key in that channel (any language), or, for a Global key, anywhere; also a product that cannot be added to a channel for its key |
 | `URL_KEY_REDIRECT_TAKEOVER_REQUIRED` | 409 | The key is another product's redirect and the write did not confirm the takeover |
+| `PRODUCT_URL_KEYS_BUSY` | 409 | The write waited 5 seconds for another one of the same product or key, or for many products being added to the channel; nothing was written, so send it again in a moment |
 | `URL_REDIRECT_NOT_FOUND` | 404 | `:redirectId` is not a redirect of the product |
 | `SCOPE_INVALID` | 422 | A key for a channel that does not exist, or a language the channel does not offer |
 | `PRODUCT_NOT_FOUND` | 404 | The storefront resolve found no product available to the caller |

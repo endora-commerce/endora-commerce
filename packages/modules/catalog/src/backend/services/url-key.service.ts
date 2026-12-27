@@ -30,6 +30,7 @@ import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
 import { findProductUrlKeys, toProductUrlKeyRow } from './product-url-key-rows.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
+import { lockNotAvailable, withLockTimeout } from './lock-wait.js';
 import { bumpScopeVersion } from './scoped-values-state.js';
 import { pendingChannelsFor, type GovernedChannelsSource } from './governed-pending.js';
 import { claimFormerProductSlug, moveFormerProductSlug } from './product-former-slugs.js';
@@ -52,8 +53,13 @@ import { claimFormerProductSlug, moveFormerProductSlug } from './product-former-
  * {@link URL_REDIRECTS_PER_CHANNEL_MAX} exist per (product, channel), oldest dropped.
  *
  * A product's keys in a channel change with its membership too, so a product that joins a channel is
- * checked there as well ({@link UrlKeyService.joinRefusals}, issue #3268). A join and a key write of
- * one channel wait for each other ({@link lockChannelKeys}).
+ * checked there as well ({@link UrlKeyService.joinRefusals}, issue #3268).
+ *
+ * **Order of the locks**: sales channels, then products, then key texts, each sorted. Key writes and
+ * joins of at most {@link JOIN_KEY_LOCKS_MAX} products share the channel, so they wait for each other
+ * only over one product or one key; a larger join holds the channel alone and takes no other lock.
+ * Under these locks every read is on the caller's `em`: a second connection may not be free while
+ * others wait here, each holding one.
  */
 
 const LOCK_PREFIX = 'catalog.url-key:';
@@ -111,6 +117,12 @@ export interface ProductUrlKeyWrite {
 
 // --- Locks ---------------------------------------------------------------------------
 
+/** A write waits this long for one lock, then is refused ({@link productUrlKeysBusy}). */
+const LOCK_TIMEOUT = '5s';
+
+/** The most products one join locks one by one; a larger one holds the channel alone. */
+export const JOIN_KEY_LOCKS_MAX = 64;
+
 /**
  * Take the advisory lock of every key, in sorted order, with a 5 s `lock_timeout`. Must run inside
  * the caller's transaction: the locks are released when it ends.
@@ -120,27 +132,54 @@ export interface ProductUrlKeyWrite {
  * on each other — they live under different first path segments (FR-006). `timeout` is the wait per
  * lock, 5 s; only the category writer's tests shorten it.
  */
-export async function lockUrlKeys(em: EntityManager, keys: readonly string[], prefix: string = LOCK_PREFIX, timeout: string = '5s'): Promise<void> {
+export async function lockUrlKeys(em: EntityManager, keys: readonly string[], prefix: string = LOCK_PREFIX, timeout: string = LOCK_TIMEOUT): Promise<void> {
   const sorted = [...new Set(keys)].sort();
   if (sorted.length === 0) return;
-  await em.execute(`select set_config('lock_timeout', ?, true)`, [timeout]);
-  for (const key of sorted) {
-    await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`${prefix}${key}`]);
-  }
+  await withLockTimeout(em, timeout, async () => {
+    for (const key of sorted) {
+      await em.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`${prefix}${key}`]);
+    }
+  });
 }
 
 /**
- * Order the joins of a channel and the key writes in it: a join (`'join'`) takes the channel's key
- * space alone, key writes (`'write'`) share it and then take their per-key locks. One lock per
- * channel whatever the batch. Channels first, sorted, then keys, so nobody waits in a circle.
+ * `409 PRODUCT_URL_KEYS_BUSY`: a write waited its 5 s for a sales channel, a product or a key that
+ * another one holds. Nothing was written; the client may repeat it.
  */
-async function lockChannelKeys(em: EntityManager, channelIds: readonly string[], as: 'join' | 'write'): Promise<void> {
-  const sorted = [...new Set(channelIds.map((id) => id.toLowerCase()))].sort();
-  if (sorted.length === 0) return;
-  await em.execute(`select set_config('lock_timeout', '5s', true)`);
-  const lock = as === 'join' ? 'pg_advisory_xact_lock' : 'pg_advisory_xact_lock_shared';
-  for (const id of sorted) await em.execute(`select ${lock}(hashtextextended(?, 0))`, [`catalog.product-url-keys:${id}`]);
+function productUrlKeysBusy(): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.PRODUCT_URL_KEYS_BUSY,
+    'Many products are being added to a sales channel, or the same URL key is being saved. Nothing was changed; try again in a moment.',
+  );
 }
+
+async function orBusy(locking: Promise<void>): Promise<void> {
+  try {
+    await locking;
+  } catch (err) {
+    throw lockNotAvailable(err) ? productUrlKeysBusy() : err;
+  }
+}
+
+/** {@link lockUrlKeys} of product keys, with its answer. */
+const lockProductKeys = (em: EntityManager, keys: readonly string[]): Promise<void> => orBusy(lockUrlKeys(em, keys));
+
+/** The key space of each channel: `shared` with other writers, or `alone`. */
+function lockChannelKeys(em: EntityManager, channelIds: readonly string[], as: 'shared' | 'alone'): Promise<void> {
+  const sorted = [...new Set(channelIds.map((id) => id.toLowerCase()))].sort();
+  if (sorted.length === 0) return Promise.resolve();
+  const lock = as === 'alone' ? 'pg_advisory_xact_lock' : 'pg_advisory_xact_lock_shared';
+  return orBusy(
+    withLockTimeout(em, LOCK_TIMEOUT, async () => {
+      for (const id of sorted) await em.execute(`select ${lock}(hashtextextended(?, 0))`, [`catalog.product-url-keys:${id}`]);
+    }),
+  );
+}
+
+/** What one product's keys are, and where it is a member, as far as they decide its addresses. */
+const lockProducts = (em: EntityManager, productIds: readonly string[]): Promise<void> =>
+  orBusy(lockUrlKeys(em, productIds.map((id) => id.toLowerCase()), 'catalog.url-keys-of-product:'));
 
 /**
  * Whether some language of C uses the slug of the product row `alias` ({@link effectiveKeyAt}): it has
@@ -155,28 +194,43 @@ function slugUsedInChannel(alias: string, channel: ScopeChannel): { sql: string;
   };
 }
 
+/** Whether the row `alias` is for the whole channel or for a language C offers. */
+function offeredLanguage(alias: string, channel: ScopeChannel): { sql: string; params: unknown[] } {
+  return {
+    sql: `(${alias}.language_code is null or lower(${alias}.language_code) = any(array[?]::text[]))`,
+    params: [channel.languages.map((code) => code.toLowerCase())],
+  };
+}
+
 /**
  * The one statement of "taken in C by another product" (§1), for any number of claims
  * (`product_id`, `key`, `language_code`): a key row of C, the slug of a member where C uses it, or a
  * redirect of C.
+ *
+ * `offeredOnly` leaves out what is stored for a language C does not offer: no page answers there. It
+ * is for a join, which writes no key. A key write counts those too, as the exclusion constraint does.
  */
 async function channelConflicts(
   em: EntityManager,
   membership: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
   channel: ScopeChannel,
   claims: { sql: string; params: readonly unknown[] },
+  { offeredOnly = false }: { offeredOnly?: boolean } = {},
 ): Promise<
   Array<{ product_id: string; key: string; claim_language: string | null; holder_id: string; language_code: string | null; kind: 'current' | 'redirect' }>
 > {
   const members = membership.entityIdsInChannelSubquery(channel.id, 'product');
   const slugUsed = slugUsedInChannel('p', channel);
+  const offered = (alias: string) => (offeredOnly ? offeredLanguage(alias, channel) : { sql: 'true', params: [] });
+  const ofKey = offered('k');
+  const ofRedirect = offered('r');
   return em.execute(
     // Three joins rather than one lateral: a batch is matched by hash, a single claim by index.
     `with claims as (${claims.sql})
      select c.product_id::text as product_id, c.key, c.language_code as claim_language, k.product_id::text as holder_id, k.language_code, 'current' as kind
        from claims c join product_url_keys k on k.key = c.key and k.product_id <> c.product_id
        join products p on p.id = k.product_id
-      where k.sales_channel_id = ? and p.deleted_at is null
+      where k.sales_channel_id = ? and p.deleted_at is null and ${ofKey.sql}
      union all
      select c.product_id::text, c.key, c.language_code, p.id::text, null, 'current'
        from claims c join products p on p.slug = c.key and p.id <> c.product_id
@@ -184,8 +238,8 @@ async function channelConflicts(
      union all
      select c.product_id::text, c.key, c.language_code, r.product_id::text, r.language_code, 'redirect'
        from claims c join product_url_redirects r on r.key = c.key and r.product_id <> c.product_id
-      where r.sales_channel_id = ?`,
-    [...claims.params, channel.id, ...members.params, ...slugUsed.params, channel.id],
+      where r.sales_channel_id = ? and ${ofRedirect.sql}`,
+    [...claims.params, channel.id, ...ofKey.params, ...members.params, ...slugUsed.params, channel.id, ...ofRedirect.params],
   );
 }
 
@@ -219,7 +273,7 @@ export async function allocateFreeSlug(em: EntityManager, candidates: readonly s
     if (!probes.includes(candidate) && (await isUrlKeyFree(em, candidate))) probes.push(candidate);
   }
   if (probes.length === 0) return null;
-  await lockUrlKeys(em, probes);
+  await lockProductKeys(em, probes);
   for (const candidate of probes) {
     if (!(await isUrlKeyFree(em, candidate))) continue;
     // Issue #3088 — it names the new product now, not the one that had it before.
@@ -347,16 +401,22 @@ export class UrlKeyService {
     // PUT …/url-keys, the import and connector Commands).
     const product = await em.findOne(Product, { id: productId });
     if (!product || product.deletedAt) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
-    // Before the memberships are read: a join of one of these channels has either committed or waits.
+    // Read ahead of the locks: it is another module's read, on a connection of its own.
+    const governed = this.governedChannels ? await this.governedChannels() : [];
+    // Before the memberships are read: a join of this product, or a large one of the channel, has
+    // either committed or waits. A Global key counts on every channel the product joins.
     const written = writes.flatMap((write) => (write.scope.level === 'global' ? [] : [write.scope.channelId])).filter(isUuidShape);
-    await lockChannelKeys(em, written, 'write');
+    const global = writes.some((write) => write.scope.level === 'global');
+    const all = global ? await em.execute<Array<{ id: string }>>(`select id::text as id from sales_channels`) : [];
+    await lockChannelKeys(em, [...written, ...all.map(({ id }) => id)], 'shared');
+    await lockProducts(em, [productId]);
     // In turn, not `Promise.all`: `em` holds one pg client for the transaction (issue #1634).
-    const members = await this.membership.listChannelsForEntity('product', productId);
+    const members = await this.membership.listChannelsForEntity('product', productId, { em });
     const ownRows = await em.find(ProductUrlKey, { productId });
     const ownRedirects = await em.find(ProductUrlRedirect, { productId });
     // Spec 202 T070 (FR-093) — a governed channel the product is not on yet takes a key too
     // (stored pending admission; the write adds no membership).
-    const pending = await pendingChannelsFor(this.governedChannels, members);
+    const pending = await pendingChannelsFor(async () => governed, members);
     const channels = new Map<string, ScopeChannel>([
       ...pending.map((channel) => [channel.id, channel] as const),
       ...members.map((channel) => [channel.id, toScopeChannel(channel)] as const),
@@ -427,7 +487,7 @@ export class UrlKeyService {
         touched.add(effectiveKeyAt(rows, slug, channelId, languageCode));
       }
     }
-    await lockUrlKeys(em, [...touched]);
+    await lockProductKeys(em, [...touched]);
 
     // Under the locks: the keys P newly holds — the slug anywhere, and per channel every key it did not hold there.
     const conflicts: Conflict[] = [];
@@ -622,28 +682,40 @@ export class UrlKeyService {
 
   /**
    * Issue #3268 — the products that cannot join channel C, because a key they would have there is
-   * another product's: `catalog`'s membership admission check. One statement for the whole batch,
-   * under C's exclusive key lock, on the transaction that adds the memberships.
+   * another product's: `catalog`'s membership admission check. One statement for the whole batch, on
+   * the transaction that adds the memberships, under the locks this file's head describes.
+   *
+   * Only a key that can open on C counts, so not one stored for a language C no longer offers. The
+   * key for the whole channel counts also while every language has its own: taking one of those away
+   * opens it again, and that write asks nobody.
    */
   async joinRefusals(
     em: EntityManager,
-    request: { channelId: string; productIds: readonly string[] },
+    request: { channelId: string; productIds: readonly string[]; movedToDefault?: boolean | undefined },
     /** The products hidden from whoever reads the refusals: such a holder is not named. */
     hiddenProducts: HiddenProducts = NO_PRODUCT_HIDDEN,
   ): Promise<MembershipAdmissionRefusal[]> {
-    await lockChannelKeys(em, [request.channelId], 'join');
+    const oneByOne = request.productIds.length <= JOIN_KEY_LOCKS_MAX;
+    await lockChannelKeys(em, [request.channelId], oneByOne ? 'shared' : 'alone');
+    if (oneByOne) await lockProducts(em, request.productIds);
     const record = await em.findOne(SalesChannel, { id: request.channelId });
     if (!record) return [];
     const channel = toScopeChannel(record);
     const ids = uuidArrayLiteral([...request.productIds]);
     const slugUsed = slugUsedInChannel('p', channel);
-    const found = await channelConflicts(em, this.membership, channel, {
+    const offered = offeredLanguage('k', channel);
+    const claims = {
       sql: `select k.product_id, k.key, k.language_code from product_url_keys k join products p on p.id = k.product_id
-             where k.sales_channel_id = ? and k.product_id = any(?::uuid[]) and p.deleted_at is null
+             where k.sales_channel_id = ? and k.product_id = any(?::uuid[]) and p.deleted_at is null and ${offered.sql}
             union all
             select p.id, p.slug, null from products p where p.id = any(?::uuid[]) and p.deleted_at is null and ${slugUsed.sql}`,
-      params: [channel.id, ids, ids, ...slugUsed.params],
-    });
+      params: [channel.id, ids, ...offered.params, ids, ...slugUsed.params],
+    };
+    if (oneByOne) {
+      const keys = await em.execute<Array<{ key: string }>>(`select distinct c.key from (${claims.sql}) c`, claims.params);
+      await lockProductKeys(em, keys.map(({ key }) => key));
+    }
+    const found = await channelConflicts(em, this.membership, channel, claims, { offeredOnly: true });
     if (found.length === 0) return [];
     const holders = [...new Set(found.map((row) => row.holder_id))];
     const named = [...new Set([...holders, ...found.map((row) => row.product_id)])];
@@ -658,7 +730,7 @@ export class UrlKeyService {
       const former = first.kind === 'redirect' && product !== undefined;
       const language = first.claim_language ?? channel.languages.join(', ');
       const details: UrlKeyTakenDetails = {
-        code: product === undefined ? 'joins_channel_hidden' : former ? 'joins_channel_former' : 'joins_channel',
+        code: `${request.movedToDefault ? 'moves_to_default' : 'joins_channel'}${product === undefined ? '_hidden' : former ? '_former' : ''}`,
         key: first.key,
         language,
         channel: record.code,
@@ -679,7 +751,9 @@ export class UrlKeyService {
         code: ERROR_CODES.URL_KEY_TAKEN,
         message:
           `The product's URL key "${first.key}" (${language}) is ${former ? 'a former address of' : 'already used by'} ${holder} on the sales channel "${record.code}". ` +
-          'Give this product its own URL key on that channel first, then add it.' +
+          (request.movedToDefault
+            ? 'The product is on no other sales channel, so it would move to that one. Give it its own URL key on that channel, then repeat the removal.'
+            : 'Give this product its own URL key on that channel first, then add it.') +
           (former ? ' The URL key editor can also take the former address over.' : ''),
         details,
       };

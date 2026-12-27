@@ -184,7 +184,9 @@ export const urlKeyTakenDetailsSchema = z.object({
    * `language`, `channel` (its code) and `product` fill it. `_former`: the key is a former address of
    * `product`. `_hidden`: the caller may not see the other product.
    */
-  code: z.enum(['joins_channel', 'joins_channel_former', 'joins_channel_hidden']).optional(),
+  code: z
+    .enum(['joins_channel', 'joins_channel_former', 'joins_channel_hidden', 'moves_to_default', 'moves_to_default_former', 'moves_to_default_hidden'])
+    .optional(),
   key: z.string().optional(),
   language: z.string().optional(),
   channel: z.string().optional(),

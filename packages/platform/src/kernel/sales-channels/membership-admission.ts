@@ -40,6 +40,8 @@ export interface MembershipAdmissionRequest {
   readonly entityIds: readonly string[];
   /** The administrator who reads the refusals; `null` when no administrator does. */
   readonly actorAdminUserId: string | null;
+  /** Set when the entities were not added by hand: they leave their last channel for the default one. */
+  readonly movedToDefault?: boolean;
 }
 
 export interface ChannelMembershipAdmissionCheck {
