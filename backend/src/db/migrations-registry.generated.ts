@@ -552,6 +552,7 @@ import { Migration20261214T144650StaffAnnouncementsInit } from '@endora-commerce
 import { Migration20261026T133731TasksInit } from '@endora-commerce/mod-tasks/migrations';
 import { Migration20261028T140002TasksTaskManagement } from '@endora-commerce/mod-tasks/migrations';
 import { Migration20261110T054810TasksValueChanges } from '@endora-commerce/mod-tasks/migrations';
+import { Migration20261226T235719TasksMyTasksViews } from '@endora-commerce/mod-tasks/migrations';
 
 // ── taxes ───────────────────────────────────────────────────────────────────
 import { Migration20260426T081516TaxesPromotionsInit } from '@endora-commerce/mod-taxes/migrations';
@@ -1098,6 +1099,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('tasks', Migration20261026T133731TasksInit),
   migration('tasks', Migration20261028T140002TasksTaskManagement),
   migration('tasks', Migration20261110T054810TasksValueChanges),
+  migration('tasks', Migration20261226T235719TasksMyTasksViews),
 
   // ── taxes ───────────────────────────────────────────────────────────────────
   migration('taxes', Migration20260426T081516TaxesPromotionsInit),
