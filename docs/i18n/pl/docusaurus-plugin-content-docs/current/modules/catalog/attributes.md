@@ -35,7 +35,7 @@ Każdy atrybut ma:
 | `labelDefault` | Etykieta zastępcza, gdy dla aktywnego języka storefrontu lub panelu nie ma wpisu w `label`. |
 | `valueType` | Jedno z `string`, `number`, `boolean`, `price`, `date`, `select`, `multiselect`, `enum`, `page_builder`. |
 | `options[]` | Posortowana lista opcji do wyboru — tylko dla `select` / `multiselect` / `enum`. Zobacz [Listy opcji](#listy-opcji) niżej. |
-| `adminAccess` | **Dostęp w panelu**: `edit` (*Edytowalny*, domyślnie), `read` (*Tylko do odczytu*) albo `hidden` (*Ukryty*), zapisywany w definicji pola niestandardowego atrybutu i zwracany w każdej odpowiedzi z atrybutem. Zmienia wyłącznie panel administracyjny: nie ogranicza API, filtrów, eksportów ani dziennika audytu. Wymagany atrybut musi pozostać `edit` — każda inna wartość jest odrzucana z `400 VALIDATION_FAILED`, a edytor atrybutu nie udostępnia *Tylko do odczytu* ani *Ukryty*, dopóki atrybut jest wymagany. |
+| `adminAccess` | **Dostęp w panelu**: `edit` (*Edytowalny*, domyślnie), `read` (*Tylko do odczytu*) albo `hidden` (*Ukryty*), zapisywany w definicji pola niestandardowego atrybutu i zwracany w każdej odpowiedzi z atrybutem. Zmienia wyłącznie panel administracyjny — zob. [Dostęp w panelu](#dostęp-w-panelu) poniżej. Wymagany atrybut musi pozostać `edit` — każda inna wartość jest odrzucana z `400 VALIDATION_FAILED`, a edytor atrybutu nie udostępnia *Tylko do odczytu* ani *Ukryty*, dopóki atrybut jest wymagany. |
 
 Do tego flagi zachowania i pozycja liczbowa:
 
@@ -51,6 +51,24 @@ Do tego flagi zachowania i pozycja liczbowa:
 | `isVisibleOnProductPage` | `false` | Zakładka „Parametry produktu” na stronie produktu |
 | `displayAsSlider` | `false` | Panel filtrów — wyświetla suwak zakresu; tylko dla `valueType ∈ ('number','price')` |
 | `filterPosition` | `0` | Klucz sortowania w panelu filtrów (rosnąco; remisy alfabetycznie według etykiety w danym języku) |
+
+### Dostęp w panelu
+
+Poziom decyduje o tym, jak atrybut wygląda na dwóch ekranach panelu administracyjnego: w edytorze
+produktu i w edycji masowej produktów:
+
+- **Edytowalny** — pole edycji, jak przy każdym polu.
+- **Tylko do odczytu** — edytor produktu pokazuje wartość bez pola edycji, a obok niej komunikat
+  *Ten atrybut można w panelu administracyjnym tylko odczytać.*; karta treści Page Builder
+  zachowuje podsumowanie, ale bez *Edytuj treść*. Edycja masowa nie oferuje tego atrybutu.
+- **Ukryty** — edytor produktu pomija atrybut na zakładce Atrybuty, wśród kart treści i na mapie
+  zakresów. Edycja masowa go nie oferuje.
+
+Wartość, której edytor nie pokazuje, nigdy nie trafia do zapisu, więc wartości produktu w
+atrybutach tylko do odczytu i ukrytych pozostają bez zmian. Wybór osi wariantu i jej opcji działa
+jak dotąd. Poziom jest udogodnieniem panelu, a nie ograniczeniem: API, import produktów, filtry,
+eksporty i dziennik audytu traktują atrybut tylko do odczytu lub ukryty dokładnie tak jak
+edytowalny.
 
 ## Typy wartości
 

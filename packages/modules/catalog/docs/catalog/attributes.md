@@ -39,7 +39,7 @@ Every attribute carries:
 | `labelDefault` | Fallback label used when the active storefront / admin locale is missing from `label`. |
 | `valueType` | One of `string`, `number`, `boolean`, `price`, `date`, `select`, `multiselect`, `enum`, `page_builder`. |
 | `options[]` | Ordered list of selectable options — only for `select` / `multiselect` / `enum`. See [Option lists](#option-lists) below. |
-| `adminAccess` | **Admin access**: `edit` (*Editable*, the default), `read` (*Read-only*) or `hidden` (*Hidden*), stored on the attribute's custom-field definition and answered on every attribute response. It only changes the admin panel: it does not restrict the API, filters, exports or the audit log. A required attribute must stay `edit` — anything else is refused with `400 VALIDATION_FAILED`, and the attribute editor keeps *Read-only* and *Hidden* unavailable while the attribute is required. |
+| `adminAccess` | **Admin access**: `edit` (*Editable*, the default), `read` (*Read-only*) or `hidden` (*Hidden*), stored on the attribute's custom-field definition and answered on every attribute response. It only changes the admin panel — see [Admin access](#admin-access) below. A required attribute must stay `edit` — anything else is refused with `400 VALIDATION_FAILED`, and the attribute editor keeps *Read-only* and *Hidden* unavailable while the attribute is required. |
 
 Plus the behavioural flags and a numeric position:
 
@@ -55,6 +55,23 @@ Plus the behavioural flags and a numeric position:
 | `isVisibleOnProductPage` | `false` | PDP "Parametry produktu" tab |
 | `displayAsSlider` | `false` | Storefront sidebar — renders a range slider; only valid for `valueType ∈ ('number','price')` |
 | `filterPosition` | `0` | Storefront sidebar sort key (ascending; ties broken alphabetically by the resolved label) |
+
+### Admin access
+
+The level decides how the attribute appears in two admin screens, the product editor and the
+products bulk edit:
+
+- **Editable** — an input, as for any field.
+- **Read-only** — the product editor shows the value with no input and says *This attribute can
+  only be read in the admin panel.* beside it; a Page Builder content card keeps its summary
+  without *Edit content*. Bulk edit does not offer the attribute.
+- **Hidden** — the product editor leaves the attribute out of the Attributes tab, the content
+  cards and the scope map. Bulk edit does not offer it.
+
+A value the editor does not show is never part of a save, so a product's read-only and hidden
+values stay as they are. Choosing a variant axis and its options is unaffected. The level is a
+convenience of the panel, not a restriction: the API, the product import, filters, exports and
+the audit log treat a read-only or hidden attribute exactly like an editable one.
 
 ## Value types
 
