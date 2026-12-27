@@ -483,6 +483,11 @@ bierze tylko koszyki, które nadal na to czekają.
   w stan `'completed'` z ustawionym `converted_to_quote_request_id`. Pozycja w jednostce opakowania
   jest wysyłana z jej `packagingUnitId`; pozycja, której jednostkę w międzyczasie usunięto, jest
   wysyłana jako zwykłe sztuki, z niezmienioną liczbą sztuk.
+  Z koszyka powstaje jedno zamówienie albo jedno zapytanie ofertowe, nigdy oba. Koszyk, z którego
+  w międzyczasie złożono zamówienie, dostaje odpowiedź `409 VERSION_CONFLICT` (`details.code:
+  'cart_ordered'`) i zapytanie nie powstaje. Ten sam koszyk zamieniany dwa razy jednocześnie daje jedno
+  zapytanie, a oba żądania dostają je w odpowiedzi. Gdy zapytania nie da się utworzyć, koszyk pozostaje
+  otwarty ze swoimi pozycjami.
 - **Zapytanie ofertowe → koszyk**: dodaje pozycje zapytania jedną partią
   (`CartService.addItems`, zob. *Minimalne ilości zamówienia* niżej), wyceniane z cenników jak
   każda inna pozycja. `desired_unit_price` z zapytania jest celowo pomijane — źródłem prawdy są

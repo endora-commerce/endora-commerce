@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RfqCustomerPort } from '@endora-commerce/contracts';
 import { EventBus } from '@endora-commerce/platform/events';
 import { OrderService, type OrderEventBus } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
@@ -254,5 +255,67 @@ describe('placeOrder — a cart changed meanwhile', () => {
     expect(await sql(`select "status", "completed_order_id"::text as "order" from "carts" where "id" = ?`, [id])).toEqual([
       { status: 'completed', order: order.id },
     ]);
+  });
+
+  describe('a quote request made from the same cart', () => {
+    const convert = () =>
+      h.app.inject({ method: 'POST', url: '/api/v1/cart/convert-to-quote-request', cookies: { b2b_session: 'stub-customer-session' }, payload: {} });
+    const refusal = (res: Awaited<ReturnType<typeof convert>>) => (res.json() as { error: { code: string; details?: { code?: string } } }).error;
+    const quotes = async () => Number((await sql<{ n: string }>(`select count(*) as "n" from "quote_requests" where "customer_account_id" = ?`, [TEST_CUSTOMER_ID]))[0]!.n);
+
+    it('is refused when the order was placed first, and there is no quote request', async () => {
+      const before = await quotes();
+      let converting: ReturnType<typeof convert> | undefined;
+      whilePaying = async () => {
+        converting = convert();
+        void converting.then(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      };
+      await expect(place()).resolves.toMatchObject({ id: expect.any(String) as string });
+      const res = await converting!;
+      expect(res.statusCode, res.body).toBe(409);
+      expect(refusal(res)).toMatchObject({ code: 'VERSION_CONFLICT', details: { code: 'cart_ordered' } });
+      expect(await quotes()).toBe(before);
+    });
+
+    it('stops the order when it was made first', async () => {
+      const [orders, before] = [await ordersPlaced(), await quotes()];
+      meanwhile = async () => expect((await convert()).statusCode).toBe(200);
+      await expect(place()).rejects.toMatchObject(changed);
+      expect(started).toEqual([]);
+      expect(await ordersPlaced()).toBe(orders);
+      expect(await quotes()).toBe(before + 1);
+    });
+
+    it('is made once when it is asked for twice at the same time', async () => {
+      const before = await quotes();
+      const { id } = await openCart();
+      let both: Promise<Array<Awaited<ReturnType<typeof convert>>>> | undefined;
+      await h.em().fork().transactional(async (holder) => {
+        await holder.execute(`select "id" from "carts" where "id" = ? for update`, [id]);
+        both = Promise.all([convert(), convert()]);
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      });
+      const answers = await both!;
+      expect(answers.map((res) => res.statusCode)).toEqual([200, 200]);
+      const ids = answers.map((res) => (res.json() as { data: { quoteRequestId: string } }).data.quoteRequestId);
+      expect(ids[0]).toBe(ids[1]);
+      expect(await quotes()).toBe(before + 1);
+    });
+
+    it('leaves the cart open with its lines when the quote request fails', async () => {
+      const [before, cart] = [await quotes(), await openCart()];
+      const failing = vi
+        .spyOn(h.container.resolve<RfqCustomerPort>('rfqService'), 'createForCustomer')
+        .mockRejectedValue(new Error('no quote request'));
+      try {
+        expect((await convert()).statusCode).toBe(500);
+        expect(failing).toHaveBeenCalledTimes(1);
+      } finally {
+        failing.mockRestore();
+      }
+      expect(await quotes()).toBe(before);
+      expect(await openCarts()).toEqual([cart]);
+    });
   });
 });

@@ -1,7 +1,9 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { Cart } from '../entities/cart.entity.js';
+import { CartNoLongerOpen, cartIsClosed } from '../commands/cart-line.commands.js';
+import { lockCart } from '../commands/cart-row-lock.js';
+import type { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
   CartDroppedLineReason,
@@ -12,6 +14,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { productIdsInRequestChannel } from '@endora-commerce/platform/kernel';
+import { CartAlreadyOrdered } from './cart-placement-changes.js';
 import { droppedReasonOf } from './cart-composite-products.js';
 import type { CartService, CustomerContext as CartCustomerContext } from './cart-service.js';
 
@@ -91,6 +94,15 @@ export class CartConversionService {
   /**
    * Cart → Quote Request. Refuses on an empty cart. Source cart flips to
    * `completed` with `converted_to_quote_request_id` set.
+   *
+   * One cart has one outcome (an order or one quote request): the cart is locked
+   * before its lines are read and until it is closed. A cart an order was placed
+   * from meanwhile is refused with `409` (`cart_ordered`), and one closed
+   * otherwise with {@link CartNoLongerOpen}, both before a quote request exists.
+   * A cart another request converted meanwhile answers with the quote request
+   * that one made: the same buyer asked twice for the same cart. The quote
+   * request is written by its own module, on a transaction of its own: when that
+   * fails, this one rolls back and the cart stays as it was.
    */
   async convertToQuoteRequest(
     cart: Cart,
@@ -103,11 +115,34 @@ export class CartConversionService {
      */
     options: { language?: string; languageTag?: string } = {},
   ): Promise<ConvertToQrResult> {
+    const { quoteRequestId, closed } = await this.emFactory().transactional((em) =>
+      this.#convertHeldCart(em, cart.id, ctx, note, options),
+    );
+
+    // The caller's copy, read on another manager, answers as the row now stands.
+    cart.status = closed.status;
+    cart.convertedToQuoteRequestId = quoteRequestId;
+    cart.lastActivityAt = closed.lastActivityAt;
+
+    return { quoteRequestId, cartId: cart.id };
+  }
+
+  /** The conversion on the transaction `em` runs, which holds the cart until it is closed. */
+  async #convertHeldCart(
+    em: EntityManager,
+    cartId: string,
+    ctx: RfqCustomerContext,
+    note: string | undefined,
+    options: { language?: string; languageTag?: string },
+  ): Promise<{ quoteRequestId: string; closed: Cart }> {
     // command-coverage-ignore: the durable write is the RFQ (RfqService
     // .createForCustomer, audited as quote_request.create); this only marks the
     // ephemeral cart completed and clears its items — transient working state.
-    const em = this.emFactory();
-    const items = await em.find(CartItem, { cartId: cart.id });
+    const held = await lockCart(em, { id: cartId });
+    if (held?.completedOrderId) throw new CartAlreadyOrdered(held.id);
+    if (held?.convertedToQuoteRequestId) return { quoteRequestId: held.convertedToQuoteRequestId, closed: held };
+    if (!held || cartIsClosed(held)) throw new CartNoLongerOpen();
+    const items = await em.find(CartItem, { cartId: held.id }, { orderBy: { createdAt: 'asc', id: 'asc' } });
     if (items.length === 0) {
       throw new HttpError(422, ERROR_CODES.CART_EMPTY, 'cart_empty');
     }
@@ -154,30 +189,16 @@ export class CartConversionService {
         // Feature 163 — the lines are asked about at the basket's channel, in
         // the request's scope language (the basket's own `basketScopeLanguage`).
         ...(options.languageTag ? { languageTag: options.languageTag } : {}),
-        ...(cart.salesChannelId ? { salesChannelId: cart.salesChannelId } : {}),
+        ...(held.salesChannelId ? { salesChannelId: held.salesChannelId } : {}),
       },
     );
 
-    // Flip the source cart to `completed` + record the conversion
-    // lineage. Reload on this service's own EM fork before mutating —
-    // the `cart` arg was loaded by the route handler's fork and a
-    // cross-fork flush would silently no-op (same bug we hit in
-    // CartCouponService.apply). Mirror the change back onto the
-    // caller's in-memory cart so the audit / response paths see the
-    // post-conversion state.
-    const managedCart = await em.findOne(Cart, { id: cart.id });
-    if (managedCart) {
-      managedCart.status = 'completed';
-      managedCart.convertedToQuoteRequestId = rfq.id;
-      managedCart.lastActivityAt = new Date();
-    }
-    await em.nativeDelete(CartItem, { cartId: cart.id });
+    held.status = 'completed';
+    held.convertedToQuoteRequestId = rfq.id;
+    held.lastActivityAt = new Date();
+    await em.nativeDelete(CartItem, { cartId: held.id });
     await em.flush();
-    cart.status = 'completed';
-    cart.convertedToQuoteRequestId = rfq.id;
-    cart.lastActivityAt = managedCart?.lastActivityAt ?? new Date();
-
-    return { quoteRequestId: rfq.id, cartId: cart.id };
+    return { quoteRequestId: rfq.id, closed: held };
   }
 
   /**
