@@ -14,6 +14,7 @@ import type {
   ListingPriceOrderChunk,
   ListingPriceOrderQuery,
   ListingPriceViewerContext,
+  ProductType,
 } from '@endora-commerce/contracts';
 import type { PinnedPriceBookPublishability, PriceSource } from '@endora-commerce/contracts';
 import type { BookExplanation } from './book-resolver.js';
@@ -38,6 +39,8 @@ export interface PricedProductRef {
   id: string;
   /** JSONB `{ attributeKey: value }` — what an attribute row of a price book matches. */
   attributeValues: Record<string, unknown>;
+  /** Decides the VAT rate, for an order by gross (issue #3438). */
+  type?: ProductType;
 }
 
 /**
