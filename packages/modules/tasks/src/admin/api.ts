@@ -210,11 +210,28 @@ export const tasksApi = {
     return apiClient.delete<void>(`${BASE}/${taskId}/links/${linkId}`);
   },
 
-  /** What a Task may be linked to, of one kind, by number — `tasks:write`; empty for a kind the caller may not link. */
+  /** What a Task may be linked to, or the list filtered by, of one kind, by number — `tasks:read`; empty for a kind the caller may not read. */
   lookupRecords(kind: TaskLinkKind, query = ''): Promise<TaskLookupOption[]> {
     const qs = new URLSearchParams({ kind });
     if (query.trim()) qs.set('q', query.trim());
     return data(apiClient.get<{ data: TaskLookupOption[] }>(`${BASE}/lookups/records?${qs.toString()}`));
+  },
+
+  /** One such record by id, or `null` when the caller may not read it. */
+  async lookupRecord(kind: TaskLinkKind, id: string): Promise<TaskLookupOption | null> {
+    const qs = new URLSearchParams({ kind, id });
+    return (await data(apiClient.get<{ data: TaskLookupOption[] }>(`${BASE}/lookups/records?${qs.toString()}`)))[0] ?? null;
+  },
+
+  /** The records the list may be filtered by, whose Tasks the caller may see — a search, or one by id. `tasks:read`. */
+  lookupContextFilters(query: { q: string } | { contextType: string; contextId: string }): Promise<TaskContextOption[]> {
+    const qs = new URLSearchParams();
+    if ('contextId' in query) {
+      qs.set('contextType', query.contextType);
+      qs.set('contextId', query.contextId);
+    } else if (query.q.trim()) qs.set('q', query.q.trim());
+    const tail = qs.toString();
+    return data(apiClient.get<{ data: TaskContextOption[] }>(`${BASE}/lookups/context-filters${tail ? `?${tail}` : ''}`));
   },
 
   /** Where a Task may be placed — a record with its groups (a Project with its Stages) — `tasks:write`. */

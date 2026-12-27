@@ -47,7 +47,7 @@ export const SINGLE_FILTERS = [
 export type RepeatedFilter = (typeof REPEATED_FILTERS)[number];
 export type SingleFilter = (typeof SINGLE_FILTERS)[number];
 
-/** Narrowing to one record the screen has no picker for: shown as a notice that removes it. */
+/** Narrowing to one record — mostly from a link, so also shown as a notice that removes it. */
 export const RECORD_FILTERS = ['linkedKind', 'linkedId', 'contextType', 'contextId', 'parentId'] as const;
 
 export interface TaskSort {
@@ -107,6 +107,9 @@ export function hiddenFilterCount(
     present('priority'),
     present('tagId'),
     present('isSubtask') || present('hasSubtasks'),
+    present('contextId'),
+    present('linkedId'),
+    present('parentId'),
     !implied.draft && present('draft'),
     present('private'),
   ].filter(Boolean).length;
