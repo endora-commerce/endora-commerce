@@ -431,7 +431,9 @@ Dispatch is queue-backed on Redis/BullMQ:
   time has a send record (`claim_token`, `claimed_until`: 15 minutes), only that
   run writes its result, and a finished record is neither sent nor written
   again. A run that finds the record taken queues a job for when that time is
-  over, so a recipient whose worker stopped still gets the e-mail. If the worker
+  over, so a recipient whose worker stopped still gets the e-mail. A job that failed
+  for the last time has its record marked *failed* with the reason, so the
+  campaign can end, and the log names the record. If the worker
   stopped after the mail server had accepted the e-mail and before the result
   was written, it goes out a second time, with the same `messageId` (the
   send-record id).

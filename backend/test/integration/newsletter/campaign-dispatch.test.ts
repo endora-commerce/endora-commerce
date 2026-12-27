@@ -229,7 +229,7 @@ describe('newsletter campaign dispatch (US2)', () => {
 
       expect(await service.sendRecord(id!, campaignId)).toBe('sent');
 
-      expect(second).toEqual({ takenUntil: expect.any(Date), retryInMs: expect.any(Number) });
+      expect(second).toEqual({ retryInMs: expect.any(Number) });
       const { retryInMs } = second as { retryInMs: number };
       expect(retryInMs).toBeGreaterThan(14 * 60_000);
       expect(retryInMs).toBeLessThanOrEqual(15 * 60_000);
@@ -269,11 +269,48 @@ describe('newsletter campaign dispatch (US2)', () => {
       await db.em().nativeUpdate(NewsletterSendRecord, { id: id! }, {
         claimToken: '7f3f2f0e-52a5-4c53-9f0e-3a2f6f1f9a10', claimedUntil: new Date(Date.now() + 60_000),
       });
-      expect(await service.sendRecord(id!, campaignId)).toMatchObject({ takenUntil: expect.any(Date) });
+      expect(await service.sendRecord(id!, campaignId)).toMatchObject({ retryInMs: expect.any(Number) });
       expect(provider.sent).toHaveLength(0);
       await timeIsUp(id!);
       expect(await service.planCampaign(campaignId)).toEqual([id]);
       expect(await service.sendRecord(id!, campaignId)).toBe('sent');
+    });
+
+    it('gives a record back that could not be composed, so the retry takes it at once', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      const { deps } = service as unknown as { deps: ConstructorParameters<typeof NewsletterCampaignDispatchService>[0] };
+      const failing = new NewsletterCampaignDispatchService({
+        ...deps,
+        resolveSender: async () => {
+          throw new Error('settings unreachable');
+        },
+      });
+      await expect(failing.sendRecord(id!, campaignId)).rejects.toThrow('settings unreachable');
+      const record = await recordOf(id!);
+      expect(record.status).toBe('queued');
+      expect(record.claimToken ?? null).toBeNull();
+      expect(record.claimedUntil ?? null).toBeNull();
+      expect(await service.sendRecord(id!, campaignId)).toBe('sent');
+      expect(provider.sent).toHaveLength(1);
+    });
+
+    it('does not give up a record that is being sent, or that was sent', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      let whileSent: unknown;
+      whileSending(async () => {
+        whileSent = await service.giveUp(id!, campaignId, 'too late');
+      });
+      expect(await service.sendRecord(id!, campaignId)).toBe('sent');
+      expect(whileSent).toEqual({ retryInMs: expect.any(Number) });
+      expect(await service.giveUp(id!, campaignId, 'too late')).toBe('skipped');
+      expect((await recordOf(id!)).status).toBe('sent');
+    });
+
+    it('ends a campaign as failed whose only e-mail was given up', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      expect(await service.giveUp(id!, campaignId, 'settings unreachable')).toBe('failed');
+      expect(await recordOf(id!)).toMatchObject({ status: 'failed', error: 'settings unreachable' });
+      expect(await statusOf(campaignId)).toBe('failed');
     });
 
     it('does not send a record again whose e-mail failed', async () => {

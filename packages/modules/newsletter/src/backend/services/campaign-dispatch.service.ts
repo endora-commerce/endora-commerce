@@ -67,7 +67,6 @@ const CLAIM_MINUTES = 15;
 
 /** Another run is sending the record; ask again after `retryInMs`, in case that one stopped. */
 export interface SendRecordTaken {
-  readonly takenUntil: Date;
   readonly retryInMs: number;
 }
 
@@ -127,16 +126,14 @@ export class NewsletterCampaignDispatchService {
   /** What a run answers that could not take the record. */
   private async notTaken(em: EntityManager, recordId: string, campaignId?: string): Promise<SendRecordOutcome> {
     const [record] = (await em.getConnection().execute(
-      `select campaign_id, status, claimed_until,
-              (extract(epoch from claimed_until - clock_timestamp()) * 1000)::float8 as retry_in_ms
+      `select campaign_id, status, (extract(epoch from claimed_until - clock_timestamp()) * 1000)::float8 as retry_in_ms
          from newsletter_send_records where id = ?`,
       [recordId],
       'all',
       em.getTransactionContext(),
-    )) as Array<{ campaign_id: string | null; status: string; claimed_until: Date | string | null; retry_in_ms: number | null }>;
-    if (record?.status === 'queued' && record.claimed_until) {
-      return { takenUntil: new Date(record.claimed_until), retryInMs: Math.max(1_000, Math.ceil(record.retry_in_ms ?? 0)) };
-    }
+    )) as Array<{ campaign_id: string | null; status: string; retry_in_ms: number | null }>;
+    // Also when its time ended, or it was given back, since this run asked for it: it still waits.
+    if (record?.status === 'queued') return { retryInMs: Math.max(1_000, Math.ceil(record.retry_in_ms ?? 0)) };
     // Finished, or deleted with its subscriber: perhaps the last one the campaign waited for.
     const settles = record ? record.campaign_id : campaignId;
     if (settles) await this.settleCampaign(em, settles);
@@ -287,6 +284,29 @@ export class NewsletterCampaignDispatchService {
     }
     await this.finish(em, record, { status: 'sent', providerMessageId });
     return 'sent';
+  }
+
+  /**
+   * Marks a record failed whose job was tried for the last time, so that its
+   * campaign can end. A record another run is sending is left to that run.
+   */
+  async giveUp(recordId: string, campaignId: string | undefined, reason: string): Promise<SendRecordOutcome> {
+    // command-coverage-ignore: campaign send execution — stamps one send
+    // record; delivery bookkeeping.
+    const em = this.deps.emFactory();
+    const [row] = (await em.getConnection().execute(
+      `update newsletter_send_records
+          set status = 'failed', error = ?, claim_token = null, claimed_until = null
+        where id = ? and campaign_id is not null and status = 'queued'
+          and (claimed_until is null or claimed_until <= clock_timestamp())
+       returning campaign_id`,
+      [reason, recordId],
+      'all',
+      em.getTransactionContext(),
+    )) as Array<{ campaign_id: string }>;
+    if (!row) return this.notTaken(em, recordId, campaignId);
+    await this.settleCampaign(em, row.campaign_id);
+    return 'failed';
   }
 
   /** The e-mail of one record, and what sends it; `null` when its subscriber is to get none. */

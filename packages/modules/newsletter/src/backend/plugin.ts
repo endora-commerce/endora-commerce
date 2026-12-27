@@ -369,14 +369,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         { logger: app.log },
       );
       options.registerWorker(
-        createSendWorker(
-          options.redis,
-          async (job) => {
-            const outcome = await dispatch.sendRecord(job.data.recordId, job.data.campaignId);
-            if (typeof outcome === 'object') await queueSend(sendQueue, job.data, outcome);
-          },
-          rate,
-        ),
+        createSendWorker(options.redis, sendQueue, dispatch, rate),
         { logger: app.log },
       );
       if (automationStepQueue) {

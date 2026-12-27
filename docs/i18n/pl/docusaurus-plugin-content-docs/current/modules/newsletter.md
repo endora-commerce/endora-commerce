@@ -386,7 +386,8 @@ Wysyłka działa na kolejkach Redis/BullMQ:
   chwili tylko jedno wykonanie (`claim_token`, `claimed_until`: 15 minut), tylko ono zapisuje
   wynik, a zakończony rekord nie jest ponownie wysyłany ani zapisywany. Wykonanie, które zastanie
   rekord zajęty, dodaje zadanie na chwilę, gdy ten czas minie, więc odbiorca, którego worker się
-  zatrzymał, i tak dostanie wiadomość. Jeśli worker zatrzymał się po przyjęciu wiadomości przez
+  zatrzymał, i tak dostanie wiadomość. Gdy zadanie nie uda się po raz ostatni, rekord dostaje stan
+  *failed* z przyczyną, więc kampania może się zakończyć, a log podaje ten rekord. Jeśli worker zatrzymał się po przyjęciu wiadomości przez
   serwer pocztowy, a przed zapisaniem wyniku, wiadomość zostanie wysłana drugi raz, z tym samym
   `messageId` (identyfikatorem rekordu wysyłki).
 - `newsletter.automation.step` — wykonuje krok; kroki `wait` planują następny krok jako **zadanie
