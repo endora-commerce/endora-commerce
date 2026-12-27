@@ -147,7 +147,8 @@ export function currentStayLateralSql(o: string, cur: string): string {
 
 /** The crossing instant of the current stay, over the status `s` and the stay `cur`. */
 function crossingSql(s: string, cur: string): string {
-  return `${alias(cur)}."changed_at" + ${alias(s)}."stall_threshold_days" * interval '24 hours'`;
+  // Parenthesised: it is subtracted from (`? - crossing`), where unbracketed it would add the threshold.
+  return `(${alias(cur)}."changed_at" + ${alias(s)}."stall_threshold_days" * interval '24 hours')`;
 }
 
 /** The quote-led exclusion (FR-041) over `crm_opportunities <o>`: true for an excluded Opportunity. */

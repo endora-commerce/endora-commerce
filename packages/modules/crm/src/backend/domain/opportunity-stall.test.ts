@@ -15,6 +15,7 @@ import {
   overduePredicateSql,
   stallCrossingAt,
   stallOrigin,
+  stallCrossingSql,
   stallOriginSql,
   stalledOpportunitiesSql,
   stalledPredicateSql,
@@ -107,6 +108,11 @@ describe('the origin of a stall fact — FR-023, FR-024', () => {
     );
     expect(fragment.params).toEqual([foundAt]);
   });
+
+  it('over the real crossing, subtracts the whole crossing — not the stay start plus the threshold', () => {
+    const fragment = stallOriginSql(stallCrossingSql({ s: 's', cur: 'cur' }), 's', at('2026-12-12T00:00:00.000Z'));
+    expect(fragment.sql).toContain(`?::timestamptz - (cur."changed_at" + s."stall_threshold_days" * interval '24 hours') >`);
+  });
 });
 
 describe('the SQL fragments', () => {
@@ -125,7 +131,7 @@ describe('the SQL fragments', () => {
     expect(sql).toContain(`s."kind" = 'open'`);
     expect(sql).toContain('s."stall_threshold_days" is not null');
     expect(sql).toContain('cur."to_status_code" = o."status_code"');
-    expect(sql).toContain(`cur."changed_at" + s."stall_threshold_days" * interval '24 hours' < ?::timestamptz`);
+    expect(sql).toContain(`(cur."changed_at" + s."stall_threshold_days" * interval '24 hours') < ?::timestamptz`);
     expect(sql).not.toContain('crm_quote_trigger_outcomes');
     expect(off.params).toEqual([now]);
   });
