@@ -11,6 +11,19 @@ import { Migration } from '@mikro-orm/migrations';
  *
  * They are plain indexes, not unique ones: a SKU stays unique case-sensitively, and `DEMO-X` and
  * `demo-x` may both be live.
+ *
+ * The builds run inside the single `allOrNothing` migrate transaction, so `CONCURRENTLY` is
+ * impossible and each plain build holds a SHARE lock on its table — writes to products and variants
+ * wait — for the whole migrate run. On a large catalogue ops may pre-create both indexes
+ * `CONCURRENTLY` out of band, under the exact names below, before deploying; `if not exists` then
+ * makes this migration a no-op (the precedent is
+ * `20261216T101038_catalog_products_attribute_values_gin.ts`). Run each statement on its own,
+ * outside a transaction:
+ *
+ *     create index concurrently if not exists "products_sku_lower_live_index"
+ *       on "products" (lower("sku")) where "deleted_at" is null;
+ *     create index concurrently if not exists "product_variants_sku_lower_live_index"
+ *       on "product_variants" (lower("sku")) where "deleted_at" is null;
  */
 export class Migration20261226T204257CatalogSkuLowerLiveIndex extends Migration {
   override async up(): Promise<void> {
