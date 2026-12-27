@@ -38,7 +38,7 @@
   "onBehalf.reason.sku_missing": "Brak SKU",
   "onBehalf.reason.quantity_invalid": "Nieprawidłowa ilość",
   "onBehalf.reason.product_not_found": "Nie znaleziono produktu",
-  "onBehalf.reason.ambiguousLetterCase": "Ten SKU ma więcej niż jeden produkt, różniący się wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.",
+  "onBehalf.reason.ambiguousLetterCase": "Więcej niż jeden produkt ma ten SKU zapisany inną wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.",
   "onBehalf.reason.product_archived": "Produkt zarchiwizowany",
   "onBehalf.reason.malformed_row": "Nieprawidłowy wiersz",
   "onBehalf.reason.variant_not_resolved": "Nie rozpoznano wariantu",

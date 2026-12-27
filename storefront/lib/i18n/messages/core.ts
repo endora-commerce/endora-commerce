@@ -812,7 +812,7 @@ export const core = defineMessages({
     'quickOrder.reason.quantity_invalid': 'Nieprawidłowa ilość',
     'quickOrder.reason.product_not_found': 'Nie znaleziono produktu',
     'quickOrder.reason.ambiguousLetterCase':
-      'Ten SKU ma więcej niż jeden produkt, różniący się wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.',
+      'Więcej niż jeden produkt ma ten SKU zapisany inną wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.',
     'quickOrder.reason.product_archived': 'Produkt zarchiwizowany',
     'quickOrder.reason.malformed_row': 'Nieprawidłowy wiersz',
     'quickOrder.reason.variant_not_resolved': 'Nie rozpoznano wariantu',
