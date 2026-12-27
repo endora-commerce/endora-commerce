@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -277,10 +277,11 @@ describe('AutomationBuilder — the sales channel (#3590)', () => {
     cleanup();
     renderBuilder('/newsletter/automations/new');
     await screen.findByRole('radio', { name: 'automation.reentry.once' });
-    await waitFor(async () => {
-      await save();
-      expect(client.createAutomation).toHaveBeenCalledWith(expect.objectContaining({ salesChannelId: NEW_ID }));
-    });
+    // The list of channels has arrived, and with it the default one.
+    await waitFor(() => expect(apiClient.get).toHaveResolved());
+    await act(async () => undefined);
+    await save();
+    await waitFor(() => expect(client.createAutomation).toHaveBeenCalledWith(expect.objectContaining({ salesChannelId: NEW_ID })));
     expect(screen.queryByRole('combobox', { name: 'campaign.field.salesChannel' })).toBeNull();
   });
 
