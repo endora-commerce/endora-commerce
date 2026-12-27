@@ -82,15 +82,23 @@ export class CartCouponService {
   ) {}
 
   /**
-   * The approval re-arm of a coupon change, staged on `em` so the flush that
-   * writes the code writes the transition and its audit row with it (issue
-   * #649). A guest's basket has no approval to re-arm.
+   * Stores the cart's code. A cart in approval moves back one step in the same
+   * transaction (issue #649); a guest's basket has no approval to re-arm.
    */
-  #reArmWithin(em: EntityManager, managedCart: Cart): void {
-    if (!this.approvalService || !managedCart.customerAccountId) return;
-    this.approvalService.reArmWithin(em, managedCart, {
-      customerAccountId: managedCart.customerAccountId,
-    });
+  async #storeCode(em: EntityManager, managedCart: Cart, code: string | null): Promise<Cart> {
+    // command-coverage-ignore: transient cart coupon state — the durable applied
+    // promotion is captured on the order at checkout (audited there); the cart is
+    // ephemeral pre-order working state. A cart in approval is written by a Command.
+    const write = (_em: EntityManager, cart: Cart): void => {
+      cart.appliedPromotionCode = code;
+      cart.lastActivityAt = new Date();
+    };
+    if (this.approvalService) {
+      return this.approvalService.writeContents(em, managedCart, managedCart.customerAccountId, write);
+    }
+    write(em, managedCart);
+    await em.flush();
+    return managedCart;
   }
 
   /**
@@ -139,9 +147,6 @@ export class CartCouponService {
     code: string | null,
     taxRates?: ReadonlyMap<string, number> | null,
   ): Promise<CouponApplyResult> {
-    // command-coverage-ignore: transient cart coupon state — the durable applied
-    // promotion is captured on the order at checkout (audited there); the cart is
-    // ephemeral pre-order working state.
     if (code === null) {
       await this.clear(cart);
       return { outcome: 'applied', cart, appliedCode: '' };
@@ -225,15 +230,12 @@ export class CartCouponService {
       return { outcome: 'dropped', reason: 'wrong_customer_group' };
     }
 
-    managedCart.appliedPromotionCode = code;
-    managedCart.lastActivityAt = new Date();
-    this.#reArmWithin(em, managedCart);
-    await em.flush();
+    const written = await this.#storeCode(em, managedCart, code);
     // Mirror the persisted mutation onto the caller's in-memory cart so
     // serializeCart in the route handler reflects it without re-reading.
     cart.appliedPromotionCode = code;
-    cart.lastActivityAt = managedCart.lastActivityAt;
-    mirrorApproval(cart, managedCart);
+    cart.lastActivityAt = written.lastActivityAt;
+    mirrorApproval(cart, written);
     return { outcome: 'applied', cart, appliedCode: code };
   }
 
@@ -278,18 +280,14 @@ export class CartCouponService {
   }
 
   async clear(cart: Cart): Promise<void> {
-    // command-coverage-ignore: transient cart coupon state (see apply()).
     if (cart.appliedPromotionCode === null) return;
     const em = this.emFactory();
     const managedCart = await em.findOne(Cart, { id: cart.id });
     if (!managedCart) return;
-    managedCart.appliedPromotionCode = null;
-    managedCart.lastActivityAt = new Date();
-    this.#reArmWithin(em, managedCart);
-    await em.flush();
+    const written = await this.#storeCode(em, managedCart, null);
     cart.appliedPromotionCode = null;
-    cart.lastActivityAt = managedCart.lastActivityAt;
-    mirrorApproval(cart, managedCart);
+    cart.lastActivityAt = written.lastActivityAt;
+    mirrorApproval(cart, written);
   }
 
   /**
@@ -342,7 +340,7 @@ export class CartCouponService {
    * read-side serializer sees the dropped coupon.
    */
   private async persistDrop(em: EntityManager, cart: Cart): Promise<void> {
-    // command-coverage-ignore: transient cart coupon state (see apply()).
+    // command-coverage-ignore: transient cart coupon state (see #storeCode()).
     const managed = await em.findOne(Cart, { id: cart.id });
     if (!managed) return;
     managed.appliedPromotionCode = null;

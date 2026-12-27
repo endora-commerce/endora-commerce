@@ -93,6 +93,8 @@ z `shopping_lists.convert` i `carts.create`, a do zapytania ofertowego — tylko
   - `variant_unavailable`
   - `below_minimum` (tylko koszyk) — łączna ilość produktu w koszyku po zamianie pozostałaby poniżej
     minimalnej ilości zamówienia; pominięcie niesie `minimum`, którego pozycja nie osiągnęła.
+  - `composite_product` (tylko koszyk) — zestaw albo produkt grupowany, który dodaje się ze strony
+    produktu.
 
 Produkt, którego kupujący nie może już zobaczyć albo którego kanał nie publikuje, jest pomijany
 jako `product_not_found` — dokładnie tak jak usunięty produkt, bez nazwy i bez minimum. Każda inna

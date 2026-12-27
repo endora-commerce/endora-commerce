@@ -1,11 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { LanguageRecord } from '@endora-commerce/contracts';
+import type { EmailMailerPort, LanguageRecord } from '@endora-commerce/contracts';
 import { EventBus } from '@endora-commerce/platform/events';
 import { DefaultChannelReconciler } from '@endora-commerce/platform/composition';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { SalesChannelMembershipService } from '../../src/kernel/sales-channels/sales-channel-membership.service.js';
 // `dist`, as the services these deps are handed: one copy of the module's classes per process.
 import { NewsletterConsentCatalog } from '../../../packages/modules/newsletter/dist/backend/services/consent-catalog.service.js';
+import { NewsletterConfirmationEmail } from '../../../packages/modules/newsletter/dist/backend/services/confirmation-email.js';
+import type { NewsletterOptInService } from '../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterTokenHelper } from '../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import type { BackendServerHandle } from './test-server.js';
 
@@ -27,6 +29,20 @@ export async function followConfirmationLink(
   const token = new NewsletterTokenHelper('test-newsletter-secret').mint('confirm', { id: row.id, signupId: row.signup }, 3600);
   const res = await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/confirm?token=${encodeURIComponent(token)}`, cookies });
   if (res.statusCode !== 302 || !res.headers.location?.includes('status=ok')) throw new Error(`the link did not confirm: ${res.headers.location}`);
+}
+
+/** The confirmation e-mail of a `setupTestDb` suite; without a mailer it sends nothing. */
+export function newsletterConfirmationEmail(
+  em: () => EntityManager,
+  optIn: Pick<NewsletterOptInService, 'confirmToken'>,
+  mailer?: EmailMailerPort,
+): NewsletterConfirmationEmail {
+  return new NewsletterConfirmationEmail({
+    emFactory: em,
+    optIn,
+    links: { confirm: (token) => `http://x/confirm?token=${token}` },
+    ...(mailer ? { mailer } : {}),
+  });
 }
 
 /**

@@ -12,6 +12,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { productIdsInRequestChannel } from '@endora-commerce/platform/kernel';
+import { droppedReasonOf } from './cart-composite-products.js';
 import type { CartService, CustomerContext as CartCustomerContext } from './cart-service.js';
 
 /**
@@ -293,12 +294,7 @@ export class CartConversionService {
           productName: nameOf(qrItem),
           ...(outcome.status === 'below_minimum'
             ? { reason: 'below_minimum' as const, minimum: outcome.minimum }
-            : {
-                reason:
-                  outcome.error.status === 404
-                    ? ('not_purchasable' as const)
-                    : ('no_price_in_customer_list' as const),
-              }),
+            : { reason: droppedReasonOf(outcome.error) }),
         });
       }
     }

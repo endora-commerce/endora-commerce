@@ -56,14 +56,12 @@ export interface CartHistoryActor {
 
 /**
  * The approval transition of a content change, made on `cart` — or `null` when
- * the cart is in no approval to re-arm. Shared by the child Command below and
- * by `CartApprovalService.reArmWithin`, which the writes outside this file
- * still stage on their own manager.
+ * the cart is in no approval to re-arm.
  *
  *   approved → pending       the change needs approving again (feature 027)
  *   pending  → not_required  the submission is withdrawn (issue #649)
  */
-export function applyApprovalReArm(cart: Cart): { from: CartApprovalStatus; to: CartApprovalStatus } | null {
+function applyApprovalReArm(cart: Cart): { from: CartApprovalStatus; to: CartApprovalStatus } | null {
   const from = cart.approvalStatus;
   let to: CartApprovalStatus;
   if (from === 'approved') {
@@ -107,6 +105,38 @@ export function makeCartApprovalReArmCommand(input: {
         toState: moved.to,
       });
       return { result: row, before: { state: moved.from }, after: { state: moved.to } };
+    },
+  };
+}
+
+/** A change of what the cart `cart` holds, written on the manager it is handed and never flushed by it. */
+export type CartContentsWrite = (em: EntityManager, cart: Cart) => void | Promise<void>;
+
+/**
+ * The same action, for a content change that has no Command of its own — a
+ * coupon, the payer, the lines a reorder or a quote seeds, a stored price
+ * brought up to date. The cart is read again under a lock, `write` makes the
+ * change on it, and the change, the re-arm, its history row and its entry
+ * commit together. A cart that left approval since the caller read it is
+ * written all the same and records nothing.
+ */
+export function makeCartContentsReArmCommand(input: {
+  readonly cartId: string;
+  readonly customerAccountId: string;
+  readonly write: CartContentsWrite;
+}): Command<Cart> {
+  return {
+    action: 'cart.approval_resubmission_required',
+    objectType: 'cart',
+    objectId: input.cartId,
+    async run(ctx) {
+      const cart = await lockedCart(ctx.em, input.cartId);
+      await input.write(ctx.em, cart);
+      const { result: row, ...entry } = await makeCartApprovalReArmCommand({
+        cart,
+        customerAccountId: input.customerAccountId,
+      }).run(ctx);
+      return row ? { ...entry, result: cart } : { result: cart, skipAudit: true };
     },
   };
 }

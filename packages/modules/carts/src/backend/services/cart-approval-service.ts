@@ -6,7 +6,7 @@ import {
   makeCartApprovalDecisionCommand,
   makeCartApprovalSubmitCommand,
 } from '../commands/cart-decision.commands.js';
-import { applyApprovalReArm } from '../commands/cart-line.commands.js';
+import { makeCartContentsReArmCommand, type CartContentsWrite } from '../commands/cart-line.commands.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
@@ -56,9 +56,10 @@ import { approvalSubmissionRequired } from './cart-approval-policy.js';
  *
  * Submitting, approving and rejecting run as Commands (issue #2474,
  * `commands/cart-decision.commands.ts`): the transition, the cart's history row
- * and the one audit-log entry the Command Bus writes commit together. The
- * cascade ({@link releasePendingApprovals}) and the re-arm ({@link reArmWithin})
- * still write both rows through `CartAuditService`.
+ * and the one audit-log entry the Command Bus writes commit together, and so
+ * does the re-arm a content change causes ({@link writeContents}). The cascade
+ * ({@link releasePendingApprovals}) is the system's own step and writes both
+ * rows through `CartAuditService`.
  */
 
 export interface ApproveActor {
@@ -430,17 +431,10 @@ export class CartApprovalService {
   }
 
   /**
-   * Re-arm hook: a content change — a line added, a quantity changed, a line
-   * removed, a coupon applied or removed, the lines replaced by a reorder or an
-   * accepted quote, guest lines merged in at sign-in, the payer chosen or reset,
-   * a line's stored price brought up to date — on a cart that is in, or past,
-   * approval. Called by CartCouponService.{apply,clear},
-   * `cartWritePort.replaceItemsForCustomer`, CartBuyingForService.{set,
-   * resetIfUnusable} and `cartPlacementApplyPort.refreshLinePrices`, on the
-   * caller's own entity manager
-   * and its managed `cart`, **before** the flush that writes the change, so the
-   * change, the transition and its audit row land in one transaction (the
-   * `Within` convention: nothing here flushes).
+   * Writes a change of what a cart holds that has no Command of its own — a
+   * coupon applied or removed, the payer chosen or reset, the lines replaced by
+   * a reorder or an accepted quote, a stored price brought up to date — and
+   * moves a cart in approval back one step with it:
    *
    *   approved → pending       the change needs approving again (feature 027)
    *   pending  → not_required  issue #649 (owner ruling 2026-11-03, option b):
@@ -451,25 +445,27 @@ export class CartApprovalService {
    *                            state because it is the only one
    *                            {@link submitForApproval} starts from.
    *
-   * Idempotent within one unit of work: once moved, the cart no longer matches,
-   * so a batch that writes several lines records one transition.
+   * A cart in approval is written by the Command
+   * `cart.approval_resubmission_required` (issue #2474): `write` runs on the
+   * Command's transaction, on the cart it locked, so the change and the
+   * transition commit together or not at all. The caller's `em` is then not
+   * flushed. Any other cart is written on `em` in one flush, with no Command.
+   * `write` therefore touches only the manager and the cart it is handed.
    *
-   * CartService's line writes run as Commands (issue #2474) and do not come
-   * here: they run the same transition ({@link applyApprovalReArm}) as the child
-   * Command `cart.approval_resubmission_required`.
+   * Answers the cart as written. CartService's line writes do not come here:
+   * each is a Command and runs the same transition as its child.
    */
-  reArmWithin(em: EntityManager, cart: Cart, actor: { customerAccountId?: string }): void {
-    const moved = applyApprovalReArm(cart);
-    if (!moved) return;
-    this.cartAuditService.recordWithin(em, [
-      {
-        cartId: cart.id,
-        actorType: 'customer',
-        ...(actor.customerAccountId ? { actorId: actor.customerAccountId } : {}),
-        action: 'approval_resubmission_required',
-        fromState: moved.from,
-        toState: moved.to,
-      },
-    ]);
+  async writeContents(
+    em: EntityManager,
+    cart: Cart,
+    customerAccountId: string | null | undefined,
+    write: CartContentsWrite,
+  ): Promise<Cart> {
+    if (customerAccountId && (cart.approvalStatus === 'approved' || cart.approvalStatus === 'pending')) {
+      return this.commandBus.run(makeCartContentsReArmCommand({ cartId: cart.id, customerAccountId, write }));
+    }
+    await write(em, cart);
+    await em.flush();
+    return cart;
   }
 }

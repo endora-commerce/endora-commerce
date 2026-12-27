@@ -99,6 +99,21 @@ Wyłącza się go w panelu na ekranie **Maile transakcyjne**, w wierszu **Zmiana
 Wdrożenie, które dostarcza własny `paymentEmailSender`, wysyła e-mail samo; platforma wtedy go nie
 wysyła.
 
+**Kopie dla sklepu.** Ustawienie **Odbiorcy e-maili o płatności** (`payments.status_email_recipients`, dla wszystkich kanałów sprzedaży albo dla
+jednego) zawiera do 10 adresów, które dostają kopię każdego e-maila o płatności; własna lista kanału
+zastępuje ogólną. Dopóki jej nie wypełnisz, jest pusta.
+
+- Każdy adres dostaje osobną wiadomość w języku wiadomości klienta. Wpis, który nie jest adresem, jest
+  pomijany i trafia do logu, a kopia, której nie udało się wysłać, nie zatrzymuje pozostałych.
+- Kopie są wysyłane także wtedy, gdy klient nie ma adresu e-mail. Nikt ich nie dostaje, gdy e-mail jest
+  wyłączony albo gdy status płatności zamówienia jest inny.
+- Te osoby widzą dane klienta zawarte w e-mailu. Nie umieszczaj w jego szablonie linków, które działają
+  bez logowania: kopia ma tę samą treść. Szablon dostarczony z platformą takich linków nie ma. Własny
+  `paymentEmailSender` jest wywoływany także dla kopii, z `meta.copy` równym `true`; pomijaj w nich takie
+  linki.
+- Adresy do potwierdzeń zamówień — `orders.confirmation_recipients` i własna lista organizacji —
+  dostają tylko potwierdzenia, nigdy ten e-mail.
+
 ## Gdy rozliczona kwota różni się od należnej
 
 Rozliczenie jest księgowane tylko wtedy, gdy jego kwota i waluta zgadzają się z tym, co było

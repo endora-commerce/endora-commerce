@@ -9,7 +9,10 @@ import { promotionServiceFor } from '../../helpers/promotion-service.js';
 import { PromotionStatsService } from '../../../../packages/modules/promotions/src/backend/services/promotion-stats-service.js';
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { Order } from '../../helpers/package-entities.js';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { AdminRole, AdminUser, Order, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
+import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
+import { makeOrganization } from '../related_payers/fixtures.js';
 
 
 /**
@@ -101,5 +104,124 @@ describe('promotion statistics', () => {
     expect(a?.discount).toBeCloseTo(25, 2);
     expect(b?.uses).toBe(1);
     expect(b?.discount).toBeCloseTo(5, 2);
+  });
+});
+
+/** The statistics follow the administrator's organizations; the usage limits do not. */
+describe('promotion statistics by the reader’s organizations', () => {
+  const stamp = randomUUID().slice(0, 8);
+  const REP = `stub-promotion-stats-rep-${stamp}`;
+  const IDLE_REP = `stub-promotion-stats-idle-${stamp}`;
+  const CHANNEL = '00000000-0000-4000-8000-0000000000f1';
+  const CUSTOMER_OWN = randomUUID();
+  const CUSTOMER_OTHER = randomUUID();
+  let h: BackendServerHandle;
+  let svc: PromotionService;
+  let own = '';
+  let other = '';
+  let promotionId = '';
+  let couponId = '';
+  let grantedBefore: string[] | null = null;
+
+  type Stats = { totalUses: number; totalDiscount: number; currency: string | null; breakdown: Array<{ key: string | null; uses: number; discount: number }> };
+  const read = async (cookie: string, url: string): Promise<Stats> => {
+    const res = await h.app.inject({ method: 'GET', url, cookies: { b2b_session: cookie } });
+    expect(res.statusCode, res.body).toBe(200);
+    return (res.json() as { data: Stats }).data;
+  };
+  const byKey = (stats: Stats) => Object.fromEntries(stats.breakdown.map((row) => [String(row.key), [row.uses, row.discount]]));
+  const redeem = async (id: string, coupon: string | null, organizationId: string | null, customerAccountId: string | null, amount: number) => {
+    const orderId = await seedOrderId(h.em(), organizationId ?? own);
+    await h.em().transactional((tx) =>
+      svc.finalizeUsage(tx, {
+        orderId,
+        currency: 'PLN',
+        ctx: { organizationId, customerAccountId, customerGroupId: null, salesChannelId: CHANNEL },
+        applied: [{ promotionId: id, couponId: coupon, amount }],
+      }),
+    );
+  };
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    svc = promotionServiceFor(h);
+    own = await makeOrganization(h.em(), `stats own ${stamp}`);
+    other = await makeOrganization(h.em(), `stats other ${stamp}`);
+    await withSystemScope('promotion statistics test: two representatives', async () => {
+      const em = h.orm.em.fork();
+      let role = await em.findOne(AdminRole, { code: 'sales_representative' });
+      if (role) {
+        grantedBefore = [...role.permissions];
+        role.permissions = [...new Set([...role.permissions, 'promotions:read'])];
+      } else {
+        role = em.create(AdminRole, { code: 'sales_representative', name: 'Sales Representative', permissions: ['promotions:read'] });
+      }
+      await em.persist(role).flush();
+      for (const [cookie, organizationId] of [[REP, own], [IDLE_REP, other]] as const) {
+        const rep = em.create(AdminUser, {
+          email: `${cookie}@promotion-stats.local`,
+          passwordHash: 'x'.repeat(60),
+          adminRoleId: role.id,
+          firstName: 'Stats',
+          lastName: 'Rep',
+        });
+        await em.persist(rep).flush();
+        // Each organization has a representative of its own: one with none is open to every representative.
+        await em.persist(em.create(OrganizationSalesRepAssignment, { organizationId, adminUserId: rep.id })).flush();
+        ADMIN_COOKIES[cookie] = { adminUserId: rep.id };
+      }
+    });
+    promotionId = (await svc.upsert({ name: `stats ${stamp}`, action: { type: 'free_delivery' }, rule: { kind: 'all' } })).id;
+    couponId = randomUUID();
+    await h.em().getConnection().execute(
+      `insert into "promotion_coupons" ("id", "promotion_id", "code", "limit_scope", "created_at") values (?, ?, ?, 'per_coupon', now())`,
+      [couponId, promotionId, `STATS-${stamp}`],
+    );
+    await redeem(promotionId, couponId, own, CUSTOMER_OWN, 10);
+    await redeem(promotionId, couponId, own, CUSTOMER_OWN, 15);
+    await redeem(promotionId, couponId, other, CUSTOMER_OTHER, 5);
+    await redeem(promotionId, couponId, null, null, 2);
+  }, 180_000);
+
+  afterAll(async () => {
+    delete ADMIN_COOKIES[REP];
+    delete ADMIN_COOKIES[IDLE_REP];
+    if (grantedBefore !== null) {
+      const permissions = grantedBefore;
+      await withSystemScope('promotion statistics test: put the role back', async () => {
+        const em = h.orm.em.fork();
+        const role = await em.findOneOrFail(AdminRole, { code: 'sales_representative' });
+        role.permissions = permissions;
+        await em.flush();
+      });
+    }
+    await teardownBackendServer(h);
+  });
+
+  const routes = () => [`/api/v1/admin/promotions/${promotionId}/stats`, `/api/v1/admin/promotions/coupons/${couponId}/stats`];
+
+  it('a representative reads the figures of the organizations they reach, on both routes', async () => {
+    for (const url of routes()) {
+      const organizations = await read(REP, `${url}?groupBy=organization`);
+      expect(organizations).toMatchObject({ totalUses: 2, totalDiscount: 25, currency: 'PLN' });
+      expect(byKey(organizations)).toEqual({ [own]: [2, 25] });
+      expect(byKey(await read(REP, `${url}?groupBy=customer`))).toEqual({ [CUSTOMER_OWN]: [2, 25] });
+      expect(byKey(await read(IDLE_REP, `${url}?groupBy=organization`))).toEqual({ [other]: [1, 5] });
+    }
+  });
+
+  it('an administrator without that limit reads every redemption, one without an organization included', async () => {
+    for (const url of routes()) {
+      const all = await read('stub-admin-session', `${url}?groupBy=organization`);
+      expect(all).toMatchObject({ totalUses: 4, totalDiscount: 32, currency: 'PLN' });
+      expect(byKey(all)).toEqual({ [own]: [2, 25], [other]: [1, 5], null: [1, 2] });
+    }
+  });
+
+  it('a usage limit still counts the redemptions of every organization', async () => {
+    const limited = await svc.upsert({ name: `limited ${stamp}`, action: { type: 'free_delivery' }, rule: { kind: 'all' }, usageLimitGlobal: 2 });
+    await redeem(limited.id, null, own, CUSTOMER_OWN, 1);
+    await redeem(limited.id, null, other, CUSTOMER_OTHER, 1);
+    await expect(redeem(limited.id, null, own, CUSTOMER_OWN, 1)).rejects.toMatchObject({ code: 'PROMOTION_USAGE_LIMIT_REACHED' });
   });
 });

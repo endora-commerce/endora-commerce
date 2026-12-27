@@ -21,7 +21,7 @@ export { FileDropzone } from './FileDropzone.js';
 export { PaginationFooter } from './PaginationFooter.js';
 export type { CursorPaginationFooterProps, PaginationFooterProps } from './PaginationFooter.js';
 export { ResponsiveTable } from './ResponsiveTable.js';
-export type { ResponsiveColumn, ResponsiveTableProps } from './ResponsiveTable.js';
+export type { ResponsiveColumn, ResponsiveTableProps, TableSort } from './ResponsiveTable.js';
 export { RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from './RowActionMenu.js';
 export type {
   RowActionMenuActionItemProps,

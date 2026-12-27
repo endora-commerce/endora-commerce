@@ -13,6 +13,17 @@ export const shipmentsSettingsManifest = defineModuleSettingsManifest({
       valueType: 'boolean',
       defaultValue: true,
     },
+    {
+      // Issue #3121 — read for the order's channel and judged when the e-mail is sent: the settings
+      // store validates no list item.
+      code: 'shipments.created_email_recipients',
+      name: 'Shipment e-mail recipients',
+      description:
+        "Up to 10 addresses that get a copy of each shipment e-mail to a customer. These people see the customer's data in it.",
+      groupCode: 'shipments',
+      valueType: 'string_list',
+      defaultValue: [],
+    },
   ],
 });
 
