@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-catalog.js';
@@ -239,6 +239,67 @@ describe('a line names the variant it orders (issue #3558)', () => {
     const placed = await call('POST', '/api/v1/orders', checkout);
     expect(placed.statusCode, placed.body).toBe(422);
     expect(errorOf(placed)).toMatchObject({ code: 'PRODUCT_VARIANT_NOT_FOUND', details: { variantId: red } });
+  });
+
+  describe.each([
+    { stock: 'shared', backorders: false },
+    { stock: 'shared', backorders: true },
+    { stock: 'per variant', backorders: false },
+    { stock: 'per variant', backorders: true },
+  ])('placement with $stock stock, backorders $backorders', ({ stock, backorders }) => {
+    const ALLOW_NEGATIVE = 'inventory.allow_negative_stock';
+    const allowBackorders = async (allowed: boolean) => {
+      await sql(`update "products" set "manage_stock" = true, "backorder_enabled" = ? where "id" = ?`, [allowed, SHIRT]);
+      await h.settings.adminService.setValueForAllChannels(ALLOW_NEGATIVE, allowed, null, { actorAdminUserId: null });
+      await h.settings.cache.invalidate(ALLOW_NEGATIVE);
+    };
+    const reservations = async () =>
+      sql(`select "variant_id", "on_hand", "reserved" from "stock_levels" where "product_id" = ? order by "variant_id" nulls first`, [SHIRT]);
+
+    beforeEach(async () => {
+      await allowBackorders(backorders);
+      if (stock === 'per variant') {
+        const written = await h.app.inject({
+          method: 'PUT',
+          url: '/api/v1/admin/inventory/levels',
+          cookies: ADMIN,
+          payload: { productId: SHIRT, variantId: red, warehouseId: '00000000-0000-4000-8000-00000000d017', onHand: 7 },
+        });
+        expect(written.statusCode, written.body).toBe(200);
+      }
+    });
+    afterEach(async () => {
+      await allowBackorders(false);
+      await sql(`delete from "inventory_per_variant_products" where "product_id" = ?`, [SHIRT]);
+      await sql(`update "stock_allocations" set "stock_level_id" = null where "stock_level_id" in (select "id" from "stock_levels" where "product_id" = ? and "variant_id" is not null)`, [SHIRT]);
+      await sql(`delete from "stock_levels" where "product_id" = ? and "variant_id" is not null`, [SHIRT]);
+    });
+
+    const refused = async (code: string, variantId: string | null) => {
+      const [product] = await sql<{ sku: string }>(`select "sku" from "products" where "id" = ?`, [SHIRT]);
+      const [orders, stockBefore] = [await ordersCount(), await reservations()];
+      const placed = await call('POST', '/api/v1/orders', checkout);
+      expect(placed.statusCode, placed.body).toBe(422);
+      expect(errorOf(placed)).toMatchObject({ code, details: { productId: SHIRT, variantId } });
+      expect(errorOf(placed).message).toContain(product!.sku);
+      expect(await ordersCount()).toBe(orders);
+      expect(await reservations()).toEqual(stockBefore);
+    };
+
+    it('refuses a line without a variant, and reserves nothing', async () => {
+      await setType('simple');
+      const added = await call('POST', '/api/v1/cart/items', { productId: SHIRT, quantity: 1 });
+      expect(added.statusCode, added.body).toBe(200);
+      await setType('configurable');
+      await refused('PRODUCT_VARIANT_REQUIRED', null);
+    });
+
+    it('refuses a line whose variant was deleted, and reserves nothing', async () => {
+      const added = await call('POST', '/api/v1/cart/items', { productId: SHIRT, variantId: red, quantity: 1 });
+      expect(added.statusCode, added.body).toBe(200);
+      await removeVariant(red);
+      await refused('PRODUCT_VARIANT_NOT_FOUND', red);
+    });
   });
 
   it('an administrator’s order is refused without a variant, and nothing is written', async () => {
