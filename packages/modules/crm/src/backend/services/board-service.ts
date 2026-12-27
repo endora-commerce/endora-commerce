@@ -19,6 +19,8 @@ import { resolveOpportunityStatusName } from '../domain/opportunity-status-graph
 import { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
 import { actingAdminUserId } from './opportunity-assignment-service.js';
 import type { WorkflowReadService } from './workflow-read-service.js';
+import type { OpportunityStallMarks, StallMoment } from './opportunity-stall-marks.js';
+import { calendarBounds } from '../domain/analytics-range.js';
 
 export interface BoardServiceDeps {
   emFactory: () => EntityManager;
@@ -47,6 +49,12 @@ export interface BoardServiceDeps {
   /** Ports of other modules — lazy, resolved per call, never captured. */
   organizations: OrganizationDetailsPort;
   adminUsers: AdminUserReadPort;
+  /**
+   * `specs/224-crm-stalled-opportunities/` — the `stalled` / `overdue` filters, the stalled
+   * sub-select each column counts, and the reporting time zone the date filters count days in.
+   * The same instance the list uses, evaluated at one moment for both statements.
+   */
+  stallMarks: Pick<OpportunityStallMarks, 'conditions' | 'moment' | 'stalledIdsSql'>;
 }
 
 const FALLBACK_LANGUAGE = 'en';
@@ -55,6 +63,7 @@ const FALLBACK_LANGUAGE = 'en';
 interface ColumnFigure {
   count: number;
   valueTotals: OpportunityCurrencyTotal[];
+  stalledCount: number;
 }
 
 interface ColumnAggregateRow {
@@ -62,6 +71,7 @@ interface ColumnAggregateRow {
   currency: string;
   count: number | string;
   total: string;
+  stalled: number | string;
 }
 
 /**
@@ -93,17 +103,21 @@ export class BoardService {
   async get(query: OpportunityBoardQuery): Promise<OpportunityBoard> {
     const em = this.deps.emFactory();
     const { perColumn, ...filters } = query;
+    const moment = await this.deps.stallMarks.moment();
     const [graph, shared, language, cardFields] = await Promise.all([
       this.deps.workflowRead.loadGraph(em),
-      this.conditions(query),
+      this.conditions(query, moment),
       this.viewerLanguage(),
       this.deps.cardFields(),
     ]);
     const conditions =
-      shared === null ? null : [...shared, ...boardFieldFilterConditions(cardFields, query.fieldFilters)];
+      shared === null
+        ? null
+        : [...shared, ...boardFieldFilterConditions(cardFields, query.fieldFilters, moment.timeZone)];
     // `null`: a filter no Opportunity can satisfy. The columns are still
     // answered — the list says "none" for each on its own.
-    const figures = conditions === null ? new Map<string, ColumnFigure>() : await this.figures(em, conditions);
+    const figures =
+      conditions === null ? new Map<string, ColumnFigure>() : await this.figures(em, conditions, moment);
 
     const columns: OpportunityBoardColumn[] = [];
     // One status after another: a board is a handful of columns, and asking for
@@ -130,6 +144,8 @@ export class BoardService {
         valueTotals: figure?.valueTotals ?? [],
         items: page.data,
         hasMore: page.pagination.hasMore,
+        // FR-033 — for a column whose status can stall: how many of the matching ones have.
+        ...(status.kind === 'open' && status.stallThresholdDays ? { stalledCount: figure?.stalledCount ?? 0 } : {}),
       });
     }
     return { columns, cardFields };
@@ -140,7 +156,10 @@ export class BoardService {
    * applies, in the same terms. `null` when a filter can match nothing:
    * "mine" with no administrator asking.
    */
-  private async conditions(query: OpportunityBoardQuery): Promise<FilterQuery<CrmOpportunity>[] | null> {
+  private async conditions(
+    query: OpportunityBoardQuery,
+    moment: StallMoment,
+  ): Promise<FilterQuery<CrmOpportunity>[] | null> {
     const conditions: FilterQuery<CrmOpportunity>[] = [];
     if (query.q) {
       const like = `%${query.q.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
@@ -167,23 +186,27 @@ export class BoardService {
       conditions.push({ assignedAdminUserId: query.assignedAdminUserId });
     }
     if (query.salesChannelId) conditions.push({ salesChannelId: query.salesChannelId });
-    if (query.createdFrom) {
-      conditions.push({ createdAt: { $gte: new Date(`${query.createdFrom}T00:00:00.000Z`) } });
-    }
-    if (query.createdTo) {
-      // Inclusive of the whole day named.
-      const end = new Date(`${query.createdTo}T00:00:00.000Z`);
-      end.setUTCDate(end.getUTCDate() + 1);
-      conditions.push({ createdAt: { $lt: end } });
-    }
+    // Days of the reporting time zone, as the list counts them (FR-035).
+    const created = calendarBounds({ from: query.createdFrom, to: query.createdTo }, moment.timeZone);
+    if (created.start) conditions.push({ createdAt: { $gte: created.start } });
+    if (created.end) conditions.push({ createdAt: { $lt: created.end } });
+    conditions.push(
+      ...(await this.deps.stallMarks.conditions({ stalled: query.stalled, overdue: query.overdue }, moment)),
+    );
     return conditions;
   }
 
-  /** Per status: how many Opportunities match, and what they are worth per currency. */
+  /**
+   * Per status: how many Opportunities match, what they are worth per currency, and how many of
+   * them are stalled (FR-033) — the last from the definition's own sub-select, at the moment the
+   * filters were evaluated.
+   */
   private async figures(
     em: EntityManager,
     conditions: FilterQuery<CrmOpportunity>[],
+    moment: StallMoment,
   ): Promise<Map<string, ColumnFigure>> {
+    const stalled = this.deps.stallMarks.stalledIdsSql(moment);
     const qb = em
       .createQueryBuilder(CrmOpportunity, 'o')
       .select([
@@ -191,6 +214,7 @@ export class BoardService {
         'o.currency',
         raw('count(*)::int as "count"'),
         raw(`coalesce(sum(${effectiveOpportunityValueSql('o')}), 0)::numeric(16,2)::text as "total"`),
+        raw(`(count(*) filter (where o."id" in (${stalled.sql})))::int as "stalled"`, stalled.params),
       ])
       // MikroORM 7's QueryBuilder overloads do not infer a conditional `$and`; the
       // condition is the entity's own filter query either way.
@@ -204,9 +228,10 @@ export class BoardService {
 
     const figures = new Map<string, ColumnFigure>();
     for (const row of rows) {
-      const figure = figures.get(row.status_code) ?? { count: 0, valueTotals: [] };
+      const figure = figures.get(row.status_code) ?? { count: 0, valueTotals: [], stalledCount: 0 };
       const count = Number(row.count);
       figure.count += count;
+      figure.stalledCount += Number(row.stalled);
       // A currency whose Opportunities carry no value yet has nothing to total.
       if (Number(row.total) !== 0)
         figure.valueTotals.push({ currency: row.currency, total: row.total });

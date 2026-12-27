@@ -11,6 +11,14 @@ export type CrmNotificationKind =
   | 'crm.opportunity.mention'
   | 'crm.opportunity.event_reminder'
   /**
+   * `specs/224-crm-stalled-opportunities/` — a stay passed its status's idle threshold: told to
+   * the assignee (`stalled`) or, with nobody usable assigned, to the Organization's default
+   * representative (`stalled_unassigned`), or many at once as one summary (`stalled_digest`).
+   */
+  | 'crm.opportunity.stalled'
+  | 'crm.opportunity.stalled_unassigned'
+  | 'crm.opportunity.stalled_digest'
+  /**
    * `specs/193-admin-form-extensions/` D-300.60 — a field rule refused the
    * Opportunity a placed document was owed. About the document: it carries no
    * Opportunity.
@@ -35,7 +43,11 @@ export interface CrmNotificationText {
   bodyMessage?: AdminNotificationMessage;
 }
 
-const message = (key: string, params: Record<string, string>, part: 'title' | 'body' = 'title'): AdminNotificationMessage => ({
+const message = (
+  key: string,
+  params: Record<string, string>,
+  part: 'title' | 'body' = 'title',
+): AdminNotificationMessage => ({
   scope: 'crm',
   key: `notifications.${key}.${part}`,
   params,
@@ -94,6 +106,34 @@ export const crmNotificationText = {
     body: `A field rule refused the opportunity created automatically for ${documentNumber}. Create it by hand once the rule allows it.`,
     bodyMessage: message('opportunityAutoCreateRefused', { documentNumber }, 'body'),
   }),
+  /**
+   * `specs/224-crm-stalled-opportunities/` — a stay passed its threshold. The number, the status's
+   * name and the threshold, nothing else (FR-027). `days` is the threshold; `d` reads in both
+   * languages, as a bell param cannot carry a pre-worded plural.
+   */
+  stalled: (stall: { number: string; status: string; days: number }): CrmNotificationText => ({
+    title: `Opportunity ${stall.number} has passed the alert threshold of ${stall.status} (${stall.days} d)`,
+    titleMessage: message('stalled', { number: stall.number, status: stall.status, days: String(stall.days) }),
+  }),
+  /** The same, told to the default representative because nobody usable is assigned (owner ruling on OQ-3). */
+  stalledUnassigned: (stall: { number: string; status: string; days: number }): CrmNotificationText => ({
+    title: `Opportunity ${stall.number} has passed the alert threshold of ${stall.status} (${stall.days} d) and nobody usable is assigned to it`,
+    titleMessage: message('stalledUnassigned', { number: stall.number, status: stall.status, days: String(stall.days) }),
+  }),
+  /** FR-026 — more than five at once for one person: one summary, saying how many reached them as default representative. */
+  stalledDigest: (digest: { count: number; unassigned: number }): CrmNotificationText =>
+    digest.unassigned > 0
+      ? {
+          title: `${digest.count} opportunities have stalled; nobody usable is assigned to ${digest.unassigned} of them`,
+          titleMessage: message('stalledDigestUnassigned', {
+            count: String(digest.count),
+            unassigned: String(digest.unassigned),
+          }),
+        }
+      : {
+          title: `${digest.count} opportunities have stalled`,
+          titleMessage: message('stalledDigest', { count: String(digest.count) }),
+        },
   eventReminder: (event: { name: string; when: string; number: string; allDay: boolean }): CrmNotificationText => {
     const { name, when, number } = event;
     return event.allDay
@@ -110,7 +150,7 @@ export const crmNotificationText = {
 
 /** A bell entry about an Opportunity. */
 export interface CrmOpportunityNotification extends CrmNotificationText {
-  kind: Exclude<CrmNotificationKind, 'opportunity_auto_create_refused'>;
+  kind: Exclude<CrmNotificationKind, 'opportunity_auto_create_refused' | 'crm.opportunity.stalled_digest'>;
   /** The administrator the bell entry is for. */
   targetAdminUserId: string;
   opportunityId: string;
@@ -134,7 +174,19 @@ export interface CrmDocumentNotification extends CrmNotificationText {
   opportunityId?: never;
 }
 
-export type CrmNotification = CrmOpportunityNotification | CrmDocumentNotification;
+/**
+ * `specs/224-crm-stalled-opportunities/` FR-026 — one summary of many stalled Opportunities for
+ * one recipient. It names no Opportunity: it is about its recipient, and leads to the stalled
+ * list — to the board in quote-led mode, where the list is withdrawn.
+ */
+export interface CrmStallDigestNotification extends CrmNotificationText {
+  kind: 'crm.opportunity.stalled_digest';
+  targetAdminUserId: string;
+  quoteLedOn: boolean;
+  opportunityId?: never;
+}
+
+export type CrmNotification = CrmOpportunityNotification | CrmDocumentNotification | CrmStallDigestNotification;
 
 /** Where a document's admin page is, and the module it belongs to. */
 const DOCUMENT_PAGES: Readonly<Record<OpportunityDocumentKind, { readonly module: string; readonly path: (id: string) => string }>> = {
@@ -229,6 +281,18 @@ export function createCrmNotifier(
           subjectId: notification.documentId,
           ...text,
           linkPath: isPresent(page.module) ? page.path(notification.documentId) : null,
+        });
+        return 'recorded';
+      }
+      if (notification.kind === 'crm.opportunity.stalled_digest') {
+        await adminNotifications.record({
+          audience: 'admin_user',
+          targetAdminUserId: notification.targetAdminUserId,
+          kind: notification.kind,
+          subjectType: 'crm_opportunity_stall',
+          subjectId: notification.targetAdminUserId,
+          ...text,
+          linkPath: notification.quoteLedOn ? '/crm/board' : '/crm/opportunities/stalled',
         });
         return 'recorded';
       }
