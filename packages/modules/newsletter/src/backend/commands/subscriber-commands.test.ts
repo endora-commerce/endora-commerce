@@ -17,6 +17,7 @@ import { makeDeactivateSubscriberCommand } from './deactivate-subscriber.command
 import { makeDeleteSubscriberCommand } from './delete-subscriber.command.js';
 import { makeEraseSubscribersForAccountCommand } from './erase-subscribers-for-account.command.js';
 import { makeLinkSubscriberAccountCommand } from './link-subscriber-account.command.js';
+import { makeRecordConfirmationExpiryCommand } from './record-confirmation-expiry.command.js';
 import { makeSubscribeSubscriberCommand, type SubscribeSubscriberPlan } from './subscribe-subscriber.command.js';
 import { makeSuppressSubscriberCommand } from './suppress-subscriber.command.js';
 import { makeUnsubscribeSubscriberCommand } from './unsubscribe-subscriber.command.js';
@@ -446,6 +447,16 @@ describe('double opt-in for an address that has a subscriber already', () => {
     expect(h.consents()).toHaveLength(1);
     expect(h.consents()[0]).toMatchObject({ code: 'marketing', text: NEW_TEXT, grantedAt: GRANTED_AT });
     expect(h.subscribers()[0]).toMatchObject({ status: 'active', consentAt: GRANTED_AT, pendingSignup: null });
+  });
+
+  it('reuses the waiting signup ID after its first link expiry is recorded', async () => {
+    const h = harness({ subscribers: [subscriber({ status: 'pending', confirmedAt: null })] });
+    const signUp = (at: Date) => asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(again(granting(OLD_TEXT, at)))));
+    const first = (await signUp(GRANTED_AT)).confirmation!.signupId!;
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    expect(await asSystem(() => h.bus.run(makeRecordConfirmationExpiryCommand(SUB, first, exp)))).toBe(true);
+    expect(h.subscribers()[0]!['pendingSignup']).toMatchObject({ id: first, proposal: { expiresAt: exp } });
+    expect((await signUp(new Date(GRANTED_AT.getTime() + 60_000))).confirmation?.signupId).toBe(first);
   });
 
   it("gives an operator's entry a link of its own, which confirms nothing a form asked", async () => {

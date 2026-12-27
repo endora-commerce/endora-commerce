@@ -288,7 +288,10 @@ function waitingSignup(waiting: NewsletterPendingSignup | null, plan: SubscribeS
     tags: [...(plan.tags ?? [])],
     customFields: { ...(plan.customFields ?? {}) },
   };
-  const same = waiting?.proposal && isDeepStrictEqual({ ...waiting.proposal, grantedAt: proposal.grantedAt }, proposal);
+  // Delivery metadata does not change what the address asked or invalidate its signup ID.
+  const previous = waiting?.proposal && { ...waiting.proposal };
+  if (previous) delete previous.expiresAt;
+  const same = previous && isDeepStrictEqual({ ...previous, grantedAt: proposal.grantedAt }, proposal);
   return same ? waiting : { id: randomUUID(), proposal };
 }
 

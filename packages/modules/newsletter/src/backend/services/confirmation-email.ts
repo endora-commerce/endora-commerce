@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { describeEmailFailure, type EmailMailerPort, type TemplateEmailPort } from '@endora-commerce/contracts';
 
 import { NEWSLETTER_CONFIRMATION_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
+import { makeRecordConfirmationExpiryCommand } from '../commands/record-confirmation-expiry.command.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
 import type { NewsletterOptInService } from './opt-in.service.js';
@@ -39,7 +41,8 @@ export interface ConfirmationEmailAttempt {
 
 export interface ConfirmationEmailDeps {
   emFactory: () => EntityManager;
-  optIn: Pick<NewsletterOptInService, 'confirmToken'>;
+  commandBus: CommandBus;
+  optIn: Pick<NewsletterOptInService, 'confirmTokenWithExpiry'>;
   links: Pick<NewsletterLinkBuilder, 'confirm'>;
   /** `emailMailer`, owned by `email`, as its published contract (feature 075); without one nothing is sent. */
   mailer?: EmailMailerPort;
@@ -95,13 +98,16 @@ export class NewsletterConfirmationEmail {
     if (!subscriber || !signupWaits(subscriber, job.signupId)) return { status: 'not_due' };
     const refused = await em.count(NewsletterSuppression, { email: subscriber.email, reason: { $ne: 'unsubscribe' } });
     if (refused > 0) return { status: 'not_due' };
-    await this.#send(this.deps.mailer, subscriber.email, job);
+    const { token, exp } = this.deps.optIn.confirmTokenWithExpiry(job);
+    if (job.signupId !== null && !(await this.deps.commandBus.run(
+      makeRecordConfirmationExpiryCommand(job.subscriberId, job.signupId, exp),
+    ))) return { status: 'not_due' };
+    await this.#send(this.deps.mailer, subscriber.email, job, token);
     await attempt?.recordSent();
     return { status: 'sent' };
   }
 
-  async #send(mailer: EmailMailerPort, to: string, job: ConfirmationEmailJob): Promise<void> {
-    const token = this.deps.optIn.confirmToken(job);
+  async #send(mailer: EmailMailerPort, to: string, job: ConfirmationEmailJob, token: string): Promise<void> {
     const url = this.deps.links.confirm(token);
     // One message per link, named by its digest: the delivery log keeps the id.
     const messageId = `newsletter-confirm-${createHash('sha256').update(token, 'utf8').digest('hex')}`;

@@ -57,8 +57,18 @@ export class NewsletterOptInService {
     /** Seconds since 1970. */
     readonly expiresAt: number;
   }): string {
+    return this.confirmTokenWithExpiry(input).token;
+  }
+
+  /** Return the token and the exact expiry signed into its payload. */
+  confirmTokenWithExpiry(input: {
+    readonly subscriberId: string;
+    readonly signupId: string | null;
+    readonly language: string | null;
+    readonly expiresAt: number;
+  }): { token: string; exp: number } {
     const { subscriberId, signupId, language, expiresAt } = input;
-    return this.tokens.mint(
+    return this.tokens.mintWithExpiry(
       'confirm',
       {
         id: subscriberId,
