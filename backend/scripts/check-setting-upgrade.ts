@@ -30,8 +30,13 @@
  * ## What it cannot see
  *
  *   * **A migration that rewrites the settings row before the boot.** The rows
- *     are compared as declared. No release has shipped one; the day a change
- *     needs it, this check has to learn to read it rather than be skipped.
+ *     are compared as declared, and migrations run before the reconcile, so
+ *     such a pull request is safe and is refused here all the same. There is no
+ *     flag past it. A changed default needs no migration: name the former value
+ *     in `previousDefaultValues`. For a new type or a new owner, declare a new
+ *     code and let the migration copy the value. No release has shipped a
+ *     migration of the old row; the first change that has no other way teaches
+ *     this check to read it, in the same pull request.
  *   * **A code that was removed in one release and comes back in a later one**
  *     with another default. The row stays in the database as an orphan, and the
  *     last release no longer says what it holds.
@@ -44,6 +49,9 @@
  * (`vacuousModulePopulation`, applied to each tree's own index by
  * `lib/setting-upgrade.ts`), on a manifest that does not evaluate and on a tree
  * that declares no setting. A shorter list, in either tree, would compare clean.
+ * So is a manifest of the release that imports a value from a package its tree
+ * does not resolve by itself (`@endora-commerce/platform`, another module): it
+ * would run today's code. An error nobody foresaw is exit 2 as well, never 1.
  *
  * Usage: `tsx scripts/check-setting-upgrade.ts [--root <dir>] [--base <ref>]`
  * Exit 0 = nothing the boot would refuse; 1 = a finding; 2 = it did not read.
@@ -52,7 +60,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { resolveContractBase } from './lib/contract-surface.js';
+import { resolveReleaseRef } from './lib/contract-surface.js';
 import { reportReadSize } from './lib/read-size.js';
 import {
   compareSettingSurfaces,
@@ -83,7 +91,7 @@ function main(): void {
   const head = readSettingSurface(repoRoot);
   if ('reason' in head) refuse(head.reason);
 
-  const base = resolveContractBase(repoRoot, override, {
+  const base = resolveReleaseRef(repoRoot, override, {
     flag: '--base',
     subject: 'the declared settings have',
   });
@@ -123,4 +131,8 @@ function main(): void {
   process.exit(1);
 }
 
-main();
+try {
+  main();
+} catch (error) {
+  refuse(`it failed: ${error instanceof Error ? error.message : String(error)}`);
+}

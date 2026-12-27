@@ -7061,7 +7061,8 @@ const CHECKS: readonly CheckEntry[] = [
     readSize: 'reported',
     residueGuard: 'deferred-shared-proof',
     // Each proof writes two checkouts and reads them as a run does. Which of
-    // them the boot refuses is asked of the reconciler in its own test.
+    // them the boot refuses is asked of the reconciler in its own test, which
+    // needs a database: it runs in the nightly suite, not on a pull request.
     red: Object.fromEntries(
       SETTING_UPGRADE_CASES.filter(({ expected }) => expected !== null).map(
         ({ name, base, head, expected }) => [

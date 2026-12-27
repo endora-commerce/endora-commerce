@@ -6,6 +6,8 @@
  * `test/unit/settings/manifest-reconciler.test.ts`, over the same cases.
  */
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -118,6 +120,15 @@ describe('check-setting-upgrade — over a checkout with a release tag', () => {
     expect(next.output).toContain('"Europe/Warsaw"');
   }, TIMEOUT);
 
+  it('passes over a pre-release tag', () => {
+    const target = released(declaring());
+    target.git('commit', '--quiet', '--allow-empty', '-m', 'candidate');
+    target.git('tag', 'v0.2.0-rc.1');
+    const result = run(target);
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain('base=v0.1.0');
+  }, TIMEOUT);
+
   it('reads the settings a module declares beside its manifest', () => {
     const activity = (defaultValue: number): string =>
       `export const recentActivity = { settings: [${JSON.stringify({ code: 'probe.days', name: 'Days', valueType: 'number', defaultValue })}] };\n`;
@@ -145,6 +156,47 @@ describe('check-setting-upgrade — it never passes over what it did not read', 
     expect(result.status, result.output).toBe(2);
     expect(result.output).toContain('no `v*` release tag is reachable from HEAD');
     expect(result.output).toContain('`--base`');
+  }, TIMEOUT);
+
+  it('measures against `--base` in a shallow clone, which has no tag', () => {
+    const target = released(declaring());
+    const clone = join(target.root, 'shallow');
+    target.git('clone', '--quiet', '--depth', '1', '--no-tags', `file://${target.root}`, clone);
+    const result = run({ ...target, root: clone }, '--base', 'HEAD');
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain('read: files=1 sites=1 sources=manifest-index:1/1');
+    expect(run({ ...target, root: clone }).status).toBe(2);
+  }, TIMEOUT);
+
+  it('exits 2 on a manifest that takes a value from a package outside its tree', () => {
+    const target = released(declaring());
+    // Installed here and not part of the tree, as `@endora-commerce/platform` is for a release.
+    const outside = createSettingCheckout(declaring());
+    try {
+      outside.write('package.json', JSON.stringify({ name: '@endora-commerce/platform', type: 'module', exports: './index.js' }));
+      outside.write('index.js', 'export const value = 1;\n');
+      mkdirSync(join(target.root, 'node_modules/@endora-commerce'), { recursive: true });
+      symlinkSync(outside.root, join(target.root, 'node_modules/@endora-commerce/platform'));
+      const manifest = `export const manifest = { id: 'probe', settings: ${JSON.stringify(declaring()[0])} };\n`;
+      const path = 'packages/modules/probe/src/manifest.ts';
+      target.write(path, `import type { value } from '@endora-commerce/platform';\nexport type V = typeof value;\n${manifest}`);
+      const typed = run(target);
+      expect(typed.status, typed.output).toBe(0);
+      target.write(path, `import { value } from '@endora-commerce/platform';\nvoid value;\n${manifest}`);
+      const result = run(target);
+      expect(result.status, result.output).toBe(2);
+      expect(result.output).toContain('a value is imported from `@endora-commerce/platform`');
+    } finally {
+      outside.dispose();
+    }
+  }, TIMEOUT);
+
+  it('exits 2, not 1, on an error nobody foresaw', () => {
+    const target = released(declaring());
+    target.write('packages/modules/probe/package.json', 'not JSON');
+    const result = run(target);
+    expect(result.status, result.output).toBe(2);
+    expect(result.output).toContain('it failed:');
   }, TIMEOUT);
 
   it('exits 2 on a registered module whose manifest is not there', () => {

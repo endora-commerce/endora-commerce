@@ -16,6 +16,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -53,6 +54,8 @@ export interface SettingUpgradeRefusal {
 
 /** What the child process is told to load. Absolute paths. */
 export interface ManifestReadPlan {
+  /** The tree, symlinks resolved: where its `@endora-commerce/*` imports have to end. */
+  readonly root: string;
   readonly contracts: string;
   readonly manifests: readonly string[];
 }
@@ -213,6 +216,7 @@ export function readSettingSurface(root: string): SettingSurface | SettingUpgrad
     const planPath = join(directory, 'plan.json');
     const outPath = join(directory, 'out.json');
     const plan: ManifestReadPlan = {
+      root: realpathSync(root),
       contracts: join(root, 'packages', 'contracts', 'src', 'index.ts'),
       manifests: population.files,
     };

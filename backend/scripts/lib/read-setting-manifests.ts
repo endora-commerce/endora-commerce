@@ -9,8 +9,10 @@
  *
  * Usage: `tsx --tsconfig <tree>/tsconfig.base.json read-setting-manifests.ts <plan.json> <out.json>`
  */
-import { readFileSync, writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { join, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import type { ModuleSettingsManifest } from '@endora-commerce/contracts';
 
@@ -23,6 +25,26 @@ if (planPath === undefined || outPath === undefined) {
   throw new Error('read-setting-manifests needs a plan and an output path');
 }
 const plan = JSON.parse(readFileSync(planPath, 'utf8')) as ManifestReadPlan;
+
+/**
+ * The platform's packages this tree does not resolve to itself. The installed
+ * packages are borrowed from the checkout under test, so a value a released
+ * manifest imports from `@endora-commerce/platform` or from another module
+ * would be today's, and nothing in the result would say so. `import type` never
+ * reaches a resolver.
+ */
+const borrowed = new Set<string>();
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const resolved = nextResolve(specifier, context);
+    if (specifier.startsWith('@endora-commerce/') && resolved.url.startsWith('file:')) {
+      const file = realpathSync(fileURLToPath(resolved.url));
+      if (!file.startsWith(join(plan.root, sep))) borrowed.add(specifier);
+    }
+    return resolved;
+  },
+});
+
 const load = async (path: string): Promise<ModuleExports> =>
   (await import(pathToFileURL(path).href)) as ModuleExports;
 
@@ -51,5 +73,8 @@ for (const path of plan.manifests) {
   } catch (error) {
     failures.push(`${path}: ${(error as Error).message.split('\n')[0] ?? ''}`);
   }
+}
+for (const specifier of borrowed) {
+  failures.push(`a value is imported from \`${specifier}\`, which resolves outside the tree and is not the release's own`);
 }
 writeFileSync(outPath, JSON.stringify({ manifests, failures } satisfies ManifestReadResult));

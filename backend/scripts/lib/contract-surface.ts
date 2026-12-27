@@ -1818,6 +1818,47 @@ export function readContractTree(root: string): ContractTree {
   return { root, files };
 }
 
+/** One line of git's answer, or `null` where it refuses. */
+function gitLine(repoRoot: string, args: readonly string[]): string | null {
+  try {
+    return execFileSync('git', [...args], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/** The nearest release tag reachable from `ref`. A pre-release (`v1.2.0-rc.1`) is not a release. */
+function nearestReleaseTag(repoRoot: string, ref: string): string | null {
+  const tag = gitLine(repoRoot, ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', '--exclude', 'v*-*', ref]);
+  return tag !== null && versionOfTag(tag) !== null ? tag : null;
+}
+
+/**
+ * The ref to compare against: the override if it names a commit, else the
+ * nearest release tag reachable from `HEAD`. **An override needs no tag**, so a
+ * shallow clone, which has none, can still be given one.
+ */
+export function resolveReleaseRef(
+  repoRoot: string,
+  override: string | undefined,
+  /** How the caller's refusal names its override flag and what goes uncompared. */
+  asked: { readonly flag: string; readonly subject: string },
+): { readonly ref: string } | ContractSurfaceRefusal {
+  if (override !== undefined) {
+    return gitLine(repoRoot, ['rev-parse', '--verify', '--quiet', `${override}^{commit}`]) === null
+      ? { reason: `\`${asked.flag} ${override}\` does not resolve to a commit` }
+      : { ref: override };
+  }
+  const tag = nearestReleaseTag(repoRoot, 'HEAD');
+  return tag === null
+    ? {
+        reason:
+          `no \`v*\` release tag is reachable from HEAD (a shallow clone has none) and no \`${asked.flag}\` was given — ` +
+          `${asked.subject} nothing to be compared against`,
+      }
+    : { ref: tag };
+}
+
 /**
  * The base release: `--contract-base` if given, else the nearest `v*` tag
  * reachable from `HEAD` (`git describe`). Returns the ref to archive and its release tag.
@@ -1825,38 +1866,16 @@ export function readContractTree(root: string): ContractTree {
 export function resolveContractBase(
   repoRoot: string,
   override: string | undefined,
-  /** How the caller's refusal names its override flag and what goes uncompared. */
-  asked: { readonly flag: string; readonly subject: string } = {
+): { readonly ref: string; readonly tag: string } | ContractSurfaceRefusal {
+  const base = resolveReleaseRef(repoRoot, override, {
     flag: '--contract-base',
     subject: 'the contract surface has',
-  },
-): { readonly ref: string; readonly tag: string } | ContractSurfaceRefusal {
-  const git = (args: readonly string[]): string | null => {
-    try {
-      return execFileSync('git', [...args], { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    } catch {
-      return null;
-    }
-  };
-  if (override !== undefined) {
-    if (git(['rev-parse', '--verify', '--quiet', `${override}^{commit}`]) === null) {
-      return { reason: `\`${asked.flag} ${override}\` does not resolve to a commit` };
-    }
-    const tag = versionOfTag(override) !== null ? override : git(['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', override]);
-    if (tag === null || versionOfTag(tag) === null) {
-      return { reason: `no \`v*\` release tag is reachable from \`${asked.flag} ${override}\`` };
-    }
-    return { ref: override, tag };
-  }
-  const tag = git(['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', 'HEAD']);
-  if (tag === null || versionOfTag(tag) === null) {
-    return {
-      reason:
-        `no \`v*\` release tag is reachable from HEAD (a shallow clone has none) and no \`${asked.flag}\` was given — ` +
-        `${asked.subject} nothing to be compared against`,
-    };
-  }
-  return { ref: tag, tag };
+  });
+  if ('reason' in base) return base;
+  const tag = versionOfTag(base.ref) !== null ? base.ref : nearestReleaseTag(repoRoot, base.ref);
+  return tag === null
+    ? { reason: `no \`v*\` release tag is reachable from \`--contract-base ${base.ref}\`` }
+    : { ref: base.ref, tag };
 }
 
 /** `git archive` the base into a temporary directory; the caller removes it. */
