@@ -16,8 +16,8 @@ export interface DocumentLookupRoutesDeps {
  * (`specs/143-crm-sales-opportunities/contracts/admin-api.md` §10a), and the
  * `@@` document list of its texts (below). Gated
  * `crm:write`: a document is chosen only to be linked, and a link is a write —
- * **and `rfqs:handle`**, the code the Quote Requests module reads one with
- * (research N-R13): the answer names an Organization's Quote Requests and their
+ * **and `rfqs:handle`**, the code linking a Quote Request asks for
+ * (research N-R13; issue #3238): the answer names an Organization's Quote Requests and their
  * statuses, and linking one asks for the same code. That second code is asked
  * by the service, after it has decided the module is present: off is 503, as
  * the contract has it, whoever asks.

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { CartVat, DisplayMode } from '@endora-commerce/contracts';
-import { moneyByModeWithGross } from '../lib/i18n/money';
+import { formatMoney, moneyByModeWithGross } from '../lib/i18n/money';
 
 /**
  * CartTotals — Industria-themed summary block (feature 027 US1).
@@ -33,7 +33,8 @@ interface CartTotalsProps {
   displayMode?: DisplayMode;
   strings: {
     subtotalLabel: (itemCount: number) => string;
-    discountLabel: (code: string | null) => string;
+    /** `gross`: the coupon's gross amount, given where the row itself shows the net. */
+    discountLabel: (code: string | null, gross?: string) => string;
     grandTotalLabel: string;
     deliveryLabel: string;
     deliveryValue: string;
@@ -55,10 +56,9 @@ export function CartTotals({
   const suffixFor = (kind: 'net' | 'gross' | null): string =>
     kind === 'net' ? strings.netSuffix : kind === 'gross' ? strings.grossSuffix : '';
   // Issue #436 — the gross is the backend's VAT per rate, the order's figure;
-  // the discount comes off the gross untaxed, so it reads the same on both
-  // sides and `subtotal − discount = total` holds in either column — except
-  // where the discount exceeds the net subtotal (a fixed amount is capped at
-  // the gross, issue #1396): the net total is never below zero and reads 0.
+  // so is the discount's net (issue #926), and `subtotal − discount = total`
+  // holds in either column. An older backend answers no net of the discount.
+  const discountNet = vat?.discountNet;
   const renderAmount = (
     m: { amount: number; currency: string },
     gross: number | null,
@@ -93,10 +93,10 @@ export function CartTotals({
       </div>
       {discount ? (
         <div className="flex justify-between py-[6px] text-[13px] text-[color:var(--ink-600)]">
-          <span>{strings.discountLabel(discount.code)}</span>
+          <span>{strings.discountLabel(discount.code, discountNet !== undefined && displayMode === 'net_only' ? formatMoney(discount.amount, discount.currency, locale) : undefined)}</span>
           <span className="font-mono font-medium text-ok">
             {renderAmount(
-              { amount: discount.amount, currency: discount.currency },
+              { amount: discountNet ?? discount.amount, currency: discount.currency },
               vat ? discount.amount : null,
               '−',
             )}

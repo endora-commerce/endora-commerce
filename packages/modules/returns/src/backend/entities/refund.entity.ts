@@ -31,6 +31,7 @@ export class Refund {
     | 'correctiveInvoiceId'
     | 'correctiveInvoiceOutcome'
     | 'creditLimitTopupApplied'
+    | 'creditDebtLowered'
     | 'attemptNo'
     | 'createdAt'
     | 'updatedAt';
@@ -92,6 +93,14 @@ export class Refund {
 
   @Property({ type: 'boolean' })
   creditLimitTopupApplied: boolean = false;
+
+  /**
+   * Issue #3395 — the part of `amount` that lowered what was owed for the order
+   * on a credit limit; the rest was paid out, or raised the limit. `null`: none
+   * did, or the case was settled before this was recorded.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
+  creditDebtLowered?: string | null = null;
 
   @Property({ type: 'integer' })
   attemptNo: number = 1;

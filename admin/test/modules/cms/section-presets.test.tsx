@@ -77,6 +77,24 @@ function plainText(value: unknown): string {
   return JSON.stringify(value).match(/"text":"([^"]*)"/g)?.map((m) => m.slice(8, -1)).join('') ?? '';
 }
 
+describe('section presets in a read-only editor (issue #3238)', () => {
+  it('offers no presets, so nothing can be inserted past the read-only canvas', async () => {
+    stubEditorApi(vi.mocked(apiClient));
+    await mountPageBuilderEditor(page(), { readOnly: true });
+    expect(
+      screen.queryAllByRole('group', { name: EN['cms']?.['presets.panel.title'] ?? 'missing', hidden: true }),
+    ).toHaveLength(0);
+  });
+
+  it('offers them in an editable editor', async () => {
+    stubEditorApi(vi.mocked(apiClient));
+    await mountPageBuilderEditor(page());
+    expect(
+      screen.queryAllByRole('group', { name: EN['cms']?.['presets.panel.title'] ?? 'missing', hidden: true }).length,
+    ).toBeGreaterThan(0);
+  });
+});
+
 describe('section presets in the block drawer (T092)', () => {
   it('lists six presets, named in the admin\'s language', async () => {
     stubEditorApi(vi.mocked(apiClient));

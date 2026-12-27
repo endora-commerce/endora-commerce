@@ -90,7 +90,7 @@ export default async function ShoppingListDetailPage({
   const canEdit = abilities.editShoppingLists;
   const notFound = (
     <div>
-      <h2>{t('account.shoppingList.notFound.heading')}</h2>
+      <h1>{t('account.shoppingList.notFound.heading')}</h1>
       <p className="b2b-auth__error">{t('account.shoppingList.notFound.body')}</p>
     </div>
   );
@@ -121,7 +121,7 @@ export default async function ShoppingListDetailPage({
 
   return (
     <>
-      <h2>{shoppingListDisplayName(list, t)}</h2>
+      <h1>{shoppingListDisplayName(list, t)}</h1>
       <p>
         <LocalizedLink href="/shopping-lists" className="b2b-account__link b2b-account__link--standalone">{t('account.shoppingList.backToLists')}</LocalizedLink>
       </p>
@@ -196,7 +196,7 @@ export default async function ShoppingListDetailPage({
         canConvertToQuote={abilities.convertListToQuote}
         qtyErrorItemId={sp.qtyError ?? null}
         nameError={sp.error === 'NAME_REQUIRED'}
-        heading={<h3 className="mt-10 mb-4">{t('account.common.items')}</h3>}
+        heading={<h2 className="mt-10 mb-4">{t('account.common.items')}</h2>}
         empty={
           <p className="muted">
             {richText(t('account.shoppingList.empty'), {
@@ -251,9 +251,9 @@ function ConversionSkipReport({
       aria-labelledby={id}
       className="b2b-auth__warning my-[12px] rounded-md px-[16px] py-[12px] text-[14px]"
     >
-      <h3 id={id} className="m-0 mb-1 text-[14px] font-semibold">
+      <h2 id={id} className="m-0 mb-1 text-[14px] font-semibold">
         {heading}
-      </h3>
+      </h2>
       <ul className="m-0 pl-5 text-[13px]">
         {report.lines.map((skip) => (
           <li key={skip.itemId}>

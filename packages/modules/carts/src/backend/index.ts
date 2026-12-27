@@ -272,6 +272,7 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
             // Issue #2474 — submit, approve and reject run as Commands.
             commandBus,
+            (message, context) => ctx.log.warn(context, message),
             // Issue #651 — the submit / approve / reject e-mails. The service
             // calls them after its flush and absorbs what they raise, so a
             // message that does not go out never fails the transition.

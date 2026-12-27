@@ -46,6 +46,8 @@ export function PartiesCard(props: {
   onChanged: () => Promise<void>;
   /** Says the change was saved, beside the control that caused it. */
   onSavedMessage?: (message: string) => void;
+  /** Issue #3238 — a reader without `rfqs:handle`: the parties are shown, *Change* is not offered. */
+  readOnly?: boolean;
 }): ReactNode {
   const t = useTranslation('quote_requests');
   const tCore = useTranslation('core');
@@ -73,7 +75,7 @@ export function PartiesCard(props: {
   const branchAddress = addressLine(branch.address);
 
   const changeButton =
-    scope !== null ? (
+    scope !== null && props.readOnly !== true ? (
       <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={(): void => setOpen(true)}>
         <PencilLine aria-hidden="true" />
         {t('parties.change')}

@@ -1,13 +1,13 @@
 import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, unitPriceHalfUp } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { approvedContentsFingerprint } from '../services/cart-approval-contents.js';
 import { stageCartHistory } from '../services/cart-audit-service.js';
-import { CartNoLongerOpen, cartIsClosed } from './cart-line.commands.js';
+import { CartNoLongerOpen, StaleCartLinePlan, cartIsClosed } from './cart-line.commands.js';
 
 /**
  * The decisions taken on a cart as a whole, as Commands (issue #2474): a buyer
@@ -38,10 +38,43 @@ export interface CartDeciderInput {
   readonly organizationId: string;
 }
 
-/** `cart.approval_submitted` — a buyer sends their cart for approval. */
+/**
+ * What a submission is judged on — every column of the lines and the cart that
+ * the "not empty" and minimum checks read — as one comparable value.
+ */
+export function submittedContents(
+  cart: Pick<Cart, 'salesChannelId' | 'sourceQuoteRequestId'>,
+  items: readonly CartItem[],
+): string {
+  return JSON.stringify([
+    cart.salesChannelId ?? null,
+    cart.sourceQuoteRequestId ?? null,
+    items
+      .map((item) => [
+        item.id,
+        item.productId,
+        item.variantId ?? null,
+        item.quantity,
+        item.packagingUnitId ?? null,
+        item.packagingUnitBaseQuantity ?? null,
+        item.agreedQuantity ?? null,
+        unitPriceHalfUp(item.unitPrice),
+        item.currency,
+      ])
+      .sort(([a], [b]) => (a! < b! ? -1 : 1)),
+  ]);
+}
+
+/**
+ * `cart.approval_submitted` — a buyer sends their cart for approval. `judged` is
+ * what the caller's checks were made on ({@link submittedContents}); a locked
+ * cart that holds anything else throws {@link StaleCartLinePlan} and is judged
+ * again.
+ */
 export function makeCartApprovalSubmitCommand(input: {
   readonly cartId: string;
   readonly submitterId: string;
+  readonly judged: string;
 }): Command<Cart> {
   return {
     action: 'cart.approval_submitted',
@@ -61,6 +94,9 @@ export function makeCartApprovalSubmitCommand(input: {
         );
       }
       if (cartIsClosed(cart)) throw new CartNoLongerOpen();
+      if (submittedContents(cart, await em.find(CartItem, { cartId: cart.id })) !== input.judged) {
+        throw new StaleCartLinePlan();
+      }
       cart.approvalStatus = 'pending';
       cart.submittedForApprovalAt = new Date();
       cart.lastActivityAt = new Date();

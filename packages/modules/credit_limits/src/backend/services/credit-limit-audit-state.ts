@@ -2,7 +2,8 @@
  * What a `credit_limits` audit entry may say (`specs/conventions/audit-state.md`, D-288, #470).
  *
  * A credit limit and its return top-ups are `@OrgScoped`, so `credit_limit.grant`,
- * `credit_limit.adjust`, `credit_limit.credit_from_return`, `credit_limit.refund_from_return` and
+ * `credit_limit.adjust`, `credit_limit.credit_from_return`, `credit_limit.refund_from_return`,
+ * `credit_limit.refund_from_return_undone` and
  * `credit_limit.merge_reassign`
  * record field names, ids and counts: never an amount, a currency's value, or the
  * Organization the limit belongs to.

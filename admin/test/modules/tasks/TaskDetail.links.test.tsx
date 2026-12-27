@@ -220,6 +220,16 @@ describe('TaskDetail — linked records (US6)', () => {
     expect(kinds.map((option) => option.getAttribute('value'))).toEqual(['order']);
   });
 
+  it('issue #3238 — offers no quote request to link to a writer holding rfqs:read without rfqs:handle', async () => {
+    await renderPage({ permissions: ['tasks:read', 'tasks:write', 'orders:read', 'rfqs:read'] });
+    await userEvent.click(within(linksSection()).getByRole('button', { name: en('links.add') }));
+    const kinds = within(within(linksSection()).getByLabelText(en('links.kindPicker'))).getAllByRole('option');
+    expect(kinds.map((option) => option.getAttribute('value'))).toEqual(['order']);
+    await userEvent.type(await within(linksSection()).findByRole('combobox', { name: en('links.recordPicker') }), 'ORD');
+    await waitFor(() => expect(lookups('records').length).toBeGreaterThan(0));
+    expect(lookups('records').every((path) => !path.includes('purpose=filter'))).toBe(true);
+  });
+
   it('offers a reader no change', async () => {
     await renderPage({ permissions: ['tasks:read', 'orders:read'] });
     expect(within(linksSection()).queryByRole('button', { name: en('links.add') })).toBeNull();

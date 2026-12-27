@@ -298,6 +298,7 @@ describe('CommandBus — Command.hookAction (issue #1887)', () => {
     h.registry.seal(composition());
     const seen: FieldRuleCheckContext[] = [];
     h.registry.useFieldRuleCheck({
+      permissionChecker: () => undefined,
       fieldRuleCheck: (action) => (action === 'gadget.place' ? (ctx) => void seen.push(ctx) : undefined),
     });
 

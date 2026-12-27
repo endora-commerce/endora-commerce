@@ -139,6 +139,11 @@ export function EmailFragmentEditor({ kind }: EmailFragmentEditorProps): React.R
                 </div>
               }
             />
+            {canWrite ? null : (
+              <Alert>
+                <AlertDescription>{t('editor.readOnly')}</AlertDescription>
+              </Alert>
+            )}
             {error ? (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
@@ -184,6 +189,7 @@ export function EmailFragmentEditor({ kind }: EmailFragmentEditorProps): React.R
             onLoadNormalized={ignoreLoadCompletion}
             data={content}
             onChange={setContent}
+            readOnly={!canWrite}
             {...(canWrite
               ? {
                   onSaveAsTemplate: async (

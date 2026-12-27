@@ -174,7 +174,9 @@ composition is sealed throws (as interceptors do after ready). Registration reso
    `stateAfter` (only when a hook noted changes; `stateAfter: null` becomes `{ extensions }`). The
    entry is recorded when `!skipAudit || anyNotes`: an owner that answered `skipAudit` while a hook
    noted a write gets one entry with `stateBefore: null` and `stateAfter: { extensions }`.
-6. Then one `command_outbox` row per present `afterCommit` handler is persisted on the same `em`.
+6. Then one `command_outbox` row per present `afterCommit` handler is persisted on the same `em` —
+   *(amended, issue #2252)* under the condition of step 5: an owner that answered `skipAudit` while
+   no hook noted a write leaves no row, because there is no change to announce.
 7. After commit the bus enqueues the deduplicated wake job if rows were written (failure ignored).
 8. Nesting: an action may not appear twice in the chain of Commands run from hooks; depth ≤ 8.
    Either violation → `500 COMMAND_HOOK_CYCLE`.

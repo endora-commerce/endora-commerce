@@ -80,10 +80,9 @@ export interface ProductScopedValuesHookData {
 /**
  * `afterCommit` data: ids and field names only (audit-state list 1). A product
  * belongs to no Organization, so no row is pinned to one; handlers run in system
- * scope. `changedFields` is empty on create, and on a `product.update` that
- * changed nothing: that write still commits the product's editor version, so it
- * writes a row with `changedFields: []`. The two scoped writes roll a write that
- * changes nothing back, so they write no row for it.
+ * scope. `changedFields` is empty on create. A write that changed nothing
+ * writes no row; a `product.update` that changed nothing writes one with
+ * `changedFields: []` only when a `beforeCommit` hook noted a write of its own.
  */
 export type ProductOutbox = {
   readonly productId: string;

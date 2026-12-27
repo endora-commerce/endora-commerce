@@ -559,12 +559,28 @@ export const TaskDocumentLookupQuerySchema = z.object({ q: lookupSearchSchema })
 export type TaskDocumentLookupQuery = z.infer<typeof TaskDocumentLookupQuerySchema>;
 
 /**
+ * Why `GET /tasks/lookups/records` is asked: `link` — the records a Task may be
+ * linked to, the default; `filter` — the records the list may be filtered by,
+ * which is reading them. A kind whose link asks more than its read differs
+ * between the two: a Quote Request is linked with `rfqs:handle` and read with
+ * `rfqs:read` too (issue #3238).
+ */
+export const TASK_RECORD_LOOKUP_PURPOSES = ['link', 'filter'] as const;
+export const taskRecordLookupPurposeSchema = z.enum(TASK_RECORD_LOOKUP_PURPOSES);
+export type TaskRecordLookupPurpose = z.infer<typeof taskRecordLookupPurposeSchema>;
+
+/**
  * `GET /tasks/lookups/records?kind=&q=` or `?kind=&id=` — the records a Task may
- * be linked to (R-16), and the list be filtered by (issue #502). A search or one
- * id, not both.
+ * be linked to (R-16), and the list be filtered by (issue #502), told apart by
+ * `purpose`. A search or one id, not both.
  */
 export const TaskRecordLookupQuerySchema = z
-  .object({ kind: taskLinkKindSchema, q: lookupSearchSchema, id: uuid.optional() })
+  .object({
+    kind: taskLinkKindSchema,
+    q: lookupSearchSchema,
+    id: uuid.optional(),
+    purpose: taskRecordLookupPurposeSchema.default('link'),
+  })
   .refine((query) => query.q === undefined || query.id === undefined, {
     message: 'A record is looked up by a search or by its id, not both.',
     path: ['id'],
