@@ -82,8 +82,8 @@ function draftOf(campaign: CampaignDetail | null): CampaignDraft {
     targetType: campaign.targetType,
     targetTagIds: campaign.targetTagIds,
     salesChannelId: campaign.salesChannelId,
-    audienceByChannel: campaign.audienceByChannel ?? false,
-    audienceByLanguage: campaign.audienceByLanguage ?? false,
+    audienceByChannel: campaign.audienceByChannel,
+    audienceByLanguage: campaign.audienceByLanguage,
   };
 }
 
@@ -223,8 +223,8 @@ export function CampaignEditor(): React.ReactElement {
           setTargetType(c.targetType);
           setTargetTagIds(c.targetTagIds);
           setSalesChannelId(c.salesChannelId);
-          setAudienceByChannel(c.audienceByChannel ?? false);
-          setAudienceByLanguage(c.audienceByLanguage ?? false);
+          setAudienceByChannel(c.audienceByChannel);
+          setAudienceByLanguage(c.audienceByLanguage);
         })
         .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
     }
