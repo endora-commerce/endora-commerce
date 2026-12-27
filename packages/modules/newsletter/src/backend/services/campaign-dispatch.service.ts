@@ -14,6 +14,17 @@ import type {
 import { withEmailBranding } from './content.service.js';
 import type { NewsletterOptInService } from './opt-in.service.js';
 import type { NewsletterLinkBuilder } from './subscriber.service.js';
+import {
+  finishSendRecord,
+  giveBackSendRecord,
+  giveUpSendRecord,
+  sendRecordTaken,
+  takeSendRecord,
+  type SendRecordFilter,
+  type SendRecordTaken,
+  type SendResult,
+  type TakenSendRecord,
+} from './send-record-claim.js';
 import type { NewsletterTokenHelper } from './token.helper.js';
 import {
   applyEngagementTracking,
@@ -47,28 +58,12 @@ export interface CampaignDispatchDeps {
   tracking?: CampaignEngagementTracking;
 }
 
-/** A send record this run has to itself. */
-interface TakenRecord {
-  readonly id: string;
-  readonly token: string;
-  readonly campaignId: string;
-  readonly subscriberId: string;
-}
+type CampaignRecord = TakenSendRecord & { readonly campaignId: string };
+
+const campaignRecord = (id: string): SendRecordFilter => ({ where: 'id = ? and campaign_id is not null', params: [id] });
 
 /** The statuses a dispatched campaign ends in; a re-plan never reopens one. */
 const SETTLED_STATUSES: ReadonlySet<NewsletterCampaign['status']> = new Set(['sent', 'partially_failed', 'failed']);
-
-/**
- * How long one run has a send record to itself. Longer than a send can take by
- * nodemailer's own limits: 2 minutes to connect, 30 seconds for the greeting,
- * 10 minutes of silence.
- */
-const CLAIM_MINUTES = 15;
-
-/** Another run is sending the record; ask again after `retryInMs`, in case that one stopped. */
-export interface SendRecordTaken {
-  readonly retryInMs: number;
-}
 
 export type SendRecordOutcome = 'sent' | 'failed' | 'skipped' | SendRecordTaken;
 
@@ -106,86 +101,18 @@ export class NewsletterCampaignDispatchService {
     );
   }
 
-  /** Takes a waiting record for this run alone. `null`: it is finished, gone, or another run has it. */
-  private async take(em: EntityManager, recordId: string): Promise<TakenRecord | null> {
-    const token = randomUUID();
-    const rows = (await em.getConnection().execute(
-      `update newsletter_send_records
-          set claim_token = ?, claimed_until = clock_timestamp() + interval '${CLAIM_MINUTES} minutes'
-        where id = ? and campaign_id is not null and status = 'queued'
-          and (claimed_until is null or claimed_until <= clock_timestamp())
-       returning campaign_id, subscriber_id`,
-      [token, recordId],
-      'all',
-      em.getTransactionContext(),
-    )) as Array<{ campaign_id: string; subscriber_id: string }>;
-    const [row] = rows;
-    return row ? { id: recordId, token, campaignId: row.campaign_id, subscriberId: row.subscriber_id } : null;
-  }
-
   /** What a run answers that could not take the record. */
   private async notTaken(em: EntityManager, recordId: string, campaignId?: string): Promise<SendRecordOutcome> {
-    const [record] = (await em.getConnection().execute(
-      `select campaign_id, status, (extract(epoch from claimed_until - clock_timestamp()) * 1000)::float8 as retry_in_ms
-         from newsletter_send_records where id = ?`,
-      [recordId],
-      'all',
-      em.getTransactionContext(),
-    )) as Array<{ campaign_id: string | null; status: string; retry_in_ms: number | null }>;
-    // Also when its time ended, or it was given back, since this run asked for it: it still waits.
-    if (record?.status === 'queued') return { retryInMs: Math.max(1_000, Math.ceil(record.retry_in_ms ?? 0)) };
+    const taken = await sendRecordTaken(em, campaignRecord(recordId));
+    if (taken) return taken;
     // Finished, or deleted with its subscriber: perhaps the last one the campaign waited for.
-    const settles = record ? record.campaign_id : campaignId;
-    if (settles) await this.settleCampaign(em, settles);
+    if (campaignId) await this.settleCampaign(em, campaignId);
     return 'skipped';
   }
 
-  /**
-   * Writes what became of a record and ends the claim, only while this run
-   * still has it. A run that another one has replaced writes nothing.
-   */
-  private async finish(
-    em: EntityManager,
-    record: TakenRecord,
-    result:
-      | { readonly status: 'sent'; readonly providerMessageId: string | null }
-      | { readonly status: 'failed'; readonly error: string }
-      | { readonly status: 'skipped' },
-  ): Promise<void> {
-    const rows = (await em.getConnection().execute(
-      `update newsletter_send_records
-          set status = ?, provider_message_id = ?, error = ?, claim_token = null, claimed_until = null,
-              sent_at = case when ? then clock_timestamp() end
-        where id = ? and claim_token = ? and status = 'queued'
-       returning id`,
-      [
-        result.status,
-        result.status === 'sent' ? result.providerMessageId : null,
-        result.status === 'failed' ? result.error : null,
-        result.status === 'sent',
-        record.id,
-        record.token,
-      ],
-      'all',
-      em.getTransactionContext(),
-    )) as unknown[];
-    if (rows.length === 0) {
-      console.warn('[newsletter] a send record was taken over before its result was written', {
-        recordId: record.id,
-        result: result.status,
-      });
-    }
+  private async finish(em: EntityManager, record: CampaignRecord, result: SendResult): Promise<void> {
+    await finishSendRecord(em, record, result);
     await this.settleCampaign(em, record.campaignId);
-  }
-
-  /** Gives a record back that was not sent, so that the retry can take it at once. */
-  private async giveBack(em: EntityManager, record: TakenRecord): Promise<void> {
-    await em.getConnection().execute(
-      `update newsletter_send_records set claim_token = null, claimed_until = null where id = ? and claim_token = ?`,
-      [record.id, record.token],
-      'run',
-      em.getTransactionContext(),
-    );
   }
 
   /** Phase 1: resolve audience, claim records, mark the campaign `sending`. */
@@ -262,13 +189,13 @@ export class NewsletterCampaignDispatchService {
     // command-coverage-ignore: campaign send execution — dispatches one send
     // record and stamps its status; delivery bookkeeping.
     const em = this.deps.emFactory();
-    const record = await this.take(em, recordId);
+    const record = (await takeSendRecord(em, campaignRecord(recordId))) as CampaignRecord | null;
     if (!record) return this.notTaken(em, recordId, campaignId);
     let message: Awaited<ReturnType<NewsletterCampaignDispatchService['compose']>>;
     try {
       message = await this.compose(em, record);
     } catch (err) {
-      await this.giveBack(em, record);
+      await giveBackSendRecord(em, record);
       throw err;
     }
     if (!message) {
@@ -294,25 +221,16 @@ export class NewsletterCampaignDispatchService {
     // command-coverage-ignore: campaign send execution — stamps one send
     // record; delivery bookkeeping.
     const em = this.deps.emFactory();
-    const [row] = (await em.getConnection().execute(
-      `update newsletter_send_records
-          set status = 'failed', error = ?, claim_token = null, claimed_until = null
-        where id = ? and campaign_id is not null and status = 'queued'
-          and (claimed_until is null or claimed_until <= clock_timestamp())
-       returning campaign_id`,
-      [reason, recordId],
-      'all',
-      em.getTransactionContext(),
-    )) as Array<{ campaign_id: string }>;
-    if (!row) return this.notTaken(em, recordId, campaignId);
-    await this.settleCampaign(em, row.campaign_id);
+    const given = await giveUpSendRecord(em, campaignRecord(recordId), reason);
+    if (!given) return this.notTaken(em, recordId, campaignId);
+    if (given.campaignId) await this.settleCampaign(em, given.campaignId);
     return 'failed';
   }
 
   /** The e-mail of one record, and what sends it; `null` when its subscriber is to get none. */
   private async compose(
     em: EntityManager,
-    record: TakenRecord,
+    record: CampaignRecord,
   ): Promise<{ readonly provider: NewsletterSendProvider; readonly send: NewsletterSendMessage } | null> {
     const campaign = await em.findOneOrFail(NewsletterCampaign, { id: record.campaignId });
     const subscriber = await em.findOneOrFail(NewsletterSubscriber, { id: record.subscriberId }, { refresh: true });

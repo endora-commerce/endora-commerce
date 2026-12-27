@@ -15,7 +15,7 @@ describe('quick-order delivery default currency eligibility', () => {
       {
         customerAccounts: { findById: async () => ({ organizationId: 'org-1' }) },
         paymentMethods: {
-          findById: async () => ({ status: 'active' }),
+          findById: async () => ({ status: 'active', additionalPrice: 0, currency: null }),
           isAvailableInChannel: async () => true,
         },
         deliveryMethods: {

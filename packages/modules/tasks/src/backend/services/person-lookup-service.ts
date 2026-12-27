@@ -1,11 +1,11 @@
 import {
   foldDiacritics,
   type AdminUserReadPort,
-  type AdminUserRecord,
   type TaskPerson,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { givenName, personNamer } from './person-name.js';
 import { taskVisibilitySql, uuidArray, type TaskVisibility } from './task-visibility.js';
 
 /** How many people one answer names. */
@@ -41,15 +41,13 @@ export class TaskPersonLookupService {
     const needle = foldDiacritics(query.q ?? '').trim().toLowerCase();
     const admins = query.id !== undefined ? await this.deps.adminUsers.findByIds(query.id) : await this.deps.adminUsers.listAll();
     const named = admins
-      .map((admin) => ({ id: admin.id, name: displayName(admin) }))
-      .filter((person) => needle === '' || foldDiacritics(person.name).toLowerCase().includes(needle));
+      .map((admin) => ({ id: admin.id, admin, given: givenName(admin) }))
+      .filter((person) => needle === '' || foldDiacritics(person.given).toLowerCase().includes(needle));
     const onTasks = await this.#onVisibleTasks(named.map((person) => person.id));
     const found = named.filter((person) => onTasks.has(person.id));
-    const unnamed = found.some((person) => person.name === '')
-      ? await this.deps.translate('person.unnamed', language)
-      : '';
+    const nameOf = await personNamer(found.map((person) => person.admin), language, this.deps.translate);
     return found
-      .map((person) => ({ id: person.id, name: person.name || unnamed }))
+      .map((person) => ({ id: person.id, name: nameOf(person.admin) }))
       .sort((a, b) => a.name.localeCompare(b.name, language) || a.id.localeCompare(b.id))
       .slice(0, PERSON_LOOKUP_LIMIT);
   }
@@ -68,8 +66,4 @@ export class TaskPersonLookupService {
     )) as Array<{ id: string }>;
     return new Set(rows.map((row) => row.id));
   }
-}
-
-function displayName(person: Pick<AdminUserRecord, 'firstName' | 'lastName'>): string {
-  return `${person.firstName} ${person.lastName}`.trim();
 }

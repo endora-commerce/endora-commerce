@@ -47,6 +47,7 @@ import type {
   CustomerEmailVerificationPort,
   CustomerSignInCompletionPort,
   RfqCustomerPort,
+  CommunicationConsentPort,
   VatValidator,
 } from '@endora-commerce/contracts';
 import { registerCustomersRegisterRoutes } from './routes.register.js';
@@ -207,6 +208,8 @@ export interface CustomersModuleOptions {
    */
   orderReadPort: OrderReadPort;
   rfqService: RfqCustomerPort;
+  /** `customer_accounts`' consent register, for the customer's record (issue #2986). */
+  communicationConsentPort: Pick<CommunicationConsentPort, 'history'>;
   auditLogService: AuditPort;
   /**
    * The platform-owned audit redaction (issue #844): the retention sweep
@@ -406,6 +409,7 @@ export function customersModule(options: CustomersModuleOptions): {
       cartQueryService: options.cartQueryPort,
       orderList: options.orderList,
       rfqService: options.rfqService,
+      communicationConsents: options.communicationConsentPort,
       vatValidator: options.vatValidator,
       impersonationService: options.impersonationPort,
       deletionService,

@@ -56,7 +56,7 @@ import { getResolvedChannel, rethrowIfModuleDisabled } from '@endora-commerce/pl
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { orderSummaryNumbers, orderTotalsMoney } from './services/order-money.js';
-import { assertDeliveryCurrency, assertLineCurrencies, type OrderService } from './services/order-service.js';
+import { assertDeliveryCurrency, assertLineCurrencies, assertPaymentSurchargeCurrency, type OrderService } from './services/order-service.js';
 import { assertMethodsOfferedInChannel } from './services/method-channel-gate.js';
 import {
   customerAudience,
@@ -991,7 +991,7 @@ export async function registerOrderRoutes(
         unavailable?: boolean;
       }> = [];
       /** Each priced line with its product tax class (VAT resolves the way `placeOrder` resolves it). */
-      const pricedLines: Array<{ line: { quantity: number; taxRate?: number }; productType: string; unitPrice: string }> =
+      const pricedLines: Array<{ line: (typeof lines)[number]; productType: string; unitPrice: string }> =
         [];
       const messages: Array<{ productId: string; code: string; minimum?: number }> = [];
 
@@ -1145,7 +1145,6 @@ export async function registerOrderRoutes(
       const priced = evaluated.filter((entry) => entry.code === null);
       if (deliveryMethod) assertDeliveryCurrency(currency, deliveryMethod.currency, priced);
       assertLineCurrencies(currency, priced);
-
       // Step 5 (feature 155, FR-009, FR-035): the minimum, judged only over the
       // lines that passed steps 1–4 — a line with an earlier code counts toward
       // no total and never carries a minimum. Creating the order would refuse
@@ -1199,6 +1198,10 @@ export async function registerOrderRoutes(
         pricedLines.push({ line: priced, productType: product.type, unitPrice });
       }
 
+      // Keep unavailable-line diagnostics ahead of surcharge validation: a
+      // working basket with no orderable lines cannot reach monetary totals.
+      if (paymentMethod && pricedLines.length > 0) assertPaymentSurchargeCurrency(paymentMethod, currency, priced);
+
       // VAT from the same authority `placeOrder` uses, per product tax class —
       // not the flat 23% this endpoint used to apply (issue #124). That constant
       // was the preview's own invention: it disagreed with the order it claims
@@ -1224,7 +1227,7 @@ export async function registerOrderRoutes(
           taxRate: rateByProductType.get(productType) ?? 0,
         })),
         deliveryTotal: deliveryMethod ? deliveryMethod.cost : 0,
-        paymentSurcharge: paymentMethod ? (paymentMethod.additionalPrice ?? '0') : 0,
+        paymentSurcharge: pricedLines.length > 0 ? (paymentMethod?.additionalPrice ?? '0') : 0,
         discountTotal: 0,
       });
 
