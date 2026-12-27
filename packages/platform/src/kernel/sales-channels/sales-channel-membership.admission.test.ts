@@ -69,6 +69,7 @@ function harness(initial: Record<string, string[]> = {}, refused: readonly strin
   const audits: string[] = [];
   const events: string[] = [];
   const asked: Array<MembershipAdmissionRequest & { inTransaction: boolean }> = [];
+  const prepared: Array<{ channelIds: readonly string[]; entityIds: readonly string[]; askedBefore: number }> = [];
   const present = new Set(['catalog']);
   const bridges = new ChannelBridgeRegistry();
   bridges.register({ entityType: 'product', table: 'sales_channel_products', entityIdColumn: 'entity_id' });
@@ -77,6 +78,7 @@ function harness(initial: Record<string, string[]> = {}, refused: readonly strin
   admission.register({
     moduleId: 'catalog',
     entityTypes: ['product'],
+    prepare: async (_em, { channelIds, entityIds }) => void prepared.push({ channelIds, entityIds, askedBefore: asked.length }),
     refusals: async (em, request) => {
       asked.push({ ...request, inTransaction: em.isInTransaction() });
       return request.entityIds
@@ -92,7 +94,7 @@ function harness(initial: Record<string, string[]> = {}, refused: readonly strin
     emit: (_name: string, payload: { op: string; channelId: string; entityId: string }) => void events.push(`${payload.op} ${payload.channelId} ${payload.entityId}`),
   } as unknown as EventBus;
   const service = new SalesChannelMembershipService(db.em, eventBus, audit, bridges, undefined, undefined, admission);
-  return { service, db, audits, events, asked, present, admission };
+  return { service, db, audits, events, asked, prepared, present, admission };
 }
 
 const refusal = { entityId: 'p1', code: ERROR_CODES.URL_KEY_TAKEN, message: 'taken', details: DETAILS };
@@ -135,6 +137,21 @@ describe('membership admission checks (issue #3268)', () => {
     const h = harness({}, [`p1|${DEFAULT}`]);
     expect(await h.service.bindToDefaultIfEmpty('product', 'p1')).toEqual({ changed: false, admissionRefusals: [refusal] });
     expect(await h.service.bindToDefaultIfEmpty('product', 'p2')).toEqual({ changed: true });
+  });
+
+  it('prepares the check once, before it is asked, when a transaction adds several channels', async () => {
+    const h = harness({ p2: ['ch-z'], src: ['ch-c', 'ch-b'] });
+    await h.service.replaceChannelsForEntity('product', 'P2', ['ch-c', 'ch-b']);
+    expect(h.prepared).toEqual([{ channelIds: ['ch-b', 'ch-c'], entityIds: ['p2'], askedBefore: 0 }]);
+    // One channel needs no order, and without a transaction each channel has one of its own.
+    await h.service.addToChannel('ch-d', 'product', 'p2');
+    await h.service.copyMemberships('product', 'src', 'p3');
+    expect(h.prepared).toHaveLength(1);
+    await h.db.em().transactional((em) => h.service.copyMemberships('product', 'src', 'p4', { em }));
+    expect(h.prepared.slice(1)).toEqual([{ channelIds: ['ch-b', 'ch-c'], entityIds: ['p4'], askedBefore: expect.any(Number) }]);
+    h.present.delete('catalog');
+    await h.service.replaceChannelsForEntity('product', 'p5', ['ch-c', 'ch-b']);
+    expect(h.prepared).toHaveLength(2);
   });
 
   it('copies the memberships that are admitted and reports the rest', async () => {

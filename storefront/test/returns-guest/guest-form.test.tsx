@@ -104,6 +104,33 @@ describe('the guest form, /returns/guest/new (S-5)', () => {
     expect(visibleText(out)).toContain(en('returns.elsewhere.heading'));
   });
 
+  it('comes back with the key, the answers and the files of the refused attempt, and opens afresh without them (#3547)', async () => {
+    const { encodeReturnsAttempt } = await import('../../lib/returns/returnForm');
+    const key = '9b2d3c4e-5f60-4718-8a9b-0c1d2e3f4a5b';
+    const upload = '7c3d0e22-2222-4222-8222-222222222222';
+    const attempt = {
+      answers: { 'lines.0.modelName': 'Drill X200' },
+      errors: ['generic'],
+      uploads: [{ uploadId: upload, filename: 'p.png', type: 'photo' as const, line: 0 }],
+      form: '/returns/guest/new',
+      submissionKey: key,
+    };
+    attemptCookie = encodeReturnsAttempt(attempt);
+    const back = await renderForm({ error: 'refused' });
+    expect(back).toContain(`name="submissionKey" value="${key}"`);
+    expect(back).toContain('Drill X200');
+    expect(back).toContain(upload);
+    const afresh = await renderForm();
+    for (const kept of [key, 'Drill X200', upload]) expect(afresh).not.toContain(kept);
+    expect(afresh).toMatch(/name="submissionKey" value="[0-9a-f-]{36}"/);
+    // Typed on another form: not this one's.
+    attemptCookie = encodeReturnsAttempt({ ...attempt, form: '/returns/new?origin=elsewhere' });
+    expect(await renderForm({ error: 'refused' })).not.toContain(key);
+    // The address was confirmed again: the answers wait although the page is opened by its plain address (F-14).
+    attemptCookie = encodeReturnsAttempt({ ...attempt, errors: ['session_expired'], uploads: [] });
+    expect(await renderForm()).toContain('Drill X200');
+  });
+
   it('shows the verified e-mail as locked text, never as an input, and posts no contact.email (FR-031, F-4)', async () => {
     const out = await renderForm();
     expect(out).not.toContain('name="contact.email"');
@@ -186,6 +213,15 @@ describe('the success page, /returns/guest/submitted/[ref] (S-6, F-8)', () => {
     flashCookie = encodeGuestFiled({ ...filed, ref: '#00000000' });
     await expect(renderSubmitted('%233F9A21C0')).rejects.toThrow();
     expect(redirects).toEqual(['/returns/guest', '/returns/guest']);
+  });
+
+  it('says when the complaint had been filed before, and only then (#3547)', async () => {
+    flashCookie = encodeGuestFiled(filed);
+    expect(visibleText(await renderSubmitted('%233F9A21C0'))).not.toContain(en('returns.guest.submitted.already'));
+    flashCookie = encodeGuestFiled({ ...filed, already: true });
+    const text = visibleText(await renderSubmitted('%233F9A21C0'));
+    expect(text).toContain(en('returns.guest.submitted.already'));
+    expect(text).toContain(en('returns.guest.submitted.keep'));
   });
 
   it('offers File another complaint only while the guest session lives', async () => {

@@ -35,6 +35,7 @@ vi.mock('../../../../packages/modules/settings/src/admin/api/settings-client', (
 }));
 
 const { GroupsPage } = await import('../../../../packages/modules/settings/src/admin/pages/GroupsPage');
+const { adminSession, withSession } = await import('../../helpers/render-with-session');
 
 const BUNDLE = {
   ...passthroughBundle('settings', [
@@ -69,8 +70,15 @@ beforeEach(() => {
   });
 });
 
+const WRITER = ['settings:read', 'settings:write'];
+
+/** Creating, renaming and deleting a group take `settings:write` (issue #3238). */
+function mount(permissions: readonly string[] = WRITER): void {
+  renderWithI18n(withSession(<GroupsPage />, { session: adminSession({ permissions }) }), BUNDLE);
+}
+
 async function renderPage(): Promise<void> {
-  renderWithI18n(<GroupsPage />, BUNDLE);
+  mount();
   await screen.findByText('SEO');
 }
 
@@ -170,7 +178,7 @@ describe('GroupsPage — the list comes first (issue #1501, SHELL-14)', () => {
     listSpy.mockResolvedValue({
       groups: [{ code: 'general', name: 'General', ownerModule: 'settings', settingCount: 9, isSystemProtected: true }],
     });
-    renderWithI18n(<GroupsPage />, BUNDLE);
+    mount();
     await screen.findByText('General');
     const trigger = screen.getByRole('button', { name: 'groups.rowActions' });
     expect(trigger).toBeDisabled();
@@ -179,8 +187,26 @@ describe('GroupsPage — the list comes first (issue #1501, SHELL-14)', () => {
 
   it('offers the create action from the empty state', async () => {
     listSpy.mockResolvedValue({ groups: [] });
-    renderWithI18n(<GroupsPage />, BUNDLE);
+    mount();
     expect(await screen.findByText('groups.list.empty')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'groups.newGroup.action' })).toHaveLength(2);
+  });
+});
+
+describe('GroupsPage — a role without settings:write (issue #3238)', () => {
+  const READER = ['settings:read'];
+
+  it('lists the groups and offers no New group and no row actions', async () => {
+    mount(READER);
+    await screen.findByText('SEO');
+    expect(screen.queryByRole('button', { name: 'groups.newGroup.action' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'groups.rowActions' })).toBeNull();
+  });
+
+  it('offers no create action from the empty state either', async () => {
+    listSpy.mockResolvedValue({ groups: [] });
+    mount(READER);
+    expect(await screen.findByText('groups.list.empty')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'groups.newGroup.action' })).toBeNull();
   });
 });

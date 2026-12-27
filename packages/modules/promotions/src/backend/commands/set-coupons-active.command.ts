@@ -1,3 +1,4 @@
+import type { CouponSetActiveBulkHookData, CouponSetActiveBulkOutbox } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { PromotionCoupon } from '../entities/promotion-coupon.entity.js';
 
@@ -15,24 +16,35 @@ import { PromotionCoupon } from '../entities/promotion-coupon.entity.js';
  * platform-global record (`specs/conventions/audit-state.md` §5).
  *
  * The lookup is scoped to the promotion, so an id from another promotion is
- * never flipped and is not counted. The result is the number of coupons the
- * selection matched. Not hookable, and not reversible.
+ * never flipped and is not counted. The result is the coupons the selection
+ * matched.
+ *
+ * Hookable (`PROMOTION_HOOKABLE_ACTIONS.setCouponsActive`, issue #1886): a
+ * `beforeCommit` hook is handed the coupon ids; the stored `afterCommit` row
+ * carries the count only. Not reversible.
  */
 export function makeSetCouponsActiveCommand(params: {
   promotionId: string;
   couponIds: readonly string[];
   isActive: boolean;
-}): Command<number> {
+}): Command<PromotionCoupon[]> {
   const { promotionId, couponIds, isActive } = params;
   return {
     action: 'coupon.set_active_bulk',
     objectType: 'promotion',
     objectId: promotionId,
+    hookData: (coupons): CouponSetActiveBulkHookData => ({
+      promotionId,
+      isActive,
+      count: coupons.length,
+      couponIds: coupons.map((coupon) => coupon.id),
+    }),
+    outboxData: (coupons): CouponSetActiveBulkOutbox => ({ promotionId, isActive, count: coupons.length }),
     run: async ({ em }) => {
       const coupons = await em.find(PromotionCoupon, { id: { $in: [...couponIds] }, promotionId });
       for (const coupon of coupons) coupon.isActive = isActive;
       await em.flush();
-      return { result: coupons.length, before: null, after: { isActive, count: coupons.length } };
+      return { result: coupons, before: null, after: { isActive, count: coupons.length } };
     },
   };
 }

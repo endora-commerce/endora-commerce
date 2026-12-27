@@ -255,10 +255,9 @@ const MONEY_MOVED = `status in ('paid', 'refunded', 'partially_refunded')`;
 /**
  * An invoice that is an accounting document, or that has left the shop.
  *
- * By kind: `invoice` and `correction`. A `proforma` is what every placement
- * issues while invoicing is on, and a `wz` is a delivery note; neither is
- * booked. **But any kind is a record once it has an external life** — a KSeF
- * reference number, an external document reference, or a row in the
+ * By kind: `invoice` and `correction`. A `proforma` is a request for
+ * payment, and a `wz` is a delivery note; neither is booked. **But any kind is
+ * a record once it has an external life** — a KSeF reference number, an external document reference, or a row in the
  * accounting-system ledger — whatever its kind says.
  */
 const ACCOUNTING_DOCUMENT =
@@ -294,8 +293,8 @@ const ACCOUNTING_DOCUMENT =
  * allocations, `credit_limit_reservations` and the limit itself, promotion
  * redemptions, return cases, carts, quote requests, addresses, accounts,
  * Sales Opportunities. So a demo on which orders were placed and nothing was
- * paid or invoiced resets as it is: the payment and the pro forma each
- * placement opens are not records of money or of a booked document.
+ * paid or invoiced resets as it is: the payment each placement
+ * opens, and a pro forma, are not records of money or of a booked document.
  *
  * The rule decides only whether the reset **asks first**. A row of these
  * tables that is not financial is deleted with its order like any other.

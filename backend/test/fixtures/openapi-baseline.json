@@ -5685,6 +5685,15 @@
         }
       }
     },
+    "/api/v1/admin/orders/{orderId}/invoices/email-on-issue": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organization-join-requests": {
       "get": {
         "responses": {
