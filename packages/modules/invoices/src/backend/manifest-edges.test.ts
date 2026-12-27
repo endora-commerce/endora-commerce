@@ -21,6 +21,8 @@ describe('invoices manifest', () => {
       'payments',
       'returns',
       'returns',
+      // Issue #3387 — and sends its e-mail also to the payer's people.
+      'related_payers',
     ]);
     expect(
       (manifest.nonBindingDependencies ?? []).filter((edge) => edge.moduleId === 'returns').map((edge) => [edge.name, edge.kind]),

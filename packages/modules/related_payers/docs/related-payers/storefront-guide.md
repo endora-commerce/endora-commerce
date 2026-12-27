@@ -63,6 +63,13 @@ says why.
 - **Payers offering to pay for our orders** (*Manage payers*) — invitations from payers to
   **Accept** or **Reject**.
 
+A request with your own company's tax ID is refused.
+
+Once a payer is linked to your Organization, every other pending request or invitation for the same
+buyer and payer becomes *Accepted* as well; no further e-mail is sent about it. A request that was
+already waiting beside a link before the store had this rule keeps waiting: **Accept** answers that
+the two companies are already linked, and **Reject** closes it.
+
 Accepting a request or an invitation creates the link on your own prices; ordering at a payer's
 prices is something the store's operator sets up.
 
@@ -78,8 +85,8 @@ invoices. It does not show the buyer's delivery address, note or comments, and y
 reorder or return such an order — that stays with the buyer. Orders stay listed after a link is
 revoked.
 
-If the link asks for it, members with this permission also receive an e-mail when such an order is
-placed or cancelled.
+Members with this permission also receive the e-mail with the invoice, if the store sends invoices
+by e-mail, and, if the link asks for it, an e-mail when such an order is placed or cancelled.
 
 ### Requests and invitations
 

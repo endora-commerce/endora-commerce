@@ -497,13 +497,19 @@ describe('newsletter_subscriber.link_account', () => {
     expectNoValues(h.audits);
   });
 
-  it('never moves the subscriber of another account, nor one of another address', async () => {
-    const owned = harness({ subscribers: [subscriber({ customerAccountId: OTHER })] });
-    expect(await link(owned)).toBe(false);
-    expect(owned.subscribers()[0]!['customerAccountId']).toBe(OTHER);
+  it('gives it the subscriber of an account that had the address before, and records that', async () => {
+    const h = harness({ subscribers: [subscriber({ customerAccountId: OTHER })] });
+    expect(await link(h)).toBe(true);
+    expect(h.subscribers()[0]).toMatchObject({ customerAccountId: ACCOUNT, organizationId: ORGANIZATION, status: 'active' });
+    expect(h.audits[0]).toMatchObject({ stateAfter: { fromAnotherAccount: true } });
+    expect(JSON.stringify(h.audits)).not.toContain(OTHER);
+    expectNoValues(h.audits);
+  });
+
+  it('leaves a subscriber of another address', async () => {
     const moved = harness({ subscribers: [subscriber()] });
     expect(await link(moved, 'somebody-else@example.test')).toBe(false);
-    expect([...owned.audits, ...moved.audits]).toHaveLength(0);
+    expect(moved.audits).toHaveLength(0);
   });
 });
 
@@ -693,18 +699,15 @@ describe('the services run every subscriber write on the bus (issue #1381)', () 
   ) {
     const subscribers = new NewsletterSubscriberService({
       emFactory: () => h.em,
-      optIn: {
-        resolveMode: async () => 'single',
-        mintConfirmToken: async () => 'token',
-      } as never,
+      optIn: { resolveMode: async () => 'single' } as never,
       resolveDefaultChannelId: async () => DEFAULT_CHANNEL,
-      links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
+      confirmationEmail: { deliver: async () => ({ status: 'not_due' }) },
       customerAccounts: { findVerifiedByEmails: async () => [] },
       commandBus: h.bus,
       consentCatalog: { resolveSubmission },
       emitEvent: (name) => events.push(name),
     });
-    const admin = new NewsletterSubscriberAdminService(() => h.em, h.bus);
+    const admin = new NewsletterSubscriberAdminService(() => h.em, h.bus, { runningOf: async () => ({ owned: [], sameAddress: null }) });
     return { subscribers, admin };
   }
 

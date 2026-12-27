@@ -73,6 +73,8 @@ function notifier(
     language?: string;
     /** The order's payment status at send time; `paid` unless a case says otherwise. */
     paymentStatus?: string;
+    /** `payments.status_email_recipients`. */
+    recipients?: string[];
   } = {},
 ): PaymentEmailNotifier {
   const order = {
@@ -93,6 +95,7 @@ function notifier(
       'customer' in rows ? (rows.customer ?? null) : customer,
     ),
     getTransactionalEmailSender: () => sender,
+    settings: { get: (async () => rows.recipients ?? []) as never },
     translator: { translate: async (...asked) => JSON.stringify(asked) },
     log: (message, context) => logged.push({ message, context }),
   });
@@ -228,5 +231,53 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     await expect(notifier(disabled, logged).notify(ORDER_ID, 'paid', null)).rejects.toBeInstanceOf(
       ModuleDisabledError,
     );
+  });
+});
+
+describe('payments — the copies of the payment e-mail (#3121)', () => {
+  const OFFICE = ['office@shop.example'];
+  const to = (sender: CapturingSender) => sender.sent.map((message) => message.to);
+
+  it('go to the listed addresses after the customer, with the same content', async () => {
+    const sender = new CapturingSender();
+    await expect(notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid', null)).resolves.toEqual({ sent: true });
+    expect(to(sender)).toEqual(['buyer@example.com', 'office@shop.example']);
+    expect(sender.sent[1]!.variables).toEqual(sender.sent[0]!.variables);
+    expect(sender.sent[1]!.language).toBe(sender.sent[0]!.language);
+  });
+
+  it('go out also when the customer has no address, or their own message fails', async () => {
+    const none = new CapturingSender();
+    await expect(notifier(none, [], { recipients: OFFICE, customer: null }).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+      sent: false,
+      reason: 'no_recipient',
+    });
+    expect(to(none)).toEqual(OFFICE);
+
+    const refused: string[] = [];
+    const sender: TransactionalEmailSender = {
+      send: async (input) => {
+        refused.push(input.to);
+        if (input.to === 'buyer@example.com') throw new Error('refused');
+        return { status: 'sent' };
+      },
+    };
+    await expect(notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+      sent: false,
+      reason: 'failed',
+    });
+    expect(refused).toEqual(['buyer@example.com', 'office@shop.example']);
+  });
+
+  it('go to nobody when the e-mail is switched off', async () => {
+    const sender = new CapturingSender({ status: 'deactivated' });
+    await notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid', null);
+    expect(to(sender)).toEqual(['buyer@example.com']);
+  });
+
+  it("sends no copy when the order's payment status differs", async () => {
+    const sender = new CapturingSender();
+    await notifier(sender, [], { recipients: OFFICE, paymentStatus: 'failed' }).notify(ORDER_ID, 'paid', null);
+    expect(sender.sent).toEqual([]);
   });
 });

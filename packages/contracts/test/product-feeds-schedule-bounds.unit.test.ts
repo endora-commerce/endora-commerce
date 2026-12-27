@@ -69,16 +69,48 @@ describe('cronExpressionProblem — the field that is wrong (issue #3271)', () =
     expect(problemCode('0 0 31 4,6 *')).toBe('date_never_occurs');
   });
 
-  it('reads a day of week the way the scheduler does: eight values mean every day, so the day alone decides', () => {
-    // The scheduler counts the values it expands the field to, duplicates
-    // included; exactly eight is "every day" and does not stand in for the
-    // missing day. Anything else is a restriction ORed with the day.
-    for (const weekday of ['0-7', '1-7', '*/1', '0,1,2,3,4,5,6,7', '1-3,4-7']) {
-      expect(problemCode(`0 0 31 4,6 ${weekday}`), weekday).toBe('date_never_occurs');
-    }
-    for (const weekday of ['0-6', '0-3,4-7', '7', '1-5', '0-7/2']) {
+  it('lets any day of week but `*` stand in for a day no chosen month has, as the scheduler does', () => {
+    // BullMQ 6's cron-parser 5 checks the day of the month alone only when the
+    // day of week is written `*`; any other day of week is ORed with it and
+    // runs, even with a single month and even when it names every day.
+    for (const weekday of ['1', '0-6', '0-7', '1-7', '*/1', '1-3,4-7', '7', '1-5', '0-7/2']) {
       expect(problemCode(`0 0 31 4,6 ${weekday}`), weekday).toBeNull();
+      expect(problemCode(`0 0 30 2 ${weekday}`), weekday).toBeNull();
     }
+    expect(problemCode('0 0 31 4 *')).toBe('date_never_occurs');
+  });
+
+  it.each([
+    ['0,0 3 * * *', 'minute_value_repeated', 'minute'],
+    ['*/15,0 * * * *', 'minute_value_repeated', 'minute'],
+    ['0-10/5,5 * * * *', 'minute_value_repeated', 'minute'],
+    ['*,5 * * * *', 'minute_value_repeated', 'minute'],
+    ['0 8,8 * * *', 'hour_value_repeated', 'hour'],
+    ['0 0 1,1 * *', 'day_of_month_value_repeated', 'dayOfMonth'],
+    ['0 0 1-5,3 * *', 'day_of_month_value_repeated', 'dayOfMonth'],
+    ['0 0 30,30 2 1', 'day_of_month_value_repeated', 'dayOfMonth'],
+    ['0 0 * 2,2 *', 'month_value_repeated', 'month'],
+    ['0 0 * 1,1-3 *', 'month_value_repeated', 'month'],
+    ['0 0 * * 1,1', 'weekday_value_repeated', 'dayOfWeek'],
+    ['0 0 * * 0,7', 'weekday_value_repeated', 'dayOfWeek'],
+    ['0 0 * * 1-7,0', 'weekday_value_repeated', 'dayOfWeek'],
+    ['0 0 * * */7,7', 'weekday_value_repeated', 'dayOfWeek'],
+    ['0 0 * * 0,1,2,3,4,5,6,7', 'weekday_value_repeated', 'dayOfWeek'],
+  ] as const)('refuses a value named twice in one field, which the scheduler refuses: %s → %s', (expression, code, field) => {
+    expect(cronExpressionProblem(expression)).toMatchObject({ code, field });
+  });
+
+  it('counts a value once per field the way the scheduler expands it', () => {
+    // A range through 7 is Sunday once, though it holds both 0 and 7; with a
+    // single month the days it lacks are dropped before the count.
+    for (const expression of ['0 0 * * 0-7', '0 0 * * 7-7', '0 0 * * 0/7', '0 0 * * 1-3,4-7', '5,10-20/5 * * * *', '0 0 30,30,1 2 *']) {
+      expect(problemCode(expression), expression).toBeNull();
+    }
+  });
+
+  it('checks every range before any repeat, then the date', () => {
+    expect(problemCode('0,0 99 * * *')).toBe('hour_out_of_range');
+    expect(problemCode('0 0,0 30 2 *')).toBe('hour_value_repeated');
   });
 
   it('refuses what is not five numeric fields, month and day names included', () => {
@@ -103,7 +135,7 @@ describe('cronExpressionProblem — the field that is wrong (issue #3271)', () =
       '5/90 * * * *',
       '0 1-23/5 * * *',
       '0,30 8-18 * * 1,3,5',
-      '*,5 * * * *',
+      '0 0 30 2 1',
       '00 00 01 01 07',
       '0 0 29 2 *',
       '0 0 31 4,6 1',

@@ -15,8 +15,9 @@
 //     Dockerfile copies both beside the server; a start on a machine has to do
 //     the same, every time, or it serves the previous build's assets.
 //
-// `.env` is loaded by the `node --env-file-if-exists=.env` that runs this file
-// (the `start` script), so `PORT` is read exactly as `dev` reads it.
+// `.env` and `.env.local` are loaded by the `node --env-file-if-exists=…` flags
+// that run this file (the `start` script), the second over the first as in
+// `next build`, so `PORT` is read exactly as `dev` reads it.
 import { cpSync, existsSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

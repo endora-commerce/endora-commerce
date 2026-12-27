@@ -79,8 +79,8 @@ describe('GET /api/v1/admin/newsletter/subscribers?customerAccountId', () => {
     await em.persist(account).flush();
     const setOwner = (id: string) =>
       h.em().getConnection().execute('update newsletter_subscribers set customer_account_id = ? where id = ?', [id, owned]);
-    const read = async () => {
-      const res = await subscriptions(account.id);
+    const read = async (id = account.id) => {
+      const res = await subscriptions(id);
       expect(res.statusCode, res.body).toBe(200);
       return customerNewsletterSubscriptionsSchema.parse((res.json() as { data: unknown }).data);
     };
@@ -91,6 +91,27 @@ describe('GET /api/v1/admin/newsletter/subscribers?customerAccountId', () => {
       const before = await read();
       expect(before.owned.map((item) => item.id)).toEqual([owned]);
       expect(before.sameAddress).toBeNull();
+
+      // Another account has verified the address since: it is no longer this one's to end (issue #3413).
+      const holder = em.create(CustomerAccount, {
+        organizationId: shared.organizationId,
+        organizationRoleId: shared.organizationRoleId,
+        email: `${marker}-owned@example.com`,
+        emailVerifiedAt: new Date(),
+        passwordHash: 'x'.repeat(60),
+        firstName: 'New',
+        lastName: 'Holder',
+      });
+      await em.persist(holder).flush();
+      expect(await read()).toEqual({ owned: [], sameAddress: null });
+      // It is the holder's from that moment, before the subscriber is given to it.
+      expect((await read(holder.id)).owned.map((item) => item.id)).toEqual([owned]);
+      expect((await read(holder.id)).sameAddress).toBeNull();
+      // An account that has not verified the address gets nothing of the owner's.
+      await h.em().getConnection().execute('update customer_accounts set email_verified_at = null where id = ?', [holder.id]);
+      expect(await read(holder.id)).toEqual({ owned: [], sameAddress: null });
+      expect((await read()).owned.map((item) => item.id)).toEqual([owned]);
+      await em.remove(holder).flush();
 
       await setAddress(`${marker}-ownerless@example.com`, email);
       const after = await read();

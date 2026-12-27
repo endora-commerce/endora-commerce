@@ -38,7 +38,9 @@ import { CronBuilderField } from './CronBuilderField.js';
  * stored before the API refused such schedules may hold one that can never
  * run: it opens with that error already shown, and with the sentence saying it
  * never runs in place of the next run, so the operator learns why nothing is
- * generated without being stopped from saving anything else.
+ * generated without being stopped from saving anything else. One that names a
+ * value twice in a field ran until BullMQ 6 began refusing it (issue #2950), so
+ * its sentence says the feed has stopped rather than that it never ran.
  */
 
 export interface FeedScheduleValue {
@@ -89,6 +91,10 @@ export function SchedulePresetField(props: SchedulePresetFieldProps): ReactNode 
   // A stored schedule that can never run is shown as wrong from the start:
   // there is no typing to wait for, and it is the reason the feed is idle.
   const storedInvalid = value !== null && !isValidCronExpression(value.cron);
+  // A value named twice in one field ran until BullMQ 6 refused it (issue
+  // #2950): the feed was generated and has stopped, which the sentence says.
+  const storedRepeated =
+    value !== null && storedInvalid && (cronExpressionProblem(value.cron)?.code.endsWith('_value_repeated') ?? false);
   const [showError, setShowError] = useState(storedInvalid);
   /**
    * Which half of *Custom* is showing. Seeded from the schedule already saved:
@@ -263,7 +269,7 @@ export function SchedulePresetField(props: SchedulePresetFieldProps): ReactNode 
         {mode === NEVER
           ? t('feeds.schedule.nextRun.manual')
           : storedInvalid
-            ? t('feeds.schedule.storedInvalid')
+            ? t(storedRepeated ? 'feeds.schedule.storedRepeated' : 'feeds.schedule.storedInvalid')
             : nextRunAt
               ? t('feeds.schedule.nextRun', { when: formatDateTime(nextRunAt, language) })
               : t('feeds.schedule.nextRun.unknown')}

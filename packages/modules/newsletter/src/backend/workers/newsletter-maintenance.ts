@@ -15,8 +15,8 @@ import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/plat
  * - the **erasure reconciliation**: the subscribers of customer accounts that
  *   were anonymised — or no longer resolve — while the event subscriber could
  *   not hear it, because the newsletter was off (FR-029);
- * - the **account links**: the subscribers nobody owns whose address an account
- *   has verified since. One run is bounded; what is left is a job of its own,
+ * - the **account links**: the subscribers whose address an account has
+ *   verified, and which are not that account's yet. One run is bounded; what is left is a job of its own,
  *   which carries the id to go on from and runs this pass alone.
  */
 
@@ -46,7 +46,7 @@ export interface NewsletterMaintenanceJobDeps {
   };
   readonly links: {
     /** One bounded run from the subscriber after `after`; `next` is where the rest begins. */
-    linkOwnerless(after: string | null, isPresent: () => boolean): Promise<{ readonly next: string | null }>;
+    linkAll(after: string | null, isPresent: () => boolean): Promise<{ readonly next: string | null }>;
   };
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
@@ -74,7 +74,7 @@ export async function runNewsletterMaintenanceJob(
   }
   await runPass(deps, NEWSLETTER_LINK_SCOPE_REASON, () =>
     enterSystemScope(NEWSLETTER_LINK_SCOPE_REASON, async () => {
-      const { next } = await deps.links.linkOwnerless(data.linkAfter ?? null, deps.isPresent);
+      const { next } = await deps.links.linkAll(data.linkAfter ?? null, deps.isPresent);
       if (next !== null) await continueLinks(next);
     }),
   );

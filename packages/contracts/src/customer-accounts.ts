@@ -44,6 +44,27 @@ export const CustomerAccountAnonymizedEventV1Schema = z
   .strict();
 export type CustomerAccountAnonymizedEventV1 = z.infer<typeof CustomerAccountAnonymizedEventV1Schema>;
 
+// --- the creation event -------------------------------------------------------
+
+/**
+ * `customer_account.create` committed: a customer account exists. Announced once
+ * per account, whichever way it was created — a business registration, a join
+ * request, an invitation, an operator, a customer's own registration or a first
+ * federated sign-in. `organizationId` is the account's Organization, the personal
+ * one for a private customer. Ids only.
+ */
+export const CUSTOMER_ACCOUNT_CREATED_EVENT = 'customer_account.created.v1';
+
+export const CustomerAccountCreatedEventV1Schema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    customerAccountId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+  })
+  .strict();
+export type CustomerAccountCreatedEventV1 = z.infer<typeof CustomerAccountCreatedEventV1Schema>;
+
 // --- the withdrawal events -----------------------------------------------------
 //
 // An account stops acting when it is blocked or deleted. Each write announces it

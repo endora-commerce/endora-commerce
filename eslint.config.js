@@ -257,8 +257,8 @@ export default [
   //
   // Spec 206 (WP-5) adds `Intl.PluralRules` to the same rule, over `.ts` as well:
   // an admin screen selects a plural form through the kit's `tPlural`, which
-  // falls back between languages as a group (FR-015). One block carries all
-  // three lists because a later block's `no-restricted-syntax` replaces an
+  // falls back between languages as a group (FR-015). One block carries every
+  // list (`adminRestrictedSyntax`) because a later block's `no-restricted-syntax` replaces an
   // earlier one's rather than adding to it; the JSX selectors match nothing in
   // a `.ts` file. The kit's own `i18n/` is where the rules are read, so the
   // block after this one gives it the JSX lists back without the plural one.
@@ -266,18 +266,13 @@ export default [
     files: [
       'packages/admin-kit/src/**/*.{ts,tsx}',
       'packages/admin-shell/src/**/*.{ts,tsx}',
+      'packages/page-builder-admin/src/**/*.{ts,tsx}',
       'packages/modules/*/src/admin/**/*.{ts,tsx}',
       'backend/src/apps/*/modules/*/admin/**/*.{ts,tsx}',
     ],
     ignores: ['**/*.test.ts', '**/*.test.tsx'],
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        ...rawEnumInJsxSelectors(),
-        ...developerIdAriaLabelSelectors(),
-        ...pluralRulesSelectors(),
-        ...rawDateInputSelectors(),
-      ],
+      'no-restricted-syntax': ['error', ...adminRestrictedSyntax()],
     },
   },
   {
@@ -292,16 +287,23 @@ export default [
       ],
     },
   },
-  // The page-builder admin is admin code outside the globs above; it takes the
-  // plural rule alone.
-  {
-    files: ['packages/page-builder-admin/src/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.ts', '**/*.test.tsx'],
-    rules: {
-      'no-restricted-syntax': ['error', ...pluralRulesSelectors()],
-    },
-  },
 ];
+
+/**
+ * Every `no-restricted-syntax` selector that holds for admin code (issue #2533).
+ * A rule set in a later block replaces the earlier one's list, so each config that
+ * names admin source — this one, `admin/`, `packages/admin-shell/` — takes the list
+ * from here. A new admin-wide rule is added here and nowhere else;
+ * `admin/test/unit/admin-restricted-syntax-lint.test.ts` holds every config to it.
+ */
+export function adminRestrictedSyntax() {
+  return [
+    ...rawEnumInJsxSelectors(),
+    ...developerIdAriaLabelSelectors(),
+    ...pluralRulesSelectors(),
+    ...rawDateInputSelectors(),
+  ];
+}
 
 /**
  * `Intl.PluralRules` in admin code (spec 206, WP-5). A screen that selects a

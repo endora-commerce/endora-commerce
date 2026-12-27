@@ -37,7 +37,7 @@ export type CampaignTargetType = z.infer<typeof campaignTargetTypeSchema>;
 
 /**
  * A campaign's lifecycle. A dispatched campaign ends, once no send record is
- * left queued, in `sent` (every recipient was handed to the provider),
+ * left queued, in `sent` (every e-mail was handed to the provider, or skipped),
  * `partially_failed` (some sends failed) or `failed` (every send failed) —
  * issue #1394.
  */
@@ -67,6 +67,8 @@ export const sendRecordStatusSchema = z.enum([
   'failed',
   'bounced',
   'complained',
+  // Not sent: the subscriber had left the newsletter by its turn (issue #3436).
+  'skipped',
 ]);
 export type SendRecordStatus = z.infer<typeof sendRecordStatusSchema>;
 
@@ -220,7 +222,7 @@ export type SubscriberListResponse = z.infer<typeof subscriberListResponseSchema
  * what still receives, or waits to receive, the newsletter for one customer account.
  */
 export const customerNewsletterSubscriptionsSchema = z.object({
-  /** The subscribers the account owns. */
+  /** The subscribers the account owns, with the one of an address it has verified that is still to be given to it. */
   owned: z.array(subscriberSummarySchema),
   /**
    * A subscriber with the account's e-mail address that no account owns, as the
@@ -290,6 +292,8 @@ export const campaignStatsSchema = z.object({
   sent: z.number().int(),
   delivered: z.number().int(),
   failed: z.number().int(),
+  /** Not sent, because the subscriber had left the newsletter by then. */
+  skipped: z.number().int(),
   opened: z.number().int(),
   clicked: z.number().int(),
   openRate: z.number(),
@@ -402,9 +406,23 @@ export const automationSummarySchema = z.object({
   status: automationStatusSchema,
   triggerType: automationTriggerTypeSchema,
   stepCount: z.number().int(),
+  /** The subscribers who are sent their next e-mail as soon as a paused automation is activated; 0 for any other. */
+  sendsOnActivation: z.number().int(),
   createdAt: z.string().datetime(),
 });
 export type AutomationSummary = z.infer<typeof automationSummarySchema>;
+
+/** How many subscribers' runs of an automation stand where. */
+export const automationRunCountsSchema = z.object({
+  /** Waiting for a step. */
+  active: z.number().int(),
+  completed: z.number().int(),
+  /** Ended because the subscriber left the newsletter. */
+  cancelled: z.number().int(),
+  /** Ended because a step was more than seven days late (issue #3185). */
+  expired: z.number().int(),
+});
+export type AutomationRunCounts = z.infer<typeof automationRunCountsSchema>;
 
 export const automationDetailSchema = automationSummarySchema.extend({
   triggerTagIds: z.array(z.string().uuid()),
@@ -412,6 +430,7 @@ export const automationDetailSchema = automationSummarySchema.extend({
   language: z.string(),
   reentryPolicy: reentryPolicySchema,
   steps: z.array(automationStepSchema),
+  runs: automationRunCountsSchema,
   version: z.number().int(),
   updatedAt: z.string().datetime(),
 });

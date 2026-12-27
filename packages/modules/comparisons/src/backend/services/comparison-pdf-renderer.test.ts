@@ -209,8 +209,20 @@ describe('ComparisonPdfRenderer — the price is written by the unit-price rule'
     [1.5, '1.50 PLN'],
     [1900, '1900.00 PLN'],
   ])('%s is written as %s', async (amount, text) => {
-    const view = fixtureView({ products: [productSummary('p1', 'Red Widget', null, amount)] });
+    const view = fixtureView({ products: [{ ...productSummary('p1', 'Red Widget', null, amount), priceDisplayMode: 'net_only' }] });
     const def = await new ComparisonPdfRenderer(i18n).buildDocumentDefinition(view, new StubAssetFetcher());
+    expect(JSON.stringify(def.content)).toContain(JSON.stringify(text));
+  });
+
+  it.each([
+    ['net_only', 0.23, '100.00 PLN'],
+    ['gross_only', 0.23, '123.00 PLN gross'],
+    ['gross_only', null, '100.00 PLN net'],
+    ['both', 0.23, '100.00 PLN net'],
+    [undefined, undefined, '100.00 PLN net'],
+  ] as const)('issue #3195 — on a store in %s, at the rate %s, it is %s', async (priceDisplayMode, vatRate, text) => {
+    const product = { ...productSummary('p1', 'Red Widget', null, 100), ...(priceDisplayMode ? { priceDisplayMode } : {}), vatRate };
+    const def = await new ComparisonPdfRenderer(i18n).buildDocumentDefinition(fixtureView({ products: [product] }), new StubAssetFetcher());
     expect(JSON.stringify(def.content)).toContain(JSON.stringify(text));
   });
 });

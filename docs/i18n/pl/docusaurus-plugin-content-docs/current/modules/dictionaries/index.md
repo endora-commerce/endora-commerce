@@ -47,6 +47,30 @@ zgłoszenia #643 obie były odpowiedzią `409 VALIDATION_FAILED` z angielskim zd
 Etykiety w poszczególnych językach edytuje się w każdym wierszu. Odczyt dla storefrontu wybiera
 żądany język, jeśli jest dostępny, a gdy tłumaczenia brakuje — etykietę domyślną.
 
+## Uprawnienia i dostęp tylko do odczytu
+
+Ekranami słowników rządzą dwa kody uprawnień:
+
+- `dictionary.read` — **Podgląd rejestru słownika**. Otwiera trzy zakładki i audyt słownika, tylko
+  do odczytu.
+- `dictionary.write` — **Zarządzanie rejestrem słownika**. Wszystko, co otwiera `dictionary.read`,
+  oraz każda zmiana: dodawanie, edycja, zmiana kolejności, ustawianie domyślnego wpisu, usuwanie,
+  tłumaczenia, kraje powiązane z językiem i unieważnianie cache.
+
+Rola z samym `dictionary.read` widzi każdy wpis, każde pole, każde tłumaczenie i raport audytu. Nie
+ma żadnej możliwości zmiany: brak przycisków **Dodaj kraj**,
+**Dodaj walutę** i **Dodaj język**, brak strzałek kolejności, a menu wiersza ma
+tylko **Podgląd**. **Podgląd** otwiera wpis z polami tylko do odczytu i bez **Zapisz**. Ekran audytu
+nie ma przycisku **Unieważnij cache**. API odpowiada takiej roli na każdym endpoincie odczytu pod
+`/api/v1/admin/dictionary/` i odmawia każdej zmiany odpowiedzią `403`.
+
+Aby nadać roli dostęp tylko do odczytu, otwórz **Dostęp → Role**, edytuj rolę, zaznacz **Podgląd
+rejestru słownika** i zapisz. Role utworzone przed pojawieniem się tego kodu nie dostają go same.
+Rola administratora platformy ma już każdy kod.
+
+Pozycje palety poleceń dla słownika i audytu słownika pozostają przy `dictionary.write`. Rola tylko
+do odczytu otwiera oba ekrany z paska bocznego, w sekcji **Kanały**.
+
 ## Katalog języków
 
 Zakładka Languages zawiera wszystkie języki ISO 639-1 — 183 kody dwuliterowe — obok dwóch języków

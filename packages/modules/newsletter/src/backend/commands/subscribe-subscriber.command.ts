@@ -179,10 +179,10 @@ export function makeSubscribeSubscriberCommand(
       }
       const grants = plan.consents.grants;
       const consentCodes = grants.map((grant) => grant.code).sort();
-      if (plan.owner.kind === 'customer' && !subscriber.customerAccountId) {
-        // The adoption: nobody owned the subscriber, and an account has verified
-        // the address since. D-187 — the account and the organisation move
-        // together. A subscriber of another account is never moved.
+      if (plan.owner.kind === 'customer' && subscriber.customerAccountId !== plan.owner.customerAccountId) {
+        // The adoption: an account has verified the address since, and nobody
+        // owned the subscriber, or one that had the address before (#3413).
+        // D-187 — the account and the organisation move together.
         em.assign(subscriber, ownerColumns(plan.owner));
       }
       if (

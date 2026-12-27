@@ -214,6 +214,8 @@ const RULE_SCOPED_READ_LEDGER: Readonly<Record<string, number>> = {
   'services/digest-service.ts': 2,
   'services/hierarchy-service.ts': 5,
   'services/maintenance-service.ts': 4,
+  // #502 — `tasks` by Creator, `task_assignees` joined to `tasks`: the pre-filter over each.
+  'services/person-lookup-service.ts': 3,
   'services/priority-service.ts': 2,
   // + `linkRecord`'s id of the link it wrote, keyed by the Task `loadVisible` handed out (186 R-23.5).
   'services/record-link-service.ts': 4,

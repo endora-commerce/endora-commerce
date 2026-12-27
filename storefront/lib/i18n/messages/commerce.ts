@@ -97,6 +97,7 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.notPurchasable': 'no longer available',
     'commerce.cart.dropped.reason.outOfStock': 'out of stock',
     'commerce.cart.dropped.reason.noPriceInCustomerList': 'no price available',
+    'commerce.cart.dropped.reason.compositeProduct': 'it is a set, so add it from its product page',
     'commerce.cart.dropped.reason.removedByConversion': 'skipped during conversion',
     // `specs/170-organization-roles/` — approval follows the member's role, and an approver is
     // anyone holding `carts.approve`, not only the administrator (FR-031, FR-032).
@@ -120,6 +121,8 @@ export const commerce = defineMessages({
       'Your organization has changed. The products in your previous cart cannot be bought there.',
     'commerce.cart.previousOrganization.quote':
       'Your organization has changed. Your previous cart was made from a quote for your previous organization, so it was not moved.',
+    'commerce.cart.previousOrganization.creationNotAllowed':
+      'Your organization has changed. Your role in the new organization does not allow creating a cart, so the products in your previous cart were not moved.',
     'commerce.cart.upsells.heading': 'You might also need',
     'commerce.cart.banner.qrCreated': "We've sent your cart to sales as a new quote request.",
     'commerce.cart.banner.listAdded': 'Saved line to your "{list}" list.',
@@ -305,6 +308,8 @@ export const commerce = defineMessages({
     'commerce.error.CART_PRODUCT_QUOTE_ONLY':
       'This product is sold on request only, so it cannot be added to the cart. Ask for a quote instead.',
     'commerce.error.CART_PRODUCT_UNPRICED': 'This product has no price, so it cannot be added to the cart.',
+    'commerce.error.CART_PRODUCT_COMPOSITE':
+      'This product is a set, so it cannot be added to the cart on its own. Open its product page, choose what it contains and add it there.',
     'commerce.error.CART_QUANTITY_INVALID': 'This quantity cannot be ordered. Change it and try again.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
@@ -478,6 +483,7 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.notPurchasable': 'produkt jest niedostępny',
     'commerce.cart.dropped.reason.outOfStock': 'brak na stanie',
     'commerce.cart.dropped.reason.noPriceInCustomerList': 'brak ceny dla Twojego konta',
+    'commerce.cart.dropped.reason.compositeProduct': 'to zestaw, dodaj go ze strony produktu',
     'commerce.cart.dropped.reason.removedByConversion': 'pominięto podczas konwersji',
     'commerce.cart.approval.pending': 'Twój koszyk oczekuje na akceptację w Twojej organizacji.',
     'commerce.cart.approval.approved': 'Twój koszyk został zaakceptowany i jest gotowy do realizacji.',
@@ -498,6 +504,8 @@ export const commerce = defineMessages({
       'Zmieniła się Twoja organizacja. Produktów z poprzedniego koszyka nie można w niej kupić.',
     'commerce.cart.previousOrganization.quote':
       'Zmieniła się Twoja organizacja. Poprzedni koszyk powstał z oferty dla poprzedniej organizacji, dlatego nie został przeniesiony.',
+    'commerce.cart.previousOrganization.creationNotAllowed':
+      'Zmieniła się Twoja organizacja. Twoja rola w nowej organizacji nie pozwala tworzyć koszyków, dlatego produkty z poprzedniego koszyka nie zostały przeniesione.',
     'commerce.cart.upsells.heading': 'Możesz też potrzebować',
     'commerce.cart.banner.qrCreated': 'Twój koszyk został wysłany do działu sprzedaży jako nowe zapytanie ofertowe.',
     'commerce.cart.banner.listAdded': 'Pozycja została zapisana na liście „{list}”.',
@@ -680,6 +688,8 @@ export const commerce = defineMessages({
     'commerce.error.CART_PRODUCT_QUOTE_ONLY':
       'Ten produkt jest sprzedawany wyłącznie na zapytanie, dlatego nie można dodać go do koszyka. Wyślij zapytanie ofertowe.',
     'commerce.error.CART_PRODUCT_UNPRICED': 'Ten produkt nie ma ceny, dlatego nie można dodać go do koszyka.',
+    'commerce.error.CART_PRODUCT_COMPOSITE':
+      'Ten produkt jest zestawem, dlatego nie można dodać do koszyka jego samego. Otwórz stronę produktu, wybierz zawartość zestawu i dodaj go stamtąd.',
     'commerce.error.CART_QUANTITY_INVALID': 'Tej ilości nie można zamówić. Zmień ją i spróbuj ponownie.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',

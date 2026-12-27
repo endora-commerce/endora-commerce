@@ -29,9 +29,14 @@ const TRAIL_CLASS = 'm-0 mb-[16px] flex list-none flex-wrap gap-[6px] p-0 text-[
  * The band pads itself instead (`app/(content)/[...slug]/page.tsx`).
  */
 const PAINTED_TRAIL_CLASS = 'm-0 mb-0 flex list-none flex-wrap gap-[6px] p-0 text-[12px]';
-const CRUMB_CLASS = "before:mr-[6px] before:text-line-strong before:content-['›'] first:before:hidden";
+/**
+ * A crumb's link is 24px high, the smallest target WCAG 2.2 allows (2.5.8); its text alone is 16px
+ * (issue #3429). The crumb is a flex row, so the separator and the current page stay on one line with it.
+ */
+const LINK_CLASS = 'inline-flex min-h-[24px] items-center';
+const CRUMB_CLASS = "inline-flex min-h-[24px] items-center before:mr-[6px] before:text-line-strong before:content-['›'] first:before:hidden";
 const SCHEME_CRUMB_CLASS =
-  "before:mr-[6px] before:text-[color:var(--cmsb-border,#d9e0e7)] before:content-['›'] first:before:hidden";
+  "inline-flex min-h-[24px] items-center before:mr-[6px] before:text-[color:var(--cmsb-border,#d9e0e7)] before:content-['›'] first:before:hidden";
 const SCHEME_TRAIL_COLOURS =
   'text-[color:var(--cmsb-fg-muted,#64748b)] [&_a]:text-[color:var(--cmsb-fg-muted,#64748b)] [&_a:hover]:text-[color:var(--cmsb-fg,#15202b)]';
 const SCHEME_CURRENT_CLASS = 'text-[color:var(--cmsb-fg,#15202b)]';
@@ -82,7 +87,7 @@ export function Breadcrumbs(props: {
                 {c.label}
               </span>
             ) : c.href !== null ? (
-              <LocalizedLink href={c.href}>{c.label}</LocalizedLink>
+              <LocalizedLink href={c.href} className={LINK_CLASS}>{c.label}</LocalizedLink>
             ) : (
               <span>{c.label}</span>
             )}

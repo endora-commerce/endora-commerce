@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { PriceBookSummary } from '@endora-commerce/contracts';
+import type { PriceBookSummary, SavedListView } from '@endora-commerce/contracts';
 import { expectNoAxeViolations } from '../../helpers/axe';
 import { BOOKS, CATALOG, IDS, PLATFORM_ADMIN, PRICING_READER, summaryOf } from '../../helpers/price-book-fixtures';
 
@@ -36,6 +36,7 @@ const ALL: PriceBookSummary[] = [summaryOf(BOOKS.base), summaryOf(BOOKS.L1), sum
 
 let books: PriceBookSummary[] = ALL;
 let failList = false;
+let views: SavedListView[] = [];
 
 function listAnswer(): unknown {
   return {
@@ -50,6 +51,7 @@ function route(url: string): unknown {
     if (failList) throw new Error('unreachable');
     return listAnswer();
   }
+  if (path === `${B}/list-views`) return { data: views };
   if (path === `${B}/targets/currencies`) return { data: { items: [{ code: 'EUR', exposedByChannels: ['b2b_eu'] }, { code: 'PLN', exposedByChannels: ['b2b_pl'] }] } };
   if (path === `${B}/targets/sales-channels`) return { data: { items: [CATALOG.channel] } };
   if (path === `${B}/targets/customer-groups`) return { data: { items: CATALOG.customerGroups } };
@@ -73,6 +75,7 @@ const listRequests = (): URLSearchParams[] =>
 beforeEach(() => {
   books = ALL;
   failList = false;
+  views = [];
   for (const fn of Object.values(api)) fn.mockReset();
   api.get.mockImplementation(async (url: string) => {
     if (failList && url.split('?')[0] === B) {
@@ -245,6 +248,105 @@ describe('price-book list — filters in the URL', () => {
     await user.click(await screen.findByRole('option', { name: /Beta/ }));
     await waitFor(() => expect(currentParams().get('memberId')).toBe(IDS.orgs.Beta));
     expect(api.get.mock.calls.some(([url]) => (url as string).startsWith(`${B}/targets/organizations?search=Beta`))).toBe(true);
+  });
+});
+
+/**
+ * Issue #408 — the kit's saved views (feature 147). The page owns only the
+ * mapping: *Save view* stores the address's filters; choosing a view replaces
+ * every filter. The control itself is `admin/test/components/SavedViewsControl*.test.tsx`.
+ */
+describe('price-book list — saved views (#408)', () => {
+  const VIEW: SavedListView = {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'Acme drafts',
+    shared: true,
+    ownerAdminUserId: '00000000-0000-4000-8000-0000000000b1',
+    ownedByCaller: false,
+    canModify: false,
+    filters: { search: 'acme', status: 'draft', audienceKind: 'organizations', memberId: IDS.orgs.Acme },
+    sort: null,
+    visibleColumns: null,
+  };
+  const savedViews = async (): Promise<HTMLSelectElement> => {
+    const select = (await screen.findByRole('combobox', { name: 'Saved views' })) as HTMLSelectElement;
+    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(1 + views.length));
+    return select;
+  };
+
+  it('saves the filters in the address, and not the page or a value the list does not take', async () => {
+    const user = userEvent.setup();
+    api.post.mockResolvedValue({ data: { ...VIEW, name: 'PLN sales' } });
+    mountScreen({ path: `/price-lists?type=sale&currency=PLN&status=gone&channelId=${IDS.channel}&page=2`, session: PLATFORM_ADMIN });
+    await table();
+    await user.click(screen.getByRole('button', { name: 'Save view' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save view' });
+    await user.type(within(dialog).getByLabelText('Name'), 'PLN sales{Enter}');
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    const [path, body] = api.post.mock.calls[0] as [string, { name: string; filters: unknown }];
+    expect(path).toBe(`${B}/list-views`);
+    expect(body.name).toBe('PLN sales');
+    expect(body.filters).toEqual({ type: 'sale', currency: 'PLN', channelId: IDS.channel });
+  });
+
+  it('lets the address decide until a view is chosen: a saved view changes nothing on its own', async () => {
+    views = [VIEW];
+    mountScreen({ path: '/price-lists?type=sale', session: PLATFORM_ADMIN });
+    expect((await savedViews()).value).toBe('');
+    expect([...currentParams().entries()]).toEqual([['type', 'sale']]);
+    expect(listRequests().every((asked) => asked.get('type') === 'sale' && asked.get('status') === null)).toBe(true);
+  });
+
+  it('applies a view: every filter replaced, the search box and the page with them', async () => {
+    const user = userEvent.setup();
+    views = [VIEW];
+    mountScreen({ path: '/price-lists?type=sale&search=gold&page=3', session: PLATFORM_ADMIN });
+    await user.selectOptions(await savedViews(), VIEW.id);
+    await waitFor(() => expect(Object.fromEntries(currentParams())).toEqual(VIEW.filters));
+    expect(screen.getByRole('searchbox', { name: 'Search by name' })).toHaveValue('acme');
+    await waitFor(() => expect(listRequests().at(-1)!.get('memberId')).toBe(IDS.orgs.Acme));
+    expect(listRequests().at(-1)!.get('page')).toBe('1');
+  });
+
+  it('applies a view over a search still being typed, which does not come back', async () => {
+    const user = userEvent.setup();
+    views = [{ ...VIEW, filters: { type: 'sale' } }];
+    mountScreen({ path: '/price-lists', session: PLATFORM_ADMIN });
+    const select = await savedViews();
+    await user.type(screen.getByRole('searchbox', { name: 'Search by name' }), 'gold');
+    await user.selectOptions(select, VIEW.id);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(Object.fromEntries(currentParams())).toEqual({ type: 'sale' });
+    expect(screen.getByRole('searchbox', { name: 'Search by name' })).toHaveValue('');
+  });
+
+  it('drops what the list no longer takes from an applied view', async () => {
+    const user = userEvent.setup();
+    views = [
+      {
+        ...VIEW,
+        filters: { type: 'regular', status: 'gone', currency: 'zł', channelId: 'b2b_pl', memberId: IDS.orgs.Acme, colour: 'red', page: '4', search: 7 },
+      },
+    ];
+    mountScreen({ path: '/price-lists', session: PLATFORM_ADMIN });
+    await user.selectOptions(await savedViews(), VIEW.id);
+    await waitFor(() => expect(Object.fromEntries(currentParams())).toEqual({ type: 'regular' }));
+  });
+
+  it('says that the views could not be loaded and still lists the books', async () => {
+    api.get.mockImplementation(async (url: string) => {
+      if (url === `${B}/list-views`) throw await apiError(500, 'INTERNAL', 'The views are away.');
+      return route(url);
+    });
+    mountScreen({ path: '/price-lists', session: PLATFORM_ADMIN });
+    await rowOf('Acme screws');
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+  });
+
+  it('is there for a reader too, who may keep views of their own', async () => {
+    mountScreen({ path: '/price-lists', session: PRICING_READER });
+    await savedViews();
+    expect(screen.getByRole('button', { name: 'Save view' })).toBeInTheDocument();
   });
 });
 

@@ -889,7 +889,12 @@ export const manifest = defineModuleManifest({
           sampleValue: 'Awaiting verification',
           sampleValueKey: 'emails.newOrgRegistration.sample.statusLabel',
         },
-        { key: 'linkPath', label: 'Admin link', sampleValue: '/organizations/…' },
+        {
+          key: 'adminUrl',
+          label: 'Link to the organization in the admin panel (empty when ADMIN_BASE_URL is not set)',
+          sampleValue: 'https://admin.example.com/organizations/…',
+        },
+        { key: 'linkPath', label: 'Path of the organization in the admin panel', sampleValue: '/organizations/…' },
       ],
     },
     // The two moderation outcomes a buyer is told about. Both reached the

@@ -85,6 +85,21 @@ It is switched off on **Transactional emails** in the admin, in the row
 **Shipment created**. A deployment that contributes its own
 `shipmentEmailSender` sends the e-mail itself; the platform then does not.
 
+**Copies for the shop.** The setting **Shipment e-mail recipients** (`shipments.created_email_recipients`,
+for all sales channels or for one) lists up to 10 addresses that get a copy of every shipment e-mail;
+a channel's own list replaces the general one. It is empty until you fill it.
+
+- Each address gets its own message, in the language of the customer's. An entry that is not an
+  address is skipped and logged, and a copy that fails stops no other.
+- The copies go out also when the customer has no e-mail address. Nobody gets one while the e-mail is
+  switched off or for a shipment that opens `pending_manual`.
+- These people see the customer's data that the e-mail holds. Keep links that work without signing in
+  out of its template: the copy has the same content. The template that comes with the platform holds
+  none. A `shipmentEmailSender` of your own is called for the copies too, with `meta.copy` set to
+  `true`; leave such links out of them.
+- The addresses for order confirmations — `orders.confirmation_recipients` and an organization's
+  own list — get confirmations only, never this e-mail.
+
 ## Lifecycle
 
 | Event | Trigger | Effect |

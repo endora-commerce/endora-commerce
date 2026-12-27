@@ -64,6 +64,13 @@ podaje powód.
 - **Płatnicy proponujący opłacanie naszych zamówień** (*Zarządzanie płatnikami*) — zaproszenia od
   płatników, z przyciskami **Przyjmij** i **Odmów**.
 
+Prośba z NIP-em Waszej własnej firmy jest odrzucana od razu.
+
+Gdy płatnik zostanie powiązany z Waszą organizacją, każda inna oczekująca prośba albo zaproszenie
+dla tego samego kupującego i płatnika też przechodzi w stan *Przyjęta*; nie wysyłamy o tym kolejnego
+e-maila. Prośba, która czekała obok powiązania, zanim sklep miał tę regułę, nadal czeka: **Przyjmij**
+odpowiada, że te dwie firmy są już powiązane, a **Odmów** ją zamyka.
+
 Przyjęcie prośby albo zaproszenia tworzy powiązanie po Waszych cenach; zamawianie po cenach płatnika
 ustawia operator sklepu.
 
@@ -78,8 +85,9 @@ dostawy oraz pozwalają pobrać faktury. Nie pokazują adresu dostawy, uwagi ani
 kupującego i nie można takiego zamówienia anulować, zamówić ponownie ani zwrócić — to pozostaje po
 stronie kupującego. Zamówienia nadal są widoczne po odwołaniu powiązania.
 
-Jeśli powiązanie tak stanowi, członkowie z tym uprawnieniem dostają też e-mail, gdy takie zamówienie
-zostanie złożone albo anulowane.
+Członkowie z tym uprawnieniem dostają też e-mail z fakturą, jeśli sklep wysyła faktury e-mailem,
+a jeśli powiązanie tak stanowi, również e-mail, gdy takie zamówienie zostanie złożone albo
+anulowane.
 
 ### Prośby i zaproszenia
 

@@ -1,4 +1,5 @@
 import type { ComparisonDocumentData, DocumentTypeRegistration } from '@endora-commerce/contracts';
+import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { AssetByteFetcher } from '../services/asset-byte-fetcher.js';
 import { imageDataUri, pickOrientation } from '../services/comparison-pdf-shared.js';
 import { comparisonHeaderBlock } from './blocks/header.js';
@@ -22,16 +23,19 @@ export const COMPARISON_DOCUMENT_TYPE = 'comparisons.comparison';
  * `prepareRender` fetches the product images once per PDF — only when the
  * layout places the table — with the same per-render fetcher and 1×1 fallback
  * the fixed renderer uses, so one unavailable image never fails the export
- * (FR-035).
+ * (FR-035). It also reads the words *net* and *gross* from the bundle, so a
+ * translation override reaches them.
  */
 export function createComparisonDocumentType(
   options: {
     readonly fetcher?: () => AssetByteFetcher;
-    /** This module's bundle, for the sample's wording in the preview language (issue #2605). */
+    /** This module's bundle: the sample's wording (issue #2605) and the price words (issue #3195). */
     readonly translate?: SampleTranslate;
   } = {},
 ): DocumentTypeRegistration<ComparisonDocumentData, ComparisonPrepared> {
   const newFetcher = options.fetcher ?? (() => new AssetByteFetcher());
+  const priceWord = async (kind: 'net' | 'gross', language: string): Promise<string> =>
+    options.translate ? options.translate(`pdf.price.${kind}`, messageLanguageOf(language)) : kind;
   return {
     code: COMPARISON_DOCUMENT_TYPE,
     moduleId: 'comparisons',
@@ -56,9 +60,10 @@ export function createComparisonDocumentType(
     }),
     defaultContent: comparisonBuiltInLayout,
     suggestOrientation: (data) => pickOrientation(data.view.products.length),
-    async prepareRender(data, { placedBlocks }) {
+    async prepareRender(data, { placedBlocks, language }) {
       const images = new Map<string, string>();
-      if (placedBlocks !== null && !placedBlocks.has('comparisons.ComparisonTable')) return { images };
+      const priceWords = { net: await priceWord('net', language), gross: await priceWord('gross', language) };
+      if (placedBlocks !== null && !placedBlocks.has('comparisons.ComparisonTable')) return { images, priceWords };
       const fetcher = newFetcher();
       await Promise.all(
         data.view.products.map(async (product) => {
@@ -69,7 +74,7 @@ export function createComparisonDocumentType(
           );
         }),
       );
-      return { images };
+      return { images, priceWords };
     },
     sampleData: (language) => sampleComparisonDataIn(language, options.translate),
   };
