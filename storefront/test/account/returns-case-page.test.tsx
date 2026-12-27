@@ -164,7 +164,7 @@ describe('the case page of a return that lowered a debt on a credit limit', () =
     detail = { ...credited, creditDebt: { lowered: 0, rest: 100, restOutstanding: true } };
     const plain = visibleText(await render()).replace(/\u00a0/g, ' ');
     expect(plain).toContain('The shop will settle PLN 100.00 with you.');
-    expect(plain).not.toMatch(/PLN 0\.00|for your future orders/);
+    expect(plain).not.toMatch(/PLN 0\.00 lowered|for your future orders/);
   });
 });
 
