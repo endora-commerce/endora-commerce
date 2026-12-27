@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { NewsletterSendProvider } from '@endora-commerce/contracts';
 import { NewsletterCampaign } from '../entities/newsletter-campaign.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
+import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
 import { NewsletterSendRecord } from '../entities/newsletter-send-record.entity.js';
 import type { NewsletterAudienceResolver } from './audience-resolver.js';
 import type {
@@ -117,7 +118,8 @@ export class NewsletterCampaignDispatchService {
    * Ends a `sending` campaign once none of its send records is still queued
    * (issue #1394): `sent` when no send failed, `failed` when every send
    * failed, `partially_failed` otherwise. A record that bounced or drew a
-   * complaint was handed to the provider, so it counts as sent here. One
+   * complaint was handed to the provider, so it counts as sent here; one that
+   * was skipped counts as neither. One
    * conditional statement, so the send workers finishing the last records
    * concurrently settle the campaign once and agree on the outcome.
    */
@@ -126,11 +128,11 @@ export class NewsletterCampaignDispatchService {
       `update newsletter_campaigns c
           set status = case
                 when r.failed = 0 then 'sent'
-                when r.failed = r.total then 'failed'
+                when r.failed = r.tried then 'failed'
                 else 'partially_failed'
               end,
               updated_at = now()
-         from (select count(*) as total,
+         from (select count(*) filter (where status <> 'skipped') as tried,
                       count(*) filter (where status = 'failed') as failed,
                       count(*) filter (where status = 'queued') as queued
                  from newsletter_send_records
@@ -142,17 +144,32 @@ export class NewsletterCampaignDispatchService {
     );
   }
 
-  /** Phase 2: render + send one claimed record. Idempotent. */
-  async sendRecord(recordId: string): Promise<'sent' | 'failed' | 'skipped'> {
+  /**
+   * Phase 2: render + send one claimed record. Idempotent. Between the plan and
+   * this e-mail's turn the subscriber may have left the newsletter, so the rule
+   * of the audience is asked again (issue #3436).
+   */
+  async sendRecord(recordId: string, campaignId?: string): Promise<'sent' | 'failed' | 'skipped'> {
     // command-coverage-ignore: campaign send execution — dispatches one send
     // record and stamps its status; delivery bookkeeping.
     const em = this.deps.emFactory();
     const record = await em.findOne(NewsletterSendRecord, { id: recordId });
-    if (!record || !record.campaignId) return 'skipped';
-    if (record.status === 'sent') return 'skipped';
+    if (!record) {
+      // Deleted with its subscriber, and perhaps the last one the campaign waited for.
+      if (campaignId) await this.settleCampaign(em, campaignId);
+      return 'skipped';
+    }
+    if (!record.campaignId) return 'skipped';
+    if (record.status === 'sent' || record.status === 'skipped') return 'skipped';
 
     const campaign = await em.findOneOrFail(NewsletterCampaign, { id: record.campaignId });
-    const subscriber = await em.findOneOrFail(NewsletterSubscriber, { id: record.subscriberId });
+    const subscriber = await em.findOneOrFail(NewsletterSubscriber, { id: record.subscriberId }, { refresh: true });
+    if (subscriber.status !== 'active' || (await em.count(NewsletterSuppression, { email: subscriber.email })) > 0) {
+      record.status = 'skipped';
+      await em.persist(record).flush();
+      await this.settleCampaign(em, campaign.id);
+      return 'skipped';
+    }
     const provider = await this.deps.resolveProvider();
     const sender = await this.deps.resolveSender();
     const unsubscribeUrl = this.deps.links.unsubscribe(
@@ -235,7 +252,7 @@ export class NewsletterCampaignDispatchService {
     const claimedIds = await this.planCampaign(campaignId);
     const result: DispatchResult = { claimed: claimedIds.length, sent: 0, failed: 0 };
     for (const recordId of claimedIds) {
-      const outcome = await this.sendRecord(recordId);
+      const outcome = await this.sendRecord(recordId, campaignId);
       if (outcome === 'sent') result.sent += 1;
       else if (outcome === 'failed') result.failed += 1;
     }

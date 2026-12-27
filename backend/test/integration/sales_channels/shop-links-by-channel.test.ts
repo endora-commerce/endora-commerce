@@ -207,7 +207,7 @@ describe('links to the shop open the shop of their own channel (issue #3206)', (
       { get: async () => 24 } as never,
       new NewsletterTokenHelper('test-newsletter-secret'),
     );
-    const confirm = encodeURIComponent(await optIn.mintConfirmToken(subscriber.id, null));
+    const confirm = encodeURIComponent(optIn.confirmToken({ subscriberId: subscriber.id, signupId: null, language: null, expiresAt: Math.floor(Date.now() / 1000) + 3600 }));
     const unsubscribe = encodeURIComponent(optIn.mintUnsubscribeToken(subscriber.id, 'pl-PL'));
     await setAddress('https://default.example.test');
     try {

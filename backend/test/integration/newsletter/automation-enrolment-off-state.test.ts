@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import {
   setupBackendServer,
@@ -96,7 +96,8 @@ describe('newsletter automation enrolment through the routes, and off (issue #18
     expect((res.json() as { data: { status: string } }).data.status).toBe('pending');
     const subscriber = await h.em().fork().findOneOrFail(NewsletterSubscriber, { email: address });
     expect(await runsOfAutomation()).toEqual([]);
-    const confirm = confirmUrlSentTo(address);
+    // The e-mail goes out after the answer.
+    const confirm = await vi.waitFor(() => confirmUrlSentTo(address), { timeout: 10_000 });
 
     await withModuleOff('newsletter', 'deactivated', async () => {
       const off = await h.app.inject({ method: 'GET', url: confirm });
