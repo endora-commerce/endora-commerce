@@ -46,6 +46,8 @@ export const settlementDecisionSchema = z.strictObject({
    * be marked as paid before the settlement is finished.
    */
   lowersDebt: z.boolean().default(false),
+  /** With `lowersDebt`: what is left to pay out, as the operator confirmed it (issue #3395). */
+  payout: money.optional(),
   /** The settlement's moment, which its documents name and the case is resolved at. */
   decidedAt: z.iso.datetime(),
   /** The shop's zone then: the calendar day on the documents is the first attempt's whatever the setting says now. */

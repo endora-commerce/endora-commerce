@@ -153,6 +153,19 @@ describe('the case page of a return that lowered a debt on a credit limit', () =
     expect(text).toContain(sentence);
     if (rest === 0) expect(text).not.toContain('paid out to you');
   });
+
+  it('promises no credit to an organization without a limit', async () => {
+    const credited = settled('credit', 30);
+    detail = { ...credited, creditDebt: { ...credited.creditDebt!, restOutstanding: true } };
+    const text = visibleText(await render()).replace(/\u00a0/g, ' ');
+    expect(text).toContain('The shop will settle the remaining PLN 30.00 with you.');
+    expect(text).not.toContain('credit for future orders');
+    // Nor when there was no debt to lower.
+    detail = { ...credited, creditDebt: { lowered: 0, rest: 100, restOutstanding: true } };
+    const plain = visibleText(await render()).replace(/\u00a0/g, ' ');
+    expect(plain).toContain('The shop will settle PLN 100.00 with you.');
+    expect(plain).not.toMatch(/PLN 0\.00|for your future orders/);
+  });
 });
 
 describe('how a settled return is shown to its buyer (issue #3284)', () => {

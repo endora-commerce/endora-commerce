@@ -501,6 +501,7 @@ export const manifest = defineModuleManifest({
         variable('debtLowered', 'What lowered the debt of the order on a credit limit', ''),
         variable('payoutAmount', 'What is left of the refund to pay out', ''),
         variable('remainingCredit', 'What is left of the credit for future orders', ''),
+        variable('outstandingCredit', 'Credit no limit was raised by, which the shop settles by hand', ''),
         variable('withheldAmount', 'What was withheld in total', 'PLN 2.00'),
         variable('isReplacement', 'Settled with a replacement ("yes" or empty)', ''),
         variable('isRepair', 'Settled with a repair ("yes" or empty)', ''),

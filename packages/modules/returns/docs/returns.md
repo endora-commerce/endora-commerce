@@ -204,7 +204,9 @@ The shop's own copy (*New return or complaint*) is always in the channel's defau
 - **Settlement** (issue #3284) — settling a case always sends one e-mail that says
   how: the refund or the credit, what lowered a debt on a credit limit and what is
   left to be paid out, a replacement, a repair, or a settlement outside the shop,
-  and what was withheld in total. It replaces the status e-mail of that transition,
+  and what was withheld in total. A credit for an organization without a credit
+  limit is not promised: the e-mail and the buyer's page say that the shop settles
+  it with the customer. It replaces the status e-mail of that transition,
   whether or not the status is marked. It never says that a transfer was made, and
   never carries the internal note. Moving a case to *Resolved* without settling it
   follows the status's mark, as any other move.
@@ -548,7 +550,10 @@ from it only the files that no row of `return_case_attachments` still names.
   owed for the order. Only what the return is worth above that is paid out, or
   raises the limit. The form shows both amounts, offers no payment method when
   nothing is paid out, and never the credit limit itself, and the buyer's page
-  says the same once the case is settled. Money withheld stays owed. While
+  says the same once the case is settled. When the order is paid for between the
+  decision and the payout, nothing moves: the settlement is refused with
+  `RETURN_PAYOUT_MISMATCH` and the operator decides again with the new amounts.
+  Money withheld stays owed. While
   `credit_limits` is switched off, neither resolution is possible: switch it on, or
   mark the order as paid if it was (see *Credit limits*). A corrective
   invoice (`invoices` kind `correction`) is requested for money/credit settlements.
@@ -955,8 +960,9 @@ issued, and the day. Closing the case clears it.
   returns nor its first VAT invoice.
   - It needs the money to have moved: by the platform's record, by the operator's
     statement that an unconfirmed gateway refund was made (`refundMade`), or, where
-    nothing on the platform records the refund, by their statement that they paid it
-    by hand (`refundPaidByHand`).
+    the platform holds no record that it was paid, by their statement that they paid it
+    by hand (`refundPaidByHand`). `payments` then records it as made, so a refund that
+    was waiting to be paid by hand is not paid again. A refused request states nothing.
   - The operator may enter the number and the date of the **document that replaces the
     correction**. The case page shows it, the audit log records it, and nothing more
     is issued for the case (`replaced`). The buyer does not see it.

@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { moneyDifference } from '@endora-commerce/contracts';
+import { creditDebtOf } from '../../domain/credit-debt.js';
 import { Refund } from '../../entities/refund.entity.js';
 import { ReturnCase } from '../../entities/return-case.entity.js';
 import { ReturnCaseComment } from '../../entities/return-case-comment.entity.js';
@@ -42,10 +42,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
               resolutionType: rc.resolutionType,
               currency: rc.currency,
               total: rc.totalRefundAmount,
-              creditDebt:
-                refund?.creditDebtLowered != null
-                  ? { lowered: refund.creditDebtLowered, rest: moneyDifference(refund.amount, refund.creditDebtLowered) }
-                  : null,
+              creditDebt: creditDebtOf(refund),
               withheld: items.flatMap((it) => (it.deductionAmount != null ? [it.deductionAmount] : [])),
             }
           : null,
