@@ -84,6 +84,9 @@ Gate: `catalog:read`.
 - `GET /api/v1/external/catalog/products` — paginated list (`limit` 1–100,
   `cursor`), filters `categorySlug`, `q`, and `changedSince` (ISO 8601).
   Served from PostgreSQL deterministically (`x-search-backend: postgres`).
+  A request with `q` has 5 seconds in the database. One that needs longer
+  answers `500 INTERNAL` without `data` or `pagination`: see
+  *A page that fails* below.
 - `GET /api/v1/external/catalog/products/:idOrSlug` — detail; for bound keys
   includes `priceTiers` (the Organization's quantity-tier ladder: the price at
   each quantity where one of the price books that apply to it starts a tier).
@@ -108,6 +111,15 @@ sync, poll with `changedSince=<last successful sync start>`. Always overlap
 the windows: record the timestamp **before** a sync run starts and pass that
 value on the next run, so updates that land while a run is in flight are never
 skipped. Deduplicate on product id.
+
+### A page that fails
+
+A list ends when a `200` answer has `pagination.cursor: null`, and only then. Any
+`5xx` answer, or none at all, says nothing about the products: wait a few
+seconds and send **the same request with the same `cursor`** again. The cursor
+stays valid. Do not start the walk over, and do not treat the products you have
+not read yet as removed. If a request with `q` keeps failing, narrow it: a longer
+`q`, a `categorySlug` or a `changedSince`.
 
 ## Bulk pricing
 
@@ -347,6 +359,7 @@ retry semantics). Two facts matter for partners:
 | Code | HTTP | Meaning |
 |---|---|---|
 | `UNAUTHORIZED` | 401 | Missing, invalid, revoked, or expired key |
+| `INTERNAL` | 500 | The server could not answer, for a product list with `q` also because it took over 5 seconds. A read may be sent again as it was, after a pause |
 | `API_KEY_OUT_OF_SCOPE` | 403 | Key lacks the required scope (audited) |
 | `API_KEY_NOT_BOUND` | 403 | Bound-only endpoint called with an unbound key |
 | `API_KEY_CHANNEL_MISMATCH` | 403 | Bound key named a foreign sales channel |

@@ -213,6 +213,27 @@ combinations with `productListPageRefusals` from `@endora-commerce/contracts`, u
 the request asked for before the cap of 200. It reads the cached count with
 `ProductCountCache.knownTotalItems`, which never computes one.
 
+### Text search in PostgreSQL {#text-search-in-postgresql}
+
+`GET /api/v1/catalog/products` with a `q` is answered by the search index. PostgreSQL answers it when
+the index cannot be reached, when the Search module is off, with `CATALOG_SEARCH_BACKEND=postgres`,
+and for a request the index cannot answer (`changedSince`, a price range or a price ordering).
+`GET /api/v1/external/catalog/products` always reads PostgreSQL.
+
+In the default ordering and by name, a listing with a `q` runs under the same 5-second statement time
+limit as a numbered page. One that reaches it answers `500 INTERNAL` with no `data` and no
+`pagination`: the list has not ended, and the same request with the same `cursor` may be sent again.
+The reference storefront shows "We could not load this page" with a "Try again" button, not an empty
+listing.
+
+**For engineers.** Inside a category, `gatheredProductsSql`
+(`src/backend/services/gathered-products.sql.ts`) finds the category's products, then the ones the
+filters match, and only then is the channel joined. PostgreSQL cannot estimate how many products a
+text matches, and in one statement it chose to compare every match with every product of the channel.
+The [facet counts](#facet-counts) of a text search and a listing by name are read the same way, without
+a category over the channel's products. A listing in the default order without a category reads the
+products newest first instead, and stops when the page is full.
+
 ### Product count {#product-count}
 
 A storefront that numbers its listing pages needs to know how many pages there are.

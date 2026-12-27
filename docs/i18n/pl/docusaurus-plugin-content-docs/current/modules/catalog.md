@@ -222,6 +222,26 @@ Trasa sprawdza kombinacje przez `productListPageRefusals` z `@endora-commerce/co
 `limit`, o który prosiło żądanie, przed obcięciem do 200. Zapamiętaną liczbę czyta przez
 `ProductCountCache.knownTotalItems`, która nigdy jej nie liczy.
 
+### Wyszukiwanie tekstu w PostgreSQL {#text-search-in-postgresql}
+
+Na `GET /api/v1/catalog/products` z `q` odpowiada indeks wyszukiwania. PostgreSQL odpowiada, gdy indeks
+jest niedostępny, gdy moduł Search jest wyłączony, przy `CATALOG_SEARCH_BACKEND=postgres` oraz na
+żądanie, którego indeks nie obsługuje (`changedSince`, zakres cen albo sortowanie po cenie).
+`GET /api/v1/external/catalog/products` zawsze czyta z PostgreSQL.
+
+W kolejności domyślnej i po nazwie lista z `q` ma ten sam limit czasu zapytania 5 sekund co numerowana
+strona. Lista, która go osiągnie, odpowiada `500 INTERNAL` bez `data` i bez `pagination`: lista się nie
+skończyła, a to samo żądanie z tym samym `cursor` można wysłać ponownie. Referencyjny storefront
+pokazuje „Nie udało się wczytać tej strony” z przyciskiem „Spróbuj ponownie”, a nie pustą listę.
+
+**Dla inżynierów.** W kategorii `gatheredProductsSql`
+(`src/backend/services/gathered-products.sql.ts`) znajduje produkty kategorii, potem te, które pasują
+do filtrów, i dopiero wtedy dołącza kanał. PostgreSQL nie potrafi oszacować, ile produktów pasuje do
+tekstu, i w jednym zapytaniu porównywał każdy pasujący produkt z każdym produktem kanału.
+[Liczby przy filtrach](#facet-counts) dla wyszukiwania tekstu i lista po nazwie są odczytywane tak
+samo, a bez kategorii: z produktów kanału. Lista w kolejności domyślnej bez kategorii czyta zamiast
+tego produkty od najnowszych i kończy, gdy strona jest pełna.
+
 ### Liczba produktów {#product-count}
 
 Storefront, który numeruje strony listy, musi wiedzieć, ile jest stron.
