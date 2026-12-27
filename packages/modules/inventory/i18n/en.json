@@ -85,5 +85,11 @@
   "stockSync.latest.releasedAllocations": "Orders already in the ERP",
   "stockSync.latest.unknown": "Unknown SKUs",
   "stockSync.latest.unknownSkus": "Show {count} unknown SKUs",
-  "stockSync.latest.unknownSkusFirst": "Show the first {shown} of {count} unknown SKUs"
+  "stockSync.latest.unknownSkusFirst": "Show the first {shown} of {count} unknown SKUs",
+  "stockSync.latest.variants.stockLeftElsewhere": "Products now counted per variant whose stock in another warehouse no longer counts: {count}",
+  "stockSync.latest.variants.partialProducts": "Products with a variant missing, whose variant quantities were not used: {count}",
+  "stockSync.latest.variants.variantsNotInRun": "Variants left out, which kept their stock: {count}",
+  "stockSync.latest.variants.ignoredProductQuantities": "Products counted per variant whose own quantity was not used: {count}",
+  "stockSync.latest.variants.switchedToPerVariant": "Products counted per variant from this synchronisation on: {count}",
+  "stockSync.latest.variants.first": "(the first {shown} are listed)"
 }

@@ -180,6 +180,19 @@ export async function registerInventoryAdminRoutes(
     },
   );
 
+  // Issue #3558 — the stock of each variant, for the product's *Inventory* tab.
+  app.get<{ Params: { productId: string } }>(
+    '/api/v1/admin/inventory/products/:productId/variant-levels',
+    { preHandler: requireAdmin('inventory:read') },
+    async (request) => ({
+      data: await stockLevelService.listVariantLevels(
+        request.params.productId,
+        await request.responseLanguage(),
+        await visibleOf(request, '"p"."id"'),
+      ),
+    }),
+  );
+
   // Issue #3558 — the product's own stock serves all its variants again, with the quantities given
   // here. The variants' quantities are set to 0; the audit entry keeps them.
   app.post<{ Params: { productId: string } }>(

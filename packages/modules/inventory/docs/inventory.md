@@ -55,7 +55,7 @@ Admin routes are gated by `inventory:read` (read) / `inventory:write` (write) �
 this module's own codes since 2026-08-29. All 21 used to enforce `orders:read`
 and `catalog:write`; see **Permissions** below.
 
-The table lists all 22 admin sites (21 before the last-synchronisation read of `specs/219-erp-stock-sync/`). It listed ten until 2026-08-29 and omitted
+The table lists every admin site. It listed ten until 2026-08-29 and omitted
 the per-(product, warehouse) threshold write and both foundation
 backward-compatibility routes, which is the kind of gap the four preceding
 permission repairs each found in a module page.
@@ -65,6 +65,7 @@ permission repairs each found in a module page.
 | `GET /api/v1/admin/inventory` | `inventory:read` | Landing KPIs: products tracked, total on-hand, out-of-stock count, low-stock count, per-warehouse totals |
 | `GET /api/v1/admin/inventory/levels` | `inventory:read` | Per-product roster with cumulative on-hand, per-warehouse breakdown, display band |
 | `PUT /api/v1/admin/inventory/levels` | `inventory:write` | Set absolute on-hand for `(productId, warehouseId, variantId?)`; emits `inventory.adjusted.v1` |
+| `GET /api/v1/admin/inventory/products/:productId/variant-levels` | `inventory:read` | The variants of a product with the stock of each in every warehouse, and how the product counts its stock |
 | `POST /api/v1/admin/inventory/products/:productId/share-stock` | `inventory:write` | Return a product to stock shared by its variants, with the quantities given in `levels` |
 | `PUT /api/v1/admin/inventory/warehouse-low-stock-thresholds` | `inventory:write` | Per-(product, warehouse) low-stock thresholds |
 | `GET /api/v1/admin/inventory/low-stock` | `inventory:read` | Products whose cumulative on-hand is at-or-below `lowStockThreshold` |
@@ -148,7 +149,7 @@ A product's variants either **share** the product's stock or **each have their o
 - **Shared**, the default. The quantity set for the product serves every variant. Two variants in one order draw on the same pieces: 3 red and 3 blue are refused when 5 are left.
 - **Per variant.** Each variant uses only its own quantity. A variant without one is out of stock, and the quantity set for the product itself counts nowhere. An order line without a variant, or with a deleted one, finds nothing in stock.
 
-**What changes it.** The first quantity somebody writes for one variant of the product, 0 included, makes the product count per variant, in every warehouse. That is `PUT /api/v1/admin/inventory/levels` with a `variantId`, or a stock file (*Import / Export*) with a `variant_id`; the file's report names each product it did this to. A file stores such products a few at a time, each with all its rows, so orders go on beside a large one. If the database fails part-way, what is stored stays, the report names every row that may not be, and the same file can be sent again: a quantity that is stored already changes nothing. Give every variant its quantity in the same go. A reservation or a backorder never changes it, and neither does deleting a variant: a deleted variant's quantity stops counting, and the product goes on counting per variant. A `variantId` that is not one of the product's variants is refused.
+**What changes it.** The first quantity somebody writes for one variant of the product, 0 included, makes the product count per variant, in every warehouse. That is a quantity applied in the product editor or `PUT /api/v1/admin/inventory/levels` with a `variantId`, a [stock synchronisation](#stock-synchronisation-from-an-erp) that names every variant of the product, or a stock file (*Import / Export*) with a `variant_id`; the file's report names each product it did this to. A file stores such products a few at a time, each with all its rows, so orders go on beside a large one. If the database fails part-way, what is stored stays, the report names every row that may not be, and the same file can be sent again: a quantity that is stored already changes nothing. Give every variant its quantity in the same go. A reservation or a backorder never changes it, and neither does deleting a variant: a deleted variant's quantity stops counting, and the product goes on counting per variant. A `variantId` that is not one of the product's variants is refused.
 
 **Open orders.** When a product begins to count per variant, the open reservations move to the variants they were made for. A variant can then have more reserved than it has in stock. That is the true state: it is shown as it is, and the variant is not for sale until its stock covers the reservations. An order line without a variant stays reserved on the product. A cancellation gives the pieces back where they are reserved at that time.
 
@@ -162,7 +163,7 @@ The quantity stored on the product counted nowhere in the meantime and may be lo
 
 **Alerts.** Both changes compare the total of the product before and after with its low-stock threshold.
 
-The *Inventory* tab of the product editor shows the totals of the variants for such a product and does not take a quantity there. The [stock synchronisation](#stock-synchronisation-from-an-erp) writes the product's own quantity only, so use it for products with shared stock.
+**In the product editor.** The *Inventory* tab of a product with variants has a section **Stock by variant**: one row per variant with its stock, its reservations and a field for a new quantity, for the warehouse chosen above it. While the stock is shared, the first quantity is asked about first: the question says that the product's own quantity stops counting, that a variant without a quantity is out of stock, and how many reserved pieces move to their variants. Once each variant has its own stock, *Stock by warehouse* shows the totals of the variants and takes no quantity, and **Return to shared stock** asks how many pieces the product has in each warehouse, starting from what its variants have together.
 
 ## Per-product flags
 
@@ -230,7 +231,8 @@ its stock is set to 0.
    `{ "items": [ { "sku": "…", "quantity": 12 } ] }`, at most 1000 items per
    batch and 1000 batches. Batches may arrive in any order and in parallel.
    Sending a batch number again replaces that batch, so a retry after a timeout
-   is safe. Each answer lists the SKUs no product holds.
+   is safe. Each answer lists the SKUs no product and no variant
+   holds.
 3. `POST …/stock-syncs/{syncId}/complete` with `{ "batchCount": n }`. In one
    transaction every named product gets its quantity and every other
    product-level stock row of the warehouse gets 0. A repeated completion
@@ -249,9 +251,29 @@ nothing and answers `409 STOCK_SYNC_NOT_OPEN` from then on. Expiry is noticed
 when the run is next touched — there is no timer — and an expired run changes
 nothing whether or not anyone noticed.
 
-**Items.** A SKU matches a product's SKU exactly. An unknown SKU — a variant
-SKU among them — does not fail its batch: it is reported and skipped. A
-negative quantity is stored as 0; a fraction is refused.
+**Items.** A SKU matches the SKU of a product or of a variant exactly. An unknown
+SKU does not fail its batch: it is reported and skipped. A negative quantity is
+stored as 0; a fraction is refused.
+
+**Products with variants.** Send the SKUs of the variants
+to give each its own stock, or the SKU of the product for stock they share.
+
+- **The stock is shared and the run names every variant**: each variant has its
+  own stock from this run on, in every warehouse, and the open reservations move
+  to their variants. A quantity the product had in another warehouse counts no
+  longer, so synchronise that warehouse by variant as well.
+- **The stock is shared and a variant is missing from the run**: the quantities of
+  the variants are not used, because the missing ones would be sold out without
+  anybody saying so. The product keeps its stock, or takes the quantity sent
+  under its own SKU.
+- **The product counts per variant already**: the variants named get their
+  quantity, and the others **keep theirs**. Unlike a product, a variant that is
+  left out is not set to 0, also when the whole product is left out. Send a
+  variant that is sold out with the quantity 0.
+- **The SKU of a product that counts per variant**: its quantity is not used.
+
+The summary names these products and variants in `variantStock`, and the
+Inventory screen shows them with the last synchronisation.
 
 **Orders.** The synchronisation writes `on_hand` only; `reserved` goes on
 deducting orders placed on the platform, so an order awaiting payment stays
@@ -267,10 +289,11 @@ integration handing orders to the ERP records through
 `orderCommandPort.setExternalReference`; until one does, allocations stay until
 cancellation.
 
-**Out of scope.** Variant stock levels are neither written nor zeroed, and the
-quantity it writes for a product that [counts stock per variant](#variant-stock)
-counts nowhere. A
-partial (delta) synchronisation does not exist: every run is the whole stock.
+A reservation is released only where the run set the quantity: one of a variant
+that was left out goes on counting.
+
+**Out of scope.** A partial (delta) synchronisation does not exist: every run is
+the whole stock.
 
 **What is recorded.** A completion that changed a stock level or released an
 allocation writes one audit entry, `stock_sync.complete`, carrying counts and

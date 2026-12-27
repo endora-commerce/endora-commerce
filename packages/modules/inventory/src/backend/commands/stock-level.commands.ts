@@ -38,8 +38,9 @@ export interface StockLevelChange {
   before: number;
   after: number;
   /**
-   * What counted for the whole product before, only on the write that made it count per variant
-   * (issue #3558): the total then changes by more than this row.
+   * What counted for the whole product before (issue #3558), on a write whose total changes by more
+   * than this row: the one that made the product count per variant, and each variant of a stock
+   * synchronisation, where it is what counted when the changes before it had been applied.
    */
   cumulativeBefore?: number;
 }

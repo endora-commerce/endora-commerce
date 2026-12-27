@@ -237,8 +237,8 @@ niezatwierdzona w ciągu 60 minut od rozpoczęcia **wygasa** i już nigdy niczeg
 kolejności i równolegle. Ponowne wysłanie tego samego numeru **zastępuje** tę paczkę, więc ponowienie
 po przekroczeniu czasu jest bezpieczne.
 
-- `sku` musi być dokładnie równe SKU produktu (bez przycinania spacji i bez ujednolicania wielkości
-  liter). Nieznane SKU — w tym SKU wariantu — nie odrzuca paczki: trafia do `unknownSkus` i jest
+- `sku` musi być dokładnie równe SKU produktu albo wariantu (bez przycinania spacji i bez
+  ujednolicania wielkości liter). Nieznane SKU nie odrzuca paczki: trafia do `unknownSkus` i jest
   pomijane.
 - `quantity` to liczba całkowita. Ilość ujemna jest zapisywana jako 0; ułamek daje
   `400 VALIDATION_FAILED`.
@@ -273,15 +273,38 @@ po przekroczeniu czasu jest bezpieczne.
   "sourceSystem": "erp", "startedAt": "…", "expiresAt": "…", "completedAt": "…",
   "receivedBatches": [1, 2, 3, 4, 5],
   "counts": { "received": 4980, "recognised": 4975, "unknown": 5, "changed": 312, "zeroed": 7, "releasedAllocations": 3 },
-  "unknownSkus": ["…"]
+  "unknownSkus": ["…"],
+  "variantStock": {
+    "switchedToPerVariant": { "count": 1, "skus": ["SHIRT"] },
+    "stockLeftElsewhere": { "count": 0, "skus": [] },
+    "partialProducts": { "count": 0, "skus": [] },
+    "variantsNotInRun": { "count": 0, "skus": [] },
+    "ignoredProductQuantities": { "count": 0, "skus": [] }
+  }
 }
 ```
 
 `status` to `open`, `completed`, `superseded` albo `expired`. `received` liczy przyjęte pozycje,
-`recognised` te, którym odpowiada produkt, a `unknown` pozostałe; `unknownSkus` wymienia najwyżej 100
-z nich, rosnąco. `changed` liczy stany wymienionych produktów, których ilość się zmieniła, `zeroed`
+`recognised` te, którym odpowiada produkt albo wariant, a `unknown` pozostałe; `unknownSkus` wymienia najwyżej 100
+z nich, rosnąco. `changed` liczy stany wymienionych produktów i wariantów, których ilość się zmieniła, `zeroed`
 stany pominiętych produktów, które zmieniły się z niezerowych na 0, a `releasedAllocations` zwolnione
 rezerwacje zamówień (niżej); wszystkie trzy wynoszą 0 do chwili zatwierdzenia.
+
+### Produkty z wariantami {#products-with-variants}
+
+Warianty produktu mają wspólny stan albo każdy ma własny. Wyślij SKU produktu, gdy stan jest wspólny,
+a SKU **wszystkich** jego wariantów, aby każdy miał własny. Odpowiedź na zatwierdzenie mówi
+w `variantStock`, co zrobiono; każda lista ma `count` i najwyżej 100 SKU.
+
+| Pole | Co wymienia |
+| --- | --- |
+| `switchedToPerVariant` | Produkty, których stan był wspólny. Synchronizacja wymieniła wszystkie ich warianty, więc od teraz każdy wariant ma własny stan, **w każdym magazynie** |
+| `stockLeftElsewhere` | Te z nich, które miały ilość w innym magazynie. Ta ilość przestała się liczyć; tamten magazyn też synchronizuj według wariantów |
+| `partialProducts` | Produkty ze wspólnym stanem, w których zabrakło wariantu. Ilości wariantów **nie zostały użyte** |
+| `variantsNotInRun` | Pominięte warianty wymienionych produktów, które liczą stan osobno dla każdego wariantu. **Zachowały swoją ilość**: na 0 ustawiane są tylko pominięte produkty, więc wariant, który się wyprzedał, wyślij z ilością 0 |
+| `ignoredProductQuantities` | Produkty, które liczą stan osobno dla każdego wariantu, a zostały wysłane także pod własnym SKU. Ta ilość nie została użyta |
+
+`variantStock` to `null` do chwili zatwierdzenia synchronizacji.
 
 ### Zamówienia {#orders}
 

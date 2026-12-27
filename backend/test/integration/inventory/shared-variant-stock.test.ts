@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, productVariantLevelsResponseSchema, stockSyncSummarySchema, type StockSyncSummary } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
   SEED_ADDRESS_BILLING_ID,
@@ -241,7 +241,11 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
   }
 
   /** A stock synchronisation of the product, ready to complete, by an ERP that already has its orders. */
-  async function stockSync(shirt: Shirt, warehouse: { code: string }, quantity: number) {
+  const stockSync = (shirt: Shirt, warehouse: { code: string }, quantity: number) =>
+    stockSyncOf([{ sku: shirt.sku, quantity }], warehouse, [shirt]);
+
+  /** The same with any items; the ERP has the orders of `shirts`. */
+  async function stockSyncOf(items: Array<{ sku: string; quantity: number }>, warehouse: { code: string }, shirts: readonly Shirt[] = []) {
     const mint = await h.app.inject({
       method: 'POST',
       url: '/api/v1/admin/api-keys',
@@ -258,14 +262,18 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
     });
     expect(started.statusCode, started.body).toBe(201);
     const { syncId } = (started.json() as { data: { syncId: string } }).data;
-    await external('PUT', `${STOCK_SYNCS}/${syncId}/batches/1`, { items: [{ sku: shirt.sku, quantity }] });
+    const staged = await external('PUT', `${STOCK_SYNCS}/${syncId}/batches/1`, { items });
+    expect(staged.statusCode, staged.body).toBe(200);
     // The ERP had the order by the snapshot, so its count is without those pieces.
-    await sql(
-      `insert into order_external_references (id, organization_id, order_id, system, state, created_at, updated_at)
-       select gen_random_uuid(), organization_id, id, 'shared-erp', 'synced', now() - interval '1 hour', now() - interval '1 hour'
-         from orders where id in (select order_id from order_items where product_id = ?)`,
-      [shirt.id],
-    );
+    for (const shirt of shirts) {
+      await sql(
+        `insert into order_external_references (id, organization_id, order_id, system, state, created_at, updated_at)
+         select gen_random_uuid(), organization_id, id, 'shared-erp', 'synced', now() - interval '1 hour', now() - interval '1 hour'
+           from orders where id in (select order_id from order_items where product_id = ?)
+         on conflict do nothing`,
+        [shirt.id],
+      );
+    }
     return { complete: () => external('POST', `${STOCK_SYNCS}/${syncId}/complete`, { batchCount: 1 }) };
   }
 
@@ -563,13 +571,17 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(written.statusCode, written.body).toBe(200);
       expect(done.statusCode, done.body).toBe(200);
       const after = await levels(shirt);
-      expect(after[0]).toEqual({ variant: 'product', on_hand: 8, reserved: 0 });
-      // Released by the one that came first, or moved by the other: what is open is what is reserved.
       const [open] = await sql<{ n: number }>(
         `select coalesce(sum(a.quantity), 0)::int as n from stock_allocations a join order_items oi on oi.id = a.order_item_id
           where oi.product_id = ? and a.released_at is null`,
         [shirt.id],
       );
+      // The synchronisation came first: it wrote the product's quantity and released the reservation.
+      // Or the variant's quantity did: the product's own is used no more, and the reservation moved.
+      expect([
+        { product: { variant: 'product', on_hand: 8, reserved: 0 }, open: 0 },
+        { product: { variant: 'product', on_hand: 10, reserved: 0 }, open: 2 },
+      ]).toContainEqual({ product: after[0], open: open!.n });
       expect(after[1]).toEqual({ variant: 'red', on_hand: 6, reserved: open!.n });
     });
   });
@@ -703,6 +715,215 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       const refused = await upload(`product_sku,variant_id,on_hand\n${shirt.sku},${randomUUID()},2\n`);
       expect(refused.body).toContain('unknown variant_id');
       expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 5, stockMode: 'shared' });
+    });
+  });
+
+  describe('a stock synchronisation that names the variants', () => {
+    /** Runs the synchronisation and answers its summary. */
+    async function synchronise(
+      items: Array<{ sku: string; quantity: number }>,
+      warehouse: { code: string },
+      shirts: readonly Shirt[] = [],
+    ): Promise<StockSyncSummary> {
+      const { complete } = await stockSyncOf(items, warehouse, shirts);
+      const response = await complete();
+      expect(response.statusCode, response.body).toBe(200);
+      return stockSyncSummarySchema.parse((response.json() as { data: unknown }).data);
+    }
+    const none = { count: 0, skus: [] };
+    const nothing = {
+      switchedToPerVariant: none,
+      stockLeftElsewhere: none,
+      partialProducts: none,
+      variantsNotInRun: none,
+      ignoredProductQuantities: none,
+    };
+    const one = (sku: string) => ({ count: 1, skus: [sku] });
+
+    it('gives each variant its own stock when the run names all of them, and ignores the product quantity beside them', async () => {
+      const { warehouse, shirt } = await shelf(9);
+      const other = await createWarehouse();
+      await setStock(shirt, other.id, null, 4);
+      const summary = await synchronise(
+        [{ sku: shirt.sku, quantity: 50 }, { sku: `${shirt.sku}-R`, quantity: 3 }, { sku: `${shirt.sku}-B`, quantity: 0 }],
+        warehouse,
+      );
+      expect(summary).toMatchObject({
+        counts: { received: 3, recognised: 3, unknown: 0, changed: 1 },
+        unknownSkus: [],
+        variantStock: {
+          ...nothing,
+          switchedToPerVariant: one(shirt.sku),
+          stockLeftElsewhere: one(shirt.sku),
+          ignoredProductQuantities: one(shirt.sku),
+        },
+      });
+      expect(await levels(shirt, warehouse.id)).toEqual([
+        { variant: 'product', on_hand: 9, reserved: 0 },
+        { variant: 'red', on_hand: 3, reserved: 0 },
+      ]);
+      expect(await available(shirt, shirt.red, warehouse.id)).toBe(3);
+      expect(await available(shirt, shirt.blue, warehouse.id)).toBe(0);
+      expect(await roster(shirt)).toMatchObject({ stockMode: 'per_variant', cumulativeOnHand: 3 });
+      const [entry] = await sql<{ state_after: { nowCountedPerVariant: unknown } }>(
+        `select state_after from audit_log_entries where action = 'stock_sync.complete' and object_id = ?`,
+        [summary.syncId],
+      );
+      expect(entry!.state_after.nowCountedPerVariant).toEqual([{ productId: shirt.id, movedAllocationIds: [], countedBefore: 13 }]);
+    });
+
+    it('leaves a product with shared stock alone when a variant is missing, and says so', async () => {
+      const { warehouse, shirt } = await shelf(9);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const summary = await synchronise([{ sku: `${shirt.sku}-R`, quantity: 3 }], warehouse, [shirt]);
+      expect(summary).toMatchObject({ counts: { changed: 0, zeroed: 0, releasedAllocations: 0 }, variantStock: { ...nothing, partialProducts: one(shirt.sku) } });
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 9, reserved: 2 }]);
+      expect((await roster(shirt)).stockMode).toBe('shared');
+
+      // Its own quantity in the same run is used, and covers the order.
+      const both = await synchronise([{ sku: shirt.sku, quantity: 7 }, { sku: `${shirt.sku}-R`, quantity: 3 }], warehouse, [shirt]);
+      expect(both).toMatchObject({ counts: { changed: 1, releasedAllocations: 1 }, variantStock: { ...nothing, partialProducts: one(shirt.sku) } });
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 7, reserved: 0 }]);
+    });
+
+    it('changes only the variants it names of a product that counts per variant, and names the others', async () => {
+      const { warehouse, shirt } = await shelf(9);
+      await setStock(shirt, warehouse.id, shirt.red, 5);
+      await setStock(shirt, warehouse.id, shirt.blue, 6);
+      await order(shirt, [{ variantId: shirt.red, quantity: 1 }, { variantId: shirt.blue, quantity: 2 }]);
+      const summary = await synchronise([{ sku: `${shirt.sku}-R`, quantity: 4 }], warehouse, [shirt]);
+      // The order of the red variant is in the new quantity; the blue one still counts in the old.
+      expect(summary).toMatchObject({ counts: { changed: 1, zeroed: 0, releasedAllocations: 1 }, variantStock: { ...nothing, variantsNotInRun: one(`${shirt.sku}-B`) } });
+      expect(await levels(shirt)).toEqual([
+        { variant: 'product', on_hand: 9, reserved: 0 },
+        { variant: 'red', on_hand: 4, reserved: 0 },
+        { variant: 'blue', on_hand: 6, reserved: 2 },
+      ]);
+    });
+
+    it('uses no product quantity once the product counts per variant, and never sets a variant to 0 by itself', async () => {
+      const { warehouse, shirt } = await shelf(9);
+      await setStock(shirt, warehouse.id, shirt.red, 5);
+      expect((await synchronise([{ sku: shirt.sku, quantity: 1 }], warehouse)).variantStock).toEqual({ ...nothing, ignoredProductQuantities: one(shirt.sku) });
+      const elsewhere = await createShirt();
+      await setStock(elsewhere, warehouse.id, null, 1);
+      expect(await synchronise([{ sku: elsewhere.sku, quantity: 2 }], warehouse)).toMatchObject({ counts: { changed: 1, zeroed: 0 }, variantStock: nothing });
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 9, reserved: 0 }, { variant: 'red', on_hand: 5, reserved: 0 }]);
+    });
+
+    it('moves the open reservations when it switches, and releases those the ERP already holds', async () => {
+      const { warehouse, shirt } = await shelf(9);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const items = [{ sku: `${shirt.sku}-R`, quantity: 3 }, { sku: `${shirt.sku}-B`, quantity: 4 }];
+      const second = await createShirt();
+      await setStock(second, warehouse.id, null, 5);
+      await order(second, [{ variantId: second.blue, quantity: 1 }]);
+      const summary = await synchronise(
+        [...items, { sku: `${second.sku}-R`, quantity: 1 }, { sku: `${second.sku}-B`, quantity: 1 }],
+        warehouse,
+        [shirt],
+      );
+      expect(summary.counts.releasedAllocations).toBe(1);
+      expect(await levels(shirt)).toEqual([
+        { variant: 'product', on_hand: 9, reserved: 0 },
+        { variant: 'red', on_hand: 3, reserved: 0 },
+        { variant: 'blue', on_hand: 4, reserved: 0 },
+      ]);
+      expect(await levels(second)).toEqual([
+        { variant: 'product', on_hand: 5, reserved: 0 },
+        { variant: 'red', on_hand: 1, reserved: 0 },
+        { variant: 'blue', on_hand: 1, reserved: 1 },
+      ]);
+    });
+
+    it('waits for a placement under way, whose reservation then moves with the others', async () => {
+      const { warehouse, shirt } = await shelf(9);
+      const { complete } = await stockSyncOf([{ sku: `${shirt.sku}-R`, quantity: 3 }, { sku: `${shirt.sku}-B`, quantity: 4 }], warehouse);
+      await basket(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const letGo = await holdProduct(shirt);
+      const placing = place();
+      await someoneWaits();
+      const completing = complete();
+      await vi.waitFor(
+        async () => {
+          const [waiting] = await sql<{ n: number }>(
+            `select count(*)::int as n from pg_locks where locktype = 'advisory' and classid = 3558 and not granted`,
+          );
+          expect(waiting!.n).toBeGreaterThan(1);
+        },
+        { timeout: 10_000, interval: 25 },
+      );
+      await letGo();
+      const [placed, completed] = await Promise.all([placing, completing]);
+      expect(placed.statusCode, placed.body).toBe(201);
+      expect(completed.statusCode, completed.body).toBe(200);
+      expect(await levels(shirt, warehouse.id)).toEqual([
+        { variant: 'product', on_hand: 9, reserved: 0 },
+        { variant: 'red', on_hand: 3, reserved: 2 },
+        { variant: 'blue', on_hand: 4, reserved: 0 },
+      ]);
+    });
+
+    it('reports the SKU of a variant whose product was deleted as unknown', async () => {
+      const { warehouse, shirt } = await shelf(1);
+      const other = await createShirt();
+      await sql(`update products set deleted_at = now() where id = ?`, [other.id]);
+      const summary = await synchronise([{ sku: shirt.sku, quantity: 1 }, { sku: `${other.sku}-R`, quantity: 1 }], warehouse);
+      expect(summary).toMatchObject({ counts: { recognised: 1, unknown: 1 }, unknownSkus: [`${other.sku}-R`] });
+    });
+
+    it('says once that a product is back, with the total each change found', async () => {
+      const { warehouse, shirt } = await shelf(0);
+      const seen: Array<{ variantId: string | null; before: number; after: number; cumulativeBefore?: number }> = [];
+      const off = h.eventBus.on('inventory.adjusted.v1' as never, ((payload: { productId: string; variantId: string | null; before: number; after: number }) => {
+        if (payload.productId === shirt.id) seen.push(payload);
+      }) as never);
+      await synchronise([{ sku: `${shirt.sku}-R`, quantity: 3 }, { sku: `${shirt.sku}-B`, quantity: 5 }], warehouse);
+      await vi.waitFor(() => expect(seen).toHaveLength(2));
+      await synchronise([{ sku: `${shirt.sku}-R`, quantity: 6 }, { sku: `${shirt.sku}-B`, quantity: 0 }], warehouse);
+      await vi.waitFor(() => expect(seen).toHaveLength(4));
+      (off as unknown as () => void)();
+      const about = (variantId: string) => seen.filter((e) => e.variantId === variantId).map(({ before, after, cumulativeBefore }) => ({ before, after, cumulativeBefore }));
+      expect(about(shirt.blue)).toEqual([
+        { before: 0, after: 5, cumulativeBefore: 0 },
+        { before: 5, after: 0, cumulativeBefore: 11 },
+      ]);
+      expect(about(shirt.red)).toEqual([
+        { before: 0, after: 3, cumulativeBefore: 5 },
+        { before: 3, after: 6, cumulativeBefore: 8 },
+      ]);
+    });
+  });
+
+  describe('the stock of each variant in the admin', () => {
+    const read = (shirt: Shirt, cookies: Record<string, string> = ADMIN) =>
+      h.app.inject({ method: 'GET', url: `/api/v1/admin/inventory/products/${shirt.id}/variant-levels`, cookies });
+
+    it('names each variant, its stock in every warehouse, and the reservations a first quantity would move', async () => {
+      const { warehouse, shirt } = await shelf(9);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const before = await read(shirt);
+      expect(before.statusCode, before.body).toBe(200);
+      const parsed = productVariantLevelsResponseSchema.parse(before.json()).data;
+      expect(parsed).toMatchObject({ productId: shirt.id, stockMode: 'shared', movableReserved: 2 });
+      expect(parsed.variants.map(({ variantId, sku, levels: own }) => ({ variantId, sku, own }))).toEqual([
+        { variantId: shirt.blue, sku: `${shirt.sku}-B`, own: [] },
+        { variantId: shirt.red, sku: `${shirt.sku}-R`, own: [] },
+      ]);
+      await setStock(shirt, warehouse.id, shirt.blue, 4);
+      const after = productVariantLevelsResponseSchema.parse((await read(shirt)).json()).data;
+      expect(after).toMatchObject({ stockMode: 'per_variant', movableReserved: 0 });
+      expect(after.variants.map((variant) => variant.levels)).toEqual([
+        [{ warehouseId: warehouse.id, onHand: 4, reserved: 0 }],
+        [{ warehouseId: warehouse.id, onHand: 0, reserved: 2 }],
+      ]);
+    });
+
+    it('is refused to a customer and unknown for a product that does not exist', async () => {
+      const shirt = await createShirt();
+      expect((await read(shirt, CUSTOMER)).statusCode).toBeGreaterThanOrEqual(401);
+      expect((await read({ ...shirt, id: randomUUID() })).statusCode).toBe(404);
+      expect((await read({ ...shirt, id: 'nonsense' })).statusCode).toBe(404);
     });
   });
 

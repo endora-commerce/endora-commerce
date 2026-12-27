@@ -230,13 +230,13 @@ export class LowStockAlertService {
    * One e-mail listing the products a stock synchronisation or a stock file (`runId`)
    * took to their low-stock threshold or below it; none when there is no such product.
    *
-   * `changes` are the levels the run changed. A run writes one level per
-   * product, the product's own in the run's warehouse, so a change's delta is
-   * the product's whole delta.
+   * `changes` has one entry per product, whose delta is the product's whole
+   * delta: the change of its own levels in the run or, with
+   * `ofVariants`, of the total of its variants (issue #3558).
    */
   async sendDigest(
     runId: string,
-    changes: readonly { productId: string; before: number; after: number }[],
+    changes: readonly { productId: string; before: number; after: number; ofVariants?: true }[],
   ): Promise<void> {
     // Only a decrease can cross.
     const lowered = changes.filter((change) => change.after < change.before);
@@ -293,12 +293,13 @@ export class LowStockAlertService {
 
   /** The products among `changes` whose cumulative on-hand crossed their threshold downwards. */
   private async crossedBy(
-    changes: readonly { productId: string; before: number; after: number }[],
+    changes: readonly { productId: string; before: number; after: number; ofVariants?: true }[],
   ): Promise<LowStockSummaryRow[]> {
-    // The changes are of products' own rows, which do not count once a product counts per variant.
+    // A change of a product's own row does not count once the product counts per variant.
     const perVariant = await perVariantProducts(this.emFactory(), changes.map((change) => change.productId));
-    const products = (await this.catalogProducts.findByIds(changes.map((change) => change.productId))).filter(
-      (product) => product.manageStock && product.lowStockThreshold !== null && !perVariant.has(product.id),
+    const counting = changes.filter((change) => perVariant.has(change.productId) === (change.ofVariants === true));
+    const products = (await this.catalogProducts.findByIds(counting.map((change) => change.productId))).filter(
+      (product) => product.manageStock && product.lowStockThreshold !== null,
     );
     if (products.length === 0) return [];
     const sums = (await this.emFactory().execute(
@@ -307,7 +308,7 @@ export class LowStockAlertService {
       [JSON.stringify(products.map((product) => product.id))],
     )) as Array<{ product_id: string; on_hand: string | null }>;
     const onHandById = new Map(sums.map((row) => [row.product_id, Number(row.on_hand ?? 0)]));
-    const deltaById = new Map(changes.map((change) => [change.productId, change.after - change.before]));
+    const deltaById = new Map(counting.map((change) => [change.productId, change.after - change.before]));
     return products.flatMap((product) => {
       const threshold = product.lowStockThreshold!;
       const cumulativeAfter = onHandById.get(product.id) ?? 0;

@@ -85,5 +85,11 @@
   "stockSync.latest.releasedAllocations": "Zamówienia już w ERP",
   "stockSync.latest.unknown": "Nieznane SKU",
   "stockSync.latest.unknownSkus": "Pokaż nieznane SKU ({count})",
-  "stockSync.latest.unknownSkusFirst": "Pokaż pierwsze {shown} z {count} nieznanych SKU"
+  "stockSync.latest.unknownSkusFirst": "Pokaż pierwsze {shown} z {count} nieznanych SKU",
+  "stockSync.latest.variants.stockLeftElsewhere": "Produkty liczone teraz osobno dla wariantów, których stan w innym magazynie przestał się liczyć: {count}",
+  "stockSync.latest.variants.partialProducts": "Produkty z brakującym wariantem, dla których ilości wariantów nie użyto: {count}",
+  "stockSync.latest.variants.variantsNotInRun": "Pominięte warianty, które zachowały swój stan: {count}",
+  "stockSync.latest.variants.ignoredProductQuantities": "Produkty liczone osobno dla wariantów, których własnej ilości nie użyto: {count}",
+  "stockSync.latest.variants.switchedToPerVariant": "Produkty liczone osobno dla wariantów od tej synchronizacji: {count}",
+  "stockSync.latest.variants.first": "(lista zawiera pierwsze {shown})"
 }

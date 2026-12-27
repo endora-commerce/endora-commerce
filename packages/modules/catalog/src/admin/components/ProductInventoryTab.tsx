@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
 import type {
   FulfilmentStrategy,
   GlobalOnlyProductFields,
@@ -12,7 +11,6 @@ import { FulfilmentStrategyPicker, ImmediateBadge } from '@endora-commerce/admin
 import type { FulfilmentStrategyValue } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
-  Button,
   EditorSection,
   InlineStatus,
   Input,
@@ -28,6 +26,8 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { useProductEditor } from './editor/editor-context.js';
+import { ProductVariantStockSection } from './ProductVariantStockSection.js';
+import { RowApplyButton } from './RowApplyButton.js';
 
 /**
  * Read one setting by code (feature 091, P6).
@@ -189,6 +189,20 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  /** The figures again after a variant's stock changed; what is typed in the other rows stays. */
+  const refreshFigures = useCallback(async (): Promise<void> => {
+    try {
+      const roster = await apiClient.get<RosterResponse>(`/api/v1/admin/inventory/levels?productId=${productId}`);
+      const row = roster.items[0];
+      const onHand = new Map((row?.perWarehouse ?? []).map((pw) => [pw.warehouseId, pw.onHand]));
+      setPerVariant(row?.stockMode === 'per_variant');
+      setPerWarehouse(onHand);
+      setDraft((previous) => new Map([...previous.keys()].map((id) => [id, String(onHand.get(id) ?? 0)])));
+    } catch {
+      setError(LOAD_FAILED);
+    }
+  }, [productId]);
 
   const totalOnHand = useMemo(() => {
     let s = 0;
@@ -472,43 +486,15 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
           </TableBody>
         </Table>
       </EditorSection>
+      {saved?.type === 'configurable' ? (
+        <ProductVariantStockSection
+          productId={productId}
+          warehouses={warehouses}
+          productOnHand={totalOnHand}
+          editable={editable}
+          onChanged={(): void => void refreshFigures()}
+        />
+      ) : null}
     </>
-  );
-}
-
-/**
- * A per-warehouse row's immediate write. `outline`, never filled: the editor's one
- * Save is the page's only primary (DS-07, #1441). Its visible word stays "Apply"
- * while the write is in flight — a spinner and `aria-busy` say busy — so the
- * accessible name, which adds the warehouse, keeps containing the visible label
- * (WCAG 2.5.3) and the row does not reflow. Disabled while busy (no double write,
- * Doherty) and while the draft equals what is stored (nothing to apply).
- */
-function RowApplyButton({
-  label,
-  text,
-  busy,
-  disabled,
-  onApply,
-}: {
-  label: string;
-  text: string;
-  busy: boolean;
-  disabled: boolean;
-  onApply: () => void;
-}): ReactNode {
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      aria-label={label}
-      aria-busy={busy ? true : undefined}
-      disabled={busy || disabled}
-      onClick={onApply}
-    >
-      {busy ? <Loader2 aria-hidden="true" className="motion-safe:animate-spin" /> : null}
-      {text}
-    </Button>
   );
 }
