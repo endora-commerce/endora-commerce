@@ -95,6 +95,14 @@ działają w każdym języku włączonym na ekranie Języki: obowiązuje brzmien
 zapytań ofertowych na ekranie Tłumaczenia, w kanale sprzedaży oferty, a to, czego nie
 przetłumaczono, uzupełnia angielski.
 
+**Angielskie teksty z wcześniejszej wersji.** Do wersji 0.117.0 edytor wpisywał
+w pola etykiet i w stopkę nowego bloku faktury teksty angielskie, a wypełnione
+pole jest drukowane bez zmian. Jeśli otwarty szablon zawiera takie teksty,
+komunikat nad obszarem roboczym podaje ich liczbę. Przycisk **Wyczyść angielskie
+teksty** opróżnia tylko te pola: tekst, który czymkolwiek różni się od dawnego,
+zostaje. Zmiana jest widoczna w obszarze roboczym, można ją cofnąć jednym
+krokiem i do chwili zapisu nic nie jest zachowywane.
+
 **Zapis** jest odrzucany, jeśli ktoś inny zapisał szablon po jego otwarciu; wczytaj go ponownie, aby
 zobaczyć zmiany. Blok, którego moduł jest wyłączony, zostaje w szablonie, jest pokazywany jako
 zastępczy i nie jest drukowany.
