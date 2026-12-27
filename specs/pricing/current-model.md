@@ -271,9 +271,18 @@ card, with a cursor. Held for every buyer under every preset by `price-surface-i
 a page whose display mode for the viewer is `gross_only`, and net ones otherwise. The surface stays
 net. Each VAT rate among the product types becomes one condition with `amountRange.grossAtRate`: the
 net bounds that hold every such gross (`netRangeOfGrossUnitRange`) narrow the read through the index,
-and the gross, rounded as `grossUnitPriceHalfUp` rounds it for the card, decides. The price sort reads
-the net bounds that hold the matches of every rate and drops the rest by each product's own, so at
-several rates a page can be short. Held against the cards by `price-range-displayed.test.ts`.
+and the gross, rounded as `grossUnitPriceHalfUp` rounds it for the card, decides. Held against the cards
+by `price-range-displayed.test.ts`.
+
+**A sort over the displayed prices** (issue #3438) orders by gross on the same terms, when the product
+types have more than one rate; with one rate the net order is the gross order. `price_profile_prices`
+stores the product's type. One rate keeps the net order, so a page reads each type by itself at its
+rate, each with its own bounds of the range, and merges by the exact `net × (1 + rate)`, then the product id
+(`gross-order.ts`). The cursor carries that gross; a cursor without it goes on in net order to the
+end of its walk. Net order also stands in while a served surface has rows without a type
+(`price_profiles.product_types_stored`), as after the upgrade until the worker has rebuilt it. Net
+bounds that hold the matches of every rate are read only then, so only then can a range page be short.
+Held against the cards by `price-sort-displayed.test.ts`.
 
 Measured in
 `backend/test/perf/price_lists/price-surface.bench.ts` and `read-paths-and-performance.md` §7.

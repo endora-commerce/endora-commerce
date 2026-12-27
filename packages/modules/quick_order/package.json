@@ -66,6 +66,7 @@
     "ioredis": "^5",
     "lucide-react": "^1",
     "react": "^19",
+    "react-router-dom": "^7",
     "zod": "^4"
   },
   "peerDependenciesMeta": {
@@ -76,6 +77,9 @@
       "optional": true
     },
     "react": {
+      "optional": true
+    },
+    "react-router-dom": {
       "optional": true
     }
   },
@@ -95,6 +99,7 @@
     "ioredis": "^5.10.1",
     "lucide-react": "^1.95.0",
     "react": "^19.3.1",
+    "react-router-dom": "^7.18.8",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12",
     "zod": "^4.6.7"

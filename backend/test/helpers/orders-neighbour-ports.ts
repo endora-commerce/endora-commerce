@@ -55,7 +55,6 @@ import { createCartReadPort } from '../../../packages/modules/carts/dist/backend
 // which takes every test file in the process with it. `dist` is the same module
 // instance the composed platform holds, so there is one class and the assertions
 // below are about the entity the ORM knows.
-import { InvoicePlacementApplyService } from '../../../packages/modules/invoices/dist/backend/services/invoice-placement-apply-port.js';
 import { PaymentPlacementApplyService } from '../../../packages/modules/payments/src/backend/services/payment-placement-apply-port.js';
 import type { OrderServiceNeighbourPorts } from '../../../packages/modules/orders/src/backend/services/order-service.js';
 import type { BackendServerHandle } from './test-server.js';
@@ -175,10 +174,6 @@ export function orderServiceNeighbours(
     organizationRestriction: new OrganizationRestrictionService(emFactory),
     cartPlacementApply,
     cartRead: createCartReadPort(emFactory, cartPlacementApply),
-    // An accessor, because `invoices` is switchable. A rig that wants the
-    // degrade returns `null` from it — the same shape `inventory` has below,
-    // and the same reason.
-    invoicePlacementApply: () => new InvoicePlacementApplyService(),
     // Asked only by the confirmation e-mail of an order paid by transfer; `null` is `invoices` off.
     orderTransferDetails: () => null,
     // An accessor, because `quote_requests` is switchable. `null` is the

@@ -83,7 +83,8 @@ const NO_PAYER: PayerNotice = { recipients: [], orderPagePath: '' };
 const PAYER_NOT_SENT = "[invoices] the payer's invoice e-mail was not sent";
 
 /**
- * Dispatches the `invoice_issued` transactional email (feature 047, US5).
+ * Dispatches the `invoice_issued` transactional email (feature 047, US5), or `proforma_issued`
+ * for a proforma, which is no invoice (issue #3459).
  * Builds template variables, optionally attaches the rendered PDF (attachment
  * mode) or supplies a storefront download link (link mode), and sends through
  * the transactional_emails sender. Idempotent on `messageId`.
@@ -136,13 +137,15 @@ export class InvoiceEmailDispatcher {
       const pageUrl = (path: string): string =>
         baseUrl ? `${baseUrl.replace(/\/$/, '')}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}` : '';
 
-      const variablesFor = (downloadUrl: string): Record<string, unknown> => ({
-        invoice: {
-          number: detail.number,
-          total: detail.grossTotal.toFixed(2),
-          currency: detail.currency,
-          downloadUrl,
-        },
+      const proforma = detail.kind === 'proforma';
+      const code = proforma ? 'proforma_issued' : 'invoice_issued';
+      const document = {
+        number: detail.number,
+        total: detail.grossTotal.toFixed(2),
+        currency: detail.currency,
+      };
+      const variablesFor = (url: string): Record<string, unknown> => ({
+        ...(proforma ? { proforma: { ...document, orderUrl: url } } : { invoice: { ...document, downloadUrl: url } }),
         order: { businessId: order.businessId },
       });
 
@@ -150,17 +153,17 @@ export class InvoiceEmailDispatcher {
         mode === 'attachment'
           ? [
               {
-                filename: `invoice-${detail.number.replace(/\W+/g, '_')}.pdf`,
+                filename: `${proforma ? 'proforma' : 'invoice'}-${detail.number.replace(/\W+/g, '_')}.pdf`,
                 content: await renderInvoicePdf(this.deps.documents, detail),
                 contentType: 'application/pdf',
               },
             ]
           : undefined;
 
-      const messageId = opts.messageId ?? `invoice_issued:${detail.id}`;
+      const messageId = opts.messageId ?? `${code}:${detail.id}`;
       const send = (recipient: string, id: string, downloadUrl: string) =>
         sender.send({
-          code: 'invoice_issued',
+          code,
           salesChannelId: channelId,
           language,
           to: recipient,
@@ -171,7 +174,7 @@ export class InvoiceEmailDispatcher {
           // only by the recipient: "was invoice FV 1/2026 delivered" is the
           // support question this whole record exists to answer.
           document: { type: 'invoice', id: detail.id },
-          meta: { kind: 'invoice_issued', invoiceId: detail.id, orderId: detail.orderId },
+          meta: { kind: code, invoiceId: detail.id, orderId: detail.orderId },
         });
 
       for (const person of payer.recipients) {

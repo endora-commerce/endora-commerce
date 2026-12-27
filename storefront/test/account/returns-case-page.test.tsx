@@ -114,6 +114,13 @@ describe('the case page of a complaint without an order (R-3)', () => {
     expect(visibleText(await render({ submitted: '1' }))).not.toContain('A confirmation is on its way');
   });
 
+  it('says that a complaint sent again had been filed before, not that it was received now (#3547)', async () => {
+    const text = visibleText(await render({ submitted: 'already' }));
+    expect(text).toContain('We already had your complaint #3F9A21C0, so we didn’t file it a second time.');
+    expect(text).not.toContain('We’ve received your complaint');
+    expect(text).not.toContain('A confirmation is on its way');
+  });
+
   it('renders the over-30 MB refusal in English and Polish (D-9)', async () => {
     const { tooLargeSentence } = await import('../../lib/returns/attachments');
     expect(tooLargeSentence('en-US')).toBe(

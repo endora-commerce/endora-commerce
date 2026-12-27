@@ -290,6 +290,19 @@ export const manifest = defineModuleManifest({
         { key: 'invoice.downloadUrl', label: 'Download link', sampleValue: 'https://shop.example.com/orders/…' },
       ],
     },
+    // Issue #3459 — a proforma is a request for payment and has a template of its own.
+    {
+      code: 'proforma_issued',
+      name: 'Proforma issued',
+      group: 'invoices',
+      variables: [
+        { key: 'proforma.number', label: 'Proforma number', sampleValue: 'PF 26/2026' },
+        { key: 'proforma.total', label: 'Proforma total', sampleValue: '6648.15' },
+        { key: 'proforma.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'proforma.orderUrl', label: 'Order page link', sampleValue: 'https://shop.example.com/orders/…' },
+      ],
+    },
   ],
   permissions: [
     // Issue #177 (advisory, D-175) — the list filters by organization with the
@@ -401,6 +414,10 @@ export const manifest = defineModuleManifest({
     // Issue #2903 — the same service refuses a note asked again for a case
     // with other amounts than the note issued for it states. No token.
     { code: 'DEBIT_NOTE_AMOUNT_CHANGED' },
+    // Issue #3448 — `invoice-service.ts` refuses a second proforma, naming the
+    // issued one's number, and a proforma for a cancelled order. No token.
+    { code: 'PROFORMA_ALREADY_ISSUED' },
+    { code: 'PROFORMA_ORDER_CANCELLED' },
   ],
   actions: [
     {

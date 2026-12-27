@@ -187,14 +187,52 @@ sesji.
   zostawia poprzedni podgląd bez zmian.
 - **Budowanie obejmuje najwyżej 200 pozycji.** Gdy podgląd ma więcej niż 200 rozpoznanych pozycji
   (odrzucone wiersze nie są budowane i się nie liczą), sklep informuje o tym nad przyciskami i
-  wyłącza *Dodaj wszystko do koszyka* oraz *Wyślij jako zapytanie ofertowe*, dopóki kupujący nie
-  usunie części pozycji albo nie podzieli pliku. Odmowa `too_many_items` przy budowaniu zostaje jako
-  zabezpieczenie.
+  wyłącza *Wyślij jako zapytanie ofertowe*, dopóki kupujący nie usunie części pozycji albo nie
+  podzieli pliku. Odmowa `too_many_items` przy budowaniu zostaje jako zabezpieczenie.
+- **Powyżej 200 pozycji koszyk buduje się partiami** (zgłoszenie #943). Kupujący, który może
+  budować koszyk, dostaje *Dodaj kolejne pozycje do koszyka (200)* zamiast *Dodaj wszystko do
+  koszyka*, na stronie i na pasku akcji w widoku mobilnym. Partia wysyła pierwsze 200 rozpoznanych
+  pozycji w kolejności podglądu, pomijając pozycje, które mają już werdykt (`notAdded`) z
+  wcześniejszego budowania: ponowne wysłanie tylko powtórzyłoby werdykt. Potem podgląd zawiera
+  pozycje, których partia nie dodała, każdą zachowaną tak jak po każdym częściowym budowaniu
+  (poniżej), a za nimi wszystkie pozycje, których partia nie wysłała. Odrzucone wiersze importu
+  także zostają. Komunikat o stanie, na który przechodzi fokus, podaje, ile pozycji dodano i ile
+  zostało na liście, oraz wymienia każdą pozycję, której ta partia nie dodała, z powodem. Nigdy nie
+  wymienia odrzuconych wierszy importu ani pozycji pominiętej przez wcześniejszą partię: podgląd
+  zapisuje wiersze pliku, którym partia wydała werdykt (`stepVerdictLines`), a każdy inny zapis
+  podglądu je usuwa. Tak jak po ostatnim budowaniu lista obejmuje najwyżej liczbę podaną w adresie, a
+  *+N więcej* liczy pozycje, których nie da się nazwać. Gdy zostanie
+  200 pozycji lub mniej, wraca *Dodaj wszystko do koszyka* i buduje resztę. Kupujący, który może
+  tylko wysyłać zapytania ofertowe, widzi komunikat i nie dostaje partii. Ekran *Szybkie zamówienie
+  w imieniu klienta* w panelu administracyjnym działa tak samo: powyżej 200 pozycji *Dodaj kolejne
+  pozycje do koszyka (200)* zastępuje *Zbuduj koszyk*, ekran podaje, ile pozycji zostało, i wymienia
+  pozycje, których ta partia nie dodała, a *Zbuduj zapytanie ofertowe* jest wyłączone z komunikatem.
+  Gdy każda pozostała pozycja została pominięta przez wcześniejszą partię, *Zbuduj koszyk* jest
+  wyłączone, a komunikat każe poprawić plik i zaimportować go ponownie.
+- **Odpowiedź, która nie dotarła** (zgłoszenie #943). Gdy odpowiedź na budowanie koszyka nie dotrze
+  (błąd sieci, przekroczony czas, odpowiedź, której nie da się odczytać, albo kod 5xx inny niż
+  `MODULE_DISABLED`), pozycje mogą już być w koszyku, a lista zostaje bez zmian, więc ponowna próba
+  dodałaby je drugi raz. Sklep mówi, że pozycje mogą już być w koszyku, i podaje odnośnik do niego,
+  zanim kupujący doda je ponownie (`problem=build_unknown`). Ekran w imieniu klienta mówi to samo
+  słowami operatora, z odnośnikiem do koszyka klienta, który zwróciło wcześniejsze budowanie, a w
+  przeciwnym razie do listy koszyków, dla operatora z uprawnieniem `carts:read`. Czysta odmowa
+  wygląda jak dotąd. Dwa budowania wysłane w tej samej chwili z dwóch kart nie są wstrzymywane.
+- **Pełny koszyk nie kończy listy** (zgłoszenie #943). Koszyk mieści najwyżej 200 różnych produktów
+  i odmawia każdego kolejnego z kodem `CART_LINE_CAP_EXCEEDED`. Taka pozycja nie dostaje werdyktu:
+  zostaje na liście jako pozycja jeszcze niewysłana, nie jest wymieniana wśród niedodanych, a
+  następna partia albo *Dodaj wszystko do koszyka* wysyła ją ponownie. Gdy w koszyku jest już 50
+  produktów, partia dodaje 150, a pozostałe 50 czeka. Pozycja produktu, który już jest w koszyku,
+  nadal trafia do koszyka, a jej ilość się sumuje. Komunikat o stanie raz mówi, że koszyk jest pełny
+  (należy złożyć zamówienie lub wysłać zapytanie ofertowe, a potem dodać kolejne pozycje), zawiera
+  odnośnik do koszyka i podaje, że lista jest przechowywana przez 60 minut od ostatniej zmiany; adres
+  zawiera liczbę takich pozycji jako `full`. Ekran w imieniu klienta mówi to samo słowami operatora,
+  z odnośnikiem do koszyka klienta dla operatora z uprawnieniem `carts:read`.
 - Podgląd wygasa **godzinę po ostatnim zapisie**. Odczyt tego czasu nie wydłuża. Wygasły podgląd
   odczytuje się jako `null`, a sklep prosi kupującego, by ponownie wkleił listę albo przesłał plik.
 - Po budowaniu koszyka, które nie dodało wszystkich pozycji, sklep zachowuje dokładnie te pozycje,
   których nie dodano, dopasowane do `rejected[]` po `index`, każdą tam, gdzie kupujący może coś z nią
-  zrobić. Pozycja `below_minimum` lub `refused` zostaje wśród rozpoznanych z werdyktem (`notAdded`),
+  zrobić. Pozycja `below_minimum` albo `refused` z kodem innym niż `CART_LINE_CAP_EXCEEDED` zostaje
+  wśród rozpoznanych z werdyktem (`notAdded`),
   więc kupujący może zmienić jej ilość, usunąć ją albo wysłać jako zapytanie ofertowe. Pozycja
   `product_not_found` przechodzi do odrzuconych wierszy i brzmi *Nie znaleziono produktu*, tak jak
   nieznany SKU przy imporcie. Dodane pozycje są usuwane, więc ponowne budowanie nigdy nie wysyła ich

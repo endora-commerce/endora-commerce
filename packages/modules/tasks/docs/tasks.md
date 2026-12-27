@@ -135,7 +135,7 @@ tags. *Create task* publishes it; *Save as draft* keeps it to yourself.
 anyone else already chosen off, and says whom. A task created here belongs to no
 record: a task of a project is added on the project's *Tasks* tab, into one of
 its stages. Started from a record's *Tasks* panel, the task is linked to that
-record, and *Back* returns to that record; once the task is created you are back
+record, which the form names if you may see it, and *Back* returns to that record; once the task is created you are back
 on the record, whose *Tasks* panel says which task was created and lists it (a
 draft opens instead, to be finished).
 Started from a task's *Add sub-task*, it is that task's sub-task.
@@ -394,7 +394,8 @@ are unique whatever their letter case, up to 64 characters. Deleting a tag asks
 for confirmation and removes it from every task that carries it; the deletion is
 recorded once, on the tag, with how many tasks carried it.
 
-**General** (`/tasks/settings/general`). The **time zone** in which
+**General** (`/tasks/settings/general`). The **time zone**, found by any part
+of its name (*new york*, *warsaw*), in which
 Tasks counts "today": when a task with a due date alone becomes overdue, when a
 reminder before such a date fires, and the hour of the daily digest.
 Changing it moves what was counted in the old zone within a minute or two: a

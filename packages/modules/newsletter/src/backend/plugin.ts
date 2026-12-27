@@ -43,13 +43,14 @@ import {
   type CredentialResolvePort,
 } from './services/provider/provider-registry.js';
 import {
+  campaignPlanJobs,
   createCampaignPlanQueue,
   createSendQueue,
-  queueSend,
   createAutomationStepQueue,
   createAutomationResumeQueue,
   requeueAutomationStep,
   scheduleAutomationRepair,
+  scheduleCampaignRepair,
   createCampaignPlanWorker,
   createSendWorker,
   createAutomationStepWorker,
@@ -307,15 +308,17 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
 
   const self = new NewsletterSelfService(options.emFactory, subscribers, options.accountLinks, options.customerAccounts);
 
+  // The kernel's published channel entity, as `delivery_methods` reads it: an
+  // inactive channel is a channel, and a consent may be bound to one.
+  const channelExists = async (salesChannelId: string): Promise<boolean> =>
+    (await options.emFactory().count(SalesChannel, { id: salesChannelId })) > 0;
+
   const consentDefinitions = new NewsletterConsentDefinitionService({
     emFactory: options.emFactory,
     commandBus: options.commandBus,
     membership: options.consents.membership,
     languages: options.consents.languages,
-    // The kernel's published channel entity, as `delivery_methods` reads it: an
-    // inactive channel is a channel, and a consent may be bound to one.
-    channelExists: async (salesChannelId) =>
-      (await options.emFactory().count(SalesChannel, { id: salesChannelId })) > 0,
+    channelExists,
     revalidate: (tags) => options.consents.revalidateStorefront([...tags]),
   });
 
@@ -331,18 +334,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
     resolveDefaultChannelId: options.resolveDefaultChannelId,
-    ...(planQueue
-      ? {
-          enqueuePlan: async (campaignId: string, delayMs?: number) => {
-            const job = await planQueue.add(
-              'plan',
-              { campaignId },
-              delayMs ? { delay: delayMs } : {},
-            );
-            return job.id;
-          },
-        }
-      : {}),
+    ...(planQueue ? { plans: campaignPlanJobs(planQueue) } : {}),
   });
 
   return async (app) => {
@@ -362,12 +354,13 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         // default
       }
       options.registerWorker(
-        createCampaignPlanWorker(options.redis, async (job) => {
-          const recordIds = await dispatch.planCampaign(job.data.campaignId);
-          for (const recordId of recordIds) await queueSend(sendQueue, { recordId, campaignId: job.data.campaignId });
+        createCampaignPlanWorker(options.redis, sendQueue, {
+          planCampaign: (campaignId, jobId) => dispatch.planCampaign(campaignId, jobId),
+          requeueLostPlans: () => campaigns.requeueLostPlans(),
         }),
         { logger: app.log },
       );
+      await scheduleCampaignRepair(planQueue);
       options.registerWorker(
         createSendWorker(options.redis, sendQueue, dispatch, rate),
         { logger: app.log },
@@ -436,6 +429,8 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
             name: channel.name,
             active: channel.active,
           })),
+        channelExists,
+        languageExists: async (code) => (await options.consents.languages.findByCode(code)) !== null,
         resolveAuditContext: options.resolveAuditContext,
         requireAdmin: options.requireAdmin,
       });
