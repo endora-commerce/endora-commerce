@@ -119,7 +119,7 @@ describe('quick_order contributes the organization and customer detail zones', (
       if (url.startsWith('/api/v1/admin/quick-order/preferences')) return { data: null };
       if (url.includes('/addresses')) {
         return url.includes('/customers/')
-          ? { data: { personal: [], organization: [] } }
+          ? { data: { organization: [] } }
           : { data: [] };
       }
       if (url.startsWith('/api/v1/admin/payment-methods')) return { data: [] };
