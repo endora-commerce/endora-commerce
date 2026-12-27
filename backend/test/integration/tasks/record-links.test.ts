@@ -13,11 +13,14 @@ import {
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
 import {
   createCrmOpportunity,
   restoreDefaultCrmWorkflow,
   seedCrmAdmin,
   seedCrmOrder,
+  seedCrmOrganization,
+  seedCrmSalesRep,
   submitCrmQuoteRequest,
 } from '../../helpers/seed-crm.js';
 
@@ -237,6 +240,40 @@ describe('tasks — links to Opportunities, Orders and Quote Requests (US6)', ()
     expect((await link(task.id, 'order', order.id, noCrm.cookies)).status).toBe(201);
   });
 
+  it('issue #3238 — names a linked Quote Request to rfqs:read; linking one, and its picker, still ask for rfqs:handle', async () => {
+    const quoteViewer = await seedCrmAdmin(h.em(), 'links-quote-viewer', ['tasks:read', 'tasks:write', 'rfqs:read']);
+    try {
+      const linked = await create({ title: 'About a quote', links: [{ kind: 'quote_request', id: quote.id }] });
+      const seen = await read(linked.id, quoteViewer.cookies);
+      expect(seen.links.map((l) => [l.kind, l.recordId, l.available, l.label])).toEqual([
+        ['quote_request', quote.id, true, quote.businessId],
+      ]);
+
+      const own = await create({ title: 'Mine, no quote', assigneeIds: [] }, quoteViewer.cookies);
+      refusal(
+        await call('POST', `/${own.id}/links`, { kind: 'quote_request', id: quote.id }, quoteViewer.cookies),
+        422,
+        'TASK_LINK_INVALID',
+      );
+      const lookup = async (query: string) => {
+        const response = await call('GET', `/lookups/records?kind=quote_request&${query}`, undefined, quoteViewer.cookies);
+        expect(response.statusCode, response.body).toBe(200);
+        return TaskRecordLookupResponseSchema.parse(response.json()).data.map((option) => option.id);
+      };
+      // The link picker offers no Quote Request to a reader who may not link one.
+      expect(await lookup(`q=${quote.businessId}`)).toEqual([]);
+      expect(await lookup(`q=${quote.businessId}&purpose=link`)).toEqual([]);
+      expect(await lookup(`id=${quote.id}&purpose=link`)).toEqual([]);
+
+      // Filtering the list by a linked Quote Request is reading it: offered, named and listed.
+      expect(await lookup(`q=${quote.businessId}&purpose=filter`)).toEqual([quote.id]);
+      expect(await lookup(`id=${quote.id}&purpose=filter`)).toEqual([quote.id]);
+      expect(await linkedTo('quote_request', quote.id, quoteViewer.cookies)).toContain(linked.id);
+    } finally {
+      quoteViewer.undo();
+    }
+  });
+
   it('refuses a reader without tasks:write (403), and a Task the caller may not see (404)', async () => {
     const task = await create({ title: 'Read only' });
     refusal(await call('POST', `/${task.id}/links`, { kind: 'order', id: order.id }, reader.cookies), 403, 'FORBIDDEN');
@@ -320,8 +357,82 @@ describe('tasks — links to Opportunities, Orders and Quote Requests (US6)', ()
       });
     });
 
-    it('is a writer’s — 403 for a reader', async () => {
-      refusal(await call('GET', '/lookups/records?kind=order&q=', undefined, reader.cookies), 403, 'FORBIDDEN');
+    // Issue #502 — a reader filters the list by a linked record, so the lookup is
+    // `tasks:read`; each kind is still its own readers'.
+    const KINDS = ['opportunity', 'order', 'quote_request'] as const;
+    const READ_CODE = { opportunity: 'crm:read', order: 'orders:read', quote_request: 'rfqs:handle' } as const;
+    const target = (kind: (typeof KINDS)[number]) =>
+      kind === 'opportunity'
+        ? { id: opportunity.id, number: opportunity.number }
+        : kind === 'order'
+          ? { id: order.id, number: String(order.businessId) }
+          : { id: quote.id, number: quote.businessId };
+    const byId = async (kind: string, id: string, cookies = admin) => {
+      const response = await call('GET', `/lookups/records?kind=${kind}&id=${id}`, undefined, cookies);
+      expect(response.statusCode, response.body).toBe(200);
+      return TaskRecordLookupResponseSchema.parse(response.json()).data;
+    };
+
+    it.each(KINDS)('gives a reader of Tasks without the right to read a record of the kind nothing: %s', async (kind) => {
+      const { id, number } = target(kind);
+      const others = KINDS.filter((other) => other !== kind).map((other) => READ_CODE[other]);
+      const person = await seedCrmAdmin(h.em(), `links-not-${kind}`, ['tasks:read', ...others]);
+      try {
+        for (const cookies of [reader.cookies, person.cookies]) {
+          expect(await records(kind, number, cookies)).toEqual([]);
+          expect(await records(kind, '', cookies)).toEqual([]);
+          expect(await byId(kind, id, cookies)).toEqual([]);
+        }
+      } finally {
+        person.undo();
+      }
+    });
+
+    it.each(KINDS)('names a record to a reader of Tasks and of the kind, by number and by id, without tasks:write: %s', async (kind) => {
+      const { id, number } = target(kind);
+      const person = await seedCrmAdmin(h.em(), `links-reads-${kind}`, ['tasks:read', READ_CODE[kind]]);
+      try {
+        expect((await records(kind, number, person.cookies)).map((o) => o.id)).toContain(id);
+        expect(await byId(kind, id, person.cookies)).toEqual([expect.objectContaining({ id, label: number })]);
+        expect(await byId(kind, randomUUID(), person.cookies)).toEqual([]);
+      } finally {
+        person.undo();
+      }
+    });
+
+    it('names no record of an organization somebody else looks after to a sales representative', async () => {
+      const codes = ['tasks:read', 'crm:read', 'orders:read', 'rfqs:handle'];
+      const elsewhere = await seedCrmOrganization(h.em(), 'links elsewhere');
+      // An organization nobody looks after is in everybody's reach (#305), so this one gets somebody.
+      const owner = await seedCrmSalesRep(h.em(), [TEST_ORGANIZATION_ID], codes);
+      const rep = await seedCrmSalesRep(h.em(), [elsewhere], codes);
+      try {
+        for (const kind of KINDS) {
+          const { id, number } = target(kind);
+          expect((await byId(kind, id, owner.cookies)).map((o) => o.id), kind).toEqual([id]);
+          expect(await byId(kind, id, rep.cookies), kind).toEqual([]);
+          expect((await records(kind, number, rep.cookies)).map((o) => o.id), kind).not.toContain(id);
+        }
+      } finally {
+        for (const person of [owner, rep]) person.undo();
+        await h.em().nativeDelete(OrganizationSalesRepAssignment, { adminUserId: owner.adminUserId });
+      }
+    });
+
+    it('answers nothing by id while the owner is off, and refuses a search and an id together', async () => {
+      await withModuleOff('crm', 'deactivated', async () => {
+        expect(await byId('opportunity', opportunity.id)).toEqual([]);
+      });
+      expect((await call('GET', `/lookups/records?kind=order&q=a&id=${order.id}`)).statusCode).toBe(400);
+      expect((await call('GET', `/lookups/records?kind=order&q=a&purpose=other`)).statusCode).toBe(400);
+    });
+
+    it('is for readers of Tasks, and linking stays a writer’s', async () => {
+      const outsider = await seedCrmAdmin(h.em(), 'links-outsider', ['orders:read']);
+      refusal(await call('GET', '/lookups/records?kind=order&q=', undefined, outsider.cookies), 403, 'FORBIDDEN');
+      outsider.undo();
+      const task = await create({ title: 'Not the reader’s to link' });
+      refusal(await call('POST', `/${task.id}/links`, { kind: 'order', id: order.id }, reader.cookies), 403, 'FORBIDDEN');
     });
   });
 

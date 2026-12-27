@@ -34,6 +34,15 @@ const item = (id: string, unitPrice: string, quantity: number, taxRate: string, 
   }) as never;
 
 describe('returnContextFrom', () => {
+  it.each([
+    ['credit_limit', 'deferred', true],
+    ['credit_limit', 'paid', false],
+    ['bank_transfer', 'pending', false],
+  ])('says whether an order bought by %s and %s is owed on a credit limit (issue #3377)', (kind, paymentStatus, owed) => {
+    const bought = { ...(order('per_rate', '1.00', '0.00') as object), paymentMethodSnapshot: { kind }, paymentStatus } as never;
+    expect(returnContextFrom(bought, []).owedOnCreditLimit).toBe(owed);
+  });
+
   it('reports a legacy order’s stored line totals and products total, not today’s method', () => {
     // Placed before 0.108.0: 29.50 at 23 % stored 36.28 (binary `toFixed`), 0.70 at 5 % stored 0.73,
     // and the tax was the sum of exact taxes rounded once, 6.82 — products paid 37.02.

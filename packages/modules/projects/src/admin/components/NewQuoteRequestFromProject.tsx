@@ -76,7 +76,7 @@ export interface CreatedQuoteRequestNoticeProps {
   reload: () => Promise<void>;
   /** Told once, when the new Quote Request is found linked — the Project's count of links changed. */
   onLinked?: () => void;
-  /** Whether the reader may open a Quote Request (`rfqs:handle`); without it the notice offers no link to one. */
+  /** Whether the reader may open a Quote Request (`rfqs:read` or `rfqs:handle`); without it the notice offers no link to one. */
   canOpen?: boolean;
 }
 

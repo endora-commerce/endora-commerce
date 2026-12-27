@@ -34,6 +34,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         contact: rc.contact ? { name: rc.contact.name, email: rc.contact.email } : null,
         personalDataErasedAt: rc.personalDataErasedAt ?? null,
         trackingVersion: rc.trackingVersion ?? null,
+        language: rc.language ?? null,
       };
     },
     async loadGuestVerification(verificationId) {
@@ -43,6 +44,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         id: row.id,
         salesChannelId: row.salesChannelId,
         email: row.email,
+        language: row.language,
         linkExpiresAt: row.linkExpiresAt,
         redeemedAt: row.redeemedAt ?? null,
       };

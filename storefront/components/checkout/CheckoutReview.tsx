@@ -87,7 +87,8 @@ const absDecimal = (value: string): string => value.replace(/^-/, '');
 /** One preview for the review, payer totals and placement gate, read from the existing checkout form. */
 export function CheckoutReview({
   action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
-  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], side = 'net',
+  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], payerCredits = {}, side = 'net',
+  initialPaymentNotice = null,
 }: {
   action: CheckoutPreviewAction;
   initial: InitialCheckoutPreview;
@@ -100,8 +101,11 @@ export function CheckoutReview({
   creditLimit: Pick<CreditLimitView, 'availableAmount' | 'currency'> | null;
   creditSummary?: ReactNode;
   buyerCreditMethodIds?: readonly string[];
+  /** Issue #3380 — by payer: its available credit and the payment methods that draw on it. */
+  payerCredits?: Readonly<Record<string, { availableAmount: number; currency: string; methodIds: readonly string[] }>>;
   /** The side the shop shows this buyer prices on: gross where it shows them gross only. */
   side?: 'net' | 'gross';
+  initialPaymentNotice?: string | null;
 }): ReactNode {
   const t = useTranslator(locale);
   const anchor = useRef<HTMLDivElement>(null);
@@ -176,18 +180,23 @@ export function CheckoutReview({
   const quote = totals?.quoteCommitmentRefusal ?? null;
   const isPayer = Boolean(selection.payerOrganizationId);
   const estimate = !isPayer && !selection.billingAddressId;
-  // The payer catalogue exposes grant availability but not the grant currency.
-  // Only the buyer grant is comparable here; placement checks either grant in full.
   const usesBuyerCredit = !isPayer && buyerCreditMethodIds.includes(selection.paymentMethodId);
+  const payerCredit = isPayer ? payerCredits[selection.payerOrganizationId] : undefined;
+  const usesPayerCredit = payerCredit?.methodIds.includes(selection.paymentMethodId) ?? false;
   // Without a selected saved billing address, the preview uses the registered
   // country and its gross is only an estimate; placement uses the submitted country.
   const overLimit = !estimate && totals && creditLimit && totals.currency === creditLimit.currency &&
     compareDecimals(totals.total, creditLimit.availableAmount) > 0;
-  const creditRefusal = totals && usesBuyerCredit && (
+  const buyerCreditRefusal = totals && usesBuyerCredit && (
     !creditLimit ? t('commerce.error.CREDIT_LIMIT_NOT_GRANTED')
       : totals.currency !== creditLimit.currency ? t('commerce.error.CURRENCY_MISMATCH')
         : overLimit ? t('commerce.error.LIMIT_INSUFFICIENT') : null
   );
+  const payerCreditRefusal = totals && payerCredit && usesPayerCredit && (
+    totals.currency !== payerCredit.currency ? t('checkout.payer.creditCurrency')
+      : compareDecimals(totals.total, payerCredit.availableAmount) > 0 ? t('checkout.payer.creditInsufficient') : null
+  );
+  const creditRefusal = buyerCreditRefusal || payerCreditRefusal;
   const unavailableKey = isPayer ? 'checkout.payer.totalsUnavailable' : 'commerce.checkout.previewUnavailable';
   const checking = couponPending || result.kind === 'checking';
   const notice = checking ? t('commerce.checkout.previewChecking')
@@ -246,6 +255,8 @@ export function CheckoutReview({
 
   return (
     <div ref={anchor}>
+      {initialPaymentNotice && selection.payerOrganizationId === initial.selection.payerOrganizationId
+        ? <p role="alert" className="b2b-auth__hint">{initialPaymentNotice}</p> : null}
       <QuoteValidityNotice id="checkout-quote-ended" refusal={quote} locale={locale} quoteRequestsPresent={quoteRequestsPresent} t={t} />
       <BelowMinimumSummary id="checkout-below-minimum" rows={checkoutBelowMinimumRows(lines, cart.items, locale)} locale={locale} t={t} />
       <div aria-live="polite">{checking ? <p id="checkout-preview-status" className="b2b-auth__hint">{notice}</p> : null}</div>

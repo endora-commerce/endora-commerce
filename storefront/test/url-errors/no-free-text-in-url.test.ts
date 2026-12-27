@@ -57,6 +57,7 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   },
   formsReason: { kind: 'code', why: 'a form-submission outcome code' },
   newsletter: { kind: 'code', why: 'a newsletter sign-up outcome code' },
+  signup: { kind: 'code', why: 'the account newsletter page’s sign-up outcome, `pending` or `active`, compared and never printed' },
   status: { kind: 'code', why: 'an outcome code (`pending` / `active` / `error`, `created` / `removed` / `default`)' },
   outcome: { kind: 'code', why: 'a payment-return outcome code, read through `parseReturnOutcome`' },
   // Ids and tokens — looked up server-side, or never printed.
@@ -279,6 +280,7 @@ const CODE_IN_TEMPLATE = new Map<string, string>([
   ['app/(auth)/invitations/[token]/accept/page.tsx:error=code', 'an `InvitationAcceptCode`, the closed return of `INVITATION_ACCEPT_ERRORS.failureCode` (#808)'],
   ['app/(account)/organization/carts/[id]/actions.ts:error=parsed.code', 'the refusal half of `parseRejectReason`, `\'REASON_REQUIRED\' | \'REASON_TOO_LONG\'` — read off a variable, so no call is visible'],
   ['app/(account)/quick-order/page.tsx:problem=overflow', "`'preview_too_large' | 'preview_full'`"],
+  ['app/(account)/newsletter/page.tsx:signup=answer', "`'pending' | 'active'`, the `NewsletterSubscribeResponse` status"],
   ['components/newsletter/NewsletterSignup.tsx:status=status', "`'pending' | 'active'`"],
   ['lib/payments/post-payment-landing.ts:outcome=reason', 'a `PaymentFailureReason`'],
   ['lib/payments/post-payment-landing.ts:outcome=outcome', 'a `PaymentReturnOutcome`'],

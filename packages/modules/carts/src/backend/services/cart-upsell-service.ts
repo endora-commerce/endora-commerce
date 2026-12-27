@@ -27,10 +27,13 @@ import { basketNamesAt, effectiveKeysAt } from './cart-availability.js';
 
 /**
  * One up-sell, as `GET /api/v1/cart/upsells` answers it — the published
- * `upsellProductSchema` (issue #599). `unitPrice` is `null`: the strip
- * resolves no price, and the storefront shows its "no price" label.
+ * `upsellProductSchema` (issue #599). `unitPrice` is the price the
+ * catalogue shows this basket's buyer (issue #3195); `null` for a product sold on
+ * request only or without a price, where the storefront shows its "no price" label.
  */
 export type CartUpsellCandidate = UpsellProduct;
+
+export type UpsellPrice = Pick<UpsellProduct, 'unitPrice' | 'priceVariesByVariant'>;
 
 export class CartUpsellService {
   constructor(
@@ -72,6 +75,8 @@ export class CartUpsellService {
     scope?: { channelId: string; languageCode: string | null },
     /** Issue #3164 — the basket's VAT rates by product type; absent, a candidate carries none. */
     vatRates?: (productTypes: readonly ProductType[]) => Promise<ReadonlyMap<ProductType, number> | null>,
+    /** Issue #3195 — the price of each product for the basket's buyer; absent, a candidate has no price. */
+    unitPrices?: (products: readonly CatalogProductRecord[]) => Promise<ReadonlyMap<string, UpsellPrice>>,
   ): Promise<CartUpsellCandidate[]> {
     if (limit <= 0) return [];
     const em = this.emFactory();
@@ -137,7 +142,7 @@ export class CartUpsellService {
         productName: names.get(p.id) || this.globalName(p),
         productSlug: keys.get(p.id) ?? p.slug,
         productThumbnailUrl: this.thumbnailFor(p),
-        // No price is resolved for the strip; the contract's `null`, never an absent key.
+        // Priced below, for the candidates that are shown; the contract's `null`, never an absent key.
         unitPrice: null,
         matchCount: matchCountByTarget.get(p.id) ?? 0,
       }));
@@ -153,7 +158,11 @@ export class CartUpsellService {
       return aTime - bTime;
     });
 
-    const shown = candidates.slice(0, limit);
+    const shortlist = candidates.slice(0, limit);
+    const prices = unitPrices
+      ? await unitPrices(shortlist.flatMap((c) => byId.get(c.productId) ?? []))
+      : new Map<string, UpsellPrice>();
+    const shown = shortlist.map((c) => ({ ...c, ...prices.get(c.productId) }));
     if (!vatRates) return shown;
     const typeOf = (id: string): ProductType => byId.get(id)?.type ?? 'simple';
     const rates = await vatRates(shown.map((c) => typeOf(c.productId)));

@@ -28,6 +28,10 @@ export interface UnsubscribeSubscriberResult {
 export function makeUnsubscribeSubscriberCommand(input: {
   subscriberId: string;
   reason?: string | undefined;
+  /** Only while this account owns the subscriber, checked under the lock; otherwise nothing changes. */
+  ownedBy?: string | undefined;
+  /** The customer who verified the address does it, and the subscriber is not theirs yet: the entry says so. */
+  byAddressHolder?: boolean | undefined;
 }): Command<UnsubscribeSubscriberResult> {
   return {
     action: 'newsletter_subscriber.unsubscribe',
@@ -41,7 +45,9 @@ export function makeUnsubscribeSubscriberCommand(input: {
         // Locked, so a confirmation link followed at the same moment waits for this write, or this for it.
         { lockMode: LockMode.PESSIMISTIC_WRITE },
       );
-      if (!subscriber) return { result: { ok: false, unsubscribed: null }, skipAudit: true };
+      if (!subscriber || (input.ownedBy !== undefined && subscriber.customerAccountId !== input.ownedBy)) {
+        return { result: { ok: false, unsubscribed: null }, skipAudit: true };
+      }
       if (subscriber.status === 'unsubscribed') return { result: { ok: true, unsubscribed: null }, skipAudit: true };
       const unsubscribedAt = new Date();
       subscriber.status = 'unsubscribed';
@@ -62,7 +68,12 @@ export function makeUnsubscribeSubscriberCommand(input: {
       await em.flush();
       return {
         result: { ok: true, unsubscribed: { subscriberId: subscriber.id, email: subscriber.email } },
-        after: { status: 'unsubscribed', hasReason: Boolean(input.reason), withdrawnConsentCount: open.length },
+        after: {
+          status: 'unsubscribed',
+          hasReason: Boolean(input.reason),
+          withdrawnConsentCount: open.length,
+          ...(input.byAddressHolder ? { byAddressHolder: true } : {}),
+        },
       };
     },
   };

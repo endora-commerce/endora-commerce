@@ -1,11 +1,14 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import {
   ADMIN_LIST_VIEW_MODES,
+  ADMIN_PANEL_STATES,
   ADMIN_PREFERENCES_DEFAULTS,
   type AdminListViewMode,
+  type AdminPanelState,
+  type AdminPanelWidthClass,
   type AdminPreferences,
 } from '@endora-commerce/contracts';
-import { useAdminPreferencesStore } from './AdminPreferencesProvider.js';
+import { useAdminPreferencesStore, useOptionalAdminPreferencesStore } from './AdminPreferencesProvider.js';
 import type { AdminPreferencesStore, Availability, PreferencesSnapshot } from './store.js';
 
 /** What a signed-out tree reads: the defaults, nothing saved. */
@@ -33,7 +36,8 @@ export function usePreferencesSnapshot(): {
 
 /**
  * The three sidebar preferences; page sizes go through `usePageSizePreference`,
- * list-or-board choices through `useListViewModePreference`.
+ * list-or-board choices through `useListViewModePreference`, the page builder's
+ * settings panel through `usePageBuilderSettingsPanelPreference`.
  */
 export type SidebarPreferenceKey = 'sidebarPins' | 'sidebarCollapsedGroups' | 'sidebarRailMode';
 
@@ -78,6 +82,37 @@ export function useListViewModePreference(
     : fallback;
   const set = useCallback((next: AdminListViewMode) => store?.setListViewMode(listId, next), [store, listId]);
   return [mode, set] as const;
+}
+
+/**
+ * Issue #482 — the signed-in admin's choice about the settings panel beside the
+ * page builder, per width class, remembered across devices.
+ *
+ * `read` answers what is stored **now** — `null` for no choice, or one this
+ * release does not understand (FR-015) — and nothing here re-renders the caller
+ * when it changes: like a page size, the choice is read when an editor opens, so
+ * neither a late load nor another device's choice moves a panel somebody is
+ * working beside. `save` applies at once to what the next editor reads and is
+ * sent in the background; a failed save keeps it for the session and is retried.
+ * While nobody is signed in, and outside an `AuthProvider`, `read` answers
+ * `null` and `save` does nothing: the page builder's shell is published, and a
+ * host or a test may mount an editor with no session above it.
+ */
+export function usePageBuilderSettingsPanelPreference(): {
+  read(widthClass: AdminPanelWidthClass): AdminPanelState | null;
+  save(widthClass: AdminPanelWidthClass, state: AdminPanelState): void;
+} {
+  const store = useOptionalAdminPreferencesStore();
+  return useMemo(
+    () => ({
+      read: (widthClass) => {
+        const stored = store?.get('pageBuilderSettingsPanel')?.[widthClass];
+        return (ADMIN_PANEL_STATES as readonly unknown[]).includes(stored) ? (stored as AdminPanelState) : null;
+      },
+      save: (widthClass, state) => store?.setPageBuilderSettingsPanel(widthClass, state),
+    }),
+    [store],
+  );
 }
 
 export interface AdminPreferencesStatus {

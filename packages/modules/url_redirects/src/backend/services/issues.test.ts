@@ -65,6 +65,8 @@ describe('refusalSentence / warningSentence (T081a)', () => {
     'errors.URL_REDIRECT_LOOP.preexisting': 'istniejąca pętla {sourceList}',
     'errors.URL_REDIRECT_CHAIN': 'łańcuch',
     'import.refusal.DUPLICATE_IN_FILE': 'duplikat',
+    'import.refusal.URL_REDIRECT_SOURCE_INVALID.query_without_match': 'kolumna query',
+    'errors.URL_REDIRECT_SOURCE_INVALID': 'zła ścieżka',
     'warnings.CHAIN_FLATTENED': 'spłaszczono',
   };
   const asked: Array<{ key: string; language: string }> = [];
@@ -87,6 +89,13 @@ describe('refusalSentence / warningSentence (T081a)', () => {
 
   it("reads the file's own refusals from import.refusal.<CODE>", async () => {
     expect(await refusalSentence({ code: 'DUPLICATE_IN_FILE', details: { line: 3 } }, 'pl', translate)).toBe('duplikat');
+  });
+
+  it('names the file’s column when the query of an address does not fit (#3362)', async () => {
+    const refused = (reason: string) => refusalSentence({ code: 'URL_REDIRECT_SOURCE_INVALID', details: { reason } }, 'pl', translate);
+    expect(await refused('query_without_match')).toBe('kolumna query');
+    expect(await refused('match_without_query')).toBe('zła ścieżka');
+    expect(await refused('dot_segment')).toBe('zła ścieżka');
   });
 
   it('answers the English of this file when the bundle has no sentence, or no translator is given', async () => {

@@ -470,6 +470,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
     await em.getConnection().execute(`update "stock_levels" set "on_hand" = 100000 where "product_id" = ?`, [SEED_PRODUCT_101_ID]);
     const method = await em.findOneOrFail(PaymentMethod, { id: SEED_PAYMENT_METHOD_ID });
     method.additionalPrice = SURCHARGE;
+    method.currency = 'PLN';
     await em.persist(method).flush();
     await setSellerSettings(h);
   }, 5 * 60_000);

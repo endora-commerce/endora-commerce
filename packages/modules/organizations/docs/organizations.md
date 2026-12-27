@@ -36,6 +36,7 @@ writes need `customers:manage`, unless a row names another code.
 | `POST /api/v1/organizations/mine/invitations` | org administrator | Invite a new user (`{ email, roleId? }`, Member by default); emails the redemption link via the injected Mailer. `201` for every address that has no account in this organization (see *Members, invitations and the session* below); at most 30 an hour per organization, then `429 RATE_LIMITED` |
 | `DELETE /api/v1/organizations/mine/invitations/:id` | org administrator | Revoke a pending invitation |
 | `POST /api/v1/organizations/invitations/accept` | anon | Redeem invitation (`{ token, password, firstName, lastName }`), mint Customer Account holding the invitation's role. The token travels in the body, so it never appears in a URL a request log records |
+| `POST /api/v1/organizations/invitations/inspect` | anon | Whether an invitation link can still be redeemed (`{ token }` → `{ data: { usable } }`), asked by the invitation page before it shows its form. `usable: false` alike for a used, expired, revoked or unknown token; limited to 60 requests per 10 minutes per visitor address (the address the storefront forwards when trusted as a proxy) (`429 RATE_LIMITED`). Reads only |
 | `POST /api/v1/organizations/invitations/:token/accept` | anon | Deprecated in 0.115.0, removable from 0.116.0: the same redemption with the token in the path, kept for a storefront not yet upgraded. The request log masks the token segment |
 | `GET /api/v1/organizations/mine/addresses` | customer | List delivery / billing addresses |
 | `POST /api/v1/organizations/mine/addresses` | customer (`addresses.manage`) | Create address |
@@ -58,12 +59,13 @@ writes need `customers:manage`, unless a row names another code.
 | `PATCH /api/v1/admin/organizations/:id` | admin | Update name / `vatStatus` / `orderConfirmationEmails` / `fulfilmentStrategy` (with `fulfilmentStrategyWarehouseOrder`) and merge custom-field values (`customFieldValues`); optional `expectedUpdatedAt` → `409 VERSION_CONFLICT` when stale. **`status` is refused** with `400 VALIDATION_ERROR` at `status`, and nothing in the request is written: the status changes only through `POST …/approve`, `…/reject`, `…/block` and `…/unblock`. One audit entry, `organization.admin_patch`, written with the change: the status (as context; the PATCH never changes it), VAT and fulfilment-strategy codes before and after, and the names of the changed fields (`changedFields`) and custom fields (`changedCustomFields`) — never the name, the order-confirmation e-mails or a custom-field value |
 | `DELETE /api/v1/admin/organizations/:id` | admin (`customers:manage`) | Soft-delete (`204`); refused `409 ORGANIZATION_HAS_CHILDREN` while it has a sub-organization (see *Organization hierarchy*) |
 | `GET /api/v1/admin/organizations/:id/addresses` | admin | The Organization's address book |
+| `POST /api/v1/admin/organizations/:id/addresses` · `PATCH/DELETE .../:addressId` | admin (`customers:manage`) | Add, change or remove an address (see *Editing addresses in the admin panel* in the Addresses documentation) |
 | `POST /api/v1/admin/organizations/:id/members/invite` | admin | Invite by email (`{ email, roleId? }`, Member by default; platform-scope) |
 | `POST /api/v1/admin/organizations/:id/members` | admin | Direct-create member with password (`roleId?`, Member by default) and the account's custom-field values (`customFieldValues`). `extensions`, per module id, is handed to `customer_account.create` unchanged; a key no present hook module claims answers `422 COMMAND_EXTENSION_UNCLAIMED` and nobody is created |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/role` | admin | Assign a role (`{ roleId, expectedUpdatedAt? }`) |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/rollup` | admin | Turn the member's roll-up across descendants on or off (`{ subtreeRollupEnabled, expectedUpdatedAt? }`) |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Edit a member's `firstName`, `lastName` or `email` (at least one; `expectedUpdatedAt?` → `409 VERSION_CONFLICT` when stale). `extensions`, per module id, is handed to `customer_account.update_profile` unchanged; a key no present hook module claims answers `422 COMMAND_EXTENSION_UNCLAIMED` and nothing is written |
-| `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Soft-remove member (last-administrator guard) |
+| `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Soft-remove member (last-administrator guard); the member is told by e-mail ([Removing a member](#member-removed)) |
 | `POST /api/v1/admin/organizations/:id/recover-admin-access` | admin | Break-glass — give an existing member the Administrator role |
 
 **Editing a member's profile: the server-enforced rules.** The Organization page's *Add member*
@@ -120,6 +122,47 @@ organizationId, outcome }` — emitted after a tax-ID validation when the
 Organization's previous outcome was `deferred`, the new one is not, and the
 Organization is still pending; this module's own subscriber evaluates the
 moderation policy again on it when at least one contributed rule takes part).
+
+## Removing a member {#member-removed}
+
+A company administrator removes a member on the storefront, and an operator on the
+organization's page (**Members & roles**, *Remove*). Either way the customer
+account is closed, and the member can no longer sign in.
+
+The person is told by the `organization_member_removed` e-mail: that their access
+to the company's account has ended and, where the account was closed, that it was.
+It does not name who removed them and gives no reason. If the account owns an
+active or pending newsletter subscription, the e-mail adds that it goes on, with
+a link that ends it without signing in. If the person does not use the link,
+nothing changes. While `newsletter` is off, the e-mail does not mention it.
+
+- It goes out on the company's sales channel (as in *Verifying a customer's e-mail
+  address*) and in the e-mail language of the account, about a minute after the
+  removal.
+- Only an address the account has verified gets it. A member whom an operator
+  restored in the meantime gets nothing.
+- Edit it under **Transactional emails** (*Member removed (customer)*, English and
+  Polish), or switch it off there. **It is on in a new installation and off after
+  an upgrade from a version without it.** There is no version of it outside the
+  template.
+- It is sent from the `organizations.member_removed` queue in the worker process,
+  in at most five attempts. The job holds two ids, never the address or the link.
+  Without Redis no e-mail is sent. A removal never waits for the e-mail or fails
+  with it.
+- A removal through `customerAccountCommandPort.removeMember` in an overlay sends
+  no e-mail.
+
+The operator's dialog also asks what should end with the account: with
+`newsletter`, whether the member's subscription should. The question, the
+permissions it needs and what it does are those of the dialog that deletes a
+customer. The company administrator is not asked about the newsletter.
+
+For module authors: the question is a contribution to the admin zone
+`organization.member.remove.choices`, which hands it `{ customerId, saveSession }`.
+`customerId` is the member's customer account, and `saveSession` is the dialog's
+own: a choice staged with `useSaveParticipant` is written after the removal, and
+not at all if the removal is refused. The dialog is `ConfirmWithChoicesDialog`
+from `@endora-commerce/admin-kit/components`.
 
 ## Verifying a customer's e-mail address
 
@@ -490,7 +533,8 @@ template of the sales channel the company registered on
 connected to that channel, or the channel is not active or was deleted, the only
 active channel it is connected to is used, and with none or several the default one. The
 same goes for a company registered before 0.117.0, which has no such record. An account with no
-recorded language gets the default language of the channel used.
+recorded language, or with one that channel does not offer, gets the channel's default
+language. The e-mail that verifies an address follows the same rule.
 
 The legacy `suspended` status was renamed to `blocked` by migration
 `20260611T140349_organizations_consolidation.ts`, which writes an explanatory
@@ -691,7 +735,9 @@ language. The e-mail goes through the `new_org_registration` template when
 one is defined; otherwise the module composes it itself, from the same
 bundle, in the default language of the system-default sales channel while
 that language is enabled on the **Languages** screen, and in English
-otherwise.
+otherwise. It links to the organization in the admin panel at the address in
+`ADMIN_BASE_URL` (template variable `adminUrl`); while that is not set, the
+e-mail has no link.
 
 | Verb + Path | Purpose |
 | --- | --- |
@@ -2023,7 +2069,7 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 
 | Tab | What it holds |
 | --- | --- |
-| **Overview** | Moderation (the status and the actions it allows), the panels other modules add under it, the registered address, the hierarchy, custom fields |
+| **Overview** | Moderation (the status and the actions it allows), the panels other modules add under it, the registered address, the addresses buyers order with (see *Editing addresses in the admin panel* in the Addresses documentation), the hierarchy, custom fields |
 | **Members & roles** | The members, **Add member**, and the roles |
 | **Commerce** | Sales channels, order-confirmation e-mails, restrictions, fulfilment strategy, the price books that apply, and the panels other modules add (price display mode, ordering defaults, payers, price negotiation) |
 | **Tax** | The tax ID and VAT status with **Change tax ID…**, **Change VAT status…** or, for a personal organization, **Convert to company…**; then VAT validation |

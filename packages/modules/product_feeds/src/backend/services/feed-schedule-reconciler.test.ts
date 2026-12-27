@@ -24,7 +24,9 @@ describe('the stored taxonomy check schedule', () => {
     expect(logWarn).not.toHaveBeenCalled();
   });
 
-  it.each(['every monday', '* * * * * *', '0 0 30 2 *'])(
+  // A repeated value (`0,0`, Sunday as `0,7`) ran on BullMQ 5 and is refused
+  // by BullMQ 6 (issue #2950), so a value stored before the upgrade gives way too.
+  it.each(['every monday', '* * * * * *', '0 0 30 2 *', '0,0 4 * * 1', '0 4 * * 0,7'])(
     'gives way to the default with one warning when it is %s',
     async (stored) => {
       const { reconciler, ensure, logWarn } = setup(stored);
@@ -53,5 +55,54 @@ describe('the stored taxonomy check schedule', () => {
     expect(await reconciler.reconcileTaxonomyRefreshSchedule()).toBe('skipped');
     expect(logWarn).toHaveBeenCalledTimes(1);
     expect(logWarn.mock.calls[0]![1]).toMatchObject({ error: 'Error: refused' });
+  });
+});
+
+describe("a feed's stored schedule (issue #3486)", () => {
+  function setupFeeds(crons: Record<string, string>) {
+    const feeds = Object.entries(crons).map(([id, scheduleCron]) => ({
+      id,
+      name: `Feed ${id}`,
+      enabled: true,
+      scheduleCron,
+      scheduleTimezone: 'Europe/Warsaw',
+    }));
+    // What an older release left in Redis: a scheduler for every feed.
+    const inRedis = new Set(feeds.map((feed) => feed.id));
+    const scheduler = {
+      upsert: vi.fn(async (spec: { productFeedId: string }) => void inRedis.add(spec.productFeedId)),
+      remove: vi.fn(async (id: string) => void inRedis.delete(id)),
+      reconcile: async (specs: { productFeedId: string }[]) => {
+        const wanted = new Set(specs.map((spec) => spec.productFeedId));
+        for (const id of [...inRedis]) if (!wanted.has(id)) inRedis.delete(id);
+        return { upserted: specs.length, removed: 0, failed: 0 };
+      },
+    };
+    const em = {
+      find: async () => feeds,
+      findOne: async (_entity: unknown, where: { id: string }) => feeds.find((feed) => feed.id === where.id) ?? null,
+    };
+    const logWarn = vi.fn();
+    const reconciler = new FeedScheduleReconciler({
+      emFactory: () => em as never,
+      scheduler: scheduler as unknown as FeedScheduleReconcilerDeps['scheduler'],
+      logWarn,
+    });
+    return { reconciler, inRedis, logWarn, scheduler };
+  }
+
+  it('loses its scheduler at the start when BullMQ cannot read it, and the others keep theirs', async () => {
+    const { reconciler, inRedis, logWarn } = setupFeeds({ good: '0 3 * * *', repeated: '0,0 3 * * *' });
+    await reconciler.reconcile();
+    expect([...inRedis]).toEqual(['good']);
+    expect(logWarn).toHaveBeenCalledTimes(1);
+    expect(logWarn.mock.calls[0]![1]).toMatchObject({ feedId: 'repeated', feed: 'Feed repeated', value: '0,0 3 * * *' });
+  });
+
+  it('is removed after a save of the feed that leaves it as it is', async () => {
+    const { reconciler, inRedis, scheduler } = setupFeeds({ repeated: '0,0 3 * * *' });
+    await reconciler.syncOne('repeated');
+    expect([...inRedis]).toEqual([]);
+    expect(scheduler.upsert).not.toHaveBeenCalled();
   });
 });

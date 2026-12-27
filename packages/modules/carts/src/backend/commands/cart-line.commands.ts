@@ -7,13 +7,12 @@ import { Cart, type CartApprovalStatus } from '../entities/cart.entity.js';
 import type { CartAuditActorType, CartAuditEntry } from '../entities/cart-audit-entry.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { stageCartHistory, type CartAuditRecordInput } from '../services/cart-audit-service.js';
-import { LINES_RESTORED_FROM_REJECTION, type RestoredFromRejection } from '../services/cart-previous-rejection.js';
 
 /**
  * The writes to a cart's lines, as Commands (issue #2474): a line added, a
- * quantity changed, a line removed, the guest basket merged in at sign-in, and
- * the restore of a rejected basket's lines — and the approval re-arm a content
- * change causes, as a child Command of the write that causes it.
+ * quantity changed, a line removed and the guest basket merged in at sign-in —
+ * and the approval re-arm a content change causes, as a child Command of the
+ * write that causes it. A basket opened with lines is `cart-open.commands.ts`.
  *
  * Each Command stages the cart's history row (`cart_audit_entries`, through
  * {@link stageCartHistory}) on its own transaction, where the Command Bus writes
@@ -42,6 +41,34 @@ export class StaleCartLinePlan extends Error {
   }
 }
 
+/** The cart kept changing, or was closed, while a change of it was being made: nothing is written. */
+export class CartChangedMeanwhile extends HttpError {
+  constructor() {
+    super(
+      409,
+      ERROR_CODES.VERSION_CONFLICT,
+      'The cart was changed by another request while this change was being made. Try again.',
+    );
+  }
+}
+
+/**
+ * The cart was completed or rejected after the caller read it, so a change of
+ * what it holds is refused. An add is made again in the buyer's next cart, and a
+ * caller that keeps a basket up to date on the system's behalf skips the change.
+ */
+export class CartNoLongerOpen extends CartChangedMeanwhile {}
+
+/** Whether the cart's life is over: an order was placed from it, or it was rejected. */
+export function cartIsClosed(cart: Pick<Cart, 'status'>): boolean {
+  return cart.status === 'completed' || cart.status === 'rejected';
+}
+
+/** Whether a change of the cart's contents moves its approval. */
+export function cartIsInApproval(cart: Pick<Cart, 'approvalStatus'>): boolean {
+  return cart.approvalStatus === 'approved' || cart.approvalStatus === 'pending';
+}
+
 /** The price a line is written at, resolved by the caller before the Command. */
 export interface CartLinePrice {
   readonly unitPrice: string;
@@ -57,14 +84,12 @@ export interface CartHistoryActor {
 
 /**
  * The approval transition of a content change, made on `cart` — or `null` when
- * the cart is in no approval to re-arm. Shared by the child Command below and
- * by `CartApprovalService.reArmWithin`, which the writes outside this file
- * still stage on their own manager.
+ * the cart is in no approval to re-arm.
  *
  *   approved → pending       the change needs approving again (feature 027)
  *   pending  → not_required  the submission is withdrawn (issue #649)
  */
-export function applyApprovalReArm(cart: Cart): { from: CartApprovalStatus; to: CartApprovalStatus } | null {
+function applyApprovalReArm(cart: Cart): { from: CartApprovalStatus; to: CartApprovalStatus } | null {
   const from = cart.approvalStatus;
   let to: CartApprovalStatus;
   if (from === 'approved') {
@@ -112,6 +137,38 @@ export function makeCartApprovalReArmCommand(input: {
   };
 }
 
+/** A change of what the cart `cart` holds, written on the manager it is handed and never flushed by it. */
+export type CartContentsWrite = (em: EntityManager, cart: Cart) => void | Promise<void>;
+
+/**
+ * The same action, for a content change that has no Command of its own — a
+ * coupon, the payer, the lines a reorder or a quote seeds, a stored price
+ * brought up to date. The cart is read again under a lock, `write` makes the
+ * change on it, and the change, the re-arm, its history row and its entry
+ * commit together. A cart that left approval since the caller read it is
+ * written all the same and records nothing; one that was closed is refused.
+ */
+export function makeCartContentsReArmCommand(input: {
+  readonly cartId: string;
+  readonly customerAccountId: string;
+  readonly write: CartContentsWrite;
+}): Command<Cart> {
+  return {
+    action: 'cart.approval_resubmission_required',
+    objectType: 'cart',
+    objectId: input.cartId,
+    async run(ctx) {
+      const cart = await lockedOpenCart(ctx.em, input.cartId);
+      await input.write(ctx.em, cart);
+      const { result: row, ...entry } = await makeCartApprovalReArmCommand({
+        cart,
+        customerAccountId: input.customerAccountId,
+      }).run(ctx);
+      return row ? { ...entry, result: cart } : { result: cart, skipAudit: true };
+    },
+  };
+}
+
 /**
  * Runs the re-arm as a child when a buyer's change reaches a cart in approval,
  * answering its history row — `null` when there is none. A guest's basket has
@@ -123,7 +180,7 @@ async function reArmChild(
   customerAccountId: string | undefined,
 ): Promise<CartAuditEntry | null> {
   if (!customerAccountId) return null;
-  if (cart.approvalStatus !== 'approved' && cart.approvalStatus !== 'pending') return null;
+  if (!cartIsInApproval(cart)) return null;
   if (!ctx.run) throw new Error('[carts] the approval re-arm runs as a child Command, and this context runs none');
   return ctx.run(makeCartApprovalReArmCommand({ cart, customerAccountId }));
 }
@@ -144,10 +201,15 @@ function stageHistoryAfter(em: EntityManager, input: CartAuditRecordInput, reArm
   row.occurredAt = new Date(Math.max(Date.now(), row.occurredAt.getTime(), reArm.occurredAt.getTime() + 1));
 }
 
-/** The cart, read again on the Command's transaction and locked until it commits. */
-async function lockedCart(em: EntityManager, cartId: string): Promise<Cart> {
+/**
+ * The cart, read again on `em`'s transaction and locked until it ends, so that
+ * what is decided on its status and its approval holds until the write. Refuses
+ * a cart that is closed ({@link CartNoLongerOpen}).
+ */
+export async function lockedOpenCart(em: EntityManager, cartId: string): Promise<Cart> {
   const cart = await em.findOne(Cart, { id: cartId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
   if (!cart) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart not found.');
+  if (cartIsClosed(cart)) throw new CartNoLongerOpen();
   return cart;
 }
 
@@ -197,6 +259,33 @@ export type CartLineAddPlan =
       readonly lineCap: number;
     };
 
+/** The line a `create` plan describes, staged on `em`; the caller flushes. */
+export function stagePlannedLine(
+  em: EntityManager,
+  cartId: string,
+  plan: Extract<CartLineAddPlan, { kind: 'create' }>,
+): void {
+  const { createdAt, ...fields } = plan.fields;
+  const line = em.create(CartItem, {
+    cartId,
+    productId: fields.productId,
+    ...(fields.variantId ? { variantId: fields.variantId } : {}),
+    ...(fields.packagingUnitId
+      ? {
+          packagingUnitId: fields.packagingUnitId,
+          packagingUnitName: fields.packagingUnitName ?? null,
+          packagingUnitBaseQuantity: fields.packagingUnitBaseQuantity ?? null,
+        }
+      : {}),
+    quantity: fields.quantity,
+    unitPrice: plan.price.unitPrice,
+    currency: plan.price.currency,
+    priceSource: plan.price.priceSource,
+    ...(createdAt ? { createdAt } : {}),
+  });
+  em.persist(line);
+}
+
 /** `cart.line_added` — one line put in a cart: bumped onto its equal, or created. */
 export function makeCartLineAddedCommand(input: {
   readonly cartId: string;
@@ -212,7 +301,7 @@ export function makeCartLineAddedCommand(input: {
     objectId: input.cartId,
     async run(ctx) {
       const { em } = ctx;
-      const cart = await lockedCart(em, input.cartId);
+      const cart = await lockedOpenCart(em, input.cartId);
       if (plan.kind === 'bump') {
         const line = await em.findOne(
           CartItem,
@@ -223,7 +312,7 @@ export function makeCartLineAddedCommand(input: {
         line.quantity = plan.quantity;
         setPrice(line, plan.price);
       } else {
-        const { createdAt, ...fields } = plan.fields;
+        const { fields } = plan;
         if (!plan.separate) {
           const equal = await em.findOne(CartItem, {
             cartId: cart.id,
@@ -234,24 +323,7 @@ export function makeCartLineAddedCommand(input: {
           if (equal) throw new StaleCartLinePlan();
         }
         if ((await em.count(CartItem, { cartId: cart.id })) >= plan.lineCap) throw new StaleCartLinePlan();
-        const line = em.create(CartItem, {
-          cartId: cart.id,
-          productId: fields.productId,
-          ...(fields.variantId ? { variantId: fields.variantId } : {}),
-          ...(fields.packagingUnitId
-            ? {
-                packagingUnitId: fields.packagingUnitId,
-                packagingUnitName: fields.packagingUnitName ?? null,
-                packagingUnitBaseQuantity: fields.packagingUnitBaseQuantity ?? null,
-              }
-            : {}),
-          quantity: fields.quantity,
-          unitPrice: plan.price.unitPrice,
-          currency: plan.price.currency,
-          priceSource: plan.price.priceSource,
-          ...(createdAt ? { createdAt } : {}),
-        });
-        em.persist(line);
+        stagePlannedLine(em, cart.id, plan);
       }
       cart.lastActivityAt = new Date();
       const reArm = await reArmChild(ctx, cart, input.customerAccountId);
@@ -293,7 +365,7 @@ export function makeCartLineQuantityCommand(input: {
     objectId: input.cartId,
     async run(ctx) {
       const { em } = ctx;
-      const cart = await lockedCart(em, input.cartId);
+      const cart = await lockedOpenCart(em, input.cartId);
       const line = await em.findOne(
         CartItem,
         { id: input.itemId, cartId: cart.id },
@@ -348,7 +420,7 @@ export function makeCartLineRemovedCommand(input: {
     objectId: input.cartId,
     async run(ctx) {
       const { em } = ctx;
-      const cart = await lockedCart(em, input.cartId);
+      const cart = await lockedOpenCart(em, input.cartId);
       const line = await em.findOne(
         CartItem,
         { id: input.itemId, cartId: cart.id },
@@ -374,35 +446,6 @@ export function makeCartLineRemovedCommand(input: {
         },
         reArm,
       );
-      await em.flush();
-      return { result: undefined, before: null, after: null };
-    },
-  };
-}
-
-/**
- * `cart.lines_restored_from_rejection` — the record of a rejected basket's
- * lines put back into the member's new basket (issue #755). The lines were each
- * added by their own `cart.line_added`; this stages the restore's history row,
- * which the rejection notice reads (`previousRejectionOf`).
- */
-export function makeCartLinesRestoredCommand(input: {
-  readonly cartId: string;
-  readonly customerAccountId: string;
-  readonly restored: RestoredFromRejection;
-}): Command<void> {
-  return {
-    action: `cart.${LINES_RESTORED_FROM_REJECTION}`,
-    objectType: 'cart',
-    objectId: input.cartId,
-    async run({ em }) {
-      stageCartHistory(em, {
-        cartId: input.cartId,
-        actorType: 'customer',
-        actorId: input.customerAccountId,
-        action: LINES_RESTORED_FROM_REJECTION,
-        metadata: { ...input.restored },
-      });
       await em.flush();
       return { result: undefined, before: null, after: null };
     },
@@ -461,7 +504,10 @@ export function makeCartMergedFromAnonCommand(input: {
       if (!anon || anon.status !== 'active' || anon.anonymousCartToken !== input.anonToken) {
         throw new StaleCartLinePlan();
       }
-      const destination = await lockedCart(em, input.destinationCartId);
+      const destination = await lockedOpenCart(em, input.destinationCartId).catch((err: unknown) => {
+        // Ordered from meanwhile: planned again, into the customer's next basket.
+        throw err instanceof CartNoLongerOpen ? new StaleCartLinePlan() : err;
+      });
       const lock = { lockMode: LockMode.PESSIMISTIC_WRITE } as const;
       const guestLines = await em.find(CartItem, { cartId: anon.id }, lock);
       const destinationLines = await em.find(CartItem, { cartId: destination.id }, lock);

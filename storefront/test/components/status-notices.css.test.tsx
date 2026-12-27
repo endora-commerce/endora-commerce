@@ -175,6 +175,7 @@ describe('no warning surface pairs the pale amber with a mode-flipping ink (issu
             reasonNotPurchasable: 'np',
             reasonOutOfStock: 'oos',
             reasonNoPriceInCustomerList: 'nop',
+            reasonCompositeProduct: 'set',
             reasonRemovedByConversion: 'rbc',
             reasonBelowMinimum: () => 'bm',
           }}

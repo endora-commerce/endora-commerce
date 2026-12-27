@@ -76,10 +76,10 @@ describe('returns — what an unfinished settlement can read back (#2903)', () =
       throw new Error('test: the gateway did not answer');
     };
     await expect(refund()).rejects.toThrow('did not answer');
-    expect(await records.findByIdempotencyKey(key)).toEqual({ amount: '40.00', currency: 'PLN', state: 'pending' });
+    expect(await records.findByIdempotencyKey(key)).toEqual({ amount: '40.00', currency: 'PLN', state: 'pending', reported: '0.00', otherStatedMade: false });
     gateway = async () => ({ state: 'issued' });
     await refund();
-    expect(await records.findByIdempotencyKey(key)).toEqual({ amount: '40.00', currency: 'PLN', state: 'issued' });
+    expect(await records.findByIdempotencyKey(key)).toEqual({ amount: '40.00', currency: 'PLN', state: 'issued', reported: '0.00', otherStatedMade: false });
   });
 
   it('answers the credit given for a case, also to a reader who does not reach the credited Organization', async () => {
@@ -101,7 +101,7 @@ describe('returns — what an unfinished settlement can read back (#2903)', () =
     });
 
     expect(await system(() => read.findForReturnCase(returnCaseId))).toBeNull();
-    await system(() => topup.creditFromReturn({ organizationId, amount: 12.5, currency: 'PLN', returnCaseId }));
+    await system(() => topup.creditFromReturn({ organizationId, amount: 12.5, currency: 'PLN', returnCaseId, owedOrderId: null }));
     const elsewhere = resolveTenantContext(
       { kind: 'admin', adminUserId: TEST_ADMIN_ID },
       { allowAll: false, allowedOrganizationIds: [randomUUID()] },
@@ -109,7 +109,12 @@ describe('returns — what an unfinished settlement can read back (#2903)', () =
     await runWithTenantContext(elsewhere, async () => {
       // The reader does not reach the credited Organization's rows.
       expect(await h.em().fork().findOne(CreditLimit, { organizationId })).toBeNull();
-      expect(await read.findForReturnCase(returnCaseId)).toEqual({ amount: '12.50', currency: 'PLN' });
+      expect(await read.findForReturnCase(returnCaseId)).toEqual({
+        amount: '12.50',
+        currency: 'PLN',
+        resolution: 'credit',
+        reservationLowered: '0.00',
+      });
     });
   });
 

@@ -246,7 +246,8 @@ describe('invoices — a stored block whose declarant is absent (134 T063)', () 
 
       for (const tree of [PRE_T063_TREE, undefined]) {
         const json = JSON.stringify(await contentOf(h, detail, tree));
-        expect(json.split(`Numer w KSeF: ${number}`).length - 1).toBe(1);
+        // The order's channel is English, so the label is printed in both languages (issue #2556).
+        expect(json.split(`Numer w KSeF / KSeF number: ${number}`).length - 1).toBe(1);
       }
     });
   });

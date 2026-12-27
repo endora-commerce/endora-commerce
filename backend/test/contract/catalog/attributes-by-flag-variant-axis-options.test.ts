@@ -82,7 +82,8 @@ describe('GET /attributes/by-flag — isVariantAxis and options (spec 208)', () 
 
   it('keeps the existing fields', async () => {
     const size = (await rows()).find((r) => r.key === `${k}_size`)!;
-    expect(Object.keys(size).sort()).toEqual(['id', 'isVariantAxis', 'key', 'label', 'labelDefault', 'options', 'valueType']);
+    // `adminAccess` is issue #1336's additive field (the bulk edit dialog offers only `edit`).
+    expect(Object.keys(size).sort()).toEqual(['adminAccess', 'id', 'isVariantAxis', 'key', 'label', 'labelDefault', 'options', 'valueType']);
     expect(size.labelDefault).toBe(`${k}_size`);
   });
 });

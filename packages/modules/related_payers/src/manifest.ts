@@ -242,6 +242,7 @@ export const manifest = defineModuleManifest({
     { code: 'RELATED_PAYER_NOT_USABLE' },
     { code: 'RELATED_PAYER_REQUEST_LIMIT' },
     { code: 'RELATED_PAYER_REQUEST_DECIDED' },
+    { code: 'RELATED_PAYER_OWN_TAX_ID' },
     { code: 'RELATED_PAYER_TAX_ID_INVALID' },
   ],
   i18n: { bundlesDir: 'i18n' },
@@ -262,6 +263,7 @@ export const manifest = defineModuleManifest({
         { key: 'payer.name', label: 'Paying organization', sampleValue: 'Acme Holding S.A.' },
         { key: 'order.number', label: 'Order number', sampleValue: 'ORD-2026-000182' },
         { key: 'order.total', label: 'Order total', sampleValue: '1230.00 PLN' },
+        { key: 'order.url', label: 'Link to the order in the customer account', sampleValue: 'https://shop.example.com/paid-orders/…' },
       ],
     },
     {
@@ -276,6 +278,7 @@ export const manifest = defineModuleManifest({
         { key: 'payer.name', label: 'Paying organization', sampleValue: 'Acme Holding S.A.' },
         { key: 'order.number', label: 'Order number', sampleValue: 'ORD-2026-000182' },
         { key: 'order.total', label: 'Order total', sampleValue: '1230.00 PLN' },
+        { key: 'order.url', label: 'Link to the order in the customer account', sampleValue: 'https://shop.example.com/paid-orders/…' },
       ],
     },
     {
@@ -289,6 +292,7 @@ export const manifest = defineModuleManifest({
         { key: 'sender.name', label: 'Requesting organization', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'sender.taxId', label: 'Requesting organization tax ID', sampleValue: 'PL5260001246' },
         { key: 'payer.name', label: 'Requested payer', sampleValue: 'Acme Holding S.A.' },
+        { key: 'payers.url', label: 'Link to Payers in the customer account', sampleValue: 'https://shop.example.com/payers' },
       ],
     },
     {
@@ -301,6 +305,7 @@ export const manifest = defineModuleManifest({
       variables: [
         { key: 'buyer.name', label: 'Requesting organization', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'request.taxId', label: 'Tax ID the request named', sampleValue: 'PL5260001246' },
+        { key: 'payers.url', label: 'Link to Payers in the customer account', sampleValue: 'https://shop.example.com/payers' },
       ],
     },
     {
@@ -314,6 +319,7 @@ export const manifest = defineModuleManifest({
         { key: 'sender.name', label: 'Inviting payer', sampleValue: 'Acme Holding S.A.' },
         { key: 'sender.taxId', label: 'Inviting payer tax ID', sampleValue: 'PL5260001246' },
         { key: 'buyer.name', label: 'Invited buyer', sampleValue: 'Acme Sp. z o.o.' },
+        { key: 'payers.url', label: 'Link to Payers in the customer account', sampleValue: 'https://shop.example.com/payers' },
       ],
     },
     {
@@ -340,6 +346,7 @@ export const manifest = defineModuleManifest({
       variables: [
         { key: 'buyer.name', label: 'Organization that sent the request', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'request.taxId', label: 'Tax ID the request named', sampleValue: 'PL5260001246' },
+        { key: 'payers.url', label: 'Link to Payers in the customer account', sampleValue: 'https://shop.example.com/payers' },
       ],
     },
     {

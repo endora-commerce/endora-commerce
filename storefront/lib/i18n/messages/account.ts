@@ -41,9 +41,11 @@ export const account = defineMessages({
     'account.common.browseCatalog': 'Browse the catalog',
 
     // The account sidebar (`app/(account)/layout.tsx`).
+    'account.nav.menu': 'Account menu',
     'account.nav.profile': 'Profile',
     'account.nav.addresses': 'My addresses',
     'account.nav.password': 'Change password',
+    'account.nav.newsletter': 'Newsletter',
     'account.nav.communicationConsents': 'E-mail consents',
     'account.nav.orders': 'Orders',
     'account.nav.returns': 'Returns',
@@ -185,6 +187,8 @@ export const account = defineMessages({
     'account.payers.scope.one': 'One billing address',
     'account.payers.terms.buyer': 'Our prices',
     'account.payers.terms.payer': 'The payer’s prices',
+    'account.payers.payeeTerms.buyer': 'The buyer’s prices',
+    'account.payers.payeeTerms.payer': 'Our prices',
     'account.payers.requestState.pending': 'Pending',
     'account.payers.requestState.active': 'Accepted',
     'account.payers.requestState.rejected': 'Rejected',
@@ -198,6 +202,8 @@ export const account = defineMessages({
     'account.payers.error.limit': 'Your organization has sent as many requests as it may today. Try again tomorrow.',
     'account.payers.error.taxIdChecksum': 'Check the tax ID: the last digit does not match.',
     'account.payers.error.decided': 'This has already been decided.',
+    'account.payers.error.linked': 'These two companies are already linked, so there is nothing to accept. You can reject the request.',
+    'account.payers.error.ownTaxId': 'This is the tax ID of your own company. Enter the tax ID of the other company.',
     'account.payers.error.invalid': 'Check the tax ID and the e-mail address and try again.',
     'account.payers.error.failed': 'That did not work. Try again.',
     'account.payers.incomingInvitations.heading': 'Payers offering to pay for our orders',
@@ -347,6 +353,7 @@ export const account = defineMessages({
     'account.members.manageRoles': 'Manage roles',
     'account.members.invited': 'Invitation sent.',
     'account.members.revoked': 'Invitation revoked.',
+    'account.members.roleChanged': 'Role changed.',
     'account.members.removed': 'Member removed.',
     'account.members.remove.title': 'Remove this member?',
     'account.members.remove.body':
@@ -497,6 +504,7 @@ export const account = defineMessages({
     'account.orgCart.done.approved': 'The cart was approved. Its owner can now place the order.',
     'account.orgCart.done.rejected': 'The cart was rejected. Its owner will see the reason in their cart.',
     'account.orgCart.error.CART_APPROVAL_NOT_PENDING': 'This cart is no longer awaiting approval: it has already been answered.',
+    'account.orgCart.error.CART_APPROVAL_WITHDRAWN': 'This cart is no longer waiting for approval. It was changed, or its owner no longer needs approval here.',
     'account.orgCart.error.CART_APPROVAL_SELF_APPROVE': 'You cannot approve or reject your own cart.',
     'account.orgCart.error.ORGANIZATION_PERMISSION_REQUIRED': 'Your role does not allow approving or rejecting carts.',
     'account.orgCart.error.NOT_FOUND': 'This cart does not exist or is not in your organization.',
@@ -531,6 +539,8 @@ export const account = defineMessages({
     'account.preferences.own.heading': 'Your defaults',
     'account.preferences.inheritValue': 'Organization default: {value}',
     'account.preferences.inheritNone': 'No organization default',
+    'account.preferences.inheritPaymentUnavailable': 'Use the organization default (currently unavailable)',
+    'account.preferences.keepPayment': 'Keep the saved payment preference (unavailable here)',
     'account.preferences.organization.heading': 'Organization defaults',
     'account.preferences.organization.hint': 'Every member of {organization} who has not chosen their own uses these.',
     'account.preferences.organization.none': 'No default',
@@ -544,6 +554,19 @@ export const account = defineMessages({
     /** Double opt-in: the sign-up waits for the link. */
     'account.newsletter.pending':
       'Almost there: check your inbox and confirm your subscription with the link we sent. No e-mail? Subscribe again to get a new one.',
+    /** The account has not verified its address: the page says nothing about the address. */
+    'account.newsletter.verifyFirst':
+      'Verify your email address to see and manage your newsletter subscription here. Open the link in our verification email.',
+    'account.newsletter.verifyFirst.unsubscribe':
+      'You can end the newsletter at any time without this: use the unsubscribe link in any newsletter email.',
+    /** The answer to a sign-up by such an account; it depends on the shop's opt-in setting alone. */
+    'account.newsletter.signedUp.pending': 'Check your inbox and confirm your subscription with the link we send you.',
+    'account.newsletter.signedUp.active': 'Thank you for subscribing.',
+    'account.newsletter.earlierAddress': 'The newsletter still goes to an email address you used before.',
+    'account.newsletter.earlierAddress.end': 'Stop sending to that address',
+    /** The account's own subscription of the address it has now and has to verify. */
+    'account.newsletter.unverifiedAddress':
+      'The newsletter goes to your current email address. You can end it here without verifying the address.',
     'account.newsletter.tags': 'Tags: {tags}',
     'account.newsletter.reason': 'Reason (optional)',
     'account.newsletter.unsubscribe': 'Unsubscribe',
@@ -735,6 +758,12 @@ export const account = defineMessages({
     // Issue #876: a withdrawal from the whole order refunds the delivery and the payment surcharge.
     'account.return.deliveryRefund': 'Delivery cost',
     'account.return.surchargeRefund': 'Payment surcharge',
+    'account.return.creditDebt.refund.none': '{lowered} lowered what you owe for this order on your credit limit. There is no payout, because the order was not paid for.',
+    'account.return.creditDebt.refund.rest': '{lowered} lowered what you owe for this order on your credit limit. The remaining {rest} is paid out to you.',
+    'account.return.creditDebt.credit.none': '{lowered} lowered what you owe for this order on your credit limit.',
+    'account.return.creditDebt.credit.rest': '{lowered} lowered what you owe for this order on your credit limit. The remaining {rest} is your credit for future orders.',
+    'account.return.creditDebt.credit.outstanding': '{lowered} lowered what you owe for this order on your credit limit. The shop will settle the remaining {rest} with you.',
+    'account.return.creditDebt.refund.outstanding': '{lowered} lowered what you owe for this order on your credit limit. The shop will settle the remaining {rest} with you.',
     'account.return.conversation': 'Conversation',
     'account.return.noMessages': 'No messages yet.',
     'account.return.addMessage': 'Add a message',
@@ -930,7 +959,7 @@ export const account = defineMessages({
     'account.shoppingList.empty': 'No items yet. Find a product in the {catalog} and add it from its page.',
     'account.shoppingList.emptyCatalogLink': 'catalog',
     'account.shoppingList.col.note': 'Note',
-    'account.shoppingList.variant': 'variant {id}',
+    'account.shoppingList.variant': 'variant {sku}',
     'account.shoppingList.toCart.all': 'Convert all to cart',
     'account.shoppingList.toCart.selected': 'Convert selected to cart',
     'account.shoppingList.toQuote.all': 'Convert all to a quote request',
@@ -966,6 +995,7 @@ export const account = defineMessages({
     'account.creditLimit.col.order': 'Order',
     'account.creditLimit.col.reserved': 'Reserved',
     'account.creditLimit.col.since': 'Since',
+    'account.creditLimit.placedBy': 'Placed by {name}',
     // ── issue #745: what `/quote-requests/:id?error=` and `/orders/:id?error=` say
     // (`lib/quote-requests/quote-request-errors.ts`, `lib/orders/order-errors.ts`).
     'account.quoteRequest.convertFailed': 'Could not turn the quote into an order.',
@@ -1044,9 +1074,11 @@ export const account = defineMessages({
     'account.common.sku': 'SKU: {sku}',
     'account.common.browseCatalog': 'Przeglądaj katalog',
 
+    'account.nav.menu': 'Menu konta',
     'account.nav.profile': 'Profil',
     'account.nav.addresses': 'Moje adresy',
     'account.nav.password': 'Zmień hasło',
+    'account.nav.newsletter': 'Newsletter',
     'account.nav.communicationConsents': 'Zgody na e-maile',
     'account.nav.orders': 'Zamówienia',
     'account.nav.returns': 'Zwroty',
@@ -1185,6 +1217,8 @@ export const account = defineMessages({
     'account.payers.scope.one': 'Jeden adres rozliczeniowy',
     'account.payers.terms.buyer': 'Nasze ceny',
     'account.payers.terms.payer': 'Ceny płatnika',
+    'account.payers.payeeTerms.buyer': 'Ceny kupującego',
+    'account.payers.payeeTerms.payer': 'Nasze ceny',
     'account.payers.requestState.pending': 'Oczekuje',
     'account.payers.requestState.active': 'Przyjęta',
     'account.payers.requestState.rejected': 'Odrzucona',
@@ -1198,6 +1232,8 @@ export const account = defineMessages({
     'account.payers.error.limit': 'Wasza organizacja wysłała dziś tyle próśb, ile może. Spróbuj jutro.',
     'account.payers.error.taxIdChecksum': 'Sprawdź numer NIP: ostatnia cyfra się nie zgadza.',
     'account.payers.error.decided': 'To zostało już rozpatrzone.',
+    'account.payers.error.linked': 'Te dwie firmy są już powiązane, więc nie ma czego przyjmować. Możesz odmówić.',
+    'account.payers.error.ownTaxId': 'To NIP Waszej własnej firmy. Podajcie NIP drugiej firmy.',
     'account.payers.error.invalid': 'Sprawdź NIP i adres e-mail i spróbuj ponownie.',
     'account.payers.error.failed': 'Nie udało się. Spróbuj ponownie.',
     'account.payers.incomingInvitations.heading': 'Płatnicy proponujący opłacanie naszych zamówień',
@@ -1337,6 +1373,7 @@ export const account = defineMessages({
     'account.members.manageRoles': 'Zarządzaj rolami',
     'account.members.invited': 'Zaproszenie zostało wysłane.',
     'account.members.revoked': 'Zaproszenie zostało cofnięte.',
+    'account.members.roleChanged': 'Rola została zmieniona.',
     'account.members.removed': 'Członek organizacji został usunięty.',
     'account.members.remove.title': 'Usunąć tego członka organizacji?',
     'account.members.remove.body':
@@ -1487,6 +1524,7 @@ export const account = defineMessages({
     'account.orgCart.done.approved': 'Koszyk został zaakceptowany. Jego właściciel może teraz złożyć zamówienie.',
     'account.orgCart.done.rejected': 'Koszyk został odrzucony. Jego właściciel zobaczy powód w swoim koszyku.',
     'account.orgCart.error.CART_APPROVAL_NOT_PENDING': 'Ten koszyk nie oczekuje już na akceptację: decyzja już zapadła.',
+    'account.orgCart.error.CART_APPROVAL_WITHDRAWN': 'Ten koszyk nie oczekuje już na akceptację. Został zmieniony albo jego właściciel nie potrzebuje już tu akceptacji.',
     'account.orgCart.error.CART_APPROVAL_SELF_APPROVE': 'Nie możesz zaakceptować ani odrzucić własnego koszyka.',
     'account.orgCart.error.ORGANIZATION_PERMISSION_REQUIRED': 'Twoja rola nie pozwala akceptować ani odrzucać koszyków.',
     'account.orgCart.error.NOT_FOUND': 'Ten koszyk nie istnieje albo nie należy do Twojej organizacji.',
@@ -1519,6 +1557,8 @@ export const account = defineMessages({
     'account.preferences.own.heading': 'Twoje ustawienia domyślne',
     'account.preferences.inheritValue': 'Domyślnie w organizacji: {value}',
     'account.preferences.inheritNone': 'Brak ustawienia organizacji',
+    'account.preferences.inheritPaymentUnavailable': 'Użyj domyślnej metody organizacji (obecnie niedostępna)',
+    'account.preferences.keepPayment': 'Zachowaj zapisaną metodę płatności (tutaj niedostępna)',
     'account.preferences.organization.heading': 'Ustawienia domyślne organizacji',
     'account.preferences.organization.hint':
       'Korzysta z nich każdy członek organizacji {organization}, który nie wybrał własnych.',
@@ -1531,6 +1571,16 @@ export const account = defineMessages({
     'account.newsletter.notSubscribed': 'Nie subskrybujesz naszego newslettera.',
     'account.newsletter.pending':
       'Jeszcze jeden krok: sprawdź skrzynkę i potwierdź subskrypcję linkiem, który wysłaliśmy. Nie ma e-maila? Zapisz się ponownie, aby dostać nowy.',
+    'account.newsletter.verifyFirst':
+      'Potwierdź swój adres e-mail, aby widzieć tu subskrypcję newslettera i nią zarządzać. Otwórz link z naszej wiadomości weryfikacyjnej.',
+    'account.newsletter.verifyFirst.unsubscribe':
+      'Bez tego też możesz w każdej chwili zakończyć subskrypcję: użyj linku do wypisania w dowolnym e-mailu z newsletterem.',
+    'account.newsletter.signedUp.pending': 'Sprawdź skrzynkę i potwierdź subskrypcję linkiem, który wyślemy.',
+    'account.newsletter.signedUp.active': 'Dziękujemy za zapis.',
+    'account.newsletter.earlierAddress': 'Newsletter nadal przychodzi na adres e-mail, którego używano wcześniej na tym koncie.',
+    'account.newsletter.earlierAddress.end': 'Zakończ wysyłkę na tamten adres',
+    'account.newsletter.unverifiedAddress':
+      'Newsletter przychodzi na Twój obecny adres e-mail. Możesz z niego zrezygnować tutaj bez weryfikacji adresu.',
     'account.newsletter.tags': 'Tagi: {tags}',
     'account.newsletter.reason': 'Powód (opcjonalnie)',
     'account.newsletter.unsubscribe': 'Wypisz się',
@@ -1717,6 +1767,12 @@ export const account = defineMessages({
     // Issue #876: a withdrawal from the whole order refunds the delivery and the payment surcharge.
     'account.return.deliveryRefund': 'Koszt dostawy',
     'account.return.surchargeRefund': 'Dopłata za płatność',
+    'account.return.creditDebt.refund.none': '{lowered} obniżyło kwotę do zapłaty za to zamówienie na limicie kredytowym. Nic nie wypłacamy, bo zamówienie nie było opłacone.',
+    'account.return.creditDebt.refund.rest': '{lowered} obniżyło kwotę do zapłaty za to zamówienie na limicie kredytowym. Pozostałe {rest} wypłacamy.',
+    'account.return.creditDebt.credit.none': '{lowered} obniżyło kwotę do zapłaty za to zamówienie na limicie kredytowym.',
+    'account.return.creditDebt.credit.rest': '{lowered} obniżyło kwotę do zapłaty za to zamówienie na limicie kredytowym. Pozostałe {rest} to kredyt na przyszłe zamówienia.',
+    'account.return.creditDebt.credit.outstanding': '{lowered} obniżyło kwotę do zapłaty za to zamówienie na limicie kredytowym. Pozostałe {rest} rozliczy z Tobą sklep.',
+    'account.return.creditDebt.refund.outstanding': '{lowered} obniżyło kwotę do zapłaty za to zamówienie na limicie kredytowym. Pozostałe {rest} rozliczy z Tobą sklep.',
     'account.return.conversation': 'Korespondencja',
     'account.return.noMessages': 'Nie ma jeszcze wiadomości.',
     'account.return.addMessage': 'Dodaj wiadomość',
@@ -1909,7 +1965,7 @@ export const account = defineMessages({
     'account.shoppingList.empty': 'Lista jest pusta. Znajdź produkt w {catalog} i dodaj go ze strony produktu.',
     'account.shoppingList.emptyCatalogLink': 'katalogu',
     'account.shoppingList.col.note': 'Notatka',
-    'account.shoppingList.variant': 'wariant {id}',
+    'account.shoppingList.variant': 'wariant {sku}',
     'account.shoppingList.toCart.all': 'Dodaj wszystko do koszyka',
     'account.shoppingList.toCart.selected': 'Dodaj zaznaczone do koszyka',
     'account.shoppingList.toQuote.all': 'Dodaj wszystko do zapytania ofertowego',
@@ -1943,6 +1999,7 @@ export const account = defineMessages({
     'account.creditLimit.col.order': 'Zamówienie',
     'account.creditLimit.col.reserved': 'Zarezerwowano',
     'account.creditLimit.col.since': 'Od',
+    'account.creditLimit.placedBy': 'Złożone przez {name}',
     // ── issue #745
     'account.quoteRequest.convertFailed': 'Nie udało się zamienić oferty na zamówienie.',
     'account.quoteRequest.error.RFQ_EXPIRED':

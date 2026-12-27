@@ -19,8 +19,8 @@ export const ORGANIZATIONS_PROSE_EN = {
     'A new organization has registered on the B2B platform.\n\n' +
     '  Name:    {name}\n' +
     '  Tax ID:  {taxId}\n' +
-    '  Status:  {status}\n\n' +
-    'Open in the admin panel: {linkPath}',
+    '  Status:  {status}',
+  'notifications.newRegistration.email.link': 'Open in the admin panel: {url}',
   'moderation.account.pendingVerification':
     'Your organization is awaiting verification. Orders and requests for quotation will be available once it is complete.',
   'moderation.account.blocked':

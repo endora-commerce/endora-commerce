@@ -207,6 +207,31 @@ export function grossUnitPriceHalfUp(
 }
 
 /**
+ * The net unit prices whose {@link grossUnitPriceHalfUp} may lie between `min` and
+ * `max`, at the four places a unit price is stored with: every match is inside,
+ * and so may be a few that are not, because the gross is rounded. It narrows a
+ * read by an index; the exact gross then decides. `rate` is a fraction.
+ */
+export function netRangeOfGrossUnitRange(
+  gross: { min?: string; max?: string },
+  rate: string | number,
+): { min?: string; max?: string } {
+  const factor = rateFraction(rate, 'fraction');
+  const one = 10n ** BigInt(factor.scale);
+  const divisor = one + factor.digits;
+  // Half a grosz each way is the widest the rounding moves a gross.
+  const net = (bound: string, slack: bigint, up: bigint): string => {
+    const units = round(exact(bound), UNIT_PRICE_PLACES).digits + slack;
+    if (units <= 0n) return '0';
+    return render({ digits: (units * one + up * (divisor - 1n)) / divisor, scale: UNIT_PRICE_PLACES });
+  };
+  return {
+    ...(gross.min !== undefined ? { min: net(gross.min, -51n, 0n) } : {}),
+    ...(gross.max !== undefined ? { max: net(gross.max, 51n, 1n) } : {}),
+  };
+}
+
+/**
  * The tax on a net amount: `net × rate`, rounded half-up on the exact product.
  * The rate is a fraction (`0.23`, as orders, invoices and the tax resolver
  * carry it) or a percentage (`23`) — said explicitly, because the two differ

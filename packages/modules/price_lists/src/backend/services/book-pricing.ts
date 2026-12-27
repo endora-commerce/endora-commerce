@@ -177,7 +177,7 @@ export interface BookPricingDeps {
    */
   productDisplayModes: (input: {
     productIds: readonly string[];
-    categoryIdsByProduct: ReadonlyMap<string, ReadonlySet<string>>;
+    categoryIdsByProduct?: ReadonlyMap<string, ReadonlySet<string>>;
   }) => Promise<Map<string, DisplayMode>>;
   /**
    * Issue #491 — whether any product or category override is `none`: the only
@@ -456,6 +456,16 @@ export class BookPricing {
       }
     }
     return { currencyCode, answered };
+  }
+
+  /** Which of the products are withheld from every viewer, by their own step of the display-mode chain (issue #491). */
+  async withheldAmong(productIds: readonly string[]): Promise<string[]> {
+    if (productIds.length === 0) return [];
+    const modes = await this.deps.productDisplayModes({ productIds });
+    return productIds.filter((id) => {
+      const mode = modes.get(id);
+      return mode !== undefined && displayModeWithholdsAmounts(mode);
+    });
   }
 
   /** Whether a product's own display-mode step may withhold it — see {@link BookPricingDeps.anyProductStepWithholds}. */

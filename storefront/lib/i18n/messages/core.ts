@@ -41,6 +41,7 @@ export const core = defineMessages({
     'catalog.sort.priceDesc': 'Price: highest first',
     'catalog.price.heading': 'Price',
     'catalog.price.headingNet': 'Net price',
+    'catalog.price.headingGross': 'Gross price',
     'catalog.price.min': 'From',
     'catalog.price.max': 'To',
     'catalog.price.apply': 'Apply price range',
@@ -126,6 +127,7 @@ export const core = defineMessages({
     'quickOrder.preview.addAll': 'Add all to cart',
     'quickOrder.preview.sendAsQuote': 'Send as quote request',
     'quickOrder.preview.noneMatched': 'No rows matched the catalog.',
+    'quickOrder.preview.missingHeader': 'The first row must name the columns sku and quantity, separated the same way as your rows. Add it above your rows and try again.',
     'quickOrder.preview.rejectedHeading': 'Rejected rows',
     'quickOrder.problem.no_input': 'Provide a file or paste CSV.',
     'quickOrder.problem.nothing_to_build': 'Nothing to build.',
@@ -188,6 +190,8 @@ export const core = defineMessages({
     'quickOrder.reason.sku_missing': 'SKU missing',
     'quickOrder.reason.quantity_invalid': 'Invalid quantity',
     'quickOrder.reason.product_not_found': 'Product not found',
+    'quickOrder.reason.ambiguousLetterCase':
+      'More than one product has this SKU in a different letter case. Enter the SKU exactly as it is written.',
     'quickOrder.reason.product_archived': 'Product archived',
     'quickOrder.reason.malformed_row': 'Malformed row',
     'quickOrder.reason.variant_not_resolved': 'Variant not recognised',
@@ -207,6 +211,7 @@ export const core = defineMessages({
     'shoppingList.skip.product_archived': 'Product archived',
     'shoppingList.skip.variant_unavailable': 'Variant no longer available',
     'shoppingList.skip.product_not_found': 'Product no longer available',
+    'shoppingList.skip.composite_product': 'This product is a set — add it from its product page',
     'product.inStock': 'In stock',
     'product.stockBand.high': 'In stock — plenty',
     'product.stockBand.medium': 'In stock',
@@ -263,6 +268,8 @@ export const core = defineMessages({
       'You will pay on collection / delivery. No further action is needed now.',
     'checkout.success.creditLimitHint':
       'This order draws on your organization’s credit limit and is now being processed.',
+    'checkout.success.payerCreditLimitHint':
+      'This order draws on the credit limit of {payer} and is now being processed.',
     'checkout.success.viewOrder': 'View order details',
     'checkout.success.allOrders': 'All orders',
     'checkout.success.continueShopping': 'Continue shopping',
@@ -374,6 +381,8 @@ export const core = defineMessages({
     'checkout.payer.totalsTitle': 'Totals billed to the payer',
     'checkout.payer.gross': 'Total to pay',
     'checkout.payer.totalsUnavailable': 'The totals for this payer could not be computed. You can still place the order: the amounts are checked again when you do.',
+    'checkout.payer.creditInsufficient': "The payer's available credit does not cover this order. Choose a different payment method or payer, or reduce the order.",
+    'checkout.payer.creditCurrency': "The payer's credit limit is held in a different currency than this order. Choose a different payment method.",
     'checkout.shipping.title': 'Delivery method',
     'checkout.shipping.empty':
       'No delivery method is available for your account on this sales channel.',
@@ -654,6 +663,7 @@ export const core = defineMessages({
     'catalog.sort.priceDesc': 'Cena: od najwyższej',
     'catalog.price.heading': 'Cena',
     'catalog.price.headingNet': 'Cena netto',
+    'catalog.price.headingGross': 'Cena brutto',
     'catalog.price.min': 'Od',
     'catalog.price.max': 'Do',
     'catalog.price.apply': 'Zastosuj zakres cen',
@@ -737,6 +747,7 @@ export const core = defineMessages({
     'quickOrder.preview.addAll': 'Dodaj wszystko do koszyka',
     'quickOrder.preview.sendAsQuote': 'Wyślij jako zapytanie ofertowe',
     'quickOrder.preview.noneMatched': 'Żaden wiersz nie pasuje do katalogu.',
+    'quickOrder.preview.missingHeader': 'Pierwszy wiersz musi zawierać nazwy kolumn sku i quantity, rozdzielone tak samo jak Twoje wiersze. Dodaj go nad wierszami i spróbuj ponownie.',
     'quickOrder.preview.rejectedHeading': 'Odrzucone wiersze',
     'quickOrder.problem.no_input': 'Dodaj plik albo wklej CSV.',
     'quickOrder.problem.nothing_to_build': 'Nie ma z czego utworzyć koszyka ani zapytania.',
@@ -799,6 +810,8 @@ export const core = defineMessages({
     'quickOrder.reason.sku_missing': 'Brak SKU',
     'quickOrder.reason.quantity_invalid': 'Nieprawidłowa ilość',
     'quickOrder.reason.product_not_found': 'Nie znaleziono produktu',
+    'quickOrder.reason.ambiguousLetterCase':
+      'Więcej niż jeden produkt ma ten SKU zapisany inną wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.',
     'quickOrder.reason.product_archived': 'Produkt zarchiwizowany',
     'quickOrder.reason.malformed_row': 'Nieprawidłowy wiersz',
     'quickOrder.reason.variant_not_resolved': 'Nie rozpoznano wariantu',
@@ -817,6 +830,7 @@ export const core = defineMessages({
     'shoppingList.skip.product_archived': 'Produkt zarchiwizowany',
     'shoppingList.skip.variant_unavailable': 'Wariant nie jest już dostępny',
     'shoppingList.skip.product_not_found': 'Produkt nie jest już dostępny',
+    'shoppingList.skip.composite_product': 'To zestaw — dodaj go ze strony produktu',
     'product.inStock': 'Dostępny',
     'product.stockBand.high': 'Dużo w magazynie',
     'product.stockBand.medium': 'Średni stan',
@@ -872,6 +886,8 @@ export const core = defineMessages({
       'Płatność przy odbiorze. Żadne dalsze czynności nie są obecnie wymagane.',
     'checkout.success.creditLimitHint':
       'Zamówienie zostało rozliczone z limitu kredytowego Organizacji i jest obecnie przetwarzane.',
+    'checkout.success.payerCreditLimitHint':
+      'Zamówienie zostało rozliczone z limitu kredytowego płatnika {payer} i jest obecnie przetwarzane.',
     'checkout.success.viewOrder': 'Szczegóły zamówienia',
     'checkout.success.allOrders': 'Wszystkie zamówienia',
     'checkout.success.continueShopping': 'Kontynuuj zakupy',
@@ -961,6 +977,8 @@ export const core = defineMessages({
     'checkout.payer.totalsTitle': 'Kwoty rozliczane na płatnika',
     'checkout.payer.gross': 'Do zapłaty',
     'checkout.payer.totalsUnavailable': 'Nie udało się obliczyć kwot dla tego płatnika. Możesz mimo to złożyć zamówienie: kwoty zostaną wtedy sprawdzone ponownie.',
+    'checkout.payer.creditInsufficient': 'Dostępny limit płatnika nie pokrywa wartości tego zamówienia. Wybierz inną metodę płatności albo innego płatnika, lub zmniejsz zamówienie.',
+    'checkout.payer.creditCurrency': 'Limit płatnika jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności.',
     'checkout.shipping.title': 'Metoda dostawy',
     'checkout.shipping.empty':
       'Brak metody dostawy dostępnej dla Twojego konta w tym kanale sprzedaży.',

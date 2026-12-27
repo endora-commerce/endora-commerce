@@ -53,6 +53,8 @@ describe('a schedule that can never run (issue #3271)', () => {
     ['*/0 * * * *', 'minute_step_below_one'],
     ['5-1 * * * *', 'minute_range_reversed'],
     ['0 0 30 2 *', 'date_never_occurs'],
+    ['0 0 * * 0,7', 'weekday_value_repeated'],
+    ['0,0 3 * * *', 'minute_value_repeated'],
     ['0 0 * JAN *', 'invalid_cron_expression'],
   ] as const)('answers %s on update with details.code %s', (cron, code) => {
     const error = refusal(() => parseOrThrow(updateProductFeedRequestSchema, { schedule: { cron, timezone: 'UTC' } }));

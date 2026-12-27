@@ -91,7 +91,7 @@ describe('the tester answers', () => {
 
   it('names the outcomes of each mode', () => {
     expect(URL_REDIRECT_SIMULATE_OUTCOMES).toEqual(['pass', 'fail', 'redirected', 'gone', 'no_rule', 'not_an_address', 'loop', 'too_many_hops', 'restricted']);
-    expect(URL_REDIRECT_LIVE_OUTCOMES).toEqual(['pass', 'fail', 'redirected', 'not_redirected', 'loop', 'too_many_hops', 'left_allowed_hosts', 'restricted_not_checked', 'error']);
+    expect(URL_REDIRECT_LIVE_OUTCOMES).toEqual(['pass', 'fail', 'redirected', 'gone', 'not_redirected', 'not_an_address', 'loop', 'too_many_hops', 'left_allowed_hosts', 'restricted_not_checked', 'error']);
   });
 
   it('tells an address from a line that is none (issue #3131)', () => {
@@ -110,7 +110,7 @@ describe('the tester answers', () => {
   });
 
   it('answers a former key the owner keeps by its type', () => {
-    const row = { ...simulated, tier: 'none', firstStatus: null, hops: 0, finalUrl: '/p/old', outcome: 'no_rule', chain: [], formerKey: { entityType: 'product' } };
+    const row = { ...simulated, tier: 'none', firstStatus: null, hops: 0, finalUrl: '/p/old', outcome: 'no_rule', chain: [], formerKey: { entityType: 'product', redirects: false } };
     expect(urlRedirectSimulateResponseSchema.safeParse({ data: { channelId: CHANNEL, rows: [row], counts: { total: 1, passed: 0, failed: 0, redirected: 0, gone: 0, noRule: 1, notAddresses: 0, restricted: 0, loops: 0 } } }).success).toBe(true);
   });
 

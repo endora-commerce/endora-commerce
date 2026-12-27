@@ -35,6 +35,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `POST /api/v1/organizations/mine/invitations` | administrator organizacji | Zaproszenie nowego użytkownika (`{ email, roleId? }`, domyślnie rola Członek); e-mail z linkiem wysyła wstrzyknięty mechanizm poczty. `201` dla każdego adresu, który nie ma konta w tej organizacji (zob. *Członkowie, zaproszenia i sesja* niżej); najwyżej 30 na godzinę na organizację, potem `429 RATE_LIMITED` |
 | `DELETE /api/v1/organizations/mine/invitations/:id` | administrator organizacji | Unieważnienie oczekującego zaproszenia |
 | `POST /api/v1/organizations/invitations/accept` | anonimowy | Przyjęcie zaproszenia (`{ token, password, firstName, lastName }`), utworzenie konta klienta z rolą wskazaną w zaproszeniu. Token jest przesyłany w treści żądania, więc nie trafia do adresu URL zapisywanego w dzienniku żądań |
+| `POST /api/v1/organizations/invitations/inspect` | anonimowy | Czy link do zaproszenia można jeszcze wykorzystać (`{ token }` → `{ data: { usable } }`); strona zaproszenia pyta o to, zanim pokaże formularz. `usable: false` jednakowo dla zaproszenia wykorzystanego, wygasłego, cofniętego i nieznanego tokenu; limit 60 żądań na 10 minut z adresu odwiedzającego (tego, który przekazuje sklep zaufany jako proxy) (`429 RATE_LIMITED`). Tylko odczyt |
 | `POST /api/v1/organizations/invitations/:token/accept` | anonimowy | Przestarzałe od 0.115.0, do usunięcia od 0.116.0: to samo przyjęcie z tokenem w ścieżce, zachowane dla sklepu, który nie został jeszcze zaktualizowany. Dziennik żądań maskuje segment z tokenem |
 | `GET /api/v1/organizations/mine/addresses` | klient | Lista adresów dostawy i do faktury |
 | `POST /api/v1/organizations/mine/addresses` | klient (`addresses.manage`) | Utworzenie adresu |
@@ -57,6 +58,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `PATCH /api/v1/admin/organizations/:id` | administrator | Zmiana nazwy, `vatStatus`, `orderConfirmationEmails` lub `fulfilmentStrategy` (z `fulfilmentStrategyWarehouseOrder`) i scalenie wartości pól niestandardowych (`customFieldValues`); opcjonalne `expectedUpdatedAt` → `409 VERSION_CONFLICT`, gdy dane są nieaktualne. **`status` jest odrzucany** odpowiedzią `400 VALIDATION_ERROR` przy `status` i nic z żądania nie zostaje zapisane: status zmienia się wyłącznie przez `POST …/approve`, `…/reject`, `…/block` i `…/unblock`. Jeden wpis audytu, `organization.admin_patch`, zapisywany razem ze zmianą: kody statusu (jako kontekst; PATCH nigdy go nie zmienia), statusu VAT i strategii realizacji przed zmianą i po niej oraz nazwy zmienionych pól (`changedFields`) i pól niestandardowych (`changedCustomFields`) — nigdy nazwa, adresy e-mail do potwierdzeń zamówień ani wartość pola niestandardowego |
 | `DELETE /api/v1/admin/organizations/:id` | administrator (`customers:manage`) | Usunięcie miękkie (`204`); odrzucane z `409 ORGANIZATION_HAS_CHILDREN`, dopóki organizacja ma organizację podrzędną (zob. *Hierarchia organizacji*) |
 | `GET /api/v1/admin/organizations/:id/addresses` | administrator | Książka adresowa organizacji |
+| `POST /api/v1/admin/organizations/:id/addresses` · `PATCH/DELETE .../:addressId` | administrator (`customers:manage`) | Dodanie, zmiana lub usunięcie adresu (zobacz *Edycja adresów w panelu administracyjnym* w dokumentacji adresów) |
 | `POST /api/v1/admin/organizations/:id/members/invite` | administrator | Zaproszenie e-mailem (`{ email, roleId? }`, domyślnie rola Członek; z poziomu platformy) |
 | `POST /api/v1/admin/organizations/:id/members` | administrator | Bezpośrednie utworzenie członka z hasłem (`roleId?`, domyślnie rola Członek) i wartościami pól niestandardowych konta (`customFieldValues`). `extensions`, według identyfikatora modułu, jest przekazywane bez zmian do `customer_account.create`; klucz, którego nie przejmuje żaden obecny moduł z hookiem, daje `422 COMMAND_EXTENSION_UNCLAIMED` i nikt nie zostaje utworzony |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/role` | administrator | Przypisanie roli (`{ roleId, expectedUpdatedAt? }`) |
@@ -118,6 +120,39 @@ zatwierdzeniu korekty NIP, i nie dla korekty na wartość, która jest już zapi
 organizacji był `deferred`, nowy nie jest, a organizacja nadal czeka na weryfikację; subskrybent
 tego modułu ponownie ocenia na nim politykę moderacji, gdy bierze w niej udział co najmniej jedna
 dodana reguła).
+
+## Usuwanie członka {#member-removed}
+
+Administrator firmy usuwa członka w sklepie, a operator na stronie organizacji (**Członkowie i role**,
+*Usuń*). W obu przypadkach konto klienta zostaje zamknięte i członek nie może się już zalogować.
+
+Ta osoba dostaje e-mail `organization_member_removed`: że jej dostęp do konta firmy się skończył, a jeśli
+konto zostało zamknięte, to także o tym. E-mail nie mówi, kto ją usunął, i nie podaje powodu. Jeśli konto
+ma aktywny lub oczekujący zapis na newsletter, e-mail dodaje, że zapis obowiązuje dalej, z linkiem, który
+kończy go bez logowania. Bez użycia linku nic się nie zmienia. Gdy `newsletter` jest wyłączony, e-mail o
+nim nie wspomina.
+
+- Wychodzi na kanale sprzedaży firmy (tak jak w części *Weryfikacja adresu e-mail klienta*) i w języku
+  e-maili zapisanym na koncie, około minuty po usunięciu.
+- Dostaje go tylko adres zweryfikowany przez konto. Członek, którego operator w tym czasie przywrócił, nie
+  dostaje nic.
+- Treść zmienisz w **E-mailach transakcyjnych** (*Usunięcie członka (klient)*, po angielsku i po polsku),
+  tam też go wyłączysz. **W nowej instalacji jest włączony, a po aktualizacji z wersji, która go nie miała,
+  wyłączony.** Poza szablonem nie ma żadnej innej wersji tego e-maila.
+- Wysyła go proces roboczy z kolejki `organizations.member_removed`, w najwyżej pięciu próbach. Zadanie
+  zawiera dwa identyfikatory, nigdy adres ani link. Bez Redisa e-mail nie jest wysyłany. Usunięcie nigdy
+  nie czeka na e-mail i nie kończy się przez niego błędem.
+- Usunięcie przez `customerAccountCommandPort.removeMember` w nakładce nie wysyła e-maila.
+
+Okno operatora pyta też, co ma się zakończyć razem z kontem: przy włączonym `newsletter`, czy zapis
+członka. Pytanie, potrzebne uprawnienia i skutek są takie same jak w oknie usuwania klienta. Administrator
+firmy nie jest pytany o newsletter.
+
+Dla autorów modułów: pytanie jest wkładem do strefy panelu `organization.member.remove.choices`, która
+przekazuje `{ customerId, saveSession }`. `customerId` to konto klienta tego członka, a `saveSession`
+należy do okna: wybór zgłoszony przez `useSaveParticipant` jest zapisywany po usunięciu, a gdy usunięcie
+zostanie odrzucone, nie jest zapisywany wcale. Samo okno to `ConfirmWithChoicesDialog` z
+`@endora-commerce/admin-kit/components`.
 
 ## Weryfikacja adresu e-mail klienta
 
@@ -481,7 +516,9 @@ Wiadomość jest napisana w języku zapisanym na koncie kupującego, według sza
 którym firma się zarejestrowała (`organizations.registered_sales_channel_id`). Gdy firma nie jest już
 połączona z tym kanałem albo kanał jest nieaktywny lub usunięty, używany jest jedyny
 aktywny kanał, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, kanał domyślny. Tak samo jest
-z firmą zarejestrowaną przed wersją 0.117.0, która nie ma takiego zapisu. Konto bez zapisanego języka dostaje wiadomość w domyślnym języku użytego kanału.
+z firmą zarejestrowaną przed wersją 0.117.0, która nie ma takiego zapisu. Konto
+bez zapisanego języka albo z językiem, którego ten kanał nie oferuje, dostaje wiadomość w domyślnym
+języku kanału. Tę samą zasadę stosuje e-mail potwierdzający adres.
 
 Dawny status `suspended` zmieniono na `blocked` w migracji
 `20260611T140349_organizations_consolidation.ts`, która w każdym przepisanym wierszu zapisuje
@@ -661,7 +698,9 @@ Wpis w dzwonku zawiera tekst angielski oraz klucze `notifications.newRegistratio
 modułu, więc każdy administrator czyta go we własnym języku. E-mail korzysta z szablonu
 `new_org_registration`, jeśli taki jest zdefiniowany; w przeciwnym razie moduł składa go sam, z tego
 samego bundla, w domyślnym języku domyślnego systemowego kanału sprzedaży, o ile ten język jest
-włączony na ekranie **Języki**, a w przeciwnym razie po angielsku.
+włączony na ekranie **Języki**, a w przeciwnym razie po angielsku. Prowadzi do organizacji w panelu
+administracyjnym pod adresem z `ADMIN_BASE_URL` (zmienna szablonu `adminUrl`); gdy nie jest on
+ustawiony, e-mail nie ma odnośnika.
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
@@ -1930,7 +1969,7 @@ otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`), więc link mo�
 
 | Zakładka | Co zawiera |
 | --- | --- |
-| **Przegląd** | Moderację (status i dozwolone dla niego działania), dodawane pod nią panele innych modułów, adres rejestrowy, hierarchię, pola własne |
+| **Przegląd** | Moderację (status i dozwolone dla niego działania), dodawane pod nią panele innych modułów, adres rejestrowy, adresy używane przy zamawianiu (zobacz *Edycja adresów w panelu administracyjnym* w dokumentacji adresów), hierarchię, pola własne |
 | **Członkowie i role** | Członków, **Dodaj członka** i role |
 | **Handel** | Kanały sprzedaży, e-maile z potwierdzeniem zamówienia, ograniczenia, strategię realizacji, obowiązujące cenniki oraz panele dodawane przez inne moduły (tryb wyświetlania cen, domyślne ustawienia zamówień, płatników, negocjację cen) |
 | **Podatki** | Numer podatkowy i status VAT z **Zmień numer podatkowy**, **Zmień status VAT…** albo, dla organizacji osobistej, **Zamień na firmę**; dalej weryfikację VAT |

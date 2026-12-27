@@ -54,17 +54,20 @@ function withQuery(path: string, params: URLSearchParams): string {
 }
 
 /**
- * What narrows a listing — its text query, its category and its attribute
- * filters. `getFilters` takes it so the facet counts are the listing's.
+ * What narrows a listing — its text query, its category, its attribute filters
+ * and its price range. `getFilters` takes it so the facet counts are the listing's.
  */
 export interface ListingNarrowing {
   q?: string | undefined;
   categorySlug?: string | undefined;
   attributeFilters?: Record<string, string[]> | undefined;
+  /** Feature 086 — inclusive bounds on the viewer's own price. */
+  minPrice?: number | undefined;
+  maxPrice?: number | undefined;
 }
 
 /**
- * The category and the attribute filters as query parameters. Issue #1380 —
+ * The category, the attribute filters and the price range as query parameters. Issue #1380 —
  * `listProducts` and `getFilters` both write them here, so the facet counts
  * are asked exactly the question the list beside them is asked. The text query
  * stays each caller's; both treat a blank one as none (the listing since
@@ -79,6 +82,10 @@ function appendListingFilters(params: URLSearchParams, narrowing: ListingNarrowi
       }
     }
   }
+  if (narrowing.minPrice !== undefined) params.set('minPrice', String(narrowing.minPrice));
+  if (narrowing.maxPrice !== undefined) params.set('maxPrice', String(narrowing.maxPrice));
+  // Issue #3340 — the bounds are of the prices the cards show, gross where they show gross.
+  if (narrowing.minPrice !== undefined || narrowing.maxPrice !== undefined) params.set('priceBasis', 'displayed');
 }
 
 export interface ListProductsResponse {
@@ -143,12 +150,12 @@ export async function listProducts(
   if (query.page !== undefined) params.set('page', String(query.page));
   if (query.limit) params.set('limit', String(query.limit));
   if (query.sort) params.set('sort', query.sort);
-  // Pass-through, and deliberately no change to the `apiGetForViewer` split
-  // below: that split is what stops one buyer's ordering being stored under a
-  // key every other buyer's request also computes (FR-018).
-  if (query.minPrice !== undefined) params.set('minPrice', String(query.minPrice));
-  if (query.maxPrice !== undefined) params.set('maxPrice', String(query.maxPrice));
+  // The sort and the price bounds are passed through, and deliberately no change
+  // to the `apiGetForViewer` split below: that split is what stops one buyer's
+  // ordering being stored under a key every other buyer's request also computes (FR-018).
   appendListingFilters(params, query);
+  // Asked without a bound too: the answer names the basis, which labels the empty fields.
+  params.set('priceBasis', 'displayed');
   setCurrency(params, ctx);
   return apiGetForViewer<ListProductsResponse>(
     withQuery('/api/v1/catalog/products', params),
@@ -160,7 +167,8 @@ export async function listProducts(
 /**
  * `specs/221-numbered-pagination/` (`contracts/storefront-api.md` §2) — how many products the
  * listing narrowed by `narrowing` holds for this caller, at most five minutes old on the backend; the
- * number of pages a numbered listing's control links.
+ * number of pages a numbered listing's control links, and the number a listing under a price range
+ * shows (issue #3437). A text query is not part of a count, so it is not asked for beside one.
  *
  * Under the listing's own Data Cache rule, and for the listing's reason: the count is the caller's
  * audience's (FR-013), so through `apiGetForViewer` — a signed-in caller's count carries the session
@@ -174,6 +182,8 @@ export async function listProducts(
 export async function getProductCount(narrowing: ListingNarrowing, ctx: RequestContext): Promise<number | null> {
   const params = new URLSearchParams();
   appendListingFilters(params, narrowing);
+  // The range is over the viewer's own prices, in the currency the listing shows.
+  if (narrowing.minPrice !== undefined || narrowing.maxPrice !== undefined) setCurrency(params, ctx);
   try {
     const res = await apiGetForViewer<unknown>(withQuery('/api/v1/catalog/product-count', params), ctx, {
       revalidate: 60,
@@ -195,12 +205,16 @@ export async function getProductBySlug(
    * other readers of a product (shopping lists, block data, draft minimums)
    * would carry documents they never draw. The read keeps the product's own
    * cache tags, so a saved content change drops it (FR-035).
+   *
+   * Issue #3088 — `formerSlug: 'accept'` also finds the product by a Global key it had before. Only
+   * for a slug a document stored; it is part of the address, so its answer is cached apart.
    */
-  options: { include?: readonly 'content'[] } = {},
+  options: { include?: readonly 'content'[]; formerSlug?: 'accept' } = {},
 ): Promise<ProductDetail> {
   const params = new URLSearchParams();
   setCurrency(params, ctx);
   if (options.include && options.include.length > 0) params.set('include', options.include.join(','));
+  if (options.formerSlug) params.set('formerSlug', options.formerSlug);
   const res = await apiGetForViewer<{ data: ProductDetail }>(
     withQuery(`/api/v1/catalog/products/${encodeURIComponent(slug)}`, params),
     ctx,
@@ -439,6 +453,7 @@ export async function getFilters(
   // As `listProducts` sends them, so the two count and list the same match.
   if (narrowing.q?.trim()) params.set('q', narrowing.q);
   appendListingFilters(params, narrowing);
+  if (narrowing.minPrice !== undefined || narrowing.maxPrice !== undefined) setCurrency(params, ctx);
   const res = await apiGetForViewer<{ data: FilterDefinition[] }>(
     withQuery('/api/v1/catalog/filters', params),
     ctx,

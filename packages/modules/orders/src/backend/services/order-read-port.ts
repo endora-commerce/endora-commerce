@@ -320,6 +320,7 @@ export function toOrderItemRecord(item: OrderItem): OrderItemRecord {
     orderId: item.orderId,
     productId: item.productId,
     productSnapshot: item.productSnapshot,
+    productNames: item.productNames ?? null,
     variantId: item.variantId ?? null,
     variantSnapshot: item.variantSnapshot ?? null,
     packagingUnitSnapshot: item.packagingUnitSnapshot ?? null,

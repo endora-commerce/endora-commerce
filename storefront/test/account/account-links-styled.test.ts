@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
 const SCOPES = ['app/(account)', 'components/account', 'components/orders'];
-const EXEMPT = new Set(['app/(account)/layout.tsx']);
+const EXEMPT = new Set(['components/account/AccountMenu.tsx']);
 
 function sources(dir: string): string[] {
   return readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) => {

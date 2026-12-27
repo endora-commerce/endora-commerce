@@ -43,6 +43,7 @@ function options(salesRepVisibility: SalesRepVisibility): CustomersModuleOptions
     resolveAllowRegistrationWithoutOrganization: async () => false,
     getOrderListService: nothing,
     rfqService: {},
+    communicationConsentPort: {},
     auditLogService: {},
     requireAdmin: () => nothing,
     resolveModerationActor: nothing,

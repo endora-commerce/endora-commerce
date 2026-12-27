@@ -75,7 +75,7 @@ const { AutomationBuilder } = await import('../../../../packages/modules/newslet
 const BLOCK = { id: 'block-1', code: 'footer', name: 'Footer', content: canvas, active: true, isSystem: false, version: 1 };
 const AUTOMATION = {
   id: 'automation-1', name: 'Welcome', status: 'draft', triggerType: 'all', triggerTagIds: [],
-  language: 'pl-PL', reentryPolicy: 'once', steps: [{ type: 'send', subject: 'Hello', content: canvas }], version: 1,
+  language: 'pl-PL', reentryPolicy: 'once', runs: { active: 0, completed: 0, cancelled: 0, expired: 0 }, steps: [{ type: 'send', subject: 'Hello', content: canvas }], version: 1,
 };
 const bundle = {
   ...passthroughBundle('newsletter', [...Object.keys(newsletterEn), 'emailBlocks.field.language', 'automation.field.language']),

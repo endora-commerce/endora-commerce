@@ -26,8 +26,8 @@ czego przygotowywać. Jedna odmowa dostarczana obok niego nie należy do tego mo
 niezależnie od tego, czy jest włączony: kontekst klienta wywołujący port poleceń zapytań ofertowych
 jest odrzucany (zob. [Kontekst klienta w porcie zapytań ofertowych](#quote-port-customer-context)).
 
-**Skonfiguruj go zaraz po pierwszym włączeniu.** Od tej chwili każda rola, która obsługuje zapytania
-ofertowe (ma `rfqs:handle`), nie jest przypisana i nie ma żadnego z
+**Skonfiguruj go zaraz po pierwszym włączeniu.** Od tej chwili każda rola, która ogląda lub obsługuje
+zapytania ofertowe (ma `rfqs:handle` albo `rfqs:read` — tylko do odczytu), nie jest przypisana i nie ma żadnego z
 [uprawnień znoszących ograniczenie](#self-lifting-permissions), **nie widzi żadnych produktów**,
 dopóki nie zostanie przypisana. Administratorzy, którzy konfigurują moduł, mają
 `product_visibility:manage`, więc przez cały czas widzą wszystko. Ekran konfiguracji pokazuje role
@@ -37,7 +37,7 @@ w tym stanie jako „Brak kategorii — nie widzi żadnych produktów”.
 
 Przełącznik aktywacji jest na **Platforma → Moduły**. Jego opis mówi, co robi przełącznik:
 
-> Włączenie działa od razu: rola obsługująca zapytania ofertowe, która nie ma przypisania, nie widzi
+> Włączenie działa od razu: rola oglądająca lub obsługująca zapytania ofertowe, która nie ma przypisania, nie widzi
 > żadnych produktów, dopóki nie zostanie przypisana. Wyłączenie znosi wszystkie ograniczenia
 > produktów: każda ograniczona rola widzi wszystkie produkty, dopóki moduł jest wyłączony.
 > Konfiguracja zostaje zachowana.
@@ -77,8 +77,8 @@ skutków, pokazywany w sekcji **Role** ekranu konfiguracji, na liście ról i w 
 | --- | --- | --- |
 | Kategoria: *nazwa* | rola jest przypisana do kategorii widoczności | tylko produkty spełniające jeden z warunków kategorii |
 | Wszystkie produkty (przypisanie: bez ograniczeń) | rola jest przypisana do **bez ograniczeń** | wszystko, także produkty bez ceny katalogowej |
-| Brak kategorii — nie widzi żadnych produktów | nieprzypisana, ma `rfqs:handle`, nie ma uprawnienia znoszącego ograniczenie | nic; lista produktów mówi, że rola nie ma kategorii widoczności produktów |
-| Wszystkie produkty | nieprzypisana i nie ma `rfqs:handle` | wszystko, jak dotąd |
+| Brak kategorii — nie widzi żadnych produktów | nieprzypisana, ma `rfqs:handle` albo `rfqs:read`, nie ma uprawnienia znoszącego ograniczenie | nic; lista produktów mówi, że rola nie ma kategorii widoczności produktów |
+| Wszystkie produkty | nieprzypisana i nie ma ani `rfqs:handle`, ani `rfqs:read` | wszystko, jak dotąd |
 | Wszystkie produkty — bez ograniczeń, nie można przypisać | `platform_admin` lub rola z uprawnieniem znoszącym ograniczenie | wszystko |
 | Wszystkie produkty — uprawnienia roli znoszą ograniczenie | przypisana rola, która później dostała uprawnienie znoszące ograniczenie | wszystko; zapisane przypisanie nie działa, a ekran to oznacza |
 
@@ -102,7 +102,7 @@ która wymienia swoje uprawnienia jawnie i nie ma żadnego z czterech powyższyc
 Administracja rolami nie pyta tego modułu. Przypisana rola, która dostanie jedno z tych uprawnień,
 jest bez ograniczeń od następnego żądania jej użytkowników, a ekran konfiguracji oznacza jej
 przypisanie jako niedziałające. Rola, która straci ostatnie z nich, jest oceniana od nowa od
-następnego żądania: według zapisanego przypisania, a bez przypisania i z `rfqs:handle` — nie widzi
+następnego żądania: według zapisanego przypisania, a bez przypisania i z `rfqs:handle` albo `rfqs:read` — nie widzi
 żadnych produktów.
 
 ## Konfiguracja {#configuring}
@@ -161,8 +161,8 @@ odrzucane kodem `409 VISIBILITY_CATEGORY_IN_USE` z nazwami ról.
 ### Przypisania ról {#role-mappings}
 
 Przypisz każdą rolę do jednej kategorii, do **bez ograniczeń** albo do niczego. Usunięcie
-przypisania roli obsługującej zapytania ofertowe (z uprawnieniem `rfqs:handle`) najpierw pyta: „Ta
-rola obsługuje zapytania ofertowe. Dopóki nie zostanie ponownie przypisana, nie będzie widzieć
+przypisania roli oglądającej lub obsługującej zapytania ofertowe (z uprawnieniem `rfqs:handle` albo `rfqs:read`) najpierw pyta: „Ta
+rola ogląda lub obsługuje zapytania ofertowe. Dopóki nie zostanie ponownie przypisana, nie będzie widzieć
 żadnych produktów.” Usunięcie przypisania każdej innej roli działa od razu. Przypisanie działa od
 następnego żądania jej użytkowników; nikt nie musi logować się ponownie.
 
@@ -259,6 +259,10 @@ W kanale z regułą reguła jest jedynym, kto zapisuje przynależność produkt�
   kanału domyślnego. Poza kanałami z regułą zasada „co najmniej jeden kanał” obowiązuje jak dotąd.
 - Usunięcie kanału, którego produkty miałyby przejść do kanału domyślnego z regułą, jest odrzucane
   kodem `422 ENTITY_WOULD_HAVE_ZERO_CHANNELS`.
+- Produkt spełniający regułę pozostaje poza kanałem, dopóki jego klucz URL ma tam inny produkt. Reguła
+  dodaje pozostałe i zapisuje w dzienniku serwera ostrzeżenie z liczbą pominiętych i kilkoma pierwszymi.
+  Nadaj produktowi własny klucz w tym kanale (można to zrobić przed dodaniem), a reguła go doda. Gdy
+  zmieni się zamiast tego klucz drugiego produktu, pominięty doda cogodzinne sprawdzenie.
 
 Zmiany przynależności wykonane przez regułę są zapisywane w dzienniku przynależności ze źródłem
 `website_rule:<id reguły>`.

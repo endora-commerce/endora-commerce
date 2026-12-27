@@ -69,7 +69,7 @@ const SIMULATED: UrlRedirectSimulateResponse['data'] = {
       finalStatus: null,
       outcome: 'not_an_address',
       chain: [],
-      formerKey: { entityType: 'product' },
+      formerKey: { entityType: 'product', redirects: false },
     },
     {
       rowNumber: 3,
@@ -179,6 +179,14 @@ function render(permissions: string[] = ['url_redirects:read', 'url_redirects:wr
 async function enterList(text: string): Promise<void> {
   const area = await screen.findByLabelText(k('tester.field.addresses'));
   fireEvent.change(area, { target: { value: text } });
+  await runReady();
+}
+
+/** The run waits for the channels: until they are read, its button is disabled. */
+async function runReady(): Promise<HTMLElement> {
+  const button = await screen.findByRole('button', { name: k('tester.run') });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
 }
 
 describe('Tester (T106)', () => {
@@ -209,7 +217,7 @@ describe('Tester (T106)', () => {
     expect(rows).toHaveLength(4);
     expect(within(rows[1]!).getByText('/old')).toBeInTheDocument();
     expect(within(rows[1]!).getByText(k('tester.outcome.pass'))).toBeInTheDocument();
-    expect(within(rows[2]!).getByText(k('tester.formerKey'))).toBeInTheDocument();
+    expect(within(rows[2]!).getByText(k('tester.formerKey.inactive'))).toBeInTheDocument();
     expect(within(rows[2]!).getByText(k('tester.outcome.not_an_address'))).toBeInTheDocument();
     expect(within(rows[3]!).getByText(k('tester.outcome.loop'))).toBeInTheDocument();
     expect(screen.getByText(k('tester.summary'))).toBeInTheDocument();
@@ -326,7 +334,7 @@ describe('Tester (T106)', () => {
 
   it('asks for at least one address before running', async () => {
     render();
-    fireEvent.click(await screen.findByRole('button', { name: k('tester.run') }));
+    fireEvent.click(await runReady());
     expect(await screen.findByText(k('tester.empty'))).toBeInTheDocument();
     expect(state.calls.filter((c) => c.method === 'POST')).toEqual([]);
   });

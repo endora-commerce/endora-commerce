@@ -79,7 +79,7 @@ export default async function MembersPage({
   if (access === 'refused') {
     return (
       <>
-        <h2>{t('account.members.heading')}</h2>
+        <h1>{t('account.members.heading')}</h1>
         <p className="b2b-auth__error">{t('account.members.adminRequired')}</p>
       </>
     );
@@ -133,7 +133,7 @@ export default async function MembersPage({
       params.status === 'approved' || params.status === 'rejected' ? (`account.joinRequests.status.${params.status}` as const) : null;
     return (
       <>
-        <h2>{t('account.members.heading')}</h2>
+        <h1>{t('account.members.heading')}</h1>
         {tabs}
         {joinStatusKey ? (
           <p className="b2b-auth__success" role="status">
@@ -177,13 +177,17 @@ export default async function MembersPage({
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2>{t('account.members.heading')}</h2>
+        <h1>{t('account.members.heading')}</h1>
         <LocalizedLink href="/organization/roles" className="btn btn--outline btn--sm min-h-touch">
           {t('account.members.manageRoles')}
         </LocalizedLink>
       </div>
       {tabs}
-      {statusKey ? <p className="b2b-auth__success">{t(statusKey)}</p> : null}
+      {statusKey ? (
+        <p className="b2b-auth__success" role="status">
+          {t(statusKey)}
+        </p>
+      ) : null}
       {errorKey ? (
         <p className="b2b-auth__error" role="alert">
           {t(errorKey)}
@@ -243,7 +247,7 @@ export default async function MembersPage({
 
       {pendingInvitations.length > 0 ? (
         <>
-          <h3>{t('account.members.pending.heading')}</h3>
+          <h2>{t('account.members.pending.heading')}</h2>
           <TableScroll label={t('account.members.pending.heading')}>
             <table className="b2b-account__table">
               <thead>
@@ -279,7 +283,7 @@ export default async function MembersPage({
         </>
       ) : null}
 
-      <h3>{t('account.members.invite.heading')}</h3>
+      <h2>{t('account.members.invite.heading')}</h2>
       <form action={inviteAction} className="b2b-auth__form">
         <div className="b2b-auth__row">
           <div className="b2b-auth__field">

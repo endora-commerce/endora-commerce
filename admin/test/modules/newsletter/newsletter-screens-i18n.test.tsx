@@ -97,7 +97,7 @@ const CAMPAIGN = {
   scheduledAt: null,
   createdAt: '2026-11-01T00:00:00.000Z',
 };
-const AUTOMATION = { id: 'aut-1', name: 'Welcome', triggerType: 'tag', status: 'paused', stepCount: 2 };
+const AUTOMATION = { id: 'aut-1', name: 'Welcome', triggerType: 'tag', status: 'paused', stepCount: 2, sendsOnActivation: 1200 };
 const SUBSCRIBER = { id: 's1', email: 'ann@example.test', status: 'unsubscribed', tags: [], source: null };
 // Feature 196 — the seeded default, unreviewed and untranslated in Polish.
 const CONSENT = {
@@ -148,6 +148,7 @@ beforeEach(() => {
     consentAt: '2026-12-02T10:00:00.000Z',
     createdAt: '2026-12-01T10:00:00.000Z',
     customerAccountId: null,
+    verifiedBy: null,
     customFields: {},
     confirmedAt: null,
     unsubscribedAt: '2026-12-03T10:00:00.000Z',
@@ -176,6 +177,7 @@ beforeEach(() => {
   vi.spyOn(newsletterClient, 'campaignStats').mockResolvedValue({
     sent: 10,
     delivered: 9,
+    skipped: 2,
     failed: 1,
     opened: 4,
     clicked: 2,
@@ -249,9 +251,10 @@ describe.each(['en', 'pl'] as const)('newsletter screens in %s (#1463)', (langua
     expect(screen.getByRole('heading', { level: 1, name: key('stats.title') })).toBeInTheDocument();
     expect(await screen.findByText(key('stats.engagement'))).toBeInTheDocument();
     const axis = within(screen.getByRole('list', { name: 'chart' }));
-    for (const metric of ['sent', 'delivered', 'failed', 'opened', 'clicked']) {
+    for (const metric of ['sent', 'delivered', 'failed', 'skipped', 'opened', 'clicked']) {
       expect(axis.getByText(key(`stats.metric.${metric}`))).toBeInTheDocument();
     }
+    expect(screen.getByText(key('stats.skippedHint').replace('{count}', '2'))).toBeInTheDocument();
   });
 
   it('the automation list names each automation’s status and trigger', async () => {
@@ -259,7 +262,9 @@ describe.each(['en', 'pl'] as const)('newsletter screens in %s (#1463)', (langua
     const row = (await screen.findByRole('link', { name: 'Welcome' })).closest('tr')!;
     expect(within(row).getByText(key('automation.status.paused'))).toBeInTheDocument();
     expect(within(row).getByText(key('automation.trigger.tag'))).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: key('automations.action.activate') })).toBeInTheDocument();
+    // Issue #3185 — how many get their next message at once is said before the activation.
+    const activate = within(row).getByRole('button', { name: key('automations.action.activate') });
+    expect(activate).toHaveAccessibleDescription(expect.stringMatching(/^[^{]*1[\s,.]?200$/));
   });
 
   it('a new automation labels its name and trigger', () => {

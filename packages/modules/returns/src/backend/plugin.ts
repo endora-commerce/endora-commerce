@@ -28,6 +28,7 @@ import { ReturnCaseService, organizationWasConsumerAt } from './services/return-
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
+import type { SettlementAttempts } from './services/settlement-attempts.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
 import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
 import { ReturnDebitNoteService } from './services/return-debit-note-service.js';
@@ -100,6 +101,8 @@ export interface ReturnsModuleOptions {
   paymentRefund: PaymentRefundPort;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
+  /** Issue #2903 — what an unfinished settlement left behind. */
+  attempts: SettlementAttempts;
   /**
    * Whether the order still waits for its first VAT invoice (issue #2754): a
    * complaint settled with money before it must have its correction, issued
@@ -324,6 +327,7 @@ export function returnsModule(
     paymentRefund: options.paymentRefund,
     correctiveInvoice: options.correctiveInvoice,
     creditTopup: options.creditTopup,
+    attempts: options.attempts,
     awaitingFirstInvoice: options.awaitingFirstInvoice,
     vatInvoiceIssuer: options.vatInvoiceIssuer,
     orderContext,

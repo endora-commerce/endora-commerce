@@ -36,6 +36,8 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   skutecznym złożeniu zamówienia.
 - **Statystyki** — `promotion_usages` zapisuje każde wykorzystanie promocji wraz z danymi do analizy
   i sumuje je w podziale na klientów, grupy klientów, organizacje i kanały sprzedaży.
+  Administrator ograniczony do wybranych organizacji widzi statystyki tych organizacji. Limity
+  wykorzystania zawsze liczą użycia ze wszystkich organizacji.
 
 ## Stosowanie promocji
 

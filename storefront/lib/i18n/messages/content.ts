@@ -66,7 +66,8 @@ export const content = defineMessages({
     'content.newsletter.unsubscribe.reasonPlaceholder': 'Reason (optional)',
     'content.newsletter.unsubscribe.submit': 'Unsubscribe',
     'content.newsletter.unsubscribe.done': 'You have been unsubscribed. We are sorry to see you go.',
-    'content.newsletter.unsubscribe.invalid': 'This unsubscribe link is invalid or has expired.',
+    'content.newsletter.unsubscribe.invalid':
+      'This unsubscribe link is no longer valid. If you still receive our newsletter, use the unsubscribe link in the latest email.',
     'content.newsletter.signup.title': 'Subscribe to our newsletter',
     'content.newsletter.signup.emailLabel': 'Email',
     'content.newsletter.signup.emailPlaceholder': 'you@example.com',
@@ -121,7 +122,8 @@ export const content = defineMessages({
     'content.newsletter.unsubscribe.reasonPlaceholder': 'Powód (opcjonalnie)',
     'content.newsletter.unsubscribe.submit': 'Wypisz się',
     'content.newsletter.unsubscribe.done': 'Wypisano Cię z newslettera. Szkoda, że nas opuszczasz.',
-    'content.newsletter.unsubscribe.invalid': 'Ten link do rezygnacji jest nieprawidłowy lub wygasł.',
+    'content.newsletter.unsubscribe.invalid':
+      'Ten link do rezygnacji nie jest już ważny. Jeśli nadal otrzymujesz newsletter, użyj linku do rezygnacji z najnowszego e-maila.',
     'content.newsletter.signup.title': 'Zapisz się do naszego newslettera',
     'content.newsletter.signup.emailLabel': 'Adres e-mail',
     'content.newsletter.signup.emailPlaceholder': 'adres@firma.pl',

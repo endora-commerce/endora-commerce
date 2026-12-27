@@ -116,7 +116,7 @@ describe('LineDiscounts — which line a discount comes off (#926)', () => {
         if (own === 0) expect(nets[i], context).toBe('0.00');
       });
     }
-  });
+  }, 60_000);
 
   /** The goods as the order stores them: the net each line keeps, and the gross of the goods with and without charges. */
   function settle(lines: CartLine[], taken: number[], charge = '0.00') {

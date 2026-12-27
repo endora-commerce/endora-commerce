@@ -32,6 +32,7 @@ import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { richText } from '../../../lib/account/labels';
 import { isCompanyOrganization, isPersonalOrganization } from '../../../lib/account/organization-area';
 import { TableScroll } from '../../../components/TableScroll';
+import { showsPaidOrders } from '../../../components/account/PaidOrders';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -111,7 +112,7 @@ export default async function AccountProfilePage({
 
   return (
     <>
-      <h2>{t('account.profile.heading')}</h2>
+      <h1>{t('account.profile.heading')}</h1>
       {sp.joinRequest === 'withdrawn' ? (
         <p className="b2b-auth__success" role="status">
           {t('account.joinRequest.withdrawn')}
@@ -133,7 +134,7 @@ export default async function AccountProfilePage({
       ) : null}
       {creditLimit ? (
         <div className="mb-[16px]">
-          <CreditLimitWidget limit={creditLimit} locale={locale} showReservations />
+          <CreditLimitWidget as="h2" limit={creditLimit} locale={locale} showReservations paidOrdersLinked={showsPaidOrders(me, modules)} />
         </div>
       ) : null}
       <TableScroll label={t('account.profile.heading')}>

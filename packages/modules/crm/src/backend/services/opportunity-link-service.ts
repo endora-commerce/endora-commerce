@@ -46,9 +46,10 @@ export interface OpportunityLinkServiceDeps {
   /**
    * Whether the caller may read what a link points at, in the module that owns
    * it: without `orders:read` a linked Order shows nothing of itself, and
-   * without `rfqs:handle` neither does a linked Quote Request.
+   * without `rfqs:read` or `rfqs:handle` neither does a linked Quote Request.
+   * Linking a Quote Request asks `linkQuoteRequests` — `rfqs:handle` (issue #3238).
    */
-  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests'>;
+  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests' | 'linkQuoteRequests'>;
   /**
    * `custom_fields`' carry port (feature 162): a document's values the
    * Opportunity it joins receives into its empty fields. Lazy, resolved per call.
@@ -469,9 +470,10 @@ export class OpportunityLinkService {
     // Presence first. With the quote desk switched off there is nothing to
     // link to, and the answer is the one that module's own routes give.
     if (!this.deps.quoteRequests.isPresent()) throw new ModuleDisabledError('quote_requests');
-    // Then the code that module reads a request with: the answer to a link
-    // shows the request's number, status and amount (research N-R13).
-    await assertMayReadQuoteRequests(this.deps.mayRead.quoteRequests);
+    // Then the code linking a request asks for — `rfqs:handle`, which also reads
+    // it: the answer to a link shows the request's number, status and amount
+    // (research N-R13). A reader holding `rfqs:read` alone does not link (issue #3238).
+    await assertMayReadQuoteRequests(this.deps.mayRead.linkQuoteRequests, 'link');
     const quoteRequest = await this.deps.quoteRequests.load(documentId);
     if (!quoteRequest) {
       throw new HttpError(404, ERROR_CODES.CRM_DOCUMENT_NOT_FOUND, 'Quote request not found.');
