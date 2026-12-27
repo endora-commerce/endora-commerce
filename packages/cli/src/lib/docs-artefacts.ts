@@ -451,6 +451,8 @@ export interface ModuleReference {
     readonly code: string;
     readonly label: string;
     readonly requires: readonly string[];
+    /** Issue #3238 — groups of codes of which one each is needed. */
+    readonly requiresAnyOf: readonly (readonly string[])[];
   }[];
   readonly actions: readonly {
     readonly id: string;
@@ -558,6 +560,11 @@ export function referenceOf(
         code: stringOr(entry.code, '?'),
         label: stringOr(entry.label, ''),
         requires: Array.isArray(entry.requires) ? entry.requires.map(String) : [],
+        requiresAnyOf: Array.isArray(entry.requiresAnyOf)
+          ? (entry.requiresAnyOf as unknown[])
+              .filter((group): group is unknown[] => Array.isArray(group))
+              .map((group) => group.map(String))
+          : [],
       }))
       .sort((a, b) => a.code.localeCompare(b.code)),
     actions: arrayOf(manifest.actions)
@@ -638,6 +645,19 @@ function table(headings: readonly string[], rows: readonly (readonly string[])[]
 }
 
 /** A value the reader is meant to copy, or an em dash where there is none. */
+/**
+ * A permission's *Also needs* cell: its all-of codes, then each any-of group as
+ * "one of …" (issue #3238), or a dash when it needs nothing.
+ */
+function alsoNeedsCell(requires: readonly string[], requiresAnyOf: readonly (readonly string[])[]): string {
+  const quoted = (codes: readonly string[]): string => codes.map((c) => `\`${c}\``).join(', ');
+  const parts = [
+    ...(requires.length === 0 ? [] : [quoted(requires)]),
+    ...requiresAnyOf.map((group) => `one of ${quoted(group)}`),
+  ];
+  return parts.length === 0 ? '—' : parts.join('; ');
+}
+
 function code(value: string | null): string {
   return value === null || value === '' ? '—' : `\`${value}\``;
 }
@@ -722,7 +742,7 @@ export function emitModuleReference(
       reference.permissions.map((entry) => [
         `\`${entry.code}\``,
         entry.label,
-        entry.requires.length === 0 ? '—' : entry.requires.map((c) => `\`${c}\``).join(', '),
+        alsoNeedsCell(entry.requires, entry.requiresAnyOf),
       ]),
     ) +
     `\n## Command palette\n\n` +

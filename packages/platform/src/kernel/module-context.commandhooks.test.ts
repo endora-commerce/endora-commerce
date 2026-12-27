@@ -188,7 +188,7 @@ describe('ModuleContext.commandHooks — a slot projection (193 issue #2080)', (
     const { fieldSlotHook } = await import('./forms/field-slot-hook.js');
     const { FormRegistry } = await import('./forms/registry.js');
     const registry = new CommandHookRegistry();
-    const formRegistry = new FormRegistry();
+    const formRegistry = new FormRegistry({ permissionChecker: () => undefined });
     const forwarded: unknown[] = [];
     const register = formRegistry.registerSlotWritePermissions.bind(formRegistry);
     formRegistry.registerSlotWritePermissions = (moduleId, actions, writePermissions) => {
@@ -218,5 +218,23 @@ describe('ModuleContext.commandHooks — a slot projection (193 issue #2080)', (
     expect(registry.slotProjections()).toHaveLength(1);
     expect(registry.slotProjections()[0]).toMatchObject({ moduleId: 'acme_erp', hookId: 'erp-kind' });
     expect(forwarded).toEqual([{ moduleId: 'acme_erp', actions: ['widget.create'], writePermissions: { tier: 'acme_erp:tier' } }]);
+  });
+
+  // Issue #2202 — a guarded slot in a root that mounts no form registry could be asked of nobody.
+  it('refuses a slot hook with writePermissions where no form registry is mounted, and admits one without', async () => {
+    const { z } = await import('zod');
+    const { fieldSlotHook } = await import('./forms/field-slot-hook.js');
+    const ctx = createModuleContext({
+      module: { id: 'acme_erp', version: '1.0.0' },
+      container: createRootContainer(),
+      eventBus: new EventBus(),
+      sink: createModuleRegistrationSink(),
+      log,
+      commandHookRegistry: new CommandHookRegistry(),
+    });
+    const hook = (id: string, writePermissions?: { tier: string }) =>
+      fieldSlotHook({ id, on: [WIDGET_CREATE], schema: z.strictObject({ tier: z.string().optional() }), write: async () => [], ...(writePermissions ? { writePermissions } : {}) });
+    expect(() => ctx.commandHooks(hook('erp-tier', { tier: 'acme_erp:tier' }))).toThrow(/acme_erp.*'erp-tier'.*mounts no form registry/su);
+    expect(() => ctx.commandHooks(hook('erp-open'))).not.toThrow();
   });
 });

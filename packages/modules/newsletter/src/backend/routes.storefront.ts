@@ -21,6 +21,20 @@ const TRACKING_PIXEL = Buffer.from(
   'base64',
 );
 
+/** The two bodies RFC 8058 (§3.2) lets a mail program send its one-click unsubscribe in. */
+const ONE_CLICK_BODY_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data'] as const;
+
+/**
+ * The unsubscribe route's own ceiling, in place of the shared one: a mail provider
+ * sends the clicks of all its users from a few addresses. A value rather than an
+ * inline literal: `rateLimit` is an augmentation of `@fastify/rate-limit`, which
+ * the host registers and this package does not depend on.
+ */
+const UNSUBSCRIBE_CONFIG = {
+  salesChannelAccess: 'open' as const,
+  rateLimit: { max: 6000, timeWindow: '1 minute' },
+};
+
 export interface NewsletterStorefrontDeps {
   subscribers: NewsletterSubscriberService;
   optIn: NewsletterOptInService;
@@ -126,13 +140,29 @@ export async function registerNewsletterStorefrontRoutes(
     return reply.redirect(page);
   });
 
-  app.post('/api/v1/newsletter/unsubscribe', { config: { salesChannelAccess: 'open' } }, async (request, reply) => {
-    const body = publicUnsubscribeRequestSchema.parse(request.body);
-    const claims = deps.tokens.verify(body.token, 'unsubscribe');
-    const ended = claims !== null && (await followLink(() => deps.subscribers.unsubscribe(claims.id, body.reason))).ok;
-    // `false` says that the link ends nothing: its token is not valid, or its
-    // subscriber was deleted. It is the same whether or not the address signed up again.
-    return reply.send({ data: { ok: ended } satisfies PublicUnsubscribeResponse });
+  // In a scope of its own, for the form bodies only this route reads.
+  await app.register(async (scope) => {
+    for (const type of ONE_CLICK_BODY_TYPES) {
+      if (scope.hasContentTypeParser(type)) scope.removeContentTypeParser(type);
+      scope.addContentTypeParser(type, { parseAs: 'buffer' }, (_request, _body, done) => done(null, undefined));
+    }
+    scope.post('/api/v1/newsletter/unsubscribe', { bodyLimit: 16 * 1024, config: UNSUBSCRIBE_CONFIG }, async (request, reply) => {
+      const { token } = request.query as { token?: string | string[] };
+      if (token !== undefined) {
+        // The mail program's own button (RFC 8058, issue #3175): the token is in the
+        // address, and the body says nothing more. Nobody reads the answer, so it is
+        // the same for a link that ended something and for one that did not.
+        const claims = typeof token === 'string' ? deps.tokens.verify(token, 'unsubscribe') : null;
+        if (claims) await followLink(() => deps.subscribers.unsubscribe(claims.id));
+        return reply.header('cache-control', 'no-store').code(200).send();
+      }
+      const body = publicUnsubscribeRequestSchema.parse(request.body);
+      const claims = deps.tokens.verify(body.token, 'unsubscribe');
+      const ended = claims !== null && (await followLink(() => deps.subscribers.unsubscribe(claims.id, body.reason))).ok;
+      // `false` says that the link ends nothing: its token is not valid, or its
+      // subscriber was deleted. It is the same whether or not the address signed up again.
+      return reply.send({ data: { ok: ended } satisfies PublicUnsubscribeResponse });
+    });
   });
 
   // --- Engagement tracking (US6) -----------------------------------------

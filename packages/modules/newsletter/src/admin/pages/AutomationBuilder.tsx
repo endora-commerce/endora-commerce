@@ -255,6 +255,11 @@ export function AutomationBuilder(): React.ReactElement {
           ) : null
         }
       />
+      {canWrite ? null : (
+        <Alert>
+          <AlertDescription>{t('common.readOnly')}</AlertDescription>
+        </Alert>
+      )}
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -435,6 +440,8 @@ export function AutomationBuilder(): React.ReactElement {
                         }
                         builderContext="newsletter"
                         previewLanguage={language}
+                        // Issue #3238 — a reader's canvas reports nothing, so the automation is never changed.
+                        readOnly={!canWrite}
                         {...(canWrite
                           ? {
                               onSaveAsTemplate: async (

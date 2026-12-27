@@ -7,8 +7,9 @@ import { zoneComponent, type AdminContributions } from '@endora-commerce/admin-k
  * module's landing route and its sidebar entry under *Access*, behind `product_visibility:read`,
  * the code its API reads enforce; the manifest's palette action `open-product-visibility` opens
  * it (FR-071, Principle XVI). The role list and the role editor show each role's visibility
- * through two read-only zones `admin_users` hosts (FR-024, research R-14). Off ⇒ the registry
- * drops every contribution (FR-073).
+ * through two read-only zones `admin_users` hosts (FR-024, research R-14), and a third says
+ * beside the permissions what ticking a quote request code does to an unmapped role (issue
+ * #3238). Off ⇒ the registry drops every contribution (FR-073).
  */
 const ROUTE = '/product-visibility';
 const READ = 'product_visibility:read';
@@ -57,5 +58,8 @@ export const contributions: AdminContributions = {
     zoneComponent('admin_users.roles.editor.aside', () => import('./zones/RoleVisibilityPanel.js'), {
       requiredPermission: READ,
     }),
+    // Issue #3238 — one sentence about the codes being ticked, for whoever edits roles: it names
+    // no category and no mapping, so it asks for no code of this module.
+    zoneComponent('admin_users.roles.editor.permissions', () => import('./zones/RolePermissionsNotice.js')),
   ],
 };

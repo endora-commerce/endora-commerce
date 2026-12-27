@@ -1271,8 +1271,8 @@ wartość.
 **Składanie zamówienia za klienta.** `place({ customerAccountId, organizationId }, request, options?)`
 składa zamówienie z koszyka tego klienta — jego aktywnego koszyka w kanale zamówienia albo koszyka
 roboczego wskazanego w `options.workingBasketId` — dokładnie tak jak kasa kupującego: jedna
-transakcja z tą samą alokacją stanów, rezerwacją kredytu, wykorzystaniem promocji, wierszem
-płatności i fakturą proforma, te same zaczepy komendy `order.place`, a potem `order.created.v1`
+transakcja z tą samą alokacją stanów, rezerwacją kredytu, wykorzystaniem promocji i wierszem
+płatności, te same zaczepy komendy `order.place`, a potem `order.created.v1`
 i e-mail z potwierdzeniem. `request` to treść żądania kasy. `request.salesChannelId` to kanał, który
 już ustaliłeś dla klienta; bez niego zamówienie trafia do domyślnego kanału systemu. Zwracany rekord
 zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
@@ -1290,9 +1290,15 @@ zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
   w `impersonatorAdminUserId`, zamówienie jest nim oznaczone, a wpis to `order.place_on_behalf`
   (`origin` równe `on_behalf`). W przeciwnym razie wpis to `order.place`: `origin` równe
   `storefront`, gdy wywołujesz w imieniu własnego aktora `customer` kupującego, i `integration` przy
-  każdym innym — aktorze `system` workera (`withSystemScope`) albo zadaniu zleconym przez
-  administratora (`withSystemScopeActingFor`), które nie wskazuje wcielonego administratora.
-- **Odmowa nie zostawia koszyka roboczego.** Cokolwiek odrzuci wywołanie — błędny `source` albo
+  każdym innym, na przykład aktorze `system` workera (`withSystemScope`).
+- **Administrator działający we własnym imieniu dostaje odmowę** `403 FORBIDDEN`, tak samo jak
+  zadanie działające w jego imieniu (`withSystemScopeActingFor`). Metoda składa zamówienie ze
+  wszystkiego, co jest w koszyku, i nie sprawdza pozycji względem
+  widoczności produktów (`product_visibility_rules`) administratora. Administrator zamawia więc
+  za klienta przez `POST /api/v1/admin/orders`, które to sprawdza, albo wciela się w klienta. Reguła
+  obowiązuje także przy wyłączonym `product_visibility_rules`, a `impersonatorAdminUserId`
+  w kontekście klienta jej nie znosi.
+- **Odmowa nie zostawia koszyka roboczego.** Cokolwiek odrzuci wywołanie — to, kto woła, błędny `source` albo
   żądanie spoza schematu kasy (`422 VALIDATION_FAILED`) albo samo składanie zamówienia — koszyk
   roboczy wskazany w `options.workingBasketId` zostaje usunięty.
 - **Uprawnienia nie są sprawdzane**, a kontekst klienta jest przyjmowany tak, jak go podajesz: Twój
@@ -1382,10 +1388,9 @@ administrator wcielony w kupującego, potem aktor żądania lub zadania:
 | Integracja z kluczem API — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
 | Administrator w imieniu klienta — tworzenie w panelu albo sesja kupującego, w którą administrator się wcielił | `on_behalf` | `order.place_on_behalf` |
 | Kupujący we własnym imieniu — kasa, zakup jednym kliknięciem, ponowne zamówienie | `storefront` | `order.place` |
-| Każdy inny — aktor `system` (worker, wywołanie innego modułu przez `orderCommandPort`) albo zadanie kończące pracę zleconą przez administratora, bez wcielania się | `integration` | `order.place` |
+| Każdy inny — aktor `system`: worker, wywołanie innego modułu przez `orderCommandPort` | `integration` | `order.place` |
 
-Wpis `integration` odróżnia się od wpisu kupującego aktorem: jest nim system albo administrator, dla
-którego działa zadanie, nigdy klient.
+Wpis `integration` odróżnia się od wpisu kupującego aktorem: jest nim system, nigdy klient.
 
 Zamówienie złożone przez `orderCommandPort.place` (zob. *Zapisy po stronie serwera*) przychodzi
 jako `on_behalf` / `order.place_on_behalf`, gdy jego kontekst klienta wskazuje administratora; w
@@ -1400,7 +1405,7 @@ zmianą łamiącą kontrakt (`specs/conventions/contract-surface.md`, orzeczenie
 
 **`beforeCommit` działa w transakcji składania zamówienia, na końcu.** Do tej chwili zapisane są już
 zamówienie i jego pozycje, alokacja stanów, rezerwacja kredytu, wiersze wykorzystania promocji,
-wiersz płatności, faktura proforma i zamknięcie koszyka. Zaczep, który rzuci `CommandHookRefusal`
+wiersz płatności i zamknięcie koszyka. Zaczep, który rzuci `CommandHookRefusal`
 (dowolny `HttpError`), odrzuca złożenie zamówienia: wszystko zostaje wycofane, łącznie z wierszami
 wykorzystania promocji, kupujący dostaje status, kod i szczegóły zaczepu, a koszyk zostaje taki, jaki
 był (koszyk roboczy tworzenia w panelu albo przyjęcia przez API jest usuwany, jak przy każdym

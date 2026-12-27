@@ -282,6 +282,7 @@ describe('extensions on the catalog admin product create, update and read (193 W
         },
       );
       probeReads = createSchemaExtensionReads({
+        permissionChecker: () => undefined,
         declarations: () => [],
         state: { isPresent: (moduleId) => moduleId !== PROBE || present },
         loaders: registry,

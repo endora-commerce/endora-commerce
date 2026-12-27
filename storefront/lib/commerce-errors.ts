@@ -144,6 +144,8 @@ export const QUICK_ORDER_ERRORS = defineUrlErrors({
     preview_unavailable: 'quickOrder.problem.preview_unavailable',
     import_failed: 'quickOrder.problem.import_failed',
     build_failed: 'quickOrder.problem.build_failed',
+    // Issue #943 — a cart build whose answer did not come back: the lines may already be in the cart.
+    build_unknown: 'quickOrder.problem.build_unknown',
   },
   // The page shows nothing for a code it does not know (`isCode`), so this is never read there.
   generic: 'build_failed',

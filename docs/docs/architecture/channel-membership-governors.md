@@ -165,6 +165,10 @@ registry.register({
   so that the message can say what to do instead of "add it again".
 - `changed: false` alone means the entity was a member already. With `admissionRefusals` beside it, the
   entity was refused.
+- One call can add an entity to several channels in one transaction (`replaceChannelsForEntity`,
+  `copyMemberships`). A check that takes locks then implements `prepare(em, { channelIds, entityIds })`:
+  the kernel calls it once before the refusals are asked, and the check takes the locks of every channel
+  in its usual order. It only takes locks; refusals still come from `refusals`. Taken channel by channel, two such calls could wait for each other.
 - The check runs in the caller's transaction. Take locks for as short a time as you can, and read on
   the `em` you are given: a second connection may not be free while others wait for your lock.
 - Leave `entityName` out, and name nothing in `details`, that `actorAdminUserId` may not see.

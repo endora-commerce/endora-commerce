@@ -120,7 +120,8 @@ one write. It does not check the values: call
 `CustomFieldValuePort.validateAndMerge` inside `merge`, and an error it throws
 reaches you unchanged with nothing written. It is recorded as
 `category.update`, like the admin edit, so a command hook on that action sees
-both.
+both. The audit entry names the custom fields whose value changed
+(`changedCustomFields`), and no value.
 
 In `update`, `customFieldValues` is a patch: a key you leave out — or pass
 with the value `undefined` — is left as it is, and `null` clears the field.

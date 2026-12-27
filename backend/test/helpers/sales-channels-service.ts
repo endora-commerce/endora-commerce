@@ -10,6 +10,7 @@ import {
   BuyerSelfServiceGrantRegistry,
   CommandHookRegistry,
   buyerSelfServiceActionsFrom,
+  hookableActionsFrom,
   buyerSelfServiceCallsFrom,
 } from '@endora-commerce/platform/composition';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
@@ -125,10 +126,11 @@ export function transactionBoundCommandBus(
   const orm = { em: { fork: () => em() } } as unknown as MikroORM;
   // `specs/193-admin-form-extensions/` D-300.10 — the bus admits a Command's
   // `buyerSelfService` only on an action a manifest lists, as a composed root's
-  // does: every manifest's list, and nothing else of the hook registry.
+  // does: every manifest's list. Likewise a `hookAction` only when a manifest
+  // declares it hookable (issue #3268). No hook is registered.
   const hooks = new CommandHookRegistry();
   hooks.seal({
-    hookableActions: [],
+    hookableActions: hookableActionsFrom(DISCOVERED_MANIFESTS.map((entry) => entry.manifest)),
     moduleDependencies: {},
     commandHookOrder: {},
     buyerSelfServiceActions: buyerSelfServiceActionsFrom(DISCOVERED_MANIFESTS.map((entry) => entry.manifest)),

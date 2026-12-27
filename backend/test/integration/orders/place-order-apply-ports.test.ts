@@ -101,7 +101,7 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
    * committed against an order that never existed, and the buyer's basket
    * emptied for a placement that failed.
    */
-  it('rolls the proforma and the basket completion back with the placement that failed', async () => {
+  it('rolls the order and the basket completion back with the placement that failed', async () => {
     const before = await h.em().findOne(Cart, {
       customerAccountId: TEST_CUSTOMER_ID,
       status: 'active',
@@ -109,7 +109,6 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
     expect(before).not.toBeNull();
     const linesBefore = await h.em().find(CartItem, { cartId: before!.id });
     expect(linesBefore.length).toBeGreaterThan(0);
-    const invoicesBefore = await h.em().count(Invoice, {});
 
     const real = orderServiceNeighbours(h.em);
     let completionRan = false;
@@ -139,36 +138,17 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
     expect(await h.em().find(CartItem, { cartId: after!.id })).toHaveLength(linesBefore.length);
     expect(after!.completedOrderId ?? null).toBeNull();
 
-    // And the proforma the `invoices` port wrote on that same transaction is
-    // gone with it — which is the assertion no double can make.
-    expect(await h.em().count(Invoice, {})).toBe(invoicesBefore);
+    // And the order is gone with it — which is the assertion no double can make.
     expect(await h.em().find(Order, { organizationId: TEST_ORGANIZATION_ID })).toHaveLength(0);
   });
 
-  /**
-   * The `degrades-without` sentence `orders`' manifest declares for
-   * `invoices:invoicePlacementApplyPort`, made real: *"an order is placed
-   * without a proforma document; nothing else about the order changes"*.
-   *
-   * `null` from the accessor is what the composed module hands `placeOrder`
-   * when `effectiveState.isPresent('invoices')` says no, so this is the
-   * off-state behaviour and not an approximation of it. **It is also the
-   * repair**: before T048 this module wrote the row into `invoices`' own table
-   * itself, so an operator who had switched invoicing off went on having a
-   * document opened by every placement — while the setting's own description
-   * told them issuance was off.
-   */
-  it('places the order and opens no proforma when invoices is not present', async () => {
-    const invoicesBefore = await h.em().count(Invoice, {});
-
-    const order = await place(buildService({ invoicePlacementApply: () => null }));
+  /** Issue #3448 — an order's proforma is issued later, by an operator: placement writes no document. */
+  it('places the order and writes no proforma', async () => {
+    const order = await place(buildService());
 
     expect(order.id).toBeTruthy();
     h.em().clear();
     expect(await h.em().count(Invoice, { orderId: order.id })).toBe(0);
-    expect(await h.em().count(Invoice, {})).toBe(invoicesBefore);
-    // Nothing else about the order changed: the basket was still completed
-    // against it, and the order carries its payment next-action as usual.
     const cart = await h.em().findOne(Cart, { completedOrderId: order.id });
     expect(cart?.status).toBe('completed');
     expect(order.nextAction?.kind).toBe('awaiting_transfer');

@@ -79,6 +79,10 @@ shown in the **Roles** section of the configuration screen, on the role list and
 *Restricted* on this page means a role mapped to a category, or an unmapped role that sees no
 products.
 
+The role editor says so where it matters: as soon as `rfqs:read` or `rfqs:handle` is ticked, beside
+the permissions, it shows "While product visibility rules are on, a role that is not mapped there
+sees no products." It shows this for a new role too, before it is saved.
+
 ### Self-lifting permissions {#self-lifting-permissions}
 
 A role holding any of these permissions could undo its own restriction, so it is **always
@@ -355,7 +359,8 @@ status, same error code — never as "forbidden", and nothing is written.
 | A line already on a quote | **Accepted**: kept, its quantity and price editable, removable | the user already holds the line |
 | The quick order on behalf of a customer, its import `POST /api/v1/admin/quick-order/import` | **Narrowed**: a SKU whose product or variant the user cannot see — by its own SKU or a variant SKU — answers as an unknown SKU (`product_not_found`, counted as one); attribute columns that name a hidden variant answer as a combination no variant has (`variant_not_resolved`) | it returns product and variant ids for pasted SKUs |
 | The quick order on behalf of a customer, its build `POST /api/v1/admin/quick-order/build`, to the customer's basket or a new quote request | **Refused** per line `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`, naming the lines; a line naming a missing product is refused alike; nothing is written (see [Order and quote lines](#line-checks)) | the user would put a product they do not see in a basket or on a quote |
-| The in-process order placement port `orderCommandPort.place` | **Judged by who acts; the caller is the gate**: a customer acts as the buyer; an administrator impersonating a customer acts as that customer; an API key, a worker or the system acts with the system scope; an administrator without an impersonation is **not checked** by this module | it places the lines a basket already holds; no shipped admin route places through it, and every administrator entry that chooses a basket's lines is checked |
+| The in-process order placement port `orderCommandPort.place` | **Judged by who acts**: a customer acts as the buyer; an administrator impersonating a customer acts as that customer; an API key, a worker or the system acts with the system scope; an administrator without an impersonation is **refused** with `403 FORBIDDEN`, also with this module switched off | it places the lines a basket already holds and checks none of them; an administrator orders for a customer through `POST /api/v1/admin/orders`, which checks each line |
+| The in-process basket write port `cartWritePort` | **The caller is the gate**: a module that writes lines for an administrator without an impersonation checks them first with `adminProductVisibilityPort.assertLinesInCategory` | the port cannot tell a checked call from an unchecked one. Every administrator entry shipped with the platform that chooses a basket's lines is checked; the lines of an approved quote were checked when they were added to it |
 | A product a website rule alone leaves off the order's channel: admin order create and preview, an operator's reorder and clone-to-quote | **Accepted** for an administrator who may see the product (see [Sales-team purchase paths](#sales-team-paths)) | the sales team sells what the storefront does not list |
 | Product list rows, product detail and admin quote lines | carry `noFixedPrice: true` for a product the user sees only at price 0 (see [The "no fixed price" marker](#no-fixed-price)) | tells the user the product has no fixed price for them |
 | Product feeds: create, duplicate, token rotate, the file download (the published file and a run's file), the delivery target update | **Refused** `403` (see [Refusals for a restricted administrator](#restricted-refusals)) | a feed's file holds every product of its selection, prices included, whatever the user's category |
