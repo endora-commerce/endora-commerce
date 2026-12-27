@@ -267,6 +267,14 @@ unknown and the counts leave the range out. A page whose first chunk came out sh
 at most `STORED_PRICE_READ_AHEAD` (2 000) further matches and then answers short, possibly with no
 card, with a cursor. Held for every buyer under every preset by `price-surface-identity.test.ts`.
 
+**A range over the displayed prices** (issue #3340, `priceBasis=displayed`) compares gross amounts on
+a page whose display mode for the viewer is `gross_only`, and net ones otherwise. The surface stays
+net. Each VAT rate among the product types becomes one condition with `amountRange.grossAtRate`: the
+net bounds that hold every such gross (`netRangeOfGrossUnitRange`) narrow the read through the index,
+and the gross, rounded as `grossUnitPriceHalfUp` rounds it for the card, decides. The price sort reads
+the net bounds that hold the matches of every rate and drops the rest by each product's own, so at
+several rates a page can be short. Held against the cards by `price-range-displayed.test.ts`.
+
 Measured in
 `backend/test/perf/price_lists/price-surface.bench.ts` and `read-paths-and-performance.md` §7.
 

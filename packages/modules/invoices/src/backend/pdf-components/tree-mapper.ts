@@ -13,6 +13,7 @@ import {
   dividerSection,
   logoSection,
   type InvoicePdfLabels,
+  type SecondLabels,
 } from './sections.js';
 
 /**
@@ -43,6 +44,8 @@ export interface OwnBlockRenderOptions {
   readonly suppressKsefNumber?: boolean;
   /** The labels in the document's language. Absent, English. */
   readonly labels?: InvoicePdfLabels;
+  /** Issue #2556 — the labels in the document's second language; absent, it is printed in one. */
+  readonly secondLabels?: SecondLabels;
 }
 
 type Mapper = (
@@ -54,15 +57,15 @@ type Mapper = (
 
 const COMPONENT_MAP: Record<InvoiceComponentName, Mapper> = {
   'invoices.InvoiceHeader': (p, inv, _locale, options) => headerSection(inv, p, options),
-  'invoices.InvoiceParties': (p, inv, _locale, { labels }) => partiesSection(inv, p, labels),
-  'invoices.InvoiceLineItems': (p, inv, _locale, { labels }) => lineItemsSection(inv, p, labels),
-  'invoices.InvoiceVatSummary': (p, inv, _locale, { labels }) => vatSummarySection(inv, p, labels),
-  'invoices.InvoiceTotals': (p, inv, locale, { labels }) => totalsSection(inv, locale, p, labels),
-  'invoices.InvoiceNotes': (p, inv) => notesSection(p, inv),
+  'invoices.InvoiceParties': (p, inv, _locale, { labels, secondLabels }) => partiesSection(inv, p, labels, secondLabels),
+  'invoices.InvoiceLineItems': (p, inv, _locale, { labels, secondLabels }) => lineItemsSection(inv, p, labels, secondLabels),
+  'invoices.InvoiceVatSummary': (p, inv, _locale, { labels, secondLabels }) => vatSummarySection(inv, p, labels, secondLabels),
+  'invoices.InvoiceTotals': (p, inv, locale, { labels, secondLabels }) => totalsSection(inv, locale, p, labels, secondLabels),
+  'invoices.InvoiceNotes': (p, inv, _locale, { secondLabels }) => notesSection(p, inv, secondLabels),
   'invoices.InvoiceSpacer': (p) => spacerSection(p),
   'invoices.InvoiceDivider': (p) => dividerSection(p),
   'invoices.InvoiceLogo': (p) => logoSection(p),
-  'invoices.InvoiceFooter': (p, inv, _locale, { labels }) => footerSection(p, inv, labels),
+  'invoices.InvoiceFooter': (p, inv, _locale, { labels, secondLabels }) => footerSection(p, inv, labels, secondLabels),
 };
 
 /** Render one of this module's own blocks — `undefined` for any other name. */

@@ -2,6 +2,7 @@ import {
   isProductVisibleTo,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
+  type CatalogSkuMatchOptions,
 } from '@endora-commerce/contracts';
 import { currentSalesChannel } from '@endora-commerce/platform/kernel';
 import type {
@@ -96,9 +97,14 @@ export class CatalogPortLookup implements QuickOrderCatalogLookup {
     skus: string[],
     audience: QuickOrderImportAudience,
     salesChannelId?: string,
+    options?: CatalogSkuMatchOptions,
   ): Promise<ProductLike[]> {
     if (skus.length === 0) return [];
-    const products = (await this.catalogProducts.findBySkus(skus)).filter(
+    // Issue #3410 — exact unless asked otherwise, and then asked in exactly the old form.
+    const found = ignoresCase(options)
+      ? await this.catalogProducts.findBySkus(skus, { matchCase: 'insensitive' })
+      : await this.catalogProducts.findBySkus(skus);
+    const products = found.filter(
       (p) => audience === 'unrestricted' || isProductVisibleTo(p, audience),
     );
     const publishedHere = await this.#publishedHere(
@@ -118,6 +124,8 @@ export class CatalogPortLookup implements QuickOrderCatalogLookup {
         // Feature 155 (R12.1) — what the preview's minimum evaluation reads.
         type: p.type,
         minOrderQuantity: p.minOrderQuantity,
+        // Issue #3410 — on an insensitive answer, the requested SKUs it matched.
+        ...(p.matchedSkus ? { matchedSkus: p.matchedSkus } : {}),
       }));
   }
 
@@ -125,9 +133,12 @@ export class CatalogPortLookup implements QuickOrderCatalogLookup {
     skus: string[],
     audience: QuickOrderImportAudience,
     salesChannelId?: string,
+    options?: CatalogSkuMatchOptions,
   ): Promise<VariantBySku[]> {
     if (skus.length === 0) return [];
-    const variants = await this.catalogProducts.findVariantsBySkus(skus);
+    const variants = ignoresCase(options)
+      ? await this.catalogProducts.findVariantsBySkus(skus, { matchCase: 'insensitive' })
+      : await this.catalogProducts.findVariantsBySkus(skus);
     if (variants.length === 0) return [];
     // The parents are read for every audience: feature 155 (R12.1) judges a
     // row naming a variant against its product's minimum, so the preview needs
@@ -138,13 +149,20 @@ export class CatalogPortLookup implements QuickOrderCatalogLookup {
     const ruleOf = new Map(
       parents.map((p) => [p.id, { type: p.type, minOrderQuantity: p.minOrderQuantity }]),
     );
+    // Issue #3410 — a variant is deleted only with its product (issue #693): the parent's
+    // deletion is the variant's, which the pipeline needs to let a live SKU in another letter
+    // case answer instead.
+    const deletedAtOf = new Map(parents.filter((p) => p.deletedAt).map((p) => [p.id, p.deletedAt]));
     const toVariant = (v: (typeof variants)[number]): VariantBySku => {
       const parent = ruleOf.get(v.parentProductId);
+      const deletedAt = deletedAtOf.get(v.parentProductId);
       return {
         id: v.id,
         sku: v.sku,
         parentProductId: v.parentProductId,
         ...(parent ? { parent } : {}),
+        ...(deletedAt ? { deletedAt } : {}),
+        ...(v.matchedSkus ? { matchedSkus: v.matchedSkus } : {}),
       };
     };
     if (audience === 'unrestricted') return variants.map(toVariant);
@@ -182,4 +200,8 @@ export class CatalogPortLookup implements QuickOrderCatalogLookup {
       variantAttributeValues: v.variantAttributeValues,
     }));
   }
+}
+
+function ignoresCase(options: CatalogSkuMatchOptions | undefined): boolean {
+  return options?.matchCase === 'insensitive';
 }

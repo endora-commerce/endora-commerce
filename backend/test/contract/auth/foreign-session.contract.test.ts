@@ -109,6 +109,13 @@ describe("a request with another customer's session (#3397)", () => {
     expect(res.statusCode, res.body).toBe(200);
   });
 
+  it('says that an invitation can be redeemed', async () => {
+    const invited = await post('/api/v1/organizations/mine/invitations', { email: address() }, { b2b_session: 'stub-customer-session' });
+    expect(invited.statusCode, invited.body).toBe(201);
+    const res = await post('/api/v1/organizations/invitations/inspect', { token: await probe('latest-invitation-token') });
+    expect(res.json()).toEqual({ data: { usable: true } });
+  });
+
   it('signs in with a password', async () => {
     const { email } = await person();
     const res = await post('/api/v1/auth/customer/login', { email, password: PASSWORD });

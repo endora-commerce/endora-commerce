@@ -247,11 +247,12 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
     const res = await app.inject({ method: 'GET', url: '/api/v1/catalog/products?limit=50' });
     expect((res.json() as { capabilities?: { priceOrdering?: boolean } }).capabilities).toEqual({
       priceOrdering: true,
+      priceRangeBasis: 'net',
     });
   });
 
   it.each(['gross_only', 'net_only', 'both'] as const)(
-    'answers how the page shows prices, so that the net price range can be labelled (%s)',
+    'answers how the page shows prices, and that its price range compares net prices (%s)',
     async (mode) => {
       const shop = Fastify();
       shop.addHook('onRequest', (_request, reply, done) => {
@@ -275,6 +276,7 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
         expect((res.json() as { capabilities?: unknown }).capabilities).toEqual({
           priceOrdering: true,
           priceDisplayMode: mode,
+          priceRangeBasis: 'net',
         });
       } finally {
         await shop.close();

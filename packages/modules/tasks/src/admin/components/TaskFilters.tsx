@@ -17,6 +17,7 @@ import { tasksApi } from '../api.js';
 import { workflowStatusName } from '../lib/labels.js';
 import { customFilters, hiddenFilterCount, RECORD_FILTERS, withFilter } from '../lib/task-filters.js';
 import { PersonFilter } from './PersonFilter.js';
+import { RecordFilters } from './RecordFilters.js';
 
 const SEARCH_DEBOUNCE_MS = 300;
 const CUSTOM_FIELD_FILTERS_ENDPOINT = '/api/v1/admin/tasks/custom-field-filters';
@@ -99,9 +100,10 @@ function CustomFieldCells(props: { params: URLSearchParams; onChange: (next: URL
  * pauses. The search, status, assignees, due range and *Overdue* are always
  * shown; the rest folds behind *More filters*, which counts those in use while
  * it is closed (Hick's law, issue #512). The bar is the kit's `ListToolbar`
- * (issue #1505, WORK-05), so it reads like every other list's. Narrowing to one record (a linked record, a Project, a parent) has no
- * picker on this screen — it arrives in a link — and is shown as a sentence
- * with a way out.
+ * (issue #1505, WORK-05), so it reads like every other list's.
+ * Narrowing to one record (a linked record, a Project, a parent) is chosen
+ * there too ({@link RecordFilters}, issue #502); as it mostly arrives in a link,
+ * a sentence above the list says so with a way out, whether the bar is open or not.
  */
 export function TaskFilters(props: TaskFiltersProps): ReactNode {
   const { idPrefix, params, onChange, statuses, priorities, implied = {}, customFields, searchRef, actions, filtered, onClear } =
@@ -294,6 +296,7 @@ export function TaskFilters(props: TaskFiltersProps): ReactNode {
                 <option value="parents">{t('filter.hierarchy.parents')}</option>
               </Select>
             </div>
+            <RecordFilters idPrefix={idPrefix} params={params} onChange={onChange} />
             {/* On/off filters are chips, in one cell after the others (DS-06). */}
             <div className="flex flex-wrap items-end gap-2">
               {implied.draft ? null : (

@@ -1941,6 +1941,14 @@ export function productListPageRefusals(query: {
   return refusals;
 }
 
+/**
+ * Issue #3340 — which prices `minPrice` and `maxPrice` compare: `net`, or
+ * `displayed`, the ones the page shows this caller (gross where the cards show
+ * gross ones only). Absent is `net`, what the two always meant.
+ */
+export const priceRangeBasisRequestSchema = z.enum(['net', 'displayed']);
+export type PriceRangeBasisRequest = z.infer<typeof priceRangeBasisRequestSchema>;
+
 export const productListQuerySchema = z
   .object({
     q: z.string().optional(),
@@ -1968,6 +1976,7 @@ export const productListQuerySchema = z
      */
     minPrice: z.coerce.number().nonnegative().finite().optional(),
     maxPrice: z.coerce.number().nonnegative().finite().optional(),
+    priceBasis: priceRangeBasisRequestSchema.optional(),
   })
   .refine(
     (v) => v.minPrice === undefined || v.maxPrice === undefined || v.minPrice <= v.maxPrice,
@@ -2007,10 +2016,15 @@ export const productListCapabilitiesSchema = z.object({
   /** May this page be ordered by price, and narrowed to a price range? */
   priceOrdering: z.boolean(),
   /**
-   * How this page shows prices to this viewer. The price range compares net prices, so a page that shows
-   * gross ones labels it. Absent from an older backend, and where no price list answers.
+   * How this page shows prices to this viewer. Absent from an older backend, and where no price list
+   * answers.
    */
   priceDisplayMode: productResolvedPriceSchema.shape.displayMode.optional(),
+  /**
+   * Issue #3340 — which prices this request's `minPrice` and `maxPrice` compare, sent or not, so a page
+   * can label its fields. Absent from an older backend, which compares net ones.
+   */
+  priceRangeBasis: z.enum(['net', 'gross']).optional(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
 
@@ -2937,6 +2951,37 @@ export interface CatalogProductLookupOptions {
 }
 
 /**
+ * Issue #3410 — how {@link CatalogProductReadPort.findBySkus} and
+ * {@link CatalogProductReadPort.findVariantsBySkus} compare a requested SKU with a stored one.
+ *
+ * - `'exact'` (the default, and the answer when the option is absent): the SKU as written. A SKU
+ *   is unique case-sensitively, so `DEMO-X` and `demo-x` may both be live and are two SKUs.
+ * - `'insensitive'`: equal ignoring letter case, as Postgres `lower()` compares them. Only live
+ *   rows (`deletedAt` null) are candidates, and every one is answered — not one per SKU — so a
+ *   caller grouping the answer by the lower-cased SKU sees whether a requested SKU matched one row
+ *   or several.
+ */
+export interface CatalogSkuMatchOptions {
+  matchCase?: 'exact' | 'insensitive';
+}
+
+/**
+ * Issue #3410 — what a `matchCase: 'insensitive'` answer of
+ * {@link CatalogProductReadPort.findBySkus} / {@link CatalogProductReadPort.findVariantsBySkus}
+ * adds to each row, and the only thing a caller should group it by.
+ *
+ * `matchedSkus` is every requested SKU, as the caller wrote it, that this row's SKU equals
+ * ignoring letter case, as Postgres compares them: `lower(stored) = lower(requested)`, both
+ * lowered by the database. Never re-derive it with JavaScript's `toLowerCase()`, which lowers some
+ * characters differently (`İ`, U+0130, is `i` in the database and `i` + U+0307 in JavaScript), so
+ * two rows could count as one or a row miss its requested SKU. Each requested SKU appears once,
+ * sorted. An exact answer — no `matchCase`, or `'exact'` — never carries the field.
+ */
+export interface CatalogSkuMatch {
+  matchedSkus?: readonly string[];
+}
+
+/**
  * Container name: `catalogProductReadPort`. Owner: `catalog`.
  *
  * Forty-six of `catalog`'s inbound sites are a read of the `Product` entity,
@@ -2979,11 +3024,20 @@ export interface CatalogProductReadPort {
     sku: string,
     options?: CatalogProductLookupOptions & EntityExtensionReadOptions,
   ): Promise<WithEntityExtensions<CatalogProductRecord> | null>;
-  /** At most one product per SKU, chosen as {@link findBySku} chooses it. */
+  /**
+   * At most one product per SKU, chosen as {@link findBySku} chooses it.
+   *
+   * Issue #3410 — with `matchCase: 'insensitive'` ({@link CatalogSkuMatchOptions}) it answers
+   * instead every live product whose SKU equals one of `skus` ignoring letter case, an exact match
+   * among them, each with its own stored SKU; `liveOnly` is implied, and `activeOnly` and `include`
+   * apply as without it. Each row then carries `matchedSkus` ({@link CatalogSkuMatch}): the
+   * requested SKUs it matched, as the database lowers them. Without `matchCase`, the lookup is
+   * exact, as it always was, and no row carries `matchedSkus`.
+   */
   findBySkus(
     skus: readonly string[],
-    options?: CatalogProductLookupOptions & EntityExtensionReadOptions,
-  ): Promise<WithEntityExtensions<CatalogProductRecord>[]>;
+    options?: CatalogProductLookupOptions & EntityExtensionReadOptions & CatalogSkuMatchOptions,
+  ): Promise<Array<WithEntityExtensions<CatalogProductRecord> & CatalogSkuMatch>>;
   /** `count === ids.length` existence check, without loading the rows. */
   countByIds(ids: readonly string[]): Promise<number>;
   /** Every product, ordered by sku — the bulk export and the price-list backfill. */
@@ -3006,8 +3060,16 @@ export interface CatalogProductReadPort {
   /**
    * At most one variant per SKU: the live one, else the most recently deleted. A variant is
    * deleted with its product and its SKU may then be reused (issue #693).
+   *
+   * Issue #3410 — with `matchCase: 'insensitive'` ({@link CatalogSkuMatchOptions}) it answers
+   * instead every live variant whose SKU equals one of `skus` ignoring letter case, each with its
+   * own stored SKU and with `matchedSkus` ({@link CatalogSkuMatch}). Without `matchCase`, the
+   * lookup is exact, as it always was, and no row carries `matchedSkus`.
    */
-  findVariantsBySkus(skus: readonly string[]): Promise<CatalogProductVariantRecord[]>;
+  findVariantsBySkus(
+    skus: readonly string[],
+    options?: CatalogSkuMatchOptions,
+  ): Promise<Array<CatalogProductVariantRecord & CatalogSkuMatch>>;
   /** A variant, but only if it belongs to that parent. */
   findVariantInProduct(
     parentProductId: string,

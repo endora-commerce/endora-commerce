@@ -12511,6 +12511,15 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // unreported.
     sources: ['storefront-deps'],
   },
+  'backend/scripts/check-setting-upgrade.ts': {
+    prefix: '[setting-upgrade]',
+    // `--base HEAD`: the tree against itself, so that a clone with no tag measures too.
+    run: { kind: 'tsx', path: 'scripts/check-setting-upgrade.ts', args: ['--base', 'HEAD'] },
+    // One manifest per registered module, and the settings they declare.
+    files: 75,
+    sites: 301,
+    sources: ['manifest-index'],
+  },
   'backend/scripts/check-shared-table-wipes.ts': {
     prefix: '[shared-table-wipes]',
     run: { kind: 'tsx', path: 'scripts/check-shared-table-wipes.ts', args: [] },

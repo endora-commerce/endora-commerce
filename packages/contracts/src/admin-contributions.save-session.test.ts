@@ -30,6 +30,7 @@ type AdoptingZone =
   | 'customer.detail.after'
   | 'customer.detail.tabs'
   | 'customer.delete.choices'
+  | 'organization.member.remove.choices'
   | 'sales_channel.editor.after';
 
 /** Distributive, so one non-adopting zone that gained a handle makes the union non-`never`. */
@@ -57,6 +58,7 @@ describe('the save-session handle in the zone contract', () => {
     expectTypeOf<SessionOf<'customer.detail.tabs'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     // Issue #3099 — the delete dialog is a session of its own: the deletion, then the choices.
     expectTypeOf<SessionOf<'customer.delete.choices'>>().toEqualTypeOf<EditorSaveSessionHandle>();
+    expectTypeOf<SessionOf<'organization.member.remove.choices'>>().toEqualTypeOf<EditorSaveSessionHandle>();
     expectTypeOf<SessionOf<'sales_channel.editor.after'>>().toEqualTypeOf<EditorSaveSessionHandle>();
 
     // Required, not optional: a host that adopts cannot forget to pass it.

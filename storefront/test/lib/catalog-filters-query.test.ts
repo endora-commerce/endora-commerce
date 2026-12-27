@@ -116,7 +116,7 @@ describe('the price range', () => {
     await getFilters(ctx, { minPrice: 100, maxPrice: 101 });
     await getProductCount({ categorySlug: 'lozyska', minPrice: 100 }, ctx);
 
-    expect(Object.fromEntries(paramsOf(urls[0]))).toEqual({ minPrice: '100', maxPrice: '101', currency: 'EUR' });
-    expect(Object.fromEntries(paramsOf(urls[1]))).toEqual({ 'filter[category]': 'lozyska', minPrice: '100', currency: 'EUR' });
+    expect(Object.fromEntries(paramsOf(urls[0]))).toEqual({ minPrice: '100', maxPrice: '101', priceBasis: 'displayed', currency: 'EUR' });
+    expect(Object.fromEntries(paramsOf(urls[1]))).toEqual({ 'filter[category]': 'lozyska', minPrice: '100', priceBasis: 'displayed', currency: 'EUR' });
   });
 });

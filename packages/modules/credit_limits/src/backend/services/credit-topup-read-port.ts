@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CreditTopupReadPort, ReturnCreditTopup } from '@endora-commerce/contracts';
 import { CreditLimitReturnTopup } from '../entities/credit-limit-return-topup.entity.js';
 
-/** `creditTopupReadPort` — the credit a return case's settlement gave, if any (issue #2903). */
+/** `creditTopupReadPort` — what a return case's settlement did here, if anything (issue #2903). */
 export class CreditTopupReadService implements CreditTopupReadPort {
   constructor(private readonly emFactory: () => EntityManager) {}
 
@@ -15,6 +15,13 @@ export class CreditTopupReadService implements CreditTopupReadPort {
       // as never given, and the money could go out a second time.
       { filters: { org: false } },
     );
-    return row ? { amount: row.amount, currency: row.currency } : null;
+    return row
+      ? {
+          amount: row.amount,
+          currency: row.currency,
+          resolution: row.resolution,
+          reservationLowered: row.reservationLowered,
+        }
+      : null;
   }
 }
