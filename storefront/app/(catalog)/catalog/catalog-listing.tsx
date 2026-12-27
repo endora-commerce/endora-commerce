@@ -8,7 +8,8 @@ import { NumberedListingPagination } from '../../../components/NumberedListingPa
 import { Breadcrumbs } from '../../../components/Breadcrumbs';
 import { CatalogToolbar } from '../../../components/CatalogToolbar';
 import { MobileFilterSheet } from '../../../components/mobile/MobileFilterSheet';
-import { listProducts, getFilters, getProductCount } from '../../../lib/api/catalog';
+import { listProducts, getProductCount, type ListProductsResponse } from '../../../lib/api/catalog';
+import { getListingFilters } from '../../../lib/catalog/listing-filters';
 import type { ListingPageRequest, ListingSearchParams } from '../../../lib/catalog/listing-page';
 import {
   parseCatalogPriceQuery,
@@ -31,10 +32,13 @@ import { pageOrigin } from '../../../lib/seo/page-origin';
  *
  * `pageRequest` is what the route read from `page`; `null` is a route with no page numbers
  * (`/search`), whose listing always keeps "Next" by cursor and ignores `page`.
+ *
+ * `onProducts` is handed the page's own product read, so that a caller which needs it reads nothing twice.
  */
 export async function catalogListing(
   params: ListingSearchParams,
   pageRequest: ListingPageRequest | null,
+  onProducts?: (products: ListProductsResponse) => void,
 ): Promise<ReactNode> {
   const { ctx, locale, modules } = await getServerContext();
   const t = tForLocale(locale);
@@ -60,7 +64,7 @@ export async function catalogListing(
     listProducts({ ...query.list, limit: pageSize, ...(numbered ? { page } : {}) }, ctx),
     // Issue #1326 — the counts of the listed result set, not the catalogue's;
     // issue #1380 — under the selected filters too, as the listing is.
-    getFilters(ctx, {
+    getListingFilters(ctx, {
       ...(query.list.q !== undefined ? { q: query.list.q } : {}),
       ...(attributeFilters !== undefined ? { attributeFilters } : {}),
       ...priceRange,
@@ -70,6 +74,7 @@ export async function catalogListing(
       ? getProductCount({ ...(attributeFilters !== undefined ? { attributeFilters } : {}), ...priceRange }, ctx).catch(() => null)
       : null,
   ]);
+  onProducts?.(products);
   // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
   // never from the count, and before the count's boundary is returned, so the status is 404.
   if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect({ onlyPageNumber: true });

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { catalogListing } from '../catalog/catalog-listing';
-import { listProducts } from '../../../lib/api/catalog';
+import { parsePriceBounds } from '../../../lib/catalog-price-query';
 import { recordPhrase } from '../../../lib/api/search';
 import { getServerContext } from '../../../lib/server-context';
 import { Hook } from '../../../components/Hook';
@@ -29,44 +29,45 @@ interface PageProps {
  * `/catalog`'s alone (spec 221): here `page` is ignored, and the listing
  * always keeps "Next page" by cursor.
  *
- * The only search-specific behaviour is the analytics fire-and-forget
- * (feature 006 / US3 / T039 / FR-013): when `?q=` is present, dispatch
- * a `POST /api/v1/search/record` with the resolved result count BEFORE
- * rendering the listing. The promise is intentionally NOT awaited —
- * the page render is never blocked by analytics persistence (FR-015).
- *
- * The result-count read here is a small extra round-trip against the
- * same backend the catalog page hits. Cheaper than threading a "report
- * the count" hook through the listing.
+ * The only search-specific behaviour is the analytics fire-and-forget (feature 006 / US3 / FR-013):
+ * a committed search is recorded with the number of products its first page lists. That number comes
+ * from the listing's own read, so a search is asked of the backend once, and a listing that failed is
+ * not recorded as one that found nothing. The promise is intentionally NOT awaited — analytics
+ * persistence never blocks the page (FR-015).
  */
 export default async function SearchPage(props: PageProps): Promise<ReactNode> {
   const params = await props.searchParams;
-  const q = typeof params['q'] === 'string' ? params['q'].trim() : '';
+  const { ctx, anonymousAccess } = await getServerContext();
+  const phrase = committedPhrase(params);
 
-  if (q.length > 0) {
-    const apiBaseUrl = backendBaseUrl();
-    const { ctx, anonymousAccess } = await getServerContext();
-    try {
-      const result = await listProducts({ q }, ctx);
-      void recordPhrase({
-        apiBaseUrl,
-        phrase: q,
-        resultCount: result.data.length,
-        salesChannelCode: ctx.salesChannelCode,
-        ...(anonymousAccess ? {} : { sessionCookie: ctx.viewerSession }),
-      });
-    } catch {
-      // The catalog page itself will surface any backend error; we
-      // silently skip the analytics record on listProducts failure
-      // rather than poison the page.
-    }
-  }
+  const listing = await catalogListing(params, null, (products) => {
+    if (phrase === null) return;
+    void recordPhrase({
+      apiBaseUrl: backendBaseUrl(),
+      phrase,
+      resultCount: products.data.length,
+      salesChannelCode: ctx.salesChannelCode,
+      ...(anonymousAccess ? {} : { sessionCookie: ctx.viewerSession }),
+    });
+  });
 
   return (
     <>
       <Hook code="search.top" />
-      {await catalogListing(params, null)}
+      {listing}
       <Hook code="search.bottom" />
     </>
   );
+}
+
+/**
+ * The phrase this request searches for, or `null` when it shows only a part of its results: the next
+ * page, or the results under a filter or a price range. What such a page lists says nothing about how
+ * much the phrase found, and an empty one would be recorded as a phrase without results.
+ */
+function committedPhrase(params: Record<string, string | string[] | undefined>): string | null {
+  const q = typeof params['q'] === 'string' ? params['q'].trim() : '';
+  const { minPrice, maxPrice } = parsePriceBounds(params);
+  const part = Object.entries(params).some(([key, value]) => value !== undefined && (key === 'cursor' || key.startsWith('filter[')));
+  return q === '' || part || minPrice !== undefined || maxPrice !== undefined ? null : q;
 }
