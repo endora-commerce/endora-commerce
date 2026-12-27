@@ -25,7 +25,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/catalog/products` | storefront / API key | List/search/filter products in the active Sales Channel; `?page=` reads one numbered page of the default ordering — see [Numbered pages](#numbered-pages) |
-| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Product detail (no amount where the viewer's price display mode is *None*); `?include=content` adds the product's Page Builder content ([Product content](./catalog/product-content.md)) |
+| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Product detail (no amount where the viewer's price display mode is *None*); `?include=content` adds the product's Page Builder content ([Product content](./catalog/product-content.md)); `?formerSlug=accept` also finds it by a Global key it had before ([Blocks keep the product](./catalog/url-keys-and-redirects.md#blocks-keep-the-product)) |
 | `GET /api/v1/catalog/categories` | storefront | Nested category tree |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | One category's page content, resolved to the caller's language |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Filterable attributes for the active Sales Channel, with option counts over the products the listing beside them shows: the caller's visible products, narrowed by the same `q`, `filter[category]` and `filter[attr.<key>]` as `GET /api/v1/catalog/products` — see [Facet counts](#facet-counts) |
@@ -40,7 +40,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `POST /api/v1/admin/catalog/products/:id/restore` | admin (`catalog:write`) | Restore one archived product |
 | `GET`, `POST /api/v1/admin/catalog/products/list-views`; `PATCH`, `DELETE …/list-views/:id` | admin | Saved views on the product list — see *Saved views* below |
 | `GET /api/v1/admin/catalog/bulk-operations`, `GET …/bulk-operations/:id` | admin (`catalog:read`) | The background bulk operations and one operation's per-product outcome |
-| `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | admin (`catalog:write`) | Undo a finished bulk operation; refused with `409 BULK_OPERATION_RUNNING` while it is pending or running, `409 BULK_OPERATION_ALREADY_REVERTED` once undone and `409 BULK_OPERATION_NOT_REVERSIBLE` when there is nothing to restore (until issue #501 all three were `409 VERSION_CONFLICT`) |
+| `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | admin (`catalog:write`) | Undo a finished bulk operation; refused with `409 BULK_OPERATION_RUNNING` while it is pending or running, `409 BULK_OPERATION_ALREADY_REVERTED` once undone and `409 BULK_OPERATION_NOT_REVERSIBLE` when there is nothing to restore or the edit changed sales channels or categories, which an undo cannot put back (until issue #501 all three were `409 VERSION_CONFLICT`) |
 | `GET /api/v1/admin/catalog/attributes` | admin | List attributes |
 | `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | admin | Picker payload — every attribute carrying the requested flag: `id`, `key`, `label`, `labelDefault`, `valueType`, `isVariantAxis`, and `options: [{ value, label, labelDefault }]` for select, multiselect and enum attributes |
 | `GET /api/v1/admin/catalog/attributes/:idOrKey` | admin | Single attribute read |
@@ -407,8 +407,8 @@ buyer pays is chosen.
 - **A related or up-sell product and a line of a set carry their own `vatRate` too.** On a store
   that shows gross prices only, their prices on the product page are gross, each at its own rate. On a
   store that shows both, these small tiles have room for one price: the net, labelled net. The same
-  goes for the product blocks of a content page and for the suggestions under the search field; a
-  suggestion carries no rate, so on a store that shows gross prices only it stays net, labelled net.
+  goes for the product blocks of a content page, the suggestions under the search field, the product
+  comparison and the up-sells of the basket.
 
 For developers: the listing paths price a whole page in one batched call —
 `resolveListingPrices`, or `resolveListingPriceDetails` where the page renders the split
@@ -422,8 +422,8 @@ category and attribute writes publish the events `price_lists` subscribes to, wh
 pricing caches and mark on the price surface the products each event concerns, for the surface
 worker to refresh.
 
-`vatRate` is resolved per reply by `createProductTaxRateResolver` (`@endora-commerce/contracts`),
-the rule the cart uses too, over `organizations`' `organizationTaxProfilePort` and `taxes`'
+`vatRate` is resolved per reply by `createBuyerTaxRateReader` (`@endora-commerce/contracts`), which
+reads the buyer's tax profile once per request and applies the rule the cart uses too, over `organizations`' `organizationTaxProfilePort` and `taxes`'
 `taxService`. It depends on the viewer's organization and nothing else about the viewer, so it
 follows the same cache rule as the price: a reply for a viewer naming an organization is
 `Cache-Control: private, no-store`, and the shareable reply is the anonymous one, which carries the
@@ -550,7 +550,8 @@ For integrations, `GET /api/v1/admin/catalog/products` and
 `resolve-ids`. A malformed value answers `400 VALIDATION_FAILED` naming the field. The
 list answers `stockFilterAvailable` beside its page: `false` while the Inventory module
 is off, and then a request that names `stock` answers `503 MODULE_DISABLED` instead of
-ignoring the filter. The shapes are `adminProductListFiltersSchema` and
+ignoring the filter. The list alone also takes `slugs`, at most 50 Global keys separated by commas; see
+[Blocks keep the product](./catalog/url-keys-and-redirects.md#blocks-keep-the-product). The shapes are `adminProductListFiltersSchema` and
 `resolveProductIdsRequestSchema` in `@endora-commerce/contracts`.
 
 ### By attribute value {#by-attribute-value}

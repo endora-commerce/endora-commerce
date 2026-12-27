@@ -248,7 +248,7 @@ describe('comparisons — catalog rows arrive over catalogProductReadPort', () =
       imagelessGallery,
       settingsStub,
       attributePortStub,
-      { resolveListingPrices: async () => new Map() },
+      { resolveListingPriceDetails: async () => new Map() },
     );
 
     const view = await service.buildOwnerView(
@@ -345,7 +345,7 @@ describe('comparisons — a column carries the product’s values in the reader�
       imagelessGallery,
       settingsStub,
       attributePortStub,
-      { resolveListingPrices: async () => new Map() },
+      { resolveListingPriceDetails: async () => new Map() },
       undefined,
       undefined,
       {

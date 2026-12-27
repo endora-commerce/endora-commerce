@@ -211,7 +211,10 @@ export class QuickOrderImportPipeline {
       for (const row of parse.rows) {
         rejected.push({ line: row.rowNumber, raw: row.raw, reason: 'malformed_row' });
       }
-      return this.finalize([], rejected, 0, false, noWarnings);
+      // Issue #3384 — the file as a whole lacks the `sku,quantity` header row, which a one-line
+      // paste (read as a header with no rows under it) would otherwise answer with nothing at all.
+      const answer = this.finalize([], rejected, 0, false, noWarnings);
+      return { ...answer, summary: { ...answer.summary, missingHeader: true } };
     }
 
     // Row cap (FR-010): overflow rows are reported, not silently dropped.

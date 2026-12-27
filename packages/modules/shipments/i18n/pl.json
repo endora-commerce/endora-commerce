@@ -3,6 +3,8 @@
   "settingGroups.shipments.name": "Przesyłki",
   "settingLabels.shipments.enabled.name": "Przesyłki włączone",
   "settingLabels.shipments.enabled.description": "Włącza i wyłącza tworzenie przesyłek, aktualizacje przewoźników i historię przesyłek. Wyłączenie niczego nie usuwa.",
+  "settingLabels.shipments.created_email_recipients.name": "Odbiorcy e-maili o przesyłce",
+  "settingLabels.shipments.created_email_recipients.description": "Do 10 adresów, które dostają kopię każdego e-maila o przesyłce do klienta. Te osoby widzą w niej dane klienta.",
   "errors.SHIPMENT_ALREADY_GENERATED": "Ta przesyłka została już pomyślnie wygenerowana.",
   "errors.SHIPMENT_ALREADY_GENERATED.generate": "To zamówienie ma już pomyślnie wygenerowaną przesyłkę, więc nie ma czego generować.",
   "errors.SHIPMENT_ALREADY_GENERATED.mark_failed": "Ta przesyłka została już pomyślnie wygenerowana, więc nie można oznaczyć jej jako nieudanej.",

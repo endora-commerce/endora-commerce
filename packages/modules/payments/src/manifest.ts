@@ -51,6 +51,17 @@ export const paymentsSettingsManifest = defineModuleSettingsManifest({
       valueType: 'boolean',
       defaultValue: true,
     },
+    {
+      // Issue #3121 — read for the order's channel and judged when the e-mail is sent: the settings
+      // store validates no list item.
+      code: 'payments.status_email_recipients',
+      name: 'Payment e-mail recipients',
+      description:
+        "Up to 10 addresses that get a copy of each payment e-mail to a customer. These people see the customer's data in it.",
+      groupCode: 'payments',
+      valueType: 'string_list',
+      defaultValue: [],
+    },
   ],
 });
 

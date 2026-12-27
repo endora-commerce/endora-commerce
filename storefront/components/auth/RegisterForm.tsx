@@ -186,7 +186,11 @@ export function RegisterForm({
   };
 
   const messages = lookupEnabled ? lookupMessages(t, lookup) : [];
-  const describedBy = lookupEnabled ? 'org-tax-hint org-lookup-status' : undefined;
+  // Issue #3292 — a refused tax id is said under its input, which points at it.
+  const taxIdError = state.fieldErrors?.['organization.taxId']?.message ?? null;
+  const describedBy =
+    [lookupEnabled ? 'org-tax-hint org-lookup-status' : null, taxIdError ? 'org-tax-error' : null].filter(Boolean).join(' ') ||
+    undefined;
 
   const companyField = (field: RegisterCompanyField, id: string, labelKey: MessageKey, maxLength: number): ReactNode => (
     <div className="b2b-auth__field">
@@ -256,8 +260,13 @@ export function RegisterForm({
               onChange={(event) => setIdentity({ taxId: event.target.value })}
               onKeyDown={onTaxIdKeyDown}
               aria-describedby={describedBy}
-              aria-invalid={(lookupEnabled && lookup?.status === 'invalid_tax_id') || undefined}
+              aria-invalid={(lookupEnabled && lookup?.status === 'invalid_tax_id') || taxIdError !== null || undefined}
             />
+            {taxIdError ? (
+              <p id="org-tax-error" className="b2b-auth__field-error m-0">
+                {taxIdError}
+              </p>
+            ) : null}
           </div>
           {lookupEnabled ? (
             <button

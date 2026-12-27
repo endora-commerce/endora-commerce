@@ -190,7 +190,7 @@ describe('organization.merge.start is hookable (`specs/192-organization-merge/` 
 describe('organization.create is hookable', () => {
   const input = {
     name: 'S176-NAME',
-    taxId: 'S176TAXID',
+    taxId: 'PL1111111111',
     status: 'active' as const,
     registeredAddress: { street: 'S176-STREET', city: 'Warsaw', postalCode: '00-001', country: 'PL' },
     salesChannelIds: [CHANNEL_B, CHANNEL_A, CHANNEL_B],
@@ -239,11 +239,11 @@ describe('organization.register is hookable', () => {
     request: {
       organization: {
         name: 'S176-NAME',
-        taxId: 'S176TAXID',
+        taxId: 'PL1111111111',
         registeredAddress: { street: 'S176-STREET', city: 'Warsaw', postalCode: '00-001', country: 'PL' },
       },
     },
-    taxId: 'S176TAXID',
+    taxId: 'PL1111111111',
     salesChannelId: CHANNEL_A,
     customFieldValues: { organization: {}, customer: {} },
     lookupRow: null,
@@ -389,7 +389,7 @@ describe('organizationCommandPort.setCustomFieldValues forwards extension input 
 
 const ADMIN_ROLE = '00000000-0000-4000-8000-000000176b05';
 /** Tax IDs and names a hook must never be handed nor the audit entry carry. */
-const TAX_SENTINELS = ['S176-', 'PL5260250995', 'PL1234567890', 'S1057'];
+const TAX_SENTINELS = ['S176-', 'PL5260250995', 'PL1234563218', 'S1057'];
 
 function personal(): Organization {
   return {
@@ -541,7 +541,7 @@ describe('organization.convert_to_company is hookable (#1057)', () => {
 
 describe('organization.tax_id.change is hookable (#1057)', () => {
   it('supplies hookData and list-1 outboxData', () => {
-    const command = makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL1234567890' } });
+    const command = makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'PL1234563218' } });
     const result = { organization: company(), changed: true };
     expectHookableCommand(command, ORG.changeTaxId, { result, sentinels: TAX_SENTINELS });
     expectNoValuesHanded(command.hookData!(result));
@@ -555,7 +555,7 @@ describe('organization.tax_id.change is hookable (#1057)', () => {
       h.bus.run(
         makeChangeTaxIdCommand({
           organizationId: ORG_ID,
-          input: { taxId: 'PL1234567890' },
+          input: { taxId: 'PL1234563218' },
           extensions: { acme_erp: { erpSync: true } },
         }),
       ),
@@ -568,7 +568,7 @@ describe('organization.tax_id.change is hookable (#1057)', () => {
     expect(recording.calls[0]!.extension).toEqual({ erpSync: true });
     expect(h.audits).toHaveLength(1);
     expectNamesOnly(h.audits);
-    expect(JSON.stringify(h.audits)).not.toMatch(/PL5260250995|PL1234567890/);
+    expect(JSON.stringify(h.audits)).not.toMatch(/PL5260250995|PL1234563218/);
   });
 
   describe('the same value (the owner answers skipAudit)', () => {
@@ -633,7 +633,7 @@ describe('organizationCommandPort forwards extension input (#1057, as #1055 Q2 d
     const h = taxIdHarness(company(), [{ moduleId: 'acme_erp', entries: [recording.on(ORG.changeTaxId)] }]);
     const port = new OrganizationCommandService({ commandBus: h.bus, accounts: h.accounts });
 
-    await asSystem(() => port.changeTaxId(ORG_ID, { taxId: 'PL1234567890' }, { extensions: { acme_erp: { erpSync: true } } }));
+    await asSystem(() => port.changeTaxId(ORG_ID, { taxId: 'PL1234563218' }, { extensions: { acme_erp: { erpSync: true } } }));
 
     expect(recording.calls.map((call) => call.extension)).toEqual([{ erpSync: true }]);
   });
@@ -642,7 +642,7 @@ describe('organizationCommandPort forwards extension input (#1057, as #1055 Q2 d
     ['convertToCompany', personal, (port: OrganizationCommandService) =>
       port.convertToCompany(ORG_ID, conversionInput, { extensions: { acme_typo: { code: 'x' } } })],
     ['changeTaxId', company, (port: OrganizationCommandService) =>
-      port.changeTaxId(ORG_ID, { taxId: 'PL1234567890' }, { extensions: { acme_typo: { code: 'x' } } })],
+      port.changeTaxId(ORG_ID, { taxId: 'PL1234563218' }, { extensions: { acme_typo: { code: 'x' } } })],
   ] as const)(
     '%s answers 422 COMMAND_EXTENSION_UNCLAIMED for a key no present hook module claims — no write, no entry',
     async (_name, seed, call) => {

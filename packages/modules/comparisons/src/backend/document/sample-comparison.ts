@@ -25,6 +25,7 @@ export function sampleComparisonData(language: string): ComparisonDocumentData {
     type: 'simple' as const,
     primaryAssetUrl: null,
     price: { amount: 100 * n + 0.99, currency: 'PLN' },
+    priceDisplayMode: 'net_only' as const,
     available: true,
     addedAt: at,
     ...over,

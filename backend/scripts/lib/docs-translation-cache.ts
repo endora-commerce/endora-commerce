@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,23 +7,37 @@ import { findRepoRoot } from './module-roots.js';
 
 /**
  * One translation pin under `docs/translation-cache/<locale>/`: the English
- * source a translation was made from, and the hash of the English body it was
- * made against.
+ * source a translation was made from, and a digest of every line of the English
+ * body it was made against.
  *
  * The pin is the whole entry (issue #671). The translation itself is the
  * materialised page under `docs/i18n/<locale>/…`, which is what Docusaurus
- * builds; an entry used to carry a second, byte-identical copy of that page as
- * `content`, which carried no information and put the whole page on one JSON
- * line, so any two branches editing the same page conflicted there.
+ * builds.
+ *
+ * **Why a digest per line, and nothing else that changes.** Git merges lines.
+ * A pin with one digest for the whole page, and a date beside it, conflicts
+ * whenever two branches change the page anywhere. A pin with one line per line
+ * of the page changes exactly where the page does, so git merges it wherever it
+ * merges the page, and the merged pin is the pin of the merged page. A digest
+ * per section or per paragraph would still conflict over two rows of one table.
  */
 export interface TranslationCacheEntry {
   readonly sourcePath: string;
-  readonly sourceHash: string;
   readonly locale: string;
-  readonly meta: {
-    readonly provider: 'manual';
-    readonly updatedAt: string;
-  };
+  /** {@link sourceBodyLines} of the English source. */
+  readonly sourceLines: readonly string[];
+}
+
+/**
+ * The form a pin had before it held a digest per line: one sha256 of the body.
+ * It is read and judged as before, and never written: a page's pin takes the
+ * new form when the page is next pinned, so that no change converts them all
+ * and conflicts with every open branch.
+ */
+export interface WholePageTranslationPin {
+  readonly sourcePath: string;
+  readonly locale: string;
+  readonly sourceHash: string;
 }
 
 export interface TranslationCacheLayout {
@@ -79,6 +93,24 @@ function splitFrontMatter(source: string): { prefix: string; body: string } {
 export function hashSourceBody(source: string): string {
   const { body } = splitFrontMatter(source);
   return createHash('sha256').update(normalizeLineEndings(body), 'utf8').digest('hex');
+}
+
+/** The hexadecimal digits a line's digest keeps: 64 bits. */
+const LINE_DIGEST_LENGTH = 16;
+
+/**
+ * One digest per line of the normalised English body, front matter stripped,
+ * in order; an empty line is the empty string, so a pin keeps the page's shape.
+ */
+export function sourceBodyLines(source: string): readonly string[] {
+  const { body } = splitFrontMatter(source);
+  return normalizeLineEndings(body)
+    .split('\n')
+    .map((line) =>
+      line === ''
+        ? ''
+        : createHash('sha256').update(line, 'utf8').digest('hex').slice(0, LINE_DIGEST_LENGTH),
+    );
 }
 
 export function defaultTranslationCacheLayout(
@@ -148,12 +180,16 @@ export function materializedDocPath(
 /** What a pin file holds: nothing, a well-formed pin, or something else. */
 export type CacheEntryReadResult =
   | { readonly kind: 'absent' }
-  | { readonly kind: 'pin'; readonly entry: TranslationCacheEntry }
+  | { readonly kind: 'pin'; readonly entry: TranslationCacheEntry | WholePageTranslationPin }
   | { readonly kind: 'malformed'; readonly reason: string };
 
-const PIN_KEYS: ReadonlySet<string> = new Set(['sourcePath', 'sourceHash', 'locale', 'meta']);
+const PIN_KEYS: ReadonlySet<string> = new Set(['sourcePath', 'locale', 'sourceLines']);
+const WHOLE_PAGE_PIN_KEYS: ReadonlySet<string> = new Set(['sourcePath', 'sourceHash', 'locale', 'meta']);
 const META_KEYS: ReadonlySet<string> = new Set(['provider', 'updatedAt']);
 const SHA256_HEX = /^[0-9a-f]{64}$/;
+const LINE_DIGEST = new RegExp(`^(?:[0-9a-f]{${LINE_DIGEST_LENGTH}})?$`);
+/** Closes the list, so that the last line of a page is followed by a comma like any other. */
+const END_OF_LINES = 'end';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -169,8 +205,9 @@ function parsePin(value: unknown, locale: string, sourcePath: string): CacheEntr
   if (!isRecord(value)) {
     return { kind: 'malformed', reason: 'not-an-object' };
   }
+  const keys = 'sourceLines' in value ? PIN_KEYS : WHOLE_PAGE_PIN_KEYS;
   for (const key of Object.keys(value).sort()) {
-    if (!PIN_KEYS.has(key)) {
+    if (!keys.has(key)) {
       return { kind: 'malformed', reason: `unexpected-key:${key}` };
     }
   }
@@ -179,6 +216,18 @@ function parsePin(value: unknown, locale: string, sourcePath: string): CacheEntr
   }
   if (value['locale'] !== locale) {
     return { kind: 'malformed', reason: 'invalid-field:locale' };
+  }
+  if ('sourceLines' in value) {
+    const lines = value['sourceLines'];
+    if (
+      !Array.isArray(lines) ||
+      lines.length < 2 ||
+      lines.at(-1) !== END_OF_LINES ||
+      !lines.slice(0, -1).every((line) => typeof line === 'string' && LINE_DIGEST.test(line))
+    ) {
+      return { kind: 'malformed', reason: 'invalid-field:sourceLines' };
+    }
+    return { kind: 'pin', entry: { sourcePath, locale, sourceLines: lines.slice(0, -1) as string[] } };
   }
   const hash = value['sourceHash'];
   if (typeof hash !== 'string' || !SHA256_HEX.test(hash)) {
@@ -195,12 +244,7 @@ function parsePin(value: unknown, locale: string, sourcePath: string): CacheEntr
   }
   return {
     kind: 'pin',
-    entry: {
-      sourcePath,
-      sourceHash: hash,
-      locale,
-      meta: { provider: 'manual', updatedAt: meta['updatedAt'] },
-    },
+    entry: { sourcePath, locale, sourceHash: hash },
   };
 }
 
@@ -213,13 +257,20 @@ export function readCacheEntryResult(
   if (!existsSync(path)) {
     return { kind: 'absent' };
   }
+  const text = normalizeLineEndings(readFileSync(path, 'utf8'));
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'));
+    parsed = JSON.parse(text);
   } catch {
     return { kind: 'malformed', reason: 'invalid-json' };
   }
-  return parsePin(parsed, locale, sourcePath);
+  const result = parsePin(parsed, locale, sourcePath);
+  // A pin holds what the command wrote or what git merged from two of those, byte for byte. JSON
+  // that parses to a pin and is laid out otherwise (a key twice, say) is neither.
+  if (result.kind === 'pin' && 'sourceLines' in result.entry && serializeCacheEntry(result.entry) !== text) {
+    return { kind: 'malformed', reason: 'not-canonical' };
+  }
+  return result;
 }
 
 /** The pin for a source, `null` when there is none; throws on a malformed one. */
@@ -227,7 +278,7 @@ export function readCacheEntry(
   locale: string,
   sourcePath: string,
   layout: TranslationCacheLayout = defaultLayout(),
-): TranslationCacheEntry | null {
+): TranslationCacheEntry | WholePageTranslationPin | null {
   const result = readCacheEntryResult(locale, sourcePath, layout);
   if (result.kind === 'malformed') {
     throw new Error(
@@ -237,15 +288,10 @@ export function readCacheEntry(
   return result.kind === 'pin' ? result.entry : null;
 }
 
-/** The exact bytes a pin is stored as — one key per line, so a re-pin is a one-line diff. */
+/** The exact bytes a pin is stored as: one line of the file per line of the page. */
 export function serializeCacheEntry(entry: TranslationCacheEntry): string {
-  const pin: TranslationCacheEntry = {
-    sourcePath: entry.sourcePath,
-    sourceHash: entry.sourceHash,
-    locale: entry.locale,
-    meta: { provider: entry.meta.provider, updatedAt: entry.meta.updatedAt },
-  };
-  return `${JSON.stringify(pin, null, 2)}\n`;
+  const { sourcePath, locale, sourceLines } = entry;
+  return `${JSON.stringify({ sourcePath, locale, sourceLines: [...sourceLines, END_OF_LINES] }, null, 2)}\n`;
 }
 
 export function writeCacheEntry(
@@ -257,13 +303,17 @@ export function writeCacheEntry(
   writeFileSync(path, serializeCacheEntry(entry), 'utf8');
 }
 
-/** True when an existing cache entry matches the current English source hash. */
-export function isCacheHit(entry: TranslationCacheEntry | null, englishSource: string): boolean {
-  if (entry === null) {
-    return false;
+/** True when a pin was made against this English source: the same lines in the same order. */
+export function pinMatches(
+  entry: TranslationCacheEntry | WholePageTranslationPin,
+  englishSource: string,
+): boolean {
+  if ('sourceHash' in entry) {
+    return entry.sourceHash === hashSourceBody(englishSource);
   }
-  const currentHash = hashSourceBody(englishSource);
-  const left = Buffer.from(entry.sourceHash, 'utf8');
-  const right = Buffer.from(currentHash, 'utf8');
-  return left.length === right.length && timingSafeEqual(left, right);
+  const current = sourceBodyLines(englishSource);
+  return (
+    current.length === entry.sourceLines.length &&
+    current.every((line, index) => line === entry.sourceLines[index])
+  );
 }

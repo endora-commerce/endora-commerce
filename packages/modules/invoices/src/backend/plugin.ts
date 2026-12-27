@@ -27,7 +27,7 @@ import { INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
 import { supportedLanguageOf } from '@endora-commerce/contracts';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
-import { InvoiceEmailDispatcher } from './services/invoice-email-dispatch.js';
+import { InvoiceEmailDispatcher, type PayerNotice } from './services/invoice-email-dispatch.js';
 import { createAutoIssueReactor } from './services/auto-issue-reactor.js';
 import { DeferredInvoices } from './services/deferred-invoices.js';
 import { createOrderReturnsLock } from './services/order-returns-lock.js';
@@ -106,6 +106,8 @@ export interface InvoicesModuleOptions {
   getTransactionalEmailSender: () => TransactionalEmailSender | undefined;
   /** US5 — recipient email for an order (customer account email). */
   resolveRecipientEmail: (order: OrderRecord) => Promise<string | null>;
+  /** Issue #3387 — the payer's people the e-mail also goes to; `null` when there is no payer to tell. */
+  resolvePayerNotice?: (order: OrderRecord) => Promise<PayerNotice | null>;
   /** US5 — channel default language (BCP-47). */
   resolveLanguage: (order: OrderRecord) => Promise<string>;
   /** Feature 167 (OR-14) — a channel's URL-language facts, for the e-mail's order-page link. */
@@ -210,6 +212,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     settingsService: options.settingsService,
     getSender: options.getTransactionalEmailSender,
     resolveRecipientEmail: options.resolveRecipientEmail,
+    ...(options.resolvePayerNotice ? { resolvePayerNotice: options.resolvePayerNotice } : {}),
     resolveLanguage: options.resolveLanguage,
     ...(options.channelUrlFactsFor ? { channelUrlFactsFor: options.channelUrlFactsFor } : {}),
   });

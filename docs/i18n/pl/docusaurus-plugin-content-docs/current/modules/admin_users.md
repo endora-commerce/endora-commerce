@@ -420,8 +420,9 @@ autorem jest ten administrator: imię i nazwisko, avatar oraz tekst w języku cz
 
 Układ panelu administracyjnego każdego administratora jest przechowywany na serwerze, razem z
 jego kontem: pozycje przypięte w pasku bocznym, zwinięte grupy paska, to, czy pasek jest zwinięty
-do ikon (tryb szyny), oraz liczba wierszy na stronie każdej listy. Układ podąża za administratorem
-do każdej przeglądarki i do zainstalowanej aplikacji, a nikt inny go nie widzi.
+do ikon (tryb szyny), liczba wierszy na stronie każdej listy oraz to, czy panel ustawień obok
+Page Buildera jest otwarty. Układ podąża za administratorem do każdej przeglądarki i do
+zainstalowanej aplikacji, a nikt inny go nie widzi.
 
 ### Dla operatorów
 
@@ -442,6 +443,13 @@ do każdej przeglądarki i do zainstalowanej aplikacji, a nikt inny go nie widzi
 - **Przypięte pozycje, których nie możesz otworzyć, nie są pokazywane.** Gdy stracisz
   uprawnienie wymagane przez pozycję albo jej moduł zostanie wyłączony, przypięcie znika
   wszędzie — i wraca w to samo miejsce, gdy dostęp wróci. Nic nie jest usuwane.
+- **Panel ustawień w Page Builderze** — **Ukryj ustawienia** i **Pokaż ustawienia** w edytorach
+  strony, bloku, szablonu, wpisu i kategorii bloga są dla ciebie zapamiętywane: osobno dla ekranów
+  o szerokości co najmniej 1800 pikseli, na których panel stoi obok obszaru edycji, i osobno dla
+  węższych, na których na nim leży. Dopóki nie wybierzesz, na szerokich panel jest otwarty, a na
+  pozostałych ukryty. Zmiana z innego urządzenia obowiązuje od następnego otwarcia edytora. Nowy
+  wpis zawsze otwiera się z widocznym panelem. Wybór pamiętany dotąd przez przeglądarkę nie jest
+  przenoszony, bo nie był przypisany do administratora.
 - **Gdy zmiany nie da się zapisać** (na przykład bez połączenia), działa ona dalej na tym ekranie,
   a jeden komunikat pod górnym paskiem o tym informuje; zapis zostanie ponowiony, gdy wróci
   połączenie albo strona wróci na pierwszy plan. Zamknij komunikat przyciskiem **Zamknij**.
@@ -460,8 +468,10 @@ do każdej przeglądarki i do zainstalowanej aplikacji, a nikt inny go nie widzi
 - **Zamknięty zbiór** to `ADMIN_PREFERENCE_KEYS` w `@endora-commerce/contracts`:
   `sidebarPins` (cele, najwyżej 200, każdy jest trasą paska bocznego), `sidebarCollapsedGroups`
   (klucze grup, najwyżej 32; sekcja Przypięte zwija się jako `pinned`), `sidebarRailMode`
-  (wartość logiczna) i `listPageSizes` (identyfikator listy → jedna z wartości 5, 10, 20, 50,
-  100, 500; najwyżej 128 list). Limity chronią serwer; nie są limitami produktu, a panel nigdy nie
+  (wartość logiczna), `listPageSizes` (identyfikator listy → jedna z wartości 5, 10, 20, 50,
+  100, 500; najwyżej 128 list), `listViewModes` (identyfikator listy → `list` albo `board`;
+  najwyżej 128 list) i `pageBuilderSettingsPanel` (`wide` albo `narrow` → `open` albo `closed`).
+  Limity chronią serwer; nie są limitami produktu, a panel nigdy nie
   odmawia przypięcia. Zapis jest ścisły (`adminPreferencesPatchSchema`): nieznany klucz, zły
   kształt, duplikat lub wartość ponad limit to 400 `VALIDATION_FAILED` i nic nie zostaje
   zapisane. Odczyt jest tolerancyjny: wartość, której późniejsze wydanie już nie rozumie, jest
@@ -470,8 +480,8 @@ do każdej przeglądarki i do zainstalowanej aplikacji, a nikt inny go nie widzi
   `POST /api/v1/admin/me/preferences/legacy-import` wymagają sesji i żadnego kodu uprawnienia, a
   żadna trasa nie przyjmuje identyfikatora administratora — więc nikt, także rola z symbolem
   wieloznacznym, nie może odczytać ani zmienić preferencji innego administratora. `PATCH`
-  zastępuje każdą wskazaną preferencję paska bocznego i scala `listPageSizes` po liście (`null`
-  usuwa listę); import dodaje tylko listy, których serwer nie ma. Każda odpowiedź to cały
+  zastępuje każdą wskazaną preferencję paska bocznego i scala `listPageSizes` oraz `listViewModes` po
+  liście, a `pageBuilderSettingsPanel` po klasie szerokości (`null` usuwa pozycję); import dodaje tylko listy, których serwer nie ma. Każda odpowiedź to cały
   dokument. `GET /api/v1/admin/me` też zawiera `preferences`, więc panel otwiera się już
   z przypięciami, zwiniętymi grupami i w trybie szyny; gdy nie da się ich odczytać, pole ma
   wartość `null`, logowanie mimo to się udaje, a panel niczego nie zapisuje, dopóki późniejszy
@@ -481,7 +491,8 @@ do każdej przeglądarki i do zainstalowanej aplikacji, a nikt inny go nie widzi
   ekrany o tym samym identyfikatorze dzielą jedną wartość. Wartość jest odczytywana przy otwarciu
   listy, więc zmiana z innego urządzenia obowiązuje od następnego otwarcia.
   `useAdminPreference(key)` i `useAdminPreferencesStatus()` odczytują i zapisują preferencje paska
-  bocznego; dostarcza je `AuthProvider`, więc nic więcej nie trzeba montować.
+  bocznego, a `usePageBuilderSettingsPanelPreference()` panel Page
+  Buildera; dostarcza je `AuthProvider`, więc nic więcej nie trzeba montować.
 - **Bez wpisu w dzienniku audytu.** To osobiste ustawienia interfejsu, a nie dane biznesowe:
   zapisy nie przechodzą przez Command Bus i dziennik audytu ich nie rejestruje.
 
