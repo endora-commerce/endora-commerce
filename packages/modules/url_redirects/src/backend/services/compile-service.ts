@@ -159,7 +159,7 @@ export class RedirectCompileService {
     // Issue #3113 — taken before anything is read: an owner switched while this compile runs leaves
     // a copy that records the owners before the switch, so it reads as changed, never as current.
     const owners = this.deps.presentOwners === undefined ? undefined : ownerSet(this.deps.presentOwners());
-    const [{ hosts }, sensitivity, settings] = await Promise.all([
+    const [{ hosts, channelByHost }, sensitivity, settings] = await Promise.all([
       this.deps.validator.allowedHosts(channels),
       this.deps.validator.caseSensitivity([channelId]),
       this.deps.settings.getMany([URL_REDIRECT_SETTING_CODES.NOT_FOUND_LOG_ENABLED], channelId),
@@ -183,6 +183,7 @@ export class RedirectCompileService {
         },
         rules: rules.map((row) => ({ ...row, sourceQuery: row.sourceQuery ?? null, salesChannelId: row.salesChannelId ?? null, languageCode: row.languageCode ?? null })),
         allowedHosts: hosts,
+        ownHosts: [...channelByHost].filter(([, id]) => id === channelId).map(([host]) => host),
         sources: this.deps.sources,
         previous: state === null ? null : { revision: Number(state.revision), publicHash: state.publicHash, lazyHash: state.lazyHash },
       });

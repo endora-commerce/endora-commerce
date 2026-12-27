@@ -11,7 +11,7 @@ import { NewsletterContentService } from '../../../../packages/modules/newslette
 import { NewsletterCampaignDispatchService } from '../../../../packages/modules/newsletter/dist/backend/services/campaign-dispatch.service.js';
 import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/dist/backend/services/provider/console-provider.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
-import { NewsletterCampaign, NewsletterSubscriber, NewsletterSubscriberTag, NewsletterTag } from '../../helpers/package-entities.js';
+import { NewsletterCampaign, NewsletterSendRecord, NewsletterSubscriber, NewsletterSubscriberTag, NewsletterTag } from '../../helpers/package-entities.js';
 
 function textTree(text: string): Record<string, unknown> {
   return { root: { props: {} }, content: [{ type: 'transactional_emails.EmailText', props: { id: 't', text } }], zones: {} };
@@ -72,11 +72,12 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
     });
     await em.flush();
 
-    // Phase 1: plan claims both; re-planning claims nothing new.
+    // Phase 1: plan claims both; re-planning claims nothing new, and answers
+    // the records that still wait: a plan that stopped has not queued them (issue #3471).
     const first = await dispatch.planCampaign(campaign.id);
     expect(first).toHaveLength(2);
-    const again = await dispatch.planCampaign(campaign.id);
-    expect(again).toHaveLength(0);
+    expect(await dispatch.planCampaign(campaign.id)).toEqual(first);
+    expect(await db.em().count(NewsletterSendRecord, { campaignId: campaign.id })).toBe(2);
 
     db.em().clear();
     const sending = await db.em().findOneOrFail(NewsletterCampaign, { id: campaign.id });
@@ -87,6 +88,7 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
     expect(await dispatch.sendRecord(first[0]!)).toBe('skipped');
     expect(await dispatch.sendRecord(first[1]!)).toBe('sent');
     expect(provider.sent).toHaveLength(2);
+    expect(await dispatch.planCampaign(campaign.id)).toEqual([]);
   });
 
   describe('the last send record settles the campaign (issue #1394)', () => {

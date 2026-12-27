@@ -271,6 +271,8 @@
   "stats.metric.sent": "Wysłane",
   "stats.metric.delivered": "Dostarczone",
   "stats.metric.failed": "Nieudane",
+  "stats.metric.skipped": "Pominięte",
+  "stats.skippedHint": "Pominięte: {count}. Ci subskrybenci opuścili newsletter, zanim wysłano do nich e-mail.",
   "stats.metric.opened": "Otwarte",
   "stats.metric.clicked": "Kliknięte",
   "stats.links.title": "Kliknięcia według linku",

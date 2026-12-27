@@ -4,15 +4,12 @@ import {
   isUuidShape,
   type ChannelUrlFacts,
   type CustomerAccountReadPort,
-  type EmailMailerPort,
   type NewsletterConsentSource,
   type NewsletterSubscriberHookData,
-  type TemplateEmailPort,
 } from '@endora-commerce/contracts';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { getTenantContext, mergeWriteRefusal, withSystemScope } from '@endora-commerce/platform/tenancy';
-import { NEWSLETTER_CONFIRMATION_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
@@ -25,6 +22,7 @@ import {
 import { makeUnsubscribeSubscriberCommand } from '../commands/unsubscribe-subscriber.command.js';
 import type { SubscriberEnrolmentTransition } from './automation.service.js';
 import { assertConsentsGiven, type ConsentGrant, type NewsletterConsentCatalog } from './consent-catalog.service.js';
+import { signupWaits, type ConfirmationEmailJob, type NewsletterConfirmationEmail } from './confirmation-email.js';
 import type { NewsletterOptInService } from './opt-in.service.js';
 import type { ResolvedSubscriberOwner } from './subscriber-fields.js';
 
@@ -33,6 +31,12 @@ export { mergeTypedCustomFields, NEWSLETTER_CUSTOM_FIELD_TEXT_MAX } from './subs
 export interface NewsletterLinkBuilder {
   confirm(token: string): string;
   unsubscribe(token: string): string;
+}
+
+export function newsletterLinkBuilder(publicBaseUrl: string): NewsletterLinkBuilder {
+  const to = (path: string) => (token: string) =>
+    `${publicBaseUrl}/api/v1/newsletter/${path}?token=${encodeURIComponent(token)}`;
+  return { confirm: to('confirm'), unsubscribe: to('unsubscribe') };
 }
 
 /**
@@ -94,7 +98,6 @@ export interface SubscriberServiceDeps {
    * through the port the platform already contributes.
    */
   resolveDefaultChannelId: () => Promise<string | null>;
-  links: NewsletterLinkBuilder;
   /**
    * `customer_accounts`' read model: which account has verified the address, and
    * so owns the subscriber. Required: without the answer a subscriber would be
@@ -102,10 +105,9 @@ export interface SubscriberServiceDeps {
    * `nonDeactivatable`, so the port always answers.
    */
   customerAccounts: Pick<CustomerAccountReadPort, 'findVerifiedByEmails'>;
-  /** `emailMailer`, owned by `email`, as its published contract (feature 075). */
-  mailer?: EmailMailerPort;
-  /** `templateEmailPort`; absent, or without a definition, the plain mailer sends the English text. */
-  templateEmail?: TemplateEmailPort;
+  confirmationEmail: Pick<NewsletterConfirmationEmail, 'deliver'>;
+  /** Hands the confirmation e-mail to the worker; absent, without a queue, it is sent in place. */
+  enqueueConfirmation?: (job: ConfirmationEmailJob) => Promise<unknown>;
   /** A channel's languages, which the page language is held to. */
   channelById?: (salesChannelId: string) => Promise<ChannelUrlFacts | null>;
   /**
@@ -132,6 +134,7 @@ export interface SubscriberServiceDeps {
 }
 
 export const NEWSLETTER_SIGN_UP_REASON = 'newsletter: a sign-up by e-mail address';
+const NEWSLETTER_CONFIRMATION_EMAIL_REASON = 'newsletter: the confirmation e-mail of a sign-up';
 
 /** Runs `fn` in the system scope, entering one only where the caller is not in it already. */
 export function inSystemScope<T>(reason: string, fn: () => Promise<T>): Promise<T> {
@@ -176,7 +179,7 @@ export class NewsletterSubscriberService {
    * depends on the opt-in mode alone, and
    * under double opt-in it always says that a confirmation was sent: the address
    * is confirmed, or its new consents are recorded, when the link is followed.
-   * The e-mail goes out after the answer, so a failure to send it is logged.
+   * The e-mail goes out after the answer, from the queue where there is one.
    *
    * The address decides, not who is signed in: a customer's session reaches only
    * the customer's own subscribers, so the write runs in the system scope.
@@ -190,12 +193,9 @@ export class NewsletterSubscriberService {
         this.#write({ ...input, entry: 'public' }, email, submission),
       );
       if (confirmation) {
-        void this.sendConfirmation(confirmation, email, submission).catch((err: unknown) => {
-          console.warn('[newsletter] the confirmation e-mail was not sent', {
-            subscriberId: confirmation.subscriberId,
-            err: err instanceof Error ? err.message : String(err),
-          });
-        });
+        void this.#sendConfirmation(confirmation, submission).catch((err: unknown) =>
+          logUnsent(confirmation.subscriberId, err),
+        );
       }
     } finally {
       await answerable;
@@ -223,7 +223,7 @@ export class NewsletterSubscriberService {
     const email = input.email.trim().toLowerCase();
     const submission = await this.#resolveSubmission(input);
     const { status, confirmation } = await this.#write(input, email, submission);
-    if (confirmation) await this.sendConfirmation(confirmation, email, submission);
+    if (confirmation) await this.#sendConfirmation(confirmation, submission);
     return { status: status === 'active' ? 'active' : 'pending' };
   }
 
@@ -315,11 +315,7 @@ export class NewsletterSubscriberService {
     const em = this.deps.emFactory();
     const subscriber = await em.findOne(NewsletterSubscriber, { id: subscriberId });
     if (!subscriber) return { ok: false };
-    const waits =
-      (subscriber.status === 'pending' || Boolean(subscriber.pendingSignup)) &&
-      (subscriber.pendingSignup?.id ?? null) === signupId;
-    if (subscriber.status !== 'active' && !(subscriber.status === 'pending' && waits)) return { ok: false };
-    if (!waits) return { ok: true };
+    if (!signupWaits(subscriber, signupId)) return { ok: subscriber.status === 'active' };
     // An address that becomes active is enrolled with every tag it carries; one
     // that was active, for the tags this sign-up adds.
     const tagIdsBefore =
@@ -412,48 +408,43 @@ export class NewsletterSubscriberService {
     await this.deps.commandBus.run(makeSuppressSubscriberCommand({ email: normalized, reason, detail, target }));
   }
 
-  private async sendConfirmation(
+  /**
+   * Has the confirmation e-mail sent (issue #3155): by the worker, which tries
+   * again when the mail server does not take it, or here, once, where there is
+   * no queue or the queue refuses the job. The queue is not waited for.
+   */
+  async #sendConfirmation(
     { subscriberId, signupId }: { subscriberId: string; signupId: string | null },
-    email: string,
     { settingsChannelId, page }: Pick<ResolvedSubmission, 'settingsChannelId' | 'page'>,
   ): Promise<void> {
-    if (!this.deps.mailer) return;
     const channel = (await this.deps.channelById?.(page.channelId)) ?? null;
-    const language = channel && channelLanguage(channel, page.language);
-    const token = await this.deps.optIn.mintConfirmToken(subscriberId, settingsChannelId, signupId, language);
-    const url = this.deps.links.confirm(token);
-    // One message per link, named by its digest: the delivery log keeps the id.
-    const messageId = `newsletter-confirm-${createHash('sha256').update(token, 'utf8').digest('hex')}`;
-    const handled = await this.deps.templateEmail?.trySend({
-      code: NEWSLETTER_CONFIRMATION_EMAIL_CODE,
-      to: email,
-      messageId,
-      variables: { confirmUrl: url },
+    const job: ConfirmationEmailJob = {
+      subscriberId,
+      signupId,
       salesChannelId: page.channelId,
-      language,
-    });
-    if (handled) return;
-    const outcome = await this.deps.mailer.send({
-      messageId,
-      to: email,
-      subject: 'Confirm your newsletter subscription',
-      text: `Please confirm your subscription by opening this link:\n${url}\n`,
-      html: `<p>Please confirm your subscription:</p><p><a href="${url}">Confirm subscription</a></p>`,
-      kind: 'newsletter_confirmation',
-    });
-    // Only the transport's refusal is named here. `logged` (issue #186) is the
-    // console driver saying no mail server is configured: it has already
-    // written the message to the log itself, and the delivery record says so.
-    if (outcome.status === 'suppressed') {
-      // The subscriber row exists in `pending` either way; without the message
-      // the double opt-in never completes, so it is named — and D-59's record
-      // is what an operator reads when the subscriber says it never arrived.
-      console.warn('[newsletter] the confirmation e-mail was not sent', {
-        subscriberId,
-        reason: outcome.reason,
-      });
-    }
+      language: channel && channelLanguage(channel, page.language),
+      expiresAt: Math.floor(Date.now() / 1000) + (await this.deps.optIn.confirmTtlSeconds(settingsChannelId)),
+    };
+    const sendHere = async (): Promise<void> => {
+      await inSystemScope(NEWSLETTER_CONFIRMATION_EMAIL_REASON, () => this.deps.confirmationEmail.deliver(job));
+    };
+    const { enqueueConfirmation } = this.deps;
+    if (!enqueueConfirmation) return sendHere();
+    void enqueueConfirmation(job)
+      .catch((err: unknown) => {
+        console.warn('[newsletter] the confirmation e-mail could not be queued', { subscriberId, err: messageOf(err) });
+        return sendHere();
+      })
+      .catch((err: unknown) => logUnsent(subscriberId, err));
   }
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function logUnsent(subscriberId: string, err: unknown): void {
+  console.warn('[newsletter] the confirmation e-mail was not sent', { subscriberId, err: messageOf(err) });
 }
 
 /** The channel language a page language names, by its whole tag or its first part; `null`: the channel's default. */

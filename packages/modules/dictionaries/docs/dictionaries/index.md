@@ -53,6 +53,33 @@ Localized labels are edited from each row. Storefront registry reads choose the
 requested locale when present and fall back to the default label when a
 translation is missing.
 
+## Permissions and Read-Only Access
+
+Two permission codes govern the Dictionary screens:
+
+- `dictionary.read` — **View dictionary registry**. Opens the three tabs and the
+  dictionary audit, read-only.
+- `dictionary.write` — **Manage dictionary registry**. Everything
+  `dictionary.read` opens, plus every change: adding, editing, reordering,
+  setting the default, deleting, translations, the countries a language is
+  linked to, and invalidating the cache.
+
+A role holding only `dictionary.read` sees every entry, every field, every
+translation and the audit report. It is offered no change: no **Add country**,
+**Add currency** or **Add language**, no reorder arrows, and a row menu with
+**View** only. **View** opens the entry with its fields read-only and no
+**Save**. The audit screen has no **Invalidate cache** button. The API answers such a role on every reading endpoint under
+`/api/v1/admin/dictionary/` and refuses every change with `403`.
+
+To give a role read-only access, open **Access → Roles**, edit the role, tick
+**View dictionary registry** and save. Roles you created before this code
+existed do not receive it on their own. The Platform administrator role holds
+every code already.
+
+The command palette entries for the Dictionary and the dictionary audit stay on
+`dictionary.write`. A read-only role opens both screens from the sidebar, under
+**Channels**.
+
 ## The Language Catalogue
 
 The Languages tab lists every ISO 639-1 language — 183 two-letter codes —

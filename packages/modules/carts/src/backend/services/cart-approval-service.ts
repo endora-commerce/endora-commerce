@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -6,7 +7,12 @@ import {
   makeCartApprovalDecisionCommand,
   makeCartApprovalSubmitCommand,
 } from '../commands/cart-decision.commands.js';
-import { makeCartContentsReArmCommand, type CartContentsWrite } from '../commands/cart-line.commands.js';
+import {
+  cartIsInApproval,
+  lockedOpenCart,
+  makeCartContentsReArmCommand,
+  type CartContentsWrite,
+} from '../commands/cart-line.commands.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
@@ -320,7 +326,7 @@ export class CartApprovalService {
   }
 
   /**
-   * A cart of the approver's own Organization, loaded into `em` (issue #619). A
+   * A cart of the approver's own Organization, loaded into `em` and locked there (issue #619). A
    * member's cart is outside the approver's customer filter, so it is read
    * through {@link readOrganizationCarts}; a cart of another Organization, a
    * working basket and an unknown id are all the same 404.
@@ -328,7 +334,11 @@ export class CartApprovalService {
   async #organizationCart(em: EntityManager, cartId: string, actor: ApproveActor): Promise<Cart> {
     if (!isUuidShape(cartId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
     const cart = await readOrganizationCarts(actor.organizationId, () =>
-      em.findOne(Cart, { id: cartId, organizationId: actor.organizationId, status: { $ne: 'working' } }),
+      em.findOne(
+        Cart,
+        { id: cartId, organizationId: actor.organizationId, status: { $ne: 'working' } },
+        { lockMode: LockMode.PESSIMISTIC_WRITE },
+      ),
     );
     if (!cart) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
@@ -448,11 +458,19 @@ export class CartApprovalService {
    * A cart in approval is written by the Command
    * `cart.approval_resubmission_required` (issue #2474): `write` runs on the
    * Command's transaction, on the cart it locked, so the change and the
-   * transition commit together or not at all. The caller's `em` is then not
-   * flushed. Any other cart is written on `em` in one flush, with no Command.
-   * `write` therefore touches only the manager and the cart it is handed.
+   * transition commit together or not at all.
    *
-   * Answers the cart as written. CartService's line writes do not come here:
+   * Which of the two it is, is decided on the cart as it is under a lock, never
+   * on the copy the caller read: an approval may land in between. A basket with
+   * an owner is therefore read again and locked even where it is in no approval,
+   * which costs one read by id and runs no Command. A guest's basket has no
+   * approval ({@link submitForApproval} takes an account), so it alone is
+   * written on `em` in one flush, unlocked; whether an account's role needs
+   * approval is no such test, because it takes a read of its own and the role
+   * may change. `write` touches only the manager and the cart it is handed.
+   *
+   * A cart completed or rejected in between is refused ({@link CartNoLongerOpen})
+   * with nothing written. Answers the cart as written. CartService's line writes do not come here:
    * each is a Command and runs the same transition as its child.
    */
   async writeContents(
@@ -461,11 +479,23 @@ export class CartApprovalService {
     customerAccountId: string | null | undefined,
     write: CartContentsWrite,
   ): Promise<Cart> {
-    if (customerAccountId && (cart.approvalStatus === 'approved' || cart.approvalStatus === 'pending')) {
-      return this.commandBus.run(makeCartContentsReArmCommand({ cartId: cart.id, customerAccountId, write }));
+    if (!customerAccountId) {
+      await write(em, cart);
+      await em.flush();
+      return cart;
     }
-    await write(em, cart);
-    await em.flush();
-    return cart;
+    const written = cartIsInApproval(cart) ? null : await this.#writeOutsideApproval(cart.id, write);
+    return written ?? this.commandBus.run(makeCartContentsReArmCommand({ cartId: cart.id, customerAccountId, write }));
+  }
+
+  /** {@link writeContents} for a cart in no approval; `null`, with nothing written, when the locked cart is in one. */
+  async #writeOutsideApproval(cartId: string, write: CartContentsWrite): Promise<Cart | null> {
+    return this.emFactory().transactional(async (tx) => {
+      const cart = await lockedOpenCart(tx, cartId);
+      if (cartIsInApproval(cart)) return null;
+      await write(tx, cart);
+      await tx.flush();
+      return cart;
+    });
   }
 }
