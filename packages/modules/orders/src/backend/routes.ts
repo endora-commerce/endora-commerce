@@ -1241,7 +1241,7 @@ export async function registerOrderRoutes(
             paymentSurcharge: Number(money.paymentSurcharge),
             discountTotal: Number(money.discountTotal),
             total: Number(money.total),
-            currency: pricedLines[0]?.line.currency ?? currency,
+            currency,
           },
           messages,
         },
