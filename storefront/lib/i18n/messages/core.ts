@@ -143,6 +143,8 @@ export const core = defineMessages({
     'quickOrder.problem.preview_full': 'The list is full, so no more lines fit here. Build what you have, then add the rest.',
     'quickOrder.problem.import_failed': 'Import failed.',
     'quickOrder.problem.build_failed': 'Could not build the cart or quote request.',
+    'quickOrder.problem.build_unknown':
+      'No answer came back about these lines. They may already be in your cart: check it before you add them again.',
     'shoppingList.qty.invalid': 'Enter a whole number from 1 to 9999.',
     'order.minimum.below.pieces': 'Below the minimum ({count} pcs)',
     'order.minimum.below.units': 'Below the minimum ({units} × {unit})',
@@ -780,6 +782,8 @@ export const core = defineMessages({
       'Lista jest pełna i nie zmieści więcej pozycji. Utwórz koszyk lub zapytanie z tego, co już jest, a potem dodaj resztę.',
     'quickOrder.problem.import_failed': 'Import nie powiódł się.',
     'quickOrder.problem.build_failed': 'Nie udało się utworzyć koszyka ani zapytania ofertowego.',
+    'quickOrder.problem.build_unknown':
+      'Nie dotarła odpowiedź w sprawie tych pozycji. Mogą już być w koszyku: sprawdź go, zanim dodasz je ponownie.',
     'shoppingList.qty.invalid': 'Wpisz liczbę całkowitą od 1 do 9999.',
     'order.minimum.below.pieces': 'Poniżej minimum ({count} szt.)',
     'order.minimum.below.units': 'Poniżej minimum ({units} × {unit})',

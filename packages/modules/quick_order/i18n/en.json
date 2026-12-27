@@ -36,6 +36,8 @@
   "onBehalf.step.remaining": "Lines still in the preview: {count}.",
   "onBehalf.build.cartFull": "The customer's cart holds at most 200 different products. Place the order or build a quote request, then add the next ones.",
   "onBehalf.build.openCart": "Open the customer's cart",
+  "onBehalf.build.outcomeUnknown": "No answer came back for this build. The lines may already be in the customer's cart: check it before you try again.",
+  "onBehalf.build.openCarts": "Open the cart list",
   "onBehalf.success.cartAdded": "Cart {id} built. Lines added: {count}.",
   "onBehalf.success.quoteRequest": "Quote request created: {id}",
   "onBehalf.error.import": "Import failed.",

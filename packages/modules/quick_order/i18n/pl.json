@@ -36,6 +36,8 @@
   "onBehalf.step.remaining": "Pozycje pozostałe w podglądzie: {count}.",
   "onBehalf.build.cartFull": "Koszyk klienta mieści najwyżej 200 różnych produktów. Złóż zamówienie lub zbuduj zapytanie ofertowe, a potem dodaj kolejne pozycje.",
   "onBehalf.build.openCart": "Otwórz koszyk klienta",
+  "onBehalf.build.outcomeUnknown": "Na tę operację nie dotarła odpowiedź. Pozycje mogą już być w koszyku klienta: sprawdź go, zanim spróbujesz ponownie.",
+  "onBehalf.build.openCarts": "Otwórz listę koszyków",
   "onBehalf.success.cartAdded": "Koszyk {id} zbudowany. Dodane pozycje: {count}.",
   "onBehalf.success.quoteRequest": "Zapytanie ofertowe utworzone: {id}",
   "onBehalf.error.import": "Import nie powiódł się.",

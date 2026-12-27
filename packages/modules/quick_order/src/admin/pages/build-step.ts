@@ -1,4 +1,5 @@
 import { ERROR_CODES, QUICK_ORDER_BUILD_MAX_ITEMS, type QuickOrderBuildReportLine } from '@endora-commerce/contracts';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
 import type { QuickOrderImportResponse, RecognizedQuickOrderItem, RejectedQuickOrderItem } from '../api/quick-order-client.js';
 
 /**
@@ -79,4 +80,16 @@ export function previewAfterStep(
     },
     leftOut: kept,
   };
+}
+
+/**
+ * Issue #943 — whether a cart build's outcome is unknown: the request may have reached the server
+ * and added the lines, but no answer says so — the network failed, it timed out, its answer could
+ * not be read, or the server answered 5xx. A retry would add the same lines again, so the screen
+ * says they may already be in the customer's cart. An answer below 500, or `MODULE_DISABLED` (the
+ * build never ran), is a clean refusal.
+ */
+export function buildOutcomeUnknown(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true;
+  return err.status >= 500 && err.envelope.error.code !== ERROR_CODES.MODULE_DISABLED;
 }

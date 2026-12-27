@@ -22,6 +22,7 @@ import { FileDropzone } from '../../../components/FileDropzone';
 import { QuickOrderPasteField, QuickOrderResultQuantity } from '../../../components/quick-order/QuickOrderKeptFields';
 import { previewEmptyKey, previewOfImport, summarizeQuickOrderPreview } from '../../../lib/quick-order-preview';
 import {
+  buildOutcomeUnknown,
   buildReportCounts,
   buildStepIndices,
   keptNotFoundLine,
@@ -216,7 +217,13 @@ export default async function QuickOrderPage({
         .
       </p>
 
-      {problemText ? <p className="b2b-auth__error">{problemText}</p> : null}
+      {problemText ? (
+        <p className="b2b-auth__error">
+          {problemText}
+          {/* Issue #943 — the lines may already be in the cart: the buyer looks before trying again. */}
+          {sp.problem === 'build_unknown' ? <> <LocalizedLink href="/cart" className="b2b-account__link">{t('quickOrder.build.openCart')}</LocalizedLink></> : null}
+        </p>
+      ) : null}
       {sp.built === 'cart' && notAddedCount === 0 && cartFullCount === 0 ? (
         <p className="b2b-auth__success">
           {t('quickOrder.built.cart')} <LocalizedLink href="/cart" className="b2b-account__link">{t('quickOrder.build.openCart')}</LocalizedLink> ·{' '}
@@ -875,7 +882,7 @@ async function addNextStepAction(): Promise<void> {
     );
     rejected = result.rejected ?? [];
   } catch (err) {
-    return await localeRedirect(`/quick-order?problem=${QUICK_ORDER_ERRORS.failureCode(err, 'build_failed')}${errorFiguresQuery(err)}`);
+    return await buildFailed(err, 'cart');
   }
   // The cart has the lines; should the backend not keep the rest, the report still says what was
   // added, and that the rest of the list was not kept — never the stale list, which would send the
@@ -888,6 +895,17 @@ async function addNextStepAction(): Promise<void> {
   const params = new URLSearchParams({ built: 'cart_step', sent: String(step.length), rejected: String(counts.notAdded) });
   if (counts.cartFull > 0) params.set('full', String(counts.cartFull));
   return await localeRedirect(`/quick-order?${params.toString()}`);
+}
+
+/**
+ * Where a build that failed goes. Issue #943: a cart build whose answer did not come back
+ * (`buildOutcomeUnknown`) may have added the lines, and the preview is as it was, so a retry would
+ * add them again — the page says they may already be in the cart (`build_unknown`). Issue #791: a
+ * minimum refusal also carries the minimum, as a typed value.
+ */
+async function buildFailed(err: unknown, target: 'cart' | 'quote_request'): Promise<never> {
+  if (target === 'cart' && buildOutcomeUnknown(err)) return await localeRedirect('/quick-order?problem=build_unknown');
+  return await localeRedirect(`/quick-order?problem=${QUICK_ORDER_ERRORS.failureCode(err, 'build_failed')}${errorFiguresQuery(err)}`);
 }
 
 /** Builds every recognised line of the preview into `target` and reports it (200 lines or fewer). */
@@ -907,8 +925,7 @@ async function buildWhole(session: string, target: 'cart' | 'quote_request', pre
     rfqId = result.quoteRequestId;
     rejected = result.rejected ?? [];
   } catch (err) {
-    // Issue #791 — a minimum refusal also carries the minimum, as a typed value.
-    return await localeRedirect(`/quick-order?problem=${QUICK_ORDER_ERRORS.failureCode(err, 'build_failed')}${errorFiguresQuery(err)}`);
+    return await buildFailed(err, target);
   }
   if (target === 'quote_request') {
     // Built: the preview has done its work, so it does not wait for the next visit.

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { EyeOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { ApiError, productVisibilityLineRefusalOf, refusedLineKeys, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, productVisibilityLineRefusalOf, refusedLineKeys, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardHeader, CardTitle, Label, Textarea, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, PageHeader } from '@endora-commerce/admin-kit/ui';
 import { CustomerPicker, OrganizationPicker, FileDropzone } from '@endora-commerce/admin-kit/components';
 import { RouteTabsZone } from '@endora-commerce/admin-kit/zones';
@@ -15,7 +15,7 @@ import {
   type QuickOrderTarget,
 } from '../api/quick-order-client.js';
 import { QUICK_ORDER_BUILD_MAX_ITEMS } from '@endora-commerce/contracts';
-import { buildStepIndices, isCartFullRefusal, previewAfterStep } from './build-step.js';
+import { buildOutcomeUnknown, buildStepIndices, isCartFullRefusal, previewAfterStep } from './build-step.js';
 import { previewEmptyKey } from './preview-empty-message.js';
 import { rejectionReasonLabel } from './rejection-reason-label.js';
 
@@ -146,6 +146,20 @@ export function QuickOrderOnBehalfPage(): ReactNode {
    * carries the `cartId` it points at, and with `carts` off the build is refused whole.
    */
   const canOpenCart = useAuth().hasPermission('carts:read');
+  /**
+   * Issue #943 — a cart build whose answer did not come back (`buildOutcomeUnknown`) may have added
+   * the lines; the preview is as it was, so a retry would add them again. The screen says so before
+   * the operator tries again, with a link to the customer's cart: the one an earlier build for this
+   * customer answered with, else the cart list (most recent activity first), whose screen exists
+   * only while `carts` is present.
+   */
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+  const [knownCart, setKnownCart] = useState<{ customerAccountId: string; organizationId: string; cartId: string } | null>(null);
+  const cartsPresent = useModulePresence().isPresent('carts');
+  const unknownOutcomeCart =
+    knownCart && knownCart.customerAccountId === customerAccountId.trim() && knownCart.organizationId === organizationId.trim()
+      ? knownCart.cartId
+      : null;
   const listedRejections = result?.rejected?.filter((line) => !isCartFullRefusal(line)) ?? [];
   const cartFull = result?.rejected?.some(isCartFullRefusal) ?? false;
 
@@ -157,6 +171,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
     setError(null);
     setResult(null);
     setRefusedLines(null);
+    setOutcomeUnknown(false);
     setLeftOut(new Set());
     setRemaining(null);
     try {
@@ -168,6 +183,12 @@ export function QuickOrderOnBehalfPage(): ReactNode {
     }
   }
 
+  /** The cart a build answered with, for this customer, for the unknown-outcome notice's link. */
+  function rememberCart(res: QuickOrderBuildResponse): void {
+    if (res.target !== 'cart' || !res.cartId) return;
+    setKnownCart({ customerAccountId: customerAccountId.trim(), organizationId: organizationId.trim(), cartId: res.cartId });
+  }
+
   async function build(target: QuickOrderTarget): Promise<void> {
     if (!preview || preview.recognized.length === 0) return;
     if (!customerAccountId.trim() || !organizationId.trim()) {
@@ -177,6 +198,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
     setBusy(true);
     setError(null);
     setRefusedLines(null);
+    setOutcomeUnknown(false);
     setRemaining(null);
     const sent = preview.recognized;
     try {
@@ -194,6 +216,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
       });
       setBuiltSkus(sent.map((r) => r.sku));
       setResult(res);
+      rememberCart(res);
     } catch (err) {
       const refusal = productVisibilityLineRefusalOf(err);
       if (refusal !== null) {
@@ -201,6 +224,8 @@ export function QuickOrderOnBehalfPage(): ReactNode {
         setRefusedLines(refusedLineKeys(refusal, sent.map((r) => String(r.line))));
         setError(refusal.message);
         setFocusRefused(true);
+      } else if (target === 'cart' && buildOutcomeUnknown(err)) {
+        setOutcomeUnknown(true);
       } else {
         setError(err instanceof ApiError ? err.message : t('onBehalf.error.build'));
       }
@@ -222,6 +247,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
     setBusy(true);
     setError(null);
     setRefusedLines(null);
+    setOutcomeUnknown(false);
     const sent = step.map((index) => preview.recognized[index]!);
     try {
       const res = await adminQuickOrderBuild({
@@ -239,6 +265,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
       const after = previewAfterStep(preview, step, res.rejected ?? [], leftOut);
       setBuiltSkus(sent.map((r) => r.sku));
       setResult(res);
+      rememberCart(res);
       setPreview(after.preview);
       setLeftOut(after.leftOut);
       setRemaining(after.preview.recognized.length);
@@ -249,6 +276,8 @@ export function QuickOrderOnBehalfPage(): ReactNode {
         setRefusedLines(refusedLineKeys(refusal, sent.map((r) => String(r.line))));
         setError(refusal.message);
         setFocusRefused(true);
+      } else if (buildOutcomeUnknown(err)) {
+        setOutcomeUnknown(true);
       } else {
         setError(err instanceof ApiError ? err.message : t('onBehalf.error.build'));
       }
@@ -319,6 +348,25 @@ export function QuickOrderOnBehalfPage(): ReactNode {
               <p>
                 <Link to={`/carts/${result.cartId}`} className="font-medium text-primary underline-offset-4 hover:underline">
                   {t('onBehalf.build.openCart')}
+                </Link>
+              </p>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* Issue #943 — the build's answer did not come back: the lines may already be in the cart. */}
+      {outcomeUnknown ? (
+        <Alert variant="warning" live="assertive">
+          <AlertDescription>
+            <p>{t('onBehalf.build.outcomeUnknown')}</p>
+            {canOpenCart && (unknownOutcomeCart || cartsPresent) ? (
+              <p>
+                <Link
+                  to={unknownOutcomeCart ? `/carts/${unknownOutcomeCart}` : '/carts'}
+                  className="font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  {t(unknownOutcomeCart ? 'onBehalf.build.openCart' : 'onBehalf.build.openCarts')}
                 </Link>
               </p>
             ) : null}

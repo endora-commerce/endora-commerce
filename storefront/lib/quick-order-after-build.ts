@@ -215,3 +215,17 @@ export function keptNotFoundLine(row: Pick<RejectedRow, 'raw' | 'reason'>): { sk
   if (!Number.isSafeInteger(quantity) || quantity <= 0) return null;
   return { sku: row.raw.slice(0, comma), quantity };
 }
+
+/**
+ * Issue #943 — whether a cart build's outcome is unknown: the request may have reached the backend
+ * and added the lines, but no answer says so — the network failed, it timed out, its answer could
+ * not be read, or the backend answered 5xx. A retry would add the same lines again, so the page
+ * says they may already be in the cart. A refusal the backend answered below 500, or with
+ * `MODULE_DISABLED` (the build never ran), is a clean refusal. Read by shape, as `lib/url-errors.ts`
+ * reads the API's refusal.
+ */
+export function buildOutcomeUnknown(err: unknown): boolean {
+  const { status, code } = (typeof err === 'object' && err !== null ? err : {}) as { status?: unknown; code?: unknown };
+  if (typeof status !== 'number') return true;
+  return status >= 500 && code !== ERROR_CODES.MODULE_DISABLED;
+}
