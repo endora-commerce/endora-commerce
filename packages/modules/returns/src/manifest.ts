@@ -108,6 +108,10 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'returns',
       valueType: 'string',
       defaultValue: '',
+      // A shop installed before #2991 has the former default stored; naming it lets the
+      // reconciler move that row instead of refusing to boot. `sales_channels.time_zone`
+      // has the same default, so the periods count as before.
+      previousDefaultValues: ['Europe/Warsaw'],
     },
     {
       // `specs/180-off-platform-complaints/` FR-A01, research R-4. The shape of
