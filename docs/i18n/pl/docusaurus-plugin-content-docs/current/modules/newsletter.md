@@ -392,7 +392,9 @@ Wysyłka działa na kolejkach Redis/BullMQ:
   `messageId` (identyfikatorem rekordu wysyłki).
 - `newsletter.automation.step` — wykonuje krok; kroki `wait` planują następny krok jako **zadanie
   opóźnione** BullMQ. Przebieg sam się anuluje, gdy subskrybent wypisze się w trakcie sekwencji,
-  a gdy jego automatyzacja jest wstrzymana — czeka. Tempo ma ten sam limit co worker wysyłki.
+  a gdy jego automatyzacja jest wstrzymana — czeka. Wiadomość jest wysyłana, ponawiana i uznawana
+  za nieudaną tak jak w `newsletter.send`; subskrybent przechodzi dalej, gdy została wysłana albo
+  nie udała się po raz ostatni. Tempo ma ten sam limit co worker wysyłki.
 - `newsletter.automation.resume` — **Aktywuj** dodaje tu zadanie, a worker umieszcza w kolejce kroki
   wszystkich, którzy czekają w tej automatyzacji. Zadanie cykliczne co dziesięć minut umieszcza w kolejce
   kroki aktywnych automatyzacji, których zadania przepadły.

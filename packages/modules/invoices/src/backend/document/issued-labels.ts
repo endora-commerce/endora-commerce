@@ -1,20 +1,28 @@
 import type { TranslationLanguage } from '@endora-commerce/contracts';
-import { invoicesProseTable, type InvoicesTranslate } from '../invoices-prose.js';
+import {
+  fillPlaceholders,
+  invoicesProse,
+  invoicesProseTable,
+  type InvoicesProseKey,
+  type InvoicesTranslate,
+  type ProseParams,
+} from '../invoices-prose.js';
 import { INVOICE_PDF_LABEL_KEYS, type InvoicePdfLabels } from '../pdf-components/sections.js';
 
-/** Issue #2556 — the labels an invoice was issued with, in its first and its second language. */
+/** Issue #2556 — the labels a document was issued with, in its first and its second language. */
 export interface StoredInvoiceLabels {
   readonly primary: Readonly<Record<string, string>>;
   /** `null` on a document in one language. */
   readonly secondary: Readonly<Record<string, string>> | null;
 }
 
-/** Every label the PDF can print, read now, for a document that is being issued. */
+/** Every label the PDF can print, an invoice's unless `keys` names others, read now for a document that is being issued. */
 export async function labelsAtIssue(
   translate: InvoicesTranslate | undefined,
   languages: { readonly primary: TranslationLanguage; readonly secondary: TranslationLanguage | null },
+  keys: readonly InvoicesProseKey[] = INVOICE_PDF_LABEL_KEYS,
 ): Promise<StoredInvoiceLabels> {
-  const read = (language: TranslationLanguage) => invoicesProseTable(translate, INVOICE_PDF_LABEL_KEYS, language);
+  const read = (language: TranslationLanguage) => invoicesProseTable(translate, keys, language);
   return {
     primary: await read(languages.primary),
     secondary: languages.secondary === null ? null : await read(languages.secondary),
@@ -33,4 +41,16 @@ export async function printedLabels(
     return stored as InvoicePdfLabels;
   }
   return { ...(await live()), ...stored };
+}
+
+/** One label as printed: the stored one, or the live one when the document does not store it. */
+export async function printedLabel(
+  stored: Readonly<Record<string, string>> | null | undefined,
+  translate: InvoicesTranslate | undefined,
+  key: InvoicesProseKey,
+  language: TranslationLanguage,
+  params?: ProseParams,
+): Promise<string> {
+  const label = stored?.[key];
+  return typeof label === 'string' ? fillPlaceholders(label, params) : invoicesProse(translate, key, language, params);
 }

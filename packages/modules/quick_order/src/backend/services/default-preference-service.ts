@@ -217,10 +217,11 @@ export class DefaultPreferenceService {
     const method = await this.ports.paymentMethods.findById(id);
     if (!method || method.status !== 'active') return false;
     if (!(unrestricted(allowed) || allowed.includes(id))) return false;
-    return (
-      salesChannelId === null ||
-      (await this.ports.paymentMethods.isAvailableInChannel(id, salesChannelId))
-    );
+    if (salesChannelId === null) return true;
+    if (!(await this.ports.paymentMethods.isAvailableInChannel(id, salesChannelId))) return false;
+    if (Number(method.additionalPrice) === 0) return true;
+    const channel = await this.ports.salesChannels.getById(salesChannelId);
+    return !!channel && method.currency === channel.defaultCurrency;
   }
 
   private async isDeliveryEligible(

@@ -439,7 +439,9 @@ Dispatch is queue-backed on Redis/BullMQ:
   send-record id).
 - `newsletter.automation.step` — executes a step; `wait` steps schedule the next
   step as a BullMQ **delayed job**. A run self-cancels if its subscriber
-  unsubscribes mid-sequence, and holds while its automation is paused.
+  unsubscribes mid-sequence, and holds while its automation is paused. An
+  e-mail is sent, retried and given up as in `newsletter.send`; the subscriber
+  moves on when it was sent or has failed for the last time.
   Throttled like the send worker.
 - `newsletter.automation.resume` — *Activate* adds a job here, and the worker then
   queues the steps of everybody waiting in that automation. A repeatable job, every

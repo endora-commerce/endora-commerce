@@ -754,6 +754,8 @@ export const manifest = defineModuleManifest({
     { code: 'CATEGORIES_IMPORT_IN_PROGRESS' },
     // Feature 214 — a key write that waited its 5 s for the category row or a key lock another save holds.
     { code: 'CATEGORY_URL_KEY_WRITE_CONTENDED' },
+    // Issue #3268 — a product key write or a join that waited its 5 s for another one.
+    { code: 'PRODUCT_URL_KEYS_BUSY' },
     // Issue #1218 (#86) — a capability a stored content attribute holds off.
     { code: 'CONTENT_ATTRIBUTE_CAPABILITY_LOCKED' },
     { code: 'FIELD_IMMUTABLE' },
@@ -832,7 +834,8 @@ export const manifest = defineModuleManifest({
     { code: 'TARGET_PRODUCT_NOT_FOUND' },
     { code: 'UNKNOWN_OPTION' },
     { code: 'URL_KEY_REDIRECT_TAKEOVER_REQUIRED' },
-    { code: 'URL_KEY_TAKEN' },
+    // Issue #3268 — a product that cannot join a sales channel; without a token, a key write.
+    { code: 'URL_KEY_TAKEN', tokens: ['joins_channel', 'joins_channel_former', 'joins_channel_hidden', 'moves_to_default', 'moves_to_default_former', 'moves_to_default_hidden'] },
     { code: 'URL_REDIRECT_NOT_FOUND' },
     { code: 'VARIANT_AXIS_MISSING' },
     { code: 'VARIANT_COMBINATION_EXISTS' },

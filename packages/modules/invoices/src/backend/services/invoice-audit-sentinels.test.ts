@@ -303,6 +303,7 @@ describe('invoices audit state carries names, never values (#470)', () => {
     const service = new DebitNoteService({
       emFactory: () => em as unknown as EntityManager,
       orders: {
+        listItems: async () => [],
         findById: async () =>
           ({
             id: 'ord-470',

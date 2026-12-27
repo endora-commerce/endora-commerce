@@ -254,6 +254,10 @@ On a governed channel the rule is the only writer of product membership:
   channel instead. Outside governed channels the "at least one channel" rule holds as before.
 - Deleting a channel whose products would fall back to a governed default channel is refused with
   `422 ENTITY_WOULD_HAVE_ZERO_CHANNELS`.
+- A product that meets the rule stays off the channel while its URL key is another product's there. The
+  rule adds the others and writes a warning to the server's log with the number left off and the first
+  few. Give the product its own key on that channel, which is possible before it is added, and the rule
+  adds it. If the other product's key is changed instead, the hourly check adds the one left off.
 
 Membership changes made by a rule are recorded in the membership audit with the source
 `website_rule:<rule id>`.
