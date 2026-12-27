@@ -9,7 +9,13 @@ import { Migration } from '@mikro-orm/migrations';
  *   order stays by net prices.
  *
  * Every built profile is marked, so the worker rebuilds it with the types. It keeps serving the rows it has
- * meanwhile. The index is built while the table refuses writes, which only the worker makes.
+ * meanwhile.
+ *
+ * `alter table` takes the exclusive lock on both tables, and all pending migrations run in one
+ * transaction, so it is held until the last of them commits. An older backend that still serves the
+ * shop meanwhile waits with every listing sorted or filtered by price, and the price worker with its
+ * writes. This migration takes 1.7 s of that with 50 000 products and 202 profiles (1.13 million rows),
+ * nearly all of it the index.
  */
 export class Migration20261227T140503PriceListsPriceSurfaceProductType extends Migration {
   override async up(): Promise<void> {

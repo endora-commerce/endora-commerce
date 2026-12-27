@@ -647,6 +647,8 @@ export class PriceSurface {
     // exclude would scan the everyone surface to find that out (an organization
     // with an all-products percentage, sorted against its discount).
     const covered = buyerServed !== null && (await this.#buyerCoversEveryone(buyerServed, everyoneReady));
+    // A walk that began by gross and met a surface without stored types would go on by net and could
+    // repeat products once; nothing takes the types from a built surface today.
     const rates = everyoneReady.typed && buyerServed?.typed !== false ? grossRatesOf(query) : null;
     return this.#twoStreams(query, rates, everyoneReady, buyerServed, currency, covered);
   }
