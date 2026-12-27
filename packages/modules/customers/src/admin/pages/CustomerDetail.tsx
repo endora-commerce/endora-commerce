@@ -329,6 +329,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   // After a delete the menu holds nothing for a deleted account; Restore, which replaces it,
   // takes focus.
   const restoreButtonRef = useRef<HTMLButtonElement>(null);
+  const focusRestoreOnceDeleted = useRef(false);
+  useEffect(() => {
+    if (!focusRestoreOnceDeleted.current || restoreButtonRef.current === null) return;
+    focusRestoreOnceDeleted.current = false;
+    restoreButtonRef.current.focus();
+  });
   useEffect(() => {
     if (impersonation.phase === 'active') storefrontLinkRef.current?.focus();
     if (impersonation.phase === 'ended') {
@@ -554,9 +560,9 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const afterDelete = async (): Promise<void> => {
     setDeleting(false);
     actionStatus.clear();
+    focusRestoreOnceDeleted.current = true;
     await refresh();
     actionStatus.show(t('detail.done.delete'));
-    setTimeout(() => restoreButtonRef.current?.focus(), 0);
   };
 
   const startImpersonation = async (): Promise<void> => {

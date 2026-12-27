@@ -272,7 +272,7 @@ export function CurrenciesTab({ ref, onEmptyChange, canWrite = false }: Dictiona
               <EmptyState
                 icon={<Coins size={20} />}
                 title={t('currencies.emptyState.title')}
-                description={t('currencies.emptyState.body')}
+                description={t(canWrite ? 'currencies.emptyState.body' : 'currencies.emptyState.bodyReadOnly')}
                 {...(canWrite ? { action: addButton } : {})}
               />
             )

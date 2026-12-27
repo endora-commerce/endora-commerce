@@ -241,6 +241,19 @@ export function CategoryUrlKeysSection({
   // `ScopedField` starts a field over whenever its view changes identity: build the views once per read.
   const blocks = useMemo(() => (data === null ? [] : channelBlocks(data, globalKey)), [data, globalKey]);
 
+  // What takes the focus once the list has been read again and drawn: the first of these controls
+  // that is there, else the list's heading, else the section.
+  const focusAfterRead = useRef<readonly string[] | null>(null);
+  useEffect(() => {
+    const selectors = focusAfterRead.current;
+    if (selectors === null || state.phase === 'loading' || (state.phase === 'ready' && state.refreshing)) return;
+    if (state.phase === 'failed' && state.retrying) return;
+    focusAfterRead.current = null;
+    const former = document.getElementById(formerId);
+    const next = selectors.map((selector) => former?.querySelector<HTMLElement>(selector)).find((control) => control);
+    (next ?? former ?? document.getElementById(sectionId))?.focus();
+  }, [state, formerId, sectionId]);
+
   const languageName = (code: string): string => contentLanguageName(code, language);
 
   const stage = (scopeId: string, view: ScopedFieldView<string>, op: ScopedWriteOp<string> | undefined): void => {
@@ -261,16 +274,9 @@ export function CategoryUrlKeysSection({
     });
     if (!ok) return;
     setStatus(t('categories.urlKeys.former.disabled'));
+    // The row's Disable is gone: its Undo (FR-030), else the next row's Disable.
+    focusAfterRead.current = [`button[data-former-undo="${renameId}"]`, 'button[data-former-disable]'];
     await load();
-    // The row's Disable is gone: its Undo (FR-030), else the next row's Disable, else the list's
-    // heading, else the section.
-    setTimeout(() => {
-      const former = document.getElementById(formerId);
-      const next =
-        former?.querySelector<HTMLElement>(`button[data-former-undo="${renameId}"]`) ??
-        former?.querySelector<HTMLElement>('button[data-former-disable]');
-      (next ?? former ?? document.getElementById(sectionId))?.focus();
-    }, 0);
   };
 
   // FR-030 — undo a disable: no confirmation (it restores what was there), busy while it runs.
@@ -298,13 +304,9 @@ export function CategoryUrlKeysSection({
     }
     setUndoing(null);
     setStatus(t('categories.urlKeys.former.restored'));
+    // The row's Undo is gone: its Disable.
+    focusAfterRead.current = [`button[data-former-disable="${renameId}"]`];
     await load();
-    // The row's Undo is gone: its Disable, else the list's heading, else the section.
-    setTimeout(() => {
-      const former = document.getElementById(formerId);
-      const next = former?.querySelector<HTMLElement>(`button[data-former-disable="${renameId}"]`);
-      (next ?? former ?? document.getElementById(sectionId))?.focus();
-    }, 0);
   };
 
   const ownCount = data?.channelKeys.length ?? 0;

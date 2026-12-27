@@ -1,25 +1,14 @@
 import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Link2, X } from 'lucide-react';
-import { TASK_LINK_KINDS, type TaskDetail, type TaskLink, type TaskLinkKind, type TaskLookupOption } from '@endora-commerce/contracts';
-import { useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import type { TaskDetail, TaskLink, TaskLinkKind, TaskLookupOption } from '@endora-commerce/contracts';
 import { Alert, AlertDescription, Button, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { tasksApi } from '../api.js';
 import { errorMessage } from '../lib/labels.js';
+import { useLinkableKinds } from '../lib/linkable-kinds.js';
 import { useEditorFocus } from '../lib/use-editor-focus.js';
 import { LookupPicker } from './LookupPicker.js';
-
-/**
- * The module that owns each kind a Task may be linked to, and the code linking one of its records
- * asks for: the code it reads its records with, except a Quote Request's — reading one also accepts
- * `rfqs:read`, linking one stays on `rfqs:handle` (issue #3238). How a link is shown is the server's.
- */
-const OWNER: Readonly<Record<TaskLinkKind, { module: string; readPermission: string }>> = {
-  opportunity: { module: 'crm', readPermission: 'crm:read' },
-  order: { module: 'orders', readPermission: 'orders:read' },
-  quote_request: { module: 'quote_requests', readPermission: 'rfqs:handle' },
-};
 
 export interface LinkedRecordsSectionProps {
   task: TaskDetail;
@@ -47,14 +36,10 @@ export function LinkedRecordsSection(props: LinkedRecordsSectionProps): ReactNod
   const { task, canChange } = props;
   const t = useTranslation('tasks');
   const tCore = useTranslation('core');
-  const { isPresent } = useModulePresence();
-  const { hasPermission } = useAuth();
   const headingId = useId();
   const kindId = useId();
   const recordId = useId();
-  const linkable = TASK_LINK_KINDS.filter(
-    (kind) => isPresent(OWNER[kind].module) && hasPermission(OWNER[kind].readPermission),
-  );
+  const linkable = useLinkableKinds();
   const [picking, setPicking] = useState(false);
   const [kind, setKind] = useState<TaskLinkKind | null>(null);
   const [chosen, setChosen] = useState<TaskLookupOption | null>(null);

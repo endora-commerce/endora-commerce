@@ -75,6 +75,24 @@ other receives `409 LIMIT_INSUFFICIENT`. See
 `CreditLimit`, `CreditLimitReservation` (status: `active | released`).
 Index on `(credit_limit_id, status)` keeps the available-balance query fast.
 
+## Returns of an order bought on the limit {#returns-of-an-order-on-credit}
+
+The active reservation of an order is what is still owed for it. A settled return of such an order
+lowers that first, by the approved total of the return, delivery and surcharge included (issue
+#3377). The granted limit does not change by that part; the available credit grows by it.
+
+- **Settled as store credit**, the return raises the granted limit only by what is left once nothing
+  is owed for the order: the part the customer has paid.
+- **Refunded to the credit limit the order was bought on**, the return pays out only that part.
+- A return that leaves nothing owed releases the reservation with the reason `returned`. Marking the
+  order as paid, or cancelling it, later releases only what is still reserved.
+- Each return case counts once, however often its settlement is repeated.
+- An order already marked as paid owes nothing: its return raises the limit, or is refunded, in full.
+- An amount in another currency than the reservation's lowers nothing.
+
+A return settled before this rule is not changed. If it raised the limit of an Organization that had
+not paid for the order, adjust the limit by hand.
+
 ## Events emitted
 
 `credit_limit.granted.v1`, `credit_limit.adjusted.v1`. These are events on the
@@ -91,7 +109,7 @@ modules are switched on. The payload is sent whole; the strict schema is
 
 | Event | Sent when | Payload, beside `eventId` and `occurredAt` |
 | --- | --- | --- |
-| `credit_limit.adjusted.v1` | An administrator adjusts an Organization's limit, or a settled return is credited to it. | `organizationId` (UUID) — the Organization that holds the limit; `amount` (number) — the granted limit **after** the change. |
+| `credit_limit.adjusted.v1` | An administrator adjusts an Organization's limit, or a settled return raises it. A return that only lowers what is owed sends nothing. | `organizationId` (UUID) — the Organization that holds the limit; `amount` (number) — the granted limit **after** the change. |
 
 - **`amount` is the new total**, not the difference, in the limit's own
   currency. The currency is not in the payload, and neither are the reserved
@@ -120,17 +138,19 @@ available credit to decide whether to offer the credit-limit method.
 
 Granting, adjusting and crediting a limit from a return are each one entry in the
 platform-wide audit log (`credit_limit.grant`, `credit_limit.adjust`,
-`credit_limit.credit_from_return`), recorded against the Organization. The audit
+`credit_limit.credit_from_return`, `credit_limit.refund_from_return` for a refund that lowered what is
+owed), recorded against the Organization. The audit
 log is read by everybody holding `audit_log:read` whatever Organizations they may
-see, so an entry names what changed — `changedFields: ['grantedAmount']`, and the
-return case's id for a credit — and holds no amount. The current limit is on the
+see, so an entry names what changed — `changedFields` (`grantedAmount`, `reservationAmount`), and the
+ids of the return case and of the reservation it lowered — and holds no amount. The current limit is on the
 Organization's credit-limit screen. Entries recorded before this change keep the
 amounts they were written with.
 
 ## Extension points
 
 - **Release reasons** — `releaseByOrder(reason)` accepts
-  `'invoice_paid'`, `'order_cancelled'` and `'admin_revocation'` today. New reasons (e.g.
+  `'invoice_paid'`, `'order_cancelled'` and `'admin_revocation'` today. `'returned'` is recorded by a
+  return that leaves nothing owed. New reasons (e.g.
   `'manual_override'`) are added by extending the enum and wiring the
   caller.
 

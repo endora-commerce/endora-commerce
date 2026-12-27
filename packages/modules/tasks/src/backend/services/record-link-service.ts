@@ -11,7 +11,7 @@ import {
 import { withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { OwnerReadChecks } from './owner-read-permissions.js';
-import type { SwitchableRecordKind, TaskRecordOwners } from './record-owners.js';
+import type { OwnedRecordLabel, SwitchableRecordKind, TaskRecordOwners } from './record-owners.js';
 import type { TaskReferenceService } from './reference-service.js';
 import { isUuid, requireActingAdmin, type TaskAccess } from './task-access.js';
 import { TASK_AUDIT_OBJECT_TYPE } from './task-history-service.js';
@@ -42,6 +42,10 @@ export interface TaskRecordLinkServiceDeps {
   /** The one door to Opportunities and Quote Requests — asked `isPresent` first. */
   owners: Pick<TaskRecordOwners, 'isPresent' | 'labels' | 'search'>;
   mayRead: Pick<OwnerReadChecks, 'orders' | 'linkQuoteRequests' | 'opportunities'>;
+}
+
+function lookupOption(record: OwnedRecordLabel): TaskLookupOption {
+  return { id: record.id, label: record.label, ...(record.sublabel ? { sublabel: record.sublabel } : {}) };
 }
 
 /** A link as its audit states name it: the record, never its number. */
@@ -216,9 +220,23 @@ export class TaskRecordLinkService {
   }
 
   /**
-   * `GET /tasks/lookups/records?kind=&q=` — what the link picker offers: the
-   * records of one kind the caller may read, while the owner is on; nothing
-   * otherwise. A Quote Request is offered by its number typed in full (its
+   * `GET /tasks/lookups/records?kind=&id=` — one record as the pickers name it,
+   * for a filter that arrived in an address (issue #502). The same two questions
+   * as a search: nothing for a kind the caller may not read or whose owner is off.
+   */
+  async record(kind: TaskLinkKind, id: string): Promise<TaskLookupOption[]> {
+    if (kind === 'order') {
+      if (!(await this.deps.mayRead.orders())) return [];
+      return (await this.deps.orders.findByIds([id])).map((order) => ({ id: order.id, label: order.businessId }));
+    }
+    if (!(await this.#mayReadSwitchable(kind))) return [];
+    return [...(await this.deps.owners.labels(kind, [id])).values()].map(lookupOption);
+  }
+
+  /**
+   * `GET /tasks/lookups/records?kind=&q=` — what the link picker and the list's
+   * filter offer: the records of one kind the caller may read, while the owner
+   * is on; nothing otherwise. A Quote Request is offered by its number typed in full (its
    * port publishes no search).
    */
   async records(kind: TaskLinkKind, q: string | undefined): Promise<TaskLookupOption[]> {
@@ -234,11 +252,7 @@ export class TaskRecordLinkService {
     }
     if (!(await this.#mayReadSwitchable(kind))) return [];
     const found = await this.deps.owners.search(kind, typed, RECORD_LOOKUP_LIMIT);
-    return found.map((record) => ({
-      id: record.id,
-      label: record.label,
-      ...(record.sublabel ? { sublabel: record.sublabel } : {}),
-    }));
+    return found.map(lookupOption);
   }
 
   /** Which of `ids` of one kind the caller may link: present owner, read code, found by the port. */

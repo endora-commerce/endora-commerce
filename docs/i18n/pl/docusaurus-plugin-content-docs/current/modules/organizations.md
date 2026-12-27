@@ -120,6 +120,39 @@ organizacji był `deferred`, nowy nie jest, a organizacja nadal czeka na weryfik
 tego modułu ponownie ocenia na nim politykę moderacji, gdy bierze w niej udział co najmniej jedna
 dodana reguła).
 
+## Usuwanie członka {#member-removed}
+
+Administrator firmy usuwa członka w sklepie, a operator na stronie organizacji (**Członkowie i role**,
+*Usuń*). W obu przypadkach konto klienta zostaje zamknięte i członek nie może się już zalogować.
+
+Ta osoba dostaje e-mail `organization_member_removed`: że jej dostęp do konta firmy się skończył, a jeśli
+konto zostało zamknięte, to także o tym. E-mail nie mówi, kto ją usunął, i nie podaje powodu. Jeśli konto
+ma aktywny lub oczekujący zapis na newsletter, e-mail dodaje, że zapis obowiązuje dalej, z linkiem, który
+kończy go bez logowania. Bez użycia linku nic się nie zmienia. Gdy `newsletter` jest wyłączony, e-mail o
+nim nie wspomina.
+
+- Wychodzi na kanale sprzedaży firmy (tak jak w części *Weryfikacja adresu e-mail klienta*) i w języku
+  e-maili zapisanym na koncie, około minuty po usunięciu.
+- Dostaje go tylko adres zweryfikowany przez konto. Członek, którego operator w tym czasie przywrócił, nie
+  dostaje nic.
+- Treść zmienisz w **E-mailach transakcyjnych** (*Usunięcie członka (klient)*, po angielsku i po polsku),
+  tam też go wyłączysz. **W nowej instalacji jest włączony, a po aktualizacji z wersji, która go nie miała,
+  wyłączony.** Poza szablonem nie ma żadnej innej wersji tego e-maila.
+- Wysyła go proces roboczy z kolejki `organizations.member_removed`, w najwyżej pięciu próbach. Zadanie
+  zawiera dwa identyfikatory, nigdy adres ani link. Bez Redisa e-mail nie jest wysyłany. Usunięcie nigdy
+  nie czeka na e-mail i nie kończy się przez niego błędem.
+- Usunięcie przez `customerAccountCommandPort.removeMember` w nakładce nie wysyła e-maila.
+
+Okno operatora pyta też, co ma się zakończyć razem z kontem: przy włączonym `newsletter`, czy zapis
+członka. Pytanie, potrzebne uprawnienia i skutek są takie same jak w oknie usuwania klienta. Administrator
+firmy nie jest pytany o newsletter.
+
+Dla autorów modułów: pytanie jest wkładem do strefy panelu `organization.member.remove.choices`, która
+przekazuje `{ customerId, saveSession }`. `customerId` to konto klienta tego członka, a `saveSession`
+należy do okna: wybór zgłoszony przez `useSaveParticipant` jest zapisywany po usunięciu, a gdy usunięcie
+zostanie odrzucone, nie jest zapisywany wcale. Samo okno to `ConfirmWithChoicesDialog` z
+`@endora-commerce/admin-kit/components`.
+
 ## Weryfikacja adresu e-mail klienta
 
 Klient prywatny dostaje e-mail `customer_email_verification`:

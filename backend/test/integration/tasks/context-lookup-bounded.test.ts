@@ -5,6 +5,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { seedCrmAdmin } from '../../helpers/seed-crm.js';
 import { callTasks, createProject, deleteProjects, setProjectsVisibility } from '../projects/helpers.js';
+import { withModuleOff } from '../../helpers/off-state.js';
 import { tapStatements } from '../../helpers/statement-tap.js';
 
 /**
@@ -111,6 +112,52 @@ describe('tasks — the Project/Stage picker reads one bounded page (issue #504)
 
   it('keeps the visibility rule: a Member is offered only the Project they see', async () => {
     expect((await contexts(tag, member.cookies)).map((option) => option.id)).toEqual([memberProject]);
+  });
+
+  describe('the records the list may be filtered by — GET /tasks/lookups/context-filters (issue #502)', () => {
+    const filters = async (query: string, cookies?: Person['cookies']): Promise<TaskContextOption[]> => {
+      const response = await callTasks(h, 'GET', `/lookups/context-filters?${query}`, cookies ? { cookies } : {});
+      expect(response.statusCode, response.body).toBe(200);
+      return TaskContextLookupResponseSchema.parse(response.json()).data;
+    };
+    const byId = (id: string) => `contextType=project&contextId=${id}`;
+
+    it('offers a reader the Project they see, though they may not change it, and no other', async () => {
+      const [other] = created;
+      for (const person of [member, withoutProjectWrite]) {
+        expect((await filters(`q=${tag}`, person.cookies)).map((option) => option.id)).toEqual([memberProject]);
+        expect((await filters(byId(memberProject), person.cookies)).map((option) => option.label)).toEqual([
+          expect.stringContaining('Członek'),
+        ]);
+        expect(await filters(byId(other!), person.cookies)).toEqual([]);
+      }
+      expect((await filters(byId(other!))).map((option) => option.id)).toEqual([other]);
+    });
+
+    it('offers twenty at most, matched as the other picker matches', async () => {
+      expect((await filters(`q=${encodeURIComponent(`${tag} zolw`)}`)).map((option) => option.id)).toEqual(
+        (await contexts(`${tag} zolw`)).map((option) => option.id),
+      );
+    });
+
+    it('offers no Project to a reader of Tasks alone, nor to anybody while Projects is off', async () => {
+      const plain = await seedCrmAdmin(h.em(), 'cl502-plain', ['tasks:read']);
+      const outsider = await seedCrmAdmin(h.em(), 'cl502-outsider', ['projects:read']);
+      people.push(plain, outsider);
+      expect(await filters(`q=${tag}`, plain.cookies)).toEqual([]);
+      expect(await filters(byId(memberProject), plain.cookies)).toEqual([]);
+      expect((await callTasks(h, 'GET', '/lookups/context-filters', { cookies: outsider.cookies })).statusCode).toBe(403);
+      await withModuleOff('projects', 'deactivated', async () => {
+        expect(await filters(`q=${tag}`)).toEqual([]);
+        expect(await filters(byId(memberProject))).toEqual([]);
+      });
+    });
+
+    it('takes a search or one record, whole', async () => {
+      for (const query of [`contextId=${memberProject}`, 'contextType=project', `q=a&${byId(memberProject)}`]) {
+        expect((await callTasks(h, 'GET', `/lookups/context-filters?${query}`)).statusCode, query).toBe(400);
+      }
+    });
   });
 
   it('offers nothing to a writer of Tasks who may not change Projects, reading no Project', async () => {
