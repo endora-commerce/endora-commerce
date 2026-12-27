@@ -17,7 +17,14 @@ import { Migration } from '@mikro-orm/migrations';
  * erased), and the retention sweep blanked the rest. An installation whose
  * table holds no live row, or has no table at all, proceeds.
  *
- * It reads and drops only this module's own table (`check:module-boundary`).
+ * The upgrade runs every pending migration in one transaction
+ * (`allOrNothing`), so a refusal also takes back every migration of the same
+ * run applied before it: the database is left as the previous release had it,
+ * and that release can be started on it again.
+ *
+ * It reads and drops only this module's own table (`check:module-boundary`),
+ * and without `cascade`: no core table refers to it, and a view or key a
+ * deployment built on it stops the upgrade rather than disappearing with it.
  *
  * `down()` re-creates the table empty, in its release-1 shape — the init
  * migration's columns and indexes plus the retirement columns. The rows are not
@@ -51,7 +58,7 @@ export class Migration20261227T163343CustomersDropCustomerAddresses extends Migr
         );
       }
     }
-    this.addSql('drop table if exists "customer_addresses" cascade;');
+    this.addSql('drop table if exists "customer_addresses";');
   }
 
   override async down(): Promise<void> {
