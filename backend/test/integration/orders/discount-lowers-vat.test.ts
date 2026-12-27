@@ -93,7 +93,7 @@ describe('orders — a discount lowers the VAT (#926) [integration]', () => {
 
   const setCharges = async (delivery: string, surcharge: string): Promise<void> => {
     await sql(`update "delivery_methods" set "cost" = ? where "id" = ?`, [delivery, SEED_DELIVERY_METHOD_ID]);
-    await sql(`update "payment_methods" set "additional_price" = ? where "id" = ?`, [surcharge, SEED_PAYMENT_METHOD_ID]);
+    await sql(`update "payment_methods" set "additional_price" = ?, "currency" = 'PLN' where "id" = ?`, [surcharge, SEED_PAYMENT_METHOD_ID]);
   };
   const emptyBasket = () =>
     sql(`update "carts" set "status" = 'completed' where "customer_account_id" = ? and "status" = 'active'`, [TEST_CUSTOMER_ID]);
