@@ -425,28 +425,24 @@ export class WebsiteRuleService {
     const ruleId = preview.productRuleId;
     let applied = 0;
     for (;;) {
-      const rows = await em.getConnection().execute<Array<{ sales_channel_id: string; product_id: string; op: 'join' | 'leave' }>>(
+      const next = await em.getConnection().execute<Array<{ sales_channel_id: string; product_id: string; op: 'join' | 'leave' }>>(
         `select "sales_channel_id", "product_id", "op" from "website_rule_preview_changes" where "preview_id" = ?
           order by "sales_channel_id", "op", "product_id" limit ?`,
         [previewId, this.limits.applyBatch],
       );
-      if (rows.length === 0) break;
+      if (next.length === 0) break;
+      // One channel per transaction: a join locks its channel, then its products, so a second channel
+      // locked after those could wait in a circle with a write that holds it (issue #3268).
+      const channelId = next[0]!.sales_channel_id;
+      const rows = next.filter((row) => row.sales_channel_id === channelId);
       const live = await this.#liveIds(rows.filter((r) => r.op === 'join').map((r) => r.product_id));
       applied += await this.#inTransaction(async (tx) => {
         await fence.assertCurrent(tx);
-        // The batch is ordered by channel, then joins before leaves: one set-based write per group.
-        const groups = new Map<string, { join: string[]; leave: string[] }>();
-        for (const row of rows) {
-          if (row.op === 'join' && !live.has(row.product_id)) continue;
-          let group = groups.get(row.sales_channel_id);
-          if (!group) groups.set(row.sales_channel_id, (group = { join: [], leave: [] }));
-          group[row.op].push(row.product_id);
-        }
         let changed = 0;
-        for (const [channelId, group] of groups) {
-          if (!(await this.#governedBy(tx, channelId, ruleId))) continue;
-          changed += await this.#writeMany(tx, channelId, group.join, 'join', ruleId);
-          changed += await this.#writeMany(tx, channelId, group.leave, 'leave', ruleId);
+        if (await this.#governedBy(tx, channelId, ruleId)) {
+          const ids = (op: 'join' | 'leave') => rows.filter((row) => row.op === op && (op === 'leave' || live.has(row.product_id))).map((row) => row.product_id);
+          changed += await this.#writeMany(tx, channelId, ids('join'), 'join', ruleId);
+          changed += await this.#writeMany(tx, channelId, ids('leave'), 'leave', ruleId);
         }
         await tx.getConnection().execute(
           `delete from "website_rule_preview_changes" where "preview_id" = ? and ("sales_channel_id", "product_id", "op") in

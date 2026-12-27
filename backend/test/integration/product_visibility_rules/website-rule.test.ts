@@ -364,6 +364,22 @@ describe('website rule (spec 202, T056)', () => {
       expect(removed.status, JSON.stringify(removed.body)).toBe(204);
     });
 
+    it('writes each sales channel in a transaction of its own (#3268)', async () => {
+      const channels = [await createChannel(h, 'wr-tx-a'), await createChannel(h, 'wr-tx-b')];
+      await createProduct(h, { color: 'blue' });
+      const rule = await createRule();
+      await confirmAndApply(await readyPreview({ kind: 'attach', productRuleId: rule.id, salesChannelIds: channels }));
+      const written = await h.orm.em
+        .fork()
+        .getConnection()
+        .execute<Array<{ tx: string; n: number }>>(
+          `select xmin::text as tx, count(distinct sales_channel_id)::int as n from sales_channel_products where sales_channel_id in (?, ?) group by xmin`,
+          channels,
+        );
+      expect(written.length).toBeGreaterThanOrEqual(2);
+      expect(written.every(({ n }) => n === 1)).toBe(true);
+    });
+
     it('a failed apply batch leaves nothing behind and keeps its snapshot; a retry completes it', async () => {
       const channel = await createChannel(h, 'wr-rollback');
       const first = await createProduct(h, { color: 'blue' });
