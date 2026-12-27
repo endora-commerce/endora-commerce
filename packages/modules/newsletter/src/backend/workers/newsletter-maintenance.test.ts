@@ -84,6 +84,40 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     expect(cleanup.reconcile).not.toHaveBeenCalled();
   });
 
+  it('does not start later maintenance passes after the newsletter is switched off during erasure reconciliation', async () => {
+    let present = true;
+    let signalReconcileStarted!: () => void;
+    let finishReconcile!: () => void;
+    const reconcileStarted = new Promise<void>((resolve) => {
+      signalReconcileStarted = resolve;
+    });
+    const reconcileGate = new Promise<void>((resolve) => {
+      finishReconcile = resolve;
+    });
+    const pass = erasure();
+    pass.reconcile.mockImplementation(async () => {
+      signalReconcileStarted();
+      await reconcileGate;
+      return 0;
+    });
+    const cleanup = erasure();
+    const linking = links();
+    const job = runNewsletterMaintenanceJob(
+      deps({ isPresent: () => present, erasure: pass.value, cleanup: cleanup.value, links: linking }),
+    );
+
+    await reconcileStarted;
+    present = false;
+    finishReconcile();
+    await job;
+
+    expect(pass.probe).toHaveBeenCalledOnce();
+    expect(pass.reconcile).toHaveBeenCalledOnce();
+    expect(cleanup.probe).not.toHaveBeenCalled();
+    expect(cleanup.reconcile).not.toHaveBeenCalled();
+    expect(linking.linkAll).not.toHaveBeenCalled();
+  });
+
   it('runs send-time cleanup in system scope even when erasure has no work', async () => {
     const pass = erasure(async () => false);
     const cleanup = erasure(async () => true);

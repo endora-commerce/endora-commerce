@@ -77,15 +77,20 @@ export async function runNewsletterMaintenanceJob(
       { service: deps.erasure, reason: NEWSLETTER_ERASURE_SCOPE_REASON },
       { service: deps.cleanup, reason: NEWSLETTER_SEND_CLEANUP_SCOPE_REASON },
     ]) {
-      if (await mayHaveWork(service)) {
+      if (!deps.isPresent()) return;
+      const hasWork = await mayHaveWork(service);
+      if (!deps.isPresent()) return;
+      if (hasWork) {
         await runPass(deps, reason, () => enterSystemScope(reason, () => service.reconcile()));
+        if (!deps.isPresent()) return;
       }
     }
   }
+  if (!deps.isPresent()) return;
   await runPass(deps, NEWSLETTER_LINK_SCOPE_REASON, () =>
     enterSystemScope(NEWSLETTER_LINK_SCOPE_REASON, async () => {
       const { next } = await deps.links.linkAll(data.linkAfter ?? null, deps.isPresent);
-      if (next !== null) await continueLinks(next);
+      if (next !== null && deps.isPresent()) await continueLinks(next);
     }),
   );
 }
