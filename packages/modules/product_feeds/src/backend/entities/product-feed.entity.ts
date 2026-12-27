@@ -122,10 +122,6 @@ export class ProductFeed {
   @Property({ type: 'uuid', fieldName: 'last_run_id', nullable: true })
   lastRunId?: string | null;
 
-  /** Cached from `queue.getJobSchedulers()`; display only, never authoritative. */
-  @Property({ type: 'datetime', fieldName: 'next_run_at', nullable: true })
-  nextRunAt?: Date | null;
-
   /** Rolling average; powers the "run time approaching interval" warning. */
   @Property({ type: 'integer', fieldName: 'avg_run_duration_ms', nullable: true })
   avgRunDurationMs?: number | null;
