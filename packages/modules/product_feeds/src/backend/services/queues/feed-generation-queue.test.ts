@@ -12,7 +12,7 @@ describe('when a scheduled feed is due again', () => {
 
   it('is the time BullMQ computes for a schedule it reads', async () => {
     const options = { pattern: '0 3 * * *', tz: 'Europe/Warsaw' };
-    expect(await feedRepeatStrategy(now, options)).toBe(await defaultRepeatStrategy(now, options));
+    expect(await feedRepeatStrategy(now, options)).toBe(defaultRepeatStrategy(now, options));
     expect(await feedRepeatStrategy(now, options)).toBe(Date.parse('2026-12-28T02:00:00Z'));
   });
 });
