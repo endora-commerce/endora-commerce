@@ -87,7 +87,7 @@ vi.mock('../../../lib/api/shopping-lists', () => ({
   updateShoppingList: async () => undefined,
 }));
 vi.mock('../../../lib/api/catalog', () => ({
-  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt' }),
+  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt', variants: [{ id: 'v1234567890', sku: 'BOLT-1-M8' }] }),
 }));
 vi.mock('../../../lib/actions/shoppingList', () => ({
   addToDefaultListAction: async () => ({ ok: true }),
@@ -153,7 +153,7 @@ describe('shopping-list detail — the shop language (issue #85)', () => {
     expect(text).toContain('List name');
     expect(text).toContain('Product Qty Note');
     expect(text).toContain('SKU: BOLT-1');
-    expect(text).toContain('variant v1234567');
+    expect(text).toContain('variant BOLT-1-M8');
     expect(text).toContain('Convert all to cart');
     expect(text).toContain('Convert selected to a quote request');
     expect(text).toContain('Clear list');
@@ -166,7 +166,7 @@ describe('shopping-list detail — the shop language (issue #85)', () => {
     expect(text).toContain('← Wszystkie listy');
     expect(text).toContain('Nazwa listy');
     expect(text).toContain('Produkt Ilość Notatka');
-    expect(text).toContain('wariant v1234567');
+    expect(text).toContain('wariant BOLT-1-M8');
     expect(text).toContain('Dodaj wszystko do koszyka');
     expect(text).toContain('Dodaj zaznaczone do zapytania ofertowego');
     expect(text).toContain('Wyczyść listę');

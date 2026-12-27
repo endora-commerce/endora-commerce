@@ -36,6 +36,7 @@ writes need `customers:manage`, unless a row names another code.
 | `POST /api/v1/organizations/mine/invitations` | org administrator | Invite a new user (`{ email, roleId? }`, Member by default); emails the redemption link via the injected Mailer. `201` for every address that has no account in this organization (see *Members, invitations and the session* below); at most 30 an hour per organization, then `429 RATE_LIMITED` |
 | `DELETE /api/v1/organizations/mine/invitations/:id` | org administrator | Revoke a pending invitation |
 | `POST /api/v1/organizations/invitations/accept` | anon | Redeem invitation (`{ token, password, firstName, lastName }`), mint Customer Account holding the invitation's role. The token travels in the body, so it never appears in a URL a request log records |
+| `POST /api/v1/organizations/invitations/inspect` | anon | Whether an invitation link can still be redeemed (`{ token }` → `{ data: { usable } }`), asked by the invitation page before it shows its form. `usable: false` alike for a used, expired, revoked or unknown token; limited to 60 requests per 10 minutes per visitor address (the address the storefront forwards when trusted as a proxy) (`429 RATE_LIMITED`). Reads only |
 | `POST /api/v1/organizations/invitations/:token/accept` | anon | Deprecated in 0.115.0, removable from 0.116.0: the same redemption with the token in the path, kept for a storefront not yet upgraded. The request log masks the token segment |
 | `GET /api/v1/organizations/mine/addresses` | customer | List delivery / billing addresses |
 | `POST /api/v1/organizations/mine/addresses` | customer (`addresses.manage`) | Create address |
@@ -692,7 +693,9 @@ language. The e-mail goes through the `new_org_registration` template when
 one is defined; otherwise the module composes it itself, from the same
 bundle, in the default language of the system-default sales channel while
 that language is enabled on the **Languages** screen, and in English
-otherwise.
+otherwise. It links to the organization in the admin panel at the address in
+`ADMIN_BASE_URL` (template variable `adminUrl`); while that is not set, the
+e-mail has no link.
 
 | Verb + Path | Purpose |
 | --- | --- |

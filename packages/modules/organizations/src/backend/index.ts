@@ -62,6 +62,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { FieldWritePermissionReader, ModuleContext } from '@endora-commerce/platform/kernel';
 import {
+  configuredAdminBaseUrl,
   effectiveState,
   lazyEntityExtensionReads,
   lazyPort,
@@ -978,6 +979,7 @@ export function registerModule(ctx: ModuleContext): void {
             // template path sends in: the system-default channel's.
             translate: organizationsTranslate,
             resolveLanguage: () => registrationEmailLanguage(cradle().salesChannelResolutionPort),
+            adminBaseUrl: () => configuredAdminBaseUrl(),
           }),
       )
       .singleton(),
@@ -993,7 +995,6 @@ export function registerModule(ctx: ModuleContext): void {
             translateModule: (moduleId, key, language) =>
               lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(moduleId, key, language),
             emFactory,
-            eventBus,
             commandBus,
             auditLogService,
             // Feature 075, Phase C (issue #195) — the record-mapping adapter,

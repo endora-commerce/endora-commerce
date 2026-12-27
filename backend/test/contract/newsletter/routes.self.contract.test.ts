@@ -11,6 +11,9 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { followConfirmationLink } from '../../helpers/newsletter-consents.js';
+import { CustomerAccount } from '../../helpers/package-entities.js';
+import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 
 const CUSTOMER = { b2b_session: 'stub-customer-session' };
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -155,6 +158,8 @@ describe('Newsletter self-service routes (feature 048)', () => {
         payload: { consents: ['newsletter_marketing', here, elsewhere], language: 'pl-PL' },
       });
       expect(res.statusCode, res.body).toBe(200);
+      const { email } = await h.em().findOneOrFail(CustomerAccount, { id: TEST_CUSTOMER_ID });
+      await followConfirmationLink(h, email);
       const rows = (await h.em().getConnection().execute(
         `select c.code, c.language, c.source from newsletter_subscriber_consents c
           where c.withdrawn_at is null

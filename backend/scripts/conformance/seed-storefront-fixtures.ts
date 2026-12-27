@@ -3,7 +3,7 @@
  * against (`specs/098-storefront-ssr-seo-a11y-suite/` Phase 4, T401/T402;
  * `contracts/accessibility-floor.md` §4.3 and §4.5's fifth refusal).
  *
- * Four of the storefront's eight indexable route types take a slug. This script
+ * Some of the storefront's indexable route types take a slug. This script
  * runs after `endora demo seed`, against the same throwaway database, and answers one
  * question per kind: **what is there for this route type to be about?** It
  * discovers what the catalogue seed already produced and creates what nothing
@@ -55,13 +55,15 @@ import { mustBeNonProduction } from '@endora-commerce/platform/demo';
 const PREFIX = '[conformance-fixtures]';
 
 /** Kinds the storefront's dynamic route types are about. */
-type SubjectKind = 'product' | 'category' | 'blogPost' | 'contentPage';
+type SubjectKind = 'product' | 'category' | 'filterLandingPage' | 'blogPost' | 'contentPage';
 
 interface Subject {
   kind: SubjectKind;
   segments: string[];
   name: string;
   price?: { amount: number; currency: string } | null;
+  /** The page's segments in every language it has, where they differ between languages. */
+  languages?: { languageCode: string; segments: string[] }[];
 }
 
 interface FixtureManifest {
@@ -217,6 +219,40 @@ async function category(execute: Execute, channel: ChannelRow): Promise<Subject 
     kind: 'category',
     segments: [row.slug],
     name: localized(row.name, channel.default_language),
+  };
+}
+
+/**
+ * The demo seed's filter landing page, with its address in every language it is written in — each
+ * version has a URL key of its own, and the page names the others in its `hreflang` links.
+ */
+async function filterLandingPage(execute: Execute, channel: ChannelRow): Promise<Subject | null> {
+  const versions = await rows<{ category: string; language_code: string; slug: string; heading: string }>(
+    execute,
+    `select c.slug as category, l.language_code, l.slug, l.heading
+       from filter_landing_page_languages l
+       join categories c on c.id = l.category_id
+      where l.filter_landing_page_id = (
+              select p.id
+                from filter_landing_pages p
+                join filter_landing_page_languages own on own.filter_landing_page_id = p.id
+               where p.sales_channel_id = ? and p.is_active = true
+                 and lower(own.language_code) = lower(?)
+               order by p.code asc
+               limit 1)
+      order by l.language_code asc`,
+    [channel.id, channel.default_language],
+  );
+  const own = versions.find((version) => version.language_code.toLowerCase() === channel.default_language.toLowerCase());
+  if (own === undefined) return null;
+  return {
+    kind: 'filterLandingPage',
+    segments: [own.category, own.slug],
+    name: own.heading,
+    languages: versions.map((version) => ({
+      languageCode: version.language_code,
+      segments: [version.category, version.slug],
+    })),
   };
 }
 
@@ -426,6 +462,7 @@ async function main(): Promise<void> {
     for (const [kind, produce] of [
       ['product', product],
       ['category', category],
+      ['filterLandingPage', filterLandingPage],
       ['blogPost', blogPost],
       ['contentPage', contentPage],
     ] as const) {

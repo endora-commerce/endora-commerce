@@ -39,7 +39,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/postgresql` ^7.2.11
 - `@types/ssh2-sftp-client` ^9
 - `basic-ftp` ^6
-- `bullmq` ^5
+- `bullmq` ^6
 - `exceljs` ^4
 - `fastify` ^5.11.0
 - `ioredis` ^5

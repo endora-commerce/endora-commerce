@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RETURN_REFUND_SETTLED_EVENT, ReturnRefundSettledEventV1Schema } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
@@ -58,8 +58,12 @@ describe('returns — the settlement event names the order (215 T035a)', () => {
     });
     expect(res.statusCode, res.body).toBe(200);
 
-    const events = announcedFor(detail.id);
-    expect(events).toHaveLength(1);
+    // A listener is called once the ones before it have finished.
+    const events = await vi.waitFor(() => {
+      const seenNow = announcedFor(detail.id);
+      expect(seenNow).toHaveLength(1);
+      return seenNow;
+    });
     expect(ReturnRefundSettledEventV1Schema.parse(events[0])).toEqual(events[0]);
     expect(events[0]).toMatchObject({ returnCaseId: detail.id, orderId, refundId: null });
   });
@@ -73,8 +77,12 @@ describe('returns — the settlement event names the order (215 T035a)', () => {
     const res = await admin('POST', `/api/v1/admin/returns/${id}/settlement`, { resolutionType: 'repair', lines: [] });
     expect(res.statusCode, res.body).toBe(200);
 
-    const events = announcedFor(id);
-    expect(events).toHaveLength(1);
+    // A listener is called once the ones before it have finished.
+    const events = await vi.waitFor(() => {
+      const seenNow = announcedFor(id);
+      expect(seenNow).toHaveLength(1);
+      return seenNow;
+    });
     expect(ReturnRefundSettledEventV1Schema.parse(events[0])).toEqual(events[0]);
     expect(events[0]).toMatchObject({ orderId: null, resolutionType: 'repair', amount: 0 });
   });

@@ -67,7 +67,7 @@ function payer(id: string, name: string, commercialTerms: 'buyer' | 'payer'): Ch
     commercialTerms,
     billingAddresses: [],
     paymentMethodIds: null,
-    creditAvailable: null,
+    creditAvailable: null, creditCurrency: null,
   };
 }
 

@@ -166,9 +166,19 @@ describe('the accepted and declined e-mails name the kind of the case (#3347)', 
   });
 });
 
-/** Issue #3361 — a guest's only way back is a link, so it is one to click, and a bare address in the plain text. */
-describe('the links in the e-mails to a guest (#3361)', () => {
-  it.each([
+/** The case e-mails of the shop and of a customer with an account (issue #3372). */
+type LinkedEmail = [code: string, defaults: { defaultContent: Record<string, unknown> }, variable: string];
+const CASE_EMAILS: LinkedEmail[] = [
+  ['return_new_case', RETURN_NEW_CASE_DEFAULT, 'adminCaseUrl'],
+  ['return_submitted', RETURN_SUBMITTED_DEFAULT, 'caseUrl'],
+  ['return_comment_added', RETURN_COMMENT_ADDED_DEFAULT, 'caseUrl'],
+  ['return_status_entered', RETURN_STATUS_ENTERED_DEFAULT, 'caseUrl'],
+];
+
+/** Issues #3361 and #3372 — each address is a link to click, and a bare address only in the plain text. */
+describe('the links in the default e-mails (#3361, #3372)', () => {
+  it.each<LinkedEmail>([
+    ...CASE_EMAILS,
     ['return_guest_verification', RETURN_GUEST_VERIFICATION_DEFAULT, 'verifyUrl'],
     ['return_guest_submitted', RETURN_GUEST_SUBMITTED_DEFAULT, 'trackingUrl'],
     ['return_guest_comment_added', RETURN_GUEST_COMMENT_ADDED_DEFAULT, 'trackingUrl'],
@@ -185,5 +195,9 @@ describe('the links in the e-mails to a guest (#3361)', () => {
       expect(html.replace(/<[^>]+>/g, '')).not.toContain(LINK);
       expect(text).toContain(LINK);
     }
+  });
+
+  it.each(CASE_EMAILS)('%s has no button while its address is empty', (_code, defaults, variable) => {
+    for (const language of LANGUAGES) expect(renderBody(defaults, language, { [variable]: '' }).html).not.toContain('<a ');
   });
 });

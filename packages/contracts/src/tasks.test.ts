@@ -352,6 +352,16 @@ describe('§3 lookups', () => {
     rejects(tasks.TaskMentionableLookupQuerySchema, { taskId: 'TSK-1' });
   });
 
+  it('people are looked up by name or by id, at most 20 ids and never both', () => {
+    accepts(tasks.TaskPersonLookupQuerySchema, {});
+    accepts(tasks.TaskPersonLookupQuerySchema, { q: 'anna' });
+    expect(tasks.TaskPersonLookupQuerySchema.parse({ id: UUID_A })).toEqual({ id: [UUID_A] });
+    accepts(tasks.TaskPersonLookupQuerySchema, { id: uuids(20) });
+    rejects(tasks.TaskPersonLookupQuerySchema, { id: uuids(21) });
+    rejects(tasks.TaskPersonLookupQuerySchema, { id: 'anna' });
+    rejects(tasks.TaskPersonLookupQuerySchema, { q: 'anna', id: UUID_A });
+  });
+
   it('records are looked up per link kind', () => {
     accepts(tasks.TaskRecordLookupQuerySchema, { kind: 'opportunity', q: 'OPP' });
     rejects(tasks.TaskRecordLookupQuerySchema, { kind: 'product', q: 'x' });

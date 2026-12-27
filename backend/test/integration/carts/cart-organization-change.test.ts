@@ -5,7 +5,7 @@ import type { CartService } from '../../../../packages/modules/carts/src/backend
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { deepStrict, disagreements } from '../../helpers/strict-schema.js';
-import { seedCartOrganization, type CartFixtureOrganization } from '../../helpers/cart-approval-roles.js';
+import { seedCartOrganization, seedRoleGranting, type CartFixtureOrganization } from '../../helpers/cart-approval-roles.js';
 import { CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-catalog.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
@@ -83,10 +83,10 @@ describe('a buyer who changed Organization (issue #3375)', () => {
   }
 
   /** The move every path makes, and the session that follows it. */
-  async function move(organizationId: string): Promise<void> {
+  async function move(organizationId: string, organizationRoleId?: string): Promise<void> {
     const port = h.container.resolve<MembershipPort>('membershipPort');
     await withSystemScope('test: move', () =>
-      port.changeOrganization({ customerAccountId: buyer.id, organizationId, source: 'operator' }),
+      port.changeOrganization({ customerAccountId: buyer.id, organizationId, source: 'operator', ...(organizationRoleId ? { organizationRoleId } : {}) }),
     );
     CUSTOMER_COOKIES[buyer.cookie] = { customerAccountId: buyer.id, organizationId };
   }
@@ -143,7 +143,7 @@ describe('a buyer who changed Organization (issue #3375)', () => {
       { productId: SEED_PRODUCT_101_ID, quantity: 3 },
       { productId: SEED_PRODUCT_102_ID, quantity: 1 },
     ]);
-    expect(cart.previousOrganization).toEqual({ carriedLineCount: 2, skippedLines: [], quoteLeftBehind: false });
+    expect(cart.previousOrganization).toEqual({ carriedLineCount: 2, skippedLines: [], quoteLeftBehind: false, creationNotAllowed: false });
     // Closed, still the old Organization's, and not one the sweep announces.
     expect(await stored(old)).toEqual({
       status: 'abandoned',
@@ -227,7 +227,32 @@ describe('a buyer who changed Organization (issue #3375)', () => {
     const cart = await readCart();
     expect(cart.organizationId).toBe(to.organizationId);
     expect(cart.itemCount).toBe(0);
-    expect(cart.previousOrganization).toEqual({ carriedLineCount: 0, skippedLines: [], quoteLeftBehind: true });
+    expect(cart.previousOrganization).toEqual({ carriedLineCount: 0, skippedLines: [], quoteLeftBehind: true, creationNotAllowed: false });
+  });
+
+  it('tells a buyer whose new role may not create a cart why the basket is empty', async () => {
+    const role = await seedRoleGranting(h.em(), to.organizationId, []);
+    const old = await add(SEED_PRODUCT_101_ID, 2);
+    await move(to.organizationId, role);
+    const cart = await readCart();
+    expect(cart).toMatchObject({ organizationId: to.organizationId, itemCount: 0 });
+    expect(cart.previousOrganization).toEqual({
+      carriedLineCount: 0,
+      skippedLines: [],
+      quoteLeftBehind: false,
+      creationNotAllowed: true,
+    });
+    expect(await stored(old)).toMatchObject({ status: 'abandoned' });
+  });
+
+  it.each([false, true])('says nothing about a basket that was empty (new role without carts: %s; a quote before)', async (noCarts) => {
+    const old = await add(SEED_PRODUCT_101_ID, 1);
+    await sql(`delete from "cart_items" where "cart_id" = ?`, [old]);
+    if (!noCarts) await sql(`update "carts" set "source_quote_request_id" = ? where "id" = ?`, [randomUUID(), old]);
+    await move(to.organizationId, noCarts ? await seedRoleGranting(h.em(), to.organizationId, []) : undefined);
+    const cart = await readCart();
+    expect(cart.id).not.toBe(old);
+    expect(cart.previousOrganization).toBeNull();
   });
 
   it("takes a basket awaiting approval off the old approver's list with the move itself", async () => {

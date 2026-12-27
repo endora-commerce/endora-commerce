@@ -11,10 +11,16 @@ import { enterSystemScope } from '@endora-commerce/platform/kernel';
  *    audience and claims + enqueues per-recipient send jobs.
  *  - `newsletter.send` — one job per claimed recipient; renders + dispatches.
  *  - `newsletter.automation.step` — one job per (run, step); send or delayed wait.
+ *  - `newsletter.automation.resume` — one job per *Activate*, which queues the
+ *    steps of the subscribers waiting in that automation; and a repeatable one,
+ *    which queues the steps whose job was lost (issue #3185).
  */
 export const CAMPAIGN_PLAN_QUEUE = 'newsletter.campaign.plan';
 export const SEND_QUEUE = 'newsletter.send';
 export const AUTOMATION_STEP_QUEUE = 'newsletter.automation.step';
+export const AUTOMATION_RESUME_QUEUE = 'newsletter.automation.resume';
+/** How often the worker looks for steps whose job was lost. */
+export const AUTOMATION_REPAIR_EVERY_MS = 10 * 60_000;
 
 export interface CampaignPlanJobData {
   campaignId: string;
@@ -25,6 +31,11 @@ export interface SendJobData {
 export interface AutomationStepJobData {
   runId: string;
   stepIndex: number;
+}
+
+/** The automation that was activated; none for the repeatable job, which looks at every one. */
+export interface AutomationResumeJobData {
+  automationId?: string;
 }
 
 const DEFAULT_JOB_OPTIONS = {
@@ -49,6 +60,31 @@ export function createAutomationStepQueue(
   o?: Partial<QueueOptions>,
 ): Queue<AutomationStepJobData> {
   return makeQueue<AutomationStepJobData>(AUTOMATION_STEP_QUEUE, redis, o);
+}
+
+export function createAutomationResumeQueue(
+  redis: Redis,
+  o?: Partial<QueueOptions>,
+): Queue<AutomationResumeJobData> {
+  return makeQueue<AutomationResumeJobData>(AUTOMATION_RESUME_QUEUE, redis, o);
+}
+
+/**
+ * Queues a step whose job was lost. At most one such job stands for a step, so
+ * a step that waits its turn in a full queue is not queued again by every
+ * repair; one that is done or has failed makes room for the next.
+ */
+export async function requeueAutomationStep(
+  queue: Queue<AutomationStepJobData>,
+  runId: string,
+  stepIndex: number,
+): Promise<void> {
+  await queue.add('step', { runId, stepIndex }, { jobId: `repair-${runId}-${stepIndex}`, removeOnComplete: true, removeOnFail: true });
+}
+
+/** Installs the repeatable repair; idempotent by its id, so safe on every boot of every worker process. */
+export async function scheduleAutomationRepair(queue: Queue<AutomationResumeJobData>): Promise<void> {
+  await queue.upsertJobScheduler('newsletter.automation.repair', { every: AUTOMATION_REPAIR_EVERY_MS }, { name: 'repair', data: {} });
 }
 
 export function createCampaignPlanWorker(
@@ -89,6 +125,23 @@ export function createAutomationStepWorker(
     connection: redis,
     concurrency: 4,
     limiter: { max: Math.max(1, ratePerSecond), duration: 1_000 },
+    ...overrides,
+  });
+}
+
+export function createAutomationResumeWorker(
+  redis: Redis,
+  automations: {
+    resumeRuns(automationId: string): Promise<unknown>;
+    requeueLostSteps(): Promise<unknown>;
+  },
+  overrides?: Partial<WorkerOptions>,
+): Worker<AutomationResumeJobData> {
+  return new Worker<AutomationResumeJobData>(AUTOMATION_RESUME_QUEUE, (job) => enterSystemScope('newsletter automation-resume', () =>
+    job.data.automationId === undefined ? automations.requeueLostSteps() : automations.resumeRuns(job.data.automationId),
+  ), {
+    connection: redis,
+    concurrency: 1,
     ...overrides,
   });
 }
