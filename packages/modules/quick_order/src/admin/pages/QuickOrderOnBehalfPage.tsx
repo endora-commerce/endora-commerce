@@ -507,7 +507,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
                     aria-describedby={describedBy}
                     onClick={() => void (overLimit ? buildStep() : build('cart'))}
                   >
-                    {overLimit
+                    {step.length > 0
                       ? t('onBehalf.action.buildCartStep', { count: step.length })
                       : t('onBehalf.action.buildCart')}
                   </Button>
@@ -528,8 +528,9 @@ export function QuickOrderOnBehalfPage(): ReactNode {
                   </p>
                 ) : null}
                 {overLimit ? (
+                  // With no step left (every line left out by an earlier one), the notice says what to do.
                   <p id={limitNoticeId} className="text-sm text-muted-foreground">
-                    {t('onBehalf.buildLimit.notice', {
+                    {t(step.length > 0 ? 'onBehalf.buildLimit.notice' : 'onBehalf.buildLimit.noStep', {
                       count: preview.recognized.length,
                       max: QUICK_ORDER_BUILD_MAX_ITEMS,
                     })}

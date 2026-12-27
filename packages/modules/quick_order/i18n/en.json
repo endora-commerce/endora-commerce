@@ -32,6 +32,7 @@
   "onBehalf.action.buildQuoteRequest": "Build quote request",
   "onBehalf.action.buildCartStep": "Add the next {count} to cart",
   "onBehalf.buildLimit.notice": "This preview has {count} lines. Add them to the cart {max} at a time. A quote request takes up to {max} lines: split the file to send one.",
+  "onBehalf.buildLimit.noStep": "The cart did not take any of the {count} lines left in this preview, and a build takes up to {max} lines. Correct the file and import it again.",
   "onBehalf.step.remaining": "Lines still in the preview: {count}.",
   "onBehalf.build.cartFull": "The customer's cart holds at most 200 different products. Place the order or build a quote request, then add the next ones.",
   "onBehalf.build.openCart": "Open the customer's cart",
