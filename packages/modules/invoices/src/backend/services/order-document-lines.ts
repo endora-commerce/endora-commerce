@@ -41,8 +41,7 @@ export type LineTexts = Required<Pick<RawOrderLine, 'name' | 'unit' | 'secondary
 
 /**
  * The names an order's document gives its lines, in its two languages (issue
- * #2556), and its labels, read once when the document is written. Shared by the
- * proforma an order is placed with and by every document issued later.
+ * #2556), and its labels, read once when the document is written.
  */
 export interface DocumentTexts {
   /** The languages this module's own texts are read in. */

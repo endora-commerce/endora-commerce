@@ -61,7 +61,6 @@ import { CorrectiveInvoiceProvider } from './services/corrective-invoice.js';
 import { ErpSaleDocumentWritePortService } from './services/erp-sale-document-write-port.js';
 import { InvoicePdfBlockRegistry } from './services/invoice-pdf-block-registry.js';
 import { InvoiceAttachmentFetchRegistry } from './services/invoice-attachment-fetch-registry.js';
-import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
 import { InvoicePlacementApplyService } from './services/invoice-placement-apply-port.js';
 import { InvoiceCopyHostService } from './services/invoice-copy-host.service.js';
 import { IssuedCorrectionReadService } from './services/issued-correction-read-port.js';
@@ -433,7 +432,7 @@ export function registerModule(ctx: ModuleContext): void {
   );
 
   /**
-   * The proforma order placement opens, on the **caller's** `EntityManager`
+   * The empty proforma order placement opened until 0.118.0, on the **caller's** `EntityManager`
    * (feature 080, T048; D-169).
    *
    * `orders` imported this module's `Invoice` class for it until T048 — a
@@ -448,23 +447,14 @@ export function registerModule(ctx: ModuleContext): void {
    *
    * It is a **gated** registration like every other name here, which is the
    * half `orders` writing the row itself could never have: an operator who has
-   * switched invoicing off now gets no proforma, instead of one written into a
-   * switched-off module's table. `orders` declares the edge `degrades-without`
-   * and asks presence before the call.
+   * switched invoicing off gets no row in a switched-off module's table.
+   *
+   * No core module calls it since issue #3448: placement writes no document. It
+   * stays registered while the port is deprecated.
    */
   ctx.di.providePort<InvoicePlacementApplyPort>(
     'invoicePlacementApplyPort',
-    ctx
-      .asFunction(() => 
-        new InvoicePlacementApplyService(
-          { translate },
-          createInvoiceLanguagesResolver(
-            lazyPort<InvoicesModuleOptions['settingsService']>(ctx, 'settingsReadPort'),
-            (order) => lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort').languageOf(order),
-          ),
-        ),
-      )
-      .singleton(),
+    ctx.asFunction(() => new InvoicePlacementApplyService()).singleton(),
   );
 
   /**

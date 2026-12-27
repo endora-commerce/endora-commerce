@@ -2288,7 +2288,7 @@ export interface OrderCommandPort {
    * basket (`options.workingBasketId`, else their active basket of the order's
    * channel), as the buyer checkout `POST /api/v1/orders` does: one Command,
    * one transaction, with the same stock allocation, credit reservation,
-   * promotion usage, payment row, proforma, `order.place` command hooks,
+   * promotion usage, payment row, `order.place` command hooks,
    * announcements and confirmation e-mail (`specs/186-aggregate-ports/` US11,
    * issue #1887). Supersedes `OrderPlacementPort.placeOrder`.
    *
