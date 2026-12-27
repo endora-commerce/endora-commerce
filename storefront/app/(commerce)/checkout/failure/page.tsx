@@ -25,7 +25,9 @@ import { tForLocale } from '../../../../lib/i18n/messages';
  *
  * *No `id`*: the buyer feature 036 wrote this page for. Placement threw, the
  * transaction rolled back, and the cart is genuinely intact — so the copy
- * promises exactly that and "Try again" belongs on `/checkout`. Its one caller
+ * promises exactly that and "Try again" belongs on `/checkout`. One reason is
+ * different (`cart_ordered`): another order was placed from the cart, and the
+ * page leads to the orders. Its one caller
  * is `submitAction` in `../page.tsx`.
  *
  * *With an `id`*: the buyer the owner's ruling sends here — their order exists
@@ -73,7 +75,7 @@ export default async function CheckoutFailurePage({
     const text = mismatch
       ? currencyMismatchText(mismatch, tForLocale(locale))
       : urlErrorText(CHECKOUT_ERRORS, fallbackReason, { ...figures, currency: Array.isArray(currency) ? undefined : currency }, locale);
-    return <FailurePanel reason={text} locale={locale} />;
+    return <FailurePanel reason={text} alreadyOrdered={reason === 'VERSION_CONFLICT.cart_ordered'} locale={locale} />;
   }
 
   const outcome = parseReturnOutcome(rawOutcome);
