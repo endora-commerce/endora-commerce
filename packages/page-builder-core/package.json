@@ -102,6 +102,7 @@
   },
   "devDependencies": {
     "@puckeditor/core": "*",
+    "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
