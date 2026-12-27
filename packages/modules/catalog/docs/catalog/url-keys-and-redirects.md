@@ -493,6 +493,13 @@ recorded by the upgrade, then for the same key in lower case: `/c/Drills` answer
 `/c/drills` and is never served. Every redirect goes straight to the category's effective address,
 so there is one hop. None of this depends on the `seo` or `url_redirects` modules.
 
+An address without a language prefix that is first redirected to a language, as described
+[for products](#on-the-storefront), takes one redirect too: the storefront asks this resolve in the
+language it leads to and sends the visitor straight to the category's address there, with the filters,
+the sort order and the page of the request. It answers **308** or **307** as above, and no shared
+cache keeps the answer. Two addresses without a language prefix still take two redirects: a filter
+landing page under another key of its category, and a product by its key in another language.
+
 The storefront's category reads carry `urlKey`, the effective key at the request's channel and
 language, beside `slug`, which stays the Global key; build a category link with
 `categoryLogicalPath(urlKey)`. A storefront that still links `/c/<slug>` keeps working, with one 308

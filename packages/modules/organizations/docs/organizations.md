@@ -1033,6 +1033,13 @@ Organization whose submission differs shows a notice in its moderation actions.
 The Organization's own fields hold what the customer submitted — the registry's
 legal name is applied only through "Validate + apply legal name".
 
+**What the buyer typed stays.** An answer fills only the fields the buyer has not
+changed since asking, and is dropped, without a message, when the tax ID or the
+country has changed meanwhile. Changing either one after a successful fetch clears
+the name and address that only the registry filled in, so one company's address
+never stands beside another's number. The same number written differently (spaces,
+hyphens, dots, the `PL` prefix) is not a change.
+
 **Without JavaScript.** The *Fetch company data* button submits the form to the
 server, and the page comes back with the company fields filled and everything
 else the buyer typed kept — except the password, which is never sent back —
