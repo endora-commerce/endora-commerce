@@ -11602,6 +11602,15 @@
         }
       }
     },
+    "/api/v1/organizations/invitations/inspect": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/organizations/invitations/{token}/accept": {
       "post": {
         "responses": {

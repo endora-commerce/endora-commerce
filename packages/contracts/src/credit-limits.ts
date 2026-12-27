@@ -14,6 +14,8 @@ export const creditLimitReservationReleaseReasonSchema = z.enum([
   'invoice_paid',
   'order_cancelled',
   'admin_revocation',
+  /** Settled returns left nothing owed for the order (issue #3377). */
+  'returned',
 ]);
 export type CreditLimitReservationReleaseReason = z.infer<
   typeof creditLimitReservationReleaseReasonSchema

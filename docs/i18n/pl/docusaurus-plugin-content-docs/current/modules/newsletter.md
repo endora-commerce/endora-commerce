@@ -48,7 +48,9 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   ustawień newslettera. Wysłana kampania ma status **W trakcie wysyłki**, dopóki nie spróbowano
   wysłać e-maila do ostatniego odbiorcy, a potem kończy się statusem **Wysłana**, gdy każdy e-mail
   przekazano usłudze wysyłki, **Częściowo nieudana**, gdy części się nie udało, i **Nieudana**, gdy
-  nie udało się żadnego; statystyki kampanii liczą nieudane wysyłki.
+  nie udało się żadnego; statystyki kampanii liczą nieudane wysyłki. Tuż przed każdym e-mailem worker
+  jeszcze raz sprawdza odbiorcę: kto w międzyczasie opuścił newsletter albo czyj adres trafił na listę
+  wykluczeń, nic nie dostaje i jest liczony jako **Pominięte**, co nie jest błędem.
 - **Automatyzacja** — liniowa sekwencja kroków `send` / `wait N days`, uruchamiana dla odbiorców
   all / tag / tag-list. Kroki wysyłki korzystają z tego samego edytora e-maili. Model kroków
   zaprojektowano tak, by później można było dodać rozgałęzienia warunkowe bez przebudowy.
@@ -246,7 +248,11 @@ statusu; formularz odpowiada tak samo.
 Przy pojedynczym potwierdzeniu zapis od razu uaktywnia adres, także po wypisaniu i po dezaktywacji
 przez operatora, chyba że wiadomość z niego wróciła albo zgłosił skargę.
 
-E-mail wychodzi raz. Kupujący, do którego nie dotarł, zapisuje się ponownie i dostaje nowy.
+Gdy serwer poczty nie przyjmie e-maila, worker ponawia próby przez około pół godziny, za każdym razem
+z tym samym linkiem; wszystkie próby liczą się do limitu jako jeden e-mail. Nie ponawia e-maila, który
+serwer odrzucił na stałe (status SMTP 5xx). Nie wysyła nic, jeśli zapis
+w tym czasie potwierdzono, zakończono albo zastąpiono nowym. Kupujący, do którego e-mail mimo to nie
+dotarł, zapisuje się ponownie. Bez Redisa e-mail próbuje wysłać API, jeden raz.
 
 Adres dodany przez operatora przez `POST /api/v1/admin/newsletter/subscribers` nie wymaga
 drugiego potwierdzenia, jeśli raz go potwierdzono.
@@ -338,13 +344,18 @@ wysyłany. Odznacz, jeśli klient chce zamknąć tylko konto. Późniejsze przyw
 klienta ponownie. Operator bez uprawnienia `newsletter:read` lub `newsletter:write` nie zobaczy
 pytania, a zapis pozostanie aktywny.
 
+O to samo pyta okno usuwania członka na stronie organizacji. Członek usunięty przez administratora swojej
+firmy dowiaduje się z e-maila, że zapis obowiązuje dalej, i dostaje link, który go kończy, jeśli sklep ma
+ten e-mail włączony (zobacz *Usuwanie członka* w module Organizacje).
+
 Zapis z adresem klienta, który nie należy do żadnego konta, to osobne pytanie, **niezaznaczone**:
 **Zakończ zapis na newsletter z tym samym adresem e-mail**. Zaznacz je tylko wtedy, gdy wiesz, że adres należy do klienta.
 
 Dla integracji `GET /api/v1/admin/newsletter/subscribers` przyjmuje `customerAccountId` i zwraca zapisy
 należące do tego konta. `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` zwraca to,
-o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`), bez tych, których adres zweryfikowało od tego czasu inne konto, oraz zapis z jego adresem, który
-nie należy do nikogo (`sameAddress`).
+o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`), oraz zapis z jego adresem, który
+nie należy do nikogo (`sameAddress`). Zapis, którego adres zweryfikowało od tego czasu inne konto, jest w `owned`
+tego konta.
 
 Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Anonimizację, która nastąpiła przy
 wyłączonym newsletterze, wychwytuje codzienne sprawdzenie, które usuwa też subskrybentów kont, które
@@ -367,16 +378,27 @@ Wysyłka działa na kolejkach Redis/BullMQ:
 
 - `newsletter.campaign.plan` — wyznacza odbiorców i **atomowo rezerwuje** wiersz
   `newsletter_send_records` dla każdego z nich (`INSERT … ON CONFLICT DO NOTHING`), a potem dodaje
-  do kolejki zadanie wysyłki dla każdego nowo zarezerwowanego odbiorcy.
-- `newsletter.send` — generuje i wysyła wiadomość do jednego odbiorcy, idempotentnie według
-  identyfikatora rekordu wysyłki (używanego jako `messageId` u dostawcy), z ograniczeniem
-  przepustowości workera wysyłki (`newsletter.rate_limit_per_second`).
+  do kolejki zadanie wysyłki dla każdego odbiorcy, który nadal czeka. Przerwane planowanie,
+  uruchomione ponownie, dodaje też zadania dla odbiorców zarezerwowanych wcześniej; rekord ma
+  najwyżej jedno takie zadanie (`send-<id rekordu>`).
+- `newsletter.send` — generuje i wysyła wiadomość do jednego odbiorcy, z ograniczeniem
+  przepustowości workera wysyłki (`newsletter.rate_limit_per_second`). Rekord wysyłki ma w danej
+  chwili tylko jedno wykonanie (`claim_token`, `claimed_until`: 15 minut), tylko ono zapisuje
+  wynik, a zakończony rekord nie jest ponownie wysyłany ani zapisywany. Wykonanie, które zastanie
+  rekord zajęty, dodaje zadanie na chwilę, gdy ten czas minie, więc odbiorca, którego worker się
+  zatrzymał, i tak dostanie wiadomość. Gdy zadanie nie uda się po raz ostatni, rekord dostaje stan
+  *failed* z przyczyną, więc kampania może się zakończyć, a log podaje ten rekord. Jeśli worker zatrzymał się po przyjęciu wiadomości przez
+  serwer pocztowy, a przed zapisaniem wyniku, wiadomość zostanie wysłana drugi raz, z tym samym
+  `messageId` (identyfikatorem rekordu wysyłki).
 - `newsletter.automation.step` — wykonuje krok; kroki `wait` planują następny krok jako **zadanie
   opóźnione** BullMQ. Przebieg sam się anuluje, gdy subskrybent wypisze się w trakcie sekwencji,
   a gdy jego automatyzacja jest wstrzymana — czeka. Tempo ma ten sam limit co worker wysyłki.
 - `newsletter.automation.resume` — **Aktywuj** dodaje tu zadanie, a worker umieszcza w kolejce kroki
   wszystkich, którzy czekają w tej automatyzacji. Zadanie cykliczne co dziesięć minut umieszcza w kolejce
   kroki aktywnych automatyzacji, których zadania przepadły.
+- `newsletter.confirmation` — wysyła e-mail z potwierdzeniem zapisu, w najwyżej ośmiu próbach. Zadanie
+  zawiera identyfikatory, nigdy adres ani link, a nieudane zachowuje tylko kod błędu i status SMTP. Pełna
+  odpowiedź serwera poczty jest w dzienniku wysyłki.
 
 Workery działają w osobnym punkcie wejścia `worker.ts` i wstrzymują się, gdy moduł jest wyłączony.
 Producenci tylko dodają zadania do kolejki — nigdy nie wykonują ich od razu — więc przy dwóch lub
@@ -418,7 +440,7 @@ bez kanału sprzedaży korzysta z wartości domyślnego kanału sprzedaży):
 Kampania utworzona przez API z `trackingEnabled: false` jest wysyłana bez obu rodzajów śledzenia.
 E-maile automatyzacji nie są śledzone.
 
-Liczniki wysłanych / dostarczonych / nieudanych / otwartych / klikniętych dla każdej kampanii
+Liczniki wysłanych / dostarczonych / nieudanych / pominiętych / otwartych / klikniętych dla każdej kampanii
 (oraz kliknięcia poszczególnych linków) są sumowane z `newsletter_send_records` i
 `newsletter_engagement_events`. E-mail liczy się jako otwarty, gdy został wysłany, a potem otwarto go lub
 kliknięto w nim link, zawsze raz, niezależnie od liczby otwarć; wskaźniki dzielą przez liczbę wysłanych

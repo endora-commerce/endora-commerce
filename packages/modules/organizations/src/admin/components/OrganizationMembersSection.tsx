@@ -17,11 +17,11 @@ import {
   ImmediateBadge,
   ModalDialog,
   customFieldErrorsOf,
-  useConfirmDialog,
 } from '@endora-commerce/admin-kit/components';
 import { Badge, Button, EditorSection, EmptyState, FormField, Input, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { JoinRequestsLink } from './JoinRequestsLink.js';
+import { RemoveMemberDialog } from './RemoveMemberDialog.js';
 
 /**
  * Issue #1516 (UX audit 2026-11-17, SALES-14) — the Organization screen's members, as one
@@ -34,7 +34,7 @@ import { JoinRequestsLink } from './JoinRequestsLink.js';
  *   account now*; only the second asks for the names, a temporary password and the `customer`
  *   custom fields (feature 175), so the common path shows two fields (Hick);
  * - **Edit** opens a dialog holding the profile and the role, written on its one Save;
- * - **Remove** is asked first (`useConfirmDialog`), and a refusal stays in that dialog.
+ * - **Remove** is asked first (`RemoveMemberDialog`), and a refusal stays in that dialog.
  *
  * Every write is one of feature 170's member endpoints, unchanged, and stays immediate — the
  * section is badged so, as it was (feature 180). Errors are said inside the dialog that caused
@@ -258,7 +258,9 @@ export function OrganizationMembersSection(props: OrganizationMembersSectionProp
   const { organizationId, organizationName, isPersonal, members, canManage, onChanged } = props;
   const t = useTranslation('core');
   const own = useTranslation('organizations');
-  const { confirm, confirmDialog } = useConfirmDialog();
+  const [removing, setRemoving] = useState<AdminOrganizationMember | null>(null);
+  // Read as the dialog closes: `null`, the button that opened it.
+  const finalFocus = useRef<HTMLElement | null>(null);
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const lastAdminHintId = useId();
@@ -290,18 +292,10 @@ export function OrganizationMembersSection(props: OrganizationMembersSectionProp
     return addRef.current;
   };
 
-  const removeMember = async (m: AdminOrganizationMember): Promise<void> => {
-    focusAddOnceEmpty.current = false;
-    const removed = await confirm({
-      title: own('members.remove.title'),
-      message: own('members.remove.message', { email: m.email, organization: organizationName }),
-      confirmLabel: own('members.remove.confirm'),
-      destructive: true,
-      action: () => apiClient.delete(`/api/v1/admin/organizations/${organizationId}/members/${m.id}`),
-      describeError: (err) => messageOf(err, t('organizations.detail.error.remove')),
-      returnFocusTo: () => neighbourOf(m),
-    });
-    if (removed) await onChanged(t('organizations.detail.info.memberRemoved'));
+  const onRemoved = async (): Promise<void> => {
+    if (removing) finalFocus.current = neighbourOf(removing);
+    setRemoving(null);
+    await onChanged(t('organizations.detail.info.memberRemoved'));
   };
 
   const addButton = canAdd ? (
@@ -404,7 +398,11 @@ export function OrganizationMembersSection(props: OrganizationMembersSectionProp
                       aria-label={own('members.row.remove', { email: m.email })}
                       aria-describedby={lastAdminHint}
                       disabled={lastAdmin}
-                      onClick={(): void => void removeMember(m)}
+                      onClick={(): void => {
+                        focusAddOnceEmpty.current = false;
+                        finalFocus.current = null;
+                        setRemoving(m);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                       {t('organizations.detail.remove')}
@@ -439,7 +437,16 @@ export function OrganizationMembersSection(props: OrganizationMembersSectionProp
           }}
         />
       ) : null}
-      {confirmDialog}
+      {removing ? (
+        <RemoveMemberDialog
+          organizationId={organizationId}
+          organizationName={organizationName}
+          member={removing}
+          onCancel={(): void => setRemoving(null)}
+          onRemoved={(): void => void onRemoved()}
+          finalFocusRef={finalFocus}
+        />
+      ) : null}
     </EditorSection>
   );
 }

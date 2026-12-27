@@ -44,7 +44,7 @@ export class NewsletterSubscriberAdminService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly commandBus: CommandBus,
-    private readonly links: Pick<NewsletterAccountLinkService, 'heldByAnother'>,
+    private readonly links: Pick<NewsletterAccountLinkService, 'runningOf'>,
   ) {}
 
   /**
@@ -138,26 +138,13 @@ export class NewsletterSubscriberAdminService {
     };
   }
 
-  /** The active and waiting subscriptions of one customer account, and the one that has only its address. Not one whose address another account has verified since. */
+  /** The active and waiting subscriptions of one customer account, and the one that has only its address. */
   async forAccount(account: { readonly id: string; readonly email: string }): Promise<CustomerNewsletterSubscriptions> {
-    const em = this.emFactory();
-    const rows = await em.find(
-      NewsletterSubscriber,
-      {
-        status: { $in: ['active', 'pending'] },
-        $or: [{ customerAccountId: account.id }, { customerAccountId: null, email: account.email.toLowerCase() }],
-      },
-      { orderBy: { createdAt: 'desc', id: 'desc' } },
-    );
-    const tagMap = await this.tagsFor(em, rows.map((row) => row.id));
+    const { owned, sameAddress } = await this.links.runningOf(account);
+    const all = sameAddress ? [...owned, sameAddress] : owned;
+    const tagMap = await this.tagsFor(this.emFactory(), all.map((row) => row.id));
     const summary = (row: NewsletterSubscriber): SubscriberSummary => this.toSummary(row, tagMap.get(row.id) ?? []);
-    const unowned = rows.find((row) => !row.customerAccountId);
-    const owned = rows.filter((row) => row.customerAccountId);
-    const held = await this.links.heldByAnother(account.id, owned);
-    return {
-      owned: owned.filter((row) => !held.has(row.id)).map(summary),
-      sameAddress: unowned ? summary(unowned) : null,
-    };
+    return { owned: owned.map(summary), sameAddress: sameAddress ? summary(sameAddress) : null };
   }
 
   async getDetail(id: string): Promise<SubscriberDetail> {

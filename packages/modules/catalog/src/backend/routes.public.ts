@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { withProductOfferJsonLd } from './services/product-structured-data.js';
 import { z } from 'zod';
-import type { CatalogQueryService } from './services/catalog-query.service.js';
+import type { CatalogQueryService, FilterNarrowing } from './services/catalog-query.service.js';
 import type { ProductLinkService } from './services/product-link.service.js';
 import type { BundleService } from './services/bundle.service.js';
 import type { ProductCountCache } from './services/product-count-cache.js';
@@ -17,12 +17,14 @@ import {
   productListPageSchema,
   PRODUCT_LIST_MAX_PAGE,
   productDetailQuerySchema,
+  priceRangeBasisRequestSchema,
   productListSortSchema,
   requestScopeLanguage,
   resolveListingCurrency,
   validateBundleConfigurationRequestSchema,
   type DisplayMode,
   type ListingPriceOrderPort,
+  type PriceRangeBasisRequest,
   type ProductAudience,
   type ProductListCapabilities,
   type ProductListSort,
@@ -34,6 +36,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { effectiveState, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { markPersonalisedPricing, pricedAudienceOf, productAudienceOf } from '@endora-commerce/platform/http';
+import { grossRangeRates } from './services/listing-price-range.js';
 import { vatRateFieldFor, type BuyerVatRates } from './services/product-vat-rates.js';
 
 /**
@@ -255,27 +258,14 @@ export async function registerCatalogPublicRoutes(
 
   // GET /api/v1/catalog/products
   app.get('/api/v1/catalog/products', async (request, reply) => {
-    const { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice, page: requestedPage } =
+    const { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice, priceBasis, page: requestedPage } =
       parseListQuery(request);
     const ctx = await pricedContext(request);
     // The page's prices are resolved for this caller, so a page resolved for a
     // buying organisation must not enter a shared cache.
     markPersonalisedPricing(reply, ctx.audience);
 
-    // FR-008 — a minimum above a maximum is a 400 naming both parameters, not
-    // an empty page. An empty page for a contradictory range is
-    // indistinguishable from an empty page for a genuine one.
-    if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
-      throw new HttpError(
-        400,
-        ERROR_CODES.PRICE_RANGE_INVALID,
-        'The minimum price must not exceed the maximum price.',
-        [
-          { path: 'minPrice', issue: 'must not exceed maxPrice' },
-          { path: 'maxPrice', issue: 'must not be below minPrice' },
-        ],
-      );
-    }
+    assertPriceRange({ minPrice, maxPrice });
     // Resolved once and used twice: to refuse the request, and to tell the
     // storefront whether to render the controls at all (FR-023). One answer, so
     // a page cannot advertise a control the next request refuses.
@@ -288,9 +278,13 @@ export async function registerCatalogPublicRoutes(
       );
       throw new HttpError(400, ERROR_CODES.PRICE_ORDERING_UNAVAILABLE, priceControls.reason!);
     }
+    const vatRates = vatRatesFor(ctx, request.log);
     const capabilities: ProductListCapabilities = {
       priceOrdering: priceControls.available,
       ...(priceControls.mode !== undefined ? { priceDisplayMode: priceControls.mode } : {}),
+      ...(priceControls.available
+        ? { priceRangeBasis: (await grossRangeRates(priceBasis, priceControls.mode, vatRates)) === null ? 'net' : 'gross' }
+        : {}),
     };
 
     // Issue #144 — the presence answer is *decided* here, before the query, and
@@ -361,7 +355,7 @@ export async function registerCatalogPublicRoutes(
       if (outcome.status === 'ok') {
         reply.header('x-search-backend', 'meilisearch');
         const page = await withListPlaceholder(outcome.result, ctx.resolvedChannel.code);
-        return { ...page, data: await withVatRates(page.data, vatRatesFor(ctx, request.log)), capabilities };
+        return { ...page, data: await withVatRates(page.data, vatRates), capabilities };
       }
       request.log.warn(
         { err: outcome.reason },
@@ -376,15 +370,15 @@ export async function registerCatalogPublicRoutes(
     // count the cache holds for this caller, read and never computed.
     const countCache = deps.productCountCache;
     const result = await queryService.listProducts(
-      { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice, page: requestedPage },
-      priceControls.mode !== undefined ? { ...ctx, pageDisplayMode: priceControls.mode } : ctx,
+      { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice, priceBasis, page: requestedPage },
+      { ...ctx, vatRates, ...(priceControls.mode !== undefined ? { pageDisplayMode: priceControls.mode } : {}) },
       requestedPage !== undefined && countCache !== undefined
         ? { knownCount: (listing) => countCache.knownTotalItems(listing, ctx.audience) }
         : {},
     );
     reply.header('x-search-backend', 'postgres');
     const page = await withListPlaceholder(result, ctx.resolvedChannel.code);
-    return { ...page, data: await withVatRates(page.data, vatRatesFor(ctx, request.log)), capabilities };
+    return { ...page, data: await withVatRates(page.data, vatRates), capabilities };
   });
 
   // GET /api/v1/catalog/product-count — `specs/221-numbered-pagination/` FR-046: how many products
@@ -393,17 +387,23 @@ export async function registerCatalogPublicRoutes(
   // Not under `/catalog/products/…`, where a product slug `count` would collide with
   // `/products/:idOrSlug`. Read from the database whatever the search backend (FR-044).
   app.get('/api/v1/catalog/product-count', async (request, reply) => {
-    const filter = parseListingFilterQuery((request.query ?? {}) as Record<string, unknown>);
-    const ctx = readContext(request);
+    const raw = (request.query ?? {}) as Record<string, unknown>;
+    const range = parsePriceRange(raw);
+    assertPriceRange(range);
+    const priced = range.minPrice !== undefined || range.maxPrice !== undefined;
+    const filter = { ...parseListingFilterQuery(raw), ...range };
+    const caller = priced ? await pricedContext(request) : readContext(request);
+    const ctx = priced ? { ...caller, vatRates: vatRatesFor(caller, request.log) } : caller;
     // The count is the caller's audience's (FR-013), so a count for a signed-in caller must not
     // enter a shared cache, where it could be served to another audience.
     markPersonalisedPricing(reply, ctx.audience);
     const prepared = await queryService.prepareProductCount(filter, ctx);
-    if (deps.productCountCache) {
+    // Issue #3437 — a count under a price range is over this caller's own prices: never cached.
+    if (deps.productCountCache && !priced) {
       return { totalItems: await deps.productCountCache.totalItems(prepared.listing, ctx.audience, prepared.count) };
     }
     const outcome = await prepared.count(ctx.audience);
-    return { totalItems: outcome === 'timeout' ? null : outcome };
+    return { totalItems: typeof outcome === 'number' ? outcome : null };
   });
 
   // GET /api/v1/catalog/products/:idOrSlug
@@ -525,7 +525,8 @@ export async function registerCatalogPublicRoutes(
 
   // GET /api/v1/catalog/filters
   app.get('/api/v1/catalog/filters', async (request, reply) => {
-    const ctx = await pricedContext(request);
+    const caller = await pricedContext(request);
+    const ctx = { ...caller, vatRates: vatRatesFor(caller, request.log) };
     // Feature 163 — the facet counts are counted over what this caller may
     // reach, so they are the caller's and must not enter a shared cache.
     markPersonalisedPricing(reply, ctx.audience);
@@ -543,13 +544,15 @@ export async function registerCatalogPublicRoutes(
     // selection **but its own** (OR within a facet, AND across facets), so
     // they are applied per facet while counting.
     const raw = (request.query ?? {}) as Record<string, unknown>;
-    const listing = parseListingFilterQuery(raw);
+    const range = parsePriceRange(raw);
+    assertPriceRange(range);
+    const listing: FilterNarrowing = { ...parseListingFilterQuery(raw), ...range };
     const rawQ = raw['q'];
     const q = typeof rawQ === 'string' && rawQ.trim().length > 0 ? rawQ : undefined;
     if (q === undefined) {
       return {
         data:
-          listing.categorySlug === undefined && listing.attributeFilters === undefined
+          Object.values(listing).every((v) => v === undefined)
             ? await queryService.getFilterDefinitions(ctx)
             : await queryService.getFilterDefinitions(ctx, listing),
       };
@@ -557,7 +560,10 @@ export async function registerCatalogPublicRoutes(
     if (
       indexAnswersListing(process.env['CATALOG_SEARCH_BACKEND'], q) &&
       searchQueryService !== undefined &&
-      effectiveState.isPresent('search')
+      effectiveState.isPresent('search') &&
+      // The list a price range narrows is Postgres's (feature 086), so its counts are too.
+      range.minPrice === undefined &&
+      range.maxPrice === undefined
     ) {
       const outcome = await searchQueryService.matchingProductIds(
         {
@@ -659,6 +665,7 @@ function parseListQuery(request: FastifyRequest): {
   changedSince?: string | undefined;
   minPrice?: number | undefined;
   maxPrice?: number | undefined;
+  priceBasis?: PriceRangeBasisRequest | undefined;
   page?: number | undefined;
 } {
   const raw = (request.query ?? {}) as Record<string, unknown>;
@@ -678,17 +685,7 @@ function parseListQuery(request: FastifyRequest): {
   const sortParsed = productListSortSchema.safeParse(sortRaw);
   const sort: ProductListSort | undefined = sortParsed.success ? sortParsed.data : undefined;
 
-  // Feature 086 — the range bounds. A non-numeric or negative bound is dropped
-  // rather than refused, which is what every other malformed parameter on this
-  // hand-parsed surface does; `minPrice > maxPrice` is the one the buyer is
-  // told about, because it is the one they typed on purpose.
-  const parseBound = (value: unknown): number | undefined => {
-    if (typeof value !== 'string' || value.trim() === '') return undefined;
-    const n = Number(value);
-    return Number.isFinite(n) && n >= 0 ? n : undefined;
-  };
-  const minPrice = parseBound(raw['minPrice']);
-  const maxPrice = parseBound(raw['maxPrice']);
+  const { minPrice, maxPrice, priceBasis } = parsePriceRange(raw);
 
   // `specs/221-numbered-pagination/` FR-042 — what `page` may not be combined with, refused by the
   // contract's own rule over what was read here. `limit` is the one asked for, before the cap of
@@ -729,8 +726,50 @@ function parseListQuery(request: FastifyRequest): {
     changedSince,
     minPrice,
     maxPrice,
+    priceBasis,
     ...(page !== undefined ? { page } : {}),
   };
+}
+
+/** The price bounds of a listing request, as `GET /catalog/products`, `/filters` and `/product-count` read them. */
+interface PriceRangeQuery {
+  minPrice?: number | undefined;
+  maxPrice?: number | undefined;
+  priceBasis?: PriceRangeBasisRequest | undefined;
+}
+
+/**
+ * Feature 086 — the range bounds. A non-numeric or negative bound is dropped
+ * rather than refused, which is what every other malformed parameter on this
+ * hand-parsed surface does; `minPrice > maxPrice` is the one the buyer is
+ * told about, because it is the one they typed on purpose. A `priceBasis` that
+ * is not one is refused too: dropping it would compare other prices than asked.
+ */
+function parsePriceRange(raw: Record<string, unknown>): PriceRangeQuery {
+  const parseBound = (value: unknown): number | undefined => {
+    if (typeof value !== 'string' || value.trim() === '') return undefined;
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 0 ? n : undefined;
+  };
+  const basis = priceRangeBasisRequestSchema.optional().safeParse(raw['priceBasis']);
+  if (!basis.success) {
+    const issue = `must be one of ${priceRangeBasisRequestSchema.options.join(', ')}`;
+    throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `priceBasis: ${issue}`, [{ path: 'priceBasis', issue }]);
+  }
+  return { minPrice: parseBound(raw['minPrice']), maxPrice: parseBound(raw['maxPrice']), priceBasis: basis.data };
+}
+
+/**
+ * FR-008 — a minimum above a maximum is a 400 naming both parameters, not an
+ * empty page. An empty page for a contradictory range is indistinguishable from
+ * an empty page for a genuine one.
+ */
+function assertPriceRange({ minPrice, maxPrice }: PriceRangeQuery): void {
+  if (minPrice === undefined || maxPrice === undefined || minPrice <= maxPrice) return;
+  throw new HttpError(400, ERROR_CODES.PRICE_RANGE_INVALID, 'The minimum price must not exceed the maximum price.', [
+    { path: 'minPrice', issue: 'must not exceed maxPrice' },
+    { path: 'maxPrice', issue: 'must not be below minPrice' },
+  ]);
 }
 
 /**

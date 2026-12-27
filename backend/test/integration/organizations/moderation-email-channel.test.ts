@@ -3,6 +3,7 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
 
 import { EmailDelivery, Organization } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { resetEmailContents } from '../../helpers/shared-rows.js';
 import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
@@ -52,6 +53,7 @@ describe('organizations — the approval and rejection e-mails follow the regist
   });
 
   afterAll(async () => {
+    await resetEmailContents(h.em()); // later files read the stored content (issue #3449)
     await teardownBackendServer(h);
   });
 
