@@ -138,6 +138,65 @@ describe('category.update — the custom-field merge', () => {
     expect(row.customFieldValues).toEqual({ note: 'mutated in place', extra: 1 });
   });
 
+  it('names the custom fields whose value changed, sorted, and never a value (issue #1972)', async () => {
+    const row = categoryRow({ customFieldValues: { note: 'S1972-OLD', kept: { a: 1, b: [2] }, gone: 'S1972-GONE' } });
+    const { ctx } = contextFor(row);
+    const outcome = await makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never },
+      {
+        categoryId: ID,
+        patch: {},
+        // The merge changes its copy in place, nested values included; the names still come out right.
+        customFields: async (current) => {
+          (current['kept'] as { b: number[] }).b = [2];
+          return { kept: { b: [2], a: 1 }, note: 'S1972-NEW', extra: 'S1972-ADDED', cleared: null };
+        },
+      },
+    ).run(ctx);
+    expect(outcome.before).not.toHaveProperty('changedCustomFields');
+    expect(outcome.after).toMatchObject({ changedCustomFields: ['extra', 'gone', 'note'] });
+    expect(JSON.stringify([outcome.before, outcome.after])).not.toContain('S1972');
+  });
+
+  it('names a nested value the merge changed in place (issue #1972)', async () => {
+    const row = categoryRow({ customFieldValues: { tags: ['a'] } });
+    const { ctx } = contextFor(row);
+    const outcome = await makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never },
+      {
+        categoryId: ID,
+        patch: {},
+        customFields: async (current) => {
+          (current['tags'] as string[]).push('b');
+          return current;
+        },
+      },
+    ).run(ctx);
+    expect(outcome.after).toMatchObject({ changedCustomFields: ['tags'] });
+  });
+
+  it('names no custom field when none changed, or when the write carries none (issue #1972)', async () => {
+    const deps = { linkableAssets: () => ({}) as never };
+    const same = await makeUpdateCategoryCommand(deps, { categoryId: ID, patch: {}, customFields: async (c) => ({ ...c }) }).run(
+      contextFor(categoryRow()).ctx,
+    );
+    expect(same.after).not.toHaveProperty('changedCustomFields');
+    const other = await makeUpdateCategoryCommand(deps, { categoryId: ID, patch: { sortOrder: 4 } }).run(contextFor(categoryRow()).ctx);
+    expect(other.after).not.toHaveProperty('changedCustomFields');
+  });
+
+  it('names the custom fields beside a key write too (issue #1972)', async () => {
+    const outcome = await makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never, urlKeys: fakeWriter({ effects: { changed: true, keysChanged: true } }) },
+      {
+        categoryId: ID,
+        patch: { channelUrlKeys: [{ channelId: WEB, languageCode: null, key: 'bolts-web' }] },
+        customFields: async (current) => ({ ...current, note: 'new' }),
+      },
+    ).run(contextFor(categoryRow()).ctx);
+    expect(outcome.after).toMatchObject({ changedFields: ['urlKeys'], changedCustomFields: ['note'] });
+  });
+
   it('takes the category-tree lock before it reads anything when it moves a category under a parent (issue #1999)', async () => {
     const calls: string[] = [];
     const parent = categoryRow({ id: '00000000-0000-4000-8000-0000000c0002' });
