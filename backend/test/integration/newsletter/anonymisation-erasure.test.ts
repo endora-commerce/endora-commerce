@@ -48,6 +48,7 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
     const deps: NewsletterMaintenanceJobDeps = {
       isPresent: () => effectiveState.isPresent('newsletter'),
       erasure: h.container.resolve('newsletterErasureService') as NewsletterMaintenanceJobDeps['erasure'],
+      cleanup: h.container.resolve('newsletterConfirmationSendCleanupService') as NewsletterMaintenanceJobDeps['cleanup'],
       log: { warn: () => undefined },
     };
     return runWithoutTenantContext(() => runNewsletterMaintenanceJob(deps));

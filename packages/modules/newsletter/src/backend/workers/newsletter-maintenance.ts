@@ -8,12 +8,11 @@ import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/plat
  *
  * **BullMQ is the clock and nothing more.** One module-wide Job Scheduler fires
  * once a day and its job carries no data: what is due is read from the tables
- * on every tick, so a flushed Redis loses a tick and never an erasure. The one
- * pass is the **erasure reconciliation**: the subscribers of customer accounts
- * that were anonymised — or no longer resolve — while the event subscriber
- * could not hear it, because the newsletter was off (FR-029). It is
- * idempotent, so two worker processes ticking at once cost a little work and
- * change nothing.
+ * on every tick, so a flushed Redis loses a tick and never an erasure. The
+ * erasure reconciliation catches subscribers of customer accounts that were
+ * anonymised — or no longer resolve — while the newsletter was off (FR-029).
+ * Send-time cleanup is a separate pass, so neither pass depends on the other's
+ * work. Both are idempotent across worker processes.
  */
 
 export const NEWSLETTER_MAINTENANCE_QUEUE = 'newsletter.maintenance';
@@ -23,49 +22,57 @@ export const NEWSLETTER_MAINTENANCE_EVERY_MS = 24 * 60 * 60_000;
 
 export const NEWSLETTER_ERASURE_SCOPE_REASON =
   'newsletter: erase the subscribers of anonymised customer accounts';
+export const NEWSLETTER_SEND_CLEANUP_SCOPE_REASON = 'newsletter: clear expired confirmation send times';
 
 export type NewsletterMaintenanceJobData = Record<string, never>;
+
+interface NewsletterMaintenancePass {
+  /** A yes-or-no probe outside any scope. */
+  hasWork(): Promise<boolean>;
+  /** One pass inside its own system scope. */
+  reconcile(): Promise<unknown>;
+}
 
 export interface NewsletterMaintenanceJobDeps {
   /** Whether this module is present — the platform's one answer, on both axes. */
   readonly isPresent: () => boolean;
-  readonly erasure: {
-    /** Whether the reconciliation could find anything — yes or no, outside any scope. */
-    hasWork(): Promise<boolean>;
-    /** One reconciliation pass, inside the system scope the tick enters. */
-    reconcile(): Promise<unknown>;
-  };
+  readonly erasure: NewsletterMaintenancePass;
+  readonly cleanup: NewsletterMaintenancePass;
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
 
 /**
- * One tick. **Presence first** (Constitution XVII — a module that is off asks
- * its tables nothing; the pass is state-based, so the first tick after the
- * return finds what accumulated), then the probe outside any scope — a question
- * that cannot be answered counts as yes — and only then the system scope, whose
- * entry writes the `tenant.escape_hatch` audit row: an idle installation writes
- * none. A failed pass is logged and not re-thrown (the next tick is the retry);
- * a module switched off underneath it is the exception.
+ * One tick. Presence is checked before each pass (Constitution XVII), then its
+ * probe outside any scope; an unanswerable probe counts as work. Only work
+ * enters the pass's system scope, so an idle installation writes no
+ * `tenant.escape_hatch` audit row. A failed pass is logged for the next tick
+ * to retry, except when a module is switched off underneath it.
  */
 export async function runNewsletterMaintenanceJob(deps: NewsletterMaintenanceJobDeps): Promise<void> {
-  if (!deps.isPresent()) return;
-  let hasWork = true;
-  try {
-    hasWork = await deps.erasure.hasWork();
-  } catch (error) {
-    rethrowIfModuleDisabled(error);
-    hasWork = true;
-  }
-  if (!hasWork) return;
-  try {
-    // There is no request behind a tick, and the pass is platform-wide by design.
-    await enterSystemScope(NEWSLETTER_ERASURE_SCOPE_REASON, () => deps.erasure.reconcile());
-  } catch (error) {
-    rethrowIfModuleDisabled(error);
-    deps.log.warn(
-      { pass: NEWSLETTER_ERASURE_SCOPE_REASON, error: error instanceof Error ? error.message : String(error) },
-      'newsletter: a maintenance pass failed; the next tick retries',
-    );
+  const passes = [
+    { service: deps.erasure, reason: NEWSLETTER_ERASURE_SCOPE_REASON },
+    { service: deps.cleanup, reason: NEWSLETTER_SEND_CLEANUP_SCOPE_REASON },
+  ];
+  for (const { service, reason } of passes) {
+    if (!deps.isPresent()) return;
+    let hasWork = true;
+    try {
+      hasWork = await service.hasWork();
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      hasWork = true;
+    }
+    if (!hasWork) continue;
+    try {
+      // There is no request behind a tick, and each pass is platform-wide by design.
+      await enterSystemScope(reason, () => service.reconcile());
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      deps.log.warn(
+        { pass: reason, error: error instanceof Error ? error.message : String(error) },
+        'newsletter: a maintenance pass failed; the next tick retries',
+      );
+    }
   }
 }
 

@@ -57,7 +57,7 @@ function erasure(hasWork: () => Promise<boolean> = async () => true) {
 }
 
 function deps(overrides: Partial<NewsletterMaintenanceJobDeps> = {}): NewsletterMaintenanceJobDeps {
-  return { isPresent: () => true, erasure: erasure().value, log: { warn: vi.fn() }, ...overrides };
+  return { isPresent: () => true, erasure: erasure().value, cleanup: erasure().value, log: { warn: vi.fn() }, ...overrides };
 }
 
 describe('the newsletter.maintenance worker (R-10)', () => {
@@ -76,11 +76,34 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     expect(pass.reconcile).not.toHaveBeenCalled();
   });
 
-  it('probes outside any scope and enters no scope when there is no work', async () => {
+  it('runs send-time cleanup in system scope even when erasure has no work', async () => {
     const pass = erasure(async () => false);
-    await runNewsletterMaintenanceJob(deps({ erasure: pass.value }));
+    const cleanup = erasure(async () => true);
+    await runNewsletterMaintenanceJob({ ...deps({ erasure: pass.value }), cleanup: cleanup.value });
     expect(pass.probeScopes).toEqual([undefined]);
+    expect(cleanup.probeScopes).toEqual([undefined]);
     expect(pass.reconcile).not.toHaveBeenCalled();
+    expect(cleanup.runScopes).toEqual([{ kind: 'system', mode: 'system' }]);
+  });
+
+  it('enters no scope when neither pass has work', async () => {
+    const pass = erasure(async () => false);
+    const cleanup = erasure(async () => false);
+    await runNewsletterMaintenanceJob({ ...deps({ erasure: pass.value }), cleanup: cleanup.value });
+    expect(pass.probeScopes).toEqual([undefined]);
+    expect(cleanup.probeScopes).toEqual([undefined]);
+    expect(pass.reconcile).not.toHaveBeenCalled();
+    expect(cleanup.reconcile).not.toHaveBeenCalled();
+  });
+
+  it('probes neither pass while the newsletter is off', async () => {
+    const pass = erasure();
+    const cleanup = erasure();
+    await runNewsletterMaintenanceJob({ ...deps({ isPresent: () => false, erasure: pass.value }), cleanup: cleanup.value });
+    expect(pass.probe).not.toHaveBeenCalled();
+    expect(cleanup.probe).not.toHaveBeenCalled();
+    expect(pass.reconcile).not.toHaveBeenCalled();
+    expect(cleanup.reconcile).not.toHaveBeenCalled();
   });
 
   it('reconciles inside the system scope when there is work, and counts an unanswerable probe as work', async () => {
@@ -124,8 +147,9 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     const attach = vi.fn();
     const closers: Array<() => Promise<void>> = [];
     const pass = erasure();
+    const cleanup = erasure();
     const started = await startNewsletterMaintenance({
-      deps: deps({ erasure: pass.value }),
+      deps: deps({ erasure: pass.value, cleanup: cleanup.value }),
       processRunsWorkers: true,
       moduleQueueRedis: {} as never,
       attach,
@@ -146,6 +170,7 @@ describe('the newsletter.maintenance worker (R-10)', () => {
 
     await bull.workers[0]!.processor();
     expect(pass.reconcile).toHaveBeenCalledTimes(1);
+    expect(cleanup.reconcile).toHaveBeenCalledTimes(1);
 
     await closers[0]!();
     expect(bull.queues[0]!.close).toHaveBeenCalledTimes(1);

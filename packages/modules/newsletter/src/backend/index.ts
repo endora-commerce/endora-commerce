@@ -48,6 +48,7 @@ import { NewsletterTag } from './entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberOrganizationMergeParticipant, type NewsletterSubscriberMergeParticipantDeps } from './merge/organization-merge-participant.js';
 import { NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION } from './commands/erase-subscribers-for-account.command.js';
 import { NewsletterErasureService } from './services/erasure.service.js';
+import { NewsletterConfirmationSendCleanupService } from './services/confirmation-send-cleanup.service.js';
 import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js';
 
 /**
@@ -119,6 +120,7 @@ export interface NewsletterCradle {
    * account: from the anonymisation event, and from the daily reconciliation.
    */
   readonly newsletterErasureService: NewsletterErasureService;
+  readonly newsletterConfirmationSendCleanupService: NewsletterConfirmationSendCleanupService;
   /**
    * The key confirmation and unsubscribe links are signed with. The platform's
    * own registration — `NEWSLETTER_TOKEN_SECRET`, falling back to the session
@@ -218,6 +220,13 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             erasure,
           }),
+      )
+      .singleton(),
+
+    newsletterConfirmationSendCleanupService: ctx
+      .asFunction(
+        ({ emFactory, commandBus }: NewsletterCradle) =>
+          new NewsletterConfirmationSendCleanupService({ emFactory, commandBus }),
       )
       .singleton(),
 
@@ -388,6 +397,7 @@ export function registerModule(ctx: ModuleContext): void {
       deps: {
         isPresent: () => effectiveState.isPresent('newsletter'),
         erasure: cradle.newsletterErasureService,
+        cleanup: cradle.newsletterConfirmationSendCleanupService,
         log: ctx.log,
       },
       processRunsWorkers: cradle.processRunsWorkers,
