@@ -92,6 +92,20 @@ describe('GET /api/v1/admin/newsletter/subscribers?customerAccountId', () => {
       expect(before.owned.map((item) => item.id)).toEqual([owned]);
       expect(before.sameAddress).toBeNull();
 
+      // Another account has verified the address since: it is no longer this one's to end (issue #3413).
+      const holder = em.create(CustomerAccount, {
+        organizationId: shared.organizationId,
+        organizationRoleId: shared.organizationRoleId,
+        email: `${marker}-owned@example.com`,
+        emailVerifiedAt: new Date(),
+        passwordHash: 'x'.repeat(60),
+        firstName: 'New',
+        lastName: 'Holder',
+      });
+      await em.persist(holder).flush();
+      expect(await read()).toEqual({ owned: [], sameAddress: null });
+      await em.remove(holder).flush();
+
       await setAddress(`${marker}-ownerless@example.com`, email);
       const after = await read();
       expect(after.sameAddress?.id).toBe(ownerless);

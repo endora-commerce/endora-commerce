@@ -85,8 +85,8 @@ invoices. It does not show the buyer's delivery address, note or comments, and y
 reorder or return such an order — that stays with the buyer. Orders stay listed after a link is
 revoked.
 
-If the link asks for it, members with this permission also receive an e-mail when such an order is
-placed or cancelled.
+Members with this permission also receive the e-mail with the invoice, if the store sends invoices
+by e-mail, and, if the link asks for it, an e-mail when such an order is placed or cancelled.
 
 ### Requests and invitations
 

@@ -147,6 +147,89 @@ not found; write no `x-default` link then. The sitemap leaves it out in the same
 the product detail, grouped and bundle children and product-link tiles is the effective key at the
 request's channel and language.
 
+### Blocks keep the product {#blocks-keep-the-product}
+
+Page Builder pages and e-mail templates store a product by its Global key. When that key changes —
+in the editor, through the API, by an import or by an integration — the catalog records the earlier
+one, in the same transaction, whether `seo` is on or off. The product blocks and the editors'
+product pickers keep finding the product by it.
+
+- An earlier key is **not an address** by itself: what `/p/<earlier key>` answers is described above
+  and does not change.
+- A key that a product has now always wins. When another product takes an earlier key, or the product
+  takes its own back, the record goes, and the key means the product that has it.
+- Deleting a product removes its earlier keys; a block that names one then shows what it shows for a
+  missing product.
+- Only the Global key is recorded. Blocks never store a Channel or Channel × language key.
+- Changes made before the upgrade to 0.118.0 are covered where the audit log holds them; see
+  [Keys changed before the upgrade](#keys-changed-before-the-upgrade).
+
+For a slug a document stored, `GET /api/v1/catalog/products/:idOrSlug?formerSlug=accept` also finds
+the product by an earlier key when no product has that key now. The answer is the product as it is
+now, or the refusal its present key gives: `404` for a product the caller may not see, `410` for an
+archived one. `accept` is the only value; without
+the parameter the read answers as before. `GET /api/v1/admin/catalog/products?slugs=a,b` lists exactly
+the products of at most 50 stored slugs, by the key they have or an earlier one; each row that has
+earlier keys then carries them in `formerSlugs`.
+
+### Keys changed before the upgrade {#keys-changed-before-the-upgrade}
+
+The upgrade to 0.118.0 fills the records of products and categories once, from the audit log, which
+holds the Global key before and after a change made in the editor, through the API or by an
+integration, and for products also by an import. Where several products, or several categories, had
+one key, the last of them counts. The upgrade prints how many keys it took for each. It cannot know:
+
+- category keys changed by a **categories file**: the audit log holds only a count of its rows;
+- changes whose entries were removed from the audit log.
+
+In the Page Builder, the field of such a block shows the bare old key where the name should be.
+Choose the product or the category again there; or, if many blocks name the same old key and nothing
+else has it, set the Global key back to it, save, and then set the new key again. The second change
+records the old key, and all of those blocks find it.
+
+## Two products at one address {#two-products-at-one-address}
+
+A sales channel has one page per address, but it can hold two products with the same key: one has it
+as its Channel or Channel × language key, the other as its Global key and was assigned to the channel
+later. The page then opens the product whose key was set for the channel. The other product stays in
+the listings, and its link opens the wrong product.
+
+This read-only query lists the cases:
+
+```sql
+select c.code as channel,
+       k.key,
+       a.sku as opens_sku,
+       b.sku as hidden_sku,
+       k.language_code as language_of_the_key
+  from product_url_keys k
+  join products a on a.id = k.product_id and a.deleted_at is null
+  join sales_channels c on c.id = k.sales_channel_id
+  join sales_channel_products ma on ma.product_id = a.id and ma.sales_channel_id = c.id
+  join products b on b.slug = k.key and b.id <> a.id and b.deleted_at is null
+  join sales_channel_products mb on mb.product_id = b.id and mb.sales_channel_id = c.id
+ where exists (
+         select 1
+           from (select c.default_language as code
+                 union
+                 select * from json_array_elements_text(c.languages::json)) l
+          where not exists (select 1 from product_url_keys bk
+                             where bk.product_id = b.id and bk.sales_channel_id = c.id
+                               and (bk.language_code is null or lower(bk.language_code) = lower(l.code)))
+            and (lower(k.language_code) = lower(l.code)
+                 or (k.language_code is null
+                     and not exists (select 1 from product_url_keys ak
+                                      where ak.product_id = a.id and ak.sales_channel_id = c.id
+                                        and lower(ak.language_code) = lower(l.code)))))
+ order by c.code, k.key;
+```
+
+- `opens_sku` is the product whose key was set for the channel, and `hidden_sku` is the one that has
+  no page of its own there.
+- `language_of_the_key` is empty for a Channel key.
+
+To repair a case, give the hidden product its own URL key on that channel. No key is changed for you.
+
 ## Errors
 
 | Code | Status | When |
@@ -428,11 +511,8 @@ editors' category pickers keep finding the category by it.
 - Deleting a category removes its earlier keys; a block that names one then shows what it shows for
   a missing category.
 - Only the Global key is recorded. Blocks never store a Channel or Channel × language key.
-- Changes made **before the upgrade to 0.118.0** are not covered: nothing recorded those keys. In
-  the Page Builder, the category field of such a block shows the bare old key where the category's
-  name should be. Choose the category again there; or, if many blocks name the same old key and no
-  other category has it, set the category's Global key back to it, save, and then set the new key
-  again. The second change records the old key, and all of those blocks find the category.
+- Changes made before the upgrade to 0.118.0 are covered where the audit log holds them, which leaves
+  out a categories file; see [Keys changed before the upgrade](#keys-changed-before-the-upgrade).
 
 ### A new key at a redirect rule's address {#a-new-key-at-a-redirect-rules-address}
 

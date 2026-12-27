@@ -102,6 +102,8 @@ describe('newsletter automation enrolment (issue #1833)', () => {
       enqueueStep: async (runId, stepIndex, delayMs) => {
         enqueued.push({ runId, stepIndex, delayMs });
       },
+      enqueueResume: async () => undefined,
+      requeueStep: async () => undefined,
     });
   });
   afterEach(async () => {

@@ -465,7 +465,8 @@ pnpm run build && pnpm run start
 ```
 
 `start` serwuje to, co zbudowało `build`, na porcie `PORT` z pliku `.env` sklepu; jeśli sklep nie
-został zbudowany, mówi, żeby uruchomić `pnpm run build`.
+został zbudowany, mówi, żeby uruchomić `pnpm run build`. Tak jak `build` czyta też `.env.local`,
+którego wartości wygrywają z `.env`: usuń stary `.env.local`, którego już nie chcesz używać.
 
 **Dodanie sklepu później.** Sklep i instancja muszą mieć jeden wspólny sekret,
 `REVALIDATE_SECRET` — klucz, którym backend prosi sklep o odświeżenie strony z cache. Gdy

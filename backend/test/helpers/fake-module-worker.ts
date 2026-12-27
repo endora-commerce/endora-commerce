@@ -48,6 +48,11 @@ export interface FakeModuleWorkerOptions {
    * running. It is what lets a test put two presence flips inside one pause.
    */
   readonly pauseSettles?: () => Promise<void>;
+  /**
+   * The same for `resume()`, which BullMQ 6 made a Promise: the flag clears at
+   * once and the call settles when this promise does.
+   */
+  readonly resumeSettles?: () => Promise<void>;
 }
 
 export function makeFakeModuleWorker(options: FakeModuleWorkerOptions = {}): FakeModuleWorker {
@@ -69,9 +74,10 @@ export function makeFakeModuleWorker(options: FakeModuleWorkerOptions = {}): Fak
       state.paused = true;
       if (options.pauseSettles) await options.pauseSettles();
     },
-    resume: (): void => {
+    resume: async (): Promise<void> => {
       state.resumeCalls += 1;
       state.paused = false;
+      if (options.resumeSettles) await options.resumeSettles();
     },
     isPaused: (): boolean => state.paused,
     rateLimit: async (expireTimeMs: number): Promise<void> => {

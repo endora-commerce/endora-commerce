@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderDirectives } from './directive-engine.js';
+import { renderDirectives, strayDirectives } from './directive-engine.js';
 
 describe('renderDirectives', () => {
   it('substitutes nested var paths', () => {
@@ -43,5 +43,23 @@ describe('renderDirectives', () => {
 
   it('skips a for over a non-array', () => {
     expect(renderDirectives('{{for x in y}}Z{{/for}}', { y: 'nope' })).toBe('');
+  });
+});
+
+describe('strayDirectives (issue #3179)', () => {
+  it('names what is sent as it stands, once, and none of the directives', () => {
+    expect(
+      strayDirectives([
+        'Hello {{subscriber.email}} and {{var subscriber.email}}',
+        {
+          root: { props: {} },
+          content: [
+            { type: 'transactional_emails.EmailText', props: { text: '{{if a}}{{ subscriber.email }}{{/if}} {{subscriber.email}}' } },
+            { type: 'transactional_emails.EmailRichText', props: { html: '<p>{{name}}</p>', content: { type: 'doc', text: '{{old}}' } } },
+          ],
+        },
+      ]),
+    ).toEqual(['{{subscriber.email}}', '{{ subscriber.email }}', '{{name}}']);
+    expect(strayDirectives({ content: '{{for item in items}}{{var item.name}}{{/for}} {single}' })).toEqual([]);
   });
 });

@@ -952,6 +952,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'every channel. It was `400 VALIDATION_FAILED` reading "The channel set was refused. A base ' +
       'book is channel-independent and has no channel set."',
   },
+  PRICE_BOOK_SAVED_VIEW_NAME_TAKEN: {
+    to: 'price_lists',
+    reason:
+      'Minted with saved views on the price-book list (issue #408): a saved view of the list named as one ' +
+      'its owner already has, case-insensitively. One raise site, `PriceBookListViewService`.',
+  },
   PRECEDENCE_CHANGE_UNAVAILABLE: {
     to: 'price_lists',
     reason:
@@ -1440,8 +1446,8 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     to: 'product_feeds',
     reason:
       'Minted by issue #3271 for a feed schedule that can never run: a field out of range, a ' +
-      'step below 1, a reversed range, a day no chosen month has, or not five numeric fields ' +
-      '(`details.code`). It was `VALIDATION_FAILED` with an English literal the envelope never ' +
+      'step below 1, a reversed range, a value named twice in one field (issue #2950), a day no ' +
+      'chosen month has, or not five numeric fields (`details.code`). It was `VALIDATION_FAILED` with an English literal the envelope never ' +
       'replaces; the sentence has to name the field that is wrong, in the reader\'s language. ' +
       'The raise sites are the module\'s admin routes and `product-feed.service.ts`.',
   },
@@ -1843,6 +1849,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'its message, which the envelope leaves untouched for that code, so a client could not ' +
       'tell it from a malformed request and the buyer read an identifier. The noun is the cart ' +
       'line and the one raise site is `carts`\' `CartService.addItem`.',
+  },
+  CART_PRODUCT_COMPOSITE: {
+    to: 'carts',
+    reason:
+      'Minted by issue #3376 for a cart line that names a bundle or a grouped set without the ' +
+      'products it consists of. Such a line used to be stored at the price of the set, and the ' +
+      'order did not say what to ship. The noun is the cart line and the one raise site is ' +
+      '`carts`\' `CartService`.',
   },
   CART_QUANTITY_INVALID: {
     to: 'carts',

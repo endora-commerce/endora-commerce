@@ -1,79 +1,104 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { CartApprovalService } from './cart-approval-service.js';
-import type { CartAuditService } from './cart-audit-service.js';
 import type { Cart, CartApprovalStatus } from '../entities/cart.entity.js';
 
 /**
- * Issue #649 — the re-arm of a buyer's content change is staged on the
- * caller's entity manager and flushes nothing, so the change, the transition
- * and its audit row are written by one flush: one transaction. The HTTP
- * behaviour is `backend/test/integration/carts/cart-approval-pending-edit.test.ts`.
+ * Issues #649 and #2474 — a change of what a cart holds that has no Command of
+ * its own (a coupon, the payer, a seeded basket, a refreshed price) moves a cart
+ * in approval back one step. The Command makes the change and the transition on
+ * its own transaction, on the cart it locked; a cart outside approval is written
+ * on the caller's manager and runs no Command. The HTTP behaviour is
+ * `backend/test/integration/carts/cart-approval-pending-edit.test.ts`.
  */
 
-function harness(approvalStatus: CartApprovalStatus) {
-  const recordWithin = vi.fn();
-  const emFactory = vi.fn();
+/** `stored` is the status the Command finds under its lock; `read` the one the caller holds. */
+function harness(read: CartApprovalStatus, stored: CartApprovalStatus = read) {
+  const history: Array<Record<string, unknown>> = [];
+  const row = (approvalStatus: CartApprovalStatus) =>
+    ({ id: 'cart-1', approvalStatus, submittedForApprovalAt: new Date('2026-11-01T00:00:00Z') }) as unknown as Cart;
+  const cart = row(read);
+  const locked = row(stored);
+  const tx = {
+    findOne: vi.fn(async () => locked),
+    create: (_entity: unknown, data: Record<string, unknown>) => data,
+    persist: (data: Record<string, unknown>) => void history.push(data),
+  } as unknown as EntityManager;
+  const outcomes: Array<{ action: string; skipAudit?: boolean; before?: unknown; after?: unknown }> = [];
+  const run = vi.fn(async (command: Command<unknown>) => {
+    const { result, ...entry } = await command.run({ em: tx } as unknown as CommandContext);
+    outcomes.push({ action: command.action, ...entry });
+    return result;
+  });
   const service = new CartApprovalService(
-    emFactory as unknown as () => EntityManager,
-    { recordWithin } as unknown as CartAuditService,
-    ...([{}, {}, {}, {}, {}, {}] as unknown as [never, never, never, never, never, never]),
+    ...([vi.fn(), {}, {}, {}, {}, {}, {}, { run }] as unknown as ConstructorParameters<typeof CartApprovalService>),
   );
   const em = { flush: vi.fn(), persist: vi.fn() } as unknown as EntityManager;
-  const cart = {
-    id: 'cart-1',
-    approvalStatus,
-    submittedForApprovalAt: new Date('2026-11-01T00:00:00Z'),
-  } as unknown as Cart;
-  return { service, em, cart, recordWithin, emFactory };
+  const write = vi.fn((_em: EntityManager, target: Cart) => {
+    target.appliedPromotionCode = 'SPRING';
+  });
+  return { service, em, tx, cart, locked, write, run, history, outcomes };
 }
 
-describe('CartApprovalService.reArmWithin', () => {
-  it('returns a pending cart to not_required, on the caller manager, without flushing', () => {
-    const { service, em, cart, recordWithin, emFactory } = harness('pending');
-    service.reArmWithin(em, cart, { customerAccountId: 'buyer-1' });
+describe('CartApprovalService.writeContents', () => {
+  it.each([
+    ['pending', 'not_required'],
+    ['approved', 'pending'],
+  ] as const)('a cart %s goes to %s, with the change, on the Command manager', async (from, to) => {
+    const h = harness(from);
+    const written = await h.service.writeContents(h.em, h.cart, 'buyer-1', h.write);
 
-    expect(cart.approvalStatus).toBe('not_required');
-    expect(cart.submittedForApprovalAt).toBeNull();
-    expect(recordWithin).toHaveBeenCalledWith(em, [
-      {
+    expect(written).toBe(h.locked);
+    expect(h.write).toHaveBeenCalledExactlyOnceWith(h.tx, h.locked);
+    expect(written).toMatchObject({ approvalStatus: to, appliedPromotionCode: 'SPRING' });
+    expect(h.history).toEqual([
+      expect.objectContaining({
         cartId: 'cart-1',
         actorType: 'customer',
         actorId: 'buyer-1',
         action: 'approval_resubmission_required',
-        fromState: 'pending',
-        toState: 'not_required',
-      },
+        fromState: from,
+        toState: to,
+      }),
     ]);
-    expect(em.flush).not.toHaveBeenCalled();
-    expect(emFactory).not.toHaveBeenCalled();
+    expect(h.outcomes).toEqual([
+      { action: 'cart.approval_resubmission_required', before: { state: from }, after: { state: to } },
+    ]);
+    // The caller's manager writes nothing: a second transaction could keep half of it.
+    expect(h.em.flush).not.toHaveBeenCalled();
+    expect(h.cart).toMatchObject({ approvalStatus: from });
   });
 
-  it('sends an approved cart back to pending, on the caller manager, without flushing', () => {
-    const { service, em, cart, recordWithin, emFactory } = harness('approved');
-    service.reArmWithin(em, cart, { customerAccountId: 'buyer-1' });
+  it.each(['not_required', 'rejected_by_org_admin'] as const)(
+    'a cart %s is written on the caller manager in one flush, with no Command',
+    async (status) => {
+      const h = harness(status);
+      const written = await h.service.writeContents(h.em, h.cart, 'buyer-1', h.write);
+      expect(written).toBe(h.cart);
+      expect(h.write).toHaveBeenCalledExactlyOnceWith(h.em, h.cart);
+      expect(written.approvalStatus).toBe(status);
+      expect(h.run).not.toHaveBeenCalled();
+      expect(h.em.flush).toHaveBeenCalledTimes(1);
+    },
+  );
 
-    expect(cart.approvalStatus).toBe('pending');
-    expect(cart.submittedForApprovalAt).toBeInstanceOf(Date);
-    expect(recordWithin).toHaveBeenCalledWith(em, [
-      expect.objectContaining({ fromState: 'approved', toState: 'pending' }),
-    ]);
-    expect(em.flush).not.toHaveBeenCalled();
-    expect(emFactory).not.toHaveBeenCalled();
+  it('a cart that left approval meanwhile is written and records nothing', async () => {
+    const h = harness('pending', 'not_required');
+    const written = await h.service.writeContents(h.em, h.cart, 'buyer-1', h.write);
+    expect(written).toMatchObject({ approvalStatus: 'not_required', appliedPromotionCode: 'SPRING' });
+    expect(h.history).toEqual([]);
+    expect(h.outcomes).toEqual([{ action: 'cart.approval_resubmission_required', skipAudit: true }]);
   });
 
-  it('leaves a cart outside approval alone, and is idempotent within one unit of work', () => {
-    for (const status of ['not_required', 'rejected_by_org_admin'] as const) {
-      const { service, em, cart, recordWithin } = harness(status);
-      service.reArmWithin(em, cart, { customerAccountId: 'buyer-1' });
-      expect(cart.approvalStatus).toBe(status);
-      expect(recordWithin).not.toHaveBeenCalled();
-    }
-
-    const { service, em, cart, recordWithin } = harness('pending');
-    service.reArmWithin(em, cart, { customerAccountId: 'buyer-1' });
-    service.reArmWithin(em, cart, { customerAccountId: 'buyer-1' });
-    expect(cart.approvalStatus).toBe('not_required');
-    expect(recordWithin).toHaveBeenCalledTimes(1);
+  it('a change that fails moves no approval and records nothing', async () => {
+    const h = harness('approved');
+    h.write.mockImplementation(() => {
+      throw new Error('refused');
+    });
+    await expect(h.service.writeContents(h.em, h.cart, 'buyer-1', h.write)).rejects.toThrow('refused');
+    expect(h.locked.approvalStatus).toBe('approved');
+    expect(h.history).toEqual([]);
+    expect(h.em.flush).not.toHaveBeenCalled();
   });
 });

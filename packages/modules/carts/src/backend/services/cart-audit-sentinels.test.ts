@@ -22,7 +22,6 @@ import { makeCartMergeReassignCommand } from '../commands/cart-merge-reassign.co
 import { Cart } from '../entities/cart.entity.js';
 import {
   CART_AUDIT_ACTIONS,
-  CART_AUDIT_ACTOR_TYPES,
   CartAuditEntry,
   type CartAuditAction,
 } from '../entities/cart-audit-entry.entity.js';
@@ -91,12 +90,11 @@ describe('carts audit state carries names, never values (#470)', () => {
 
     service.recordWithin(
       em,
-      CART_AUDIT_ACTIONS.map((action, index) => {
+      CART_AUDIT_ACTIONS.map((action) => {
         const [fromState, toState] = STATES[action];
         return {
           cartId,
-          actorType: CART_AUDIT_ACTOR_TYPES[index % CART_AUDIT_ACTOR_TYPES.length]!,
-          actorId: CUSTOMER,
+          actorType: 'system' as const,
           action,
           fromState,
           toState,

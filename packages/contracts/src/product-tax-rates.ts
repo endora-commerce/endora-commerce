@@ -70,17 +70,47 @@ export type ProductTaxRateResolver = (input: {
  * database and a switched-off owner, and a rate invented for either would be a
  * VAT figure no rule supports. The caller decides what a failure means.
  */
-export function createProductTaxRateResolver(ports: {
+export function createProductTaxRateResolver(ports: ProductTaxRatePorts): ProductTaxRateResolver {
+  const buyerRates = createBuyerTaxRateReader(ports);
+  return ({ organizationId, productTypes }) => buyerRates(organizationId)(productTypes);
+}
+
+export interface ProductTaxRatePorts {
   taxProfiles: OrganizationTaxProfilePort;
   taxes: TaxServicePort;
-}): ProductTaxRateResolver {
-  return async ({ organizationId, productTypes }) => {
-    if (productTypes.length === 0) return new Map();
-    const profile = organizationId ? await ports.taxProfiles.taxProfileOf(organizationId) : null;
-    return taxRatesByProductType(
-      { vatStatus: profile?.vatStatus ?? 'vat_payer', country: profile?.country ?? null },
-      productTypes,
-      createProductTypeRateReader(ports.taxes),
-    );
+}
+
+/** Names the buyer once and answers the rates of any number of product lists for them. */
+export type BuyerTaxRateReader = (
+  organizationId: string | null,
+) => (productTypes: readonly ProductType[]) => Promise<Map<ProductType, number>>;
+
+/**
+ * {@link createProductTaxRateResolver}'s rule for a request that asks more than
+ * once: a product page answers the product, its links and the lines of a set
+ * (issue #3195). The reader of one buyer reads the tax profile once and each
+ * product class once, whatever is asked of it. It keeps its answers, a failure
+ * included, so take a new one per request.
+ */
+export function createBuyerTaxRateReader(ports: ProductTaxRatePorts): BuyerTaxRateReader {
+  const readRate = createProductTypeRateReader(ports.taxes);
+  return (organizationId) => {
+    let profile: ReturnType<OrganizationTaxProfilePort['taxProfileOf']> | undefined;
+    const rates = new Map<string, Promise<number>>();
+    const rateOf: typeof readRate = (input) => {
+      const known = rates.get(input.productType) ?? readRate(input);
+      rates.set(input.productType, known);
+      return known;
+    };
+    return async (productTypes) => {
+      if (productTypes.length === 0) return new Map();
+      if (organizationId) profile ??= ports.taxProfiles.taxProfileOf(organizationId);
+      const buyer = await profile;
+      return taxRatesByProductType(
+        { vatStatus: buyer?.vatStatus ?? 'vat_payer', country: buyer?.country ?? null },
+        productTypes,
+        rateOf,
+      );
+    };
   };
 }

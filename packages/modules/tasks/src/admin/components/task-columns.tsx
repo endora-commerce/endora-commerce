@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { TaskSummary } from '@endora-commerce/contracts';
+import type { TaskListSort, TaskSummary } from '@endora-commerce/contracts';
 import { TagChips, type ResponsiveColumn } from '@endora-commerce/admin-kit/components';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { calendarDateLabel, NO_VALUE } from '../lib/labels.js';
@@ -34,6 +34,7 @@ export function useTaskColumns(): ResponsiveColumn<TaskSummary>[] {
     {
       id: 'number',
       header: t('list.col.number'),
+      sortKey: 'number' satisfies TaskListSort,
       primary: true,
       render: (row) => (
         // `whitespace-nowrap`: the number would otherwise break at its hyphen (T095).
@@ -48,6 +49,7 @@ export function useTaskColumns(): ResponsiveColumn<TaskSummary>[] {
     {
       id: 'title',
       header: t('list.col.title'),
+      sortKey: 'title' satisfies TaskListSort,
       primary: true,
       // Draft, private and sub-task markers beside the title (T092).
       render: (row) => (
@@ -60,11 +62,13 @@ export function useTaskColumns(): ResponsiveColumn<TaskSummary>[] {
     {
       id: 'status',
       header: t('list.col.status'),
+      sortKey: 'status' satisfies TaskListSort,
       render: (row) => <StatusBadge status={row.status} />,
     },
     {
       id: 'due',
       header: t('list.col.due'),
+      sortKey: 'due' satisfies TaskListSort,
       render: (row) => <DueCell task={row} />,
     },
     {
@@ -80,6 +84,7 @@ export function useTaskColumns(): ResponsiveColumn<TaskSummary>[] {
     {
       id: 'priority',
       header: t('list.col.priority'),
+      sortKey: 'priority' satisfies TaskListSort,
       hideOnMobile: true,
       render: (row) =>
         row.priority ? (

@@ -244,6 +244,14 @@ export const manifest = defineModuleManifest({
       reason:
         'InvoiceService.issue issues, straight after an order\'s first VAT invoice, the corrective invoices of the complaints settled before it (issue #2754), through the returns module.',
     },
+    {
+      moduleId: 'related_payers',
+      name: 'paidOrderRecipientsPort',
+      kind: 'degrades-without',
+      whenAbsent: 'The invoice e-mail of an order another organization pays for goes to the buyer alone.',
+      reason:
+        'InvoiceEmailDispatcher sends the invoice also to the payer\'s members who see the orders it pays for (issue #3387), which the related_payers module knows.',
+    },
   ],
   settings: invoicesSettingsManifest,
   i18n: { bundlesDir: 'i18n' },

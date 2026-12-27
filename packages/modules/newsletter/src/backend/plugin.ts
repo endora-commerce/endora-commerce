@@ -45,9 +45,13 @@ import {
   createCampaignPlanQueue,
   createSendQueue,
   createAutomationStepQueue,
+  createAutomationResumeQueue,
+  requeueAutomationStep,
+  scheduleAutomationRepair,
   createCampaignPlanWorker,
   createSendWorker,
   createAutomationStepWorker,
+  createAutomationResumeWorker,
 } from './services/queues/newsletter-queues.js';
 import type { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterSelfService } from './services/self.service.js';
@@ -109,7 +113,7 @@ export interface NewsletterModuleOptions {
    * (Principle I).
    */
   customerAccounts: CustomerAccountReadPort;
-  /** Gives a subscriber nobody owns to the account that has verified its address. */
+  /** Gives a subscriber to the account that has verified its address. */
   accountLinks: NewsletterAccountLinkService;
   /**
    * `emailMailer`, owned by `email` — the container's registration, contributed
@@ -200,7 +204,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       `${options.publicBaseUrl}/api/v1/newsletter/unsubscribe?token=${encodeURIComponent(t)}`,
   };
 
-  const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus);
+  const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus, options.accountLinks);
   const tags = new NewsletterTagService(options.emFactory, options.commandBus);
   const customFields = new NewsletterCustomFieldService(options.emFactory, options.commandBus);
   const tracking = new NewsletterTrackingService(options.emFactory);
@@ -236,6 +240,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
   const planQueue = options.redis ? createCampaignPlanQueue(options.redis) : undefined;
   const sendQueue = options.redis ? createSendQueue(options.redis) : undefined;
   const automationStepQueue = options.redis ? createAutomationStepQueue(options.redis) : undefined;
+  const automationResumeQueue = options.redis ? createAutomationResumeQueue(options.redis) : undefined;
 
   const automations = new NewsletterAutomationService({
     emFactory: options.emFactory,
@@ -248,6 +253,12 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       if (automationStepQueue) {
         await automationStepQueue.add('step', { runId, stepIndex }, delayMs ? { delay: delayMs } : {});
       }
+    },
+    enqueueResume: async (automationId) => {
+      await automationResumeQueue?.add('resume', { automationId });
+    },
+    requeueStep: async (runId, stepIndex) => {
+      if (automationStepQueue) await requeueAutomationStep(automationStepQueue, runId, stepIndex);
     },
     commandBus: options.commandBus,
     resolveEmbeds: (language) => blocks.resolveEmbeds(language),
@@ -365,6 +376,13 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
           }, rate),
           { logger: app.log },
         );
+      }
+      if (automationResumeQueue) {
+        options.registerWorker(
+          createAutomationResumeWorker(options.redis, automations),
+          { logger: app.log },
+        );
+        await scheduleAutomationRepair(automationResumeQueue);
       }
     }
 
