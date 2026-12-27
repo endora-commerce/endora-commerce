@@ -2,6 +2,8 @@ import { Queue, UnrecoverableError, Worker, type Processor, type QueueOptions, t
 import type { Redis } from 'ioredis';
 
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
+import type { SendRecordOutcome } from '../campaign-dispatch.service.js';
+import type { SendRecordTaken } from '../send-record-claim.js';
 import { ConfirmationEmailNotSentError, type ConfirmationEmailAttempt, type ConfirmationEmailJob } from '../confirmation-email.js';
 
 /**
@@ -11,7 +13,8 @@ import { ConfirmationEmailNotSentError, type ConfirmationEmailAttempt, type Conf
  *
  *  - `newsletter.campaign.plan` — one job per send/scheduled-fire; resolves the
  *    audience and claims + enqueues per-recipient send jobs.
- *  - `newsletter.send` — one job per claimed recipient; renders + dispatches.
+ *  - `newsletter.send` — one job per recipient; renders + dispatches. One more,
+ *    later, for a recipient another run is sending to (issue #3471).
  *  - `newsletter.automation.step` — one job per (run, step); send or delayed wait.
  *  - `newsletter.automation.resume` — one job per *Activate*, which queues the
  *    steps of the subscribers waiting in that automation; and a repeatable one,
@@ -88,6 +91,21 @@ export function createAutomationResumeQueue(
 }
 
 /**
+ * Queues the send of one campaign recipient. At most one such job stands for a
+ * record, so a plan that runs again queues only what has none; one that is done
+ * or has failed makes room for the next. `taken`: another run has the record,
+ * and this job looks after it when that run's time is over. It has an id of its
+ * own, for it may be queued by a job of the same kind that came too early.
+ */
+export async function queueSend(queue: Queue<SendJobData>, data: SendJobData, taken?: SendRecordTaken): Promise<void> {
+  await queue.add('send', data, {
+    ...(taken ? { delay: taken.retryInMs } : { jobId: `send-${data.recordId}` }),
+    removeOnComplete: true,
+    removeOnFail: true,
+  });
+}
+
+/**
  * Queues a step whose job was lost. At most one such job stands for a step, so
  * a step that waits its turn in a full queue is not queued again by every
  * repair; one that is done or has failed makes room for the next.
@@ -117,34 +135,76 @@ export function createCampaignPlanWorker(
   });
 }
 
+/** Runs `giveUp` for a job that was tried for the last time, or stopped its worker twice. */
+function afterLastAttempt<T extends object>(worker: Worker<T>, scope: string, giveUp: (data: T, reason: string) => Promise<void>): void {
+  worker.on('failed', (job, err) => {
+    // No time of finishing: the job is tried again.
+    if (!job?.finishedOn) return;
+    void enterSystemScope(scope, () => giveUp(job.data, err.message)).catch((error: unknown) => {
+      console.error('[newsletter] an e-mail was given up and could not be marked failed', { ...job.data, error });
+    });
+  });
+}
+
+/**
+ * The e-mails of the campaigns (issue #3471). A job that finds its record taken
+ * queues another for later; one that was tried for the last time, or stopped
+ * its worker twice, has its record marked failed.
+ */
 export function createSendWorker(
   redis: Redis,
-  processor: Processor<SendJobData>,
+  queue: Queue<SendJobData>,
+  sends: {
+    sendRecord(recordId: string, campaignId?: string): Promise<SendRecordOutcome>;
+    giveUp(recordId: string, campaignId: string | undefined, reason: string): Promise<SendRecordOutcome>;
+  },
   /** Per-second throughput cap (provider throttle, FR-033). */
   ratePerSecond: number,
   overrides?: Partial<WorkerOptions>,
 ): Worker<SendJobData> {
-  return new Worker<SendJobData>(SEND_QUEUE, (job) => enterSystemScope('newsletter send', () => processor(job)), {
+  const later = async (data: SendJobData, outcome: SendRecordOutcome): Promise<void> => {
+    if (typeof outcome === 'object') await queueSend(queue, data, outcome);
+  };
+  const worker = new Worker<SendJobData>(SEND_QUEUE, (job) => enterSystemScope('newsletter send', async () => {
+    await later(job.data, await sends.sendRecord(job.data.recordId, job.data.campaignId));
+  }), {
     connection: redis,
     concurrency: 8,
     limiter: { max: Math.max(1, ratePerSecond), duration: 1_000 },
     ...overrides,
   });
+  afterLastAttempt(worker, 'newsletter send', async ({ recordId, campaignId }, reason) => {
+    const outcome = await sends.giveUp(recordId, campaignId, reason);
+    if (outcome === 'failed') console.error('[newsletter] gave up on a campaign e-mail', { recordId, campaignId });
+    await later({ recordId, ...(campaignId ? { campaignId } : {}) }, outcome);
+  });
+  return worker;
 }
 
+/** The steps of the automations. An e-mail that was tried for the last time is marked failed, and the subscriber moves on (issue #3501). */
 export function createAutomationStepWorker(
   redis: Redis,
-  processor: Processor<AutomationStepJobData>,
+  steps: {
+    processStep(runId: string, stepIndex: number): Promise<void>;
+    giveUpStep(runId: string, stepIndex: number, reason: string): Promise<string | null>;
+  },
   /** Per-second throughput cap, as the send worker's: *Activate* may queue many due steps at once. */
   ratePerSecond: number,
   overrides?: Partial<WorkerOptions>,
 ): Worker<AutomationStepJobData> {
-  return new Worker<AutomationStepJobData>(AUTOMATION_STEP_QUEUE, (job) => enterSystemScope('newsletter automation-step', () => processor(job)), {
+  const worker = new Worker<AutomationStepJobData>(AUTOMATION_STEP_QUEUE, (job) => enterSystemScope('newsletter automation-step', () =>
+    steps.processStep(job.data.runId, job.data.stepIndex),
+  ), {
     connection: redis,
     concurrency: 4,
     limiter: { max: Math.max(1, ratePerSecond), duration: 1_000 },
     ...overrides,
   });
+  afterLastAttempt(worker, 'newsletter automation-step', async ({ runId, stepIndex }, reason) => {
+    const recordId = await steps.giveUpStep(runId, stepIndex, reason);
+    if (recordId) console.error('[newsletter] gave up on an automation e-mail', { recordId, runId, stepIndex });
+  });
+  return worker;
 }
 
 export function createAutomationResumeWorker(

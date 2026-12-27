@@ -276,6 +276,9 @@ export const PLATFORM_OWNED_NAMES: ReadonlySet<string> = new Set([
   // `composeSalesChannelsKernel` and sealed after boot. `product_visibility_rules` registers its
   // website-rule governor into it from a boot hook; no module owns the name.
   'salesChannelMembershipGovernors',
+  // Issue #3268 — the membership admission-check contribution point, composed the same way.
+  // `catalog` registers its URL-key check into it from a boot hook.
+  'salesChannelMembershipAdmissionChecks',
   // Feature 154 — the sales-channel access rule (`SalesChannelAccessPort`) and
   // the invalidating half of its per-Organization cache, both composed off
   // `composeSalesChannelsKernel` and contributed by both roots. The rule is a

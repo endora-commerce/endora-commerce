@@ -57,7 +57,7 @@ describe('sales channel lifecycle writes are Commands (#2474)', () => {
       undefined,
       undefined,
       // Spec 202 — the system default is not governed, so product orphans may be rebound onto it.
-      { isGoverned: async () => null },
+      { isGoverned: async () => null, admissionRefusals: async () => [] },
     );
   }
 

@@ -97,7 +97,7 @@ describe('credit-limit audit state carries names, never values (#470)', () => {
   it('credit_limit.credit_from_return names the amount and keeps which return case', async () => {
     const h = harness();
     await h.asAdmin(() =>
-      h.service.creditFromReturn({ organizationId: ORG, amount: 4704.7, currency: 'PLN', returnCaseId: RETURN_CASE }),
+      h.service.creditFromReturn({ organizationId: ORG, amount: 4704.7, currency: 'PLN', returnCaseId: RETURN_CASE, owedOrderId: null }),
     );
     expectNoAuditValues(h.entries, SENTINELS);
     expectClassifiedKeys(h.entries);

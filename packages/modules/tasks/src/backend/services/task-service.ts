@@ -59,6 +59,7 @@ import {
 } from './task-access.js';
 import type { TaskHierarchyService } from './hierarchy-service.js';
 import type { TaskAudience, TaskAudienceFacts, TaskMentionService } from './mention-service.js';
+import { givenName, personNamer } from './person-name.js';
 import type { TaskPriorityService } from './priority-service.js';
 import type { TaskRecordLinkService } from './record-link-service.js';
 import type { TaskReferenceService } from './reference-service.js';
@@ -154,7 +155,7 @@ export interface TaskServiceDeps {
   /** Record links: validated before a create, resolved per reader on the detail (R-16). */
   links: Pick<TaskRecordLinkService, 'assertLinkable' | 'linksOf'>;
   /** The reminders of a Task the reader may be shown: their own and those naming them (R-17). */
-  reminders: (taskId: string) => Promise<TaskReminder[]>;
+  reminders: (taskId: string, language: TranslationLanguage) => Promise<TaskReminder[]>;
   /** The kernel's audit port — a deleted Task's former sub-tasks each get an entry (FR-029). */
   auditLog: AuditPort;
   /** `tasks.time_zone` — the calendar a date-only due date is counted in (research R-17). */
@@ -199,10 +200,6 @@ function assigneesAfter(current: readonly string[], change: AssigneeChange | nul
   if (!change) return [...current];
   if ('set' in change) return [...change.set];
   return [...current.filter((who) => !change.remove.includes(who)), ...change.add];
-}
-
-function personName(person: Pick<AdminUserRecord, 'firstName' | 'lastName' | 'email'>): string {
-  return `${person.firstName} ${person.lastName}`.trim() || person.email;
 }
 
 function isActive(admin: AdminUserRecord): boolean {
@@ -1096,7 +1093,7 @@ export class TaskService {
     };
     const candidates = (await this.deps.adminUsers.listAll({ activeOnly: true }))
       .filter((admin) => isActive(admin) && (only === null || admin.id === only))
-      .map((admin) => ({ id: admin.id, name: personName(admin), email: admin.email }))
+      .map((admin) => ({ id: admin.id, name: givenName(admin) || admin.email, email: admin.email }))
       .filter(
         (option) =>
           needle === '' ||
@@ -1243,10 +1240,10 @@ export class TaskService {
       Promise.resolve(actingAdminUserId()),
     ]);
     const [references, customFieldValues, links, reminders] = await Promise.all([
-      this.deps.references.resolve(row.description),
+      this.deps.references.resolve(row.description, language),
       this.deps.customFields.project('task', row.custom_field_values ?? {}),
       this.deps.links.linksOf(row.id),
-      this.deps.reminders(row.id),
+      this.deps.reminders(row.id, language),
     ]);
     const held = me === null ? [] : await this.deps.permissions.listPermissions(me);
     const contextAvailable = summary!.context?.available ?? false;
@@ -1269,7 +1266,7 @@ export class TaskService {
       attachmentsCount: counts.attachments,
       commentsCount: counts.comments,
       reminders,
-      createdBy: creator ? { id: creator.id, name: personName(creator) } : null,
+      createdBy: creator ? { id: creator.id, name: (await personNamer([creator], language, this.deps.translate))(creator) } : null,
       publishedAt: iso(row.published_at),
       completedAt: iso(row.completed_at),
       permissions: {
@@ -1355,6 +1352,7 @@ export class TaskService {
     if (rows.length === 0) return [];
     const facts = await this.#facts(rows, scope);
     const people = await this.#people([...new Set([...facts.assignees.values()].flat())]);
+    const nameOf = await personNamer(people.values(), language, this.deps.translate);
     const descriptions = await this.#describe(rows);
     let unavailable: string | null = null;
     const contextOf = async (row: TaskRow): Promise<TaskContextSummary | null> => {
@@ -1389,7 +1387,7 @@ export class TaskService {
         closed,
         assignees: (facts.assignees.get(row.id) ?? []).flatMap((id) => {
           const person = people.get(id);
-          return person ? [{ id: person.id, name: personName(person), active: isActive(person) }] : [];
+          return person ? [{ id: person.id, name: nameOf(person), active: isActive(person) }] : [];
         }),
         dueOn: row.due_on,
         dueAt: iso(row.due_at),

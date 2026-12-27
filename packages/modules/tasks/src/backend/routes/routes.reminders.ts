@@ -30,14 +30,19 @@ export async function registerTaskReminderRoutes(app: FastifyInstance, deps: Tas
   app.get<{ Params: { id: string } }>(
     `${API}/:id/reminders`,
     { preHandler: requireAdmin('tasks:read') },
-    async (request) => ({ data: await reminders.list(request.params.id) }),
+    async (request) => ({ data: await reminders.list(request.params.id, await request.responseLanguage()) }),
   );
 
   app.post<{ Params: { id: string } }>(
     `${API}/:id/reminders`,
     { preHandler: requireAdmin('tasks:write'), schema: { body: CreateTaskReminderBodySchema } },
     async (request, reply) => {
-      const reminder = await reminders.add(request.params.id, CreateTaskReminderBodySchema.parse(request.body));
+      const reminder = await reminders.add(
+        request.params.id,
+        CreateTaskReminderBodySchema.parse(request.body),
+        {},
+        await request.responseLanguage(),
+      );
       reply.code(201);
       return { data: reminder };
     },

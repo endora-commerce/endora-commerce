@@ -1793,25 +1793,42 @@ export interface OrderRefundedCharges {
 // thing wrong with it was that the declaration lived in a module directory
 // three other modules had to import from.
 
-/**
- * A "credit toward future orders" resolution credits the customer's
- * organisation credit limit, which `credit_limits` already grants and the
- * checkout credit-check already redeems.
- *
- * `applied: false` when the organisation has no credit-limit grant — a
- * declared outcome, not a failure, so the settlement records the answer rather
- * than a caller inventing one from a caught error.
- */
+/** A settled return, as `credit_limits` needs it. */
 export interface CreditTopupInput {
   organizationId: string;
   amount: number;
   currency: string;
   returnCaseId: string;
+  /**
+   * The returned order while it is still owed on a credit limit
+   * (`OrderReturnContext.owedOnCreditLimit`), else `null` (issue #3377). What is
+   * owed for it goes down before anything else happens with the amount. Left
+   * out, nothing is lowered.
+   */
+  owedOrderId?: string | null;
 }
 
+/**
+ * A "credit toward future orders" resolution first lowers what the organisation
+ * still owes for the order, and raises its credit limit by the rest.
+ *
+ * `applied: false` when a rest is left and the organisation holds no limit — a
+ * declared outcome, not a failure, so the settlement records the answer rather
+ * than a caller inventing one from a caught error.
+ */
 export interface CreditTopupResult {
   applied: boolean;
+  /** The part that lowered the debt: a two-place decimal string. */
+  lowered: string;
   availableAmountAfter?: number;
+}
+
+/** What a refunded return did to the debt of its order (issue #3377). Two-place decimal strings. */
+export interface LowerDebtResult {
+  /** Taken off what is owed: nobody pays it out. */
+  lowered: string;
+  /** What the customer had paid of the amount, and is still to get back. */
+  remainder: string;
 }
 
 /**
@@ -1825,6 +1842,11 @@ export interface CreditTopupResult {
  */
 export interface CreditTopupPort {
   creditFromReturn(input: CreditTopupInput): Promise<CreditTopupResult>;
+  /**
+   * Issue #3377 — a return refunded to the credit limit the order was bought on.
+   * Once per return case: a repeat answers what the first call did.
+   */
+  lowerDebtFromReturn(input: CreditTopupInput): Promise<LowerDebtResult>;
 }
 
 /** A return case whose settlement was decided and not finished (issue #2903). */
@@ -1854,17 +1876,21 @@ export interface UnfinishedSettlementReadPort {
   timeZoneFor(salesChannelId: string): Promise<string>;
 }
 
-/** The credit a return case's settlement gave (issue #2903). */
+/** What a return case's settlement did to the credit of the Organization (issue #2903). */
 export interface ReturnCreditTopup {
-  /** A two-place decimal string, as stored. */
+  /** What the return was settled at: a two-place decimal string, as stored. */
   amount: string;
   currency: string;
+  /** Issue #3377 — whether the return was settled as credit or as a refund. */
+  resolution: 'credit' | 'refund';
+  /** Issue #3377 — the part of `amount` that lowered what is owed for the order. */
+  reservationLowered: string;
 }
 
 /**
  * Container name: `creditTopupReadPort`. Owner: `credit_limits`.
  *
- * Whether `creditTopupPort` already credited a return case, so a settlement
+ * What `creditTopupPort` already did for a return case, so a settlement
  * left unfinished can tell (issue #2903). It answers whichever Organization
  * was credited — a related payer's too, which the reader may not reach — and
  * so names none. The caller has judged the case itself.
@@ -1873,7 +1899,7 @@ export interface ReturnCreditTopup {
  * `ModuleDisabledError`. A reader that may degrade decides presence first.
  */
 export interface CreditTopupReadPort {
-  /** `null`: the case was credited nothing, an Organization without a credit limit included. */
+  /** `null`: the case neither lowered a debt nor raised a limit. */
   findForReturnCase(returnCaseId: string): Promise<ReturnCreditTopup | null>;
 }
 
@@ -1927,6 +1953,11 @@ export interface OrderReturnContext {
    * otherwise, so the settlement proposes it.
    */
   paymentMethodId: string | null;
+  /**
+   * Issue #3377 — bought on a credit limit and not marked as paid: the
+   * Organization still owes for the order, so a return lowers that debt first.
+   */
+  owedOnCreditLimit: boolean;
   /**
    * The VAT method the order was placed under (issue #417): `per_rate` — VAT
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the

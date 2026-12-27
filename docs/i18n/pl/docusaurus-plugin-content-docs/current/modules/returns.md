@@ -490,7 +490,9 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   zwracanych sztuk, a wszystkie zwroty zamówienia razem nadal zwracają dokładnie to, co zapłacono. Sposoby rozliczenia: zwrot pieniędzy, środki na koncie (zasilają limit
   kredytowy organizacji w `credit_limits`), wymiana albo naprawa; odstąpienie konsumenta od umowy
   rozlicza się zwrotem pieniędzy, chyba że zapisano zgodę konsumenta na inne rozliczenie (zob.
-  *Odstąpienie konsumenta od umowy*). Przy rozliczeniu pieniędzmi lub
+  *Odstąpienie konsumenta od umowy*). Przy zamówieniu
+  kupionym na limit kredytowy i jeszcze nieopłaconym środki albo zwrot na ten limit najpierw obniżają
+  kwotę należną za zamówienie (zob. *Limity kredytowe*). Przy rozliczeniu pieniędzmi lub
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,
   które nigdy nie zostało zafakturowane, nie ma dokumentu VAT do skorygowania, więc korekta nie
   powstaje: rozliczenie się udaje, zwrot jest zapisany w sprawie i w rekordzie płatności, a wynik

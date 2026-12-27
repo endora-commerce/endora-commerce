@@ -95,6 +95,13 @@ the change and with an
 A rejected cart is closed (`status: 'rejected'`) and cannot be submitted again,
 so a `pending` cart was always submitted from `not_required`.
 
+A change and a decision about the same cart wait for each other: whether the
+change moves the approval is decided on the cart as it is when it is written. A
+cart approved a moment earlier goes back to `pending`, and an approval that waited
+for a change is refused, because the cart is no longer `pending`. If an order was
+placed from the cart, or it was rejected, in the meantime, the change is refused
+with `409 VERSION_CONFLICT` and nothing is saved.
+
 ### Approval by role
 
 Whether a basket must be approved, who approves it and who may fill one at all

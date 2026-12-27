@@ -102,11 +102,11 @@ describe('invoice PDF — labels in the document language', () => {
     });
     const header = type.blocks().find((block) => block.name === 'invoices.InvoiceHeader')!;
     const data: InvoiceDocumentData = { invoice: { ...invoice, kind: 'invoice' }, amountLocale: 'pl' };
-    const render = (language: string) =>
+    const render = async (language: string) =>
       header.render({
         props: {},
         data,
-        prepared: { resolved: new Map(), suppressKsefNumber: false },
+        prepared: await type.prepareRender!(data, { placedBlocks: null, preview: false, language }),
         language,
         context: {} as never,
         interpolate: (text) => text,
@@ -144,7 +144,7 @@ describe('invoice PDF — the built-in layout in Polish (issue #437)', () => {
         await block.render({
           props: over(node),
           data,
-          prepared: { resolved: new Map(), suppressKsefNumber: false },
+          prepared: await type.prepareRender!(data, { placedBlocks: null, preview: false, language }),
           language,
           context: {} as never,
           interpolate: (text) => text,
