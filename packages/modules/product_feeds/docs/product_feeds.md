@@ -304,7 +304,9 @@ and never runs on schedule. Its Settings tab shows the schedule as not valid, wi
 says that it never runs; you can save the rest of the feed without changing it. Choose a valid
 schedule to make the feed run again. A schedule that names a value twice in one field ran until the
 platform moved to BullMQ 6 (0.118.0), which refuses it: its Settings tab names the field and says
-that the feed has stopped being generated on schedule. Save it without the repeat. The
+that the feed has stopped being generated on schedule. Save it without the repeat. The list of feeds
+shows *Schedule not valid* in the *Next run* column for every such feed, and each start of the
+platform writes the name of the feed to the log. The
 `product_feeds.taxonomy_fetch_cron` setting is read the same way: a stored value the scheduler
 refuses is replaced by the default schedule, and the log says so.
 

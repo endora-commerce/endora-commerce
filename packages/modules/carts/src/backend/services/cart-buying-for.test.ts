@@ -41,6 +41,7 @@ function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean; approvalSt
     flush: async () => {
       flushed += 1;
     },
+    transactional: async (body: (em: unknown) => Promise<unknown>) => body(tx),
   };
   const usable = opts.usable ?? true;
   const terms = opts.terms ?? 'payer';
@@ -78,6 +79,7 @@ function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean; approvalSt
     find: async () => items,
     create: (_entity: unknown, data: Record<string, unknown>) => data,
     persist: (row: Record<string, unknown>) => void recorded.push(row),
+    flush: em.flush,
   };
   const run = async (command: Command<unknown>) => (await command.run({ em: tx } as unknown as CommandContext)).result;
   const approval = new CartApprovalService(
