@@ -407,7 +407,7 @@ export class UrlKeyService {
     // either committed or waits. A Global key counts on every channel the product joins.
     const written = writes.flatMap((write) => (write.scope.level === 'global' ? [] : [write.scope.channelId])).filter(isUuidShape);
     const global = writes.some((write) => write.scope.level === 'global');
-    const all = global ? await em.execute<Array<{ id: string }>>(`select id::text as id from sales_channels`) : [];
+    const all = global ? await em.find(SalesChannel, {}, { fields: ['id'], disableIdentityMap: true }) : [];
     await lockChannelKeys(em, [...written, ...all.map(({ id }) => id)], 'shared');
     await lockProducts(em, [productId]);
     // In turn, not `Promise.all`: `em` holds one pg client for the transaction (issue #1634).

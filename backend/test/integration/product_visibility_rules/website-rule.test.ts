@@ -373,7 +373,7 @@ describe('website rule (spec 202, T056)', () => {
         .fork()
         .getConnection()
         .execute<Array<{ tx: string; n: number }>>(
-          `select xmin::text as tx, count(distinct sales_channel_id)::int as n from sales_channel_products where sales_channel_id in (?, ?) group by xmin`,
+          `select xmin::text as tx, count(distinct sales_channel_id)::int as n from sales_channel_products where sales_channel_id in (?, ?) group by xmin::text`,
           channels,
         );
       expect(written.length).toBeGreaterThanOrEqual(2);
