@@ -64,9 +64,13 @@ products bulk edit:
 - **Editable** — an input, as for any field.
 - **Read-only** — the product editor shows the value with no input and says *This attribute can
   only be read in the admin panel.* beside it; a Page Builder content card keeps its summary
-  without *Edit content*. Bulk edit does not offer the attribute.
+  without *Edit content*, and its content screen, opened from a link or a bookmark, shows that
+  summary with the same sentence and no editor or *Save content*. Bulk edit does not offer the
+  attribute.
 - **Hidden** — the product editor leaves the attribute out of the Attributes tab, the content
-  cards and the scope map. Bulk edit does not offer it.
+  cards and the scope map; under *No longer applies* the scope map says only that such values
+  exist at hidden attributes. Its content screen shows no content, editor or *Save content*.
+  Bulk edit does not offer it.
 
 A value the editor does not show is never part of a save, so a product's read-only and hidden
 values stay as they are. Choosing a variant axis and its options is unaffected. The level is a

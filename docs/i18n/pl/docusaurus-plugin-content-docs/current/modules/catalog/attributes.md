@@ -60,9 +60,13 @@ produktu i w edycji masowej produktów:
 - **Edytowalny** — pole edycji, jak przy każdym polu.
 - **Tylko do odczytu** — edytor produktu pokazuje wartość bez pola edycji, a obok niej komunikat
   *Ten atrybut można w panelu administracyjnym tylko odczytać.*; karta treści Page Builder
-  zachowuje podsumowanie, ale bez *Edytuj treść*. Edycja masowa nie oferuje tego atrybutu.
+  zachowuje podsumowanie, ale bez *Edytuj treść*, a ekran treści otwarty z linku lub zakładki
+  pokazuje to podsumowanie z tym samym komunikatem, bez edytora i bez *Zapisz treść*. Edycja
+  masowa nie oferuje tego atrybutu.
 - **Ukryty** — edytor produktu pomija atrybut na zakładce Atrybuty, wśród kart treści i na mapie
-  zakresów. Edycja masowa go nie oferuje.
+  zakresów; w sekcji „Nie obowiązuje już” mapa zakresów mówi tylko, że takie wartości istnieją w
+  atrybutach ukrytych. Ekran treści nie pokazuje treści, edytora ani *Zapisz treść*. Edycja
+  masowa go nie oferuje.
 
 Wartość, której edytor nie pokazuje, nigdy nie trafia do zapisu, więc wartości produktu w
 atrybutach tylko do odczytu i ukrytych pozostają bez zmian. Wybór osi wariantu i jej opcji działa

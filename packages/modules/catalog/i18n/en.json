@@ -1456,7 +1456,7 @@
   "attributes.adminAccess.edit": "Editable",
   "attributes.adminAccess.read": "Read-only",
   "attributes.adminAccess.hidden": "Hidden",
-  "attributes.adminAccess.help": "Read-only hides the input and Hidden hides the field in the product editor and bulk edit. Neither restricts the API, import, filters, exports or the audit log.",
+  "attributes.adminAccess.help": "Read-only shows the value without an input and Hidden leaves the field out of the product editor; bulk edit offers neither. Neither restricts the API, import, filters, exports or the audit log.",
   "attributes.adminAccess.requiredReason": "Read-only and hidden are unavailable while the attribute is required: a required attribute must stay editable in the admin.",
   "attributes.scope.readOnly": "You can see the scope but not change it.",
   "attributes.type.pageBuilder": "Page Builder content",

@@ -1456,7 +1456,7 @@
   "attributes.adminAccess.edit": "Edytowalny",
   "attributes.adminAccess.read": "Tylko do odczytu",
   "attributes.adminAccess.hidden": "Ukryty",
-  "attributes.adminAccess.help": "Tylko do odczytu ukrywa pole edycji, a Ukryty ukrywa pole w edytorze produktu i edycji masowej. Żadne z nich nie ogranicza API, importu, filtrów, eksportów ani dziennika audytu.",
+  "attributes.adminAccess.help": "Tylko do odczytu pokazuje wartość bez pola edycji, a Ukryty pomija pole w edytorze produktu; edycja masowa nie oferuje żadnego z nich. Żadne z nich nie ogranicza API, importu, filtrów, eksportów ani dziennika audytu.",
   "attributes.adminAccess.requiredReason": "Tylko do odczytu i ukryty są niedostępne, dopóki atrybut jest wymagany: wymagany atrybut musi pozostać edytowalny w panelu.",
   "attributes.scope.readOnly": "Widzisz zakres, ale nie możesz go zmienić.",
   "attributes.type.pageBuilder": "Treść Page Builder",
