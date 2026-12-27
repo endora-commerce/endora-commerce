@@ -2950,6 +2950,22 @@ export interface CatalogSkuMatchOptions {
 }
 
 /**
+ * Issue #3410 — what a `matchCase: 'insensitive'` answer of
+ * {@link CatalogProductReadPort.findBySkus} / {@link CatalogProductReadPort.findVariantsBySkus}
+ * adds to each row, and the only thing a caller should group it by.
+ *
+ * `matchedSkus` is every requested SKU, as the caller wrote it, that this row's SKU equals
+ * ignoring letter case, as Postgres compares them: `lower(stored) = lower(requested)`, both
+ * lowered by the database. Never re-derive it with JavaScript's `toLowerCase()`, which lowers some
+ * characters differently (`İ`, U+0130, is `i` in the database and `i` + U+0307 in JavaScript), so
+ * two rows could count as one or a row miss its requested SKU. Each requested SKU appears once,
+ * sorted. An exact answer — no `matchCase`, or `'exact'` — never carries the field.
+ */
+export interface CatalogSkuMatch {
+  matchedSkus?: readonly string[];
+}
+
+/**
  * Container name: `catalogProductReadPort`. Owner: `catalog`.
  *
  * Forty-six of `catalog`'s inbound sites are a read of the `Product` entity,
@@ -2998,12 +3014,14 @@ export interface CatalogProductReadPort {
    * Issue #3410 — with `matchCase: 'insensitive'` ({@link CatalogSkuMatchOptions}) it answers
    * instead every live product whose SKU equals one of `skus` ignoring letter case, an exact match
    * among them, each with its own stored SKU; `liveOnly` is implied, and `activeOnly` and `include`
-   * apply as without it. Without `matchCase`, the lookup is exact, as it always was.
+   * apply as without it. Each row then carries `matchedSkus` ({@link CatalogSkuMatch}): the
+   * requested SKUs it matched, as the database lowers them. Without `matchCase`, the lookup is
+   * exact, as it always was, and no row carries `matchedSkus`.
    */
   findBySkus(
     skus: readonly string[],
     options?: CatalogProductLookupOptions & EntityExtensionReadOptions & CatalogSkuMatchOptions,
-  ): Promise<WithEntityExtensions<CatalogProductRecord>[]>;
+  ): Promise<Array<WithEntityExtensions<CatalogProductRecord> & CatalogSkuMatch>>;
   /** `count === ids.length` existence check, without loading the rows. */
   countByIds(ids: readonly string[]): Promise<number>;
   /** Every product, ordered by sku — the bulk export and the price-list backfill. */
@@ -3029,12 +3047,13 @@ export interface CatalogProductReadPort {
    *
    * Issue #3410 — with `matchCase: 'insensitive'` ({@link CatalogSkuMatchOptions}) it answers
    * instead every live variant whose SKU equals one of `skus` ignoring letter case, each with its
-   * own stored SKU. Without `matchCase`, the lookup is exact, as it always was.
+   * own stored SKU and with `matchedSkus` ({@link CatalogSkuMatch}). Without `matchCase`, the
+   * lookup is exact, as it always was, and no row carries `matchedSkus`.
    */
   findVariantsBySkus(
     skus: readonly string[],
     options?: CatalogSkuMatchOptions,
-  ): Promise<CatalogProductVariantRecord[]>;
+  ): Promise<Array<CatalogProductVariantRecord & CatalogSkuMatch>>;
   /** A variant, but only if it belongs to that parent. */
   findVariantInProduct(
     parentProductId: string,

@@ -32,6 +32,12 @@ export interface ProductLike {
   type?: string;
   /** Feature 155 — the pieces minimum; `null` or absent = none. */
   minOrderQuantity?: number | null;
+  /**
+   * Issue #3410 — on a `matchCase: 'insensitive'` answer only: the requested SKUs this product
+   * equals ignoring letter case, as the database lowers them (`CatalogSkuMatch`). The pipeline
+   * groups candidates by it, never by `toLowerCase()`.
+   */
+  matchedSkus?: readonly string[];
 }
 
 /** Feature 155 — the two fields of a parent product the minimum rule reads. */
@@ -54,6 +60,8 @@ export interface VariantBySku {
    * the same instant (issue #693), so the lookup reads it off the parent. Absent for a live one.
    */
   deletedAt?: Date | null;
+  /** Issue #3410 — as {@link ProductLike.matchedSkus}. */
+  matchedSkus?: readonly string[];
 }
 
 /**
@@ -292,14 +300,16 @@ export class QuickOrderImportPipeline {
     const unmatched = skus.filter((sku) => !productBySku.has(sku) && !variantBySku.has(sku));
     const letterCase = unmatched.length > 0 ? await this.find(unmatched, opts, exact) : null;
     const found = letterCase ? merge(exact, letterCase) : exact;
-    const byLowerSku = new Map<string, LetterCaseMatch[]>();
+    // The candidates of each requested SKU, as the database grouped them (`matchedSkus`): its
+    // `lower()` and JavaScript's `toLowerCase()` disagree on some characters, so the pipeline
+    // lowers nothing itself.
+    const byRequestedSku = new Map<string, LetterCaseMatch[]>();
     if (letterCase) {
-      const add = (sku: string, match: LetterCaseMatch): void => {
-        const key = sku.toLowerCase();
-        byLowerSku.set(key, [...(byLowerSku.get(key) ?? []), match]);
+      const add = (requested: readonly string[] | undefined, match: LetterCaseMatch): void => {
+        for (const sku of requested ?? []) byRequestedSku.set(sku, [...(byRequestedSku.get(sku) ?? []), match]);
       };
-      for (const product of letterCase.products) add(product.sku, { product });
-      for (const variant of letterCase.variantsBySku) add(variant.sku, { variant });
+      for (const product of letterCase.products) add(product.matchedSkus, { product });
+      for (const variant of letterCase.variantsBySku) add(variant.matchedSkus, { variant });
     }
 
     const { products, variantsBySku } = found;
@@ -382,7 +392,7 @@ export class QuickOrderImportPipeline {
       // Issue #3410 — without a live exact match, one candidate in another letter case is the
       // match; two or more are not, and the row says why — unless the SKU names a deleted row as
       // written, which then answers `product_archived`, as it did before.
-      const matches = byLowerSku.get(c.sku.toLowerCase()) ?? [];
+      const matches = byRequestedSku.get(c.sku) ?? [];
       const [only] = matches;
       if (matches.length === 1 && only) {
         if ('product' in only) judgeProduct(c, only.product);

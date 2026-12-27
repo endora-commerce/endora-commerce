@@ -124,6 +124,8 @@ export class CatalogPortLookup implements QuickOrderCatalogLookup {
         // Feature 155 (R12.1) — what the preview's minimum evaluation reads.
         type: p.type,
         minOrderQuantity: p.minOrderQuantity,
+        // Issue #3410 — on an insensitive answer, the requested SKUs it matched.
+        ...(p.matchedSkus ? { matchedSkus: p.matchedSkus } : {}),
       }));
   }
 
@@ -160,6 +162,7 @@ export class CatalogPortLookup implements QuickOrderCatalogLookup {
         parentProductId: v.parentProductId,
         ...(parent ? { parent } : {}),
         ...(deletedAt ? { deletedAt } : {}),
+        ...(v.matchedSkus ? { matchedSkus: v.matchedSkus } : {}),
       };
     };
     if (audience === 'unrestricted') return variants.map(toVariant);
