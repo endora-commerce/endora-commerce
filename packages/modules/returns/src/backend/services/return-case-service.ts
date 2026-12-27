@@ -1141,6 +1141,8 @@ export class ReturnCaseService {
             creditDebt: {
               lowered: Number(refund.creditDebtLowered),
               rest: Number(moneyDifference(refund.amount, refund.creditDebtLowered)),
+              // The settlement found no limit to raise.
+              ...(refund.resolutionType === 'credit' && !refund.creditLimitTopupApplied ? { restOutstanding: true as const } : {}),
             },
           }
         : {}),

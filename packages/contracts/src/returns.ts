@@ -431,6 +431,8 @@ export type ReturnCaseCorrectiveInvoice = z.infer<typeof returnCaseCorrectiveInv
 export const returnCreditDebtSchema = z.object({
   lowered: z.number().finite().nonnegative(),
   rest: z.number().finite().nonnegative(),
+  /** On a case settled as a credit: the organization has no limit to raise by `rest`, so the shop settles it by hand. */
+  restOutstanding: z.literal(true).optional(),
 });
 export type ReturnCreditDebt = z.infer<typeof returnCreditDebtSchema>;
 
@@ -932,6 +934,11 @@ export const ReturnRefundSettledEventV1Schema = z.strictObject({
   resolutionType: z.string().nullable(),
   /** The settled total, in `currency`; `0` when no money moved. */
   amount: z.number(),
+  /**
+   * Issue #3395 — of a refund, the part of `amount` that is paid out. The rest only lowered what was
+   * owed for the order on a credit limit, and no money left the shop for it. Absent on every other resolution.
+   */
+  paidOutAmount: z.number().optional(),
   currency: z.string(),
   settlementState: z.string().nullable(),
 });
@@ -1914,6 +1921,11 @@ export interface LowerDebtResult {
   lowered: string;
   /** What the customer had paid of the amount, and is still to get back. */
   remainder: string;
+  /**
+   * Issue #3395 — `remainder` is not the one the caller expected, so nothing was
+   * changed: both amounts say what the call would have done now.
+   */
+  unexpected?: true;
 }
 
 /**
@@ -1930,8 +1942,12 @@ export interface CreditTopupPort {
   /**
    * Issue #3377 — a return refunded to the credit limit the order was bought on.
    * Once per return case: a repeat answers what the first call did.
+   *
+   * `expectedRemainder` (issue #3395) — what the operator confirmed is left to
+   * pay out. The order may have been paid for since: with another remainder now,
+   * nothing is changed and the answer says `unexpected`. Two-place decimal string.
    */
-  lowerDebtFromReturn(input: CreditTopupInput): Promise<LowerDebtResult>;
+  lowerDebtFromReturn(input: CreditTopupInput & { expectedRemainder?: string }): Promise<LowerDebtResult>;
   /**
    * Issue #3395 — takes back what {@link lowerDebtFromReturn} did for the case,
    * whose rest was certainly not paid out, so that it can be settled another way.

@@ -495,7 +495,9 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   kupionym na limit kredytowy i nieoznaczonym jako opłacone środki albo zwrot pieniędzy najpierw obniżają
   kwotę należną za zamówienie. Wypłacane jest, albo podnosi limit, tylko to, o co wartość zwrotu ją
   przewyższa. Formularz pokazuje obie kwoty, nie pyta o metodę płatności, gdy nic nie jest wypłacane, i
-  nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Kwoty
+  nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Jeśli
+  zamówienie zostanie opłacone między decyzją a wypłatą, nic się nie dzieje: rozliczenie jest odrzucane
+  z kodem `RETURN_PAYOUT_MISMATCH`, a operator decyduje ponownie według nowych kwot. Kwoty
   potrącone pozostają należne. Gdy moduł `credit_limits` jest wyłączony, żadne z tych rozwiązań nie jest
   możliwe: włącz go albo oznacz zamówienie jako opłacone, jeśli je opłacono (zob. *Limity kredytowe*). Przy rozliczeniu pieniędzmi lub
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,

@@ -539,7 +539,10 @@ from it only the files that no row of `return_case_attachments` still names.
   owed for the order. Only what the return is worth above that is paid out, or
   raises the limit. The form shows both amounts, offers no payment method when
   nothing is paid out, and never the credit limit itself, and the buyer's page
-  says the same once the case is settled. Money withheld stays owed. While
+  says the same once the case is settled. When the order is paid for between the
+  decision and the payout, nothing moves: the settlement is refused with
+  `RETURN_PAYOUT_MISMATCH` and the operator decides again with the new amounts.
+  Money withheld stays owed. While
   `credit_limits` is switched off, neither resolution is possible: switch it on, or
   mark the order as paid if it was (see *Credit limits*). A corrective
   invoice (`invoices` kind `correction`) is requested for money/credit settlements.
