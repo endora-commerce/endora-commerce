@@ -13,6 +13,7 @@ import { Archive, ArchiveRestore, ChevronDown, Copy, Lock, Plus, RotateCw, Trash
 import {
   ERROR_CODES,
   PRODUCT_FORMS,
+  type CustomFieldAdminAccess,
   type ExtensionAttributes,
   type ScopeMissingValue,
   type ScopeRef,
@@ -104,6 +105,7 @@ import {
   type ImmediateFamily,
   type ScopedEditorState,
 } from '../lib/scoped-editor-store.js';
+import { fieldAdminAccess } from '../lib/attribute-admin-access.js';
 import { getEditorPreference, getScopedValues, putEditorPreference, saveScopedValues } from '../lib/scoped-values-api.js';
 import { editorFieldPathOf } from '../lib/product-form-fields.js';
 import { DEFAULT_TAB_ID, REMOVED_TABS, TAB_IDS, isOwnTab, type TabId } from '../lib/product-editor-tabs.js';
@@ -1805,6 +1807,7 @@ function ScopedProductEditor({
           >
             <ProductScopeOverview
               productId={productId}
+              fieldAccess={(field): CustomFieldAdminAccess => fieldAdminAccess(state.data, field)}
               links={{
                 href: (scope, field): string => {
                   const sp = searchWithScope(searchParams, scope);

@@ -14,8 +14,10 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
  *   saved; the content screen judges membership against the saved set.
  * - `noEditor` — nothing contributes a Page Builder (the CMS is off, or the
  *   operator lacks its read code); the status stays visible (FR-050).
+ * - `readOnly` — the attribute's admin access is read-only (issue #1336, feature
+ *   175 FR-036): the summary stays, the content is not edited from the panel.
  */
-export type ProductContentCardBlocker = 'saveFirst' | 'saveSetFirst' | 'noEditor' | null;
+export type ProductContentCardBlocker = 'saveFirst' | 'saveSetFirst' | 'noEditor' | 'readOnly' | null;
 
 export interface ProductContentCardProps {
   productId: string | null | undefined;
