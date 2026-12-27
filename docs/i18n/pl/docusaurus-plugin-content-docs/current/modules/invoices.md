@@ -57,6 +57,34 @@ za które płacimy*, gdy moduł `related_payers` jest włączony; nota księgowa
 kupującego. Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).
 
+### Języki faktury {#the-languages-of-an-invoice}
+
+Faktura, faktura proforma i korekta to jeden dokument w najwyżej dwóch językach:
+
+- **Język główny** to język księgowości sprzedawcy, czyli ustawienie *Główny język faktur*
+  (`invoices.primary_language`, domyślnie `pl-PL`), które kanał sprzedaży może nadpisać. Do wyboru są
+  polski i angielski, bo w tych dwóch językach dostarczamy własne teksty faktury.
+- **Drugi język** to język wiadomości o zamówieniu (`orderEmailLanguagePort`): ten, w którym złożono
+  zamówienie, a gdy zamówienie go nie zapisało, język konta, o ile kanał go oferuje, a w przeciwnym razie
+  domyślny język kanału. Drugi język taki sam jak główny, także w wersji dla innego regionu (`en-GB` obok
+  `en-US`), jest pomijany, a dokument jest w jednym języku.
+
+Oba są ustalane przy wystawieniu i zapisywane w dokumencie (`primaryLanguage`, `secondaryLanguage`),
+więc późniejsze pobranie drukuje te same języki, niezależnie od tego, co mówi wtedy zamówienie albo
+ustawienie. **Korekta ma nazwy i języki faktury, którą koryguje**, nigdy zamówienia. Dokument wystawiony
+przed wprowadzeniem dwóch języków oraz dokument zaimportowany nie mają zapisanych języków i są drukowane
+tylko po polsku, jak dotąd.
+
+`name` i `unit` pozycji są w języku głównym, a `secondaryName` i `secondaryUnit` w drugim. Produkt,
+jednostka opakowania i metoda płatności mają nazwy, które zamówienie zachowało przy złożeniu dla języków
+swojego kanału, nigdy dzisiejsze. Zamówienie bez nazwy w języku głównym (złożone, zanim nazwy były
+zachowywane, albo w kanale, który tego języka nie oferuje) ma na fakturze swoją jedyną nazwę, w `name`,
+i nie ma drugiej. Dostawa, dopłata za płatność, rabat, domyślne jednostki i sformułowania korekty
+pochodzą z tłumaczeń tego modułu.
+
+**E-faktura i eksport do księgowości czytają `name` i `unit`**, więc zawierają jedną nazwę, w języku
+głównym.
+
 ### Ceny jednostkowe i wartości pozycji
 
 Pozycja faktury niesie **cenę jednostkową netto pozycji zamówienia z maksymalnie czterema miejscami
@@ -138,7 +166,39 @@ każdy zwrot, z nazwą wskazującą odmowę (*Faktury korygujące*, poniżej).
 kupujący zatrzymał: każdą pozycję zamówienia w zamówionej ilości pomniejszonej o to, co zabrały
 rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i dopłatę pomniejszone o to,
 co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
-jest odrzucana dla zamówienia zwróconego w całości.
+jest odrzucana dla zamówienia zwróconego w całości. Zamówienie ma jedną fakturę proforma. Ta, która
+powstaje przy złożeniu zamówienia, ma wszystkie pozycje, tak jak faktura: towary z ich częścią rabatu
+oraz dostawę i dopłatę w każdej stawce. Proforma otwarta przed zgłoszeniem #904 podaje tylko sumę i taka zostaje.
+
+**Dostawa i dopłata za płatność mają VAT towarów**, z którymi idą (zgłoszenie #904). Zamówienie
+zapisuje, jak każda z nich dzieli się między stawki VAT towarów (zob. *VAT od dostawy i dopłaty za
+płatność* w dokumentacji zamówień), a faktura, faktura proforma i ich PDF-y mają po jednej pozycji na
+stawkę, dokładnie tak, jak je zapisano: wartość netto, stawka i część kwoty brutto. Zamówienie
+złożone przed tą zmianą naliczyło je bez VAT i każdy dokument do niego, także wystawiony później,
+ma je w pozycji ze stawką 0 %.
+
+Gdy po zwrocie przy danej stawce VAT zostaje tylko dostawa lub dopłata, VAT tej stawki jest liczony
+od kwoty brutto: 5,27 przy 23 % to 4,28 netto i 0,99 VAT. Netto × 23 % dałoby 0,98 i sumę różną
+o 0,01 od zapłaconej. Pozostałe stawki na dokumencie są liczone od netto, i ta też, gdy tylko stoi
+przy niej płatny produkt albo kwota potrącona przy zwrocie. **Integracja bierze VAT z `vatSummary`**
+(`vatAmount` danej stawki) i nie wylicza go z wartości netto pozycji. Proforma
+otwarta przy złożeniu zamówienia zachowuje netto i VAT zapisane w zamówieniu: przy niektórych
+stawkach, np. 20 %, mogą się one różnić o 0,01 od netto i VAT późniejszej faktury o tej samej
+kwocie brutto.
+
+**Rabat jest w pozycjach towarów** (zgłoszenie #926). Pozycja pokazuje cenę jednostkową netto przed
+rabatem, rabat netto (`discountNet`, kolumna *Rabat netto* w PDF-ie i na fakturze w panelu, widoczna
+tylko wtedy, gdy któraś pozycja ma rabat) i wartość netto po rabacie, od której liczy się VAT.
+Wartości netto i VAT według stawek dają sumę faktury bez pozycji wyrównującej. Korekta uznaje
+przypadającą na zwróconą sztukę część wartości netto po rabacie. Zamówienie złożone przed tą zmianą
+miało rabat odjęty od kwoty brutto: każdy dokument do niego ma dalej jedną pozycję rabatu ze stawką
+0 % i tylko takie zamówienia ją mają.
+
+**Do zamówienia złożonego w sklepie nie można jeszcze wystawić faktury proforma**
+([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Razem z zamówieniem
+zapisywana jest proforma w stanie `pending`, z pozycjami w językach dokumentów zamówienia. Kupujący
+nigdy jej nie widzi, nic jej nie uzupełnia, a próba wystawienia proformy do tego zamówienia kończy się odpowiedzią
+`409 VERSION_CONFLICT`.
 
 **Pierwsza faktura VAT zamówienia czeka na rozliczany zwrot** (zgłoszenie #2903). Gdy rozliczenie
 zwrotu do zamówienia rozpoczęto i nie dokończono, nie jest pewne, ile zwrócono, więc
@@ -214,8 +274,17 @@ VAT nie wskazuje żadnej z nich. Podaje, że została rozliczona potrąceniem ze
   między faktury zamówienia, a żaden czytelnik faktur, taki jak `invoiceReadPort`, jej nie wymienia.
 - **Bez zdarzenia.** Wystawienie noty niczego nie emituje: nic poza modułem faktur — księga ani
   e-fakturowanie — nie może jej wziąć za fakturę.
-- **PDF.** Stały układ, drukowany po polsku i rysowany na żądanie; żaden szablon dokumentu nie ma
-  zastosowania.
+- **Języki.** Nota jest w językach faktury VAT, której dotyczy, a jej pozycje nazywają produkty tak jak
+  ta faktura. Nota wystawiona przed pierwszą fakturą VAT ma języki, które miałaby ta faktura, i nazwy
+  zachowane w zamówieniu (zob. *Języki faktury*). Języki są zapisane na nocie (`primaryLanguage`,
+  `secondaryLanguage` oraz `secondaryName` na pozycji). Powód wpisany przez operatora jest drukowany w
+  obu językach tak, jak go wpisano. Nota wystawiona przed tą zmianą albo do faktury sprzed dwóch
+  języków jest tylko po polsku.
+- **PDF.** Stały układ, rysowany na żądanie; żaden szablon dokumentu nie ma zastosowania. W dwóch
+  językach etykiety stoją obok siebie, a w tabeli i pod każdym zdaniem drugi język stoi w osobnym
+  wierszu, mniejszym drukiem. Teksty noty w kolejnym języku to klucze zaczynające się od `debitNote.` i
+  `pdf.` na ekranie *Tłumaczenia*; do czasu ich uzupełnienia są po angielsku. Nota zachowuje etykiety,
+  z którymi ją wystawiono, tak jak faktura.
 
 **Reklamacja, za którą zwrócono pieniądze przed wystawieniem faktury**, jest obniżką ceny udzieloną
 po dostawie. Faktura VAT nalicza towary w pełnej wartości, a faktura korygująca reklamacji jest
@@ -292,7 +361,7 @@ stawki korekta wynika z tego, co faktura zatrzymuje:
   dokładnie tej kwoty brutto (na przykład 6,00 z 12,32 przy 23 %). Wtedy sama korekta stosuje
   regułę, a to, co zatrzymuje faktura, może różnić się od niej o 0,01 w tej stawce aż do następnej
   korekty. Pieniądze zawsze zgadzają się co do grosza.
-- Cała część rabatu zamówienia, która przypadała na zwrócone towary, jest uznawana z powrotem w
+- Na zamówieniu, którego rabat nie ma VAT, cała część rabatu, która przypadała na zwrócone towary, jest uznawana z powrotem w
   pozycji 0 %, niezależnie od zatwierdzonej kwoty, a towary są uznawane w wysokości zatwierdzonej
   kwoty powiększonej o tę część. To, co zatrzymano, zostaje na fakturze według stawki VAT towarów,
   tak jak pokazuje to faktura wystawiona po zwrocie. Na przykład przy 3 × 10,01 przy 23 % z rabatem
@@ -301,8 +370,9 @@ stawki korekta wynika z tego, co faktura zatrzymuje:
   wystawione przed 0.116.0 uznawały część proporcjonalną do zatwierdzonej kwoty i się nie zmieniają.
 - Dostawa i dopłata za płatność są uznawane tylko przy odstąpieniu konsumenta: zwrocie, który
   zamyka odstąpienie od zamówienia B2C. Każda jest uznawana w osobnej pozycji (`lineKind`
-  `delivery` albo `payment_surcharge`), nazwanej jak pozycja faktury i z jej stawką VAT (dziś 0 %),
-  na kwotę zwróconą w rozliczeniu. Po odstąpieniu od całego zamówienia faktura po korekcie wynosi
+  `delivery` albo `payment_surcharge`), nazwanej jak pozycja faktury i z jej stawką VAT,
+  na kwotę zwróconą w rozliczeniu. Opłata, którą faktura wykazuje w kilku stawkach, jest uznawana
+  w każdej z nich, proporcjonalnie do tego, co faktura jeszcze w niej nalicza. Po odstąpieniu od całego zamówienia faktura po korekcie wynosi
   zero. Korekta, która uznałaby więcej z opłaty, niż faktura jeszcze za nią nalicza, jest odrzucana
   z `422 INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING` (`details.code` to opłata, `delivery` albo
   `payment_surcharge`, wraz z `remaining` i `currency`), zanim zostaną przekazane
@@ -323,7 +393,7 @@ ceny, a jej wartością są jej wartości netto i brutto. Faktura VAT nigdy jej 
 dlaczego koryguje i co ją spowodowało:
 
 - `correctionReason` — przyczyna jej pozycji bez produktu, z tych samych sformułowań i w języku
-  faktury: *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* dla zwrotu, *Uznana reklamacja (RMA-…
+  głównym faktury (w drugim: `secondaryCorrectionReason`): *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* dla zwrotu, *Uznana reklamacja (RMA-…
   uzgodniona 2026-12-10) – obniżka ceny* dla reklamacji. Pozycje podające różne przyczyny (na
   przykład potrącenie na jednej z nich) dają każdą przyczynę raz, połączone znakami `; `. Tekst ma
   najwyżej 256 znaków, tyle, ile ustrukturyzowana e-faktura mieści w przyczynie korekty. Dłuższy
@@ -396,6 +466,11 @@ nie przy kupującym. Płatnik pobiera ją przez swój widok zamówienia tylko do
 `origin ∈ {platform, erp_import}`, daty wystawienia, sprzedaży i płatności, waluta i sumy; niezmienna
 od statusu `ready`, zmieniana wyłącznie korektą).
 
+`Invoice` zapisuje też języki, w których ją wystawiono (`primaryLanguage`, `secondaryLanguage`), oraz
+metodę płatności i przyczynę korekty w drugim z nich; `InvoiceLine` zapisuje w nim nazwę i jednostkę.
+Migracja `20261226T120551_invoices_two_languages.ts` dodaje te kolumny, z `null` w każdym istniejącym
+wierszu; jej wycofanie je usuwa.
+
 `DebitNote` i `DebitNoteLine` (nota księgowa i jej pozycje, niezmienne od wystawienia; zob. *Noty
 księgowe*).
 
@@ -406,11 +481,10 @@ na zwrot; usuwane razem z wystawieniem faktury).
 mówi, czym jest pozycja: `goods`, `delivery`, `payment_surcharge`, `discount`,
 `retained` (kwota zatrzymana przy zwrocie) na fakturze i fakturze proforma lub `price_reduction`
 (reklamacja zwrócona przed wystawieniem faktury proforma) na fakturze proforma.
-Zapisuje go każda pozycja dokumentu wystawionego od tego wydania, także pozycje dostawy
-i dopłaty za płatność ze stawką 0 %; nie zmienia żadnej kwoty. Pozycja wystawiona
-wcześniej oraz pozycje towarów, obniżki ceny i rabatu w korekcie mają `null` i są rozróżniane
-jak dotąd: po tym, czy wskazują pozycję zamówienia, po ilości i po znaku kwoty. Uznana w korekcie
-dostawa lub dopłata ma `delivery` albo `payment_surcharge`.
+Zapisuje go każda pozycja dokumentu, także korekty; nie zmienia żadnej kwoty. Pozycja wystawiona,
+zanim zapisywano rodzaje, ma `null` i jest rozróżniana jak dotąd: po tym, czy wskazuje pozycję
+zamówienia, po ilości i po znaku kwoty. Dostawa i dopłata za płatność mają po jednej pozycji na
+stawkę VAT, w której je naliczono, więc dokument może mieć kilka pozycji tego samego rodzaju.
 
 Szczegóły faktury (`InvoiceDetail` w `@endora-commerce/contracts`, zwracane przez
 `GET /api/v1/admin/invoices/:id` i przekazywane do renderowania PDF) publikują oba zapisane pola
@@ -523,7 +597,25 @@ separator, logo, stopka — oraz bloki, które dla faktur udostępniają inne za
 KSeF). Każdy PDF faktury — pobierany przez administratora i przez klienta, generowany ponownie oraz
 dołączany do e-maila z fakturą — powstaje z domyślnego szablonu faktury kanału sprzedaży faktury,
 a w jego braku z domyślnego szablonu dla wszystkich kanałów, a w jego braku z wbudowanego układu
-faktury. PDF faktur jest drukowany po polsku.
+faktury. PDF faktury jest drukowany w językach faktury (zobacz *Języki faktury*).
+
+Na fakturze w dwóch językach każda etykieta jest drukowana w obu, `Data wystawienia / Issue date`,
+a w tabelach drugi język stoi w osobnym wierszu pod pierwszym, mniejszym drukiem: w nagłówkach kolumn,
+nazwach pozycji i jednostkach. Tekst taki sam w obu językach jest drukowany raz. Kwota słownie i format liczb są w języku głównym. Etykieta wpisana
+w szablonie jest drukowana tak, jak ją wpisano. Bloki uwag i stopki mają pole *Tekst w drugim języku*,
+drukowany pod ich tekstem tylko na fakturze w dwóch językach; wpisana stopka bez niego jest drukowana
+sama. Domyślna stopka podaje swoje zdanie w obu językach, a wiersz z danymi sprzedawcy raz.
+
+Etykiety drugiego języka to tłumaczenia tego modułu. Dostarczamy polskie i angielskie; dla innego języka
+sklep dodaje je w **Ustawienia → Tłumaczenia** (`/settings/translations`), w module `invoices`, w kluczach
+zaczynających się od `pdf.` i `lines.`. **Do tego czasu jego etykiety są drukowane po angielsku**: sklep
+sprzedający po niemiecku wystawia faktury z etykietami polskimi i angielskimi obok niemieckich nazw
+pozycji.
+
+**Wystawiony dokument zachowuje swoje etykiety.** Są zapisywane razem z nim w obu językach,
+w brzmieniu ustawionym przez sklep, w chwili wystawienia. Etykieta przetłumaczona lub zmieniona
+później albo wyłączenie języka zmienia dokumenty wystawiane od tej pory, ale nie ponowny wydruk
+wcześniejszego. Dokument wystawiony, zanim etykiety były zapisywane, drukuje dzisiejsze.
 
 Blok logo drukuje obraz wybrany z biblioteki zasobów. PDF nie wczytuje niczego z adresu
 internetowego: szablon, który wskazuje logo adresem URL, jest odrzucany przy zapisie, a szablon

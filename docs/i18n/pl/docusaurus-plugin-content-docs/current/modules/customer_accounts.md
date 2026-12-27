@@ -472,6 +472,9 @@ w treści zgody: bez tego sklep nie pyta o zgodę w danym języku. Zgody udzielo
 **Zgody udziela tylko klient.** Administrator zalogowany jako klient nie może udzielić zgody w jego imieniu, może ją
 wycofać. Do usuniętego konta nic nie jest wysyłane, dopóki można je jeszcze przywrócić.
 
+**Administrator** widzi zgody klienta, także wycofane, na ekranie klienta w **Aktywność → Zgody na
+e-maile**. Lista jest tylko do odczytu.
+
 **Gdy moduł, który poprosił o zgodę, jest wyłączony**, niczego nie wysyła. Jego zgody pozostają ważne, można je
 zobaczyć i wycofać, a po włączeniu modułu znów obowiązują.
 

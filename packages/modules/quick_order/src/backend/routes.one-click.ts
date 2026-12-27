@@ -2,11 +2,14 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   organizationPermissionPreHandler,
   quickOrderOneClickRequestSchema,
+  scopeLanguageOf,
   type OrganizationPermissionPort,
 } from '@endora-commerce/contracts';
 import { currentSalesChannel, getResolvedChannel } from '@endora-commerce/platform/kernel';
 import type { OneClickContext, OneClickService } from './services/one-click-service.js';
 import { channelLanguageOf } from './routes.js';
+
+const purchaseSchema = quickOrderOneClickRequestSchema.pick({ productId: true, variantId: true, quantity: true });
 
 /**
  * One-click buy routes (feature 039, US5).
@@ -56,9 +59,24 @@ export async function registerQuickOrderOneClickRoutes(
   app.get(
     '/api/v1/quick-order/one-click/eligibility',
     { preHandler: requireCustomer },
-    async (request) => ({
-      data: await service.eligibility(buyerOf(request, deps), currentSalesChannel()?.id ?? null),
-    }),
+    async (request) => {
+      const channel = currentSalesChannel();
+      const query = request.query as Record<string, unknown>;
+      const parsed = purchaseSchema.safeParse({
+        ...query,
+        quantity: typeof query.quantity === 'string' ? Number(query.quantity) : query.quantity,
+      });
+      return { data: await service.eligibility(
+        buyerOf(request, deps),
+        channel?.id ?? null,
+        parsed.success ? {
+          productId: parsed.data.productId,
+          variantId: parsed.data.variantId ?? null,
+          ...(parsed.data.quantity !== undefined ? { quantity: parsed.data.quantity } : {}),
+        } : undefined,
+        channel ? scopeLanguageOf(channel, channelLanguageOf(request)) : null,
+      ) };
+    },
   );
 
   app.post(

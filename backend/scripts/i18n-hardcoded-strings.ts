@@ -1352,7 +1352,7 @@ export const HARDCODED_STRINGS_BASELINE: Readonly<Record<string, number>> = {
   // so the merge request that moves a file is structurally the one that
   // cannot see the entry go stale. Issue #888 lowered it from 4: the canvas
   // now draws its labels from the PDF's `pdf.*` keys.
-  'packages/modules/invoices/src/admin/templates/invoice-puck-config.tsx': 85,
+  'packages/modules/invoices/src/admin/templates/invoice-puck-config.tsx': 69,
   // `specs/134-paid-module-extraction/` T063 re-keyed two of the six strings
   // above to the KSeF block's editor preview in the module that declares the
   // block; T069 then took that module out of this repository, and the entry

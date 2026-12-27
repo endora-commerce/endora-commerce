@@ -40,6 +40,10 @@ import { resolveAdminPaymentMethodRenderer } from '../renderers/registry.js';
 
 const KINDS = ['bank_transfer', 'pickup', 'credit_limit', 'gateway'] as const;
 
+type CurrencyOptions =
+  | { kind: 'loading' | 'error' }
+  | { kind: 'ready'; options: Array<{ code: string }> };
+
 const rowId = (row: AdminPaymentMethod): string => row.id;
 
 /** The server's own message where it gave one; `undefined` lets the caller fall back. */
@@ -70,6 +74,7 @@ export function PaymentMethodsPage(): ReactNode {
   const [rows, setRows] = useState<AdminPaymentMethod[]>([]);
   const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[]>([]);
   const [adapters, setAdapters] = useState<string[]>([]);
+  const [currencies, setCurrencies] = useState<CurrencyOptions>({ kind: 'loading' });
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
   // A refused write made from the row itself (the status select). A refused
   // save is said inside its dialog, a refused delete inside its confirmation.
@@ -136,6 +141,23 @@ export function PaymentMethodsPage(): ReactNode {
     void refresh();
   }, [refresh]);
 
+  // Only a paid draft needs this catalogue. A slow or refused currency read
+  // must not hold the list or a free-method save open.
+  const refreshCurrencies = useCallback(async (): Promise<void> => {
+    if (!canRead || !canWrite) return;
+    setCurrencies({ kind: 'loading' });
+    try {
+      const options = await paymentMethodsClient.currencies();
+      setCurrencies({ kind: 'ready', options });
+    } catch {
+      setCurrencies({ kind: 'error' });
+    }
+  }, [canRead, canWrite]);
+
+  useEffect(() => {
+    void refreshCurrencies();
+  }, [refreshCurrencies]);
+
   useEffect(() => {
     if (!highlight) return;
     const row = highlightedRow.current;
@@ -164,6 +186,7 @@ export function PaymentMethodsPage(): ReactNode {
         kind: input.kind,
         ...(input.adapter ? { adapter: input.adapter } : {}),
         additionalPrice: Number.isFinite(input.additionalPrice) ? input.additionalPrice : 0,
+        currency: input.additionalPrice > 0 ? input.currency : null,
         status: input.status,
         ...(input.statusOnPending ? { statusOnPending: input.statusOnPending } : {}),
         ...(input.statusOnSuccess ? { statusOnSuccess: input.statusOnSuccess } : {}),
@@ -312,7 +335,7 @@ export function PaymentMethodsPage(): ReactNode {
                   <TableCell>
                     <code className="font-mono text-xs">{r.adapter}</code>
                     {r.additionalPrice > 0 ? (
-                      <span className="text-muted-foreground"> (+{r.additionalPrice})</span>
+                       <span className="text-muted-foreground"> (+{r.additionalPrice} {r.currency})</span>
                     ) : null}
                   </TableCell>
                   <TableCell>
@@ -382,6 +405,8 @@ export function PaymentMethodsPage(): ReactNode {
           adapters={adapters}
           orderStatuses={orderStatuses}
           salesChannels={salesChannels}
+          currencies={currencies}
+          onRetryCurrencies={refreshCurrencies}
           onSubmit={handleUpsert}
           onClose={(): void => setDialog(undefined)}
         />
@@ -428,6 +453,7 @@ interface UpsertFormValue {
   kind: AdminPaymentMethod['kind'];
   adapter: string;
   additionalPrice: number;
+  currency: string | null;
   status: 'active' | 'inactive';
   statusOnPending: string;
   statusOnSuccess: string;
@@ -448,6 +474,8 @@ function UpsertDialog({
   onClose,
   orderStatuses,
   salesChannels,
+  currencies,
+  onRetryCurrencies,
 }: {
   initial: AdminPaymentMethod | null;
   adapters: string[];
@@ -455,10 +483,13 @@ function UpsertDialog({
   onClose: () => void;
   orderStatuses: OrderStatusOption[];
   salesChannels: MethodSalesChannelOptions;
+  currencies: CurrencyOptions;
+  onRetryCurrencies: () => Promise<void>;
 }): ReactNode {
   const t = useTranslation('core');
   const formId = useId();
   const errorId = `${formId}-error`;
+  const currencyNoteId = `${formId}-currency-note`;
   const isEdit = initial !== null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -468,6 +499,7 @@ function UpsertDialog({
   const [kind, setKind] = useState<AdminPaymentMethod['kind']>(initial?.kind ?? 'bank_transfer');
   const [adapter, setAdapter] = useState(initial?.adapter ?? '');
   const [additionalPrice, setAdditionalPrice] = useState(String(initial?.additionalPrice ?? '0'));
+  const [currency, setCurrency] = useState(initial?.currency ?? '');
   const [status, setStatus] = useState<'active' | 'inactive'>(initial?.status ?? 'active');
   const [statusOnPending, setStatusOnPending] = useState(initial?.statusOnPending ?? '');
   const [statusOnSuccess, setStatusOnSuccess] = useState(initial?.statusOnSuccess ?? '');
@@ -484,9 +516,18 @@ function UpsertDialog({
     new Set([...(adapter ? [adapter] : []), ...adapters]),
   );
 
+  const amount = Number(additionalPrice);
+  const paid = amount > 0;
+  const currencyAvailable = currencies.kind === 'ready' && currencies.options.some(({ code }) => code === currency);
+  const currencyBlocked = paid && !currencyAvailable;
+  // The options endpoint exposes active currencies only; the list still carries
+  // the stored denomination. Show it without making it an eligible choice.
+  const storedCurrencyUnavailable = paid && currencies.kind === 'ready' &&
+    initial?.currency === currency && !currencyAvailable;
+
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || currencyBlocked) return;
     setError(null);
     setBusy(true);
     try {
@@ -495,7 +536,8 @@ function UpsertDialog({
         name,
         kind,
         adapter,
-        additionalPrice: Number(additionalPrice),
+        additionalPrice: amount,
+        currency: paid ? currency : null,
         status,
         statusOnPending,
         statusOnSuccess,
@@ -543,7 +585,7 @@ function UpsertDialog({
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             {t('common.action.cancel')}
           </Button>
-          <Button type="submit" form={formId} disabled={busy} aria-busy={busy}>
+          <Button type="submit" form={formId} disabled={busy || currencyBlocked} aria-busy={busy}>
             {t('common.action.save')}
           </Button>
         </>
@@ -625,6 +667,41 @@ function UpsertDialog({
               onChange={(e): void => setAdditionalPrice(e.target.value)}
             />
           </div>
+          {paid ? (
+            <div className="space-y-2">
+              <Label htmlFor="pmcurrency">{t('legacyMethods.fields.currency')}</Label>
+              <Select
+                id="pmcurrency"
+                required
+                disabled={currencies.kind !== 'ready'}
+                value={currency}
+                aria-describedby={storedCurrencyUnavailable ? currencyNoteId : undefined}
+                onChange={(e): void => setCurrency(e.target.value)}
+              >
+                <option value="">{t('legacyMethods.fields.currencyRequired')}</option>
+                {initial?.currency && currency === initial.currency && !currencyAvailable ? (
+                  <option value={initial.currency} disabled>{initial.currency}</option>
+                ) : null}
+                {currencies.kind === 'ready' && currencies.options.map(({ code }) => (
+                  <option key={code} value={code}>{code}</option>
+                ))}
+              </Select>
+              {storedCurrencyUnavailable ? (
+                <p id={currencyNoteId} className="text-sm text-muted-foreground">
+                  {t('legacyMethods.fields.currencyUnavailable', { currency })}
+                </p>
+              ) : null}
+              {currencies.kind === 'loading' ? <p role="status">{t('common.state.loading')}</p> : null}
+              {currencies.kind === 'error' ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{t('legacyMethods.errors.currencies')}</AlertDescription>
+                  <Button type="button" variant="outline" size="sm" onClick={(): void => void onRetryCurrencies()}>
+                    {t('common.action.retry')}
+                  </Button>
+                </Alert>
+              ) : null}
+            </div>
+          ) : null}
           <div className="space-y-2">
             <Label htmlFor="pmstatus">{t('legacyMethods.fields.status')}</Label>
             <Select

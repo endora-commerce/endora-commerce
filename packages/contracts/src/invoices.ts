@@ -133,6 +133,13 @@ export const invoiceLineSchema = z.object({
   name: z.string().max(512),
   unit: z.string().max(32),
   /**
+   * Issue #2556 — the name and the unit in the document's `secondaryLanguage`, for its print.
+   * `null` when the document has one language or the text has none in the other. `name` and
+   * `unit` are the primary language's, and the ones an export carries.
+   */
+  secondaryName: z.string().max(512).nullable().optional(),
+  secondaryUnit: z.string().max(32).nullable().optional(),
+  /**
    * On a correction or a proforma, a line with quantity 0 and a non-zero
    * `netValue` is a price reduction of goods listed on that document or on the
    * original it corrects: their value changed, not their quantity (issue
@@ -146,7 +153,20 @@ export const invoiceLineSchema = z.object({
   quantity: z.number().finite(),
   unitNetPrice: z.number().finite(),
   taxRate: z.number().finite().describe('Fractional VAT rate, e.g. 0.23 for 23%'),
+  /**
+   * Issue #926 — the discount the line carries, net (KSeF's `P_10`): `netValue`
+   * is `quantity × unitNetPrice` less it. 0 on a line without one; absent from a
+   * producer that states its discounts otherwise.
+   */
+  discountNet: z.number().finite().nonnegative().optional(),
+  /** The line's net after its discount: what the VAT is charged on. */
   netValue: z.number().finite(),
+  /**
+   * The line's gross. Take a rate's VAT from the document's `vatSummary`, never
+   * from `netValue` × `taxRate`: a rate with only the delivery and the payment
+   * surcharge left counts its VAT from the gross (issue #3406), and there the
+   * line's VAT is `grossValue` less `netValue`.
+   */
   grossValue: z.number().finite(),
   /**
    * Issue #2663 — the order line this line was issued from, or `null` when it
@@ -154,18 +174,19 @@ export const invoiceLineSchema = z.object({
    * A `price_reduction` line names, through `orderItemId`, the goods line it
    * reduces: the goods line with the same `orderItemId`, on the same document
    * or, for a correction, on the original it corrects. A correction's price
-   * reduction (quantity 0, see `quantity`) names its goods line the same way,
-   * though its `lineKind` is `null`. Match on `orderItemId` rather than on
+   * reduction (quantity 0, see `quantity`) names its goods line the same way;
+   * its `lineKind` is `null` where it was issued before issue #904. Match on `orderItemId` rather than on
    * `name`, which a translation override can change. Optional: a producer
    * outside the `invoices` module may leave it out.
    */
   orderItemId: uuidSchema.nullable().optional(),
   /**
    * Issue #2663 — the line's stored kind ({@link invoiceLineKindSchema}).
-   * `null` for a line issued before kinds were recorded (issue #904) and for a
-   * correction's goods, price-reduction and discount lines, which are told
-   * apart as before: by `orderItemId`, `quantity` and the sign of `netValue`.
-   * A correction's credited delivery or payment surcharge carries its kind.
+   * `null` for a line issued before kinds were recorded (issue #904): on a
+   * correction the goods, price-reduction and discount lines were the last to
+   * record theirs. Such a line is told apart as before: by `orderItemId`,
+   * `quantity` and the sign of `netValue`. A delivery or a payment surcharge is
+   * one line per VAT rate it was charged at, so there may be several of a kind.
    * Optional, like `orderItemId`.
    */
   lineKind: invoiceLineKindSchema.nullable().optional(),
@@ -258,6 +279,16 @@ export const invoiceDetailSchema = invoiceSchema.extend({
   reductionAmount: z.number().finite().nonnegative().nullable().optional(),
   /** Issue #3282 — what the PDF prints; `null` keeps the print from before the wording. */
   correctionWording: correctionWordingSchema.nullable().optional(),
+  /**
+   * Issue #2556 — the languages (BCP-47 tags) the document was issued in. The seller's comes
+   * first; `secondaryLanguage` is the buyer's, printed beside it, and `null` on a document in one
+   * language. Both `null`: issued before the two languages, printed in Polish only.
+   */
+  primaryLanguage: z.string().max(16).nullable().optional(),
+  secondaryLanguage: z.string().max(16).nullable().optional(),
+  /** Issue #2556 — `paymentMethod` and `correctionReason` in `secondaryLanguage`, or `null`. */
+  secondaryPaymentMethod: z.string().nullable().optional(),
+  secondaryCorrectionReason: z.string().max(CORRECTION_REASON_MAX_LENGTH).nullable().optional(),
 });
 export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
 
@@ -356,9 +387,9 @@ export type OrderTransferDetailsResponse = z.infer<typeof orderTransferDetailsRe
  * What `invoices` hands the document render port
  * (`specs/152-compare-pdf-template/contracts/invoice-document.md` §1–§2).
  *
- * `amountLocale` is the language of the amount in words: documents print
- * Polish, the editor preview's sample prints English — both exactly as before
- * invoice templates moved onto the document-template facility.
+ * `amountLocale` is the language of the amount in words: the document's primary
+ * one, Polish for a document that stores none (issue #2556). The editor
+ * preview's sample prints English.
  */
 export const invoiceDocumentDataSchema = z.object({
   invoice: invoiceDetailSchema,

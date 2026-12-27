@@ -166,12 +166,9 @@ export class FeedScheduleReconciler {
     return false;
   }
 
-  /** Re-assert the whole desired state, then cache the next occurrences. */
+  /** Re-assert the whole desired state. */
   async reconcile(): Promise<ReconcileResult> {
-    const specs = await this.desiredSpecs();
-    const result = await this.deps.scheduler.reconcile(specs);
-    await this.cacheNextRunTimes();
-    return result;
+    return this.deps.scheduler.reconcile(await this.desiredSpecs());
   }
 
   /**
@@ -184,14 +181,12 @@ export class FeedScheduleReconciler {
    */
   async syncOne(productFeedId: string): Promise<void> {
     // command-coverage-ignore: derived index. Postgres is the source of truth for
-    // a schedule; this projects an already-committed feed row into BullMQ and
-    // caches the next occurrence. The operator's write is the feed Command that
-    // emitted the event this reacts to.
+    // a schedule; this projects an already-committed feed row into BullMQ. The
+    // operator's write is the feed Command that emitted the event this reacts to.
     try {
       const feed = await this.deps.emFactory().findOne(ProductFeed, { id: productFeedId });
       if (!feed || !feed.enabled || !feed.scheduleCron || !feed.scheduleTimezone || !this.canRun(feed)) {
         await this.deps.scheduler.remove(productFeedId);
-        await this.clearNextRunTime(productFeedId);
         return;
       }
       await this.deps.scheduler.upsert({
@@ -199,7 +194,6 @@ export class FeedScheduleReconciler {
         pattern: feed.scheduleCron,
         timezone: feed.scheduleTimezone,
       });
-      await this.cacheNextRunTimes();
     } catch {
       /* Redis is a derived index; the next boot repairs it. */
     }
@@ -216,38 +210,6 @@ export class FeedScheduleReconciler {
     }
   }
 
-  /**
-   * Copies BullMQ's computed next occurrence onto the feed rows for display
-   * (FR-055). Feeds with no scheduler are cleared in the same pass, so the list
-   * page cannot show a next run for a schedule that no longer exists.
-   */
-  private async cacheNextRunTimes(): Promise<void> {
-    // command-coverage-ignore: display cache (FR-055). Copies BullMQ's computed
-    // next occurrence onto `product_feeds.next_run_at`; no domain state changes.
-    const entries = await this.deps.scheduler.list();
-    const em = this.deps.emFactory();
-    const byId = new Map(entries.map((entry) => [entry.productFeedId, entry.nextRunAt]));
-    const feeds = await em.find(ProductFeed, {});
-    let dirty = false;
-    for (const feed of feeds) {
-      const next = byId.get(feed.id) ?? null;
-      const current = feed.nextRunAt ?? null;
-      if ((current?.getTime() ?? null) === (next?.getTime() ?? null)) continue;
-      feed.nextRunAt = next;
-      dirty = true;
-    }
-    if (dirty) await em.flush();
-  }
-
-  private async clearNextRunTime(productFeedId: string): Promise<void> {
-    // command-coverage-ignore: display cache — the other half of
-    // `cacheNextRunTimes`, clearing a stale next-run stamp.
-    const em = this.deps.emFactory();
-    const feed = await em.findOne(ProductFeed, { id: productFeedId });
-    if (!feed || feed.nextRunAt == null) return;
-    feed.nextRunAt = null;
-    await em.flush();
-  }
 }
 
 /**

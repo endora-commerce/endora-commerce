@@ -24,8 +24,7 @@ import { InvoiceNumberGenerator, createSettingsPatternResolver } from './service
 import { DebitNoteService } from './services/debit-note-service.js';
 import { renderDebitNotePdf } from './pdf-components/debit-note-pdf.js';
 import { Invoice } from './entities/invoice.entity.js';
-import { INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
-import { supportedLanguageOf } from '@endora-commerce/contracts';
+import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
 import { InvoiceEmailDispatcher, type PayerNotice } from './services/invoice-email-dispatch.js';
@@ -165,6 +164,8 @@ export interface InvoicesModuleHandle {
    * exact thing that went unnoticed.
    */
   loadAssetImage: LoadAssetImage;
+  /** The labels a document was issued with (issue #2556), for its document type. */
+  issuedLabels: InvoiceService['issuedLabels'];
 }
 
 export function invoicesModule(options: InvoicesModuleOptions): {
@@ -176,6 +177,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
   );
   const sellerSettings = new SellerSettingsResolver(options.settingsService);
   const emailOnReadyHolder: { dispatch?: (invoiceId: string) => Promise<void> } = {};
+  const documentLanguages = createInvoiceLanguagesResolver(options.settingsService, options.resolveLanguage);
   const invoiceService = new InvoiceService(
     options.emFactory,
     options.orderReadPort,
@@ -196,10 +198,8 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     options.returnRefunds,
     { translate: options.translate },
     createOrderReturnsLock(options.emFactory),
+    documentLanguages,
   );
-  // The language the documents are written in: a debit note, and its lines.
-  const lineLanguage = supportedLanguageOf(INVOICE_RENDER_LANGUAGE);
-  const debitNoteProse = { translate: options.translate, language: lineLanguage };
   // T118c — built unconditionally. The three inputs used to be optional bridge
   // members, so a composition that supplied two of the three got no dispatcher
   // at all and every issued invoice answered `not_sent` / `no_sender` — a
@@ -209,7 +209,8 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     orderReadPort: options.orderReadPort,
     invoiceService,
     documents: options.documents,
-    renderDebitNote: async (note) => Buffer.from(await renderDebitNotePdf(note, debitNoteProse)),
+    renderDebitNote: async (note) =>
+      Buffer.from(await renderDebitNotePdf(note, { translate: options.translate, labels: await debitNoteService.issuedLabels(note.id) })),
     settingsService: options.settingsService,
     getSender: options.getTransactionalEmailSender,
     resolveRecipientEmail: options.resolveRecipientEmail,
@@ -235,15 +236,16 @@ export function invoicesModule(options: InvoicesModuleOptions): {
   });
 
   // Issue #2787 (PR 3) — the debit notes damages withheld on returns are
-  // documented by: numbered by the same generator, its lines named in the
-  // document's language.
+  // documented by: numbered by the same generator, in the languages of the
+  // order's invoice (issue #3389).
   const debitNoteService = new DebitNoteService({
     emFactory: options.emFactory,
     orders: options.orderReadPort,
     numbers: () => numberGenerator,
     sellerSettings,
     commandBus: options.commandBus,
-    lineProse: debitNoteProse,
+    lineProse: { translate: options.translate },
+    languages: documentLanguages,
     // Issue #3284 — not awaited: a settlement does not wait for a mail server.
     email: (note, to) => {
       emailDispatcher.debitNoteIssued(note, to).catch((error: unknown) => {
@@ -266,6 +268,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     debitNoteService,
     transferDetails,
     loadAssetImage: options.loadAssetImage,
+    issuedLabels: (invoiceId) => invoiceService.issuedLabels(invoiceId),
   };
 
   const plugin: ModuleAttach = async (app: FastifyInstance) => {
@@ -279,7 +282,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       emailDispatcher,
       resolveAdminUserId: options.resolveAdminUserId,
       debitNotes: debitNoteService,
-      debitNoteProse,
+      debitNoteProse: { translate: options.translate },
     });
     await registerInvoicesCustomerRoutes(app, {
       emFactory: options.emFactory,
@@ -292,7 +295,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       invoiceService,
       transferDetails,
       debitNotes: debitNoteService,
-      debitNoteProse,
+      debitNoteProse: { translate: options.translate },
       documents: options.documents,
     });
   };
