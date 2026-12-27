@@ -72,12 +72,11 @@ import { readCopy, readStages, type DockerInstruction, type DockerStage } from '
  *
  * The obvious repair was `COPY scripts/ scripts/` in all three Dockerfiles, on
  * the ground that a closure moves and a line does not. Two thirds of it is what
- * the backend and the admin do. The storefront **cannot**, measured: its
- * `tsconfig.json` includes `test/**`, one of those tests imports
- * `../../scripts/tailwind-source-scan.ts`, and that file imports
- * `../backend/scripts/lib/workspace-packages.js` — which the storefront image
- * deliberately does not carry. With the line, `next build` fails on
- * `Cannot find module`; without it, the image builds. A preventive copy of a
+ * the backend and the admin do. The storefront does not: scripts there import
+ * from `backend/`, which the storefront image deliberately does not carry.
+ * Measured while a storefront test still imported one of them (until issue
+ * #3234): with the line, `next build` failed on `Cannot find module`; without
+ * it, the image built. A preventive copy of a
  * directory an image can never hold is not a supply, and writing one is how a
  * defence becomes the next defect.
  *

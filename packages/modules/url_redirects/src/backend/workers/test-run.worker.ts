@@ -96,7 +96,9 @@ export function runLimitRefusal(input: { addresses: number; byAdministrator: num
 
 function outcomeOf(follow: FollowResult, expected: string | undefined, caseSensitive: boolean): UrlRedirectTestResult['outcome'] {
   if (follow.end !== 'completed') return follow.end;
-  if (expected === undefined) return follow.hops > 0 ? 'redirected' : 'not_redirected';
+  if (expected === undefined) return follow.finalStatus === 410 ? 'gone' : follow.hops > 0 ? 'redirected' : 'not_redirected';
+  // A missing or failing page is not the page the operator expects, whatever its address (issue #3219).
+  if (follow.finalStatus !== null && follow.finalStatus >= 400) return 'fail';
   if (follow.finalUrl === null) return 'pass';
   return sameAddress(follow.finalUrl, expected, { caseSensitive }) ? 'pass' : 'fail';
 }
@@ -159,7 +161,7 @@ export async function executeTestRun(deps: TestRunDeps, job: TestRunJobData): Pr
           expectedUrl: row.expected ?? null,
         };
         if (!isTestableAddress(row.url)) {
-          done.push({ ...base, firstStatus: null, hops: 0, finalUrl: null, finalStatus: null, outcome: 'error', errorCode: URL_REDIRECT_TEST_NOT_AN_ADDRESS, chain: [] });
+          done.push({ ...base, firstStatus: null, hops: 0, finalUrl: null, finalStatus: null, outcome: 'not_an_address', errorCode: URL_REDIRECT_TEST_NOT_AN_ADDRESS, chain: [] });
         } else if (context.restricted.has(index)) {
           done.push({ ...base, firstStatus: null, hops: 0, finalUrl: null, finalStatus: null, outcome: 'restricted_not_checked', errorCode: null, chain: [] });
         } else {

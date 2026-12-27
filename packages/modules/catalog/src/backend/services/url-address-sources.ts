@@ -11,13 +11,14 @@ import {
   toScopeChannel,
   type AddressClass,
   type AdminViewerContext,
+  type ChangedAddresses,
   type CompiledEntityAddresses,
   type FormerAddress,
   type PermissionReadPort,
   type TrackedAddress,
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
-import type { SalesChannelMembershipPort, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, type SalesChannelMembershipPort, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { SYSTEM_PRODUCT_SCOPE, type CatalogAdminProductVisibility } from './admin-product-visibility.js';
 import { categoriesShownInChannel } from './category-channel-scope.js';
 import {
@@ -59,6 +60,8 @@ export interface ProductAddressSourceDeps {
   /** `admin_roles`' `permissionService`, resolved per call. */
   readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
   readonly now?: () => Date;
+  /** Whether `seo` is present: only then does the product page redirect former keys. Default: the effective state. */
+  readonly seoPresent?: () => boolean;
 }
 
 /** The key a `/p/<encoded key>` logical path names, or `null` for any other path. */
@@ -83,7 +86,8 @@ export interface ProductAtPath {
  * `products` sitemap source (`specs/220-page-robots-canonical/contracts/sitemap-indexability.md` §1):
  * which live product of the channel holds each (language, `/p/<key>`) — as its effective key at that
  * language (`live`) or as a former key kept in `product_url_redirects` (`former`). Keyed by
- * {@link addressClassKey} over the item as given; an item no product holds is absent. Applies no
+ * {@link addressClassKey} over the item as given; an item no product holds is absent. Where two
+ * products have the key, the one the storefront opens answers. Applies no
  * availability and no audience; membership of the channel goes through the kernel's bridge table
  * (Principle XII). Three statements whatever the number of items, none when no item is a product path.
  */
@@ -98,20 +102,26 @@ export async function productsAtPaths(
     .filter((item): item is typeof item & { key: string } => item.key !== null);
   if (wanted.length === 0) return out;
   const lowered = [...new Set(wanted.map((item) => item.key.toLowerCase()))];
-  // Candidates: a channel key row with the key, or a live product whose slug is the key.
+  // Candidates: a product with a key row of the channel holding the key, or one whose slug is the key.
   const candidates = await em.execute<Array<{ id: string; slug: string }>>(
     `select p.id::text as id, p.slug from products p
       where p.deleted_at is null
         and exists (select 1 from sales_channel_products m where m.product_id = p.id and m.sales_channel_id = ?)
         and (lower(p.slug) = any(array[?]::text[])
              or exists (select 1 from product_url_keys k
-                         where k.product_id = p.id and k.sales_channel_id = ? and lower(k.key) = any(array[?]::text[])))`,
+                         where k.product_id = p.id and k.sales_channel_id = ? and lower(k.key) = any(array[?]::text[])))
+      order by p.id`,
     [channel.id, lowered, channel.id, lowered],
   );
   const keys = await loadEffectiveKeys(em, candidates, { id: channel.id, languages: [...channel.languages] });
+  // The storefront's own order (`findCurrentKeyHolder`): a key set on the channel before a Global key (issue #3268).
   const live = new Map<string, string>();
-  for (const [productId, productKeys] of keys) {
-    for (const [languageCode, key] of productKeys) live.set(addressClassKey(languageCode.toLowerCase(), key.toLowerCase()), productId);
+  for (const setOnChannel of [false, true]) {
+    for (const { id, slug } of candidates) {
+      for (const [languageCode, key] of keys.get(id) ?? []) {
+        if ((key !== slug) === setOnChannel) live.set(addressClassKey(languageCode.toLowerCase(), key.toLowerCase()), id);
+      }
+    }
   }
   const former = await em.execute<Array<{ product_id: string; language_code: string; key: string }>>(
     `select r.product_id::text as product_id, r.language_code, r.key from product_url_redirects r
@@ -229,6 +239,16 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
       const channel = await scopeChannel(channelId);
       if (channel === null) return out;
       for (const [key, held] of await productsAtPaths(deps.emFactory(), channel, items)) out.set(key, held.class);
+      return out;
+    },
+
+    redirectsFormerKeys: deps.seoPresent ?? (() => effectiveState.isPresent('seo')),
+
+    async formerKeyTargets(channelId, items) {
+      const out = new Map<string, string>();
+      const channel = await scopeChannel(channelId);
+      if (channel === null) return out;
+      for (const [key, held] of await productsAtPaths(deps.emFactory(), channel, items)) if (held.class === 'former') out.set(key, held.entityId);
       return out;
     },
 
@@ -361,19 +381,21 @@ const MAX_CATEGORY_DEPTH = 1_000;
  *   payload names; the url_redirects drain adds its descendants (`addressesOf` with
  *   `includeDependents`), whose reachability and shown state follow it. `'*'` for a payload that
  *   names none.
- * - A category's `sales_channels.membership_changed`, and `category.deleted.v1`: `'*'`. Besides the
- *   category's subtree on that channel, the change can flip the channel's category scope — its
- *   first live assignment restricts it, removing its last one (or deleting the category that held
- *   it) shows every category again — and a flip moves every category of the channel. Telling a flip
- *   apart needs the channel's previous scope and a database read; this answer is synchronous and
- *   reads only the payload, and the contract has no "every id on this channel" answer, so the whole
- *   type is re-read. One drain takes a burst of these together (the pending set keeps one `'*'`).
+ * - A category's `sales_channels.membership_changed`: the channel it names, every category on it
+ *   (issue #2966). Besides the category's subtree, the change can flip the channel's category scope —
+ *   its first live assignment restricts it, removing its last one shows every category again — and a
+ *   flip moves every category of the channel. Telling a flip apart needs the channel's previous scope
+ *   and a database read; this answer is synchronous and reads only the payload. One drain takes a
+ *   burst of these together. `'*'` for a payload that names no channel.
+ * - `category.deleted.v1`: `'*'`. The category may have been a channel's last assigned one, and the
+ *   payload names no channel.
  * - Another member type's `sales_channels.membership_changed`: `[]`, no category moved.
  */
-export function changedCategoryIds(event: string, payload: unknown): readonly string[] | '*' {
+export function changedCategoryIds(event: string, payload: unknown): ChangedAddresses {
   if (event === MEMBERSHIP_CHANGED_EVENT) {
-    const entityType = typeof payload === 'object' && payload !== null ? (payload as { readonly entityType?: unknown }).entityType : undefined;
-    return typeof entityType === 'string' && entityType !== 'category' ? [] : '*';
+    const { entityType, channelId } = (typeof payload === 'object' && payload !== null ? payload : {}) as { readonly entityType?: unknown; readonly channelId?: unknown };
+    if (typeof entityType === 'string' && entityType !== 'category') return [];
+    return typeof channelId === 'string' && channelId !== '' ? { channelId } : '*';
   }
   if (!CATEGORY_SUBTREE_EVENTS.has(event) || typeof payload !== 'object' || payload === null) return '*';
   const categoryId = (payload as { readonly categoryId?: unknown }).categoryId;

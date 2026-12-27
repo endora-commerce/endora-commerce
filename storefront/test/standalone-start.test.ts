@@ -71,10 +71,13 @@ describe('the storefront starts the server its own build emits', () => {
     expect(() => assembleStandalone(app)).toThrow(/pnpm run build/);
   });
 
-  it('is what `start` runs: the manifest names the script, with `.env` loaded, and not `next start`', () => {
+  it('is what `start` runs: the manifest names the script, with `.env` and `.env.local` loaded, and not `next start`', () => {
     const manifest = JSON.parse(
       readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'),
     ) as { scripts: Record<string, string> };
-    expect(manifest.scripts['start']).toBe('node --env-file-if-exists=.env scripts/start-standalone.mjs');
+    // The second file wins over the first, as in `next build` (#3220).
+    expect(manifest.scripts['start']).toBe(
+      'node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/start-standalone.mjs',
+    );
   });
 });

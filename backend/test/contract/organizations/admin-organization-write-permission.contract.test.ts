@@ -49,7 +49,7 @@ let server: FixtureServer;
 let h: BackendServerHandle;
 let channel: string;
 const stamp = Date.now().toString().slice(-8);
-const taxId = taxIdFactory('PL2103');
+const taxId = taxIdFactory();
 
 async function createOrganization(name: string): Promise<string> {
   const res = await h.app.inject({

@@ -1,9 +1,9 @@
 /**
  * FR-022 — every English documentation source has a translation pin at the
- * current source hash and a materialized i18n markdown file for each configured
+ * current lines of the source and a materialized i18n markdown file for each configured
  * translate locale. The pin (`docs/translation-cache/<locale>/<key>.json`) holds
- * the source path and hash only (issue #671); one carrying anything else is
- * `malformed-pin`. `pnpm --filter backend run docs:translations:pin` re-pins.
+ * the source path and a digest of each line only (issue #671); one carrying anything
+ * else is `malformed-pin`. `pnpm --filter backend run docs:translations:pin` re-pins.
  *
  * Feature 133 (FR-043) added the half that reports on **what Docusaurus actually
  * reads**. Until then this check asked whether a message id *existed in
@@ -49,9 +49,9 @@ import {
   cacheEntryPath,
   defaultTranslationCacheLayout,
   docIdFromSourcePath,
-  hashSourceBody,
   readCacheEntryResult,
   materializedDocPath,
+  pinMatches,
   type TranslationCacheLayout,
 } from './lib/docs-translation-cache.js';
 import {
@@ -168,7 +168,6 @@ export function checkDocsTranslations(input: DocsTranslationCheckInput): DocsTra
       opened.add(materializedDocPath(locale, docIdFromSourcePath(source.sourcePath), input.layout));
 
       const english = readSource(source.absolutePath);
-      const currentHash = hashSourceBody(english);
       const pin = readCacheEntryResult(locale, source.sourcePath, input.layout);
       if (pin.kind === 'absent') {
         findings.push({
@@ -186,7 +185,7 @@ export function checkDocsTranslations(input: DocsTranslationCheckInput): DocsTra
         });
         continue;
       }
-      if (pin.entry.sourceHash !== currentHash) {
+      if (!pinMatches(pin.entry, english)) {
         findings.push({
           kind: 'stale-translation',
           key: `${locale}:${source.sourcePath}`,

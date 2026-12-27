@@ -162,6 +162,8 @@ describe('storefront product content shapes', () => {
     accepts(catalog.productDetailQuerySchema, {});
     accepts(catalog.productDetailQuerySchema, { include: 'content' });
     rejects(catalog.productDetailQuerySchema, { include: 'other' });
+    accepts(catalog.productDetailQuerySchema, { formerSlug: 'accept' });
+    rejects(catalog.productDetailQuerySchema, { formerSlug: 'true' });
   });
 
   it('productDetailSchema.contentAttributes is optional', () => {

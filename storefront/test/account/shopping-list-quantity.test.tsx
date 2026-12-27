@@ -50,7 +50,7 @@ vi.mock('../../lib/api/shopping-lists', () => ({
   updateShoppingList: async () => undefined,
 }));
 vi.mock('../../lib/api/catalog', () => ({
-  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt' }),
+  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt', variants: [] }),
 }));
 vi.mock('next/navigation', () => ({
   redirect: (to: string) => {

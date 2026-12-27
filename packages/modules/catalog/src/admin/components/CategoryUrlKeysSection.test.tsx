@@ -144,6 +144,8 @@ function renderSection(
 async function openSection(language: 'en' | 'pl' = 'en'): Promise<HTMLElement> {
   const bundle = language === 'pl' ? plBundle : enBundle;
   const toggle = await screen.findByRole('button', { name: new RegExp(escape(tr('categories.urlKeys.title', {}, bundle))) });
+  // The section opens once its keys are read.
+  await waitFor(() => expect(toggle.getAttribute('aria-disabled')).toBeNull());
   await userEvent.click(toggle);
   return toggle;
 }
@@ -173,7 +175,7 @@ describe('CategoryUrlKeysSection — layout (US4 scenario 1)', () => {
     expect(getSpy).toHaveBeenCalledWith(URL_KEYS);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     // Three own keys: the Channel key, the Polish key and the one that no longer applies.
-    expect(toggle.textContent).toContain(tr('categories.urlKeys.ownCount.other', { count: 3 }));
+    await waitFor(() => expect(toggle.textContent).toContain(tr('categories.urlKeys.ownCount.other', { count: 3 })));
     expect(screen.queryByLabelText(tr('categories.urlKeys.channelKey'))).toBeNull();
   });
 

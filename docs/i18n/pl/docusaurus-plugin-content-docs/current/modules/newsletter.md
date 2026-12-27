@@ -93,6 +93,15 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   `newsletter.rate_limit_per_second`. Subskrybent, który wypisze się w czasie wstrzymania, nic już
   nie dostaje.
 
+  Krok, którego zadanie przepadło, na przykład po utracie danych przez Redis, worker dodaje do kolejki
+  ponownie: co dziesięć minut szuka kroków, których termin minął co najmniej piętnaście minut temu.
+  Nikt nie musi w tym celu wstrzymywać i aktywować automatyzacji. Krok spóźniony o więcej niż siedem
+  dni nie jest już wysyłany: przebieg tego subskrybenta się kończy, a przy ustawieniu **raz na
+  subskrybenta** nie wchodzi on ponownie. Czas wstrzymania się nie liczy. Sekcja **Subskrybenci w tej
+  automatyzacji** na stronie automatyzacji pokazuje, ile przebiegów czeka, zostało ukończonych,
+  skończyło się, bo subskrybent opuścił newsletter, albo skończyło się w ten sposób. Obok **Aktywuj**
+  przy wstrzymanej automatyzacji widać, ilu subskrybentów od razu dostanie kolejną wiadomość.
+
   Każdy krok ma `id`, więc kroki wstrzymanej automatyzacji można zmieniać i nikt nie traci swojego
   miejsca:
 
@@ -103,8 +112,12 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   | Ten krok został usunięty | rusza od kroku, który zajął jego miejsce |
   | Za jego miejscem nie ma już żadnego kroku | przebieg kończy się po najbliższej aktywacji |
 
+  Skrócone lub usunięte opóźnienie dotyczy tych, którzy dojdą do niego później. Nie skraca czekania
+  subskrybentowi, który już w nim jest.
+
   W API krok bez `id` jest nowy. Zapis, w którym żaden krok nie ma `id`, jest porównywany z zapisaną
-  listą: niezmienione kroki na początku i na końcu zachowują swoje `id`, a przy tej samej liczbie
+  listą: niezmienione kroki na początku i na końcu zachowują swoje `id`, krok przeniesiony między nimi
+  zachowuje swoje dzięki tej samej treści, a przy tej samej liczbie
   kroków zachowują je także kroki zmienione. Dwa kroki o tym samym `id` są odrzucane z
   `400 VALIDATION_FAILED`.
 - **Bloki e-mail** — wielokrotnego użytku fragmenty bezpieczne dla programów pocztowych, edytowane
@@ -117,7 +130,9 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   kanał subskrybenta.
 - **Zmienne** — katalog zmiennych newslettera obejmuje `subscriber.email`, `customFields.*`,
   `unsubscribeUrl`, `channel.id` oraz klucze identyfikacji wizualnej; **Insert
-  variable** w panelu działa w temacie i w treści.
+  variable** w panelu działa w temacie i w treści. Podwójne klamry bez `var`, na przykład
+  `{{subscriber.email}}`, są wysyłane bez zmian; edytor kampanii i automatyzacji wymienia je przed
+  wysyłką lub aktywacją.
 - **Identyfikacja wizualna** — logo i kolor akcentu pochodzą z kanału sprzedaży kampanii lub
   automatyzacji. Kampania albo automatyzacja utworzona bez kanału sprzedaży jest podglądana
   i wysyłana z identyfikacją wizualną **domyślnego** kanału sprzedaży.
@@ -195,9 +210,12 @@ gdy zgoda nie ma w nim treści, wraz z tym językiem), czas zapisu i jego źród
 stronie*, *Sklep*, *Rejestracja*, *Konto klienta*, *Panel administracyjny* lub *API*. Ponowny zapis dodaje
 nowe rekordy i zachowuje wcześniejsze. *Ostatnia zgoda* subskrybenta (`consentAt`) to czas
 ostatniego zapisu, który zapisał zgodę; zapis bez zgody pozostawia ją bez zmian, a u subskrybenta,
-który nigdy nie wyraził zgody, jest pusta. Przy podwójnym potwierdzeniu rekordy powstają w chwili
-zapisu, gdy subskrybent czeka na potwierdzenie; potwierdzenie nie zmienia ani ich, ani *Ostatniej
-zgody*. Wyjątkiem jest zapis adresu, który już subskrybuje: zobacz niżej.
+który nigdy nie wyraził zgody, jest pusta.
+
+Przy podwójnym potwierdzeniu zapis z formularza niczego nie utrwala, dopóki nie zostanie otwarty jego
+link: zgody, tagi i pola niestandardowe czekają razem z zapisem. Dopiero potwierdzenie je zapisuje:
+rekordy z czasem, treścią i źródłem zapisu, a *Ostatnią zgodę* z tym samym czasem. Zapis, którego linku
+nikt nie otworzy, nie pozostawia rekordu zgody.
 
 ### Podwójne potwierdzenie dla znanego adresu {#double-opt-in-known-address}
 
@@ -207,15 +225,17 @@ zrobi link, zależy od adresu:
 
 | Adres | Do otwarcia linku | Po otwarciu linku |
 | --- | --- | --- |
-| jest nowy albo jeszcze niepotwierdzony | ma status `pending` i nie dostaje kampanii | staje się `active` |
-| wcześniej się wypisał | ma status `pending` i nie dostaje kampanii | staje się `active` i znika z listy wykluczeń |
+| jest nowy albo jeszcze niepotwierdzony | ma status `pending`, bez tagów i zgód z zapisu, i nie dostaje kampanii | staje się `active`, z tagami, polami niestandardowymi i zgodami z zapisu |
+| wcześniej się wypisał | ma status `pending` i nie dostaje kampanii | tak samo, a ponadto znika z listy wykluczeń |
 | subskrybuje | nic się nie zmienia: zachowuje status, tagi i zgody | dochodzą tagi i pola niestandardowe z zapisu oraz rekord każdej zgody, której treść różni się od ostatnio wyrażonej |
 
 Wypisanie kończy wcześniejsze potwierdzenie, dlatego adres jest pytany ponownie. Rekordy zgód
-poprzedniej subskrypcji zostają, oznaczone jako wycofane, a nowy zapis tworzy własne. Pole
+poprzedniej subskrypcji zostają, oznaczone jako wycofane, a nowy zapis tworzy własne po potwierdzeniu. Pole
 *Potwierdzono* na stronie subskrybenta zachowuje wcześniejszy czas, dopóki nowy link nie zostanie
-otwarty; każde potwierdzenie jest też wpisem w dzienniku audytu. Link należy do jednego zapisu: link
-wysłany przed wypisaniem odpowiada, że nie jest już ważny.
+otwarty; każde potwierdzenie jest też wpisem w dzienniku audytu. Link należy do jednego zapisu.
+Ten sam zapis wysłany ponownie nie unieważnia wysłanych już linków; zapis z innymi zgodami, tagami albo
+polami zajmuje miejsce oczekującego, a wypisanie go kończy. Ich wcześniejsze linki odpowiadają, że nie są
+już ważne.
 
 Na jeden adres wychodzi najwyżej pięć e-maili z potwierdzeniem w ciągu 24 godzin. Zapis ponad ten
 limit dostaje tę samą odpowiedź i niczego nie wysyła; link wysłany jako ostatni nadal działa. Adres
@@ -228,10 +248,37 @@ przez operatora, chyba że wiadomość z niego wróciła albo zgłosił skargę.
 
 E-mail wychodzi raz. Kupujący, do którego nie dotarł, zapisuje się ponownie i dostaje nowy.
 
-Na koncie klienta strona pokazuje stan faktyczny: klient, który się wypisał i zapisuje się tam
-ponownie, widzi prośbę o potwierdzenie e-mailem, a klient, który subskrybuje, zmienia swoje tagi od
-razu. Adres dodany przez operatora przez `POST /api/v1/admin/newsletter/subscribers` nie wymaga
+Adres dodany przez operatora przez `POST /api/v1/admin/newsletter/subscribers` nie wymaga
 drugiego potwierdzenia, jeśli raz go potwierdzono.
+
+### Konto klienta {#customer-account}
+
+Subskrybent należy do konta klienta, które **zweryfikowało** jego adres, niezależnie od drogi zapisu:
+w stopce, przy rejestracji, na stronie konta albo przez operatora. Powiązanie powstaje
+
+- przy zapisie, gdy jakieś konto zweryfikowało już ten adres;
+- gdy klient zweryfikuje adres;
+- podczas codziennego sprawdzenia newslettera, które wyszukuje pozostałych, na przykład tych, którzy
+  zweryfikowali adres przy wyłączonym newsletterze. Przetwarza ich partiami. Subskrybent, którego
+  powiązanie zostało odrzucone, bo organizacja konta jest właśnie scalana albo zabrania tego reguła
+  wdrożenia, trafia do logu, a następnego dnia próba jest ponawiana.
+
+Gdy klient zmieni adres, subskrybent zostaje przy koncie, a newsletter nadal przychodzi na wcześniejszy
+adres, dopóki nie zweryfikuje go inne konto. Subskrybent przechodzi wtedy do tego konta, w tych samych
+trzech przypadkach co wyżej, z niezmienionym statusem, tagami i rekordami zgód oraz z wpisem w dzienniku
+audytu. Od chwili weryfikacji dotychczasowe konto nie pokazuje tej subskrypcji ani jej nie kończy, a jego
+usunięcie lub anonimizacja jej nie narusza.
+
+Klient, który zweryfikował adres, widzi na stronie **Newsletter** swojego konta stan faktyczny: jeśli się
+wypisał i zapisuje się tam ponownie, widzi prośbę o potwierdzenie e-mailem, a jeśli subskrybuje, zmienia
+swoje tagi od razu. Gdy newsletter nadal przychodzi na adres, którego używano wcześniej na tym koncie,
+strona o tym mówi, nie pokazując adresu, i pozwala klientowi to zakończyć.
+
+Klient, który nie zweryfikował adresu, jest najpierw o to proszony i może użyć przycisku **Wyślij
+ponownie**, aby dostać e-mail weryfikacyjny. Może się zapisać tak jak w publicznym formularzu, a strona nie
+mówi, czy adres subskrybuje. Tylko gdy subskrypcja tego adresu już należy do konta, na przykład po
+powrocie do poprzedniego adresu, strona o tym mówi i pozwala klientowi ją zakończyć. Link do wypisania w każdym e-mailu
+z newsletterem działa bez konta.
 
 Subskrybent dodany przez operatora (na ekranie administracyjnym albo przez
 `POST /api/v1/admin/newsletter/subscribers`) nie musi mieć wymaganych zgód: operator poświadcza zgodę
@@ -275,12 +322,12 @@ dezaktywacja nie są wypisaniem i niczego nie wycofują.
 
 Usunięcie subskrybenta usuwa razem z nim jego rekordy zgód; adres zostaje na liście blokad, więc nie
 dostanie już e-maili. Gdy konto klienta zostaje zanonimizowane, należący do niego subskrybenci są
-usuwani w ten sam sposób, z rekordami, a ich adresy zostają zablokowane. Subskrybent zapisany bez
-konta nie jest ruszany, nawet z tym samym adresem.
+usuwani w ten sam sposób, z rekordami, a ich adresy zostają zablokowane. Subskrybent, który nie
+należy do żadnego konta, nie jest ruszany, nawet z tym samym adresem.
 
-Klienci, którzy zaznaczyli newsletter przy rejestracji albo zapisali się w stopce, nie są powiązani
-ze swoim kontem. **Zanim zanonimizujesz klienta, wyszukaj jego adres w newsletterze** (*Subskrybenci*,
-wyszukiwanie po e-mailu). Usuń subskrybenta tylko wtedy, gdy e-mail klienta jest zweryfikowany albo
+Subskrybent należy do konta dopiero wtedy, gdy klient zweryfikował adres (zobacz
+[Konto klienta](#customer-account)). **Zanim zanonimizujesz klienta, który tego nie zrobił, wyszukaj jego
+adres w newsletterze** (*Subskrybenci*, wyszukiwanie po e-mailu). Usuń subskrybenta tylko wtedy, gdy
 klient potwierdził, że adres należy do niego.
 
 Samo usunięcie konta klienta nie kończy jego zapisu: do anonimizacji konta, domyślnie po 365 dniach,
@@ -289,11 +336,15 @@ oczekujący zapis, pokazuje **Wypisz też z newslettera**, od razu zaznaczone. P
 wypisać klienta w zwykły sposób, opisany wyżej: rekordy zostają jako dowód, a żaden e-mail nie jest
 wysyłany. Odznacz, jeśli klient chce zamknąć tylko konto. Późniejsze przywrócenie konta nie zapisze
 klienta ponownie. Operator bez uprawnienia `newsletter:read` lub `newsletter:write` nie zobaczy
-pytania, a zapis pozostanie aktywny. Zapis dokonany bez konta
-nigdy nie jest proponowany, nawet z tym samym adresem.
+pytania, a zapis pozostanie aktywny.
+
+Zapis z adresem klienta, który nie należy do żadnego konta, to osobne pytanie, **niezaznaczone**:
+**Zakończ zapis na newsletter z tym samym adresem e-mail**. Zaznacz je tylko wtedy, gdy wiesz, że adres należy do klienta.
 
 Dla integracji `GET /api/v1/admin/newsletter/subscribers` przyjmuje `customerAccountId` i zwraca zapisy
-należące do tego konta.
+należące do tego konta. `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` zwraca to,
+o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`), bez tych, których adres zweryfikowało od tego czasu inne konto, oraz zapis z jego adresem, który
+nie należy do nikogo (`sameAddress`).
 
 Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Anonimizację, która nastąpiła przy
 wyłączonym newsletterze, wychwytuje codzienne sprawdzenie, które usuwa też subskrybentów kont, które
@@ -323,6 +374,9 @@ Wysyłka działa na kolejkach Redis/BullMQ:
 - `newsletter.automation.step` — wykonuje krok; kroki `wait` planują następny krok jako **zadanie
   opóźnione** BullMQ. Przebieg sam się anuluje, gdy subskrybent wypisze się w trakcie sekwencji,
   a gdy jego automatyzacja jest wstrzymana — czeka. Tempo ma ten sam limit co worker wysyłki.
+- `newsletter.automation.resume` — **Aktywuj** dodaje tu zadanie, a worker umieszcza w kolejce kroki
+  wszystkich, którzy czekają w tej automatyzacji. Zadanie cykliczne co dziesięć minut umieszcza w kolejce
+  kroki aktywnych automatyzacji, których zadania przepadły.
 
 Workery działają w osobnym punkcie wejścia `worker.ts` i wstrzymują się, gdy moduł jest wyłączony.
 Producenci tylko dodają zadania do kolejki — nigdy nie wykonują ich od razu — więc przy dwóch lub
@@ -419,7 +473,10 @@ strona potwierdzenia podwójnej zgody, strona wypisania (z opcjonalnym powodem) 
 klienta pokazujący stan subskrypcji i tagi, z przyciskami zapisu i wypisania.
 
 Linki potwierdzenia i wypisania w e-mailach prowadzą do API, które przekierowuje na stronę w sklepie
-kanału sprzedaży subskrybenta: pod jego **Adres sklepu**, a bez niego pod `STOREFRONT_BASE_URL`.
+kanału sprzedaży subskrybenta: pod jego **Adres sklepu**, a bez niego pod `STOREFRONT_BASE_URL`. Link do wypisania kończy subskrypcję, dla której go wysłano.
+Gdy tego subskrybenta usunięto, `POST /api/v1/newsletter/unsubscribe` odpowiada `ok: false`, a strona
+mówi, że link nie jest już ważny, i kieruje do linku z najnowszego e-maila. Odpowiedź jest taka sama
+niezależnie od tego, czy adres zapisał się ponownie.
 
 **Zgody przy każdym zapisie.** Każdy własny formularz zapisu pokazuje zgody z
 ekranu *Zgody*, które dotyczą kanału sprzedaży strony, z treścią w języku strony
@@ -551,9 +608,10 @@ nie zawiera adresu e-mail ani wolnego tekstu: status, źródło, kod powodu blok
 wypisaniu podano powód (`hasReason`). O zgodach zawiera tylko kody i liczby: zapis i ponowny zapis
 dodają źródło zgody i kody wyrażonych zgód (`consentSource`, `consentCodes`), wypisanie — liczbę
 wycofanych rekordów (`withdrawnConsentCount`), usunięcie — liczbę rekordów usuniętych z subskrybentem
-(`consentRecordCount`); nigdy treść ani język zgody. Zapis adresu, który już subskrybuje, przy
-podwójnym potwierdzeniu ma znacznik `awaitingConfirmation`, a jego potwierdzenie podaje zapisane
-kody zgód. Usunięcie subskrybentów zanonimizowanego konta
+(`consentRecordCount`); nigdy treść ani język zgody. Zapis z formularza przy
+podwójnym potwierdzeniu ma znacznik `awaitingConfirmation`: jego kody mówią, o co proszono, a kody
+utrwalone podaje potwierdzenie. Powiązanie subskrybenta z kontem klienta to
+`newsletter_subscriber.link_account`; wpis mówi, że zmienił się właściciel, ale nie na kogo. Usunięcie subskrybentów zanonimizowanego konta
 klienta to jeden wpis, `newsletter_subscriber.erase_for_account`, zapisany przy koncie, z liczbą
 usuniętych subskrybentów i rekordów. Adres jest przy subskrybencie, powód przy subskrybencie i
 jego blokadzie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały zapisane.
@@ -633,7 +691,8 @@ niestandardowego. Hook, który potrzebuje więcej, odczytuje subskrybenta przez
 `ctx.em`. W praktyce:
 
 - przy double opt-in `subscribe` kończy się stanem `pending`, a `confirm`
-  następuje po otwarciu linku. Przy single opt-in `subscribe` kończy się stanem
+  następuje po otwarciu linku. Zapis z formularza dodaje swoje tagi dopiero przy potwierdzeniu,
+  więc jego `tagIds` są w danych `confirm`. Przy single opt-in `subscribe` kończy się stanem
   `active` i potwierdzenie nie następuje. Aby zadziałać raz dla każdego nowo
   aktywnego subskrybenta, działaj, gdy `status` jest `active`, a
   `previousStatus` nie;

@@ -27,7 +27,8 @@ Gdy wybierzesz płatnika:
 - kwoty są przeliczane dla płatnika (VAT idzie za płatnikiem, więc płatnik zagraniczny albo
   zwolniony z VAT może zmienić kwotę brutto) i pokazywane jako *Kwoty rozliczane na płatnika*;
 - metody płatności są tymi, z których może korzystać płatnik; metoda w ramach limitu kredytowego
-  jest oferowana, gdy dostępny kredyt płatnika pokrywa kwotę, i wykorzystywany jest kredyt płatnika;
+  korzysta z limitu płatnika, a gdy dostępny limit nie pokrywa kwoty albo jest prowadzony w innej
+  walucie, strona o tym informuje i tą metodą nie można złożyć zamówienia;
 - adres i metody dostawy pozostają Wasze.
 
 Zamówienie jest Wasze: widnieje w Waszym koncie z dopiskiem *Płaci* i nazwą płatnika.
@@ -54,11 +55,21 @@ podaje powód.
 - **Poproś firmę o opłacanie naszych zamówień** (*Zarządzanie płatnikami*) — wpisz dokładny NIP
   firmy, e-mail kontaktowy w tej firmie i opcjonalny komentarz. Odpowiedź jest zawsze taka sama:
   prośba ma status *Oczekuje*, dopóki nie zostanie przyjęta, odrzucona albo nie wygaśnie. Wasza
-  organizacja może wysłać dziennie ograniczoną liczbę próśb i zaproszeń.
+  organizacja może wysłać dziennie ograniczoną liczbę próśb i zaproszeń. Polski NIP, którego ostatnia
+  cyfra nie zgadza się z dziewięcioma pozostałymi, jest odrzucany, zanim cokolwiek zostanie wysłane,
+  ze zdaniem *Sprawdź numer NIP: ostatnia cyfra się nie zgadza.*; tak samo zaproszenie. Same cyfry
+  liczą się jako polski NIP, gdy Wasza organizacja jest zarejestrowana w Polsce.
 - **Wysłane prośby** — ich stan, powód odrzucenia, jeśli prośbę odrzucono, i **Wycofaj**, dopóki
   prośba oczekuje.
 - **Płatnicy proponujący opłacanie naszych zamówień** (*Zarządzanie płatnikami*) — zaproszenia od
   płatników, z przyciskami **Przyjmij** i **Odmów**.
+
+Prośba z NIP-em Waszej własnej firmy jest odrzucana od razu.
+
+Gdy płatnik zostanie powiązany z Waszą organizacją, każda inna oczekująca prośba albo zaproszenie
+dla tego samego kupującego i płatnika też przechodzi w stan *Przyjęta*; nie wysyłamy o tym kolejnego
+e-maila. Prośba, która czekała obok powiązania, zanim sklep miał tę regułę, nadal czeka: **Przyjmij**
+odpowiada, że te dwie firmy są już powiązane, a **Odmów** ją zamyka.
 
 Przyjęcie prośby albo zaproszenia tworzy powiązanie po Waszych cenach; zamawianie po cenach płatnika
 ustawia operator sklepu.
@@ -74,8 +85,9 @@ dostawy oraz pozwalają pobrać faktury. Nie pokazują adresu dostawy, uwagi ani
 kupującego i nie można takiego zamówienia anulować, zamówić ponownie ani zwrócić — to pozostaje po
 stronie kupującego. Zamówienia nadal są widoczne po odwołaniu powiązania.
 
-Jeśli powiązanie tak stanowi, członkowie z tym uprawnieniem dostają też e-mail, gdy takie zamówienie
-zostanie złożone albo anulowane.
+Członkowie z tym uprawnieniem dostają też e-mail z fakturą, jeśli sklep wysyła faktury e-mailem,
+a jeśli powiązanie tak stanowi, również e-mail, gdy takie zamówienie zostanie złożone albo
+anulowane.
 
 ### Prośby i zaproszenia
 

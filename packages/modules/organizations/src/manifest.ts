@@ -889,7 +889,12 @@ export const manifest = defineModuleManifest({
           sampleValue: 'Awaiting verification',
           sampleValueKey: 'emails.newOrgRegistration.sample.statusLabel',
         },
-        { key: 'linkPath', label: 'Admin link', sampleValue: '/organizations/…' },
+        {
+          key: 'adminUrl',
+          label: 'Link to the organization in the admin panel (empty when ADMIN_BASE_URL is not set)',
+          sampleValue: 'https://admin.example.com/organizations/…',
+        },
+        { key: 'linkPath', label: 'Path of the organization in the admin panel', sampleValue: '/organizations/…' },
       ],
     },
     // The two moderation outcomes a buyer is told about. Both reached the
@@ -1106,6 +1111,8 @@ export const manifest = defineModuleManifest({
     { code: 'ORGANIZATION_HAS_CHILDREN', tokens: ['has_children'] },
     { code: 'ORGANIZATION_SUSPENDED' },
     { code: 'ORGANIZATION_TAX_ID_EXISTS' },
+    // Issue #3292 — a new Polish tax id whose last digit does not match.
+    { code: 'ORGANIZATION_TAX_ID_INVALID' },
     // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
     { code: 'ORGANIZATION_JOIN_REQUEST_LIMIT' },
     { code: 'ORGANIZATION_JOIN_REQUEST_OPEN' },

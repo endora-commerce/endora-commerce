@@ -1,3 +1,4 @@
+import type { DisplayMode } from '@endora-commerce/contracts';
 import { grossFromNet, grossUnitPriceFromNet } from './i18n/money';
 
 /** The words beside the price of a product shown inside another product's page (issue #3164). */
@@ -6,6 +7,17 @@ export interface LinkedPriceLabels {
   netLabel?: string | undefined;
   /** Set on a store that shows gross prices only: the amount becomes the gross where a rate is known. */
   grossLabel?: string | undefined;
+}
+
+/** The labels for the price display mode of a place that has room for one price: beside gross prices, the net says so. */
+export function linkedPriceLabels(
+  mode: DisplayMode | null | undefined,
+  words: { net: string; gross: string },
+): LinkedPriceLabels {
+  return {
+    netLabel: mode === 'gross_only' || mode === 'both' ? words.net : undefined,
+    grossLabel: mode === 'gross_only' ? words.gross : undefined,
+  };
 }
 
 /**
