@@ -5701,6 +5701,15 @@
         }
       }
     },
+    "/api/v1/admin/orders/{orderId}/proforma-on-order": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organization-join-requests": {
       "get": {
         "responses": {

@@ -9,6 +9,7 @@ import {
   type DeferredInvoiceResponse,
   type DocumentRenderPort,
   type InvoiceEmailOnIssueResponse,
+  type ProformaOnOrderResponse,
   isUuidShape,
   issueInvoiceRequestSchema,
   sendInvoiceEmailRequestSchema,
@@ -19,6 +20,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { Invoice } from './entities/invoice.entity.js';
 import { NOT_PROFORMA_PLACEHOLDER } from './services/proforma.js';
 import type { DeferredInvoices } from './services/deferred-invoices.js';
+import type { ProformaOnOrder } from './services/proforma-on-order.js';
 import { orgInScope, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { invoiceOwnerOrganizationId } from './services/invoice-owner.js';
 import type { InvoiceService } from './services/invoice-service.js';
@@ -56,6 +58,7 @@ export interface InvoicesAdminDeps {
   invoiceService: InvoiceService;
   /** Issue #2903 — the automatic invoices that wait for a return to be settled. */
   deferredInvoices: Pick<DeferredInvoices, 'find'>;
+  proformaOnOrder: Pick<ProformaOnOrder, 'missingFor'>;
   /** `document_templates`' render port (`specs/152-compare-pdf-template/`). */
   documents: Pick<DocumentRenderPort, 'render'>;
   /**
@@ -235,6 +238,20 @@ export async function registerInvoicesAdminRoutes(
         throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
       }
       return { data: { enabled: await deps.emailDispatcher.sendOnIssueEnabled(order.salesChannelId ?? null) } };
+    },
+  );
+
+  // Issue #3448 — why the shop, which issues proformas by itself, issued none for the order.
+  app.get<{ Params: { orderId: string } }>(
+    '/api/v1/admin/orders/:orderId/proforma-on-order',
+    { preHandler: requireAdmin('invoices:read') },
+    async (request): Promise<ProformaOnOrderResponse> => {
+      const order = isUuidShape(request.params.orderId) ? await orderReadPort.findById(request.params.orderId) : null;
+      if (!order || !(await orgInScope(order.organizationId ?? ''))) {
+        throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
+      }
+      const missing = await deps.proformaOnOrder.missingFor(order);
+      return { data: missing.length > 0 ? { missing } : null };
     },
   );
 

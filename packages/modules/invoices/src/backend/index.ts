@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type {
   AdminI18nTranslatePort,
   AdminRolePort,
@@ -33,6 +34,7 @@ import type {
   ReturnRefundSettledEventV1,
   UnfinishedSettlementReadPort,
   ReturnRefundReadPort,
+  SettingNoticeRegistryPort,
   SettingWriteValidatorRegistryPort,
   SettingsAdminPort,
   TransactionalEmailSender,
@@ -68,6 +70,7 @@ import { InvoiceReadService, createInvoicePdfPort } from './services/invoice-rea
 import type { InvoiceNumberGenerator } from './services/invoice-number-generator.js';
 import { NumberingConfigurationService } from './services/numbering-configuration.js';
 import { createNumberingPatternValidator } from './services/numbering-write-validator.js';
+import { createProformaOnOrderNotice } from './services/proforma-on-order.js';
 import {
   createAssetImageLoader,
   createChannelUrlFactsResolver,
@@ -617,6 +620,14 @@ export function registerModule(ctx: ModuleContext): void {
       'settingWriteValidatorRegistry',
     );
     validators.register(createNumberingPatternValidator());
+    // Issue #3448 — the setting that issues proformas says when it cannot. Filtered by contributor as above.
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
+      createProformaOnOrderNotice({
+        channelIds: async () =>
+          (await ctx.cradle<InvoicesCradle>().emFactory().fork().find(SalesChannel, {})).map(({ id }) => id),
+        missingIn: (channelId) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.missingIn(channelId),
+      }),
+    );
   });
 
   /**

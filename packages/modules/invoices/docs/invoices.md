@@ -22,6 +22,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/invoices/:id/pdf` | admin (`invoices:read`) | Download the PDF, rendered on demand |
 | `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue` | admin (`invoices:write`) | Whether issuing a document for the order e-mails it to the customer (`invoices.email.send_on_issue` of the order's sales channel): `{ data: { enabled } }` |
 | `POST /api/v1/admin/orders/:orderId/invoices` | admin (`invoices:write`) | Issue a VAT invoice or a proforma (`kind`, optional `saleDate`, `paymentDueDate`); `201` with the invoice and the e-mail outcome |
+| `GET /api/v1/admin/orders/:orderId/proforma-on-order` | admin (`invoices:read`) | What the seller's data lacks (`missing`: `tax_id`, `company_data`, `bank_account`) when the shop issues proformas by itself and issued none for the order, or `null` |
 | `GET /api/v1/admin/orders/:orderId/deferred-invoice` | admin (`invoices:read`) | The order's automatic VAT invoice that waits for a return (`returnCaseId`, `returnReference`, `since`), with why it was refused once no return is in the way (`refusalCode`), or `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | admin (`invoices:write`) | Re-run the render to surface a template error; stores nothing |
 | `POST /api/v1/admin/invoices/:id/send-email` | admin (`invoices:write`) | (Re)send the invoice e-mail, optionally choosing `mode` (`attachment` / `link`) |
@@ -191,9 +192,14 @@ be issued then, the order stands, the buyer gets the seller's account, and an `a
 of `order.place` tries again (`services/proforma-on-order.ts`). An order never gets two. With
 `invoices.email.send_on_issue` on, the same handler e-mails it, once: `invoices.emailed_at` holds when a document was e-mailed, and a
 repeated event or a proforma an operator has already sent sends no second one. An order paid or
-cancelled by then gets no proforma, and one already issued for it is not e-mailed. Fill in the seller's data and
-account first: without them nothing can be issued, or the proforma has no account to pay to. Each
-such order uses a proforma number, also one that is never paid.
+cancelled by then gets no proforma, and one already issued for it is not e-mailed. An order with a total
+of 0 gets none. Each such order uses a proforma number, also one that is never paid.
+
+The seller's VAT number, company data and bank account have to be filled in for the order's sales
+channel. While one is missing the shop issues no such proforma and does not try again: the buyer reads
+how to pay as with the setting off, the order's page says what is missing
+(`GET …/proforma-on-order`), and so does a notice beside the setting. Once the data is filled in,
+issue the proforma of an earlier order by hand.
 
 Placing an order with the setting off writes no document. Until 0.118.0 it stored an empty `pending` proforma
 with every order. Those rows stay, no invoice list shows them, and issuing the

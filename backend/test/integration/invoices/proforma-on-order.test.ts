@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmailMailerSendInput } from '@endora-commerce/contracts';
 import { runCommandOutboxDrainTick, PostgresOutboxStore } from '@endora-commerce/platform/composition';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { Invoice, Order } from '../../helpers/package-entities.js';
 import { withModuleOff } from '../../helpers/off-state.js';
@@ -211,6 +212,86 @@ describe('invoices — the proforma of a placed order, issued by the shop (#3448
     const about = mails('proforma_issued').map((m) => m.meta?.['orderId']);
     expect(about).not.toContain(issued.id);
     expect(about).not.toContain(without.id);
+  });
+
+  it('sends the e-mail once the module is back, when it goes off just before the send', async () => {
+    await set('invoices.email.send_on_issue', true);
+    const { id } = await place();
+    const { emailDispatcher } = (h.container.resolve('invoices') as {
+      handle: { emailDispatcher: { dispatch(id: string): Promise<unknown> } };
+    }).handle;
+    const dispatch = vi.spyOn(emailDispatcher, 'dispatch').mockRejectedValueOnce(new ModuleDisabledError('invoices'));
+    await drain();
+    dispatch.mockRestore();
+    expect((await documentsOf(id)).map((d) => d.emailedAt ?? null)).toEqual([null]);
+    await again(id);
+    await drain();
+    expect(await rowOf(id)).toMatchObject({ status: 'delivered' });
+    expect(mails('proforma_issued').filter((m) => m.meta?.['orderId'] === id)).toHaveLength(1);
+  });
+
+  it('issues and e-mails one when the confirmation e-mail and the outbox handler run at once', async () => {
+    await automatic(false);
+    const { id } = await place();
+    await automatic(true);
+    await set('invoices.email.send_on_issue', true);
+    type Target = { id: string; salesChannelId: string };
+    const { proformaOnOrder } = (h.container.resolve('invoices') as {
+      handle: { proformaOnOrder: { issue(order: Target): Promise<void>; afterPlacement(order: Target): Promise<void> } };
+    }).handle;
+    const order = await withSystemScope('test: read the order', () => h.em().fork().findOneOrFail(Order, { id }));
+    const target = { id, salesChannelId: order.salesChannelId };
+    await Promise.all([proformaOnOrder.issue(target), proformaOnOrder.afterPlacement(target)]);
+    expect(await documentsOf(id)).toHaveLength(1);
+    expect(mails('proforma_issued').filter((m) => m.meta?.['orderId'] === id)).toHaveLength(1);
+  });
+
+  const COMPANY = {
+    legalName: 'Example Seller Sp. z o.o.',
+    addressLine1: 'ul. Przykładowa 2',
+    postalCode: '00-001',
+    city: 'Warszawa',
+    country: 'PL',
+  };
+  it.each([
+    ['the VAT number', { taxId: '', company: { ...COMPANY, bankAccount: ACCOUNT } }, ['tax_id'], 'account'],
+    ['the bank account', { taxId: '1234567890', company: COMPANY }, ['bank_account'], 'sent_by_shop'],
+    ['everything', { taxId: '', company: {} }, ['tax_id', 'company_data', 'bank_account'], 'sent_by_shop'],
+  ])('without %s it issues none, tries no more and tells the operator', async (_name, seller, missing, kind) => {
+    await set('invoices.email.send_on_issue', true);
+    await set('invoices.seller.tax_id', seller.taxId);
+    await set('invoices.seller.company_data', seller.company);
+    const { id } = await place();
+    await drain();
+    expect(await rowOf(id)).toMatchObject({ status: 'delivered', attempts: 1 });
+    expect(await documentsOf(id)).toEqual([]);
+    expect(await transferDetails(id)).toMatchObject({ kind });
+    const onOrder = async () =>
+      (await h.app.inject({ method: 'GET', url: `/api/v1/admin/orders/${id}/proforma-on-order`, cookies: ADMIN_COOKIE })).json();
+    const besideSetting = async () => {
+      const { groups } = (await h.app.inject({ method: 'GET', url: '/api/v1/admin/settings', cookies: ADMIN_COOKIE })).json() as {
+        groups: Array<{ settings: Array<{ code: string; notice?: { code: string } }> }>;
+      };
+      return groups.flatMap((g) => g.settings).find((s) => s.code === 'invoices.proforma.issue_on_order')!.notice?.code;
+    };
+    expect(await onOrder()).toEqual({ data: { missing } });
+    expect(await besideSetting()).toBe(`${missing[0]}_missing`);
+    await automatic(false);
+    expect(await onOrder()).toEqual({ data: null });
+    expect(await besideSetting()).toBeUndefined();
+    await automatic(true);
+    await setSellerSettings(h);
+    expect(await onOrder()).toEqual({ data: null });
+  });
+
+  it('issues none for an order with nothing to pay', async () => {
+    await automatic(false);
+    const { id } = await place();
+    await withSystemScope('test: a discount paid for it all', () => h.em().fork().nativeUpdate(Order, { id }, { total: '0.00' }));
+    await automatic(true);
+    await drain();
+    expect((await rowOf(id))!.status).toBe('delivered');
+    expect(await documentsOf(id)).toEqual([]);
   });
 
   it('is not issued for an unpaid order with another payment method', async () => {

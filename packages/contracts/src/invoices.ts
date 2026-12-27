@@ -1057,3 +1057,17 @@ export const deferredInvoiceSchema = z.object({
 export type DeferredInvoice = z.infer<typeof deferredInvoiceSchema>;
 export const deferredInvoiceResponseSchema = z.object({ data: deferredInvoiceSchema.nullable() });
 export type DeferredInvoiceResponse = z.infer<typeof deferredInvoiceResponseSchema>;
+
+/** What the seller's data lacks for a proforma the shop issues by itself (issue #3448). */
+export const proformaMissingDataSchema = z.enum(['tax_id', 'company_data', 'bank_account']);
+export type ProformaMissingData = z.infer<typeof proformaMissingDataSchema>;
+
+/**
+ * `GET /api/v1/admin/orders/:orderId/proforma-on-order` — why the shop issued no proforma for an
+ * order it issues one for by itself: the seller's data `missing` in the order's sales channel.
+ * `null` when nothing is missing, or the order is to have no such proforma.
+ */
+export const proformaOnOrderResponseSchema = z.object({
+  data: z.object({ missing: z.array(proformaMissingDataSchema).min(1) }).nullable(),
+});
+export type ProformaOnOrderResponse = z.infer<typeof proformaOnOrderResponseSchema>;

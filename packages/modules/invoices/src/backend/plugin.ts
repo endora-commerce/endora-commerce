@@ -251,6 +251,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     orders: options.orderReadPort,
     invoices: invoiceService,
     settings: options.settingsService,
+    seller: sellerSettings,
     email: emailDispatcher,
   });
   const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings, proformaOnOrder);
@@ -275,6 +276,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       requireAdmin: options.requireAdmin,
       invoiceService,
       deferredInvoices,
+      proformaOnOrder,
       documents: options.documents,
       emailDispatcher,
       resolveAdminUserId: options.resolveAdminUserId,
