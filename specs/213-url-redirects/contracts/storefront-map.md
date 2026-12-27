@@ -101,7 +101,7 @@ before the backend that writes it.
 
 Dropped from both tiers (reported in the channel state's `warnings`): disabled rules; `if_not_found`
 rules whose source is currently a live address; rules whose language the channel does not serve;
-an inactive channel's rules; members of a loop; targets failing the safety check.
+an inactive channel's rules; one rule of each loop (research R-12, #3280); targets failing the safety check.
 
 **The revision.** `revision` increases when — and only when — the sha256 of the canonical public
 payload changes. A change confined to the lazy set (a restricted target moved, a hidden rule added,

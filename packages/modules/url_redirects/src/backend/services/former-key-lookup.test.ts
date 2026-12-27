@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addressClassKey, type CompiledEntityAddresses, type UrlAddressSource } from '@endora-commerce/contracts';
 import { createFormerKeyLookup } from './former-key-lookup.js';
+import { formerKeyId } from './rule.service.js';
 import type { SimulateChannel } from './tester-simulate.js';
 
 /** Issue #3219: where an owner sends the visitor of a former key it keeps, as the tester follows it. */
@@ -29,6 +30,21 @@ describe('createFormerKeyLookup', () => {
     const out = await ask(source());
     expect([...out.keys()]).toEqual([addressClassKey('pl-PL', '/p/old')]);
     expect(out.get(addressClassKey('pl-PL', '/p/old'))).toMatchObject({ entityType: 'product', redirects: true, restricted: false, location: '/pl/p/nowy', hopId: expect.any(String) });
+  });
+
+  /** A request keeps its letter case on a case-sensitive channel, and its language code as it was written. */
+  it.each([
+    ['as it is stored', '/p/stara-%C5%9Bruba', 'pl-PL'],
+    ['in another letter case', '/p/Stara-%C5%9Aruba', 'pl-PL'],
+    ['in another percent-encoding', '/p/%73tara-%c5%9bruba', 'pl-PL'],
+    ['with the language in lower case', '/p/stara-%C5%9Bruba', 'pl-pl'],
+  ])('names the row of the rule list, for an address %s', async (_label, path, languageCode) => {
+    const all: Partial<UrlAddressSource> = {
+      classifyPaths: async (_channel, items) => new Map(items.map((i) => [addressClassKey(i.languageCode, i.logicalPath), 'former' as const])),
+    };
+    const listed = formerKeyId({ entityType: 'product', entityId: PRODUCT, salesChannelId: CHANNEL, languageCode: 'pl-PL', logicalPath: '/p/stara-%C5%9Bruba', createdAt: '2026-01-01' });
+    const [found] = [...(await ask(source(all), [item(path, languageCode)])).values()];
+    expect(found!.hopId).toBe(listed);
   });
 
   it('says an address does not redirect while its owner redirects none', async () => {

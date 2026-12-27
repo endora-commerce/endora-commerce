@@ -15,7 +15,7 @@ import {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { DictionaryCache } from './services/dictionary-cache.js';
 import { DictionaryValidator as DictionaryValidatorService } from './services/dictionary-validator.js';
 import { DictionaryReadService } from './services/dictionary-read-service.js';
@@ -87,6 +87,8 @@ export interface DictionariesCradle {
   readonly commandBus: CommandBus;
   readonly redis: Redis | undefined;
   readonly requireAdmin: RequireAdminFactory;
+  /** Issue #3238 — every admin `GET` answers `dictionary.read` or `dictionary.write`. */
+  readonly requireAdminAny: RequireAdminAnyFactory;
   /** Owned by `currencies`; this module's admin surface serves both. */
   readonly currencyReadPort: CurrencyReadPort;
   readonly currencyAdminPort: CurrencyAdminPort;
@@ -220,6 +222,7 @@ export function registerModule(ctx: ModuleContext): void {
       emFactory,
       commandBus,
       requireAdmin,
+      requireAdminAny,
       dictionaryCache,
       dictionaryInvalidator,
       countryReferenceRegistry,
@@ -256,6 +259,7 @@ export function registerModule(ctx: ModuleContext): void {
       ),
       invalidateDictionaryState: dictionaryInvalidator,
       requireAdmin,
+      requireAdminAny,
       countryReferences: countryReferenceRegistry,
       currencyReferences: lazyPort<DictionaryReferenceRegistryPort>(
         ctx,

@@ -38,6 +38,7 @@
   "onBehalf.reason.sku_missing": "SKU missing",
   "onBehalf.reason.quantity_invalid": "Invalid quantity",
   "onBehalf.reason.product_not_found": "Product not found",
+  "onBehalf.reason.ambiguousLetterCase": "More than one product has this SKU in a different letter case. Enter the SKU exactly as it is written.",
   "onBehalf.reason.product_archived": "Product archived",
   "onBehalf.reason.malformed_row": "Malformed row",
   "onBehalf.reason.variant_not_resolved": "Variant not resolved",

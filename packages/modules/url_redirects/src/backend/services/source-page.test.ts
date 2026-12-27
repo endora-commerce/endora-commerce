@@ -88,6 +88,7 @@ function compilerRule(source: string, languageCode: string | null, applies: 'alw
     enabled: true,
     origin: 'manual',
     createdAt: new Date(Date.UTC(2026, 0, 1)),
+    updatedAt: new Date(Date.UTC(2026, 0, 1)),
   };
 }
 
@@ -111,6 +112,7 @@ describe('a rule on a live page: one answer, the matcher\'s (issue #2896)', () =
               channel,
               rules: [compilerRule(ruleSource, languageCode, 'always')],
               allowedHosts: [],
+      ownHosts: [],
               sources: { list: () => [], lookup: () => null },
               previous: null,
             });
@@ -129,7 +131,7 @@ describe('a rule on a live page: one answer, the matcher\'s (issue #2896)', () =
             expect((port ?? []).length > 0, `port: ${where}`).toBe(on);
 
             for (const applies of ['always', 'if_not_found'] as const) {
-              const compiled = await compileChannel({ channel, rules: [compilerRule(ruleSource, languageCode, applies)], allowedHosts: [], sources, previous: null });
+              const compiled = await compileChannel({ channel, rules: [compilerRule(ruleSource, languageCode, applies)], allowedHosts: [], ownHosts: [], sources, previous: null });
               const input: UrlRedirectRuleInput = {
                 salesChannelId: CHANNEL,
                 languageCode,

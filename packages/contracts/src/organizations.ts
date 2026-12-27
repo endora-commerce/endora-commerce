@@ -643,6 +643,25 @@ export const acceptInvitationByTokenRequestSchema = acceptInvitationRequestSchem
 export type AcceptInvitationByTokenRequest = z.infer<typeof acceptInvitationByTokenRequestSchema>;
 
 /**
+ * Issue #3411 — `POST /api/v1/organizations/invitations/inspect`: whether an invitation link can
+ * still be redeemed, asked before the invitation page shows its form. The token travels in the body,
+ * as on `accept`.
+ */
+export const inspectInvitationRequestSchema = z.object({
+  token: z.string().min(1).max(256),
+});
+export type InspectInvitationRequest = z.infer<typeof inspectInvitationRequestSchema>;
+
+/**
+ * `usable` and nothing else: `false` alike for a used, expired, revoked or unknown token, so the
+ * answer tells nothing that submitting the form would not. An object, so it can gain fields.
+ */
+export const inspectInvitationResponseSchema = z.object({
+  data: z.object({ usable: z.boolean() }),
+});
+export type InspectInvitationResponse = z.infer<typeof inspectInvitationResponseSchema>;
+
+/**
  * Issue #1468 (SALES-01, DEC-07) — the refusal of `status` on the admin PATCH. Moderation is the
  * one writer of an organization's status: only it checks the state machine, stamps
  * `approvedAt` / `blockedAt` / `blockedReason`, emits `organization.status_changed.v1` and sends

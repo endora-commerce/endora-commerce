@@ -511,6 +511,14 @@ export const AdminZoneNameSchema = z.enum([
    */
   'customer.delete.choices',
   /**
+   * What else ends with a member's account, asked in the dialog that removes a member on the
+   * organization detail (issue #3115): `customer.delete.choices`, one screen over, and on its terms.
+   *
+   * Mounted **once**, while the dialog is open. Props: {@link CustomerDeleteChoicesZoneProps}, where
+   * `customerId` is the member's account. `organizations` names no contributor and gains no edge.
+   */
+  'organization.member.remove.choices',
+  /**
    * The **body** of the order detail's Payment tab.
    *
    * Mounted **once** per order, and named from the host's own word for the
@@ -1542,7 +1550,7 @@ export interface CustomerDetailZoneProps {
   readonly saveSession: EditorSaveSessionHandle;
 }
 
-/** The zone in the dialog that deletes a customer, `customer.delete.choices`. */
+/** The zones in the dialogs that delete a customer and remove a member: `customer.delete.choices`, `organization.member.remove.choices`. */
 export interface CustomerDeleteChoicesZoneProps {
   readonly customerId: string;
   /** The dialog's one confirm button: the deletion first, then every staged choice. */
@@ -1832,6 +1840,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'customer.detail.after': CustomerDetailZoneProps;
   'customer.detail.tabs': CustomerDetailZoneProps;
   'customer.delete.choices': CustomerDeleteChoicesZoneProps;
+  'organization.member.remove.choices': CustomerDeleteChoicesZoneProps;
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;
   'order.detail.sidebar': OrderDetailZoneProps;

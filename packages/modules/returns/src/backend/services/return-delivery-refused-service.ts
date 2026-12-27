@@ -1,6 +1,8 @@
+import { LockMode } from '@mikro-orm/core';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { hasUnfinishedSettlement, settlementUnfinished } from '../domain/settlement-decision.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 
@@ -45,7 +47,7 @@ export class ReturnDeliveryRefusedService {
       objectId: id,
       run: async ({ em }) => {
         // The organisation-scoped load is the scope: a case out of reach is not found.
-        const rc = await em.findOne(ReturnCase, { id });
+        const rc = await em.findOne(ReturnCase, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
         if (!rc) throw notFound();
         if (rc.kind !== 'return') {
           throw new HttpError(
@@ -63,6 +65,8 @@ export class ReturnDeliveryRefusedService {
             { code: 'delivery_refused_frozen' },
           );
         }
+        // Issue #2903 — the settlement was decided on what the mark says now.
+        if (hasUnfinishedSettlement(rc)) throw settlementUnfinished(rc);
         if ((await this.deps.graphService.loadGraph()).isTerminal(rc.statusCode)) {
           throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, 'This case is closed, so whether its parcel was refused can no longer change.', {
             code: 'delivery_refused_closed',
