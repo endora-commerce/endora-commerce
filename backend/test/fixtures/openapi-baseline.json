@@ -3169,6 +3169,15 @@
         }
       }
     },
+    "/api/v1/admin/customers/{id}/communication-consents": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/customers/{id}/custom-fields": {
       "patch": {
         "responses": {
@@ -5658,6 +5667,15 @@
     },
     "/api/v1/admin/orders/{id}/status": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/orders/{orderId}/deferred-invoice": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
