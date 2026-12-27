@@ -318,8 +318,8 @@ and the address now reach its `beforeCommit` hooks, as they already reach
 `admin_patch`'s; its outbox data stays ids, codes and field names. The tax-ID
 correction's hooks are handed ids, codes and field names only — never the tax ID. A
 tax-ID correction to the same value changes nothing, and its hooks still run
-with an empty `changedFields`: no audit entry is recorded unless a hook noted a
-write, and then the one entry names only the hook's fields. Extension input
+with an empty `changedFields`: no audit entry is recorded and no `afterCommit`
+handler is told unless a hook noted a write, and then the one entry names only the hook's fields. Extension input
 (`extensions`) can be passed by server-side callers only, in the last argument
 of every `organizationCommandPort` method — and no HTTP body carries it yet.
 Moving an Organization in the hierarchy, moderation, restrictions and

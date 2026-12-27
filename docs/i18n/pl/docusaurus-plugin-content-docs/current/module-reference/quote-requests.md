@@ -62,7 +62,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | --- | --- | --- |
 | `rfqs:handle` | Handle quote requests | `price_lists:read`, `customers:read`, `catalog:read` |
 | `rfqs:read` | View quote requests | `price_lists:read`, `customers:read` |
-| `rfqs:see_all` | See every quote request regardless of the visibility setting | `rfqs:handle` |
+| `rfqs:see_all` | See every quote request regardless of the visibility setting | jeden z: `rfqs:read`, `rfqs:handle` |
 
 ## Paleta poleceń
 

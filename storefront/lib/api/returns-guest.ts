@@ -68,6 +68,16 @@ async function call<T>(
   opts: GuestCallOptions,
   body?: unknown,
 ): Promise<T> {
+  return (await callWithStatus<T>(method, path, credential, opts, body)).data;
+}
+
+async function callWithStatus<T>(
+  method: 'GET' | 'POST' | 'DELETE',
+  path: string,
+  credential: Credential,
+  opts: GuestCallOptions,
+  body?: unknown,
+): Promise<{ data: T; status: number }> {
   const headers = await headersFor(credential, opts);
   let payload: BodyInit | undefined;
   if (body instanceof FormData) payload = body;
@@ -82,8 +92,8 @@ async function call<T>(
     ...(payload !== undefined ? { body: payload } : {}),
   });
   if (!response.ok) throw await refusal(response);
-  if (response.status === 204) return undefined as T;
-  return ((await response.json()) as { data: T }).data;
+  if (response.status === 204) return { data: undefined as T, status: 204 };
+  return { data: ((await response.json()) as { data: T }).data, status: response.status };
 }
 
 function multipart(input: ReturnFileInput & { readonly lineIndex?: number }): FormData {
@@ -134,13 +144,14 @@ export function uploadGuestFile(guestSession: string, input: ReturnFileInput, op
   return call('POST', `${GUEST}/uploads`, { guestSession }, opts, multipart(input));
 }
 
-/** G7 — file the complaint. */
-export function fileGuestComplaint(
+/** G7 — file the complaint; `alreadyFiled` when its submission key names one filed before (`200`, not `201`). */
+export async function fileGuestComplaint(
   guestSession: string,
   body: CreateGuestComplaintRequest,
   opts: GuestCallOptions = {},
-): Promise<GuestCaseFiled> {
-  return call('POST', `${GUEST}/cases`, { guestSession }, opts, body);
+): Promise<GuestCaseFiled & { alreadyFiled: boolean }> {
+  const { data, status } = await callWithStatus<GuestCaseFiled>('POST', `${GUEST}/cases`, { guestSession }, opts, body);
+  return { ...data, alreadyFiled: status === 200 };
 }
 
 /** G8 — the case a tracking token opens. */

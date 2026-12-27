@@ -235,10 +235,10 @@ export class SearchEventSubscriber {
    *
    * Which indexes hold a product is decided by its channel memberships, so a
    * change to them is a reason to reindex. It is also the event that indexes a
-   * product at all on creation: `catalog` binds a new product to the default
-   * channel only after its create Command has dispatched `product.created.v1`,
-   * outside that Command, so the created event meets a product with no channel
-   * and the binding is the first moment one exists.
+   * product at all on creation: `catalog` binds a new product to its channels in
+   * the transaction of its create, and the bindings are announced once that
+   * commits, ahead of `product.created.v1`. Neither order matters here: the
+   * drain reads what is committed.
    *
    * The drain reconciles every channel index against the memberships it reads
    * — adding where the product is a member, removing where it is not — so an

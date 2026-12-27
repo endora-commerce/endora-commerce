@@ -41,7 +41,7 @@ function rig() {
 
 const ACTORS = [
   ['a customer', { kind: 'customer', id: CTX.customerAccountId }],
-  ['an administrator', { kind: 'admin', id: '00000000-0000-4000-8000-0000000000a9' }],
+  ['an API key', { kind: 'api_key', id: '00000000-0000-4000-8000-0000000000a9' }],
   ['the system', { kind: 'system' }],
 ] as const;
 

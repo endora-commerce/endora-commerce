@@ -219,6 +219,25 @@ it again. The same holds for creating a product: a refused create leaves no prod
 
 No key is ever chosen for you.
 
+## When a channel changes its languages {#when-a-channel-changes-its-languages}
+
+- **A new language** is refused with `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` when a product would use its
+  Global key there and another product has that key on the channel, or when a key stored for that
+  language is another product's Global key there. `details.conflicts` lists the first 50 of these
+  products, the message names five, and both give the number of all. Otherwise a redirect whose key the
+  new language uses is removed: the key opens the product in that language, and leads to it with a
+  temporary redirect (307) in the others.
+- **Another product's redirect** does not stop a new language. A key a product uses on the channel comes
+  first: redirects of other products at that key are removed, also one kept from the time the channel
+  offered the language before.
+- **A removed language** may have been the only one to use a product's Channel or Global key. That key
+  then keeps a permanent redirect (308) in each language that is left.
+
+The channel's audit entry `sales_channel.product_url_redirects.follow_languages` holds the number of
+redirects added and removed, how many of the removed ones led to another product, and lists the first
+100 added and removed. The storefront follows within about a
+minute.
+
 ## Two products at one address {#two-products-at-one-address}
 
 A sales channel has one page per address, but it can hold two products with the same key: one has it
@@ -268,6 +287,7 @@ To repair a case, give the hidden product its own URL key on that channel. No ke
 | Code | Status | When |
 | --- | --- | --- |
 | `URL_KEY_TAKEN` | 409 | The key is another product's key in that channel (any language), or, for a Global key, anywhere; also a product that cannot be added to a channel for its key |
+| `CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` | 409 | A sales channel cannot offer a new language: products there would use a key another product has |
 | `URL_KEY_REDIRECT_TAKEOVER_REQUIRED` | 409 | The key is another product's redirect and the write did not confirm the takeover |
 | `PRODUCT_URL_KEYS_BUSY` | 409 | The write waited 5 seconds for another one of the same product or key, or for many products being added to the channel; nothing was written, so send it again in a moment |
 | `URL_REDIRECT_NOT_FOUND` | 404 | `:redirectId` is not a redirect of the product |
