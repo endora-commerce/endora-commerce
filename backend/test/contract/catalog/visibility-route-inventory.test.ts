@@ -545,7 +545,7 @@ describe('catalog admin routes — a hidden product answers as a non-existent on
         entityExtensionLoaderRegistry: registry,
       },
     );
-    const probeReads = createSchemaExtensionReads({ declarations: () => [], state: { isPresent: () => true }, loaders: registry });
+    const probeReads = createSchemaExtensionReads({ permissionChecker: () => undefined, declarations: () => [], state: { isPresent: () => true }, loaders: registry });
     const kernel = h.container.resolve<SchemaExtensionReads>('schemaExtensionReads');
     h.container.register({ schemaExtensionReads: asValue(probeReads) });
     const caller = fx.restricted.cookies;

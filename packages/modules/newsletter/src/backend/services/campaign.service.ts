@@ -26,12 +26,32 @@ import type {
 import { withEmailBranding } from './content.service.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
+  assertSendable,
   makeCancelCampaignCommand,
   makeCreateCampaignCommand,
   makeQueueCampaignSendCommand,
   makeSetCampaignGroupCommand,
   makeUpdateCampaignCommand,
 } from '../commands/campaign.commands.js';
+
+/** The queue of the plan jobs, as the campaigns use it (issue #3545). */
+export interface CampaignPlanJobs {
+  /** Queues the job `jobId`; `delayMs` schedules a future fire. */
+  enqueue(campaignId: string, jobId: string, delayMs?: number): Promise<unknown>;
+  /** Takes a job out that is still waiting. */
+  remove(jobId: string): Promise<unknown>;
+  /** Whether the job is still to run, or runs now. */
+  isPending(jobId: string): Promise<boolean>;
+}
+
+/** BullMQ takes no job id that is a number alone. */
+const newPlanJobId = (): string => `plan-${randomUUID()}`;
+
+/**
+ * How late a campaign whose plan job was lost is still sent. An offer that
+ * goes out days after its time does more harm than one that does not.
+ */
+export const LOST_PLAN_MAX_LATE_HOURS = 24;
 
 export interface CampaignServiceDeps {
   emFactory: () => EntityManager;
@@ -47,10 +67,10 @@ export interface CampaignServiceDeps {
    */
   commandBus: Pick<CommandBus, 'run'>;
   /**
-   * Enqueue the plan job (production). When omitted, send runs the dispatch
-   * inline (console fallback / tests). `delayMs` schedules a future fire.
+   * The plan jobs (production). When omitted, send runs the dispatch inline
+   * (console fallback / tests).
    */
-  enqueuePlan?: (campaignId: string, delayMs?: number) => Promise<string | undefined>;
+  plans?: CampaignPlanJobs;
   resolveEmailBranding?: EmailBrandingResolver;
   /** The active e-mail blocks a composition can embed, by code. */
   resolveEmbeds?: EmailEmbedsResolver;
@@ -127,8 +147,9 @@ export class NewsletterCampaignService {
 
   async send(id: string, expectedVersion: number, scheduledAt?: Date): Promise<CampaignDetail> {
     const em = this.deps.emFactory();
-    let campaign = await this.load(em, id);
+    const campaign = await this.load(em, id);
     this.assertVersion(campaign, expectedVersion);
+    assertSendable(campaign);
     if (!(await this.deps.isProviderConfigured())) {
       // Issue #1334: on production this is "no usable e-mail credential"; a
       // development or test instance answers configured through the console sink.
@@ -141,25 +162,98 @@ export class NewsletterCampaignService {
 
     const now = Date.now();
     const future = scheduledAt && scheduledAt.getTime() > now ? scheduledAt : undefined;
-    if (this.deps.enqueuePlan) {
-      const delayMs = future ? future.getTime() - now : undefined;
-      const jobId = await this.deps.enqueuePlan(id, delayMs);
-      // The Command re-checks the version inside its own transaction.
-      campaign = await this.deps.commandBus.run(
-        makeQueueCampaignSendCommand({ id, expectedVersion, dispatchJobId: jobId ?? null, scheduledAt: future ?? null }),
-      );
-    } else {
-      // Inline path (console fallback / tests): dispatch immediately.
-      await this.deps.dispatch.dispatchCampaign(id);
-      // Re-read from the row: the dispatch settles the status in SQL (issue #1394).
-      const fresh = await this.deps.emFactory().findOneOrFail(NewsletterCampaign, { id }, { refresh: true });
-      return this.toDetail(fresh);
+    const plans = this.deps.plans;
+    const jobId = plans ? newPlanJobId() : null;
+    const scheduled = plans ? future : undefined;
+    // The job id is on the campaign before the job is in the queue: the job runs
+    // only for the campaign that names it. The Command re-checks the version and
+    // the status inside its own transaction.
+    const { campaign: queued, replacedJobId } = await this.deps.commandBus.run(
+      makeQueueCampaignSendCommand({ id, expectedVersion, dispatchJobId: jobId, scheduledAt: scheduled ?? null }),
+    );
+    if (plans && jobId) {
+      try {
+        await plans.enqueue(id, jobId, scheduled ? scheduled.getTime() - now : undefined);
+      } catch (error) {
+        // The campaign is saved as it was asked for; `requeueLostPlans` queues it.
+        console.error('[newsletter] a campaign could not be queued yet', { campaignId: id, error });
+      }
+      await this.#removePlan(id, replacedJobId);
+      return this.toDetail(queued);
     }
-    return this.toDetail(campaign);
+    // Inline path (console fallback / tests): dispatch immediately.
+    await this.deps.dispatch.dispatchCampaign(id);
+    // Re-read from the row: the dispatch settles the status in SQL (issue #1394).
+    return this.toDetail(await this.deps.emFactory().findOneOrFail(NewsletterCampaign, { id }, { refresh: true }));
   }
 
   async cancel(id: string, expectedVersion: number): Promise<CampaignDetail> {
-    return this.toDetail(await this.deps.commandBus.run(makeCancelCampaignCommand({ id, expectedVersion })));
+    const campaign = await this.deps.commandBus.run(makeCancelCampaignCommand({ id, expectedVersion }));
+    await this.#removePlan(id, campaign.dispatchJobId);
+    return this.toDetail(campaign);
+  }
+
+  /** Only tidies the queue: a job that stays there finds that the campaign no longer waits for it. */
+  async #removePlan(campaignId: string, jobId: string | null): Promise<void> {
+    if (!jobId || !this.deps.plans) return;
+    try {
+      await this.deps.plans.remove(jobId);
+    } catch (error) {
+      console.warn('[newsletter] a plan job that is no longer needed stays in the queue', { campaignId, jobId, error });
+    }
+  }
+
+  /**
+   * Queues the plan again of every campaign that waits for one and has no job:
+   * the process stopped between saving the campaign and queueing its job, or the
+   * queue lost it. A campaign more than {@link LOST_PLAN_MAX_LATE_HOURS} hours
+   * late is not sent any more and ends as failed. Answers how many it queued.
+   */
+  async requeueLostPlans(): Promise<number> {
+    // Not a Command: it repairs the queue of a send whose action is audited in `send`.
+    const plans = this.deps.plans;
+    if (!plans) return 0;
+    const em = this.deps.emFactory();
+    const connection = em.getConnection();
+    // A `sending` campaign with send records was planned; its send jobs go on by themselves.
+    const waiting = (await connection.execute(
+      `select c.id, c.status, c.dispatch_job_id as job_id,
+              (extract(epoch from d.due - now()) * 1000)::float8 as due_ms,
+              d.due < now() - interval '${LOST_PLAN_MAX_LATE_HOURS} hours' as late
+         from newsletter_campaigns c
+        cross join lateral (select case when c.status = 'scheduled' then coalesce(c.scheduled_at, c.updated_at) else c.updated_at end as due) d
+        where c.status = 'scheduled'
+           or (c.status = 'sending' and not exists (select 1 from newsletter_send_records r where r.campaign_id = c.id))
+        order by d.due, c.id`,
+      [],
+      'all',
+      em.getTransactionContext(),
+    )) as Array<{ id: string; status: string; job_id: string | null; due_ms: number; late: boolean }>;
+    let queued = 0;
+    for (const campaign of waiting) {
+      if (campaign.job_id !== null && (await plans.isPending(campaign.job_id))) continue;
+      // Written only while the campaign is as it was read: a cancel, a new
+      // schedule or another worker's repair comes first.
+      const unchanged = `id = ? and status = ? and dispatch_job_id is not distinct from ?`;
+      const read = [campaign.id, campaign.status, campaign.job_id];
+      if (campaign.late) {
+        const [ended] = (await connection.execute(
+          `update newsletter_campaigns set status = 'failed', updated_at = now() where ${unchanged} returning id`,
+          read, 'all', em.getTransactionContext(),
+        )) as unknown[];
+        if (ended) console.error('[newsletter] a campaign lost its place in the queue and is too late to be sent', { campaignId: campaign.id });
+        continue;
+      }
+      const jobId = newPlanJobId();
+      const [taken] = (await connection.execute(
+        `update newsletter_campaigns set dispatch_job_id = ? where ${unchanged} returning id`,
+        [jobId, ...read], 'all', em.getTransactionContext(),
+      )) as unknown[];
+      if (!taken) continue;
+      await plans.enqueue(campaign.id, jobId, campaign.due_ms > 0 ? Math.ceil(campaign.due_ms) : undefined);
+      queued += 1;
+    }
+    return queued;
   }
 
   async preview(id: string, subscriberId?: string): Promise<RenderedEmail> {

@@ -44,9 +44,26 @@ export interface MembershipAdmissionRequest {
   readonly movedToDefault?: boolean;
 }
 
+/** Entities that join several channels in one transaction. */
+export interface MembershipAdmissionPreparation {
+  readonly entityType: ChannelMemberEntityType;
+  /** Lower-cased, each once, in ascending order. */
+  readonly channelIds: readonly string[];
+  readonly entityIds: readonly string[];
+}
+
 export interface ChannelMembershipAdmissionCheck {
   readonly moduleId: string;
   readonly entityTypes: readonly ChannelMemberEntityType[];
+  /**
+   * Called once ahead of `refusals` when one transaction adds entities to **several** channels, for a
+   * check that takes locks: take those of every channel here, in the order the check always uses.
+   * Channel by channel, two such calls could wait for each other.
+   *
+   * It may only take locks: it writes nothing and decides nothing. Refusals come from
+   * {@link refusals}, which is asked for every channel afterwards. A check without locks leaves it out.
+   */
+  prepare?(em: EntityManager, preparation: MembershipAdmissionPreparation): Promise<void>;
   /** The entities that cannot join, at most one refusal each. */
   refusals(em: EntityManager, request: MembershipAdmissionRequest): Promise<readonly MembershipAdmissionRefusal[]>;
 }
@@ -91,6 +108,17 @@ export class ChannelMembershipAdmissionRegistry implements ChannelMembershipAdmi
   /** Whether a present check declares `entityType`. */
   checksType(entityType: ChannelMemberEntityType): boolean {
     return this.#checks.some((check) => check.entityTypes.includes(entityType) && this.#isPresent(check.moduleId));
+  }
+
+  /** Let every present check take its locks ahead of {@link refusals} for more than one channel. */
+  async prepare(em: EntityManager, entityType: ChannelMemberEntityType, channelIds: readonly string[], entityIds: readonly string[]): Promise<void> {
+    const sorted = [...new Set(channelIds.map((id) => id.toLowerCase()))].sort();
+    if (sorted.length < 2) return;
+    const ids = [...new Set(entityIds.map((id) => id.toLowerCase()))];
+    for (const check of this.#checks) {
+      if (!check.entityTypes.includes(entityType) || !this.#isPresent(check.moduleId)) continue;
+      await check.prepare?.(em, { entityType, channelIds: sorted, entityIds: ids });
+    }
   }
 
   /** The refusals of every present check, the first one of each entity. */

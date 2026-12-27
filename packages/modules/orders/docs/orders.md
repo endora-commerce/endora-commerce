@@ -1331,7 +1331,7 @@ for a malformed value.
 places an order from that customer's basket — their active basket of the
 order's channel, or the working basket `options.workingBasketId` names — exactly
 as the buyer's checkout does: one transaction with the same stock allocation,
-credit reservation, promotion usage, payment row and proforma, the same
+credit reservation, promotion usage and payment row, the same
 `order.place` command hooks, then `order.created.v1` and the confirmation
 e-mail. `request` is the checkout's body. `request.salesChannelId` is the
 channel you have already established for the customer; without it the order is
@@ -1353,11 +1353,18 @@ placed on the system default channel. The record it answers carries
   `impersonatorAdminUserId`, the order is stamped with them and the entry is
   `order.place_on_behalf` (origin `on_behalf`). Otherwise the entry is
   `order.place`: origin `storefront` when you call under the buyer's own
-  `customer` actor, and `integration` under any other — a worker's `system`
-  actor (`withSystemScope`), or an administrator's queued job
-  (`withSystemScopeActingFor`) that names no impersonator.
-- **A refusal leaves no working basket behind.** Whatever refuses the call — a
-  malformed `source` or a request outside the checkout's schema
+  `customer` actor, and `integration` under any other, such as a worker's
+  `system` actor (`withSystemScope`).
+- **An administrator acting as themselves is refused** with `403 FORBIDDEN`, and
+  so is a job that acts for one (`withSystemScopeActingFor`). The method places
+  whatever the basket holds and checks no line against the administrator's
+  product visibility (`product_visibility_rules`), so an administrator
+  orders for a customer through `POST /api/v1/admin/orders`, which does, or
+  impersonates the customer. The rule holds with `product_visibility_rules`
+  switched off too, and `impersonatorAdminUserId` in the customer context does
+  not lift it.
+- **A refusal leaves no working basket behind.** Whatever refuses the call —
+  its caller, a malformed `source` or a request outside the checkout's schema
   (`422 VALIDATION_FAILED`), or the placement itself — the working basket
   `options.workingBasketId` named is removed.
 - **No permission is checked**, and the customer context is taken as you state
@@ -1457,10 +1464,10 @@ administrator, then the actor of the request or job:
 | An integration with an API key — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
 | An administrator for a customer — the admin create, or a buyer session the administrator impersonates | `on_behalf` | `order.place_on_behalf` |
 | The buyer, as themself — checkout, one-click, reorder | `storefront` | `order.place` |
-| Anyone else — a `system` actor (a worker, another module's call through `orderCommandPort`), or a job finishing work an administrator queued, with no impersonation | `integration` | `order.place` |
+| Anyone else — a `system` actor: a worker, another module's call through `orderCommandPort` | `integration` | `order.place` |
 
-An `integration` entry is told from a buyer's by its actor: the system, or the
-administrator the job runs for, never a customer.
+An `integration` entry is told from a buyer's by its actor: the system, never a
+customer.
 
 An order placed through `orderCommandPort.place` (see *Server-side writes*)
 comes in as `on_behalf` / `order.place_on_behalf` when its customer context
@@ -1476,7 +1483,7 @@ ruling D-302).
 
 **`beforeCommit` runs inside the placement's transaction, last.** By then the
 order and its lines, the stock allocation, the credit reservation, the
-promotion usage rows, the payment row, the proforma and the cart's completion
+promotion usage rows, the payment row and the cart's completion
 are all written. A hook that throws a `CommandHookRefusal` (any `HttpError`)
 refuses the placement: all of it rolls back, usage rows included, the buyer
 gets the hook's status, code and details, and the basket is left as it was (a

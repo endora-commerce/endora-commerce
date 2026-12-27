@@ -199,6 +199,7 @@ export const manifest = defineModuleManifest({
     { code: 'NEWSLETTER_AUTOMATION_ACTIVE' },
     { code: 'NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE' },
     { code: 'NEWSLETTER_CAMPAIGN_NOT_EDITABLE' },
+    { code: 'NEWSLETTER_CAMPAIGN_NOT_SENDABLE' },
     { code: 'NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN' },
     { code: 'NEWSLETTER_EMAIL_BLOCK_CODE_TAKEN' },
     { code: 'NEWSLETTER_EMAIL_BLOCK_SYSTEM' },

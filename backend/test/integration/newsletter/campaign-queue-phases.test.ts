@@ -63,6 +63,7 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
     em.create(NewsletterSubscriberTag, { subscriberId: s1.id, tagId: tag.id });
     em.create(NewsletterSubscriberTag, { subscriberId: s2.id, tagId: tag.id });
     const campaign = em.create(NewsletterCampaign, {
+      status: 'sending',
       name: 'C',
       subject: 'S',
       content: textTree('Body'),
@@ -99,6 +100,7 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
       await em.flush();
       for (const s of subscribers) em.create(NewsletterSubscriberTag, { subscriberId: s.id, tagId: tag.id });
       const campaign = em.create(NewsletterCampaign, {
+        status: 'sending',
         name: 'C',
         subject: 'S',
         content: textTree('Body'),

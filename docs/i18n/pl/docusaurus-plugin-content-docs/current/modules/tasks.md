@@ -152,7 +152,8 @@ osobami przypisanymi, ogranicza je do ciebie: włączenie go usuwa każdego
 innego, kto był już wybrany, i mówi, kogo. Zadanie utworzone tutaj nie należy do
 żadnego rekordu: zadanie projektu dodaje się w zakładce *Zadania* projektu, do
 jednego z jego etapów. Rozpoczęte z panelu *Zadania* rekordu jest z tym
-rekordem powiązane, a *Wstecz* wraca do tego rekordu; po utworzeniu zadania
+rekordem powiązane — formularz podaje jego nazwę, jeśli możesz go zobaczyć —
+a *Wstecz* wraca do tego rekordu; po utworzeniu zadania
 wracasz do tego rekordu, a jego panel *Zadania* mówi, które zadanie utworzono, i
 już je pokazuje (szkic zamiast tego otwiera się do dokończenia). Rozpoczęte przyciskiem *Dodaj podzadanie* zadania jest jego
 podzadaniem.
@@ -436,7 +437,8 @@ znaków. Usunięcie etykiety wymaga potwierdzenia i zdejmuje ją ze wszystkich
 zadań, które ją mają; usunięcie jest zapisywane raz, na etykiecie, z liczbą
 zadań, które ją miały.
 
-**Ogólne** (`/tasks/settings/general`). **Strefa czasowa**, w której
+**Ogólne** (`/tasks/settings/general`). **Strefa czasowa**, wyszukiwana
+po dowolnej części nazwy (*new york*, *warsaw*), w której
 moduł Zadania liczy „dziś”: kiedy zadanie z samą datą terminu staje się
 zadaniem po terminie, kiedy jest wysyłane przypomnienie przed taką datą oraz
 o której godzinie przychodzi dzienne podsumowanie.

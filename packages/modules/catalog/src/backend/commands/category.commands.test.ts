@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, type UpdateCategoryRequest } from '@endora-commerce/contracts';
 import { withCallerOptions, type CommandContext } from '@endora-commerce/platform/commands';
 import { Category } from '../entities/category.entity.js';
 import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
@@ -15,6 +15,7 @@ import {
   makeSetCategoryUrlKeysCommand,
   makeSetCategoryInventoryThresholdsCommand,
   makeUpdateCategoryCommand,
+  type UpdateCategoryCommandInput,
 } from './category.commands.js';
 
 /**
@@ -121,6 +122,68 @@ describe('category.inventory_thresholds.set', () => {
   });
 });
 
+describe('category.update — what the entry records', () => {
+  /**
+   * One write per member of the admin `PATCH`, each on its own, so no field can change without the
+   * entry showing it. `satisfies` holds the list to the contract: a new member fails the type-check
+   * here until it is given a case. `null` marks the one that is an instruction, not a field.
+   */
+  const PARENT = '00000000-0000-4000-8000-0000000c0002';
+  const IMAGE = '00000000-0000-4000-8000-0000000a0001';
+  const FIELD_WRITES = {
+    parentCategoryId: { patch: { parentCategoryId: PARENT }, shows: { parentCategoryId: PARENT } },
+    name: { patch: { name: { en: 'Nuts' } }, shows: { name: { en: 'Nuts' } } },
+    slug: { patch: { slug: 'nuts' }, shows: { slug: 'nuts', changedFields: ['slug', 'urlKeys'] } },
+    sortOrder: { patch: { sortOrder: 7 }, shows: { sortOrder: 7 } },
+    isActive: { patch: { isActive: false }, shows: { isActive: false } },
+    mainImageAssetId: { patch: { mainImageAssetId: IMAGE }, shows: { mainImageAssetId: IMAGE } },
+    customFieldValues: { patch: {}, customFields: async () => ({ note: 'new' }), shows: { changedCustomFields: ['note'] } },
+    channelUrlKeys: {
+      patch: { channelUrlKeys: [{ channelId: WEB, languageCode: null, key: 'bolts-web' }] },
+      shows: { changedFields: ['urlKeys'] },
+    },
+    confirmRedirectShadows: null,
+  } satisfies Record<
+    keyof UpdateCategoryRequest,
+    (Omit<UpdateCategoryCommandInput, 'categoryId'> & { shows: Record<string, unknown> }) | null
+  >;
+
+  it.each(Object.entries(FIELD_WRITES).flatMap(([field, write]) => (write ? [{ field, ...write }] : [])))(
+    'records a write of $field alone as a change',
+    async ({ shows, ...write }) => {
+      const row = categoryRow();
+      const { ctx } = contextFor(row);
+      const parent = categoryRow({ id: PARENT });
+      vi.mocked(ctx.em.findOne).mockImplementation((async (_entity: unknown, where: { id: string }) => (where.id === ID ? row : parent)) as never);
+      vi.mocked(ctx.em.count).mockResolvedValue(1);
+      const writer = fakeWriter({ effects: { changed: true, keysChanged: true } });
+      // The real writer stores the Global key on the row it re-reads.
+      const lockAndCheck = writer.lockAndCheck.getMockImplementation()!;
+      writer.lockAndCheck.mockImplementation(async () => {
+        const { slug }: UpdateCategoryCommandInput['patch'] = write.patch;
+        if (slug !== undefined) row.slug = slug;
+        return lockAndCheck();
+      });
+      const linkableAssets = () => ({ findById: async () => ({ id: IMAGE }), visibleToCaller: async () => new Set([IMAGE]) }) as never;
+      const outcome = await makeUpdateCategoryCommand({ linkableAssets, urlKeys: writer }, { categoryId: ID, ...write }).run(ctx);
+      expect(outcome.after).toMatchObject(shows);
+      for (const [key, value] of Object.entries(shows)) expect(outcome.before?.[key]).not.toEqual(value);
+    },
+  );
+
+  it('names the main image among the changed fields when a key is written with it, and shows it cleared', async () => {
+    const outcome = await makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never, urlKeys: fakeWriter({ effects: { changed: true, keysChanged: true } }) },
+      {
+        categoryId: ID,
+        patch: { mainImageAssetId: null, channelUrlKeys: [{ channelId: WEB, languageCode: null, key: 'bolts-web' }] },
+      },
+    ).run(contextFor(categoryRow({ mainImageAssetId: IMAGE })).ctx);
+    expect(outcome.before).toMatchObject({ mainImageAssetId: IMAGE });
+    expect(outcome.after).toMatchObject({ mainImageAssetId: null, changedFields: ['mainImageAssetId', 'urlKeys'] });
+  });
+});
+
 describe('category.update — the custom-field merge', () => {
   it('hands the merge a copy of the stored bag and stores its answer', async () => {
     const row = categoryRow();
@@ -136,6 +199,65 @@ describe('category.update — the custom-field merge', () => {
     ).run(ctx);
     expect(stored).toEqual({ note: 'kept' });
     expect(row.customFieldValues).toEqual({ note: 'mutated in place', extra: 1 });
+  });
+
+  it('names the custom fields whose value changed, sorted, and never a value (issue #1972)', async () => {
+    const row = categoryRow({ customFieldValues: { note: 'S1972-OLD', kept: { a: 1, b: [2] }, gone: 'S1972-GONE' } });
+    const { ctx } = contextFor(row);
+    const outcome = await makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never },
+      {
+        categoryId: ID,
+        patch: {},
+        // The merge changes its copy in place, nested values included; the names still come out right.
+        customFields: async (current) => {
+          (current['kept'] as { b: number[] }).b = [2];
+          return { kept: { b: [2], a: 1 }, note: 'S1972-NEW', extra: 'S1972-ADDED', cleared: null };
+        },
+      },
+    ).run(ctx);
+    expect(outcome.before).not.toHaveProperty('changedCustomFields');
+    expect(outcome.after).toMatchObject({ changedCustomFields: ['extra', 'gone', 'note'] });
+    expect(JSON.stringify([outcome.before, outcome.after])).not.toContain('S1972');
+  });
+
+  it('names a nested value the merge changed in place (issue #1972)', async () => {
+    const row = categoryRow({ customFieldValues: { tags: ['a'] } });
+    const { ctx } = contextFor(row);
+    const outcome = await makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never },
+      {
+        categoryId: ID,
+        patch: {},
+        customFields: async (current) => {
+          (current['tags'] as string[]).push('b');
+          return current;
+        },
+      },
+    ).run(ctx);
+    expect(outcome.after).toMatchObject({ changedCustomFields: ['tags'] });
+  });
+
+  it('names no custom field when none changed, or when the write carries none (issue #1972)', async () => {
+    const deps = { linkableAssets: () => ({}) as never };
+    const same = await makeUpdateCategoryCommand(deps, { categoryId: ID, patch: {}, customFields: async (c) => ({ ...c }) }).run(
+      contextFor(categoryRow()).ctx,
+    );
+    expect(same.after).not.toHaveProperty('changedCustomFields');
+    const other = await makeUpdateCategoryCommand(deps, { categoryId: ID, patch: { sortOrder: 4 } }).run(contextFor(categoryRow()).ctx);
+    expect(other.after).not.toHaveProperty('changedCustomFields');
+  });
+
+  it('names the custom fields beside a key write too (issue #1972)', async () => {
+    const outcome = await makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never, urlKeys: fakeWriter({ effects: { changed: true, keysChanged: true } }) },
+      {
+        categoryId: ID,
+        patch: { channelUrlKeys: [{ channelId: WEB, languageCode: null, key: 'bolts-web' }] },
+        customFields: async (current) => ({ ...current, note: 'new' }),
+      },
+    ).run(contextFor(categoryRow()).ctx);
+    expect(outcome.after).toMatchObject({ changedFields: ['urlKeys'], changedCustomFields: ['note'] });
   });
 
   it('takes the category-tree lock before it reads anything when it moves a category under a parent (issue #1999)', async () => {

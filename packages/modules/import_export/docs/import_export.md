@@ -441,6 +441,10 @@ Each product row applies in its own transaction. A refused row leaves the other 
 and a refused cell leaves the rest of its row applied. Re-running the same file is safe: it
 writes the same values again.
 
+A row refused with `PRODUCT_URL_KEYS_BUSY` waited 5 seconds for another write of the same product or URL
+key, or for many products being added to a sales channel. Nothing of the row was written, and nothing in
+the file is wrong: import the file, or that row, again.
+
 An import that wrote (not a dry run) asks `catalog`, through `catalogBulkImportPort`, to refresh
 the database statistics of the product tables in the background about a minute later (the
 `catalog.table-maintenance` queue, issue #409), so the admin product list stays fast right after

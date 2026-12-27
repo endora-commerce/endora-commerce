@@ -247,7 +247,9 @@ ctx.commandHooks([
 zapisuje jeden wiersz w platformowej tabeli `command_outbox`, na `em` samego polecenia, po wpisie
 audytu: `capture → run → hooki → wpis audytu → zdarzenie → wiersze kolejki dostarczeń → zatwierdzenie`. Wiersze
 zatwierdzają się razem z zapisem albo wcale — wycofane polecenie nie zostawia żadnego — a odbiorca,
-którego moduł jest wyłączony, nie dostaje wiersza. Na tym polega różnica wobec subskrybenta zdarzeń,
+którego moduł jest wyłączony, nie dostaje wiersza. Polecenie, które niczego nie zapisało, też nie
+zostawia żadnego: gdy właściciel odpowiedział `skipAudit`, a żaden hook nie zgłosił zapisu, hooki
+`beforeCommit` już zadziałały, ale nie ma o czym powiadamiać. Na tym polega różnica wobec subskrybenta zdarzeń,
 który działa „w miarę możliwości” w procesie żądania po zatwierdzeniu i ginie, jeśli ten proces
 zakończy się wcześniej.
 

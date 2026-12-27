@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape, type CreateCampaignRequest } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
@@ -63,7 +64,7 @@ export function makeUpdateCampaignCommand(input: UpdateCampaignInput): Command<N
     objectType: OBJECT_TYPE,
     objectId: input.id,
     run: async ({ em }) => {
-      const campaign = await loadCampaign(em, input.id);
+      const campaign = await lockCampaign(em, input.id);
       assertVersion(campaign, input.expectedVersion);
       if (campaign.status !== 'draft' && campaign.status !== 'scheduled') {
         throw new HttpError(
@@ -142,29 +143,32 @@ export function makeSetCampaignGroupCommand(input: {
 
 /**
  * Hand a campaign to the plan queue: `sending` now, or `scheduled` for a
- * future time. The service has enqueued the plan job before this runs and
- * passes its id, which the campaign keeps so a cancel or a re-plan can find it.
+ * future time. It keeps the id of the plan job the service queues once this has
+ * committed: only that job may send the campaign (issue #3545), so one queued
+ * for an earlier schedule sends nothing. Answers the id it replaced as well.
  */
 export function makeQueueCampaignSendCommand(input: {
   readonly id: string;
   readonly expectedVersion: number;
   readonly dispatchJobId: string | null;
   readonly scheduledAt: Date | null;
-}): Command<NewsletterCampaign> {
+}): Command<{ readonly campaign: NewsletterCampaign; readonly replacedJobId: string | null }> {
   return {
     action: 'newsletter_campaign.send',
     objectType: OBJECT_TYPE,
     objectId: input.id,
     run: async ({ em }) => {
-      const campaign = await loadCampaign(em, input.id);
+      const campaign = await lockCampaign(em, input.id);
       assertVersion(campaign, input.expectedVersion);
+      assertSendable(campaign);
       const before = campaignSnapshot(campaign);
+      const replacedJobId = campaign.dispatchJobId;
       campaign.dispatchJobId = input.dispatchJobId;
       campaign.status = input.scheduledAt ? 'scheduled' : 'sending';
       campaign.scheduledAt = input.scheduledAt;
       campaign.version += 1;
       await em.flush();
-      return { result: campaign, before, after: campaignSnapshot(campaign) };
+      return { result: { campaign, replacedJobId }, before, after: campaignSnapshot(campaign) };
     },
   };
 }
@@ -178,7 +182,7 @@ export function makeCancelCampaignCommand(input: {
     objectType: OBJECT_TYPE,
     objectId: input.id,
     run: async ({ em }) => {
-      const campaign = await loadCampaign(em, input.id);
+      const campaign = await lockCampaign(em, input.id);
       assertVersion(campaign, input.expectedVersion);
       if (campaign.status !== 'scheduled' && campaign.status !== 'draft') {
         throw new HttpError(
@@ -197,10 +201,30 @@ export function makeCancelCampaignCommand(input: {
   };
 }
 
-export async function loadCampaign(em: EntityManager, id: string): Promise<NewsletterCampaign> {
-  const campaign = isUuidShape(id) ? await em.findOne(NewsletterCampaign, { id }) : null;
+export async function loadCampaign(
+  em: EntityManager,
+  id: string,
+  options: { readonly lockMode?: LockMode.PESSIMISTIC_WRITE; readonly refresh?: boolean } = {},
+): Promise<NewsletterCampaign> {
+  const campaign = isUuidShape(id) ? await em.findOne(NewsletterCampaign, { id }, options) : null;
   if (!campaign) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Campaign not found.');
   return campaign;
+}
+
+/**
+ * The campaign, kept as it is until the Command ends: a plan job that starts at
+ * the same moment either comes first, and is seen here, or finds what is written.
+ */
+async function lockCampaign(em: EntityManager, id: string): Promise<NewsletterCampaign> {
+  return loadCampaign(em, id, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true });
+}
+
+export function assertSendable(campaign: NewsletterCampaign): void {
+  if (campaign.status === 'draft' || campaign.status === 'scheduled') return;
+  throw new HttpError(422, ERROR_CODES.NEWSLETTER_CAMPAIGN_NOT_SENDABLE, 'Only draft/scheduled campaigns can be sent.', {
+    campaignId: campaign.id,
+    status: campaign.status,
+  });
 }
 
 export function assertVersion(campaign: NewsletterCampaign, expected: number): void {

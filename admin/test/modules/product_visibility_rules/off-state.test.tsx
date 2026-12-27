@@ -109,9 +109,13 @@ const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/)
 describe('product_visibility_rules admin surface, on and off (T078)', () => {
   afterEach(() => cleanup());
 
-  it('is registered: the configuration screen, the website rules screen, and the two role-screen zones', () => {
+  it('is registered: the configuration screen, the website rules screen, and the three role-screen zones', () => {
     expect(routes.map((route) => route.path)).toEqual(['/product-visibility', '/product-visibility/website-rules']);
-    expect(zones.map((zone) => zone.zone)).toEqual(['admin_users.roles.list.columns', 'admin_users.roles.editor.aside']);
+    expect(zones.map((zone) => zone.zone)).toEqual([
+      'admin_users.roles.list.columns',
+      'admin_users.roles.editor.aside',
+      'admin_users.roles.editor.permissions',
+    ]);
   });
 
   it('contributes its sidebar entry and both screens while on', async () => {
