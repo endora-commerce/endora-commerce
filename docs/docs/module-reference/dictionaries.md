@@ -37,6 +37,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `dictionary.read` | View dictionary registry | — |
 | `dictionary.write` | Manage dictionary registry | — |
 
 ## Command palette

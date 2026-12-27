@@ -63,6 +63,7 @@
     "check:queue-names": "tsx scripts/check-queue-names.ts",
     "pack-gate": "tsx scripts/pack-gate.ts",
     "check:rsc-discipline": "tsx scripts/check-rsc-discipline.ts",
+    "check:setting-upgrade": "tsx scripts/check-setting-upgrade.ts",
     "check:shared-table-wipes": "tsx scripts/check-shared-table-wipes.ts",
     "check:singleton-identity": "tsx scripts/check-singleton-identity.ts",
     "check:storefront-indexability": "tsx scripts/check-storefront-indexability.ts",

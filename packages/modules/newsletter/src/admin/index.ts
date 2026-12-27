@@ -233,5 +233,10 @@ export const contributions: AdminContributions = {
       weight: 100,
       requiredPermission: WRITE_PERMISSION,
     }),
+    // The same question where a member is removed from an organization: that closes the account too.
+    zoneComponent('organization.member.remove.choices', () => import('./zones/CustomerDeleteUnsubscribe.js'), {
+      weight: 100,
+      requiredPermission: WRITE_PERMISSION,
+    }),
   ],
 };

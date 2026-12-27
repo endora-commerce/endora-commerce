@@ -38,7 +38,8 @@ async function readSubscriptions(customerAccountId: string): Promise<Read> {
 
 /**
  * `newsletter`'s question in the dialog that deletes a customer
- * (`customer.delete.choices`): should the subscription end with the account.
+ * (`customer.delete.choices`), and in the one that removes a member of an organization
+ * (`organization.member.remove.choices`): should the subscription end with the account.
  *
  * Preselected for an active or pending subscription the account owns, as the
  * erasure matches them. One that has only the account's address is said to be
@@ -57,7 +58,7 @@ async function readSubscriptions(customerAccountId: string): Promise<Read> {
 export function CustomerDeleteUnsubscribe({
   customerId,
   saveSession,
-}: AdminZoneProps<'customer.delete.choices'>): ReactNode {
+}: AdminZoneProps<'customer.delete.choices' | 'organization.member.remove.choices'>): ReactNode {
   const t = useTranslation('newsletter');
   const canRead = useAuth().hasPermission('newsletter:read');
   const [read, setRead] = useState<Read>({ phase: 'loading' });
