@@ -76,6 +76,7 @@ import {
   createReturnRefundsLookup,
 } from './services/cross-module-context.js';
 import { INVOICE_ISSUED_DEFAULT } from './email-templates/invoice-issued.default.js';
+import { PROFORMA_ISSUED_DEFAULT } from './email-templates/proforma-issued.default.js';
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
 import { InvoiceDeferredIssue } from './entities/invoice-deferred-issue.entity.js';
@@ -581,6 +582,7 @@ export function registerModule(ctx: ModuleContext): void {
     // that fails closed.
     const defaults = lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort');
     defaults.register('invoice_issued', INVOICE_ISSUED_DEFAULT, 'invoices');
+    defaults.register('proforma_issued', PROFORMA_ISSUED_DEFAULT, 'invoices');
   });
 
   /**
