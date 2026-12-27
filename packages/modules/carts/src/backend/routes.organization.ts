@@ -12,6 +12,7 @@ import {
   type OrganizationPermissionPort,
   type OrgCartDetailView,
 } from '@endora-commerce/contracts';
+import { lineVariantNames } from './services/cart-line-variants.js';
 import { z } from 'zod';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CartService } from './services/cart-service.js';
@@ -77,7 +78,7 @@ export interface CartsOrganizationRoutesDeps {
   organizationPermissions: () => OrganizationPermissionPort;
   cartApprovalService: CartApprovalService;
   /** Issue #650 — the names and SKUs of a cart's lines on the detail. */
-  catalogProducts: Pick<CatalogProductReadPort, 'findByIds'>;
+  catalogProducts: Pick<CatalogProductReadPort, 'findByIds' | 'describeVariants'>;
   visibilityService: CartOrganizationVisibilityService;
   emFactory: () => EntityManager;
   /** Declared on the routes that validate a body, so it runs before validation. */
@@ -164,7 +165,9 @@ export async function registerCartsOrganizationRoutes(
         items.length > 0
           ? await catalogProducts.findByIds(Array.from(new Set(items.map((it) => it.productId))))
           : [];
-      const meta = productMetaOf(products, await request.responseLanguage(), new Set());
+      const language = await request.responseLanguage();
+      const meta = productMetaOf(products, language, new Set());
+      const variantNames = await lineVariantNames(catalogProducts, items, language);
       const data: OrgCartDetailView = {
         id: cart.id,
         ownerCustomerAccountId: cart.customerAccountId ?? null,
@@ -188,6 +191,8 @@ export async function registerCartsOrganizationRoutes(
             displayName:
               name !== null && it.packagingUnitName ? `${name} (${it.packagingUnitName})` : name,
             productSku: meta.get(it.productId)?.sku ?? null,
+            variantSku: (it.variantId && variantNames.get(it.variantId)?.sku) || null,
+            variantLabel: (it.variantId && variantNames.get(it.variantId)?.label) || null,
             quantity: it.quantity,
             unitPrice: { amount: Number(it.unitPrice), currency: it.currency },
             lineTotal: { amount: cartLineAmount(it.unitPrice, it.quantity), currency: it.currency },

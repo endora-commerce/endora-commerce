@@ -487,6 +487,28 @@ It also copies the cart line's `price_source` — `agreed`, `base`, `catalogue`,
 line — into `order_items.price_source`; the column is stored for reporting and
 for a later promotions rule, and is not part of the order API's answer.
 
+### The variant of a line {#line-variant}
+
+A line of a product sold in variants says which variant was ordered:
+
+| Field | What it holds |
+| --- | --- |
+| `productSnapshot.sku`, `productSnapshot.name` | The product's, as before |
+| `variantId` | The variant ordered |
+| `variantSnapshot` | `{ sku, label }` the variant had when the order was placed, for example `Colour: Red · Size: M`; `null` for a product without variants and on an order placed before the variant was recorded |
+| `variantCurrent` | Only in the reply with one order's details, and only on a line that names a variant and recorded none: `{ sku, label }` the variant has **today**, or `null` when it was deleted. Nothing is written to the order |
+
+The label lists the variant's attributes in the order of the product's attribute
+set, with the names of its options. It is kept in every language of the order's
+channel, and `variantSnapshot.label` is in the language of the order. A variant
+renamed or deleted later does not change it.
+
+The order's screens in the shop and in the admin show the label and the
+variant's SKU; on an older order they show the present ones and say so. In the
+order confirmation e-mail each line's name ends with the label and its SKU is
+the variant's. An invoice and a return name the line in the same way. The
+`order.*` events and webhooks carry no lines, and neither does a shipment.
+
 ## Events emitted
 
 `order.created.v1`, `order.status_changed.v1`, `order.cancelled.v1`. A

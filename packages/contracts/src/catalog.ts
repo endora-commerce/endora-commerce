@@ -2893,6 +2893,17 @@ export interface CatalogProductVariantRecord {
   updatedAt: Date;
 }
 
+/**
+ * Issue #3558 — what a buyer reads for a variant: its SKU and, by language tag, its label
+ * ("Colour: Red · Size: M"). `labels` has every language that was asked for; a text with no
+ * translation is the attribute's default one.
+ */
+export interface CatalogVariantDescription {
+  readonly variantId: string;
+  readonly sku: string;
+  readonly labels: Readonly<Record<string, string>>;
+}
+
 /** A packaging unit — "box of 12" — a cart line may be placed in. */
 export interface CatalogPackagingUnitRecord {
   id: string;
@@ -3092,6 +3103,16 @@ export interface CatalogProductReadPort {
     parentProductId: string,
     variantId: string,
   ): Promise<CatalogProductVariantRecord | null>;
+
+  /**
+   * Issue #3558 — the SKU and the label of the given variants, as they are now, in each of
+   * `languages`. The attributes stand in the order of the product's attribute set. An id with no
+   * variant contributes nothing. No policy: a caller names only variants of lines it has vetted.
+   */
+  describeVariants(
+    variantIds: readonly string[],
+    languages: readonly string[],
+  ): Promise<CatalogVariantDescription[]>;
 
   /** A packaging unit, but only if it belongs to that product. */
   findPackagingUnitInProduct(

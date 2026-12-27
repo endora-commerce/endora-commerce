@@ -63,6 +63,9 @@ export interface CartItem {
   productSlug?: string | null;
   /** Feature 027 — surfaced above the name for buyer reference. */
   productSku?: string | null;
+  /** Issue #3558 — the variant's own SKU and label; `null` without a variant. */
+  variantSku?: string | null;
+  variantLabel?: string | null;
   /**
    * Feature 043 — set when the line was added as a packaging unit (pallet).
    * `displayName` already appends the unit name (e.g. "… (Paleta)").
@@ -604,6 +607,8 @@ export interface OrgCartDetailLine {
   variantId: string | null;
   displayName: string | null;
   productSku: string | null;
+  variantSku?: string | null;
+  variantLabel?: string | null;
   quantity: number;
   unitPrice: { amount: number; currency: string };
   lineTotal: { amount: number; currency: string };

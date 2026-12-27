@@ -404,6 +404,29 @@ export class RfqService {
   }
 
   /**
+   * Issue #3558 — the labels a quote's lines keep for their variants, by variant id, in the language
+   * {@link lineNames} names the products in. A variant that was deleted has none.
+   */
+  async lineVariantLabels(
+    variantIds: ReadonlyArray<string | null | undefined>,
+    channelId: string | null,
+    languageTag: string | null | undefined,
+  ): Promise<Map<string, string>> {
+    const ids = [...new Set(variantIds.flatMap((id) => id ?? []))];
+    if (ids.length === 0) return new Map();
+    const raisedIn = languageTag === null ? null : raisedInScopeLanguage(languageTag, channelId);
+    const language =
+      raisedIn ?? (channelId === null ? null : await this.deps.conversionChannels.getById(channelId))?.defaultLanguage ?? 'en-US';
+    const described = await this.deps.catalogProducts.describeVariants(ids, [language]);
+    const labels = new Map(described.map((variant) => [variant.variantId, (variant.labels[language] ?? variant.sku).slice(0, 255)]));
+    // Keyed as asked: a request may write an id in capitals.
+    return new Map(ids.flatMap((id): Array<[string, string]> => {
+      const label = labels.get(id.toLowerCase());
+      return label === undefined ? [] : [[id, label]];
+    }));
+  }
+
+  /**
    * Feature 155 (FR-026, R13.1) — resolves each line's packaging against the
    * catalogue, or refuses the whole write with `422 PACKAGING_UNIT_MISMATCH`.
    *
@@ -710,6 +733,11 @@ export class RfqService {
     const capturedAt = new Date();
 
     const lineNames = await this.lineNames([...productById.values()], salesChannelId, options.languageTag);
+    const variantLabels = await this.lineVariantLabels(
+      input.items.map((line) => line.variantId),
+      salesChannelId,
+      options.languageTag,
+    );
     // Issue #303 — decided here, once: the raised-on channel's currency.
     const lineCurrency = await channelCurrency(em, salesChannelId);
 
@@ -728,6 +756,7 @@ export class RfqService {
         productName: unit.packagingUnitName ? `${baseName} (${unit.packagingUnitName})` : baseName,
         productSlug: product.slug,
         variantId: lineInput.variantId ?? null,
+        variantLabel: lineInput.variantId ? (variantLabels.get(lineInput.variantId) ?? null) : null,
         quantity: lineInput.quantity,
         packagingUnitId: unit.packagingUnitId,
         packagingUnitName: unit.packagingUnitName,
@@ -894,6 +923,11 @@ export class RfqService {
         rfq.salesChannelId ?? null,
         options.languageTag,
       );
+      const variantLabels = await this.lineVariantLabels(
+        body.items.map((line) => line.variantId),
+        rfq.salesChannelId ?? null,
+        options.languageTag,
+      );
       // Feature 159 (R-13, FR-025) — a customer body carries no grouping: a
       // paired line keeps its group, a new line is ungrouped, no group changes;
       // positions follow the body order within each section.
@@ -924,9 +958,9 @@ export class RfqService {
           productSlug: product.slug,
           variantId: lineInput.variantId ?? null,
           variantLabel:
-            row !== null && (row.variantId ?? null) === (lineInput.variantId ?? null)
-              ? (row.variantLabel ?? null)
-              : null,
+            (row !== null && (row.variantId ?? null) === (lineInput.variantId ?? null) ? row.variantLabel : null) ??
+            (lineInput.variantId ? variantLabels.get(lineInput.variantId) : null) ??
+            null,
           quantity: lineInput.quantity,
           packagingUnitId: unit.packagingUnitId,
           packagingUnitName: unit.packagingUnitName,
@@ -1112,6 +1146,7 @@ export class RfqService {
           productName: src.productName,
           productSlug: src.productSlug ?? null,
           variantId: src.variantId ?? null,
+          variantLabel: src.variantLabel ?? null,
           quantity: src.quantity,
           desiredUnitPrice: null,
           lineNote: src.lineNote ?? null,

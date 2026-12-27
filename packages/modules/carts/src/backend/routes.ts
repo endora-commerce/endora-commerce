@@ -48,7 +48,7 @@ import { cartAudience, type CartActor, type CartService } from './services/cart-
 import type { CartUpsellService, UpsellPrice } from './services/cart-upsell-service.js';
 import type { CartCouponService } from './services/cart-coupon-service.js';
 import type { CartConversionService } from './services/cart-conversion-service.js';
-import { lineVariantCodes } from './services/cart-line-variants.js';
+import { lineVariantCodes, lineVariantNames } from './services/cart-line-variants.js';
 import type { CartPricingRecompute, RecomputeRefusal } from './services/cart-pricing-recompute.js';
 import type { CartBuyingForService } from './services/cart-buying-for.js';
 
@@ -604,6 +604,11 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     // Issue #3558 — a line stored before a variant was asked for, or whose variant was deleted,
     // stays and says so; placement refuses it.
     const variantCodes = await lineVariantCodes(deps.catalogProducts, items, records);
+    const variantNames = await lineVariantNames(
+      deps.catalogProducts,
+      items,
+      basketScopeLanguage(actor.salesChannelId, actor.languageTag) ?? preferredLanguage,
+    );
 
     // Feature 027 §R5 — re-pricing on read (FR-008), through the chain
     // placement charges by (issue #168): the agreed price, the price list, the
@@ -723,6 +728,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
           : null,
         buyingForReset,
         variantCodes,
+        variantNames,
       ),
     );
   }
@@ -1169,6 +1175,7 @@ function serializeCart(
   buyingForReset: CartFullPayload['buyingForReset'] = null,
   /** Issue #3558 — the lines that name no variant, or one that is gone. */
   variantCodes: ReadonlyMap<string, LineVariantCode> = new Map(),
+  variantNames: ReadonlyMap<string, { sku: string; label: string }> = new Map(),
 ): CartFullPayload {
   let currency = items[0]?.currency ?? 'PLN';
   // Each line at the price it is shown at, for the subtotal (issue #417: exact).
@@ -1236,6 +1243,8 @@ function serializeCart(
       productName: baseName,
       productSlug: meta?.slug ?? null,
       productSku: meta?.sku ?? null,
+      variantSku: (it.variantId && variantNames.get(it.variantId)?.sku) || null,
+      variantLabel: (it.variantId && variantNames.get(it.variantId)?.label) || null,
       packagingUnitName,
       packagingUnitBaseQuantity: it.packagingUnitBaseQuantity ?? null,
       displayName,

@@ -1938,5 +1938,7 @@
   "bulkOperations.notification.edit.failed.title": "Edycja masowa nie powiodła się",
   "bulkOperations.notification.edit.failed.body": "Nie udało się ukończyć edycji masowej (produkty: {total}): {error}.",
   "bulkOperations.notification.email.footer": "Szczegóły znajdziesz na stronie Akcje masowe w panelu administracyjnym.",
-  "bulkOperations.notification.unknownError": "nieznany błąd"
+  "bulkOperations.notification.unknownError": "nieznany błąd",
+  "variantLabel.yes": "Tak",
+  "variantLabel.no": "Nie"
 }

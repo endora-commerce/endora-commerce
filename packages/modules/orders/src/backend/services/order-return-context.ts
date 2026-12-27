@@ -5,7 +5,7 @@ import { Order } from '../entities/order.entity.js';
 import type { OrderChargeLine, OrderReturnContext, OrderReturnContextPort, OrderVatMethod } from '@endora-commerce/contracts';
 import { loadArrangedOrderLines } from './order-line-order.js';
 import { orderDiscountNet, type DiscountedLine } from './order-money.js';
-import { decimalDifference, decimalSum, quotientHalfUp, roundHalfUp, isUuidShape } from '@endora-commerce/contracts';
+import { decimalDifference, decimalSum, lineNameWithVariant, quotientHalfUp, roundHalfUp, isUuidShape } from '@endora-commerce/contracts';
 
 /**
  * Orders-side implementation of `OrderReturnContextPort` (feature 046, R4).
@@ -77,6 +77,7 @@ export function returnContextFrom(
     id: string;
     productId: string;
     productSnapshot: { name: string };
+    variantSnapshot?: { label: string } | null | undefined;
     quantity: number;
     unitPrice: string;
     taxRate: string;
@@ -130,7 +131,8 @@ export function returnContextFrom(
     lines: items.map((it) => ({
       orderItemId: it.id,
       productId: it.productId,
-      name: it.productSnapshot.name,
+      // Issue #3558 — a return says which variant comes back; the case keeps 512 characters.
+      name: lineNameWithVariant(it.productSnapshot.name, it.variantSnapshot?.label, 512),
       purchasedQty: it.quantity,
       // Two-place decimals read as numbers losslessly; the unit amount is informational.
       paidUnitAmount: Number(quotientHalfUp(it.lineTotal, it.quantity || 1, 4)),

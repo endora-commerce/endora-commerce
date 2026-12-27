@@ -11,6 +11,7 @@ import { OrderAppliedPromotion } from './entities/order-applied-promotion.entity
 import { paymentSurchargeOf } from './payment-surcharge.js';
 import { orderAmountRows } from './services/order-money.js';
 import { loadArrangedOrderLines } from './services/order-line-order.js';
+import { variantSnapshotView } from './services/order-line-variants.js';
 
 /**
  * Which keys of an order's custom-field bag a non-administrator may read.
@@ -120,7 +121,7 @@ async function serializeShared(
       productId: it.productId,
       productSnapshot: it.productSnapshot,
       variantId: it.variantId ?? null,
-      variantSnapshot: it.variantSnapshot ?? null,
+      variantSnapshot: variantSnapshotView(it.variantSnapshot),
       quantity: it.quantity,
       unitPrice: Number(it.unitPrice),
       taxRate: Number(it.taxRate),

@@ -194,9 +194,10 @@ export default async function OrganizationCartPage({
                 <tr key={line.id}>
                   <td>
                     {line.displayName ?? t('account.orgCart.unknownProduct')}
-                    {line.productSku ? (
+                    {line.variantLabel ? <small className="block [overflow-wrap:anywhere]">{line.variantLabel}</small> : null}
+                    {(line.variantSku ?? line.productSku) ? (
                       <small className="block text-subtle">
-                        {format(t('account.common.sku'), { sku: line.productSku })}
+                        {format(t('account.common.sku'), { sku: line.variantSku ?? line.productSku ?? '' })}
                       </small>
                     ) : null}
                   </td>

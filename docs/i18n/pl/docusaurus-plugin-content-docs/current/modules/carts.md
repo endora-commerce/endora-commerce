@@ -353,7 +353,9 @@ Pozycja koszyka jest zamawiana po zapisanej cenie `unit_price`, dlatego ta cena 
   w sprzedaży. Pozycja, która była w koszyku przed wprowadzeniem tej reguły albo której wariant
   usunięto później, zostaje w nim i jest oznaczona (`unavailableReason` `variant_required` albo
   `variant_unavailable`): kupujący wybiera wariant na stronie produktu i usuwa starą pozycję. Koszyk
-  nigdy sam nie wybiera wariantu. Przy pozycji z ceną z oferty powodem jest `awaiting_seller`:
+  nigdy sam nie wybiera wariantu. Pozycja z wariantem zwraca jego SKU i etykietę (`variantSku`,
+  `variantLabel`) w języku żądania, obok `productSku` produktu; pokazują je koszyk, kasa i ekran
+  akceptacji. Przy pozycji z ceną z oferty powodem jest `awaiting_seller`:
   wariant ustala sprzedawca w ofercie.
 - Pozycja wypełniona z zaakceptowanego zapytania ofertowego zachowuje uzgodnioną cenę tylko przy
   uzgodnionej ilości. Przy każdej innej ilości jest wyceniana z cenników, a po powrocie do

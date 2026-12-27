@@ -1938,5 +1938,7 @@
   "bulkOperations.notification.edit.failed.title": "Bulk edit failed",
   "bulkOperations.notification.edit.failed.body": "The bulk edit of {total} products could not be completed: {error}.",
   "bulkOperations.notification.email.footer": "View the bulk actions page in the admin panel for details.",
-  "bulkOperations.notification.unknownError": "unknown error"
+  "bulkOperations.notification.unknownError": "unknown error",
+  "variantLabel.yes": "Yes",
+  "variantLabel.no": "No"
 }

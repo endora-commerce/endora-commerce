@@ -45,6 +45,8 @@ interface OrderItem {
   productId: string;
   productSnapshot: { sku: string; name: string; primaryAssetUrl: string | null };
   variantSnapshot: { sku: string; label: string } | null;
+  /** Issue #3558 — the variant as it is now, on a line that recorded none; `null` when it was deleted. */
+  variantCurrent?: { sku: string; label: string } | null;
   quantity: number;
   unitPrice: number;
   taxRate: number;
@@ -738,9 +740,14 @@ export function OrderDetail(): ReactNode {
                                 {it.productSnapshot.name}
                               </Link>
                               <div className="font-mono text-xs text-muted-foreground">
-                                {it.variantSnapshot ? `${it.variantSnapshot.label} · ` : ''}
-                                {it.productSnapshot.sku}
+                                {it.variantSnapshot?.sku ?? it.productSnapshot.sku}
                               </div>
+                              {it.variantSnapshot ? <div className="text-xs">{it.variantSnapshot.label}</div> : null}
+                              {it.variantSnapshot || it.variantCurrent === undefined ? null : (
+                                <div className="text-xs text-muted-foreground">
+                                  {it.variantCurrent ? tOrders('orderDetail.items.variantNow', it.variantCurrent) : tOrders('orderDetail.items.variantDeleted')}
+                                </div>
+                              )}
                             </TableCell>
                             <TableCell>{it.quantity}</TableCell>
                             <TableCell className="tabular-nums">

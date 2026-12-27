@@ -159,6 +159,7 @@ import {
   quoteBoundProductIds,
 } from './placement-minimums.js';
 import { refuseLinesWithoutVariant } from './placement-variants.js';
+import { variantSnapshots } from './order-line-variants.js';
 import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
@@ -1045,6 +1046,7 @@ export class OrderService {
           },
           items: items.map((it) => ({
             productSnapshot: { sku: it.productSnapshot.sku, name: it.productSnapshot.name },
+            variantSnapshot: it.variantSnapshot ?? null,
             quantity: it.quantity,
             unitPrice: it.unitPrice,
             lineTotal: it.lineTotal,
@@ -1136,6 +1138,7 @@ export class OrderService {
         },
         items: items.map((it) => ({
           productSnapshot: { sku: it.productSnapshot.sku, name: it.productSnapshot.name },
+          variantSnapshot: it.variantSnapshot ?? null,
           quantity: it.quantity,
           unitPrice: it.unitPrice,
           lineTotal: it.lineTotal,
@@ -2547,6 +2550,13 @@ export class OrderService {
         // Issue #3558 — the last word on a line's variant, for every way in and for lines stored
         // before the ways in asked. A line sold at a quote's price is the seller's to complete.
         await refuseLinesWithoutVariant(this.neighbours.catalogProductRead, items, productById);
+        // Beside the product's names: the variant's SKU and label as the buyer reads them now.
+        const variantById = await variantSnapshots(
+          this.neighbours.catalogProductRead,
+          items.flatMap((item) => item.variantId ?? []),
+          placedLanguage,
+          channelLanguages,
+        );
 
         // `specs/182-related-payers/` — a named payer is vouched for inside this
         // transaction (FR-068: nothing is reserved or written before), and its billing
@@ -3202,7 +3212,9 @@ export class OrderService {
                   },
                 }
               : {}),
-            ...(item.variantId ? { variantId: item.variantId } : {}),
+            ...(item.variantId
+              ? { variantId: item.variantId, variantSnapshot: variantById.get(item.variantId) ?? null }
+              : {}),
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             // Feature 160 (FR-030) — the tier that priced the cart line, copied.

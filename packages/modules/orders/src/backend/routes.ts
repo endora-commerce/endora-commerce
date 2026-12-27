@@ -84,6 +84,7 @@ import type { PurchaseConversionService } from './services/purchase-conversion-s
 import { Order } from './entities/order.entity.js';
 import { orderCustomFieldsUpdateCommand } from './services/order-audit-state.js';
 import { withProductSlugs } from './services/order-line-links.js';
+import { withCurrentVariants } from './services/order-line-variants.js';
 import { replyAfterCommittedWrite } from './services/committed-write-reply.js';
 import {
   listExternalReferenceRows,
@@ -460,15 +461,17 @@ export async function registerOrderRoutes(
       const detail = await serializeForBuyer(order, ctx.customerAccountId);
       // On the channel the page is read on, not the order's: that is where a link is opened.
       const channel = getResolvedChannel(request);
-      const items = await withProductSlugs(
+      const languageCode = requestScopeLanguage(channel, request.headers['accept-language']);
+      const linked = await withProductSlugs(
         { availability: deps.catalogProductAvailability, urlKeys: deps.catalogUrlKeys },
         detail.items,
         {
           channelId: channel.id,
-          languageCode: requestScopeLanguage(channel, request.headers['accept-language']),
+          languageCode,
           audience: productAudienceOf(request),
         },
       );
+      const items = await withCurrentVariants(deps.catalogProductRead, linked, languageCode);
       return { data: { ...detail, items } };
     },
   );
@@ -1262,8 +1265,10 @@ export async function registerOrderRoutes(
         deps.organizationDetails.findById(order.organizationId),
         deps.customerAccountRead.findById(order.placedByCustomerAccountId),
       ]);
+      const detail = await serializeAdminOrder(em, order);
       const data: AdminOrderDetail = {
-        ...(await serializeAdminOrder(em, order)),
+        ...detail,
+        items: await withCurrentVariants(deps.catalogProductRead, detail.items, await request.responseLanguage()),
         organization: organization
           ? {
               id: organization.id,

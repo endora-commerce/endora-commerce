@@ -945,6 +945,7 @@ export function registerModule(ctx: ModuleContext): void {
               availability: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
               urlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
             },
+            variants: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
           }),
       )
       .singleton(),

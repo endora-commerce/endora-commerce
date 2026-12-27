@@ -365,7 +365,10 @@ price for the line's **current** quantity:
   before this rule, or whose variant is deleted later, stays there and is marked
   (`unavailableReason` `variant_required` or `variant_unavailable`): the buyer
   chooses a variant on the product page and removes the old line. The cart never
-  picks a variant by itself. On a line priced by a quote the reason is
+  picks a variant by itself. A line with a variant answers its SKU and its label
+  (`variantSku`, `variantLabel`) in the language of the request, beside the
+  product's `productSku`; the basket, the checkout and the approval screen show
+  them. On a line priced by a quote the reason is
   `awaiting_seller`: the seller sets the variant on the quote.
 - A line seeded from an accepted quote keeps the agreed price only while it
   holds the agreed quantity. At any other quantity it is priced from the price

@@ -1,4 +1,4 @@
-import { compareDecimals, decimalProduct, unitPriceDisplayText, type VatSummaryRow } from '@endora-commerce/contracts';
+import { compareDecimals, decimalProduct, lineNameWithVariant, unitPriceDisplayText, type VatSummaryRow } from '@endora-commerce/contracts';
 import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import type {
   EmailMailerSendInput,
@@ -101,6 +101,8 @@ export interface BuildOrderConfirmationEmailInput {
   };
   items: Array<{
     productSnapshot: { sku: string; name: string };
+    /** Issue #3558 — the variant ordered: its label follows the product's name, and its SKU stands for the product's. */
+    variantSnapshot?: { sku: string; label: string } | null;
     quantity: number;
     unitPrice: string;
     lineTotal: string;
@@ -250,8 +252,8 @@ export function buildOrderConfirmationVariables(
       shippingAddressText: formatAddress(order.deliveryAddress, labels),
       billingAddressText: formatAddress(order.billingAddress, labels),
       items: items.map((it) => ({
-        name: it.productSnapshot.name,
-        sku: it.productSnapshot.sku,
+        name: lineNameWithVariant(it.productSnapshot.name, it.variantSnapshot?.label),
+        sku: it.variantSnapshot?.sku ?? it.productSnapshot.sku,
         quantity: it.quantity,
         unitPrice: unitMoney(it.unitPrice, currency),
         lineTotal: money(it.lineTotal, currency),
@@ -347,7 +349,7 @@ export function buildOrderConfirmationEmail(
 
   const productLines = items.map(
     (it) =>
-      `  ${it.quantity} × ${it.productSnapshot.name} (${it.productSnapshot.sku}) — ${money(it.lineTotal, currency)}`,
+      `  ${it.quantity} × ${lineNameWithVariant(it.productSnapshot.name, it.variantSnapshot?.label)} (${it.variantSnapshot?.sku ?? it.productSnapshot.sku}) — ${money(it.lineTotal, currency)}`,
   );
 
   const paymentLine = paymentText(order, renderers, prose);
