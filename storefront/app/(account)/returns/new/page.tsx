@@ -5,7 +5,7 @@ import type { ReturnFormConfig } from '@endora-commerce/contracts';
 import { listMyOrders } from '../../../../lib/api/orders';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
 import type { RequestContext } from '../../../../lib/api/client';
-import { getReturnFormConfig, getReturnable, listReturnReasons, type ReturnReason } from '../../../../lib/api/returns';
+import { getReturnFormConfig, getReturnable, getWithdrawalAvailability, listReturnReasons, type ReturnReason } from '../../../../lib/api/returns';
 import { listAddresses, type AddressSummary } from '../../../../lib/api/organization';
 import { RETURN_FORM_LIMITS } from '../../../../lib/returns/attachments';
 import {
@@ -31,6 +31,7 @@ import {
   returnFormModel,
   type ReturnKind,
 } from '../../../../lib/returns/returnForm';
+import { withdrawalHref } from '../../../../lib/returns/withdrawal';
 import { ReturnFormLines } from '../../../../components/returns/ReturnFormLines';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
@@ -166,9 +167,11 @@ export default async function NewReturnPage({
   }
 
   // Step 2 — pick lines + reasons.
-  const [returnable, allReasons] = await Promise.all([
+  const [returnable, allReasons, withdrawal] = await Promise.all([
     getReturnable(session, orderId),
     listReturnReasons(session),
+    // Issue #905 — a consumer who came here to withdraw is shown the function made for it.
+    getWithdrawalAvailability(session, orderId).catch(() => null),
   ]);
   const model = returnFormModel(returnable, locale, parseReturnKind(kindParam));
 
@@ -212,6 +215,12 @@ export default async function NewReturnPage({
             </LocalizedLink>
           ))}
         </nav>
+      ) : null}
+      {kind === 'return' && withdrawal?.available ? (
+        <p className="b2b-auth__notice">
+          {t('account.withdraw.fromReturn')}{' '}
+          <LocalizedLink href={withdrawalHref(orderId)} className="b2b-account__link">{t('account.withdraw.here')} →</LocalizedLink>
+        </p>
       ) : null}
       {model.notice ? (
         <p role="note" className="rounded-md border border-line bg-surface-alt px-[14px] py-[10px] text-[13px] text-fg-soft">

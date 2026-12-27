@@ -1214,6 +1214,18 @@ button.b2b-stacked__add { border: 0; background: transparent; padding: 0; cursor
   line-height: 1.5;
   white-space: nowrap;
 }
+/* The withdrawal from a contract (issue #905): the products are listed only once "some" is chosen,
+   without JavaScript; a line's name is its checkbox's label, 44px tall. */
+.b2b-withdraw__choice { display: flex; min-height: 44px; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; color: var(--color-fg); }
+.b2b-withdraw__choice input { width: 18px; height: 18px; flex: none; margin: 0; }
+.b2b-withdraw__scope > .b2b-withdraw__choice + .b2b-withdraw__choice { margin-top: 0; }
+.b2b-withdraw__scope:has(input[value='whole_order']:checked) .b2b-withdraw__lines { display: none; }
+.b2b-withdraw__lines { margin: 0; padding: 0; list-style: none; }
+.b2b-withdraw__lines li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; border-top: 1px solid var(--line); padding: 6px 0; }
+.b2b-withdraw__lines .b2b-withdraw__choice { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.b2b-withdraw__qty { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.b2b-withdraw__qty input { width: 72px; min-height: 44px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 10px; font-size: 14px; color: var(--color-fg); }
+.b2b-withdraw__chosen { margin: 0; padding: 0; list-style: none; }
 .b2b-stacked__card { border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 16px; }
 @media (max-width: 480px) { .b2b-stacked__card { padding: 16px; } }
 .b2b-stacked__card > * + * { margin-top: 12px; }

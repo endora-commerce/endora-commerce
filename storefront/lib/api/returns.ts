@@ -6,6 +6,9 @@ import type {
   ReturnUploadDto,
   ReturnableResponse as ContractReturnableResponse,
   ShownClause,
+  SubmitWithdrawalRequest,
+  SubmitWithdrawalResult,
+  WithdrawalAvailability,
 } from '@endora-commerce/contracts';
 import { backendBaseUrl } from '../env.mjs';
 import type { RequestContext } from './client';
@@ -83,6 +86,31 @@ export interface ReturnCaseDetail extends ReturnCaseSummary {
   attachments?: ReturnAttachmentDto[];
   acceptedClauses?: ShownClause[];
   clausesAcceptedAt?: string | null;
+  // Issue #905 — a consumer's withdrawal, and the account its refund goes to.
+  withdrawalStatement?: ContractReturnCaseDetail['withdrawalStatement'];
+  refundAccount?: ContractReturnCaseDetail['refundAccount'];
+}
+
+/** `GET /api/v1/orders/:orderId/withdrawal` — `404` for anyone but the account that placed the order. */
+export async function getWithdrawalAvailability(sessionCookie: string, orderId: string): Promise<WithdrawalAvailability> {
+  return apiGetAuthed<WithdrawalAvailability>({ path: `/api/v1/orders/${orderId}/withdrawal`, sessionCookie });
+}
+
+/** `POST /api/v1/orders/:orderId/withdrawal` — the confirmed statement; a repeat answers the one received. */
+export async function submitWithdrawal(
+  sessionCookie: string,
+  orderId: string,
+  body: SubmitWithdrawalRequest,
+  ctx?: RequestContext,
+): Promise<SubmitWithdrawalResult> {
+  const result = await apiMutate<SubmitWithdrawalResult>({
+    method: 'POST',
+    path: `/api/v1/orders/${orderId}/withdrawal`,
+    body,
+    sessionCookie,
+    ...(ctx ? { ctx } : {}),
+  });
+  return result.data!;
 }
 
 /**

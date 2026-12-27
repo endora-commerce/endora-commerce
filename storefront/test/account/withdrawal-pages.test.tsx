@@ -1,0 +1,192 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
+import { renderToString } from 'react-dom/server';
+import type { WithdrawalAvailability } from '@endora-commerce/contracts';
+import { StorefrontApiError } from '../../lib/api/client';
+import { encodeWithdrawalDraft, type WithdrawalDraft } from '../../lib/returns/withdrawal';
+
+/** Issue #905 — the pages of the withdrawal function: the form, its review, the receipt. */
+const reads = vi.hoisted(() => ({ availability: vi.fn(), getMyReturn: vi.fn() }));
+let session: string | null;
+let cookie: string | undefined;
+let locale: string;
+vi.mock('../../lib/api/returns', () => ({ getWithdrawalAvailability: reads.availability, getMyReturn: reads.getMyReturn }));
+vi.mock('../../lib/session', () => ({ getSessionCookie: async () => session }));
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => (cookie ? { value: cookie } : undefined) }), headers: async () => new Headers() }));
+vi.mock('../../lib/i18n/navigation', () => ({
+  localeRedirect: async (path: string) => {
+    throw new Error(`redirect:${path}`);
+  },
+}));
+vi.mock('../../lib/i18n/localized-link', () => ({
+  LocalizedLink: ({ children, ...rest }: { children: ReactNode }) => <a {...rest}>{children}</a>,
+  LocalizedForm: ({ children, ...rest }: { children: ReactNode }) => <form {...rest}>{children}</form>,
+}));
+vi.mock('../../lib/server-context', () => ({ getServerContext: async () => ({ locale, ctx: {} }) }));
+
+const ORDER = '0f0e0d0c-0b0a-4908-8706-050403020100';
+const CASE = '7c3d0e22-2222-4222-8222-222222222222';
+const ITEM = '00000001-1111-4111-8111-111111111111';
+const OTHER = '00000002-1111-4111-8111-111111111111';
+const KEY = '9b2d3c4e-5f60-4718-8a9b-0c1d2e3f4a5b';
+const lineOf = (orderItemId: string, name: string, left: number) => ({
+  orderItemId, productId: ORDER, name, purchasedQty: 2, remainingReturnableQty: left, paidUnitAmount: 10, currency: 'PLN', returnable: true,
+});
+const AVAILABLE: WithdrawalAvailability = {
+  available: true,
+  periodStartsAt: '2999-01-01T00:00:00.000Z',
+  periodEndsAt: '2999-01-15T22:59:59.999Z',
+  availableUntil: '2999-01-22T22:59:59.999Z',
+  timeZone: 'Europe/Warsaw',
+  prefill: { consumerName: 'Ewa Nowak', confirmationEmail: 'ewa@example.com', orderNumber: 'ZAM-7' },
+  refundDetails: 'none',
+  lines: [lineOf(ITEM, 'Drill', 2), lineOf(OTHER, 'Bits', 1)],
+};
+const DRAFT: WithdrawalDraft = {
+  submissionId: KEY, consumerName: 'Ewa Nowak', confirmationEmail: 'ewa@example.com', scope: 'lines',
+  lines: [{ orderItemId: ITEM, quantity: 1 }], accountNumber: '', transferConsent: false, errors: [],
+};
+const available = (over: Partial<WithdrawalAvailability> = {}) => reads.availability.mockResolvedValue({ ...AVAILABLE, ...over });
+const drafted = (over: Partial<WithdrawalDraft> = {}) => { cookie = encodeWithdrawalDraft({ ...DRAFT, ...over })!; };
+const text = (html: string) => html.replaceAll('<!-- -->', '');
+const params = Promise.resolve({ id: ORDER });
+
+const form = async () => text(renderToString(await (await import('../../app/(account)/orders/[id]/withdraw/page')).default({ params })));
+const review = async () => text(renderToString(await (await import('../../app/(account)/orders/[id]/withdraw/review/page')).default({ params })));
+const received = async () =>
+  text(renderToString(await (await import('../../app/(account)/orders/[id]/withdraw/received/page')).default({ params, searchParams: Promise.resolve({ case: CASE }) })));
+
+beforeEach(() => {
+  session = 'sess-1';
+  cookie = undefined;
+  locale = 'en-US';
+  available();
+  reads.getMyReturn.mockReset();
+});
+
+describe('the form', () => {
+  it('starts with what the shop knows, the whole order, and says until when', async () => {
+    const html = await form();
+    expect(html).toContain('ZAM-7');
+    expect(html).toContain('You have until January 15, 2999.');
+    expect(html).toContain('value="Ewa Nowak"');
+    expect(html).toMatch(/value="whole_order"[^>]*checked|checked[^>]*value="whole_order"/);
+    expect(html).toContain(`action="/orders/${ORDER}/withdraw/submit"`);
+    expect(html).not.toContain('accountNumber');
+  });
+
+  it('asks for the account and an unticked consent where the payment may not go back, both optional', async () => {
+    available({ refundDetails: 'account_and_consent' });
+    const html = await form();
+    expect(html).toContain('name="accountNumber"');
+    const consent = /<input[^>]*name="transferConsent"[^>]*>/.exec(html)![0];
+    expect(consent).not.toContain('checked');
+    expect(consent).not.toContain('required');
+    available({ refundDetails: 'account' });
+    expect(await form()).not.toContain('transferConsent');
+  });
+
+  it('can be used before the period has started and in the days of grace, and says so', async () => {
+    available({ periodStartsAt: null, periodEndsAt: null, availableUntil: null });
+    expect(await form()).toContain('You may withdraw already now.');
+    available({ periodEndsAt: '2020-01-15T22:59:59.999Z' });
+    const html = await form();
+    expect(html).toContain('The 14 days ended on January 15, 2020.');
+    expect(html).toContain('Check and confirm');
+  });
+
+  it.each([
+    ['not_consumer', 'placed by a company account', '/returns/new?orderId='],
+    ['period_ended', 'ended on January 22, 2999', '/returns/new?orderId='],
+    ['order_cancelled', 'This order is cancelled', `/orders/${ORDER}`],
+    ['nothing_to_withdraw', 'nothing left to withdraw from', 'href="/returns"'],
+  ] as const)('says why it is not offered (%s) and where to go', async (reason, sentence, href) => {
+    available({ available: false, reason });
+    const html = await form();
+    expect(html).toContain(sentence);
+    expect(html).toContain(href);
+    expect(html).not.toContain('<form');
+  });
+
+  it('does not tell a colleague’s order from one that does not exist', async () => {
+    reads.availability.mockRejectedValue(new StorefrontApiError(404, 'NOT_FOUND', 'x'));
+    expect(await form()).toContain('We cannot find this order on your account.');
+  });
+
+  it('leads a visitor through signing in and back to itself', async () => {
+    session = null;
+    await expect(form()).rejects.toThrow(`redirect:/login?next=${encodeURIComponent(`/orders/${ORDER}/withdraw`)}`);
+  });
+
+  it('gives the answers back beside what to correct', async () => {
+    drafted({ confirmationEmail: 'ewa', errors: ['confirmationEmail'] });
+    const html = await form();
+    expect(html).toContain('href="#confirmationEmail"');
+    expect(html).toMatch(/<input[^>]*id="confirmationEmail"[^>]*aria-invalid="true"/);
+    expect(html).toContain('value="ewa"');
+  });
+});
+
+describe('the review', () => {
+  it('shows the statement and posts exactly what it shows', async () => {
+    drafted();
+    const html = await review();
+    expect(html).toContain('Drill × 1');
+    expect(html).not.toContain('Bits');
+    expect(html).toContain('Confirm withdrawal');
+    for (const [name, value] of [['step', 'confirm'], ['submissionId', KEY], ['scope', 'lines'], [`qty_${ITEM}`, '1']]) {
+      expect(html).toContain(`<input type="hidden" name="${name}" value="${value}"/>`);
+    }
+  });
+
+  it('says that a wrong account number will not be saved, and still lets it be confirmed', async () => {
+    drafted({ accountNumber: '12 3456' });
+    const html = await review();
+    expect(html).toContain('This account number does not look right.');
+    expect(html).toContain('Confirm withdrawal');
+    drafted({ accountNumber: '61 1090 1014 0000 0712 1981 2874' });
+    expect(await review()).not.toContain('does not look right');
+  });
+
+  it('stays after a lost answer even when nothing is left: the same id is sent again', async () => {
+    drafted({ errors: ['failed'] });
+    available({ available: false, reason: 'nothing_to_withdraw', lines: [lineOf(ITEM, 'Drill', 0)] });
+    const html = await review();
+    expect(html).toContain('it will be counted only once');
+    expect(html).toContain(`name="include_${ITEM}"`);
+  });
+
+  it('goes back to the form with nothing to review', async () => {
+    await expect(review()).rejects.toThrow(`redirect:/orders/${ORDER}/withdraw`);
+  });
+});
+
+describe('the receipt', () => {
+  const statement = {
+    id: KEY, returnCaseId: CASE, orderId: ORDER, channel: 'withdrawal_function', submittedAt: '2026-12-27T23:30:00.000Z',
+    consumerName: 'Ewa Nowak', confirmationEmail: 'ewa@example.com', orderNumber: 'ZAM-7', scope: 'lines',
+    lines: [{ orderItemId: ITEM, productName: 'Drill', quantity: 1 }], withinStatutoryPeriod: true, periodEndsAt: null, acknowledgementSentAt: null,
+  };
+
+  it('gives the server’s date and time in the shop’s zone, the statement and the way to the case', async () => {
+    reads.getMyReturn.mockResolvedValue({ id: CASE, reference: 'RMA-1', withdrawalStatement: statement, refundAccount: { accountNumberMasked: null, accountNumberRejected: true, consent: null } });
+    const html = await received();
+    expect(html).toMatch(/December 28, 2026 at 12:30/);
+    for (const part of ['RMA-1', 'ZAM-7', 'Drill × 1', 'ewa@example.com', 'was not saved', `href="/returns/${CASE}"`]) expect(html).toContain(part);
+  });
+
+  it('is not shown for a case of another order', async () => {
+    reads.getMyReturn.mockResolvedValue({ id: CASE, reference: 'RMA-1', withdrawalStatement: { ...statement, orderId: CASE } });
+    expect(await received()).toContain('We cannot find this order');
+  });
+});
+
+describe('the labels the law asks for', () => {
+  it('are these, in both languages', async () => {
+    const { tForLocale } = await import('../../lib/i18n/messages');
+    expect(['en-US', 'pl-PL'].map((l) => [tForLocale(l)('account.withdraw.here'), tForLocale(l)('account.withdraw.confirm')])).toEqual([
+      ['Withdraw from contract here', 'Confirm withdrawal'],
+      ['Odstąp od umowy tutaj', 'Potwierdź odstąpienie od umowy'],
+    ]);
+  });
+});

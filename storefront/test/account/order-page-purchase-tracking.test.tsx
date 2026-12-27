@@ -75,7 +75,7 @@ vi.mock('../../lib/api/orders', async () => {
     reorderOrder: async () => ({ cartId: 'c1', checkoutUrl: '/cart', unavailableItems: [] }),
   };
 });
-vi.mock('../../lib/api/returns', () => ({ getReturnable: async () => ({ eligible: false }) }));
+vi.mock('../../lib/api/returns', () => ({ getWithdrawalAvailability: async () => ({ available: false }), getReturnable: async () => ({ eligible: false }) }));
 vi.mock('../../lib/api/invoices', () => ({
   getOrderTransferDetails: async () => null,
   listMyOrderInvoices: async () => [],

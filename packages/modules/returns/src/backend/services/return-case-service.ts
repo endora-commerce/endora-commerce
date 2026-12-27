@@ -336,6 +336,7 @@ export class ReturnCaseService {
       periodStartsAt: facts.period.startsAt?.toISOString() ?? null,
       periodEndsAt: facts.period.endsAt?.toISOString() ?? null,
       availableUntil: facts.period.availableUntil?.toISOString() ?? null,
+      timeZone: await this.deps.resolveTimeZone(ctx.salesChannelId),
       prefill: {
         consumerName: account ? fullNameOf(account) : '',
         confirmationEmail: account?.email ?? '',

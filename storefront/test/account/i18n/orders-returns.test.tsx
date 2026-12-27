@@ -97,6 +97,7 @@ vi.mock('../../../lib/api/account', () => ({
   }),
 }));
 vi.mock('../../../lib/api/returns', () => ({
+  getWithdrawalAvailability: async () => ({ available: false }),
   getReturnable: async () => ({ eligible: false }),
   listMyReturns: async () => returns,
   getMyReturn: async () => returnCase,

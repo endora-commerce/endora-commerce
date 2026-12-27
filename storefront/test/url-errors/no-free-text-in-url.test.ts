@@ -64,6 +64,7 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   at: { kind: 'id', why: 'the id of a part of the page, a constant of the source; compared, never printed (`lib/arrived-at.ts`)' },
   id: { kind: 'id', why: 'an order id the page looks up' },
   orderId: { kind: 'id', why: 'an order id the page looks up' },
+  case: { kind: 'id', why: 'a return case’s id the receipt of a withdrawal looks up (issue #905)' },
   rfqId: { kind: 'id', why: 'a quote-request id the page looks up' },
   // `specs/199-quote-request-parties/` T049 — the checkout a converted quote opens: both ids are
   // copied from a validated address only when uuid-shaped (`lib/quote-requests/checkout-url.ts`).

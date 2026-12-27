@@ -5,6 +5,7 @@ import { PageLocaleSwitcher } from '../components/PageLocaleSwitcher';
 import { ReloadOnLanguageChange } from '../components/ReloadOnLanguageChange';
 import { NewsletterSignup } from '../components/newsletter/NewsletterSignup';
 import { Footer } from '../components/Footer';
+import { isPersonalOrganization } from '../lib/account/organization-area';
 import { getFooterLinks } from '../lib/footer-links';
 import { MobileTabBar } from '../components/mobile/MobileTabBar';
 import { tForLocale } from '../lib/i18n/messages';
@@ -411,7 +412,8 @@ export default async function RootLayout({
           <Hook code="footer.before" />
           <Footer
             locale={locale}
-            links={footerLinks}
+            // Signed in, the account says whether this is a consumer; a company is not offered the withdrawal.
+            links={me?.organization ? { ...footerLinks, consumers: isPersonalOrganization(me.organization) } : footerLinks}
             modules={modules}
             newsletter={
               newsletterOffered && ctx.salesChannelCode ? (

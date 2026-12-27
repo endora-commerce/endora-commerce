@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StorefrontApiError } from '../../lib/api/client';
+
+/** Issue #905 — the handler behind the withdrawal form and its review. */
+const submitWithdrawal = vi.fn();
+let session: string | null;
+let present: boolean;
+vi.mock('../../lib/api/returns', () => ({ submitWithdrawal: (...args: unknown[]) => submitWithdrawal(...args) }));
+vi.mock('../../lib/session', () => ({ getSessionCookie: async () => session }));
+vi.mock('../../lib/server-context', () => ({
+  getServerContext: async () => ({
+    locale: 'pl-PL',
+    ctx: { salesChannelCode: 'default', locale: 'pl-PL' },
+    modules: { isPresent: () => present },
+    urlState: {
+      languages: [
+        { languageCode: 'en-US', prefix: 'en', prefixed: false, isDefault: true },
+        { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: false },
+      ],
+      aliases: [],
+      current: 'pl-PL',
+    },
+  }),
+}));
+
+const ORDER = '0f0e0d0c-0b0a-4908-8706-050403020100';
+const KEY = '9b2d3c4e-5f60-4718-8a9b-0c1d2e3f4a5b';
+const FORM = `/pl/orders/${ORDER}/withdraw`;
+const BASE = { consumerName: 'Ewa Nowak', confirmationEmail: 'ewa@example.com', scope: 'whole_order' };
+const CONFIRM = { ...BASE, step: 'confirm', submissionId: KEY };
+
+async function post(fields: Record<string, string>, id = ORDER): Promise<Response> {
+  const body = new FormData();
+  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  const { POST } = await import('../../app/orders/[id]/withdraw/submit/route');
+  return POST(new Request(`https://shop.test/orders/${id}/withdraw/submit`, { method: 'POST', body }), { params: Promise.resolve({ id }) });
+}
+function kept(res: Response): Record<string, unknown> {
+  const value = /withdrawal_draft=([^.;]+)/.exec(res.headers.get('set-cookie') ?? '')![1]!;
+  return JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as Record<string, unknown>;
+}
+const refusal = (status: number, code: string) => submitWithdrawal.mockRejectedValue(new StorefrontApiError(status, code, code));
+
+beforeEach(() => {
+  session = 'sess-1';
+  present = true;
+  submitWithdrawal.mockReset().mockResolvedValue({ returnCase: { id: 'case-1' } });
+});
+
+describe('POST /orders/:id/withdraw/submit', () => {
+  it('files nothing for the form: it leads to the review, the answers in a cookie of these pages only', async () => {
+    const res = await post(BASE);
+    expect([res.status, res.headers.get('location')]).toEqual([303, `${FORM}/review`]);
+    expect(res.headers.get('set-cookie')).toMatch(new RegExp(`Path=${FORM}; Max-Age=\\d+; HttpOnly; SameSite=Lax; Secure`));
+    expect(kept(res)).toMatchObject({ consumerName: 'Ewa Nowak', errors: [] });
+    expect(submitWithdrawal).not.toHaveBeenCalled();
+  });
+
+  it('files the confirmed review under its own id and forgets the answers', async () => {
+    const res = await post({ ...CONFIRM, accountNumber: 'wrong', transferConsent: 'on' });
+    expect(submitWithdrawal).toHaveBeenCalledWith(
+      'sess-1',
+      ORDER,
+      { ...BASE, submissionId: KEY, refund: { accountNumber: 'wrong', transferConsent: true }, confirm: true },
+      expect.anything(),
+    );
+    expect(res.headers.get('location')).toBe(`${FORM}/received?case=case-1`);
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
+  });
+
+  it('goes back to the form with the fields to correct', async () => {
+    const res = await post({ ...BASE, confirmationEmail: 'ewa' });
+    expect(res.headers.get('location')).toBe(FORM);
+    expect(kept(res)['errors']).toEqual(['confirmationEmail']);
+  });
+
+  it('keeps the id when nobody knows whether the statement arrived, so a retry names the same one', async () => {
+    for (const error of [new TypeError('fetch failed'), new StorefrontApiError(502, 'BAD_GATEWAY', 'x')]) {
+      submitWithdrawal.mockRejectedValue(error);
+      const res = await post(CONFIRM);
+      expect(res.headers.get('location')).toBe(`${FORM}/review`);
+      expect(kept(res)).toMatchObject({ submissionId: KEY, errors: ['failed'] });
+    }
+  });
+
+  it('takes a new id after a withdrawal cancelled since, and asks to confirm again', async () => {
+    refusal(409, 'RETURN_WITHDRAWAL_CANCELLED');
+    const res = await post(CONFIRM);
+    expect(res.headers.get('location')).toBe(FORM);
+    expect(kept(res)['errors']).toEqual(['cancelled']);
+    expect(kept(res)['submissionId']).not.toBe(KEY);
+  });
+
+  it.each([[409, 'RETURN_WITHDRAWAL_UNAVAILABLE'], [404, 'NOT_FOUND']])(
+    'leaves the reason to the form on %s %s',
+    async (status, code) => {
+      refusal(status, code);
+      const res = await post(CONFIRM);
+      expect(res.headers.get('location')).toBe(FORM);
+      expect(res.headers.get('set-cookie')).toContain('Max-Age=0');
+    },
+  );
+
+  it('leads through signing in and back to the form, with or without an expired session', async () => {
+    session = null;
+    const login = `/pl/login?next=${encodeURIComponent(`/orders/${ORDER}/withdraw`)}`;
+    expect((await post(CONFIRM)).headers.get('location')).toBe(login);
+    expect(submitWithdrawal).not.toHaveBeenCalled();
+    session = 'old';
+    refusal(401, 'UNAUTHENTICATED');
+    expect((await post(CONFIRM)).headers.get('location')).toBe(login);
+  });
+
+  it('is not there with returns off, or for an id that is no order', async () => {
+    expect((await post(CONFIRM, 'nonsense')).status).toBe(404);
+    present = false;
+    expect((await post(CONFIRM)).status).toBe(404);
+  });
+});
