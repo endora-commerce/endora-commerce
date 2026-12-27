@@ -27,6 +27,7 @@ import type {
   OrderReadPort,
   OrganizationPermissionPort,
   PaymentAttemptStatus,
+  PaidOrderRecipientsPort,
   PaymentReadPort,
   ReturnCaseCommandPort,
   ReturnRefundSettledEventV1,
@@ -70,6 +71,7 @@ import { createNumberingPatternValidator } from './services/numbering-write-vali
 import {
   createAssetImageLoader,
   createChannelUrlFactsResolver,
+  createPayerNoticeResolver,
   createRecipientEmailResolver,
   createReturnRefundsLookup,
 } from './services/cross-module-context.js';
@@ -283,6 +285,11 @@ export function registerModule(ctx: ModuleContext): void {
           getTransactionalEmailSender: () => cradle().transactionalEmailSenderAccessor(),
           resolveRecipientEmail: createRecipientEmailResolver(
             lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+          ),
+          // Issue #3387 — the payer's people, from `related_payers` when it is present.
+          resolvePayerNotice: createPayerNoticeResolver(
+            (moduleId) => effectiveState.isPresent(moduleId),
+            () => lazyPort<PaidOrderRecipientsPort>(ctx, 'paidOrderRecipientsPort'),
           ),
           resolveLanguage: (order) => lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort').languageOf(order),
           channelUrlFactsFor: createChannelUrlFactsResolver(emFactory),

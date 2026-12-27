@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { OrganizationTaxProfilePort } from './organizations.js';
 import type { TaxResolutionInput, TaxServicePort } from './taxes.js';
-import { createProductTaxRateResolver, createProductTypeRateReader, taxRatesByProductType } from './product-tax-rates.js';
+import { createBuyerTaxRateReader, createProductTaxRateResolver, createProductTypeRateReader, taxRatesByProductType } from './product-tax-rates.js';
 
 /**
  * Issue #436 — a basket's rates, resolved as placement resolves an order's.
@@ -66,6 +66,30 @@ describe('product tax rates', () => {
     const rates = await createProductTaxRateResolver(p)({ organizationId: ORG, productTypes: [] });
     expect(rates.size).toBe(0);
     expect(p.taxProfiles.taxProfileOf).not.toHaveBeenCalled();
+  });
+});
+
+/** Issue #3195 — a product page asks for the product, its links and the lines of a set. */
+describe('createBuyerTaxRateReader', () => {
+  it('reads the tax profile once and each class once, however often one request asks', async () => {
+    const p = ports({ vatStatus: 'vat_payer', country: 'DE' });
+    const rates = createBuyerTaxRateReader(p)(ORG);
+    expect([...(await rates(['simple']))]).toEqual([['simple', 0.23]]);
+    expect([...(await rates(['simple', 'virtual']))]).toEqual([
+      ['simple', 0.23],
+      ['virtual', 0.08],
+    ]);
+    await Promise.all([rates(['virtual']), rates(['configurable'])]);
+    expect(p.taxProfiles.taxProfileOf).toHaveBeenCalledTimes(1);
+    expect(p.taxRateFor).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps nothing between two buyers or two requests', async () => {
+    const p = ports({ vatStatus: 'vat_payer', country: 'DE' });
+    const reader = createBuyerTaxRateReader(p);
+    await reader(ORG)(['simple']);
+    await reader(ORG)(['simple']);
+    expect(p.taxProfiles.taxProfileOf).toHaveBeenCalledTimes(2);
   });
 });
 

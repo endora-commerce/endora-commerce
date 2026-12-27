@@ -538,6 +538,22 @@ export const TaskMentionableLookupQuerySchema = z.object({
 });
 export type TaskMentionableLookupQuery = z.infer<typeof TaskMentionableLookupQuerySchema>;
 
+/**
+ * `GET /tasks/lookups/people?q=` or `?id=&id=` — whom the list may be filtered
+ * by, at most 20 (issue #502). A search or ids, not both; an id the answer does
+ * not name is left out of it.
+ */
+export const TaskPersonLookupQuerySchema = z
+  .object({
+    q: lookupSearchSchema,
+    id: repeatable(uuid).refine((ids) => ids === undefined || ids.length <= 20, { message: 'At most 20 ids.' }),
+  })
+  .refine((query) => query.q === undefined || query.id === undefined, {
+    message: 'People are looked up by name or by id, not both.',
+    path: ['id'],
+  });
+export type TaskPersonLookupQuery = z.infer<typeof TaskPersonLookupQuerySchema>;
+
 /** `GET /tasks/lookups/documents?q=` — answers `RecordDocumentLookupResponse`. */
 export const TaskDocumentLookupQuerySchema = z.object({ q: lookupSearchSchema });
 export type TaskDocumentLookupQuery = z.infer<typeof TaskDocumentLookupQuerySchema>;
@@ -1019,6 +1035,8 @@ export const TaskCountResponseSchema = dataEnvelope(TaskCountSchema);
 export const TaskStatusChangeResponseSchema = dataEnvelope(TaskStatusChangeResultSchema);
 export const TaskAssigneeLookupResponseSchema = dataEnvelope(z.array(TaskAssigneeOptionSchema));
 export const TaskMentionableLookupResponseSchema = dataEnvelope(z.array(TaskAssigneeOptionSchema));
+/** An id and a display name; never an e-mail address. */
+export const TaskPersonLookupResponseSchema = dataEnvelope(z.array(TaskPersonSchema));
 export const TaskRecordLookupResponseSchema = dataEnvelope(z.array(TaskLookupOptionSchema));
 export const TaskContextLookupResponseSchema = dataEnvelope(z.array(TaskContextOptionSchema));
 export const TaskCommentResponseSchema = dataEnvelope(TaskCommentSchema);

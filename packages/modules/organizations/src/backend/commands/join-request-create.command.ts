@@ -17,7 +17,6 @@ import { OrganizationJoinRequest } from '../entities/organization-join-request.e
 import { Organization } from '../entities/organization.entity.js';
 import { predefinedRoleIdOn } from '../services/organization-role-store.js';
 import { newVerificationToken } from '../services/verification-token.js';
-import type { OrganizationEventBus } from '../services/registration-service.js';
 import { TaxIdLookupService } from '../services/tax-id-lookup-service.js';
 import type { ProvisionPersonalOrganizationInput } from './provision-personal-organization.command.js';
 import { EMAIL_VERIFICATION_TOKEN_TTL_HOURS } from './register-organization.command.js';
@@ -156,8 +155,6 @@ export interface JoinRequestSettings {
 }
 
 export interface RegistrationJoinRequestDeps {
-  /** Where `customer_account.created.v1` goes, as from every other creation path. */
-  readonly events: OrganizationEventBus;
   readonly settings: () => Promise<JoinRequestSettings>;
   /** `organization.personal.provision`, run here as a child (`PersonalOrganizationService.provisionCommand`). */
   readonly provisionCommand: (input: ProvisionPersonalOrganizationInput) => Command<Organization>;
@@ -318,14 +315,6 @@ export function makeRegistrationJoinRequestCommand(
         if (error instanceof UniqueConstraintViolationException) throw joinRequestOpen();
         throw error;
       }
-
-      // Into the bus's event scope, as from every other creation path.
-      deps.events.emit('customer_account.created.v1', {
-        eventId: randomUUID(),
-        occurredAt: new Date().toISOString(),
-        customerAccountId: customerAccount.id,
-        organizationId: personal.id,
-      });
 
       return {
         result: { ...outcomeOf(row), customerAccount, verificationToken: verification.rawToken },

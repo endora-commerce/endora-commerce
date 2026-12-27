@@ -24,7 +24,7 @@ import { assertOrderLinesFor, orderLineRefs, type OrderLineCheck, type OrderLine
 export interface ReorderUnavailableItem {
   productId: string;
   variantId?: string | null;
-  reason: 'discontinued' | 'out_of_catalog_scope' | 'out_of_stock' | 'no_price';
+  reason: 'discontinued' | 'out_of_catalog_scope' | 'out_of_stock' | 'no_price' | 'composite_product';
 }
 
 export interface ReorderResult {
@@ -188,7 +188,12 @@ export class OrderReorderService {
       { dropUnorderable: true },
     );
     for (const line of cart.unorderable ?? []) {
-      unavailableItems.push({ productId: line.productId, variantId: line.variantId, reason: 'no_price' });
+      unavailableItems.push({
+        productId: line.productId,
+        variantId: line.variantId,
+        // Issue #3376 — a set of an earlier order, whose contents nobody chose.
+        reason: line.reason === 'composite' ? 'composite_product' : 'no_price',
+      });
     }
 
     if (opts.notifyCustomer) await this.notify(em, order);

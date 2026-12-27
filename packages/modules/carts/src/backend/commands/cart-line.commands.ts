@@ -7,13 +7,12 @@ import { Cart, type CartApprovalStatus } from '../entities/cart.entity.js';
 import type { CartAuditActorType, CartAuditEntry } from '../entities/cart-audit-entry.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { stageCartHistory, type CartAuditRecordInput } from '../services/cart-audit-service.js';
-import { LINES_RESTORED_FROM_REJECTION, type RestoredFromRejection } from '../services/cart-previous-rejection.js';
 
 /**
  * The writes to a cart's lines, as Commands (issue #2474): a line added, a
- * quantity changed, a line removed, the guest basket merged in at sign-in, and
- * the restore of a rejected basket's lines — and the approval re-arm a content
- * change causes, as a child Command of the write that causes it.
+ * quantity changed, a line removed and the guest basket merged in at sign-in —
+ * and the approval re-arm a content change causes, as a child Command of the
+ * write that causes it. A basket opened with lines is `cart-open.commands.ts`.
  *
  * Each Command stages the cart's history row (`cart_audit_entries`, through
  * {@link stageCartHistory}) on its own transaction, where the Command Bus writes
@@ -57,14 +56,12 @@ export interface CartHistoryActor {
 
 /**
  * The approval transition of a content change, made on `cart` — or `null` when
- * the cart is in no approval to re-arm. Shared by the child Command below and
- * by `CartApprovalService.reArmWithin`, which the writes outside this file
- * still stage on their own manager.
+ * the cart is in no approval to re-arm.
  *
  *   approved → pending       the change needs approving again (feature 027)
  *   pending  → not_required  the submission is withdrawn (issue #649)
  */
-export function applyApprovalReArm(cart: Cart): { from: CartApprovalStatus; to: CartApprovalStatus } | null {
+function applyApprovalReArm(cart: Cart): { from: CartApprovalStatus; to: CartApprovalStatus } | null {
   const from = cart.approvalStatus;
   let to: CartApprovalStatus;
   if (from === 'approved') {
@@ -108,6 +105,38 @@ export function makeCartApprovalReArmCommand(input: {
         toState: moved.to,
       });
       return { result: row, before: { state: moved.from }, after: { state: moved.to } };
+    },
+  };
+}
+
+/** A change of what the cart `cart` holds, written on the manager it is handed and never flushed by it. */
+export type CartContentsWrite = (em: EntityManager, cart: Cart) => void | Promise<void>;
+
+/**
+ * The same action, for a content change that has no Command of its own — a
+ * coupon, the payer, the lines a reorder or a quote seeds, a stored price
+ * brought up to date. The cart is read again under a lock, `write` makes the
+ * change on it, and the change, the re-arm, its history row and its entry
+ * commit together. A cart that left approval since the caller read it is
+ * written all the same and records nothing.
+ */
+export function makeCartContentsReArmCommand(input: {
+  readonly cartId: string;
+  readonly customerAccountId: string;
+  readonly write: CartContentsWrite;
+}): Command<Cart> {
+  return {
+    action: 'cart.approval_resubmission_required',
+    objectType: 'cart',
+    objectId: input.cartId,
+    async run(ctx) {
+      const cart = await lockedCart(ctx.em, input.cartId);
+      await input.write(ctx.em, cart);
+      const { result: row, ...entry } = await makeCartApprovalReArmCommand({
+        cart,
+        customerAccountId: input.customerAccountId,
+      }).run(ctx);
+      return row ? { ...entry, result: cart } : { result: cart, skipAudit: true };
     },
   };
 }
@@ -197,6 +226,33 @@ export type CartLineAddPlan =
       readonly lineCap: number;
     };
 
+/** The line a `create` plan describes, staged on `em`; the caller flushes. */
+export function stagePlannedLine(
+  em: EntityManager,
+  cartId: string,
+  plan: Extract<CartLineAddPlan, { kind: 'create' }>,
+): void {
+  const { createdAt, ...fields } = plan.fields;
+  const line = em.create(CartItem, {
+    cartId,
+    productId: fields.productId,
+    ...(fields.variantId ? { variantId: fields.variantId } : {}),
+    ...(fields.packagingUnitId
+      ? {
+          packagingUnitId: fields.packagingUnitId,
+          packagingUnitName: fields.packagingUnitName ?? null,
+          packagingUnitBaseQuantity: fields.packagingUnitBaseQuantity ?? null,
+        }
+      : {}),
+    quantity: fields.quantity,
+    unitPrice: plan.price.unitPrice,
+    currency: plan.price.currency,
+    priceSource: plan.price.priceSource,
+    ...(createdAt ? { createdAt } : {}),
+  });
+  em.persist(line);
+}
+
 /** `cart.line_added` — one line put in a cart: bumped onto its equal, or created. */
 export function makeCartLineAddedCommand(input: {
   readonly cartId: string;
@@ -223,7 +279,7 @@ export function makeCartLineAddedCommand(input: {
         line.quantity = plan.quantity;
         setPrice(line, plan.price);
       } else {
-        const { createdAt, ...fields } = plan.fields;
+        const { fields } = plan;
         if (!plan.separate) {
           const equal = await em.findOne(CartItem, {
             cartId: cart.id,
@@ -234,24 +290,7 @@ export function makeCartLineAddedCommand(input: {
           if (equal) throw new StaleCartLinePlan();
         }
         if ((await em.count(CartItem, { cartId: cart.id })) >= plan.lineCap) throw new StaleCartLinePlan();
-        const line = em.create(CartItem, {
-          cartId: cart.id,
-          productId: fields.productId,
-          ...(fields.variantId ? { variantId: fields.variantId } : {}),
-          ...(fields.packagingUnitId
-            ? {
-                packagingUnitId: fields.packagingUnitId,
-                packagingUnitName: fields.packagingUnitName ?? null,
-                packagingUnitBaseQuantity: fields.packagingUnitBaseQuantity ?? null,
-              }
-            : {}),
-          quantity: fields.quantity,
-          unitPrice: plan.price.unitPrice,
-          currency: plan.price.currency,
-          priceSource: plan.price.priceSource,
-          ...(createdAt ? { createdAt } : {}),
-        });
-        em.persist(line);
+        stagePlannedLine(em, cart.id, plan);
       }
       cart.lastActivityAt = new Date();
       const reArm = await reArmChild(ctx, cart, input.customerAccountId);
@@ -374,35 +413,6 @@ export function makeCartLineRemovedCommand(input: {
         },
         reArm,
       );
-      await em.flush();
-      return { result: undefined, before: null, after: null };
-    },
-  };
-}
-
-/**
- * `cart.lines_restored_from_rejection` — the record of a rejected basket's
- * lines put back into the member's new basket (issue #755). The lines were each
- * added by their own `cart.line_added`; this stages the restore's history row,
- * which the rejection notice reads (`previousRejectionOf`).
- */
-export function makeCartLinesRestoredCommand(input: {
-  readonly cartId: string;
-  readonly customerAccountId: string;
-  readonly restored: RestoredFromRejection;
-}): Command<void> {
-  return {
-    action: `cart.${LINES_RESTORED_FROM_REJECTION}`,
-    objectType: 'cart',
-    objectId: input.cartId,
-    async run({ em }) {
-      stageCartHistory(em, {
-        cartId: input.cartId,
-        actorType: 'customer',
-        actorId: input.customerAccountId,
-        action: LINES_RESTORED_FROM_REJECTION,
-        metadata: { ...input.restored },
-      });
       await em.flush();
       return { result: undefined, before: null, after: null };
     },

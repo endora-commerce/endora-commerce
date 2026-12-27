@@ -326,6 +326,12 @@ export const manifest = defineModuleManifest({
         'day_of_month_range_reversed',
         'month_range_reversed',
         'weekday_range_reversed',
+        // Issue #2950 — BullMQ 6's cron-parser 5 refuses a value named twice.
+        'minute_value_repeated',
+        'hour_value_repeated',
+        'day_of_month_value_repeated',
+        'month_value_repeated',
+        'weekday_value_repeated',
         'date_never_occurs',
       ],
     },

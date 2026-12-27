@@ -51,6 +51,8 @@
   "documentTypes.comparison.label": "Porównanie produktów",
   "pdf.title": "Porównanie produktów",
   "pdf.removedProduct": "(usunięty produkt)",
+  "pdf.price.net": "netto",
+  "pdf.price.gross": "brutto",
   "pdf.mode.all": "Tryb: Wszystkie atrybuty",
   "pdf.mode.common": "Tryb: Tylko wspólne atrybuty",
   "pdf.mode.differences": "Tryb: Tylko różnice",

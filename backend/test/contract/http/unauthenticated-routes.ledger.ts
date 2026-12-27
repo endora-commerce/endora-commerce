@@ -143,6 +143,7 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'POST /api/v1/newsletter/unsubscribe',
   'POST /api/v1/organizations/invitations/:token/accept',
   'POST /api/v1/organizations/invitations/accept',
+  'POST /api/v1/organizations/invitations/inspect',
   'POST /api/v1/organizations/register',
   'POST /api/v1/organizations/registry-lookup',
   'POST /api/v1/returns/guest/cases',

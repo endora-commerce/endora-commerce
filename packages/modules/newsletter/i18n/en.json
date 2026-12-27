@@ -284,6 +284,7 @@
   "automations.action.activate": "Activate",
   "automations.empty": "No automations yet.",
   "automations.pauseHint": "Pausing an automation lets nobody new in and sends nothing. Subscribers already in it wait at their step and go on when you activate it again.",
+  "automations.sendsOnActivation": "Subscribers who get their next message at once when you activate it: {count}",
   "automations.count": "Automations: {count}",
   "automation.titleFallback": "Automation",
   "automation.back": "Automations",
@@ -472,9 +473,18 @@
   "transactionalEmails.newsletter_confirmation.reason": "Required to confirm a newsletter sign-up — switching it off leaves the recipient with no way to complete the sign-up, and no fallback email is sent.",
   "customerDelete.label": "Also unsubscribe from the newsletter",
   "customerDelete.help": "Clear this if the customer wants to close only the account. Restoring the account later does not subscribe the customer again.",
+  "customerDelete.addressLabel": "End the newsletter subscription of the same e-mail address",
+  "customerDelete.addressHelp": "This subscription has the customer's address but is not linked to the account. Select this only if you know that the address is theirs.",
   "customerDelete.part": "Newsletter unsubscribe",
   "customerDelete.reason": "Customer account deleted",
   "customerDelete.found": "This customer has a newsletter subscription. Choose whether it ends too, then confirm again.",
   "customerDelete.readFailed": "Could not check whether this customer has a newsletter subscription. If you delete the account now, check it under Newsletter, Subscribers.",
-  "campaign.provider.missingLink": "Choose e-mail credentials"
+  "campaign.provider.missingLink": "Choose e-mail credentials",
+  "automation.runs.title": "Subscribers in this automation",
+  "automation.runs.active": "Waiting for a step",
+  "automation.runs.completed": "Completed",
+  "automation.runs.cancelled": "Left the newsletter",
+  "automation.runs.expired": "Ended, step too late",
+  "automation.runs.expiredHint": "A step more than 7 days late is not sent, and the subscriber’s run ends there. It happens when the worker was off or the queue lost its data for that long.",
+  "email.strayVariables": "These words in double braces are not variables, and the e-mail shows them as they stand: {list}. A variable begins with “var”, for example {example}."
 }

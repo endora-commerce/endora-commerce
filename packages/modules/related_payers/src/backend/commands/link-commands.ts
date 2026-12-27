@@ -21,6 +21,7 @@ import {
   type LinkActorKind,
   type LinkEditableField,
 } from './audit-state.js';
+import { lockPendingRequestsOfPair, requestSettleCommand } from './request-settle.command.js';
 
 /**
  * The four link Commands (`contracts/commands-audit.md`). Each is one `CommandBus.run`:
@@ -83,14 +84,19 @@ export interface LinkCreateInput {
   readonly actorKind: LinkActorKind;
 }
 
-/** `related_payers.link.create` — FR-010, FR-011. Refuses a pair that already has a live link. */
+/**
+ * `related_payers.link.create` — FR-010, FR-011. Refuses a pair that already has a live link, and
+ * settles the requests that asked for the one it creates (issue #3381).
+ */
 export function linkCreateCommand(input: LinkCreateInput): Command<RelatedPayerLink> {
   const id = randomUUID();
   return {
     action: 'related_payers.link.create',
     objectType: OBJECT_TYPE,
     objectId: id,
-    async run({ em }) {
+    async run(ctx) {
+      const { em } = ctx;
+      const pending = await lockPendingRequestsOfPair(em, input.buyerOrganizationId, input.payerOrganizationId);
       assertNoLiveLinkForPair(
         await em.find(RelatedPayerLink, {
           organizationId: input.buyerOrganizationId,
@@ -121,6 +127,12 @@ export function linkCreateCommand(input: LinkCreateInput): Command<RelatedPayerL
           throw new HttpError(422, ERROR_CODES.RELATED_PAYER_LINK_EXISTS, 'This organization is already linked as a payer.');
         }
         throw error;
+      }
+      for (const request of pending) {
+        // The request being accepted is its own Command's to decide.
+        if (request.id === input.originRequestId) continue;
+        if (!ctx.run) throw new Error('[related_payers] settling a request needs the Command Bus.');
+        await ctx.run(requestSettleCommand(request, link.id));
       }
       return { result: link, before: null, after: linkCreatedState(link, input.actorKind) };
     },

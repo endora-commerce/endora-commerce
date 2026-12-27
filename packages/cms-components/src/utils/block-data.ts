@@ -1,6 +1,6 @@
 import type { CmsBlogPostCard } from '../schema/blog-types.js';
 import type { CmsCategoryNode, CmsProductSummary } from '../schema/catalog-types.js';
-import { filterCategories } from './catalog-fetch.js';
+import { distinctProducts, filterCategories } from './catalog-fetch.js';
 import type { FormBlockData, NewsletterConsentBlockData } from './catalog-preview-bridge.js';
 
 export type { NewsletterConsentBlockData } from './catalog-preview-bridge.js';
@@ -81,7 +81,10 @@ export type BlockData = Readonly<Record<string, BlockDataValue>>;
 
 /** Where the resolver reads from. The application supplies it, with the request's identity. */
 export interface BlockDataSource {
-  /** One product, or `null` when it does not exist or is not visible to this viewer. */
+  /**
+   * One product by a slug a document stored — the Global key it has, or one it had before (issue
+   * #3088) — or `null` when it does not exist or is not visible to this viewer.
+   */
   fetchProductBySlug: (slug: string) => Promise<CmsProductSummary | null>;
   fetchProductsList: (query: { categorySlug?: string; q?: string; limit: number }) => Promise<CmsProductSummary[]>;
   fetchCategoryTree: () => Promise<CmsCategoryNode[]>;
@@ -454,9 +457,7 @@ export async function resolveBlockData(
   const resolvedTree = tree as CmsCategoryNode[] | null;
   for (const request of requests) {
     if (request.kind === 'products-by-slugs') {
-      data[blockDataKey(request)] = request.slugs
-        .map((slug) => productBySlug.get(slug))
-        .filter((product): product is CmsProductSummary => product !== undefined);
+      data[blockDataKey(request)] = distinctProducts(request.slugs.map((slug) => productBySlug.get(slug)));
     } else if (request.kind === 'categories' && resolvedTree !== null) {
       data[blockDataKey(request)] = filterCategories(resolvedTree, {
         selectionMode: request.selectionMode,

@@ -33,7 +33,7 @@ import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedRetur
  * The channel is this file's own row rather than the system default's, which is
  * shared and whose language other files read.
  */
-describe('returns — the notification language comes from the case’s channel', () => {
+describe('returns — the notification language comes from the case’s order, then its channel', () => {
   let h: BackendServerHandle;
   let mailer: InMemoryMailer;
   let polishChannelId: string;
@@ -60,10 +60,15 @@ describe('returns — the notification language comes from the case’s channel'
     await teardownBackendServer(h);
   });
 
-  it('renders the authorization e-mail in the channel’s default language', async () => {
+  it.each([
+    ['the channel’s default language when the order records none', null, /^Twój zwrot \S+ został zaakceptowany$/],
+    // Issue #3346.
+    ['the language the order was placed in', 'en-US', /^Your return .*approved/i],
+  ])('renders the authorization e-mail in %s', async (_case, language, subject) => {
     const { orderId, itemIds } = await seedReturnableOrder(h.em(), {
       salesChannelId: polishChannelId,
     });
+    await h.em().execute('update "orders" set "language" = ? where "id" = ?', [language, orderId]);
     const reasonId = await anyReasonId(h.em());
     const created = await h.app.inject({
       method: 'POST',
@@ -90,6 +95,6 @@ describe('returns — the notification language comes from the case’s channel'
     // Polish subject rather than "not the English one" is what makes the failure
     // legible: a dropped resolver answers `en-US`, and the English subject is the
     // sentence that would arrive.
-    expect(mail!.subject).toMatch(/^Twój zwrot \S+ został zaakceptowany$/);
+    expect(mail!.subject).toMatch(subject);
   });
 });

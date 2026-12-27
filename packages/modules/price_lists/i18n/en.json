@@ -108,6 +108,7 @@
   "errors.PRICE_BOOK_ROW_OVERLAP": "Two rows of the same selection overlap in their quantity ranges.",
   "errors.PRICE_BOOK_ROW_SHAPE": "Some price rows are not valid. Each failing row is marked with its reason.",
   "errors.PRICE_BOOK_ROW_TARGET": "A price row names a product, variant, category or attribute value that does not exist or cannot select prices.",
+  "errors.PRICE_BOOK_SAVED_VIEW_NAME_TAKEN": "You already have a saved view with this name on the price-book list. Choose a different name.",
   "errors.PRICE_BOOK_STALE": "This price book changed since you opened it. Reload it and apply your changes again.",
   "grid.reason.attribute_not_selectable": "This attribute cannot select prices.",
   "grid.reason.attribute_value_boolean": "This attribute takes yes or no.",

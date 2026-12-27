@@ -36,7 +36,6 @@ describe('organization.join_request.create — the registration origin (191 T034
     taxId: string;
     email?: string;
     personalStatus?: 'active' | 'pending_verification';
-    events?: string[];
   }) {
     const email = options.email ?? `join-reg-${stamp}-${seq++}@example.test`;
     const account = await accounts.prepareCreate({
@@ -49,7 +48,6 @@ describe('organization.join_request.create — the registration origin (191 T034
     });
     const built = makeRegistrationJoinRequestCommand(
       {
-        events: { emit: (name: string) => void options.events?.push(name) } as never,
         settings: async () => ({ expiryDays: 14, dailyLimit: 20, timeZone: 'Europe/Warsaw' }),
         provisionCommand: (input) =>
           makeProvisionPersonalOrganizationCommand({ name: PersonalOrganizationService.personalName }, input, { child: true }),
@@ -94,8 +92,11 @@ describe('organization.join_request.create — the registration origin (191 T034
 
   it('writes the personal Organization, the account, the request and the token on one transaction', async () => {
     const company = await seedAdHocOrganization(h.em().fork(), `Join reg ${stamp} ${seq++}`);
-    const events: string[] = [];
-    const { built, accountId } = await command({ organizationId: company.id, taxId: company.taxId!, events, personalStatus: 'pending_verification' });
+    const announced: string[] = [];
+    h.eventBus.on('customer_account.created.v1', (payload) => {
+      announced.push((payload as unknown as { customerAccountId: string }).customerAccountId);
+    });
+    const { built, accountId } = await command({ organizationId: company.id, taxId: company.taxId!, personalStatus: 'pending_verification' });
 
     const result = await asSystem(() => bus().run(built));
 
@@ -119,7 +120,7 @@ describe('organization.join_request.create — the registration origin (191 T034
       language: 'pl',
     });
     expect(rows.tokens).toHaveLength(1);
-    expect(events).toContain('customer_account.created.v1');
+    expect(announced).toEqual([accountId]);
 
     // One entry for the request, one for the child account; the personal
     // Organization is recorded by the caller's entry (its child is `skipAudit`).

@@ -33,6 +33,17 @@ export const productSlugSchema = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'must be kebab-case');
 export type ProductSlug = z.infer<typeof productSlugSchema>;
 
+/**
+ * Whether a stored slug names this product: by its Global key, or by one it had before (issue #3088).
+ * The backend lists no former slug that is another live product's Global key.
+ */
+export function productHasSlug(
+  product: { readonly slug: string; readonly formerSlugs?: readonly string[] | undefined },
+  slug: string,
+): boolean {
+  return product.slug === slug || (product.formerSlugs?.includes(slug) ?? false);
+}
+
 const languageCodeSchema = z.string().min(1).max(16);
 
 /** NFC, then lower case — what every key writer does before {@link productSlugSchema} (R12). */
