@@ -68,6 +68,15 @@ describe('GET /api/v1/comparisons/share/:token — feature 007 / US2', () => {
     };
     expect(body.meta.viewerIsOwner).toBe(false);
     expect(body.data.products).toHaveLength(2);
+    // Issue #3195 — a column carries the price, the display mode and the VAT rate of the product page.
+    for (const column of body.data.products as Array<Record<string, unknown>>) {
+      const page = await h.app.inject({ method: 'GET', url: `/api/v1/catalog/products/${column['id']}`, headers: SALES_CHANNEL_HEADER });
+      const product = (page.json() as { data: { price: unknown; vatRate: number; resolvedPrice: { displayMode: string } } }).data;
+      expect(column['price']).toEqual(product.price);
+      expect(column['priceDisplayMode']).toBe(product.resolvedPrice.displayMode);
+      expect(typeof column['vatRate']).toBe('number');
+      expect(column['vatRate']).toBe(product.vatRate);
+    }
     // The shape must NOT carry `maxProducts` — that's owner-only.
     expect((body.data as Record<string, unknown>)['maxProducts']).toBeUndefined();
   });

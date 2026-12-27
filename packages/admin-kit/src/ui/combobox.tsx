@@ -53,6 +53,13 @@ export interface ComboboxProps<T = string> {
   emptyMessage?: string;
   /** Shown, and announced, while `loading` with nothing to list. Defaults to "Loading…". */
   loadingMessage?: string;
+  /**
+   * Why the options could not be loaded: a row under those still offered (or in
+   * place of `emptyMessage`), announced instead of a count. For a list that has
+   * choices of its own beside the ones it loads (issue #502); a picker that
+   * loads everything may keep handing its failure in as `emptyMessage`.
+   */
+  errorMessage?: string | undefined;
   disabled?: boolean;
   loading?: boolean;
   clearable?: boolean;
@@ -115,6 +122,7 @@ function ComboboxInner<T>(
     placeholder,
     emptyMessage,
     loadingMessage,
+    errorMessage,
     disabled = false,
     loading = false,
     clearable = true,
@@ -293,9 +301,11 @@ function ComboboxInner<T>(
     ? ''
     : loading && filtered.length === 0
       ? resolvedLoadingMessage
-      : filtered.length === 0
-        ? resolvedEmptyMessage
-        : t('common.combobox.resultCount', { count: filtered.length });
+      : errorMessage
+        ? errorMessage
+        : filtered.length === 0
+          ? resolvedEmptyMessage
+          : t('common.combobox.resultCount', { count: filtered.length });
 
   return (
     <div ref={containerRef} className={cn('relative w-full', className)}>
@@ -390,7 +400,7 @@ function ComboboxInner<T>(
             <li className="px-2 py-1.5 text-muted-foreground" aria-disabled="true">
               {resolvedLoadingMessage}
             </li>
-          ) : filtered.length === 0 ? (
+          ) : filtered.length === 0 && !errorMessage ? (
             <li className="px-2 py-1.5 text-muted-foreground" aria-disabled="true">
               {resolvedEmptyMessage}
             </li>
@@ -436,6 +446,11 @@ function ComboboxInner<T>(
               );
             })
           )}
+          {errorMessage && !(loading && filtered.length === 0) ? (
+            <li className="px-2 py-1.5 text-muted-foreground" aria-disabled="true">
+              {errorMessage}
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </div>

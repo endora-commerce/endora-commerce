@@ -50,7 +50,9 @@ link to the customer panel (`invoices.email.delivery_mode`, default
 it has its number, goes out as *Corrective invoice issued* (`invoice_correction_issued`), and a
 debit note as *Debit note issued* (`debit_note_issued`). Each is sent once, when the document is
 issued; nothing is sent for one issued earlier. The e-mail is written in the language of the order
-(`orderEmailLanguagePort` of `orders`). The PDF is not stored: every download is rendered from the
+(`orderEmailLanguagePort` of `orders`). For an order paid by a related payer the e-mails about an
+invoice and a corrective invoice also go to the payer's members with *View orders we pay for*, when
+the `related_payers` module is on; a debit note goes to the buyer alone. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
 ### Unit prices and line values

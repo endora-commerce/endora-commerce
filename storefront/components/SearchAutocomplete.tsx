@@ -19,6 +19,7 @@ import {
 } from '../lib/api/search';
 import { toAbsoluteAssetUrl } from '../lib/asset-url';
 import { formatMoney as formatUnitPrice } from '../lib/i18n/money';
+import { linkedPrice, linkedPriceLabels } from '../lib/linked-price';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
 
 /**
@@ -79,8 +80,10 @@ export interface SearchAutocompleteProps {
    *  suggestion whose buyer price is below the catalogue price. */
   listPriceLabel: string;
   yourPriceLabel: string;
-  /** The word "net", shown beside a suggestion's price on a store that shows gross prices, alone or beside the net. */
+  /** The word "net", shown beside a suggestion's price on a store that shows gross prices, where the price is the net. */
   netLabel?: string | undefined;
+  /** The word "gross", beside a suggestion's price on a store that shows gross prices only. */
+  grossLabel?: string | undefined;
   /**
    * Translated "see all results" link label. Kept as a plain string so
    * the prop is serialisable across the Server → Client component
@@ -360,6 +363,7 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
                   listPrice: props.listPriceLabel,
                   yourPrice: props.yourPriceLabel,
                   net: props.netLabel,
+                  gross: props.grossLabel,
                 })}
               </span>
             </LocalizedAnchor>
@@ -388,7 +392,9 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
  *   - a resolved sale price → show it, with the base price struck through.
  *   - otherwise → the resolved base price, falling back to the legacy
  *     `ProductSummary.price` projection when the resolver wasn't wired.
- *   - `gross_only`, `both` → a suggestion shows the net alone, so it says that it is net.
+ *   - `gross_only` → every amount is the gross at the product's own VAT rate, labelled gross (issue #3195);
+ *     without a rate the net, labelled net.
+ *   - `both` → a suggestion has room for one price: the net, labelled net.
  *   - `listPrice` present (feature 161, FR-026) → the catalogue price above
  *     the buyer's, both labelled; whether it is present is the backend's call.
  *
@@ -397,7 +403,7 @@ export function SearchAutocomplete(props: SearchAutocompleteProps): ReactNode {
 export function renderSuggestionPrice(
   p: SearchSuggestItem,
   locale: string,
-  labels: { requestQuote: string; listPrice: string; yourPrice: string; net?: string | undefined },
+  labels: { requestQuote: string; listPrice: string; yourPrice: string; net?: string | undefined; gross?: string | undefined },
 ): ReactNode {
   const requestQuoteLabel = labels.requestQuote;
   if (p.priceDisplayMode === 'none') {
@@ -406,21 +412,20 @@ export function renderSuggestionPrice(
     );
   }
 
-  const base = p.basePrice
-    ? formatMoney(p.basePrice.amount, p.basePrice.currency, locale)
-    : p.price
-      ? formatMoney(p.price.amount, p.price.currency, locale)
-      : null;
-  const sale = p.salePrice
-    ? formatMoney(p.salePrice.amount, p.salePrice.currency, locale)
-    : null;
+  const words = linkedPriceLabels(p.priceDisplayMode, { net: labels.net ?? '', gross: labels.gross ?? '' });
+  const shown = (money: { amount: string | number; currency: string }) => {
+    const price = linkedPrice(Number(money.amount), p.vatRate, words, { unitPrice: true });
+    return { text: formatMoney(price.amount, money.currency, locale), label: price.label };
+  };
+  const basePrice = p.basePrice ?? p.price;
+  const base = basePrice ? shown(basePrice).text : null;
+  const sale = p.salePrice ? shown(p.salePrice).text : null;
+  const list = p.listPrice ? shown(p.listPrice).text : null;
 
-  const netTag =
-    (p.priceDisplayMode === 'gross_only' || p.priceDisplayMode === 'both') && labels.net ? (
-      <span className="text-[10px] font-normal text-muted"> {labels.net}</span>
-    ) : null;
-
-  const list = p.listPrice ? formatMoney(p.listPrice.amount, p.listPrice.currency, locale) : null;
+  // One rate and one mode for the row, so every amount in it is of the same kind.
+  const charged = p.salePrice ?? basePrice;
+  const kind = charged ? shown(charged).label : undefined;
+  const kindTag = kind ? <span className="text-[10px] font-normal text-muted"> {kind}</span> : null;
 
   if (sale && list) {
     // Owner ruling 2026-10-23: the list price struck through and the sale as
@@ -432,7 +437,7 @@ export function renderSuggestionPrice(
         </span>
         <span className="font-mono text-[13px] font-semibold text-fg">
           <span className="text-[10px] font-normal text-muted">{labels.yourPrice}</span> {sale}
-          {netTag}
+          {kindTag}
         </span>
       </span>
     );
@@ -442,7 +447,7 @@ export function renderSuggestionPrice(
       <span className="flex flex-col items-end leading-tight">
         <span className="font-mono text-[13px] font-semibold text-fg">
           {sale}
-          {netTag}
+          {kindTag}
         </span>
         {base ? (
           <span className="font-mono text-[11px] text-muted line-through">{base}</span>
@@ -458,7 +463,7 @@ export function renderSuggestionPrice(
         </span>
         <span className="font-mono text-[13px] font-semibold text-fg">
           <span className="text-[10px] font-normal text-muted">{labels.yourPrice}</span> {base}
-          {netTag}
+          {kindTag}
         </span>
       </span>
     );
@@ -467,7 +472,7 @@ export function renderSuggestionPrice(
     return (
       <span className="font-mono text-[13px] font-semibold text-fg">
         {base}
-        {netTag}
+        {kindTag}
       </span>
     );
   }

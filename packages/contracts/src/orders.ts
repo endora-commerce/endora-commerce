@@ -1300,7 +1300,7 @@ export type CustomerAddOrderCommentRequest = z.infer<typeof customerAddOrderComm
 export const reorderUnavailableItemSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema.nullable().optional(),
-  reason: z.enum(['discontinued', 'out_of_catalog_scope', 'out_of_stock', 'no_price']),
+  reason: z.enum(['discontinued', 'out_of_catalog_scope', 'out_of_stock', 'no_price', 'composite_product']),
 });
 
 export const customerReorderResponseSchema = z.object({
@@ -1390,6 +1390,8 @@ export interface OrderDeliveryPointSnapshot {
 export interface OrderPaymentMethodSnapshot {
   code: string;
   name: string;
+  /** Issue #2556 — its name in every language of the order's channel; absent on older orders. */
+  names?: Record<string, string>;
   kind: 'bank_transfer' | 'pickup' | 'credit_limit' | 'gateway';
   /** Feature 034 — adapter registry key the order was placed with. */
   adapter?: string;
@@ -1494,9 +1496,16 @@ export interface OrderItemRecord {
   orderId: string;
   productId: string;
   productSnapshot: { sku: string; name: string; slug?: string | null };
+  /**
+   * Issue #2556 — the product's name in every language of the order's channel, by language tag, as
+   * it stood at placement, without a packaging unit's name. `null` on a line placed before it was
+   * recorded, whose only name is the snapshot's. Always present on a record of `orders` itself.
+   */
+  productNames?: Record<string, string> | null;
   variantId: string | null;
   variantSnapshot: { sku: string; label: string } | null;
-  packagingUnitSnapshot: { name: string; baseQuantity: number } | null;
+  /** `names`: as `productNames`, for the packaging unit; absent on a line placed before it. */
+  packagingUnitSnapshot: { name: string; names?: Record<string, string>; baseQuantity: number } | null;
   quantity: number;
   unitPrice: string;
   taxRate: string;
@@ -2361,7 +2370,8 @@ export interface OrderLineReader {
 }
 
 /**
- * Container name: `paidOrderReadPort`. Owner: `orders`. Consumer: `related_payers` only.
+ * Container name: `paidOrderReadPort`. Owner: `orders`. Consumers: `related_payers`, and
+ * `credit_limits` for `numbersByIds` (issue #3383).
  * Implemented under `withSystemScope('orders: orders billed to a related payer', …)` with the predicate `payer_organization_id = payerOrganizationId`. The
  * caller has already checked the reader's `related_payers.view_paid_orders`; the
  * port does not know about that permission.
@@ -2377,4 +2387,13 @@ export interface PaidOrderReadPort {
    * With `reader` the lines carry `productSlug`, for a page that links them.
    */
   find(payerOrganizationId: string, orderId: string, reader?: OrderLineReader): Promise<PaidOrderDetail | null>;
+  /**
+   * Issue #3383 — the number and the buyer of each of `orderIds` that names this payer, for the
+   * payer's credit-limit table; an id naming another payer, or none, is absent. One batched read;
+   * none for no ids.
+   */
+  numbersByIds(
+    payerOrganizationId: string,
+    orderIds: readonly string[],
+  ): Promise<ReadonlyArray<{ id: string; businessId: string; buyerName: string }>>;
 }

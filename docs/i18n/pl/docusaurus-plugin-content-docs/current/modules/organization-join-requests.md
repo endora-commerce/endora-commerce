@@ -53,7 +53,7 @@ Przy wysłaniu prośba jest raz **kierowana**:
 
 - do **administratorów firmy**, gdy `decided_by` ma wartość `organization_administrators`, firma
   jest aktywna i ma co najmniej jednego aktywnego Administratora. Każdy Administrator dostaje
-  e-mail w swoim języku z linkiem do ekranu członków w sklepie;
+  e-mail w swoim języku, o ile kanał sprzedaży go oferuje, a w przeciwnym razie w domyślnym języku kanału, z linkiem do ekranu członków w sklepie;
 - w pozostałych przypadkach do **operatora**: z powodu ustawienia, braku aktywnego
   Administratora albo nieaktywnej firmy. Operatorzy dostają powiadomienie w panelu, które
   otwiera prośbę w kolejce.
@@ -93,7 +93,8 @@ zablokowany lub usunięty, gdy okno jest otwarte, zatwierdzenie jest odrzucane k
 *Wybrany oddział nie jest już dostępny*. Okno pozostaje otwarte i wczytuje miejsca ponownie.
 
 Po zatwierdzeniu kolejne żądanie osoby dotyczy już firmy lub oddziału. Nie musi się ona
-logować ponownie. Jej koszyk w organizacji prywatnej zostaje tam, gdzie był.
+logować ponownie. Produkty z jej koszyka przechodzą razem z nią, z cenami i dostępnością firmy; produkt, którego firma nie może kupić, jest pomijany i wymieniony na
+stronie koszyka.
 
 ## Kolejka operatora {#the-operators-queue}
 

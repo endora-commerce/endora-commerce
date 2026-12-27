@@ -261,6 +261,10 @@ export function BulkOperationDetailPage(): ReactNode {
             {op.undoStatus === 'reverted' && !undoneHere ? (
               <p className="text-sm text-muted-foreground">{t('bulkOperations.undo.alreadyReverted')}</p>
             ) : null}
+            {/* An assignment is no product column: no undo puts it back (issue #3353). */}
+            {op.status === 'completed' && op.touchedFields.some((field) => field === 'salesChannels' || field === 'categories') ? (
+              <p className="text-sm text-muted-foreground">{t('bulkOperations.undo.notOffered')}</p>
+            ) : null}
             {canUndo ? (
               <Button
                 type="button"

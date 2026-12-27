@@ -64,7 +64,7 @@ import {
 import {
   cacheEntryPath,
   defaultTranslationCacheLayout,
-  hashSourceBody,
+  sourceBodyLines,
   materializedDocPath,
   writeCacheEntry,
 } from '../../../scripts/lib/docs-translation-cache.js';
@@ -3027,9 +3027,8 @@ function docsTranslationsFindingsOfKind(kind: DocsTranslationFindingKind): numbe
       writeCacheEntry(
         {
           sourcePath,
-          sourceHash: hashSourceBody(readFileSync(absolutePath, 'utf8')),
+          sourceLines: sourceBodyLines(readFileSync(absolutePath, 'utf8')),
           locale: 'pl',
-          meta: { provider: 'manual' as const, updatedAt: '2026-09-17T08:00:00.000Z' },
         },
         layout,
       );
@@ -3043,9 +3042,8 @@ function docsTranslationsFindingsOfKind(kind: DocsTranslationFindingKind): numbe
       writeCacheEntry(
         {
           sourcePath,
-          sourceHash: hashSourceBody(`${english}\nChanged.`),
+          sourceLines: sourceBodyLines(`${english}\nChanged.`),
           locale: 'pl',
-          meta: { provider: 'manual' as const, updatedAt: '2026-09-17T08:00:00.000Z' },
         },
         layout,
       );

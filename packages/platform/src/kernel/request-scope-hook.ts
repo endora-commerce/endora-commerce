@@ -191,6 +191,23 @@ export async function scopeRequestToActor(request: FastifyRequest): Promise<void
   refuseMergingTenantWrite(binding.cell.current, request.method);
 }
 
+/**
+ * A `preHandler` for a route that serves whoever a token, a password or a new
+ * account names, not whoever is signed in where the request is made (issue
+ * #3397): a sign-in, a registration, a link from an e-mail. The actor the
+ * request came with — a customer, an admin, an API key — is dropped, and the
+ * request runs in the context the platform derives for no actor. A request
+ * that was anonymous already is left as it is.
+ *
+ * A route that needs the session in one of its cases calls it in the handler,
+ * after that case.
+ */
+export async function runAsAnonymous(request: FastifyRequest): Promise<void> {
+  const carrier = request as { actor?: { readonly kind?: string } | undefined };
+  if (carrier.actor !== undefined && carrier.actor.kind !== 'anonymous') carrier.actor = { kind: 'anonymous' };
+  await scopeRequestToActor(request);
+}
+
 export async function registerRequestScopeHook(
   app: FastifyInstance,
   options: RequestScopeHookOptions,

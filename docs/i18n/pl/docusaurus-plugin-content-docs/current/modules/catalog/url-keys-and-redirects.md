@@ -154,6 +154,93 @@ samym przypadku. `slug` na
 liście produktów, w szczegółach produktu, w produktach składowych zestawu grupowego i pakietu oraz w
 kafelkach powiązanych produktów to klucz obowiązujący w kanale i języku żądania.
 
+### Bloki zachowują produkt {#blocks-keep-the-product}
+
+Strony Page Buildera i szablony e-maili zapisują produkt jego kluczem globalnym. Gdy ten klucz się
+zmienia — w edytorze, przez API, w imporcie albo przez integrację — katalog zapisuje poprzedni w tej
+samej transakcji, niezależnie od tego, czy `seo` jest włączone. Bloki produktów i pola wyboru
+produktu w edytorach nadal znajdują po nim produkt.
+
+- Wcześniejszy klucz sam w sobie **nie jest adresem**: to, co odpowiada `/p/<wcześniejszy klucz>`,
+  opisano wyżej i się nie zmienia.
+- Klucz, który produkt ma obecnie, zawsze ma pierwszeństwo. Gdy wcześniejszy klucz przejmie inny
+  produkt albo produkt wróci do własnego, zapis znika, a klucz oznacza produkt, który go ma.
+- Usunięcie produktu usuwa jego wcześniejsze klucze; blok, który wskazuje jeden z nich, pokazuje wtedy
+  to samo, co przy brakującym produkcie.
+- Zapisywany jest tylko klucz globalny. Bloki nigdy nie przechowują klucza kanału ani klucza kanału
+  i języka.
+- Zmiany sprzed aktualizacji do wersji 0.118.0 są objęte tam, gdzie zapisał je dziennik audytu; zob.
+  [Klucze zmienione przed aktualizacją](#keys-changed-before-the-upgrade).
+
+Dla klucza zapisanego w dokumencie `GET /api/v1/catalog/products/:idOrSlug?formerSlug=accept` znajduje
+produkt także po wcześniejszym kluczu, jeśli żaden produkt nie ma go teraz. Odpowiedzią jest produkt w
+obecnym stanie albo ta sama odmowa, co po obecnym kluczu: `404` dla produktu, którego wywołujący nie może
+zobaczyć, `410` dla zarchiwizowanego.
+Jedyną wartością jest `accept`; bez parametru odczyt odpowiada jak dotąd.
+`GET /api/v1/admin/catalog/products?slugs=a,b` zwraca dokładnie produkty wskazane przez najwyżej 50
+zapisanych kluczy, po kluczu obecnym lub wcześniejszym; wiersz produktu, który ma wcześniejsze klucze,
+podaje je wtedy w `formerSlugs`.
+
+### Klucze zmienione przed aktualizacją {#keys-changed-before-the-upgrade}
+
+Aktualizacja do wersji 0.118.0 jednorazowo uzupełnia zapisy produktów i kategorii z dziennika audytu,
+który przechowuje klucz globalny sprzed i po zmianie wykonanej w edytorze, przez API lub przez
+integrację, a dla produktów także w imporcie. Jeśli jeden klucz miało kolejno kilka produktów albo
+kilka kategorii, liczy się ostatni z nich. Aktualizacja wypisuje, ile kluczy przejęła dla każdego z
+tych dwóch rodzajów. Nie może poznać:
+
+- kluczy kategorii zmienionych **plikiem kategorii**: dziennik audytu ma tylko liczbę jego wierszy;
+- zmian, których wpisy usunięto z dziennika audytu.
+
+W Page Builderze pole takiego bloku pokazuje sam stary klucz zamiast nazwy. Wybierz tam produkt lub
+kategorię ponownie. Jeśli ten sam stary klucz wskazuje wiele bloków i nic innego go nie ma, ustaw go z
+powrotem jako klucz globalny, zapisz, a potem ustaw znowu nowy klucz. Druga zmiana zapisuje stary klucz
+i wszystkie te bloki znajdują produkt lub kategorię.
+
+## Dwa produkty pod jednym adresem {#two-products-at-one-address}
+
+Kanał sprzedaży ma pod każdym adresem jedną stronę, ale mogą się w nim znaleźć dwa produkty z tym
+samym kluczem: jeden ma go jako klucz kanału albo klucz kanału × języka, a drugi jako klucz globalny
+i został przypisany do kanału później. Strona otwiera wtedy produkt, którego klucz ustawiono dla
+kanału. Drugi produkt jest nadal na listach, ale jego link otwiera niewłaściwy produkt.
+
+To zapytanie tylko odczytuje dane i wypisuje takie przypadki:
+
+```sql
+select c.code as channel,
+       k.key,
+       a.sku as opens_sku,
+       b.sku as hidden_sku,
+       k.language_code as language_of_the_key
+  from product_url_keys k
+  join products a on a.id = k.product_id and a.deleted_at is null
+  join sales_channels c on c.id = k.sales_channel_id
+  join sales_channel_products ma on ma.product_id = a.id and ma.sales_channel_id = c.id
+  join products b on b.slug = k.key and b.id <> a.id and b.deleted_at is null
+  join sales_channel_products mb on mb.product_id = b.id and mb.sales_channel_id = c.id
+ where exists (
+         select 1
+           from (select c.default_language as code
+                 union
+                 select * from json_array_elements_text(c.languages::json)) l
+          where not exists (select 1 from product_url_keys bk
+                             where bk.product_id = b.id and bk.sales_channel_id = c.id
+                               and (bk.language_code is null or lower(bk.language_code) = lower(l.code)))
+            and (lower(k.language_code) = lower(l.code)
+                 or (k.language_code is null
+                     and not exists (select 1 from product_url_keys ak
+                                      where ak.product_id = a.id and ak.sales_channel_id = c.id
+                                        and lower(ak.language_code) = lower(l.code)))))
+ order by c.code, k.key;
+```
+
+- `opens_sku` to produkt, którego klucz ustawiono dla kanału, a `hidden_sku` to produkt, który nie ma
+  tam własnej strony.
+- `language_of_the_key` jest puste dla klucza kanału.
+
+Aby naprawić taki przypadek, nadaj ukrytemu produktowi własny klucz URL w tym kanale. Żaden klucz nie
+zmienia się sam.
+
 ## Błędy
 
 | Kod | Status | Kiedy |
@@ -219,7 +306,7 @@ kluczem kanału ani kluczem kanału × języka innej kategorii. Klucz kanału lu
 do najwyżej jednej kategorii w kanale sprzedaży, we wszystkich językach kanału, i nigdy nie pokrywa
 się z kluczem globalnym innej kategorii. Klucz składa się z małych liter i cyfr połączonych
 łącznikami, ma najwyżej 160 znaków i przed sprawdzeniem jest normalizowany (Unicode NFC, potem małe
-litery). Usunięta kategoria zwalnia wszystkie swoje klucze.
+litery). Usunięta kategoria zwalnia wszystkie swoje klucze, także wcześniejsze klucze globalne.
 
 **Aktualizacja.** Aktualizacja, która wprowadziła te reguły, zmieniła nazwę każdej nieusuniętej
 kategorii, której slug je łamał: duplikat, do którego sklep nie mógł dotrzeć, otrzymał
@@ -393,8 +480,8 @@ każdym języku, bo wcześniej slug działał wszędzie.
   kategorię jej starym zapisem i nie są przepisywane. Drzewo kategorii podaje dawne zapisy kategorii w
   polu `formerSlugs`, a bloki kategorii, `filter[category]` i pola wyboru kategorii w edytorach
   przyjmują je, pisane dokładnie tak samo. Przycisk **Wyłącz** opisany niżej tego nie zmienia:
-  wyłącza stary adres, a nie wybór redaktora. Inaczej jest z kategorią, której klucz globalny
-  zmienisz samodzielnie: blok, który wskazuje ją wcześniejszym kluczem, traci ją.
+  wyłącza stary adres, a nie wybór redaktora. Klucz globalny, który zmienisz samodzielnie, jest
+  zachowywany tak samo; zob. [Gdy zmienia się klucz kategorii](#when-a-category-key-changes).
 
 Edytor wymienia je w sekcji **Dawne zapisy adresu (aktualizacja)**, każdy z adresem, na który
 prowadzi w każdym kanale. Z uprawnieniem `catalog:write` przycisk **Wyłącz** wyłącza go od razu, bez
@@ -428,6 +515,23 @@ klucza i nie dodaje reguły.
 Taka reguła jest regułą pod starym adresem jak każda inna: nadanie tego adresu innej kategorii
 wymaga najpierw potwierdzenia, jak opisuje następna sekcja, a nowa kategoria jest potem tam
 wyświetlana.
+
+**Bloki zachowują kategorię.** Strony i e-maile z Page Buildera przechowują kategorię jako jej klucz
+globalny. Gdy ten klucz się zmienia — w edytorze, przez API, przez import albo integrację — katalog
+zapisuje poprzedni w tej samej transakcji, niezależnie od tego, czy Przekierowania URL są włączone.
+Drzewo kategorii podaje go w polu `formerSlugs`, a bloki kategorii, `filter[category]` i pola wyboru
+kategorii w edytorach nadal znajdują po nim kategorię.
+
+- Wcześniejszy klucz **nie jest adresem**: to, co odpowiada `/c/<wcześniejszy klucz>`, opisano wyżej i
+  nic się w tym nie zmienia.
+- Klucz, który kategoria ma obecnie, zawsze ma pierwszeństwo. Gdy wcześniejszy klucz przejmie inna
+  kategoria albo kategoria wróci do własnego, zapis znika, a klucz oznacza kategorię, która go ma.
+- Usunięcie kategorii usuwa jej wcześniejsze klucze; blok, który wskazuje jeden z nich, pokazuje wtedy
+  to samo, co przy brakującej kategorii.
+- Zapisywany jest tylko klucz globalny. Bloki nigdy nie przechowują klucza kanału ani klucza
+  kanału × języka.
+- Zmiany sprzed aktualizacji do wersji 0.118.0 są objęte tam, gdzie zapisał je dziennik audytu, a więc
+  bez pliku kategorii; zob. [Klucze zmienione przed aktualizacją](#keys-changed-before-the-upgrade).
 
 ### Nowy klucz pod adresem reguły przekierowania {#a-new-key-at-a-redirect-rules-address}
 

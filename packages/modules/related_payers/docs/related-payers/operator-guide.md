@@ -50,7 +50,8 @@ What you can do there, with **Manage related payers**:
   then be billed to that address alone.
 - **E-mail the payer about orders placed and cancelled** — the switch on each link, also offered
   when adding or creating a payer: when on, the payer is told by e-mail about every order placed
-  on it and every such order cancelled. It is off unless you switch it on.
+  on it and every such order cancelled. It is off unless you switch it on. The e-mail with an
+  invoice does not depend on this switch: the payer gets it together with the buyer.
 - **Change validity** — set or clear the *Valid from* and *Valid to* dates. They are taken as the
   start of the first day and the end of the last day in your browser's time zone.
 - **Deactivate** / **Activate** — stop or resume a link without losing it.
