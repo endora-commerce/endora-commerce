@@ -137,6 +137,7 @@ import {
 } from './merge/organization-merge-participant.js';
 import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
 import { ReturnRefundAccountService } from './services/return-refund-account-service.js';
+import { createShopContactReader } from './services/notifications/shop-contact.js';
 import { refundDetailsAsked } from './services/refund-details-asked.js';
 import { WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
 import {
@@ -507,6 +508,7 @@ export function registerModule(ctx: ModuleContext): void {
           bundle: (key, language) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('returns', key, language),
           storefrontOrigin: returnsStorefrontOrigin,
+          shopContact: createShopContactReader(settings),
           adminBaseUrl: configuredAdminBaseUrl(),
           log: (message, context) => ctx.log.warn(context, message),
         });

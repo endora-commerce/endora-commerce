@@ -49,6 +49,7 @@ function realDispatch(over: Partial<DispatchDeps> = {}): ReturnsNotificationDisp
     bell: { announceUnsentAcknowledgement: vi.fn(async () => ({ status: 'not_present' as const })), announceNewCase: vi.fn(async () => ({ status: 'not_present' as const })) },
     guestLinks: { verificationToken: (id: string) => `sealed-${id}`, trackingToken: (id: string, v: number) => `track-${id}-${v}` },
     storefrontOrigin: async () => '',
+    shopContact: async () => '',
     adminBaseUrl: null,
     log: () => undefined,
     ...over,

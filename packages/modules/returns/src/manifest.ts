@@ -499,6 +499,7 @@ export const manifest = defineModuleManifest({
         variable('confirmationEmail', 'E-mail address on the statement', 'ewa@example.com'),
         variable('caseReference', 'Case reference', '#3F9A21C0'),
         variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
+        variable('shopContact', 'The shop’s e-mail address and telephone for customers (Settings → Shop); empty when not set', 'help@example.com, +48 22 000 00 00'),
       ],
     },
     {
@@ -513,6 +514,7 @@ export const manifest = defineModuleManifest({
         variable('withdrawnItems', 'Products', '1 × Cordless drill'),
         variable('withdrawUntil', 'Last day to withdraw again (or empty)', '27 Nov 2026'),
         variable('orderUrl', 'Link to the order in the customer account', 'https://shop.example.com/orders/…'),
+        variable('shopContact', 'The shop’s e-mail address and telephone for customers (Settings → Shop); empty when not set', 'help@example.com, +48 22 000 00 00'),
       ],
     },
     {

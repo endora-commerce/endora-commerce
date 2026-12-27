@@ -1046,7 +1046,8 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
 
 - **Nic z tego nie wstrzymuje odstąpienia.** Oba pola są nieobowiązkowe. Nieprawidłowy numer nie
   jest zapisywany; odstąpienie jest przyjęte, a odpowiedź i e-mail z potwierdzeniem mówią, że numeru
-  nie zapisano i że klient powinien skontaktować się ze sklepem.
+  nie zapisano i że klient powinien skontaktować się ze sklepem. E-mail podaje adres obsługi klienta
+  sklepu albo adres główny i numer telefonu, zapisane w **Ustawienia → Sklep**.
 - **Jaki numer jest prawidłowy.** IBAN z dowolnego kraju, sprawdzany po cyfrach kontrolnych, albo
   polski numer z 26 cyfr.
 - **To, co klient poda e-mailem lub telefonicznie,** operator z uprawnieniem `returns:write` zapisuje

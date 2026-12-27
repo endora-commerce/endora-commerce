@@ -102,6 +102,7 @@ function harness(
     bell,
     guestLinks: { verificationToken: (id: string) => `sealed-${id}`, trackingToken: (id: string, v: number) => `track-${id}-${v}` },
     storefrontOrigin: async (salesChannelId) => (salesChannelId === 'ch-2' ? 'https://second.example' : 'https://shop.example'),
+    shopContact: async () => 'help@shop.example',
     adminBaseUrl: opts.adminBaseUrl === undefined ? 'https://admin.example' : opts.adminBaseUrl,
     log,
   };
@@ -135,7 +136,7 @@ describe('a withdrawal', () => {
     expect(own[0]).toMatchObject({
       to: 'filer@example.test',
       messageId: `return_withdrawal_acknowledgement:${CASE_ID}`,
-      variables: { consumerName: 'Ewa Nowak', orderNumber: 'ORD-1042', wholeOrder: 'yes', partOfOrder: '', withdrawnItems: '2 × Widget' },
+      variables: { consumerName: 'Ewa Nowak', orderNumber: 'ORD-1042', wholeOrder: 'yes', partOfOrder: '', withdrawnItems: '2 × Widget', shopContact: 'help@shop.example' },
     });
     expect(own[0]!.variables['submittedAt']).toMatch(/2026.*10:30.*(CET|UTC|GMT)/);
     expect(deps.store.markAcknowledged).toHaveBeenCalledTimes(1);

@@ -1187,7 +1187,8 @@ While the payments module is off, the form asks for both. `GET
 - **Nothing here holds a withdrawal back.** Both are optional. A number that is not
   valid is not kept; the withdrawal is accepted, and the answer and the
   acknowledgement e-mail say that the number was not kept and that the customer
-  should contact the shop.
+  should contact the shop. The e-mail names the shop's customer service address, or
+  its main one, and its telephone number, as set under **Settings → Shop**.
 - **What is a valid number.** An IBAN of any country, checked by its check digits, or
   a Polish number of 26 digits.
 - **What the customer gives by e-mail or telephone** an operator with `returns:write`

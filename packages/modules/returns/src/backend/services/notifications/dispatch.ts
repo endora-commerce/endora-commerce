@@ -152,6 +152,8 @@ export interface DispatchDeps {
   readonly now?: () => Date;
   /** The address of the case's channel, without a trailing slash; `''` when there is none. */
   readonly storefrontOrigin: (salesChannelId: string, language: string) => Promise<string>;
+  /** The shop's e-mail address and telephone number for its customers; `''` when it has set none. */
+  readonly shopContact: (salesChannelId: string) => Promise<string>;
   readonly adminBaseUrl: string | null;
   readonly log: (message: string, context: Record<string, unknown>) => void;
 }
@@ -572,6 +574,7 @@ export class ReturnsNotificationDispatch {
       withdrawUntil:
         statement.periodEndsAt !== null && statement.periodEndsAt > now ? formatDay(statement.periodEndsAt, language, timeZone) : '',
       orderUrl: base === '' || rc.orderId === null ? '' : `${base}/orders/${rc.orderId}`,
+      shopContact: await this.deps.shopContact(rc.salesChannelId),
     };
     for (const [key, address] of [
       [CUSTOMER_KEY, to.stated],
@@ -622,6 +625,7 @@ export class ReturnsNotificationDispatch {
       confirmationEmail: to.stated,
       caseReference: caseReference(rc),
       caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
+      shopContact: await this.deps.shopContact(rc.salesChannelId),
     };
     const message = (address: string, messageId: string) => ({
       code,
