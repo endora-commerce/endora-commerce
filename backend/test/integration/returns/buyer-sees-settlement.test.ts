@@ -88,6 +88,9 @@ describe('returns — the buyer sees how the case was settled', () => {
     return { orderId, caseId };
   }
 
+  const debitNoteJobs = (caseId: string) =>
+    jobs.filter((j) => j.kind === 'debit_note_issued' && j.returnCaseId === caseId);
+
   async function caseAsBuyer(caseId: string) {
     const res = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${caseId}`, cookies: CUSTOMER_COOKIE });
     expect(res.statusCode, res.body).toBe(200);
@@ -116,10 +119,13 @@ describe('returns — the buyer sees how the case was settled', () => {
     expect(data.debitNote).toMatchObject({ id: expect.any(String), number: expect.stringMatching(/^NKBSS/) });
     expect(data.correctiveInvoice?.invoiceId).toEqual(expect.any(String));
 
+    // The debit note's e-mail is a job (issue #3513); a second run of it sends the same message, by its id.
+    expect(debitNoteJobs(caseId)).toHaveLength(1);
+    await processReturnsNotification(h, debitNoteJobs(caseId)[0]!);
     await vi.waitFor(() => {
       expect(mailsOf('invoice_correction_issued', orderId)).toHaveLength(1);
-      expect(mailsOf('debit_note_issued', orderId)).toHaveLength(1);
     }, 10_000);
+    expect(mailsOf('debit_note_issued', orderId)).toHaveLength(1);
     expect(mailsOf('debit_note_issued', orderId)[0]!.text).toContain(data.debitNote!.number!);
 
     const own = jobs.filter((j) => 'returnCaseId' in j && j.returnCaseId === caseId && j.kind === 'case_settled');
@@ -157,8 +163,9 @@ describe('returns — the buyer sees how the case was settled', () => {
 
   it('mails neither document while the setting is off', async () => {
     await sendOnIssue(false);
-    const { orderId } = await settledReturn();
-    // The e-mails are not awaited by the settlement: give a wrong one the time to appear.
+    const { orderId, caseId } = await settledReturn();
+    await processReturnsNotification(h, debitNoteJobs(caseId)[0]!);
+    // The correction's e-mail is not awaited by the settlement: give a wrong one the time to appear.
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(mailsOf('invoice_correction_issued', orderId)).toHaveLength(0);
     expect(mailsOf('debit_note_issued', orderId)).toHaveLength(0);

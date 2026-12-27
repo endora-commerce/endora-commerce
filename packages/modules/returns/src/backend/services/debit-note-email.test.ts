@@ -1,18 +1,17 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { OrganizationPermissionPort } from '@endora-commerce/contracts';
-import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
-import type { ReturnCase } from '../entities/return-case.entity.js';
-import { createDebitNoteEmail, type DebitNoteEmailDeps } from './debit-note-email.js';
+import { describe, expect, it, vi } from 'vitest';
+import type { OrderReturnContext, OrganizationPermissionPort } from '@endora-commerce/contracts';
+import { createDebitNoteEmail } from './debit-note-email.js';
 import { ReturnCaseScope } from './return-case-scope.js';
 
-const RC = { id: 'case', orderId: 'order', customerAccountId: 'filer', organizationId: 'org' } as ReturnCase;
+const RC = { id: 'case', orderId: 'order', customerAccountId: 'filer', organizationId: 'org' };
 
-function harness(buyer: string | null, may = false) {
+function harness(buyer: string | null, may = false, available = true) {
   const can = vi.fn(async () => may);
   const emailForReturn = vi.fn(async () => undefined);
   const email = createDebitNoteEmail({
     debitNote: { emailForReturn },
-    orderContext: { getReturnContext: async () => ({ customerAccountId: buyer }) } as unknown as DebitNoteEmailDeps['orderContext'],
+    available: () => available,
+    orderContext: { getReturnContext: async () => ({ customerAccountId: buyer }) as OrderReturnContext },
     scope: new ReturnCaseScope({ can } as unknown as OrganizationPermissionPort),
   });
   return { email, emailForReturn, can };
@@ -20,8 +19,6 @@ function harness(buyer: string | null, may = false) {
 
 /** Issue #3284 — the e-mail links the return only for a buyer who can open it. */
 describe('createDebitNoteEmail', () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it.each([
     ['the buyer who filed the return', 'filer', false, true],
     ["a colleague's return the buyer may read", 'buyer', true, true],
@@ -29,21 +26,28 @@ describe('createDebitNoteEmail', () => {
     ["a guest's order", null, true, false],
   ] as const)('%s', async (_label, buyer, may, buyerReadsReturn) => {
     const { email, emailForReturn, can } = harness(buyer, may);
-    email(RC);
-    await vi.waitFor(() => expect(emailForReturn).toHaveBeenCalledWith({ returnCaseId: 'case', buyerReadsReturn }));
+    await expect(email(RC)).resolves.toBe(true);
+    expect(emailForReturn).toHaveBeenCalledExactlyOnceWith({ returnCaseId: 'case', buyerReadsReturn });
     if (buyer === 'buyer') {
       expect(can).toHaveBeenCalledWith({ customerAccountId: 'buyer', organizationId: 'org', organizationRoleId: null }, 'returns.view_organization');
     }
   });
 
-  it.each([
-    ['failed', new Error('the mail server is down')],
-    ['module_disabled', new ModuleDisabledError('invoices')],
-  ])('is logged with its reason, and fails nobody, when it cannot be sent: %s', async (reason, error) => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { email, emailForReturn } = harness('filer');
-    emailForReturn.mockRejectedValueOnce(error);
-    expect(() => email(RC)).not.toThrow();
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.any(String), { returnCaseId: 'case', reason, error: error.message }));
+  it('decides anew at each attempt whether the buyer may open the return (#3513)', async () => {
+    const { email, emailForReturn, can } = harness('buyer', true);
+    emailForReturn.mockRejectedValueOnce(new Error('the mail server is down'));
+    await expect(email(RC)).rejects.toThrow('the mail server is down');
+    can.mockResolvedValue(false);
+    await email(RC);
+    expect(emailForReturn.mock.calls.map(([asked]: unknown[]) => (asked as { buyerReadsReturn: boolean }).buyerReadsReturn)).toEqual([true, false]);
+  });
+
+  it('asks nothing while invoices is off, or of a case without an order', async () => {
+    const off = harness('filer', false, false);
+    await expect(off.email(RC)).resolves.toBe(false);
+    const none = harness('filer');
+    await expect(none.email({ ...RC, orderId: null })).resolves.toBe(false);
+    expect(off.emailForReturn).not.toHaveBeenCalled();
+    expect(none.emailForReturn).not.toHaveBeenCalled();
   });
 });
