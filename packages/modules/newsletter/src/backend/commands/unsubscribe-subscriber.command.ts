@@ -30,6 +30,8 @@ export function makeUnsubscribeSubscriberCommand(input: {
   reason?: string | undefined;
   /** Only while this account owns the subscriber, checked under the lock; otherwise nothing changes. */
   ownedBy?: string | undefined;
+  /** The customer who verified the address does it, and the subscriber is not theirs yet: the entry says so. */
+  byAddressHolder?: boolean | undefined;
 }): Command<UnsubscribeSubscriberResult> {
   return {
     action: 'newsletter_subscriber.unsubscribe',
@@ -66,7 +68,12 @@ export function makeUnsubscribeSubscriberCommand(input: {
       await em.flush();
       return {
         result: { ok: true, unsubscribed: { subscriberId: subscriber.id, email: subscriber.email } },
-        after: { status: 'unsubscribed', hasReason: Boolean(input.reason), withdrawnConsentCount: open.length },
+        after: {
+          status: 'unsubscribed',
+          hasReason: Boolean(input.reason),
+          withdrawnConsentCount: open.length,
+          ...(input.byAddressHolder ? { byAddressHolder: true } : {}),
+        },
       };
     },
   };
