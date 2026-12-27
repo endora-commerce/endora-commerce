@@ -952,7 +952,11 @@ describe('the Change history tab — quote triggers', () => {
    * (T067): there the history is the quote's *History* tab, the same component, drawn here.
    */
   async function openOnQuotePage(
-    options: { language?: 'en' | 'pl'; payerOrganization?: { id: string; name: string } } = {},
+    options: {
+      language?: 'en' | 'pl';
+      payerOrganization?: { id: string; name: string };
+      permissions?: readonly string[];
+    } = {},
   ): Promise<HTMLElement> {
     renderCrm(
       <section aria-label="quote history">
@@ -969,7 +973,7 @@ describe('the Change history tab — quote triggers', () => {
         />
       </section>,
       {
-        permissions: ['crm:read', 'rfqs:handle'],
+        permissions: options.permissions ?? ['crm:read', 'rfqs:handle'],
         surfaceFlags: { 'crm.quote_led_mode': true },
         language: options.language ?? 'en',
       },
@@ -982,6 +986,14 @@ describe('the Change history tab — quote triggers', () => {
     const panel = await openOnQuotePage();
     const first = await waitFor(() => item(panel, 0));
     expect(first.textContent).toContain(en('history.cause.quote', { trigger: en('quoteLed.trigger.shared.label') }));
+    const link = within(first).getByRole('link', { name: 'RFQ-0042' });
+    expect(link.getAttribute('href')).toContain(`/quote-requests/${QUOTE_ID}`);
+  });
+
+  it('issue #3238 — links the quote for a reader holding rfqs:read alone', async () => {
+    serve([moved]);
+    const panel = await openOnQuotePage({ permissions: ['crm:read', 'rfqs:read'] });
+    const first = await waitFor(() => item(panel, 0));
     const link = within(first).getByRole('link', { name: 'RFQ-0042' });
     expect(link.getAttribute('href')).toContain(`/quote-requests/${QUOTE_ID}`);
   });

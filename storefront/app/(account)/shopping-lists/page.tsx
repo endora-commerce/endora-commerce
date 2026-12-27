@@ -49,7 +49,7 @@ export default async function ShoppingListsPage({
 
   return (
     <>
-      <h2>{t('account.shoppingLists.heading')}</h2>
+      <h1>{t('account.shoppingLists.heading')}</h1>
       <p className="b2b-auth__hint">{t('account.shoppingLists.intro')}</p>
       {/* Issue #745 — `?error=` is a code; one this page does not know reads as its generic failure. */}
       {params.error ? <p className="b2b-auth__error">{t(SHOPPING_LIST_ERRORS.errorKey(params.error)!)}</p> : null}

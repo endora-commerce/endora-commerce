@@ -247,8 +247,11 @@ export function fromSavedOpportunityView(view: SavedOpportunityView, params: URL
 /** The quote page, `quote_requests`' detail route. */
 export const QUOTE_REQUESTS_PATH = '/quote-requests';
 
-/** The code the quote page is opened with (`requireAdmin('rfqs:handle')` on every quote route). */
-export const QUOTE_PAGE_PERMISSION = 'rfqs:handle';
+/**
+ * The codes the quote page is opened with, either one enough: its reads accept `rfqs:read` or
+ * `rfqs:handle` (issue #3238).
+ */
+export const QUOTE_PAGE_PERMISSIONS: readonly string[] = ['rfqs:read', 'rfqs:handle'];
 
 /**
  * The Opportunity's own tabs and the ids they carry on the quote page (`crm.<id>`). The overview
@@ -286,7 +289,7 @@ export interface OpportunityHrefOptions {
 /**
  * Where a link to this Opportunity leads (R-13): its own page, or — for an active quote's
  * Opportunity in quote-led mode — the quote's page, its tab mapped. **A-4**: a reader who may not
- * open the quote (`rfqs:handle`) gets `null`, and the caller shows the quote's number as plain
+ * open the quote (`rfqs:read` or `rfqs:handle`) gets `null`, and the caller shows the quote's number as plain
  * text (`opportunityLinkText`), with no link and nothing opened. The one decision; every caller
  * goes through it.
  */
@@ -297,7 +300,7 @@ export function opportunityHref(
 ): string | null {
   const params = new URLSearchParams();
   if (opportunity.quoteRequest !== undefined) {
-    if (!can(QUOTE_PAGE_PERMISSION) || opportunity.quoteRequest.id === undefined) return null;
+    if (!QUOTE_PAGE_PERMISSIONS.some(can) || opportunity.quoteRequest.id === undefined) return null;
     if (options.tab !== undefined) {
       const mapped = Object.prototype.hasOwnProperty.call(QUOTE_PAGE_TAB_OF, options.tab)
         ? QUOTE_PAGE_TAB_OF[options.tab]

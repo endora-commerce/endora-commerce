@@ -41,9 +41,11 @@ export const account = defineMessages({
     'account.common.browseCatalog': 'Browse the catalog',
 
     // The account sidebar (`app/(account)/layout.tsx`).
+    'account.nav.menu': 'Account menu',
     'account.nav.profile': 'Profile',
     'account.nav.addresses': 'My addresses',
     'account.nav.password': 'Change password',
+    'account.nav.newsletter': 'Newsletter',
     'account.nav.communicationConsents': 'E-mail consents',
     'account.nav.orders': 'Orders',
     'account.nav.returns': 'Returns',
@@ -1088,9 +1090,11 @@ export const account = defineMessages({
     'account.common.sku': 'SKU: {sku}',
     'account.common.browseCatalog': 'Przeglądaj katalog',
 
+    'account.nav.menu': 'Menu konta',
     'account.nav.profile': 'Profil',
     'account.nav.addresses': 'Moje adresy',
     'account.nav.password': 'Zmień hasło',
+    'account.nav.newsletter': 'Newsletter',
     'account.nav.communicationConsents': 'Zgody na e-maile',
     'account.nav.orders': 'Zamówienia',
     'account.nav.returns': 'Zwroty',

@@ -10,7 +10,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { LinkService } from './link-service.js';
 import type { LinkedRecordOwners } from './linked-records.js';
-import { QUOTE_REQUESTS_READ_PERMISSION } from './owner-read-permissions.js';
+import { QUOTE_REQUESTS_HANDLE_PERMISSION } from './owner-read-permissions.js';
 import { PROJECTS_WRITE_PERMISSION, type ProjectAccess } from './project-access.js';
 
 /**
@@ -59,10 +59,10 @@ const LINK_REASON = 'projects: link a quote request to the project it was create
 /**
  * What the manual link of a Quote Request asks of the caller beyond seeing the
  * Project: `projects:write` (the link route's gate) and `rfqs:handle` —
- * `QUOTE_REQUESTS_READ_PERMISSION`, `quote_requests`' one code, which gates its
- * reads as well as its writes.
+ * `QUOTE_REQUESTS_HANDLE_PERMISSION`, the code a link to a Quote Request asks
+ * for (`rfqs:read` reads one and does not link it, issue #3238).
  */
-const REQUIRED_PERMISSIONS = [PROJECTS_WRITE_PERMISSION, QUOTE_REQUESTS_READ_PERMISSION] as const;
+const REQUIRED_PERMISSIONS = [PROJECTS_WRITE_PERMISSION, QUOTE_REQUESTS_HANDLE_PERMISSION] as const;
 
 /**
  * The `origin` of an event payload the bus hands over untyped, or `null` when
