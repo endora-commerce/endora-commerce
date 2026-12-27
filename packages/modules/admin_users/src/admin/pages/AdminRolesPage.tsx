@@ -452,6 +452,7 @@ function RoleEditor(props: RoleEditorProps): ReactNode {
     [wildcard, permissions, props.permissions],
   );
   const selectedCount = props.permissions.filter((p) => permissions.has(p.code)).length;
+  const tickedCodes = useMemo(() => [...permissions].sort(), [permissions]);
 
   // Issue #1449 — the draft against the stored role, for the bar's "Unsaved changes".
   const storedPermissions = props.role.permissions.filter((p) => p !== '*');
@@ -611,6 +612,9 @@ function RoleEditor(props: RoleEditorProps): ReactNode {
                     </AlertDescription>
                   </Alert>
                 ) : null}
+
+                {/* Issue #3238 — what the ticked codes do in other modules, as they are ticked. */}
+                <AdminZone name="admin_users.roles.editor.permissions" props={{ permissions: tickedCodes }} />
 
                 <Input
                   ref={filterRef}
