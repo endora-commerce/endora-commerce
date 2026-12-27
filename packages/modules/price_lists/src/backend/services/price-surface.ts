@@ -79,6 +79,10 @@ import { pgArray } from './sql-array.js';
 export const BUILD_CHUNK = 500;
 /** A stale profile restricted to at most this many products is ordered live. */
 const LIVE_ORDER_LIMIT = 5_000;
+/** Up to this many products priced in a range are named to the caller's statement by id. */
+const NAMED_IN_RANGE = 1_000;
+/** The generation a profile serves, resolved in the reading statement; binds the profile id. */
+const SERVED = `(select "serving_generation" from "price_profiles" where "id" = ?)`;
 
 /** Pairs of builds whose coverage answer this process keeps. */
 const COVERAGE_MEMO_LIMIT = 10_000;
@@ -630,6 +634,102 @@ export class PriceSurface {
   }
 
   /**
+   * {@link ListingPriceRangePort.productPricedWithinCondition} for one viewer. A
+   * buyer's own row wins over the everyone row of the same product.
+   *
+   * Few matching products are named one by one, which lets the caller's statement
+   * start from them. More are gathered once and looked up in memory. Both forms
+   * leave Postgres nothing to estimate: placed as a plain `in (select …)`, a low
+   * estimate compared every product with every matching price (55 s for one count
+   * over 50 000 products), and a price read per product hid the cost of the
+   * caller's other joins with the same result.
+   */
+  async pricedWithinCondition(
+    range: { min?: string; max?: string },
+    viewer: BookPricingViewer,
+  ): Promise<{ sql: (productId: string) => string; params: string[] } | null> {
+    const profiles = await this.deps.books.profilesFor(viewer);
+    if (!profiles) return { sql: () => 'false', params: [] };
+    const { buyer, everyone } = profiles;
+    const everyoneReady = await this.#stored(everyone);
+    const buyerReady = buyer === everyone ? null : await this.#stored(buyer);
+    // Nothing stands in for a buyer's missing prices: the everyone price would
+    // leave out products their own price puts in the range.
+    if (everyoneReady === null || (buyer !== everyone && buyerReady === null)) return null;
+    const ids = [everyoneReady.id, ...(buyerReady === null ? [] : [buyerReady.id])];
+    const rows = this.#pricedWithinRows(range, everyoneReady.id, buyerReady?.id ?? null, await this.#withheldSince(ids));
+    const first = (await this.deps.emFactory().getConnection().execute(`${rows.sql} limit ?`, [...rows.params, NAMED_IN_RANGE + 1])) as Array<{ product_id: string }>;
+    if (first.length <= NAMED_IN_RANGE) {
+      return { sql: (productId) => `${productId} = any(?::uuid[])`, params: [pgArray(first.map((r) => r.product_id))] };
+    }
+    // `unnest(array(…))` keeps the lookup in memory whatever its size, and the `case` keeps it from
+    // being turned into a join. A build that swaps in before the caller's statement is read whole.
+    return {
+      sql: (productId) => `case when ${productId} in (select unnest(array(${rows.sql}))) then true else false end`,
+      params: rows.params,
+    };
+  }
+
+  /**
+   * The products withheld from every viewer (their display mode is `none`, issue
+   * #491) that the profiles may still store a price of, because they wait for the
+   * worker. A count or a facet reads no live price, so this keeps a price hidden a
+   * moment ago out of them. One statement while nothing waits.
+   */
+  async #withheldSince(profileIds: readonly string[]): Promise<string[]> {
+    const em = this.deps.emFactory();
+    const waiting = await em.execute<Array<{ id: string; stale: boolean }>>(
+      `select p."id", p."stale" from "price_profiles" p where p."id" = any(?::uuid[])
+          and (p."stale" or exists (select 1 from "price_profile_stale_products" m where m."profile_id" = p."id"))`,
+      [pgArray(profileIds)],
+    );
+    if (waiting.length === 0) return [];
+    const overrides = await em.find(PriceDisplayModeOverride, { scope: { $in: ['product', 'category'] }, mode: 'none' }, { fields: ['scope', 'targetId'] });
+    const ids = new Set<string>();
+    for (const o of overrides) {
+      if (o.scope === 'product') ids.add(o.targetId);
+      else for (const id of await this.deps.categories.listProductIdsInCategory(o.targetId)) ids.add(id);
+    }
+    if (ids.size === 0) return [];
+    let candidates = [...ids];
+    if (!waiting.some((p) => p.stale)) {
+      const marked = await em.execute<Array<{ product_id: string }>>(
+        `select distinct "product_id" from "price_profile_stale_products" where "profile_id" = any(?::uuid[]) and "product_id" = any(?::uuid[])`,
+        [pgArray(waiting.map((p) => p.id)), pgArray(candidates)],
+      );
+      candidates = marked.map((m) => m.product_id);
+    }
+    return this.deps.books.withheldAmong(candidates);
+  }
+
+  /** The products priced in the range: the buyer's own rows, and the everyone rows of the other products. */
+  #pricedWithinRows(
+    range: { min?: string; max?: string },
+    everyoneId: string,
+    buyerId: string | null,
+    withheld: readonly string[],
+  ): { sql: string; params: string[] } {
+    const params: string[] = [];
+    const rowsOf = (alias: string, id: string): string => {
+      params.push(id, id, range.min ?? '-Infinity', range.max ?? 'Infinity');
+      const priced =
+        `select ${alias}."product_id" from "price_profile_prices" ${alias} where ${alias}."profile_id" = ?` +
+        ` and ${alias}."generation" = ${SERVED} and ${alias}."amount" between ?::numeric and ?::numeric`;
+      if (withheld.length === 0) return priced;
+      params.push(pgArray(withheld));
+      return `${priced} and (${alias}."product_id" in (select unnest(?::uuid[]))) is not true`;
+    };
+    if (buyerId === null) return { sql: rowsOf('e', everyoneId), params };
+    // The buyer's products are gathered once too: a buyer profile holds only those whose answer differs.
+    const sql =
+      `${rowsOf('b', buyerId)} union all ${rowsOf('e', everyoneId)}` +
+      ` and (e."product_id" in (select unnest(array(select x."product_id" from "price_profile_prices" x` +
+      ` where x."profile_id" = ? and x."generation" = ${SERVED})))) is not true`;
+    params.push(buyerId, buyerId);
+    return { sql, params };
+  }
+
+  /**
    * {@link ListingPriceOrderPort.pricedProductIds}: membership, from a live
    * resolution of the set. A product the viewer's display mode withholds
    * (`none`, issue #491) is not priced for them: it belongs to the unpriced
@@ -653,12 +753,19 @@ export class PriceSurface {
    * is registered and its build asked for; the request never builds.
    */
   async #served(profile: PricingProfile, query: ListingPriceOrderQuery): Promise<SurfaceAnswer> {
+    const held = await this.#stored(profile);
+    if (held !== null) return held;
+    if (query.restrictToProductIds !== undefined && query.restrictToProductIds.length <= LIVE_ORDER_LIMIT) return 'live';
+    return 'missing';
+  }
+
+  /** The profile's served surface; `null` for one never built, which is registered and its build asked for. */
+  async #stored(profile: PricingProfile): Promise<ReadySurface | null> {
     const held = await this.#profileRow(profile);
     if (held && held.state === 'ready') return { id: held.id, generation: held.generation, revision: held.revision };
     await this.#ensureRow(profile);
     await this.deps.requestRebuild?.().catch(() => undefined);
-    if (query.restrictToProductIds !== undefined && query.restrictToProductIds.length <= LIVE_ORDER_LIMIT) return 'live';
-    return 'missing';
+    return null;
   }
 
   async #profileRow(profile: PricingProfile): Promise<{ id: string; state: string; generation: number; revision: number } | null> {
@@ -1133,7 +1240,7 @@ export class PriceSurface {
       }
       return out.map((c) => ` and ${c}`).join('');
     };
-    const served = `(select "serving_generation" from "price_profiles" where "id" = ?)`;
+    const served = SERVED;
     const revision = `(select "revision" from "price_profiles" where "id" = ?)`;
     const everyoneId = everyone.id;
     const buyerId = buyer?.id ?? null;

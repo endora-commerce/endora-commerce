@@ -31,6 +31,7 @@
   "feeds.table.status": "Status",
   "feeds.table.never": "Nigdy",
   "feeds.table.manualOnly": "Tylko ręcznie",
+  "feeds.table.scheduleNotValid": "Nieprawidłowy harmonogram",
   "feeds.action.generate": "Generuj teraz",
   "feeds.action.open": "Otwórz",
   "feeds.action.duplicate": "Duplikuj",

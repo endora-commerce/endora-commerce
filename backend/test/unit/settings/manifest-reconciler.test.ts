@@ -10,6 +10,8 @@ import {
 } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { Setting } from '@endora-commerce/platform/kernel';
 import { SettingGroup } from '@endora-commerce/platform/kernel';
+import { compareSettingSurfaces } from '../../../scripts/lib/setting-upgrade.js';
+import { SETTING_UPGRADE_CASES } from '../../helpers/setting-upgrade-fixture.js';
 import { settingsManifest } from '../../../../packages/modules/settings/src/manifest.js';
 
 /**
@@ -371,6 +373,38 @@ describe('ManifestReconciler (T021)', () => {
       expect(stillThere).toBeTruthy();
     } finally {
       await rollback();
+    }
+  });
+
+  /**
+   * Issue #3482 — `check:setting-upgrade` compares two trees' declarations and
+   * says whether a shop on the first starts on the second. This reconciler is
+   * what decides that, so both are asked over the same pairs: a refusal added
+   * here and not there, or the reverse, fails.
+   */
+  describe('agrees with check:setting-upgrade on what stops a boot', () => {
+    const REFUSALS = {
+      'default-changed-without-previous': BreakingChangeRejected,
+      'value-type-changed': BreakingChangeRejected,
+      'setting-owner-changed': SettingCodeConflict,
+      'group-owner-changed': GroupCodeConflict,
+    } as const;
+
+    for (const { name, base, head, expected } of SETTING_UPGRADE_CASES) {
+      it(`${expected === null ? 'boots' : 'refuses'}: ${name}`, async () => {
+        try {
+          const reconciler = new ManifestReconciler(db.em());
+          await reconciler.apply([settingsManifest, ...base]);
+          const boot = reconciler.apply([settingsManifest, ...head]);
+          if (expected === null) await expect(boot).resolves.toBeDefined();
+          else await expect(boot).rejects.toBeInstanceOf(REFUSALS[expected]);
+          expect(compareSettingSurfaces(base, head).map(({ kind }) => kind)).toEqual(
+            expected === null ? [] : [expected],
+          );
+        } finally {
+          await rollback();
+        }
+      });
     }
   });
 });

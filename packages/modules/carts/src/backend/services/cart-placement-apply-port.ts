@@ -7,6 +7,7 @@ import type {
   CartWithItems,
   CatalogProductReadPort,
 } from '@endora-commerce/contracts';
+import { CartNoLongerOpen } from '../commands/cart-line.commands.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type { CartLinePriceDrift, CartPlacementApplyPort } from '../../ports/index.js';
@@ -227,7 +228,12 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     if (this.approval) {
       const cart = await em.findOne(Cart, { id: input.cartId }, { refresh: true });
       if (cart) {
-        await this.approval.writeContents(em, cart, cart.customerAccountId, write);
+        try {
+          await this.approval.writeContents(em, cart, cart.customerAccountId, write);
+        } catch (err) {
+          // An order was placed from the basket meanwhile: it holds no price to bring up to date.
+          if (!(err instanceof CartNoLongerOpen)) throw err;
+        }
         return;
       }
     }

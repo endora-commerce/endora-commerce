@@ -48,6 +48,12 @@ export const transactionalEmailManifestEntrySchema = z.object({
   description: z.string().max(2000).optional(),
   group: z.string().max(64).optional(),
   variables: z.array(emailVariableDescriptorSchema).default([]),
+  /**
+   * For an e-mail that is new in a release and goes to customers: an installation that had this
+   * module's e-mails before starts with it switched off, and an operator switches it on. A new
+   * installation starts with it on. Read once, when the definition is first created.
+   */
+  offAfterUpgrade: z.boolean().optional(),
 });
 export type TransactionalEmailManifestEntry = z.infer<typeof transactionalEmailManifestEntrySchema>;
 
