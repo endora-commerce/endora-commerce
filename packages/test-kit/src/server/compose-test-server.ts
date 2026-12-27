@@ -735,6 +735,8 @@ export async function composeTestServer(
       salesChannelBridgeRegistry: salesChannels.bridgeRegistry,
       // The membership-governor contribution point: a register-only facade (TM-10); sealed after boot.
       salesChannelMembershipGovernors: salesChannels.membershipGovernors.registrationPort(),
+      // The admission checks (issue #3268), contributed and sealed the same way.
+      salesChannelMembershipAdmissionChecks: salesChannels.membershipAdmission.registrationPort(),
       salesChannelMembershipPort: salesChannels.membershipService,
       salesChannelResolutionPort: salesChannels.resolver,
       // The channel a **channel-scoped** settings read resolves against outside
@@ -789,6 +791,7 @@ export async function composeTestServer(
     await composed.runBootHooks();
     // Spec 202 (TM-10) — membership governors register from boot hooks only.
     salesChannels.membershipGovernors.seal();
+    salesChannels.membershipAdmission.seal();
 
     const app = await buildServer({
       sessionCookieSecret: 'test-secret-do-not-use-in-production',

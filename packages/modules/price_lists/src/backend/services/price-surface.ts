@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { ForeignKeyConstraintViolationException } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  decimalText,
   displayModeWithholdsAmounts,
+  netRangeOfGrossUnitRange,
   type ListingPriceOrderChunk,
   type ListingPriceOrderQuery,
   type ListingPriceOrderRow,
+  type ListingPriceRangePort,
 } from '@endora-commerce/contracts';
 import { rethrowIfModuleDisabled, SalesChannel } from '@endora-commerce/platform/kernel';
 import { PriceDisplayModeOverride } from '../entities/price-display-mode-override.entity.js';
@@ -81,6 +84,10 @@ export const BUILD_CHUNK = 500;
 const LIVE_ORDER_LIMIT = 5_000;
 /** Up to this many products priced in a range are named to the caller's statement by id. */
 const NAMED_IN_RANGE = 1_000;
+type PricedWithinRange = Parameters<ListingPriceRangePort['productPricedWithinCondition']>[0]['amountRange'];
+/** `grossUnitPriceHalfUp` in SQL, over an amount that is never negative; binds the rate as a fraction. */
+const grossUnitPriceSql = (amount: string): string =>
+  `round(${amount} * (1 + ?::numeric), case when ${amount} = round(${amount}, 2) then 2 else 4 end)`;
 /** The generation a profile serves, resolved in the reading statement; binds the profile id. */
 const SERVED = `(select "serving_generation" from "price_profiles" where "id" = ?)`;
 
@@ -645,7 +652,7 @@ export class PriceSurface {
    * caller's other joins with the same result.
    */
   async pricedWithinCondition(
-    range: { min?: string; max?: string },
+    range: PricedWithinRange,
     viewer: BookPricingViewer,
   ): Promise<{ sql: (productId: string) => string; params: string[] } | null> {
     const profiles = await this.deps.books.profilesFor(viewer);
@@ -704,17 +711,22 @@ export class PriceSurface {
 
   /** The products priced in the range: the buyer's own rows, and the everyone rows of the other products. */
   #pricedWithinRows(
-    range: { min?: string; max?: string },
+    range: PricedWithinRange,
     everyoneId: string,
     buyerId: string | null,
     withheld: readonly string[],
   ): { sql: string; params: string[] } {
     const params: string[] = [];
+    const net = range.grossAtRate === undefined ? range : netRangeOfGrossUnitRange(range, range.grossAtRate);
     const rowsOf = (alias: string, id: string): string => {
-      params.push(id, id, range.min ?? '-Infinity', range.max ?? 'Infinity');
-      const priced =
+      params.push(id, id, net.min ?? '-Infinity', net.max ?? 'Infinity');
+      let priced =
         `select ${alias}."product_id" from "price_profile_prices" ${alias} where ${alias}."profile_id" = ?` +
         ` and ${alias}."generation" = ${SERVED} and ${alias}."amount" between ?::numeric and ?::numeric`;
+      if (range.grossAtRate !== undefined) {
+        params.push(decimalText(range.grossAtRate), range.min ?? '-Infinity', range.max ?? 'Infinity');
+        priced += ` and ${grossUnitPriceSql(`${alias}."amount"`)} between ?::numeric and ?::numeric`;
+      }
       if (withheld.length === 0) return priced;
       params.push(pgArray(withheld));
       return `${priced} and (${alias}."product_id" in (select unnest(?::uuid[]))) is not true`;

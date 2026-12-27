@@ -249,7 +249,7 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
   const inspectConfig = { salesChannelAccess: 'open' as const, rateLimit: INVITATION_INSPECT_ROUTE_RATE_LIMIT };
   app.post(
     '/api/v1/organizations/invitations/inspect',
-    { schema: { body: inspectInvitationRequestSchema }, config: inspectConfig },
+    { preHandler: runAsAnonymous, schema: { body: inspectInvitationRequestSchema }, config: inspectConfig },
     async (request, reply): Promise<InspectInvitationResponse> => {
       const body = inspectInvitationRequestSchema.parse(request.body);
       // The answer is about one token: no cache on the way keeps it.

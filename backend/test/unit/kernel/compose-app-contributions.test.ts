@@ -179,6 +179,8 @@ const PLATFORM_CONTRIBUTIONS: readonly string[] = [
   // Spec 202 (R-10) — the membership-governor contribution point, a sub-kernel object like the
   // bridge registry above.
   'salesChannelMembershipGovernors',
+  // Issue #3268 — the membership admission checks, beside the governors.
+  'salesChannelMembershipAdmissionChecks',
   'salesChannelCodeIdPort',
   'salesChannelMembershipPort',
   'salesChannelResolutionPort',
@@ -405,7 +407,10 @@ describe('T118 — the contribution wiring is the platform’s and the values ar
     //
     // **39 -> 35, issue #3112.** `promotionRuleTargets`, `auditActorResolver`, `transactionalEmailAssetUrl` and
     // `newsletterEmailBranding` left the reference deployment: each module fills its own.
-    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(35);
+    //
+    // **35 -> 36, issue #3268.** `salesChannelMembershipAdmissionChecks` arrived, composed off
+    // `composeSalesChannelsKernel` like the governors.
+    expect(deployment.size + PLATFORM_CONTRIBUTIONS.length).toBe(36);
   });
 
   it('contributes before the caller’s callback, so a deployment can still override', () => {

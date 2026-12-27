@@ -84,6 +84,8 @@ function appendListingFilters(params: URLSearchParams, narrowing: ListingNarrowi
   }
   if (narrowing.minPrice !== undefined) params.set('minPrice', String(narrowing.minPrice));
   if (narrowing.maxPrice !== undefined) params.set('maxPrice', String(narrowing.maxPrice));
+  // Issue #3340 — the bounds are of the prices the cards show, gross where they show gross.
+  if (narrowing.minPrice !== undefined || narrowing.maxPrice !== undefined) params.set('priceBasis', 'displayed');
 }
 
 export interface ListProductsResponse {
@@ -152,6 +154,8 @@ export async function listProducts(
   // to the `apiGetForViewer` split below: that split is what stops one buyer's
   // ordering being stored under a key every other buyer's request also computes (FR-018).
   appendListingFilters(params, query);
+  // Asked without a bound too: the answer names the basis, which labels the empty fields.
+  params.set('priceBasis', 'displayed');
   setCurrency(params, ctx);
   return apiGetForViewer<ListProductsResponse>(
     withQuery('/api/v1/catalog/products', params),

@@ -110,8 +110,8 @@ switched off by a special case.
   their own personal organization rather than leaving them without one.
   Direct customer-group assignment (overrides the Organization's group when
   resolving pricing and promotions).
-- Read-only orders, quote requests, and (current + abandoned) carts, on the screen's
-  **Activity** tab.
+- Read-only orders, quote requests, (current + abandoned) carts and consents to e-mails, on the
+  screen's **Activity** tab.
 - An "online customers" view backed by recent session activity.
 
 **One Save on the customer screen.** The customer screen (`/customers/:id`) has one Save in its
@@ -135,9 +135,18 @@ Save is shown to an operator with `customers:manage`, or one who may change one 
 **Two tabs.** The screen is one card with two tabs. **Profile** holds the account information
 with the **Organization** and **Customer group** fields, the addresses (read-only here, with a link
 to the organization, where they are edited), the panels other modules
-add, and the custom fields; **Activity** holds the orders, quote requests and carts. A link can
+add, and the custom fields; **Activity** holds the orders, quote requests, carts and e-mail
+consents. A link can
 open Activity directly (`/customers/:id?tab=activity`). While something on Profile is unsaved, its
 tab says so, and switching to Activity keeps the change.
+
+**E-mail consents**, on *Activity*, lists every consent the customer has given to e-mails, withdrawn ones
+included, because they are the proof: when it was given, at checkout or in the account, for which shop
+and in which language, the sender, the exact text, when and how it was withdrawn, and the last e-mail sent
+under it. It is read only. To withdraw a consent for a customer, impersonate them and open *E-mail
+consents* in their account; nobody can agree for them. A consent asked for by a module that is off is
+headed by its code. *Not withdrawn* does not mean that e-mails go out now: they stop while the sender's
+legal name differs from the one shown. Newsletter consents are in the *Newsletter* module.
 
 For module authors: other modules may add tabs to this screen, between **Profile** and
 **Activity**, through the record-tab zone `customer.detail.tabs`, which hands a contribution
@@ -316,6 +325,7 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
 | `POST /api/v1/admin/customers/:id/addresses` | admin | Retired: `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |
 | `POST /api/v1/admin/customers/:id/vat-validate` | admin | Validate a NIP/VAT number |
 | `GET /api/v1/admin/customers/:id/orders` · `/quote-requests` · `/carts` | admin | Read-only history panels |
+| `GET /api/v1/admin/customers/:id/communication-consents` | admin | Read-only: the customer's consents to e-mails, withdrawn ones included (`customers:read`) |
 | `GET /api/v1/admin/customers/online` | admin | Currently-online customers |
 
 ## Settings

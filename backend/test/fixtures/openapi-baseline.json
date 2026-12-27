@@ -3169,6 +3169,15 @@
         }
       }
     },
+    "/api/v1/admin/customers/{id}/communication-consents": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/customers/{id}/custom-fields": {
       "patch": {
         "responses": {
@@ -5665,6 +5674,15 @@
         }
       }
     },
+    "/api/v1/admin/orders/{orderId}/deferred-invoice": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{orderId}/invoices": {
       "post": {
         "responses": {
@@ -6280,6 +6298,15 @@
       }
     },
     "/api/v1/admin/payment-methods/adapters": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payment-methods/currencies": {
       "get": {
         "responses": {
           "200": {
@@ -9382,6 +9409,15 @@
       }
     },
     "/api/v1/admin/tasks/lookups/assignees": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tasks/lookups/context-filters": {
       "get": {
         "responses": {
           "200": {

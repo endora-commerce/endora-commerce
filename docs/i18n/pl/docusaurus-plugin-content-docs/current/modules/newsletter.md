@@ -378,13 +378,23 @@ Wysyłka działa na kolejkach Redis/BullMQ:
 
 - `newsletter.campaign.plan` — wyznacza odbiorców i **atomowo rezerwuje** wiersz
   `newsletter_send_records` dla każdego z nich (`INSERT … ON CONFLICT DO NOTHING`), a potem dodaje
-  do kolejki zadanie wysyłki dla każdego nowo zarezerwowanego odbiorcy.
-- `newsletter.send` — generuje i wysyła wiadomość do jednego odbiorcy, idempotentnie według
-  identyfikatora rekordu wysyłki (używanego jako `messageId` u dostawcy), z ograniczeniem
-  przepustowości workera wysyłki (`newsletter.rate_limit_per_second`).
+  do kolejki zadanie wysyłki dla każdego odbiorcy, który nadal czeka. Przerwane planowanie,
+  uruchomione ponownie, dodaje też zadania dla odbiorców zarezerwowanych wcześniej; rekord ma
+  najwyżej jedno takie zadanie (`send-<id rekordu>`).
+- `newsletter.send` — generuje i wysyła wiadomość do jednego odbiorcy, z ograniczeniem
+  przepustowości workera wysyłki (`newsletter.rate_limit_per_second`). Rekord wysyłki ma w danej
+  chwili tylko jedno wykonanie (`claim_token`, `claimed_until`: 15 minut), tylko ono zapisuje
+  wynik, a zakończony rekord nie jest ponownie wysyłany ani zapisywany. Wykonanie, które zastanie
+  rekord zajęty, dodaje zadanie na chwilę, gdy ten czas minie, więc odbiorca, którego worker się
+  zatrzymał, i tak dostanie wiadomość. Gdy zadanie nie uda się po raz ostatni, rekord dostaje stan
+  *failed* z przyczyną, więc kampania może się zakończyć, a log podaje ten rekord. Jeśli worker zatrzymał się po przyjęciu wiadomości przez
+  serwer pocztowy, a przed zapisaniem wyniku, wiadomość zostanie wysłana drugi raz, z tym samym
+  `messageId` (identyfikatorem rekordu wysyłki).
 - `newsletter.automation.step` — wykonuje krok; kroki `wait` planują następny krok jako **zadanie
   opóźnione** BullMQ. Przebieg sam się anuluje, gdy subskrybent wypisze się w trakcie sekwencji,
-  a gdy jego automatyzacja jest wstrzymana — czeka. Tempo ma ten sam limit co worker wysyłki.
+  a gdy jego automatyzacja jest wstrzymana — czeka. Wiadomość jest wysyłana, ponawiana i uznawana
+  za nieudaną tak jak w `newsletter.send`; subskrybent przechodzi dalej, gdy została wysłana albo
+  nie udała się po raz ostatni. Tempo ma ten sam limit co worker wysyłki.
 - `newsletter.automation.resume` — **Aktywuj** dodaje tu zadanie, a worker umieszcza w kolejce kroki
   wszystkich, którzy czekają w tej automatyzacji. Zadanie cykliczne co dziesięć minut umieszcza w kolejce
   kroki aktywnych automatyzacji, których zadania przepadły.

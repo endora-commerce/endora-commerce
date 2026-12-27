@@ -19,7 +19,8 @@ import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kerne
 import { Category } from '../entities/category.entity.js';
 import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import type { CategoryEvents } from '../services/category-admin.service.js';
-import { CategoryUrlKeyService, lockNotAvailable, type CategoryUrlKeyEffects } from '../services/category-url-key.service.js';
+import { lockNotAvailable } from '../services/lock-wait.js';
+import { CategoryUrlKeyService, type CategoryUrlKeyEffects } from '../services/category-url-key.service.js';
 import { boundedCategoryCommand, categoryTreeBusy } from '../services/category-write-wait.js';
 import {
   requireLinkableAsset,

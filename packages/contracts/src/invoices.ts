@@ -133,6 +133,13 @@ export const invoiceLineSchema = z.object({
   name: z.string().max(512),
   unit: z.string().max(32),
   /**
+   * Issue #2556 — the name and the unit in the document's `secondaryLanguage`, for its print.
+   * `null` when the document has one language or the text has none in the other. `name` and
+   * `unit` are the primary language's, and the ones an export carries.
+   */
+  secondaryName: z.string().max(512).nullable().optional(),
+  secondaryUnit: z.string().max(32).nullable().optional(),
+  /**
    * On a correction or a proforma, a line with quantity 0 and a non-zero
    * `netValue` is a price reduction of goods listed on that document or on the
    * original it corrects: their value changed, not their quantity (issue
@@ -258,6 +265,16 @@ export const invoiceDetailSchema = invoiceSchema.extend({
   reductionAmount: z.number().finite().nonnegative().nullable().optional(),
   /** Issue #3282 — what the PDF prints; `null` keeps the print from before the wording. */
   correctionWording: correctionWordingSchema.nullable().optional(),
+  /**
+   * Issue #2556 — the languages (BCP-47 tags) the document was issued in. The seller's comes
+   * first; `secondaryLanguage` is the buyer's, printed beside it, and `null` on a document in one
+   * language. Both `null`: issued before the two languages, printed in Polish only.
+   */
+  primaryLanguage: z.string().max(16).nullable().optional(),
+  secondaryLanguage: z.string().max(16).nullable().optional(),
+  /** Issue #2556 — `paymentMethod` and `correctionReason` in `secondaryLanguage`, or `null`. */
+  secondaryPaymentMethod: z.string().nullable().optional(),
+  secondaryCorrectionReason: z.string().max(CORRECTION_REASON_MAX_LENGTH).nullable().optional(),
 });
 export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
 
@@ -356,9 +373,9 @@ export type OrderTransferDetailsResponse = z.infer<typeof orderTransferDetailsRe
  * What `invoices` hands the document render port
  * (`specs/152-compare-pdf-template/contracts/invoice-document.md` §1–§2).
  *
- * `amountLocale` is the language of the amount in words: documents print
- * Polish, the editor preview's sample prints English — both exactly as before
- * invoice templates moved onto the document-template facility.
+ * `amountLocale` is the language of the amount in words: the document's primary
+ * one, Polish for a document that stores none (issue #2556). The editor
+ * preview's sample prints English.
  */
 export const invoiceDocumentDataSchema = z.object({
   invoice: invoiceDetailSchema,

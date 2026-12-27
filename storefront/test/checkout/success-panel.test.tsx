@@ -104,4 +104,3 @@ describe('SuccessPanel — an order on a related payer’s credit limit', () => 
     expect(page).toMatch(/payerName=\{order\.payer\?\.name \?\? null\}/);
   });
 });
-

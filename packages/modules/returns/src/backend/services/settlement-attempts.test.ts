@@ -13,6 +13,8 @@ function attempts(over: { refund?: unknown; credit?: unknown; correction?: unkno
   };
   return { deps, service: new SettlementAttempts(deps as unknown as SettlementAttemptsDeps) };
 }
+const credit = (amount: string, resolution = 'credit', reservationLowered = '0.00') => ({ amount, resolution, reservationLowered });
+const by = (resolutionType: 'refund' | 'credit', lowersDebt = false) => ({ resolutionType, lowersDebt });
 const refund = (state: string) => ({ state, amount: '50.00', reported: '0.00', otherStatedMade: false });
 
 describe('what an unfinished settlement left behind (#2903)', () => {
@@ -22,7 +24,7 @@ describe('what an unfinished settlement left behind (#2903)', () => {
       moved: { resolutionType: 'refund', amount: '50.00' },
       correction: null,
     });
-    expect(await attempts({ credit: { amount: '50.00' }, correction }).service.withoutDecision('c')).toEqual({
+    expect(await attempts({ credit: credit('50.00'), correction }).service.withoutDecision('c')).toEqual({
       moved: { resolutionType: 'credit', amount: '50.00' },
       correction,
     });
@@ -59,11 +61,22 @@ describe('what an unfinished settlement left behind (#2903)', () => {
     expect(await ask({ refund: refund('pending'), absent: ['invoices'] })).toBe('allowed');
   });
 
+  // Issue #3377 — a refund to the credit limit an unpaid order was bought on.
+  it('knows a refund that lowered the debt by what credit_limits recorded', async () => {
+    const lowered = (amount: string, part: string) => attempts({ credit: credit(amount, 'refund', part) }).service;
+    expect(await lowered('50.00', '50.00').withoutDecision('c')).toEqual({ moved: { resolutionType: 'refund', amount: '50.00' }, correction: null });
+    expect(await lowered('50.00', '50.00').moneyState('c', by('refund', true))).toBe('moved');
+    // The rest is paid out by payments, which says nothing of it.
+    expect(await lowered('50.00', '20.00').moneyState('c', by('refund', true))).toBe('not_recorded');
+    expect(await lowered('50.00', '20.00').noMoneyAsked('c', by('refund', true))).toBe(false);
+    expect(await attempts().service.noMoneyAsked('c', by('refund', true))).toBe(true);
+  });
+
   it('asks nothing of a module that is switched off', async () => {
     const { deps, service } = attempts({ refund: refund('issued'), present: false });
     expect(await service.withoutDecision('c')).toBeNull();
-    expect(await service.moneyState('c', 'refund')).toBe('unknown');
-    expect(await service.moneyState('c', 'credit')).toBe('unknown');
+    expect(await service.moneyState('c', by('refund'))).toBe('unknown');
+    expect(await service.moneyState('c', by('credit'))).toBe('unknown');
     expect(deps.refundRecords.findByIdempotencyKey).not.toHaveBeenCalled();
     expect(deps.creditTopups.findForReturnCase).not.toHaveBeenCalled();
   });
@@ -73,13 +86,13 @@ describe('what an unfinished settlement left behind (#2903)', () => {
     ['pending', 'unknown'],
     ['failed', 'not_recorded'],
   ])('reports a refund recorded as %s as %s', async (state, expected) => {
-    expect(await attempts({ refund: refund(state) }).service.moneyState('c', 'refund')).toBe(expected);
+    expect(await attempts({ refund: refund(state) }).service.moneyState('c', by('refund'))).toBe(expected);
   });
 
   it('reports a top-up as moved, and nothing recorded as such', async () => {
-    expect(await attempts({ credit: { amount: '1.00' } }).service.moneyState('c', 'credit')).toBe('moved');
-    expect(await attempts().service.moneyState('c', 'credit')).toBe('not_recorded');
-    expect(await attempts().service.moneyState('c', 'refund')).toBe('not_recorded');
+    expect(await attempts({ credit: credit('1.00') }).service.moneyState('c', by('credit'))).toBe('moved');
+    expect(await attempts().service.moneyState('c', by('credit'))).toBe('not_recorded');
+    expect(await attempts().service.moneyState('c', by('refund'))).toBe('not_recorded');
   });
 
   it('names the switched-off modules that would know, and none that was never installed', () => {
@@ -88,13 +101,13 @@ describe('what an unfinished settlement left behind (#2903)', () => {
   });
 
   it('knows that no money was asked for only from an owner that answers so', async () => {
-    expect(await attempts().service.noMoneyAsked('c', 'refund')).toBe(true);
-    expect(await attempts({ refund: refund('failed') }).service.noMoneyAsked('c', 'refund')).toBe(true);
+    expect(await attempts().service.noMoneyAsked('c', by('refund'))).toBe(true);
+    expect(await attempts({ refund: refund('failed') }).service.noMoneyAsked('c', by('refund'))).toBe(true);
     // On the books for a person to pay, who may have.
-    expect(await attempts({ refund: refund('pending_manual') }).service.noMoneyAsked('c', 'refund')).toBe(false);
-    expect(await attempts({ refund: refund('pending') }).service.noMoneyAsked('c', 'refund')).toBe(false);
-    expect(await attempts().service.noMoneyAsked('c', 'credit')).toBe(true);
-    expect(await attempts({ credit: { amount: '1.00' } }).service.noMoneyAsked('c', 'credit')).toBe(false);
-    for (const type of ['refund', 'credit'] as const) expect(await attempts({ present: false }).service.noMoneyAsked('c', type)).toBe(false);
+    expect(await attempts({ refund: refund('pending_manual') }).service.noMoneyAsked('c', by('refund'))).toBe(false);
+    expect(await attempts({ refund: refund('pending') }).service.noMoneyAsked('c', by('refund'))).toBe(false);
+    expect(await attempts().service.noMoneyAsked('c', by('credit'))).toBe(true);
+    expect(await attempts({ credit: credit('1.00') }).service.noMoneyAsked('c', by('credit'))).toBe(false);
+    for (const type of ['refund', 'credit'] as const) expect(await attempts({ present: false }).service.noMoneyAsked('c', by(type))).toBe(false);
   });
 });
