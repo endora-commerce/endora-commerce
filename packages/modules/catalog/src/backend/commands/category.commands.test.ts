@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { ERROR_CODES, type UpdateCategoryRequest } from '@endora-commerce/contracts';
 import { withCallerOptions, type CommandContext } from '@endora-commerce/platform/commands';
 import { Category } from '../entities/category.entity.js';
 import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
@@ -15,6 +15,7 @@ import {
   makeSetCategoryUrlKeysCommand,
   makeSetCategoryInventoryThresholdsCommand,
   makeUpdateCategoryCommand,
+  type UpdateCategoryCommandInput,
 } from './category.commands.js';
 
 /**
@@ -118,6 +119,67 @@ describe('category.inventory_thresholds.set', () => {
     await expect(
       makeSetCategoryInventoryThresholdsCommand({ categoryId: 'nope', patch: { high: 1 } }).run(ctx),
     ).rejects.toMatchObject({ statusCode: 404, code: ERROR_CODES.NOT_FOUND });
+  });
+});
+
+describe('category.update — what the entry records', () => {
+  /**
+   * One write per member of the admin `PATCH`, each on its own, so no field can change without the
+   * entry showing it. `satisfies` holds the list to the contract: a new member fails the type-check
+   * here until it is given a case. `null` marks the one that is an instruction, not a field.
+   */
+  const PARENT = '00000000-0000-4000-8000-0000000c0002';
+  const IMAGE = '00000000-0000-4000-8000-0000000a0001';
+  const FIELD_WRITES = {
+    parentCategoryId: { patch: { parentCategoryId: PARENT }, shows: { parentCategoryId: PARENT } },
+    name: { patch: { name: { en: 'Nuts' } }, shows: { name: { en: 'Nuts' } } },
+    slug: { patch: { slug: 'nuts' }, shows: { slug: 'nuts', changedFields: ['slug', 'urlKeys'] } },
+    sortOrder: { patch: { sortOrder: 7 }, shows: { sortOrder: 7 } },
+    isActive: { patch: { isActive: false }, shows: { isActive: false } },
+    mainImageAssetId: { patch: { mainImageAssetId: IMAGE }, shows: { mainImageAssetId: IMAGE } },
+    customFieldValues: { patch: {}, customFields: async () => ({ note: 'new' }), shows: { changedCustomFields: ['note'] } },
+    channelUrlKeys: {
+      patch: { channelUrlKeys: [{ channelId: WEB, languageCode: null, key: 'bolts-web' }] },
+      shows: { changedFields: ['urlKeys'] },
+    },
+    confirmRedirectShadows: null,
+  } satisfies Record<
+    keyof UpdateCategoryRequest,
+    (Omit<UpdateCategoryCommandInput, 'categoryId'> & { shows: Record<string, unknown> }) | null
+  >;
+
+  it.each(Object.entries(FIELD_WRITES).flatMap(([field, write]) => (write ? [{ field, ...write }] : [])))(
+    'records a write of $field alone as a change',
+    async ({ shows, ...write }) => {
+      const row = categoryRow();
+      const { ctx } = contextFor(row);
+      const parent = categoryRow({ id: PARENT });
+      vi.mocked(ctx.em.findOne).mockImplementation((async (_entity: unknown, where: { id: string }) => (where.id === ID ? row : parent)) as never);
+      vi.mocked(ctx.em.count).mockResolvedValue(1);
+      const writer = fakeWriter({ effects: { changed: true, keysChanged: true } });
+      // The real writer stores the Global key on the row it re-reads.
+      const lockAndCheck = writer.lockAndCheck.getMockImplementation()!;
+      writer.lockAndCheck.mockImplementation(async () => {
+        if (write.patch.slug !== undefined) row.slug = write.patch.slug;
+        return lockAndCheck();
+      });
+      const linkableAssets = () => ({ findById: async () => ({ id: IMAGE }), visibleToCaller: async () => new Set([IMAGE]) }) as never;
+      const outcome = await makeUpdateCategoryCommand({ linkableAssets, urlKeys: writer }, { categoryId: ID, ...write }).run(ctx);
+      expect(outcome.after).toMatchObject(shows);
+      for (const [key, value] of Object.entries(shows)) expect(outcome.before?.[key]).not.toEqual(value);
+    },
+  );
+
+  it('names the main image among the changed fields when a key is written with it, and shows it cleared', async () => {
+    const outcome = await makeUpdateCategoryCommand(
+      { linkableAssets: () => ({}) as never, urlKeys: fakeWriter({ effects: { changed: true, keysChanged: true } }) },
+      {
+        categoryId: ID,
+        patch: { mainImageAssetId: null, channelUrlKeys: [{ channelId: WEB, languageCode: null, key: 'bolts-web' }] },
+      },
+    ).run(contextFor(categoryRow({ mainImageAssetId: IMAGE })).ctx);
+    expect(outcome.before).toMatchObject({ mainImageAssetId: IMAGE });
+    expect(outcome.after).toMatchObject({ mainImageAssetId: null, changedFields: ['mainImageAssetId', 'urlKeys'] });
   });
 });
 
