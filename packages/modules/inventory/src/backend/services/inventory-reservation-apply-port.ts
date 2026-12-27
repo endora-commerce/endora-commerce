@@ -200,7 +200,12 @@ export class InventoryReservationApplyService implements InventoryReservationApp
           variantId: line.variantId,
           stockVariantId,
           warehouseId,
-          available: row ? row.onHand - row.reserved - (reservedElsewhere.get(key) ?? 0) : 0,
+          // Issue #3558 — a row that counts in no total sells nothing: the product's own while its
+          // variants count on their own, and a deleted variant's.
+          available:
+            row && !row.retiredAt && !(perVariant(line.productId) && stockVariantId === null)
+              ? row.onHand - row.reserved - (reservedElsewhere.get(key) ?? 0)
+              : 0,
         };
       });
     });

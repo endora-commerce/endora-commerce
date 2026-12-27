@@ -6,19 +6,20 @@ import type {
   InventoryStockImportPort,
   StockLevelImportRow,
 } from '@endora-commerce/contracts';
-import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { Command, CommandBus } from '@endora-commerce/platform/commands';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
 import { DEFAULT_WAREHOUSE_ID } from '../entities/warehouse.entity.js';
 import { lockStockLevels } from './stock-level-locks.js';
-import { switchToPerVariant } from './stock-scope.js';
+import { productLockBucket, switchToPerVariant, withStableStockMode } from './stock-scope.js';
 
 /**
  * Bulk import of stock levels (feature 075, D-74).
  *
  * The counterpart of `catalog`'s bulk import, and it exists for the same three
- * reasons: the write is one Command and one audit row, validation runs before
- * anything is applied, and the whole run is all-or-nothing.
+ * reasons: the write is a Command with its audit entry, validation runs before
+ * anything is applied, and a product's rows are stored together or not at all.
  *
  * Two things came back to this module with it. The rows are `stock_levels`, and
  * `import_export` was writing them while declaring a dependency on `catalog` and
@@ -44,11 +45,20 @@ export class InventoryStockImportService implements InventoryStockImportPort {
      * knows the answer.
      */
     private readonly products: CatalogProductReadPort,
+    private readonly log?: Pick<PlatformLogger, 'error'>,
   ) {}
 
   /**
    * Stores every row it can and names the ones it cannot in `errors`: one bad line must not hold
-   * up a shop's stock update (issue #3558). What it stores is one transaction and one audit entry.
+   * up a shop's stock update (issue #3558).
+   *
+   * The products with a row for a variant may have to switch to stock per variant, which keeps their
+   * order placements out until the transaction ends. They go in small transactions of their own, each
+   * with all rows of its products, so a product is never switched without its quantities.
+   *
+   * When one of them fails, the run stops: what is stored stays, and every row that is not is named in
+   * `errors`. Nothing stored yet is an ordinary failure. Sending the same rows again is always safe:
+   * a quantity is absolute, and one that is stored already changes nothing.
    */
   async importStockLevels(lines: readonly StockLevelImportRow[]): Promise<BulkImportReport> {
     if (lines.length === 0) return { imported: 0, errors: [] };
@@ -56,118 +66,160 @@ export class InventoryStockImportService implements InventoryStockImportPort {
     // Outside the Command: resolving a SKU is a read of another module, and it
     // does not belong inside this module's transaction.
     const products = await this.products.findBySkus(lines.map((row) => row.productSku));
-    const idBySku = new Map(products.map((product) => [product.sku, product.id]));
+    const productBySku = new Map(products.map((product) => [product.sku, product.id]));
 
     // A variant id is taken from the file as it stands, and a quantity for a variant changes how
     // its product counts stock (issue #3558): an id that is not the product's is refused.
     const productsWithVariants = new Set(
-      lines.flatMap((row) => (row.variantId && idBySku.has(row.productSku) ? [idBySku.get(row.productSku)!] : [])),
+      lines.flatMap((row) => (row.variantId && productBySku.has(row.productSku) ? [productBySku.get(row.productSku)!] : [])),
     );
     const variants =
       productsWithVariants.size === 0 ? [] : await this.products.listVariantsByProductIds([...productsWithVariants]);
     const productByVariant = new Map(variants.map((variant) => [variant.id, variant.parentProductId]));
 
-    return this.commandBus.run<BulkImportReport>({
-      action: 'inventory.stock_levels.import',
-      objectType: 'stock_level',
-      objectId: randomUUID(),
-      run: async ({ em }) => {
-        const warehouseCodes = [...new Set(lines.map((row) => row.warehouseCode).filter((code): code is string => !!code))];
-        const warehouseIdByCode = new Map<string, string>();
-        if (warehouseCodes.length > 0) {
-          const warehouses = await em.find(Warehouse, { code: { $in: warehouseCodes } });
-          for (const warehouse of warehouses) {
-            warehouseIdByCode.set(warehouse.code, warehouse.id);
-          }
-        }
+    const errors: BulkImportRowError[] = [];
+    const rowsByProduct = new Map<string, ResolvedRow[]>();
+    for (const [index, row] of lines.entries()) {
+      const productId = productBySku.get(row.productSku);
+      const variantId = row.variantId?.toLowerCase() || null;
+      if (productId === undefined) {
+        errors.push({ index, reason: `unknown product_sku: ${row.productSku}` });
+      } else if (variantId !== null && productByVariant.get(variantId) !== productId) {
+        errors.push({ index, reason: `unknown variant_id for ${row.productSku}: ${row.variantId}` });
+      } else {
+        const resolved = { index, productId, variantId, warehouseCode: row.warehouseCode || null, onHand: row.onHand };
+        const known = rowsByProduct.get(productId);
+        if (known) known.push(resolved);
+        else rowsByProduct.set(productId, [resolved]);
+      }
+    }
 
-        const errors: BulkImportRowError[] = [];
-        const rows: StockLevelImportRow[] = [];
-        for (const [index, row] of lines.entries()) {
-          if (!idBySku.has(row.productSku)) {
-            errors.push({ index, reason: `unknown product_sku: ${row.productSku}` });
-          } else if (row.variantId && productByVariant.get(row.variantId.toLowerCase()) !== idBySku.get(row.productSku)) {
-            errors.push({ index, reason: `unknown variant_id for ${row.productSku}: ${row.variantId}` });
-          } else if (row.warehouseCode && !warehouseIdByCode.has(row.warehouseCode)) {
-            errors.push({ index, reason: `unknown warehouse_code: ${row.warehouseCode}` });
-          } else {
-            rows.push(row);
-          }
-        }
-        if (rows.length === 0) return { result: { imported: 0, errors }, skipAudit: true };
+    const operationId = randomUUID();
+    const plain: ResolvedRow[] = [];
+    const withVariants: string[] = [];
+    for (const [productId, rows] of rowsByProduct) {
+      if (rows.some((row) => row.variantId !== null)) withVariants.push(productId);
+      else plain.push(...rows);
+    }
+    // Products that share a lock go together, so one transaction keeps few placements out.
+    withVariants.sort((a, b) => productLockBucket(a) - productLockBucket(b));
+    const parts = plain.length > 0 ? [plain] : [];
+    for (let at = 0; at < withVariants.length; at += PRODUCTS_PER_SWITCH) {
+      parts.push(withVariants.slice(at, at + PRODUCTS_PER_SWITCH).flatMap((id) => rowsByProduct.get(id)!));
+    }
 
-        const productIds = [...new Set(rows.map((row) => idBySku.get(row.productSku)!))];
-        const warehouseIds = [
-          ...new Set(
-            rows.map((row) =>
-              row.warehouseCode ? warehouseIdByCode.get(row.warehouseCode)! : DEFAULT_WAREHOUSE_ID,
-            ),
-          ),
-        ];
-        const switched = await switchToPerVariant(
-          em,
-          rows.filter((row) => row.variantId).map((row) => idBySku.get(row.productSku)!),
+    const skuById = new Map(products.map((product) => [product.id, product.sku]));
+    const switched: string[] = [];
+    let imported = 0;
+    for (const [at, rows] of parts.entries()) {
+      let part: Awaited<ReturnType<ReturnType<typeof makeStockLevelsImportCommand>['run']>>['result'];
+      try {
+        part = await withStableStockMode(() => this.commandBus.run(makeStockLevelsImportCommand(rows, operationId)));
+      } catch (err) {
+        if (imported === 0) throw err;
+        this.log?.error(
+          { module: 'inventory', event: 'inventory.stock_import.broke_off', operationId, imported, err },
+          'inventory: a stock import broke off after storing part of its rows; the caller is told which are not stored',
         );
-        // Locked in the shared order before the flush below updates them in whatever order it does.
-        const levels = await lockStockLevels(em, {
-          productId: { $in: productIds },
-          warehouseId: { $in: warehouseIds },
-        });
-        const byKey = new Map(
-          levels.map((level) => [
-            levelKey(level.productId, level.variantId ?? null, level.warehouseId),
-            level,
-          ]),
-        );
-
-        for (const row of rows) {
-          const productId = idBySku.get(row.productSku)!;
-          const variantId = row.variantId?.toLowerCase() ?? null;
-          const warehouseId = row.warehouseCode
-            ? warehouseIdByCode.get(row.warehouseCode)!
-            : DEFAULT_WAREHOUSE_ID;
-          const existing = byKey.get(levelKey(productId, variantId, warehouseId));
-          if (existing) {
-            existing.onHand = row.onHand;
-            continue;
-          }
-          const created = em.create(StockLevel, {
-            productId,
-            ...(variantId !== null ? { variantId } : {}),
-            warehouseId,
-            onHand: row.onHand,
-          });
-          // A second row for the same product and variant updates what the first
-          // one created, rather than inserting a duplicate the partial-unique
-          // index would refuse at flush.
-          byKey.set(levelKey(productId, variantId, warehouseId), created);
-        }
-        await em.flush();
-
-        const skuById = new Map(products.map((product) => [product.id, product.sku]));
-        return {
-          result: {
-            imported: rows.length,
-            errors,
-            ...(switched.length > 0
-              ? {
-                  warnings: switched.map((product) => ({
-                    kind: 'stock_counted_per_variant' as const,
-                    sku: skuById.get(product.productId)!,
-                  })),
-                }
-              : {}),
-          },
-          after: {
-            rows: rows.length,
-            ...(errors.length > 0 ? { rowsRefused: errors.length } : {}),
-            warehouseIds,
-            ...(switched.length > 0 ? { nowCountedPerVariant: switched } : {}),
-          },
-        };
-      },
-    });
+        errors.push(...parts.slice(at).flat().map((row) => ({ index: row.index, reason: STOCK_IMPORT_BROKE_OFF })));
+        break;
+      }
+      imported += part.imported;
+      errors.push(...part.errors);
+      switched.push(...part.switched);
+    }
+    return {
+      imported,
+      errors: errors.sort((a, b) => a.index - b.index),
+      ...(switched.length > 0
+        ? { warnings: switched.map((id) => ({ kind: 'stock_counted_per_variant' as const, sku: skuById.get(id)! })) }
+        : {}),
+    };
   }
+}
+
+/** The reason of a row that was not reached; `errors` may be cut at the HTTP edge, so each says what to do. */
+export const STOCK_IMPORT_BROKE_OFF = 'not stored: the import broke off. Send the same rows again; those already stored do not change';
+
+/** How many products with variant rows one transaction stores: about 30 ms of work beside running orders. */
+const PRODUCTS_PER_SWITCH = 25;
+
+/** One row of the call whose product and variant are known. */
+interface ResolvedRow {
+  index: number;
+  productId: string;
+  variantId: string | null;
+  warehouseCode: string | null;
+  onHand: number;
+}
+
+/** Stores `rows`, all of whose products are complete in them, in one transaction with one audit entry. */
+function makeStockLevelsImportCommand(
+  rows: readonly ResolvedRow[],
+  operationId: string,
+): Command<{ imported: number; errors: BulkImportRowError[]; switched: string[] }> {
+  return {
+    action: 'inventory.stock_levels.import',
+    objectType: 'stock_level',
+    objectId: operationId,
+    run: async ({ em }) => {
+      const codes = [...new Set(rows.flatMap((row) => (row.warehouseCode === null ? [] : [row.warehouseCode])))];
+      const warehouses = codes.length === 0 ? [] : await em.find(Warehouse, { code: { $in: codes } });
+      const idByCode = new Map(warehouses.map((warehouse) => [warehouse.code, warehouse.id]));
+
+      const errors: BulkImportRowError[] = [];
+      const stored: Array<ResolvedRow & { warehouseId: string }> = [];
+      for (const row of rows) {
+        const warehouseId = row.warehouseCode === null ? DEFAULT_WAREHOUSE_ID : idByCode.get(row.warehouseCode);
+        if (warehouseId === undefined) errors.push({ index: row.index, reason: `unknown warehouse_code: ${row.warehouseCode}` });
+        else stored.push({ ...row, warehouseId });
+      }
+      if (stored.length === 0) return { result: { imported: 0, errors, switched: [] }, skipAudit: true };
+
+      const warehouseIds = [...new Set(stored.map((row) => row.warehouseId))];
+      const switched = await switchToPerVariant(
+        em,
+        stored.filter((row) => row.variantId !== null).map((row) => row.productId),
+      );
+      // Locked in the shared order before the flush below updates them in whatever order it does.
+      const levels = await lockStockLevels(em, {
+        productId: { $in: [...new Set(stored.map((row) => row.productId))] },
+        warehouseId: { $in: warehouseIds },
+      });
+      const byKey = new Map(
+        levels.map((level) => [levelKey(level.productId, level.variantId ?? null, level.warehouseId), level]),
+      );
+
+      for (const { productId, variantId, warehouseId, onHand } of stored) {
+        const existing = byKey.get(levelKey(productId, variantId, warehouseId));
+        if (existing) {
+          existing.onHand = onHand;
+          continue;
+        }
+        const created = em.create(StockLevel, {
+          productId,
+          ...(variantId !== null ? { variantId } : {}),
+          warehouseId,
+          onHand,
+        });
+        // A second row for the same product and variant updates what the first
+        // one created, rather than inserting a duplicate the partial-unique
+        // index would refuse at flush.
+        byKey.set(levelKey(productId, variantId, warehouseId), created);
+      }
+      await em.flush();
+
+      return {
+        result: { imported: stored.length, errors, switched: switched.map((product) => product.productId) },
+        after: {
+          rows: stored.length,
+          ...(errors.length > 0 ? { rowsRefused: errors.length } : {}),
+          warehouseIds,
+          ...(switched.length > 0 ? { nowCountedPerVariant: switched } : {}),
+        },
+      };
+    },
+  };
 }
 
 /** `(productId, variantId, warehouseId)` as one map key. */

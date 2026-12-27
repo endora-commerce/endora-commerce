@@ -17,7 +17,8 @@ import { lockStockLevels } from './stock-level-locks.js';
  * shared again only when an operator asks for it.
  *
  * **Locks.** A placement holds {@link lockProductsForReading} on its products and a switch holds
- * the exclusive counterpart, so neither sees half of the other. The order is the same everywhere:
+ * the exclusive counterpart, so neither sees half of the other. A write of a variant's quantity
+ * holds one of the two as well, and reads the mode under it ({@link switchToPerVariant}). The order is the same everywhere:
  * products, then `stock_allocations` by id, then `stock_levels` (`stock-level-locks.ts`).
  */
 export type ProductStockMode = 'shared' | 'per_variant';
@@ -29,7 +30,14 @@ const PRODUCT_LOCK_CLASS = 3558;
  * and never fills PostgreSQL's lock table. Two products of one bucket share a lock: placements do
  * not block each other, and a switch may wait for the placement of a neighbour.
  */
-const PRODUCT_LOCK_BUCKETS = 255;
+const PRODUCT_LOCK_BUCKETS = 256;
+
+/** The lock a product shares with the others of its bucket. */
+export function productLockBucket(productId: string): number {
+  let hash = 0;
+  for (const char of productId.toLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % PRODUCT_LOCK_BUCKETS;
+}
 
 /**
  * The SQL condition for the rows of `stock_levels` that count, over the alias `alias`: the
@@ -59,27 +67,64 @@ export async function productStockMode(em: EntityManager, productId: string): Pr
   return (await perVariantProducts(em, [productId])).size > 0 ? 'per_variant' : 'shared';
 }
 
-async function lockProducts(em: EntityManager, productIds: readonly string[], mode: 'shared' | 'exclusive'): Promise<void> {
+/** Takes the locks of all `productIds` in one statement; a bucket with an exclusive product is locked exclusively. */
+async function lockProducts(em: EntityManager, productIds: readonly string[], exclusive: (productId: string) => boolean): Promise<void> {
   if (productIds.length === 0) return;
-  const lock = mode === 'shared' ? 'pg_advisory_xact_lock_shared' : 'pg_advisory_xact_lock';
+  const buckets = new Map<number, boolean>();
+  for (const id of productIds) {
+    const bucket = productLockBucket(id);
+    buckets.set(bucket, (buckets.get(bucket) ?? false) || exclusive(id));
+  }
   // The buckets are sorted in a subquery that `offset 0` keeps apart, so the locks are taken in
   // that order: two transactions with the same products never wait for each other in a circle.
   await em.execute(
-    `select ${lock}(${PRODUCT_LOCK_CLASS}, b.bucket) from (
-       select distinct hashtext(id) & ${PRODUCT_LOCK_BUCKETS} as bucket
-         from jsonb_array_elements_text(?::jsonb) as id order by 1 offset 0) b`,
-    [JSON.stringify([...new Set(productIds.map((id) => id.toLowerCase()))])],
+    `select case when b.exclusive then pg_advisory_xact_lock(${PRODUCT_LOCK_CLASS}, b.bucket)
+                 else pg_advisory_xact_lock_shared(${PRODUCT_LOCK_CLASS}, b.bucket) end
+       from (select bucket, exclusive from jsonb_to_recordset(?::jsonb) as x(bucket int, exclusive boolean)
+              order by bucket offset 0) b`,
+    [JSON.stringify([...buckets].map(([bucket, isExclusive]) => ({ bucket, exclusive: isExclusive })))],
   );
 }
 
 /** Holds the stock mode of `productIds` as it is until `em`'s transaction ends. Placements do not block each other. */
 export function lockProductsForReading(em: EntityManager, productIds: readonly string[]): Promise<void> {
-  return lockProducts(em, productIds, 'shared');
+  return lockProducts(em, productIds, () => false);
 }
 
 /** Waits for the placements of `productIds` that are under way, and keeps new ones out until `em`'s transaction ends. */
 export function lockProductsForSwitch(em: EntityManager, productIds: readonly string[]): Promise<void> {
-  return lockProducts(em, productIds, 'exclusive');
+  return lockProducts(em, productIds, () => true);
+}
+
+/** The pieces of a product that count, over all warehouses. */
+export async function countedOnHand(em: EntityManager, productId: string): Promise<number> {
+  const rows = (await em.execute(
+    `select sum(on_hand) as on_hand from stock_levels sl where product_id = ? and ${countedRows('sl')}`,
+    [productId],
+  )) as Array<{ on_hand: string | null }>;
+  return Number(rows[0]?.on_hand ?? 0);
+}
+
+/** A product went back to shared stock while a variant's quantity waited for its lock; nothing is written. */
+export class StockModeChangedError extends Error {
+  constructor() {
+    super('The product went back to shared stock while a quantity of its variant was being written.');
+  }
+}
+
+/**
+ * Runs a write that calls {@link switchToPerVariant}, again when the mode changed under it. A new
+ * transaction, because the first holds the shared lock and two that both asked for the exclusive
+ * one on top of it would wait for each other.
+ */
+export async function withStableStockMode<T>(write: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await write();
+    } catch (error) {
+      if (!(error instanceof StockModeChangedError) || attempt === 5) throw error;
+    }
+  }
 }
 
 /** What a switch to per-variant stock did to one product. */
@@ -97,16 +142,20 @@ export interface PerVariantSwitch {
  * the same pieces would be sold twice. A variant may then hold more reservations than stock: that
  * is the true state, and it is neither refused nor cut. A reservation that names no variant stays
  * on the product's row until it is released.
+ *
+ * Every product is locked until the transaction ends: exclusively when it has to switch, shared when
+ * it counts per variant already, so an operator who returns it to shared stock comes before the write
+ * or after it, never in between. Throws {@link StockModeChangedError} for the first of the two: run
+ * the write inside {@link withStableStockMode}.
  */
 export async function switchToPerVariant(em: EntityManager, productIds: readonly string[]): Promise<PerVariantSwitch[]> {
   const ids = [...new Set(productIds)];
   const known = await perVariantProducts(em, ids);
-  const candidates = ids.filter((id) => !known.has(id));
-  if (candidates.length === 0) return [];
-  await lockProductsForSwitch(em, candidates);
-  // Asked again under the lock: another write may have switched the product meanwhile.
-  const switched = await perVariantProducts(em, candidates);
-  const products = candidates.filter((id) => !switched.has(id)).sort();
+  await lockProducts(em, ids, (id) => !known.has(id));
+  // Asked again under the lock: another write may have changed the mode meanwhile.
+  const now = await perVariantProducts(em, ids);
+  if (ids.some((id) => known.has(id) && !now.has(id))) throw new StockModeChangedError();
+  const products = ids.filter((id) => !now.has(id)).sort();
   if (products.length === 0) return [];
 
   // command-coverage-ignore: part of the stock write that calls it, inside that Command's

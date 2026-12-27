@@ -14,6 +14,12 @@ import { cartWritePortOf, orderServiceNeighbours } from '../../helpers/orders-ne
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { buyerChannelIds, createMinimumProduct, createMinimumVariant, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
 import { AvailabilityWorker } from '../../../../packages/modules/inventory/src/backend/services/availability-worker.js';
+import { CommandBus } from '@endora-commerce/platform/commands';
+import { InventoryStockImportService, STOCK_IMPORT_BROKE_OFF } from '../../../../packages/modules/inventory/src/backend/services/stock-import.service.js';
+import { LowStockAlertService } from '../../../../packages/modules/inventory/src/backend/services/low-stock-alert-service.js';
+import { retireAllDeletedVariants } from '../../../../packages/modules/inventory/src/backend/services/retired-variants.js';
+import { lockProductsForSwitch } from '../../../../packages/modules/inventory/src/backend/services/stock-scope.js';
+import { CatalogProductReadService } from '../../../../packages/modules/catalog/dist/backend/services/catalog-product-read.service.js';
 import { Migration20261227T170500InventorySharedVariantStock } from '../../../../packages/modules/inventory/src/migrations/20261227T170500_inventory_shared_variant_stock.js';
 
 /**
@@ -194,6 +200,75 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
     return (response.json() as { items: never[] }).items[0]!;
   }
 
+  /** Until some transaction waits for the lock of a product's stock mode. */
+  async function someoneWaits(): Promise<void> {
+    await vi.waitFor(
+      async () => {
+        const [waiting] = await sql<{ n: number }>(
+          `select count(*)::int as n from pg_locks where locktype = 'advisory' and classid = 3558 and not granted`,
+        );
+        expect(waiting!.n).toBeGreaterThan(0);
+      },
+      { timeout: 10_000, interval: 25 },
+    );
+  }
+
+  /** Holds the exclusive lock of the product until `letGo`, so that writes line up behind it in the order they are sent. */
+  async function holdProduct(shirt: Shirt): Promise<() => Promise<void>> {
+    let letGo!: () => void;
+    const gate = new Promise<void>((resolve) => (letGo = resolve));
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => (held = resolve));
+    const transaction = h.em().fork().transactional(async (tx) => {
+      await lockProductsForSwitch(tx as EntityManager, [shirt.id]);
+      held();
+      await gate;
+    });
+    await holding;
+    return async () => {
+      letGo();
+      await transaction;
+    };
+  }
+
+  async function deleteVariant(shirt: Shirt, variantId: string): Promise<void> {
+    const removed = await h.app.inject({
+      method: 'DELETE',
+      url: `/api/v1/admin/catalog/products/${shirt.id}/variants/${variantId}`,
+      cookies: ADMIN,
+    });
+    expect(removed.statusCode, removed.body).toBe(204);
+  }
+
+  /** A stock synchronisation of the product, ready to complete, by an ERP that already has its orders. */
+  async function stockSync(shirt: Shirt, warehouse: { code: string }, quantity: number) {
+    const mint = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/api-keys',
+      payload: { name: `shared stock ${RUN}`, scopes: ['inventory:write'] },
+      cookies: ADMIN,
+    });
+    const token = (mint.json() as { data: { bearerToken: string } }).data.bearerToken;
+    const external = (method: 'POST' | 'PUT', url: string, payload: Record<string, unknown>) =>
+      h.app.inject({ method, url, headers: { authorization: `Bearer ${token}` }, payload });
+    const started = await external('POST', STOCK_SYNCS, {
+      snapshotAt: new Date(Date.now() - 1000).toISOString(),
+      warehouseCode: warehouse.code,
+      sourceSystem: 'shared-erp',
+    });
+    expect(started.statusCode, started.body).toBe(201);
+    const { syncId } = (started.json() as { data: { syncId: string } }).data;
+    await external('PUT', `${STOCK_SYNCS}/${syncId}/batches/1`, { items: [{ sku: shirt.sku, quantity }] });
+    // The ERP had the order by the snapshot, so its count is without those pieces.
+    await sql(
+      `insert into order_external_references (id, organization_id, order_id, system, state, created_at, updated_at)
+       select gen_random_uuid(), organization_id, id, 'shared-erp', 'synced', now() - interval '1 hour', now() - interval '1 hour'
+         from orders where id in (select order_id from order_items where product_id = ?)`,
+      [shirt.id],
+    );
+    return { complete: () => external('POST', `${STOCK_SYNCS}/${syncId}/complete`, { batchCount: 1 }) };
+  }
+
   const audit = (shirt: Shirt, action: string) =>
     sql<{ state_before: Record<string, unknown> | null; state_after: Record<string, unknown> | null }>(
       `select state_before, state_after from audit_log_entries
@@ -245,6 +320,23 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 5, reserved: 5 }]);
     });
 
+    it('keeps the reservation of one variant when a caller locks line by line', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      // One instance, as in the application: it remembers what it reserved on a transaction.
+      const placement = port();
+      await h.em().transactional(async (tx) => {
+        const em = tx as EntityManager;
+        const warehouseIds = [warehouse.id];
+        for (const [variantId, left] of [[shirt.red, 5], [shirt.blue, 2], [shirt.red, -1]] as const) {
+          const line = { productId: shirt.id, variantId };
+          const [row] = await placement.lockAvailabilityForPlacement(em, { ...line, warehouseIds });
+          expect(row!.available).toBe(left);
+          await placement.reserveForPlacement(em, { ...line, allocations: [{ warehouseId: warehouse.id, quantity: 3 }] });
+        }
+      });
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 5, reserved: 9 }]);
+    });
+
     it('lets two buyers of different variants have the last piece once', async () => {
       const { warehouse, shirt } = await shelf(1);
       const take = (variantId: string): Promise<number> =>
@@ -289,31 +381,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
     it('releases what a stock synchronisation covers for lines that name a variant', async () => {
       const { warehouse, shirt } = await shelf(10);
       await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
-      const mint = await h.app.inject({
-        method: 'POST',
-        url: '/api/v1/admin/api-keys',
-        payload: { name: `shared stock ${RUN}`, scopes: ['inventory:write'] },
-        cookies: ADMIN,
-      });
-      const token = (mint.json() as { data: { bearerToken: string } }).data.bearerToken;
-      const external = (method: 'POST' | 'PUT', url: string, payload: Record<string, unknown>) =>
-        h.app.inject({ method, url, headers: { authorization: `Bearer ${token}` }, payload });
-      const started = await external('POST', STOCK_SYNCS, {
-        snapshotAt: new Date(Date.now() - 1000).toISOString(),
-        warehouseCode: warehouse.code,
-        sourceSystem: 'shared-erp',
-      });
-      expect(started.statusCode, started.body).toBe(201);
-      const { syncId } = (started.json() as { data: { syncId: string } }).data;
-      await external('PUT', `${STOCK_SYNCS}/${syncId}/batches/1`, { items: [{ sku: shirt.sku, quantity: 8 }] });
-      // The ERP had the order by the snapshot, so its count is without those pieces.
-      await sql(
-        `insert into order_external_references (id, organization_id, order_id, system, state, created_at, updated_at)
-         select gen_random_uuid(), organization_id, id, 'shared-erp', 'synced', now() - interval '1 hour', now() - interval '1 hour'
-           from orders where id in (select order_id from order_items where product_id = ?)`,
-        [shirt.id],
-      );
-      const done = await external('POST', `${STOCK_SYNCS}/${syncId}/complete`, { batchCount: 1 });
+      const done = await (await stockSync(shirt, warehouse, 8)).complete();
       expect(done.statusCode, done.body).toBe(200);
       expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 8, reserved: 0 }]);
     });
@@ -413,15 +481,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
         written = true;
         return response;
       });
-      const deadline = Date.now() + 10_000;
-      for (;;) {
-        const [waiting] = await sql<{ n: number }>(
-          `select count(*)::int as n from pg_locks where locktype = 'advisory' and classid = 3558 and not granted`,
-        );
-        if (waiting!.n > 0) break;
-        if (Date.now() > deadline) throw new Error('the switch never waited');
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
+      await someoneWaits();
       expect(written).toBe(false);
       go();
       await placement;
@@ -441,15 +501,69 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       const { warehouse, shirt } = await shelf(5);
       await setStock(shirt, warehouse.id, shirt.red, 3);
       await setStock(shirt, warehouse.id, shirt.blue, 4);
-      const removed = await h.app.inject({
-        method: 'DELETE',
-        url: `/api/v1/admin/catalog/products/${shirt.id}/variants/${shirt.red}`,
-        cookies: ADMIN,
-      });
-      expect(removed.statusCode, removed.body).toBe(204);
+      await deleteVariant(shirt, shirt.red);
       await vi.waitFor(async () => {
         expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 4, stockMode: 'per_variant' });
       });
+      // An old basket line still names it: nothing is left to sell.
+      expect(await available(shirt, shirt.red, warehouse.id)).toBe(0);
+    });
+
+    it('retires the variants that were deleted while nobody listened', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await setStock(shirt, warehouse.id, shirt.red, 3);
+      await setStock(shirt, warehouse.id, shirt.blue, 4);
+      await sql(`delete from product_variants where id = ?`, [shirt.red]);
+      expect((await roster(shirt)).cumulativeOnHand).toBe(7);
+      await retireAllDeletedVariants(h.em, new CatalogProductReadService(h.em));
+      expect((await roster(shirt)).cumulativeOnHand).toBe(4);
+    });
+
+    it('sells nothing to a line without a variant, as the shop shows, and everything again once the stock is shared', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await setStock(shirt, warehouse.id, shirt.red, 0);
+      expect(await available(shirt, null, warehouse.id)).toBe(0);
+      await basket(shirt, [{ variantId: null, quantity: 1 }]);
+      const refused = await place();
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect((await levels(shirt))[0]).toEqual({ variant: 'product', on_hand: 5, reserved: 0 });
+
+      await share(shirt, [{ warehouseId: warehouse.id, onHand: 5 }]);
+      expect(await available(shirt, null, warehouse.id)).toBe(5);
+      await order(shirt, [{ variantId: null, quantity: 1 }]);
+    });
+
+    it('leaves a reservation it moved alone when a stock synchronisation completes beside it', async () => {
+      const { warehouse, shirt } = await shelf(10);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const sync = await stockSync(shirt, warehouse, 8);
+      // Both start while the reservation is locked, so each has to wait for the other or for this.
+      let letGo!: () => void;
+      const gate = new Promise<void>((resolve) => (letGo = resolve));
+      let held!: () => void;
+      const holding = new Promise<void>((resolve) => (held = resolve));
+      const holder = h.em().fork().transactional(async (tx) => {
+        await tx.execute(`select a.id from stock_allocations a join order_items oi on oi.id = a.order_item_id where oi.product_id = ? for update of a`, [shirt.id]);
+        held();
+        await gate;
+      });
+      await holding;
+      const both = Promise.all([putStock(shirt, warehouse.id, shirt.red, 6), sync.complete()]);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      letGo();
+      await holder;
+      const [written, done] = await both;
+      expect(written.statusCode, written.body).toBe(200);
+      expect(done.statusCode, done.body).toBe(200);
+      const after = await levels(shirt);
+      expect(after[0]).toEqual({ variant: 'product', on_hand: 8, reserved: 0 });
+      // Released by the one that came first, or moved by the other: what is open is what is reserved.
+      const [open] = await sql<{ n: number }>(
+        `select coalesce(sum(a.quantity), 0)::int as n from stock_allocations a join order_items oi on oi.id = a.order_item_id
+          where oi.product_id = ? and a.released_at is null`,
+        [shirt.id],
+      );
+      expect(after[1]).toEqual({ variant: 'red', on_hand: 6, reserved: open!.n });
     });
   });
 
@@ -503,6 +617,80 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 4, stockMode: 'per_variant' });
     });
 
+    it('stores a large file in parts, every product whole, and keeps the row numbers of the errors', async () => {
+      const { shirt } = await shelf(5);
+      const shirts = [shirt];
+      while (shirts.length < 27) shirts.push(await createShirt());
+      const rows = shirts.flatMap((one) => [`${one.sku},${one.red},2`, `${one.sku},${one.blue},1`]);
+      rows.splice(10, 0, `NOBODY-${RUN},,4`);
+      rows.push(`${shirt.sku},${randomUUID()},4`);
+      const stored = await upload(`product_sku,variant_id,on_hand\n${rows.join('\n')}\n`);
+      expect(stored.statusCode, stored.body).toBeLessThan(300);
+      expect(stored.body).toContain(`unknown product_sku: NOBODY-${RUN}`);
+      for (const one of shirts) expect(await roster(one)).toMatchObject({ stockMode: 'per_variant', cumulativeOnHand: 3 });
+      const entries = await sql<{ object_id: string; rows: number }>(
+        `select object_id, (state_after->>'rows')::int as rows from audit_log_entries
+          where action = 'inventory.stock_levels.import' order by acted_at desc limit 2`,
+      );
+      // Two transactions of one import: 25 products and the other 2.
+      expect(new Set(entries.map((entry) => entry.object_id)).size).toBe(1);
+      expect(entries.map((entry) => entry.rows).sort((a, b) => a - b)).toEqual([4, 50]);
+    });
+
+    it('says which rows are not stored when it breaks off, and the same file again completes it', async () => {
+      const { shirt } = await shelf(5);
+      const shirts = [shirt];
+      while (shirts.length < 55) shirts.push(await createShirt());
+      const rows = shirts.flatMap((one) => [
+        { productSku: one.sku, variantId: one.red, onHand: 2 },
+        { productSku: one.sku, variantId: one.blue, onHand: 1 },
+      ]);
+      const bus = new CommandBus(h.orm, h.auditLogService, h.eventBus);
+      const service = new InventoryStockImportService(bus, new CatalogProductReadService(h.em));
+      const announced = vi.fn();
+      h.eventBus.on('inventory.adjusted.v1', announced);
+      const run = bus.run.bind(bus);
+      let calls = 0;
+      const failing = vi.spyOn(bus, 'run').mockImplementation(((command: never) => {
+        calls += 1;
+        return calls === 3 ? Promise.reject(new Error('connection lost')) : run(command);
+      }) as never);
+
+      const broken = await service.importStockLevels(rows);
+      expect(broken.imported).toBe(100);
+      expect(broken.errors).toHaveLength(10);
+      const missing = new Set(broken.errors.map((error) => rows[error.index]!.productSku));
+      expect(new Set(broken.errors.map((error) => error.reason))).toEqual(new Set([STOCK_IMPORT_BROKE_OFF]));
+      const switched = await sql<{ sku: string }>(
+        `select p.sku from inventory_per_variant_products v join products p on p.id = v.product_id where p.sku in (${shirts.map(() => '?').join(', ')})`,
+        shirts.map((one) => one.sku),
+      );
+      expect(switched.map((row) => row.sku).sort()).toEqual(shirts.map((one) => one.sku).filter((sku) => !missing.has(sku)).sort());
+
+      // An order between the two: the second run must not touch its reservation.
+      const sold = shirts.find((one) => !missing.has(one.sku))!;
+      const { warehouseId } = (await sql<{ warehouseId: string }>(`select warehouse_id as "warehouseId" from stock_levels where variant_id = ?`, [sold.red]))[0]!;
+      await useWarehouses([warehouseId]);
+      await order(sold, [{ variantId: sold.red, quantity: 1 }]);
+
+      failing.mockRestore();
+      const again = await service.importStockLevels(rows);
+      expect(again).toMatchObject({ imported: 110, errors: [] });
+      expect(again.warnings?.map((warning) => (warning as { sku: string }).sku).sort()).toEqual([...missing].sort());
+      for (const one of shirts) expect(await roster(one)).toMatchObject({ stockMode: 'per_variant', cumulativeOnHand: 3 });
+      expect((await levels(sold)).find((level) => level.variant === 'red')).toEqual({ variant: 'red', on_hand: 2, reserved: 1 });
+      // A stock file announces no change of a level, so neither run can send a low-stock message.
+      expect(announced).not.toHaveBeenCalled();
+    });
+
+    it('fails as a whole when nothing was stored yet', async () => {
+      const { shirt } = await shelf(5);
+      const bus = new CommandBus(h.orm, h.auditLogService, h.eventBus);
+      vi.spyOn(bus, 'run').mockRejectedValue(new Error('connection lost'));
+      const service = new InventoryStockImportService(bus, new CatalogProductReadService(h.em));
+      await expect(service.importStockLevels([{ productSku: shirt.sku, variantId: shirt.red, onHand: 2 }])).rejects.toThrow('connection lost');
+    });
+
     it('does not make a product count per variant through a wrong variant id alone', async () => {
       const { shirt } = await shelf(5);
       const refused = await upload(`product_sku,variant_id,on_hand\n${shirt.sku},${randomUUID()},2\n`);
@@ -552,6 +740,47 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect((await roster(shirt)).cumulativeOnHand).toBe(1);
     });
 
+    it.each([
+      ['the return comes first', true],
+      ['the variant comes first', false],
+    ])('loses no quantity of a variant written at the same time: %s', async (_name, returnFirst) => {
+      const { warehouse, shirt } = await shelf(5);
+      await setStock(shirt, warehouse.id, shirt.red, 3);
+      const release = await holdProduct(shirt);
+      const back = () => share(shirt, [{ warehouseId: warehouse.id, onHand: 5 }]);
+      const write = () => putStock(shirt, warehouse.id, shirt.red, 8);
+      const first = (returnFirst ? back : write)();
+      await someoneWaits();
+      const second = (returnFirst ? write : back)();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await release();
+      for (const response of await Promise.all([first, second])) expect(response.statusCode, response.body).toBe(200);
+      const now = await roster(shirt);
+      const red = (await levels(shirt)).find((level) => level.variant === 'red')!;
+      // Whichever came last holds: the variant's own 8 counts, or the shared 5 does and nothing hides beside it.
+      if (returnFirst) {
+        expect(now).toMatchObject({ stockMode: 'per_variant', cumulativeOnHand: 8 });
+        expect(red.on_hand).toBe(8);
+      } else {
+        expect(now).toMatchObject({ stockMode: 'shared', cumulativeOnHand: 5 });
+        expect(red.on_hand).toBe(0);
+      }
+    });
+
+    it('releases a reservation where it is after going back and switching again', async () => {
+      const { warehouse, shirt } = await shelf(10);
+      await setStock(shirt, warehouse.id, shirt.red, 5);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      await share(shirt, [{ warehouseId: warehouse.id, onHand: 9 }]);
+      await order(shirt, [{ variantId: shirt.red, quantity: 1 }]);
+      expect(await available(shirt, shirt.blue, warehouse.id)).toBe(6);
+      await setStock(shirt, warehouse.id, shirt.red, 4);
+      expect((await levels(shirt)).map((level) => level.reserved)).toEqual([0, 3]);
+      await release(shirt);
+      expect((await levels(shirt)).map((level) => level.reserved)).toEqual([0, 0]);
+      expect(await available(shirt, shirt.red, warehouse.id)).toBe(4);
+    });
+
     it('changes and records nothing for a product whose stock is shared already', async () => {
       const { shirt } = await shelf(5);
       const response = await share(shirt, []);
@@ -567,6 +796,45 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       const twice = { warehouseId: warehouse.id, onHand: 1 };
       expect((await share(shirt, [twice, twice])).statusCode).toBe(400);
       expect((await roster(shirt)).stockMode).toBe('per_variant');
+    });
+  });
+
+  describe('low-stock alerts', () => {
+    /** A product with the threshold 4, and the e-mails sent about it. */
+    async function watched(onHand: number) {
+      const { warehouse, shirt } = await shelf(onHand);
+      await sql(`update products set low_stock_threshold = 4, manage_stock = true where id = ?`, [shirt.id]);
+      const mailer = { send: vi.fn().mockResolvedValue(undefined) };
+      const alerts = new LowStockAlertService(h.em, mailer as never, new CatalogProductReadService(h.em));
+      const fired = vi.spyOn(alerts as unknown as { fireEmail: () => Promise<void> }, 'fireEmail').mockResolvedValue(undefined);
+      return { warehouse, shirt, alerts, fired };
+    }
+    const events = async (name: string, action: () => Promise<unknown>): Promise<Array<Record<string, unknown>>> => {
+      const seen: Array<Record<string, unknown>> = [];
+      const off = h.eventBus.on(name, (payload) => void seen.push(payload as unknown as Record<string, unknown>));
+      await action();
+      if (typeof off === 'function') (off as () => void)();
+      return seen;
+    };
+
+    it('compares the total before the switch with what the variants have after it', async () => {
+      const { warehouse, shirt, alerts, fired } = await watched(20);
+      const [event] = await events('inventory.adjusted.v1', () => setStock(shirt, warehouse.id, shirt.red, 0));
+      expect(event).toMatchObject({ before: 0, after: 0, cumulativeBefore: 20 });
+      await alerts.handleAdjusted(event as never);
+      expect(fired).toHaveBeenCalledTimes(1);
+      const [next] = await events('inventory.adjusted.v1', () => setStock(shirt, warehouse.id, shirt.blue, 2));
+      await alerts.handleAdjusted(next as never);
+      expect(fired).toHaveBeenCalledTimes(1);
+    });
+
+    it('checks the shared quantity on the way back', async () => {
+      const { warehouse, shirt, alerts, fired } = await watched(20);
+      await setStock(shirt, warehouse.id, shirt.red, 9);
+      const [event] = await events('inventory.product_stock_shared.v1', () => share(shirt, [{ warehouseId: warehouse.id, onHand: 3 }]));
+      expect(event).toMatchObject({ cumulativeBefore: 9 });
+      await alerts.handleProductStockShared(event as never);
+      expect(fired).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -595,21 +863,75 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
     });
   });
 
-  it('the upgrade keeps every product with a variant row per variant, and shares the others', async () => {
-    const { warehouse, shirt } = await shelf(5);
-    const { shirt: counted } = await shelf(5);
-    const ghost = randomUUID();
-    await sql(
-      `insert into stock_levels (id, product_id, variant_id, warehouse_id, on_hand, reserved, created_at, updated_at)
-       values (gen_random_uuid(), ?, ?, ?, 0, 1, now(), now()), (gen_random_uuid(), ?, ?, ?, 4, 0, now(), now())`,
-      [counted.id, counted.red, warehouse.id, counted.id, ghost, warehouse.id],
-    );
-    const migration = new Migration20261227T170500InventorySharedVariantStock(h.orm.em.getDriver() as never, {} as never);
-    await migration.up();
-    for (const query of migration.getQueries()) await sql(String(query));
+  describe('the upgrade', () => {
+    const upgrade = async (): Promise<string[]> => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const migration = new Migration20261227T170500InventorySharedVariantStock(h.orm.em.getDriver() as never, {} as never);
+      await migration.up();
+      for (const query of migration.getQueries()) await sql(String(query));
+      const printed = warn.mock.calls.map(([line]) => String(line));
+      warn.mockRestore();
+      return printed;
+    };
+    /** A variant row as an earlier release stored it, `minutes` ago. */
+    const oldRow = (shirt: Shirt, variantId: string, warehouseId: string, onHand: number, minutes: number) =>
+      sql(
+        `insert into stock_levels (id, product_id, variant_id, warehouse_id, on_hand, reserved, created_at, updated_at)
+         values (gen_random_uuid(), ?, ?, ?, ?, 0, now() - ? * interval '1 minute', now())`,
+        [shirt.id, variantId, warehouseId, onHand, minutes],
+      );
+    /** A product with a backorder of red made `minutes` ago, which opened the row of red. */
+    async function backordered(minutes: number): Promise<{ warehouse: { id: string }; shirt: Shirt }> {
+      const { warehouse, shirt } = await shelf(5);
+      await order(shirt, [{ variantId: shirt.red, quantity: 1 }]);
+      await sql(
+        `update stock_allocations set stock_level_id = null, variant_id = null, created_at = now() - ? * interval '1 minute'
+          where order_item_id in (select id from order_items where product_id = ?)`,
+        [minutes, shirt.id],
+      );
+      await oldRow(shirt, shirt.red, warehouse.id, 0, minutes);
+      return { warehouse, shirt };
+    }
+    const modeOf = async (shirt: Shirt): Promise<string> => (await roster(shirt)).stockMode;
 
-    expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 5, stockMode: 'shared' });
-    // The row of the variant that no longer exists counts nowhere.
-    expect(await roster(counted)).toMatchObject({ cumulativeOnHand: 0, stockMode: 'per_variant' });
+    it('shares a product whose variant rows were all made by reservations, and keeps every other', async () => {
+      const plain = await shelf(5);
+      const reserved = await backordered(10);
+      // The quantity of the product itself was changed since; that entry names no variant either.
+      await setStock(reserved.shirt, reserved.warehouse.id, null, 6);
+      const oneCounted = await backordered(10);
+      await oldRow(oneCounted.shirt, oneCounted.shirt.blue, oneCounted.warehouse.id, 0, 20);
+      const written = await backordered(10);
+      await sql(
+        `insert into audit_log_entries (id, action, object_type, object_id, state_after, acted_at)
+         values (gen_random_uuid(), 'stock_level.adjust', 'stock_level', ?, '{"onHand": 0}', now())`,
+        [`${written.shirt.id}:${written.warehouse.id}`],
+      );
+      const later = await shelf(5);
+      await oldRow(later.shirt, later.shirt.red, later.warehouse.id, 0, 60);
+      const deletedOnly = await shelf(5);
+      await oldRow(deletedOnly.shirt, randomUUID(), deletedOnly.warehouse.id, 4, 60);
+
+      const printed = await upgrade();
+      expect(await modeOf(plain.shirt)).toBe('shared');
+      expect(await roster(reserved.shirt)).toMatchObject({ stockMode: 'shared', cumulativeOnHand: 6 });
+      expect(await modeOf(oneCounted.shirt)).toBe('per_variant');
+      expect(await modeOf(written.shirt)).toBe('per_variant');
+      expect(await modeOf(later.shirt)).toBe('per_variant');
+      // Somebody counted its variants, although they are gone; their quantity counts nowhere.
+      expect(await roster(deletedOnly.shirt)).toMatchObject({ stockMode: 'per_variant', cumulativeOnHand: 0 });
+      expect(printed).toEqual([expect.stringMatching(/^\[inventory\] \d+ product\(s\) count stock per variant/)]);
+    });
+
+    it('keeps a product per variant when a stock file wrote to the warehouse since', async () => {
+      const { warehouse, shirt } = await backordered(10);
+      await sql(
+        `insert into audit_log_entries (id, action, object_type, object_id, state_after, acted_at)
+         values (gen_random_uuid(), 'inventory.stock_levels.import', 'stock_level', ?, ?::jsonb, now())`,
+        [randomUUID(), JSON.stringify({ rows: 1, warehouseIds: [warehouse.id] })],
+      );
+      await upgrade();
+      expect(await modeOf(shirt)).toBe('per_variant');
+    });
   });
 });

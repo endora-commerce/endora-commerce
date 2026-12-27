@@ -12,7 +12,7 @@ import type { VisibilityPredicate } from '@endora-commerce/contracts';
 import { NO_PRODUCT_PREDICATE, clauseSql } from './admin-product-visibility.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { INVENTORY_SETTING_CODES } from '../../manifest.js';
-import { countedRows, perVariantProducts, productStockMode } from './stock-scope.js';
+import { countedOnHand, countedRows, perVariantProducts, productStockMode } from './stock-scope.js';
 
 /**
  * Feature 047 — sending via the admin-editable templates: `transactional_emails`'
@@ -90,6 +90,8 @@ export interface AdjustedPayload {
   after: number;
   /** The stock synchronisation that made the change, when one did. */
   syncId?: string;
+  /** The product's total before, on the write that made it count stock per variant (issue #3558). */
+  cumulativeBefore?: number;
 }
 
 /** One alert, in both the forms it can be sent in. */
@@ -205,10 +207,20 @@ export class LowStockAlertService {
       [product.id],
     )) as Array<{ on_hand: string | null }>;
     const cumulativeAfter = Number(sumRows[0]?.on_hand ?? 0);
-    const cumulativeBefore = cumulativeAfter - (payload.after - payload.before);
+    const cumulativeBefore = payload.cumulativeBefore ?? cumulativeAfter - (payload.after - payload.before);
 
     if (cumulativeBefore > threshold && cumulativeAfter <= threshold) {
       await this.fireEmail(product, cumulativeAfter, threshold);
+    }
+  }
+
+  /** `inventory.product_stock_shared.v1` — the quantity an operator gave may be below the variants' total. */
+  async handleProductStockShared(payload: { productId: string; cumulativeBefore: number }): Promise<void> {
+    const product = await this.catalogProducts.findById(payload.productId);
+    if (!product || !product.manageStock || product.lowStockThreshold === null) return;
+    const after = await countedOnHand(this.emFactory(), product.id);
+    if (payload.cumulativeBefore > product.lowStockThreshold && after <= product.lowStockThreshold) {
+      await this.fireEmail(product, after, product.lowStockThreshold);
     }
   }
 

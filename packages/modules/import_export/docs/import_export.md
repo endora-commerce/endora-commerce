@@ -64,7 +64,7 @@ The import runs inside one transaction. If any single row fails validation, the 
 rolls back and the response lists the errors by row number, the header line being row 1, which
 matches what spreadsheet apps display. This makes re-uploads after a fix deterministic.
 
-The `stock` file is the exception: every row that can be stored is stored, in one transaction, and the
+The `stock` file is the exception: every row that can be stored is stored, a large file in parts, and the
 response lists the others by row number, so one bad line does not hold up a stock update.
 
 After an import the screen says which of these happened: the file was imported, it was imported

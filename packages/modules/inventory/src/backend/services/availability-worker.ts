@@ -19,6 +19,8 @@ export interface AdjustedPayload {
   variantId: string | null;
   before: number;
   after: number;
+  /** The product's total before, on the write that made it count stock per variant (issue #3558). */
+  cumulativeBefore?: number;
 }
 
 /**
@@ -196,6 +198,7 @@ export class AvailabilityWorker {
         [payload.productId, ...(variantId ? [variantId] : [])],
       )) as Array<{ on_hand: string | null }>;
       const cumulativeAfter = Number(sumRows[0]?.on_hand ?? 0);
+      if (variantId === null && payload.cumulativeBefore !== undefined) return cumulativeAfter > 0 && payload.cumulativeBefore <= 0;
       return cumulativeAfter > 0 && cumulativeAfter - (payload.after - payload.before) <= 0;
     };
     if (!perVariant) {

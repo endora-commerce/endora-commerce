@@ -4,10 +4,10 @@ import { Migration } from '@mikro-orm/migrations';
  * Whose stock a variant uses — issue #3558.
  *
  * `inventory_per_variant_products` names the products that count stock per variant; a product
- * without a row shares its own stock among its variants. A product that has any variant row in
- * `stock_levels` today is counted per variant today, so it is entered here and nothing new becomes
- * sellable by the upgrade. That includes a row that only a reservation created: nothing recorded
- * tells it from one an operator set to 0. No foreign key: `product_id` is `catalog`'s, as it is in
+ * without a row shares its own stock among its variants. A product that has a variant row in
+ * `stock_levels` today is counted per variant today, so it is entered here, unless **every** such
+ * row was made by a reservation ({@link MADE_BY_A_RESERVATION}): nobody ever counted its variants.
+ * Any doubt keeps it per variant. No foreign key: `product_id` is `catalog`'s, as it is in
  * `stock_levels`.
  *
  * `stock_allocations.stock_level_id` is the row the pieces were reserved on. It stays null on the
@@ -18,8 +18,51 @@ import { Migration } from '@mikro-orm/migrations';
  * of the variants deleted so far are marked here; `catalog` is a declared dependency, and its table
  * is only read.
  */
+
+/**
+ * Proof that a backorder opened the variant row `sl`, and that nobody wrote a quantity for it:
+ *
+ * - its quantity is 0;
+ * - a reservation of an order line with the same product, variant and warehouse was created with it;
+ * - no adjustment since then can have been of this row. Entries before this release name the product
+ *   and the warehouse but no variant, so one that wrote 0 there may have been. One that wrote more
+ *   was of the product: had it been of this row, a later one wrote the 0 it has now;
+ * - no stock file since then wrote to the warehouse; its entry names no rows.
+ */
+const MADE_BY_A_RESERVATION = `
+  sl."on_hand" = 0
+  and exists (
+    select 1 from "stock_allocations" a join "order_items" oi on oi."id" = a."order_item_id"
+     where oi."product_id" = sl."product_id" and oi."variant_id" = sl."variant_id" and a."warehouse_id" = sl."warehouse_id"
+       and a."created_at" between sl."created_at" - interval '2 seconds' and sl."created_at" + interval '2 seconds')
+  and not exists (
+    select 1 from "audit_log_entries" e
+     where e."action" = 'stock_level.adjust' and e."object_id" = sl."product_id" || ':' || sl."warehouse_id"
+       and e."acted_at" >= sl."created_at" - interval '2 seconds'
+       and coalesce(e."state_after"::jsonb->>'onHand', '0') = '0')
+  and not exists (
+    select 1 from "audit_log_entries" e
+     where e."action" = 'inventory.stock_levels.import' and e."acted_at" >= sl."created_at" - interval '2 seconds'
+       and (e."state_after"::jsonb->'warehouseIds' is null
+            or e."state_after"::jsonb->'warehouseIds' @> to_jsonb(sl."warehouse_id"::text)))`;
+
+/** The products that count stock per variant from this release on. */
+const PER_VARIANT = `
+  select distinct sl."product_id" from "stock_levels" sl
+   where sl."variant_id" is not null and not (${MADE_BY_A_RESERVATION})`;
+
 export class Migration20261227T170500InventorySharedVariantStock extends Migration {
   override async up(): Promise<void> {
+    const [left] = (await this.execute(`
+      select count(distinct own."product_id")::int as "n" from "stock_levels" own
+       where own."variant_id" is null and own."on_hand" > 0 and own."product_id" in (${PER_VARIANT});`)) as Array<{ n: number }>;
+    if (left && left.n > 0) {
+      console.warn(
+        `[inventory] ${left.n} product(s) count stock per variant and have a quantity of their own, which is no ` +
+          'longer for sale. The upgrade note of this release has the query that lists them and says what to do.',
+      );
+    }
+
     this.addSql(`
       create table if not exists "inventory_per_variant_products" (
         "product_id" uuid not null,
@@ -29,7 +72,7 @@ export class Migration20261227T170500InventorySharedVariantStock extends Migrati
     `);
     this.addSql(`
       insert into "inventory_per_variant_products" ("product_id")
-      select distinct "product_id" from "stock_levels" where "variant_id" is not null
+      ${PER_VARIANT}
       on conflict do nothing;
     `);
 

@@ -143,12 +143,12 @@ a production access log or the deployment owner confirms nothing calls it.
 
 ## Stock of a product with variants {#variant-stock}
 
-A product's variants either **share** the product's stock or **each have their own**. It is one rule per product, over all warehouses, and it is asked in one place (`services/stock-scope.ts`) by the order placement, the reservation and its release, the product page, listings, feeds, the "in stock" filter, the alerts, quotes and the admin.
+A product's variants either **share** the product's stock or **each have their own**. It is one rule per product, over all warehouses, and it is asked in one place (`services/stock-scope.ts`) by the order placement, the reservation and its release, the product page, listings, feeds, the "in stock" filter, the alerts and the admin.
 
 - **Shared**, the default. The quantity set for the product serves every variant. Two variants in one order draw on the same pieces: 3 red and 3 blue are refused when 5 are left.
-- **Per variant.** Each variant uses only its own quantity. A variant without one is out of stock, and the quantity set for the product itself counts nowhere.
+- **Per variant.** Each variant uses only its own quantity. A variant without one is out of stock, and the quantity set for the product itself counts nowhere. An order line without a variant, or with a deleted one, finds nothing in stock.
 
-**What changes it.** The first quantity somebody writes for one variant of the product, 0 included, makes the product count per variant, in every warehouse. That is `PUT /api/v1/admin/inventory/levels` with a `variantId`, or a stock file (*Import / Export*) with a `variant_id`; the file's report names each product it did this to. Give every variant its quantity in the same go. A reservation or a backorder never changes it, and neither does deleting a variant: a deleted variant's quantity stops counting, and the product goes on counting per variant. A `variantId` that is not one of the product's variants is refused.
+**What changes it.** The first quantity somebody writes for one variant of the product, 0 included, makes the product count per variant, in every warehouse. That is `PUT /api/v1/admin/inventory/levels` with a `variantId`, or a stock file (*Import / Export*) with a `variant_id`; the file's report names each product it did this to. A file stores such products a few at a time, each with all its rows, so orders go on beside a large one. If the database fails part-way, what is stored stays, the report names every row that is not, and the same file can be sent again: a quantity that is stored already changes nothing. Give every variant its quantity in the same go. A reservation or a backorder never changes it, and neither does deleting a variant: a deleted variant's quantity stops counting, and the product goes on counting per variant. A `variantId` that is not one of the product's variants is refused.
 
 **Open orders.** When a product begins to count per variant, the open reservations move to the variants they were made for. A variant can then have more reserved than it has in stock. That is the true state: it is shown as it is, and the variant is not for sale until its stock covers the reservations. An order line without a variant stays reserved on the product. A cancellation gives the pieces back where they are reserved at that time.
 
@@ -158,7 +158,9 @@ A product's variants either **share** the product's stock or **each have their o
 { "levels": [{ "warehouseId": "00000000-0000-4000-8000-00000000d017", "onHand": 12 }] }
 ```
 
-The quantity stored on the product counted nowhere in the meantime and may be long out of date, so it is never put back on sale by itself: a warehouse left out gets 0, and the answer names those warehouses in `zeroedWarehouses`. The variants' quantities are set to 0. Open reservations stay where they are and are taken off the shared quantity. The audit entry `stock_level.share_product_stock` keeps every quantity as it was before.
+The quantity stored on the product counted nowhere in the meantime and may be long out of date, so it is never put back on sale by itself: a warehouse left out gets 0, and the answer names those warehouses in `zeroedWarehouses`. The variants' quantities are set to 0. Open reservations stay where they are and are taken off the shared quantity. The audit entry `stock_level.share_product_stock` keeps every quantity as it was before. A variant's quantity written at the same moment is either set to 0 with the others or makes the product count per variant again; it is never left where it does not count.
+
+**Alerts.** Both changes compare the total of the product before and after with its low-stock threshold.
 
 The *Inventory* tab of the product editor shows the totals of the variants for such a product and does not take a quantity there. The [stock synchronisation](#stock-synchronisation-from-an-erp) writes the product's own quantity only, so use it for products with shared stock.
 

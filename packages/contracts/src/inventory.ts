@@ -764,9 +764,13 @@ export interface StockLevelImportRow {
 /**
  * Container name: `inventoryStockImportPort`. Owner: `inventory`.
  *
- * Every row that can be stored is, in one transaction with one audit row; `errors` names the
- * others by their index in `rows` (issue #3558). Before that one bad row refused the whole call,
- * so a caller that read `errors` as "nothing was stored" has to read `imported`. With `inventory` off the call answers 503
+ * **`errors` no longer means that nothing was stored** (issue #3558): every row that can be stored
+ * is, and `errors` names the others by their index in `rows`. A caller reads `imported`. The rows of
+ * products without a variant row in the call are one transaction with one audit entry; the products
+ * with one follow in small transactions with an entry each, so that no order waits for the whole
+ * call. A product's rows are never split. When the store fails part-way, what is stored stays and
+ * `errors` names every row that is not; a call that throws stored nothing. Sending the same rows
+ * again is safe either way: quantities are absolute, and an equal one changes nothing. With `inventory` off the call answers 503
  * `MODULE_DISABLED`; the caller is expected to decide presence before offering
  * the surface at all.
  */

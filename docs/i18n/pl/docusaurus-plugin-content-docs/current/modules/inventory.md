@@ -136,12 +136,12 @@ gdy logi dostępu z produkcji albo właściciel wdrożenia potwierdzą, że nic 
 
 ## Stan produktu z wariantami {#variant-stock}
 
-Warianty produktu albo **dzielą** stan produktu, albo **każdy ma własny**. To jedna reguła na produkt, wspólna dla wszystkich magazynów, sprawdzana w jednym miejscu (`services/stock-scope.ts`) przez składanie zamówienia, rezerwację i jej zwolnienie, stronę produktu, listy, feedy, filtr „dostępne”, powiadomienia, wyceny i panel.
+Warianty produktu albo **dzielą** stan produktu, albo **każdy ma własny**. To jedna reguła na produkt, wspólna dla wszystkich magazynów, sprawdzana w jednym miejscu (`services/stock-scope.ts`) przez składanie zamówienia, rezerwację i jej zwolnienie, stronę produktu, listy, feedy, filtr „dostępne”, powiadomienia i panel.
 
 - **Stan wspólny**, domyślnie. Ilość ustawiona dla produktu służy wszystkim wariantom. Dwa warianty w jednym zamówieniu korzystają z tych samych sztuk: 3 czerwone i 3 niebieskie zostaną odrzucone, gdy zostało 5.
-- **Stan osobny dla każdego wariantu.** Każdy wariant korzysta tylko z własnej ilości. Wariant bez ilości jest niedostępny, a ilość ustawiona dla samego produktu nigdzie się nie liczy.
+- **Stan osobny dla każdego wariantu.** Każdy wariant korzysta tylko z własnej ilości. Wariant bez ilości jest niedostępny, a ilość ustawiona dla samego produktu nigdzie się nie liczy. Pozycja zamówienia bez wariantu albo z usuniętym wariantem nie znajduje żadnego stanu.
 
-**Co to zmienia.** Pierwsza ilość zapisana dla jednego wariantu produktu, także 0, sprawia, że produkt liczy stan osobno dla każdego wariantu, we wszystkich magazynach. Robi to `PUT /api/v1/admin/inventory/levels` z `variantId` albo plik stanów (*Import / eksport*) z `variant_id`; raport z pliku wymienia każdy taki produkt. Podaj od razu ilości wszystkich wariantów. Rezerwacja ani sprzedaż na zamówienie nigdy tego nie zmienia, usunięcie wariantu też nie: ilość usuniętego wariantu przestaje się liczyć, a produkt nadal liczy stan osobno dla każdego wariantu. `variantId`, które nie jest wariantem tego produktu, jest odrzucane.
+**Co to zmienia.** Pierwsza ilość zapisana dla jednego wariantu produktu, także 0, sprawia, że produkt liczy stan osobno dla każdego wariantu, we wszystkich magazynach. Robi to `PUT /api/v1/admin/inventory/levels` z `variantId` albo plik stanów (*Import / eksport*) z `variant_id`; raport z pliku wymienia każdy taki produkt. Plik zapisuje takie produkty po kilka naraz, każdy ze wszystkimi jego wierszami, więc duży plik nie wstrzymuje zamówień. Gdy baza zawiedzie w trakcie, zapisane wiersze zostają, raport wymienia każdy niezapisany, a ten sam plik można wysłać jeszcze raz: ilość już zapisana niczego nie zmienia. Podaj od razu ilości wszystkich wariantów. Rezerwacja ani sprzedaż na zamówienie nigdy tego nie zmienia, usunięcie wariantu też nie: ilość usuniętego wariantu przestaje się liczyć, a produkt nadal liczy stan osobno dla każdego wariantu. `variantId`, które nie jest wariantem tego produktu, jest odrzucane.
 
 **Otwarte zamówienia.** Gdy produkt zaczyna liczyć stan osobno, otwarte rezerwacje przechodzą na warianty, dla których powstały. Wariant może mieć wtedy więcej rezerwacji niż sztuk. To stan prawdziwy: jest pokazywany bez zmian, a wariantu nie można kupić, dopóki stan nie pokryje rezerwacji. Pozycja zamówienia bez wariantu zostaje zarezerwowana na produkcie. Anulowanie oddaje sztuki tam, gdzie są w tej chwili zarezerwowane.
 
@@ -151,7 +151,9 @@ Warianty produktu albo **dzielą** stan produktu, albo **każdy ma własny**. To
 { "levels": [{ "warehouseId": "00000000-0000-4000-8000-00000000d017", "onHand": 12 }] }
 ```
 
-Ilość zapisana na produkcie nie liczyła się w tym czasie i może być dawno nieaktualna, dlatego nigdy nie wraca do sprzedaży sama: pominięty magazyn dostaje 0, a odpowiedź wymienia takie magazyny w `zeroedWarehouses`. Ilości wariantów są zerowane. Otwarte rezerwacje zostają na swoim miejscu i pomniejszają stan wspólny. Wpis audytu `stock_level.share_product_stock` zachowuje wszystkie ilości sprzed zmiany.
+Ilość zapisana na produkcie nie liczyła się w tym czasie i może być dawno nieaktualna, dlatego nigdy nie wraca do sprzedaży sama: pominięty magazyn dostaje 0, a odpowiedź wymienia takie magazyny w `zeroedWarehouses`. Ilości wariantów są zerowane. Otwarte rezerwacje zostają na swoim miejscu i pomniejszają stan wspólny. Wpis audytu `stock_level.share_product_stock` zachowuje wszystkie ilości sprzed zmiany. Ilość wariantu zapisana w tej samej chwili albo zostaje wyzerowana razem z innymi, albo sprawia, że produkt znowu liczy stan osobno; nigdy nie zostaje tam, gdzie się nie liczy.
+
+**Alerty.** Obie zmiany porównują sumę produktu przed zmianą i po niej z jego progiem niskiego stanu.
 
 Zakładka *Magazyn* w edytorze produktu pokazuje dla takiego produktu sumy wariantów i nie przyjmuje tam ilości. [Synchronizacja stanów](#stock-synchronisation-from-an-erp) zapisuje tylko ilość samego produktu, więc używaj jej dla produktów ze stanem wspólnym.
 

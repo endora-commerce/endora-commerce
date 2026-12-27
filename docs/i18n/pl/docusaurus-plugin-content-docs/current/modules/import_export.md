@@ -65,7 +65,7 @@ jest wycofywana, a odpowiedź podaje błędy według numerów wierszy (wiersz na
 tak jak pokazują je arkusze kalkulacyjne. Dzięki temu ponowne wgranie poprawionego pliku daje
 przewidywalny wynik.
 
-Wyjątkiem jest plik `stock`: każdy wiersz, który da się zapisać, jest zapisywany w jednej transakcji, a
+Wyjątkiem jest plik `stock`: każdy wiersz, który da się zapisać, jest zapisywany, duży plik częściami, a
 odpowiedź wymienia pozostałe po numerach wierszy, więc jeden błędny wiersz nie wstrzymuje aktualizacji stanów.
 
 Po imporcie ekran mówi, co się stało: plik zaimportowano, zaimportowano go z ostrzeżeniami,

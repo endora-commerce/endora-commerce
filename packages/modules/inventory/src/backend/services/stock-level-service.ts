@@ -33,7 +33,7 @@ import {
   resolveDisplayBand,
   type DisplayBand,
 } from './display-band-resolver.js';
-import { countedRows, perVariantProducts, type ProductStockMode } from './stock-scope.js';
+import { countedRows, perVariantProducts, withStableStockMode, type ProductStockMode } from './stock-scope.js';
 
 export interface PerWarehouseStockRow {
   warehouseId: string;
@@ -520,14 +520,16 @@ export class StockLevelService {
       throw new HttpError(422, 'VALIDATION_FAILED', 'The product has no such variant.');
     }
 
-    const change = await this.commandBus.run(
-      makeAdjustStockLevelCommand({
-        productId: input.productId,
-        productSku: product.sku,
-        warehouseId: input.warehouseId,
-        variantId: input.variantId ?? null,
-        onHand: input.onHand,
-      }),
+    const change = await withStableStockMode(() =>
+      this.commandBus.run(
+        makeAdjustStockLevelCommand({
+          productId: input.productId,
+          productSku: product.sku,
+          warehouseId: input.warehouseId,
+          variantId: input.variantId ?? null,
+          onHand: input.onHand,
+        }),
+      ),
     );
     return {
       before: change.before,
