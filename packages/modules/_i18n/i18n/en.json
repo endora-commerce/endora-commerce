@@ -1287,6 +1287,7 @@
   "legacyMethods.fields.cost": "Cost",
   "legacyMethods.fields.currency": "Currency",
   "legacyMethods.fields.currencyRequired": "Select a currency",
+  "legacyMethods.fields.currencyUnavailable": "{currency} is saved but is not in the active currency list. Select an active currency or set the surcharge to zero to save.",
   "legacyMethods.fields.kind": "Kind",
   "legacyMethods.fields.status": "Status",
   "legacyMethods.fields.statusOnFailure": "Order status — payment failed",

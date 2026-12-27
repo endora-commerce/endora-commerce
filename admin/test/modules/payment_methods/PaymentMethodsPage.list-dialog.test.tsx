@@ -174,18 +174,70 @@ describe('payment methods — independent currency options (#2467)', () => {
     expect(upsert).toHaveBeenCalledWith('paid_probe', expect.objectContaining({ additionalPrice: 10, currency: 'EUR' }));
   });
 
-  it('does not allow a stored denomination absent from the current options to be resubmitted', async () => {
+  it.each([
+    ['en', 'Edit', 'Currency', 'Save', 'USD is saved but is not in the active currency list. Select an active currency or set the surcharge to zero to save.'],
+    ['pl', 'Edytuj', 'Waluta', 'Zapisz', 'USD jest zapisana, ale nie ma jej na liście aktywnych walut. Wybierz aktywną walutę lub ustaw dopłatę na zero, aby zapisać.'],
+  ] as const)('shows the stored unavailable currency and explains how to save (%s)', async (language, edit, field, save, guidance) => {
     list.mockResolvedValue([{ ...row('transfer'), additionalPrice: 10, currency: 'USD' }]);
+    await mount(undefined, language);
+    await screen.findByText('transfer');
+    await userEvent.click(within(rowOf('transfer')).getByRole('button', {
+      name: language === 'pl' ? 'Akcje dla transfer' : 'Actions for transfer',
+    }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: edit }));
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByRole('option', { name: 'EUR' });
+    const select = within(dialog).getByRole('combobox', { name: field });
+    expect(select).toHaveValue('USD');
+    expect(within(select).getByRole('option', { name: 'USD' })).toBeDisabled();
+    const note = within(dialog).getByText(guidance);
+    expect(select).toHaveAttribute('aria-describedby', note.id);
+    expect(within(dialog).getByRole('button', { name: save })).toBeDisabled();
+    fireEvent.submit(dialog.querySelector('form')!);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('keeps the stored code visible while currency options load and permits an active replacement', async () => {
+    let resolveOptions!: (options: Array<{ code: string }>) => void;
+    currencies.mockReturnValue(new Promise((resolve) => { resolveOptions = resolve; }));
+    list.mockResolvedValue([{ ...row('transfer'), additionalPrice: 10, currency: 'USD' }]);
+    const user = userEvent.setup();
     await mount();
     await screen.findByText('transfer');
     await openRowMenu('transfer');
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
     const dialog = screen.getByRole('dialog');
+    const select = within(dialog).getByRole('combobox', { name: 'Currency' });
+    expect(select).toHaveValue('USD');
+    expect(select).toBeDisabled();
+    resolveOptions([{ code: 'PLN' }, { code: 'EUR' }]);
     await within(dialog).findByRole('option', { name: 'EUR' });
-    expect(within(dialog).getByRole('combobox', { name: /currency/i })).toHaveValue('');
-    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
-    fireEvent.submit(dialog.querySelector('form')!);
-    expect(upsert).not.toHaveBeenCalled();
+    await user.selectOptions(select, 'EUR');
+    expect(within(dialog).queryByText(/USD is saved/)).toBeNull();
+    await user.type(within(dialog).getByLabelText('Name — English (United States)'), ' revised');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(upsert).toHaveBeenCalledWith('transfer', expect.objectContaining({
+      name: { 'en-US': 'Method transfer revised' }, additionalPrice: 10, currency: 'EUR',
+    }));
+  });
+
+  it('lets the operator save a name edit after clearing the unavailable surcharge', async () => {
+    list.mockResolvedValue([{ ...row('transfer'), additionalPrice: 10, currency: 'USD' }]);
+    const user = userEvent.setup();
+    await mount();
+    await screen.findByText('transfer');
+    await openRowMenu('transfer');
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByText(/USD is saved/);
+    await user.type(await within(dialog).findByLabelText('Name — English (United States)'), ' revised');
+    await user.clear(within(dialog).getByLabelText('Additional price'));
+    await user.type(within(dialog).getByLabelText('Additional price'), '0');
+    expect(within(dialog).queryByRole('combobox', { name: 'Currency' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(upsert).toHaveBeenCalledWith('transfer', expect.objectContaining({
+      name: { 'en-US': 'Method transfer revised' }, additionalPrice: 0, currency: null,
+    }));
   });
 });
 
@@ -223,6 +275,22 @@ describe('payment methods — the list comes first (SALES-18)', () => {
     await openRowMenu('transfer');
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
     expect(within(screen.getByRole('dialog')).getByRole('combobox', { name: /currency/i })).toHaveValue('EUR');
+  });
+
+  it('saves a name-only edit with an active surcharge currency unchanged', async () => {
+    const user = userEvent.setup();
+    list.mockResolvedValue([{ ...row('transfer'), additionalPrice: 10, currency: 'EUR' }]);
+    await mount();
+    await screen.findByText('transfer');
+    await openRowMenu('transfer');
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const dialog = screen.getByRole('dialog');
+    await within(dialog).findByRole('option', { name: 'EUR' });
+    await user.type(await within(dialog).findByLabelText('Name — English (United States)'), ' revised');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(upsert).toHaveBeenCalledWith('transfer', expect.objectContaining({
+      name: { 'en-US': 'Method transfer revised' }, additionalPrice: 10, currency: 'EUR',
+    }));
   });
 
   it('clears a paid method currency when the operator changes its surcharge to zero (#2467)', async () => {

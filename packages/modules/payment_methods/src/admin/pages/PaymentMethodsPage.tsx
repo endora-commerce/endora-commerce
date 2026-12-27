@@ -489,6 +489,7 @@ function UpsertDialog({
   const t = useTranslation('core');
   const formId = useId();
   const errorId = `${formId}-error`;
+  const currencyNoteId = `${formId}-currency-note`;
   const isEdit = initial !== null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -519,6 +520,10 @@ function UpsertDialog({
   const paid = amount > 0;
   const currencyAvailable = currencies.kind === 'ready' && currencies.options.some(({ code }) => code === currency);
   const currencyBlocked = paid && !currencyAvailable;
+  // The options endpoint exposes active currencies only; the list still carries
+  // the stored denomination. Show it without making it an eligible choice.
+  const storedCurrencyUnavailable = paid && currencies.kind === 'ready' &&
+    initial?.currency === currency && !currencyAvailable;
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
@@ -669,14 +674,23 @@ function UpsertDialog({
                 id="pmcurrency"
                 required
                 disabled={currencies.kind !== 'ready'}
-                value={currencyAvailable ? currency : ''}
+                value={currency}
+                aria-describedby={storedCurrencyUnavailable ? currencyNoteId : undefined}
                 onChange={(e): void => setCurrency(e.target.value)}
               >
                 <option value="">{t('legacyMethods.fields.currencyRequired')}</option>
+                {initial?.currency && currency === initial.currency && !currencyAvailable ? (
+                  <option value={initial.currency} disabled>{initial.currency}</option>
+                ) : null}
                 {currencies.kind === 'ready' && currencies.options.map(({ code }) => (
                   <option key={code} value={code}>{code}</option>
                 ))}
               </Select>
+              {storedCurrencyUnavailable ? (
+                <p id={currencyNoteId} className="text-sm text-muted-foreground">
+                  {t('legacyMethods.fields.currencyUnavailable', { currency })}
+                </p>
+              ) : null}
               {currencies.kind === 'loading' ? <p role="status">{t('common.state.loading')}</p> : null}
               {currencies.kind === 'error' ? (
                 <Alert variant="destructive">
