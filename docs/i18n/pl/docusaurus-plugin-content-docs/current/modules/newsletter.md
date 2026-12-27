@@ -65,7 +65,8 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   też, gdy filtr kanału jest wyłączony, że kampania trafi do subskrybentów wszystkich kanałów.
   Kampanii, której filtrów nikt nie spełnia, nie można wysłać ani zaplanować. Tak samo kampanii z filtrem
   kanału, który usunięto lub wyłączono; jeśli stanie się to po zaplanowaniu, nic nie zostanie wysłane,
-  kampania skończy ze statusem **Nieudana**, a jej strona poda powód. Tuż przed każdym e-mailem filtry
+  kampania skończy ze statusem **Nieudana**, a jej strona poda powód. Gdy o swojej godzinie nikt już nie spełnia
+  filtrów, kampania kończy jako **Wysłana** bez żadnego e-maila, a jej strona o tym mówi. Tuż przed każdym e-mailem filtry
   są sprawdzane jeszcze raz. Automatyzacje nie mają takich filtrów.
 - **Automatyzacja** — liniowa sekwencja kroków `send` / `wait N days`, uruchamiana dla odbiorców
   all / tag / tag-list. Kroki wysyłki korzystają z tego samego edytora e-maili. Model kroków

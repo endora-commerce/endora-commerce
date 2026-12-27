@@ -154,6 +154,7 @@ describe('CampaignEditor — audience filters', () => {
     ['failed', 'channel_unavailable', en['campaign.failure.channel_unavailable']],
     ['failed', 'too_late', en['campaign.failure.too_late']],
     ['failed', null, en['campaign.failure.unknown']],
+    ['sent', 'audience_empty', en['campaign.failure.audience_empty']],
     ['partially_failed', null, en['campaign.failure.partial']],
   ] as const)('says why a campaign is %s (%s)', async (status, failureReason, sentence) => {
     await open(detail({ status, failureReason, audienceEstimate: null, audienceLeftOut: null }));

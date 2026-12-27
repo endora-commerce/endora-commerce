@@ -526,6 +526,7 @@
   "campaign.send.filter.language": "{audience}, whose language is {language}",
   "campaign.failure.channel_unavailable": "This campaign was not sent: its sales channel was deleted or switched off before it was due.",
   "campaign.failure.too_late": "This campaign was not sent, or not to everybody: it could not be queued within 24 hours of its time.",
+  "campaign.failure.audience_empty": "No e-mail was sent: when this campaign was due, no active subscriber matched its audience and filters.",
   "campaign.failure.unknown": "This campaign failed: none of its e-mails could be sent.",
   "campaign.failure.partial": "Some e-mails of this campaign could not be sent.",
   "campaign.failure.stats": "See the statistics"

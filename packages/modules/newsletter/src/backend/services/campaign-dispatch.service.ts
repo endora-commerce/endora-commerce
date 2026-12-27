@@ -142,7 +142,17 @@ export class NewsletterCampaignDispatchService {
       em.getTransactionContext(),
     )) as Array<{ id: string }>;
     // An audience of nobody has no last send record to settle it.
-    if (waiting.length === 0) await this.settleCampaign(em, campaign.id);
+    if (waiting.length === 0) {
+      await em.getConnection().execute(
+        `update newsletter_campaigns c set failure_reason = 'audience_empty'
+          where c.id = ? and c.status = 'sending'
+            and not exists (select 1 from newsletter_send_records r where r.campaign_id = c.id)`,
+        [campaign.id],
+        'run',
+        em.getTransactionContext(),
+      );
+      await this.settleCampaign(em, campaign.id);
+    }
     return waiting.map((row) => row.id);
   }
 

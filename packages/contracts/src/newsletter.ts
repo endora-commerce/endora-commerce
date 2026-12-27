@@ -327,9 +327,10 @@ export type CampaignAudienceLeftOut = z.infer<typeof campaignAudienceLeftOutSche
 /**
  * Why a campaign was not sent, or not to everybody, apart from failures of
  * single e-mails: its sales channel was deleted or switched off by the time it
- * was due, or it could not be queued within a day of it.
+ * was due, or it could not be queued within a day of it. A campaign that found
+ * nobody in its audience by then ends `sent`, and carries `audience_empty`.
  */
-export const campaignFailureReasonSchema = z.enum(['channel_unavailable', 'too_late']);
+export const campaignFailureReasonSchema = z.enum(['channel_unavailable', 'too_late', 'audience_empty']);
 export type CampaignFailureReason = z.infer<typeof campaignFailureReasonSchema>;
 
 export const campaignDetailSchema = campaignSummarySchema.extend({

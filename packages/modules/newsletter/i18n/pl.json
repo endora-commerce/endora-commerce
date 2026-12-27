@@ -526,6 +526,7 @@
   "campaign.send.filter.language": "{audience}, których język to {language}",
   "campaign.failure.channel_unavailable": "Ta kampania nie została wysłana: jej kanał sprzedaży został usunięty lub wyłączony, zanim nadeszła jej pora.",
   "campaign.failure.too_late": "Ta kampania nie została wysłana albo nie trafiła do wszystkich: nie udało się dodać jej do kolejki w ciągu 24 godzin od jej pory.",
+  "campaign.failure.audience_empty": "Nie wysłano żadnego e-maila: gdy nadeszła pora tej kampanii, żaden aktywny subskrybent nie pasował do jej odbiorców i filtrów.",
   "campaign.failure.unknown": "Ta kampania się nie udała: nie dało się wysłać żadnego z jej e-maili.",
   "campaign.failure.partial": "Części e-maili tej kampanii nie dało się wysłać.",
   "campaign.failure.stats": "Zobacz statystyki"

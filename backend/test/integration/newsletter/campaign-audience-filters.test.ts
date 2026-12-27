@@ -248,6 +248,17 @@ describe('newsletter — the audience filters of a campaign', () => {
       expect((await read(byLanguage.id)).status).toBe('draft');
     });
 
+    it('says so when nobody passes any more by the time the campaign is due', async () => {
+      const reader = await person('in', { consents: [here] });
+      const campaign = await draft({ salesChannelId: here, audienceByChannel: true });
+      await db.em().nativeUpdate(NewsletterCampaign, { id: campaign.id }, { status: 'scheduled' });
+      await db.em().nativeUpdate(NewsletterSubscriberConsent, { subscriberId: reader }, { withdrawnAt: new Date() });
+      expect(await dispatch.planCampaign(campaign.id)).toEqual([]);
+      db.em().clear();
+      expect(await campaigns.get(campaign.id)).toMatchObject({ status: 'sent', failureReason: 'audience_empty' });
+      expect(provider.sent).toHaveLength(0);
+    });
+
     it('asks the filters again before each e-mail', async () => {
       const stays = await person('stays', { consents: [here], language: 'pl-PL' });
       const leaves = await person('leaves', { consents: [here], language: 'pl-PL' });

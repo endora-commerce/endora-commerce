@@ -449,6 +449,12 @@ export function CampaignEditor(): React.ReactElement {
           </AlertDescription>
         </Alert>
       ) : null}
+      {campaign?.status === 'sent' && campaign.failureReason === 'audience_empty' ? (
+        <Alert variant="warning">
+          <AlertTriangle className="size-4" aria-hidden="true" />
+          <AlertDescription>{t('campaign.failure.audience_empty')}</AlertDescription>
+        </Alert>
+      ) : null}
       {canWrite && providerConfigured === false && (isNew || (campaign !== null && SENDABLE.has(campaign.status))) ? (
         <Alert variant="warning">
           <AlertTriangle className="size-4" aria-hidden="true" />

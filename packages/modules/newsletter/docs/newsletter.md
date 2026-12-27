@@ -73,7 +73,8 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   A campaign whose filters nobody passes cannot be sent or scheduled. Neither can
   one filtered by a channel that was deleted or is switched off; when that happens
   after it was scheduled, nothing is sent, the campaign ends **Failed**, and its
-  page says why. Right before each e-mail the filters are asked again. Automations
+  page says why. When nobody passes any more at its time, it ends **Sent** without an
+  e-mail, and its page says so. Right before each e-mail the filters are asked again. Automations
   have no such filters.
 - **Automation** — a linear `send` / `wait N days` sequence triggered by
   all/tag/tag-list. Send steps use the same email Page Builder. The step model
