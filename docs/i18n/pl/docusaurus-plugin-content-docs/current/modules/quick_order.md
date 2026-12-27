@@ -187,9 +187,22 @@ sesji.
   zostawia poprzedni podgląd bez zmian.
 - **Budowanie obejmuje najwyżej 200 pozycji.** Gdy podgląd ma więcej niż 200 rozpoznanych pozycji
   (odrzucone wiersze nie są budowane i się nie liczą), sklep informuje o tym nad przyciskami i
-  wyłącza *Dodaj wszystko do koszyka* oraz *Wyślij jako zapytanie ofertowe*, dopóki kupujący nie
-  usunie części pozycji albo nie podzieli pliku. Odmowa `too_many_items` przy budowaniu zostaje jako
-  zabezpieczenie.
+  wyłącza *Wyślij jako zapytanie ofertowe*, dopóki kupujący nie usunie części pozycji albo nie
+  podzieli pliku. Odmowa `too_many_items` przy budowaniu zostaje jako zabezpieczenie.
+- **Powyżej 200 pozycji koszyk buduje się partiami** (zgłoszenie #943). Kupujący, który może
+  budować koszyk, dostaje *Dodaj kolejne pozycje do koszyka (200)* zamiast *Dodaj wszystko do
+  koszyka*, na stronie i na pasku akcji w widoku mobilnym. Partia wysyła pierwsze 200 rozpoznanych
+  pozycji w kolejności podglądu, pomijając pozycje, które mają już werdykt (`notAdded`) z
+  wcześniejszego budowania: ponowne wysłanie tylko powtórzyłoby werdykt. Potem podgląd zawiera
+  pozycje, których partia nie dodała, każdą zachowaną tak jak po każdym częściowym budowaniu
+  (poniżej), a za nimi wszystkie pozycje, których partia nie wysłała. Odrzucone wiersze importu
+  także zostają. Komunikat o stanie, na który przechodzi fokus, podaje, ile pozycji dodano i ile
+  zostało na liście, oraz wymienia każdą pozycję z listy, której koszyk nie przyjął. Gdy zostanie
+  200 pozycji lub mniej, wraca *Dodaj wszystko do koszyka* i buduje resztę. Kupujący, który może
+  tylko wysyłać zapytania ofertowe, widzi komunikat i nie dostaje partii. Ekran *Szybkie zamówienie
+  w imieniu klienta* w panelu administracyjnym działa tak samo: powyżej 200 pozycji *Dodaj kolejne
+  pozycje do koszyka (200)* zastępuje *Zbuduj koszyk*, ekran podaje, ile pozycji zostało, a *Zbuduj
+  zapytanie ofertowe* jest wyłączone z komunikatem.
 - Podgląd wygasa **godzinę po ostatnim zapisie**. Odczyt tego czasu nie wydłuża. Wygasły podgląd
   odczytuje się jako `null`, a sklep prosi kupującego, by ponownie wkleił listę albo przesłał plik.
 - Po budowaniu koszyka, które nie dodało wszystkich pozycji, sklep zachowuje dokładnie te pozycje,

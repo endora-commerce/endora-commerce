@@ -213,9 +213,24 @@ preview need only the session.
   leaves the previous preview as it was.
 - **Building takes at most 200 lines.** When a preview has more than 200
   recognised lines (rejected rows are not built and do not count), the
-  storefront says so above the actions and disables *Add all to cart* and *Send
-  as quote request* until lines are removed or the file is split. The build's
-  own `too_many_items` refusal stays as the guard.
+  storefront says so above the actions and disables *Send as quote request*
+  until lines are removed or the file is split. The build's own
+  `too_many_items` refusal stays as the guard.
+- **Past 200 lines the cart is built in steps** (issue #943). A buyer who may
+  build a cart is offered *Add the next 200 to cart* in place of *Add all to
+  cart*, on the page and in the mobile action bar. A step sends the first 200
+  recognised lines in preview order, leaving out any line that already carries
+  a verdict (`notAdded`) from an earlier build: sending it again would only
+  repeat the verdict. Afterwards the preview holds the lines the step did not
+  add, each kept as after any partial build (below), followed by every line the
+  step did not send. The import's rejected rows stay too. A status, which takes
+  the focus, says how many lines were added and how many are still in the list,
+  and lists every line in the list the cart did not take. Once 200 or fewer
+  lines remain, *Add all to cart* is back and builds the rest. A buyer who may
+  only request quotes sees the notice and no step. The admin *Quick order on
+  behalf* screen works the same way: past 200 lines *Add the next 200 to cart*
+  replaces *Build cart*, the screen says how many lines remain, and *Build quote
+  request* is disabled with a notice.
 - It expires **one hour after its last write**. A read does not extend it. An
   expired preview reads as `null`, and the storefront tells the buyer to paste or
   upload the list again.
