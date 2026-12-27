@@ -14,6 +14,7 @@ import type {
   ReturnDeliveryMethodDto,
   ReturnReasonDto,
   RecordAlternativeConsentRequest,
+  WithdrawalReceivedAtRequest,
   ReturnNotificationHealth,
   ReturnCaseClauseDto,
   CreateReturnCaseClauseRequest,
@@ -134,6 +135,13 @@ export const returnsClient = {
     unwrap(apiClient.post<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/alternative-consent`, body)),
   revokeAlternativeConsent: (id: string): Promise<ReturnCaseDetail> =>
     unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/alternative-consent`)),
+
+  // The deadline to reimburse a consumer's withdrawal (issue #905)
+  setWithdrawalReceivedAt: (id: string, body: WithdrawalReceivedAtRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/withdrawal-received-at`, body)),
+  /** `null` puts the case back into the deadline. */
+  setReimbursementExclusion: (id: string, reason: string | null): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/reimbursement-exclusion`, { reason })),
 
   /**
    * The payment methods a refund can name, so the settlement form offers names

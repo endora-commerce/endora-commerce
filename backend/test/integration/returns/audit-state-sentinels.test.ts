@@ -61,6 +61,8 @@ const EXPECTED_ACTIONS = [
   'return_case.merge_reassign',
   'return_case.debit_note.record',
   'return_case.refund_payout.record',
+  'return_case.withdrawal_received_at.set',
+  'return_case.reimbursement_exclusion.set',
   // The platform-global workflow configuration.
   'return_case_clause.create',
   'return_case_clause.update',
@@ -392,6 +394,10 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const consentGivenAt = new Date().toISOString();
     await ok(admin('POST', `/api/v1/admin/returns/${caseId}/alternative-consent`, { resolution: 'credit', consentGivenAt, note: S.consentNote }));
     await ok(admin('DELETE', `/api/v1/admin/returns/${caseId}/alternative-consent`));
+    // Issue #905 — what an operator states about the deadline to reimburse it: the words stay on the case.
+    const receivedAt = new Date(Date.now() - 86_400_000).toISOString();
+    await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/withdrawal-received-at`, { receivedAt, note: S.consentNote }));
+    await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/reimbursement-exclusion`, { reason: S.consentNote }));
     // Issue #2787 — the refused-parcel mark: a boolean before and after.
     await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/delivery-refused`, { deliveryRefused: true }));
     const detail = dataOf<{ items: Array<{ id: string }> }>(await ok(admin('GET', `/api/v1/admin/returns/${caseId}`)));
@@ -418,6 +424,8 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
       'return_case.alternative_consent.revoke',
       'return_case.create',
       'return_case.delivery_refused.set',
+      'return_case.reimbursement_exclusion.set',
+      'return_case.withdrawal_received_at.set',
     ]);
     expectCaseEntriesClean(entries, [personalId, consumer.id, consumer.email, 47.47]);
     expect(only(entries, 'return_case.delivery_refused.set').stateAfter).toEqual({ deliveryRefused: true });

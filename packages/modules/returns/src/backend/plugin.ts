@@ -34,6 +34,7 @@ import { ReturnSettlementService } from './services/return-settlement-service.js
 import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
 import { ReturnDebitNoteService } from './services/return-debit-note-service.js';
 import { ReturnRefundPayoutService } from './services/return-refund-payout-service.js';
+import { ReturnReimbursementService } from './services/return-reimbursement-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
 import { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
@@ -363,6 +364,8 @@ export function returnsModule(
     paymentRefund: options.paymentRefund,
     adminUsers: options.adminUsers,
   });
+  // Issue #905 — the deadline to reimburse a consumer's withdrawal.
+  const reimbursementService = new ReturnReimbursementService({ commandBus: options.commandBus, resolveTimeZone });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
   const deliveryRefusedService = new ReturnDeliveryRefusedService({
@@ -453,6 +456,7 @@ export function returnsModule(
     settlementService,
     closedCaseRefundService,
     refundPayoutService,
+    reimbursementService,
     consentService,
     deliveryRefusedService,
     correctiveInvoiceService,

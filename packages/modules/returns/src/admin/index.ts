@@ -81,6 +81,12 @@ export const contributions: AdminContributions = {
       requiredPermission: RETURNS_READ,
     },
     {
+      // Issue #905 — the list on the withdrawals whose refund is due, for the palette.
+      path: '/returns/refund-due',
+      component: () => import('./pages/RefundDueRedirect.js'),
+      requiredPermission: RETURNS_READ,
+    },
+    {
       path: '/returns/:id',
       component: () => import('./pages/ReturnDetail.js'),
       requiredPermission: RETURNS_READ,

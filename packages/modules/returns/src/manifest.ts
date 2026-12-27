@@ -636,6 +636,19 @@ export const manifest = defineModuleManifest({
       weight: 229,
     },
     {
+      // Issue #905 — the consumer withdrawals whose refund an operator has to see to.
+      id: 'returns-refund-due',
+      labelKey: 'actions.returnsRefundDue.label',
+      descriptionKey: 'actions.returnsRefundDue.description',
+      icon: 'CalendarDays',
+      // A `targetRoute` takes no query string: this route opens the list on the filter.
+      targetRoute: '/returns/refund-due',
+      requiredPermission: 'returns:read',
+      keywords: ['refund deadline', 'withdrawal', 'overdue'],
+      keywordsKey: 'actions.returnsRefundDue.keywords',
+      weight: 228,
+    },
+    {
       id: 'return-statuses',
       labelKey: 'actions.returnStatusConfig.label',
       descriptionKey: 'actions.returnStatusConfig.description',

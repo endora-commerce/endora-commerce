@@ -1104,6 +1104,42 @@ a credit that raised no credit limit are sent by a person, later. The case page 
 - Of the refunds settled before this was recorded, only those left as `pending_manual` ask for
   a confirmation. Nothing on the others says who sent them.
 
+## The deadline to refund a consumer {#refund-deadline}
+
+A consumer who withdraws is refunded within 14 days of the day the shop received the
+withdrawal (Directive 2011/83 art. 13(1)). The days are counted as in *Counting the windows*,
+and a last day on a Saturday or Sunday moves to the Monday. The shop may withhold the refund until the goods, or the proof
+that they were sent back, arrive (art. 13(3)).
+
+- **On the case**, *Refund deadline* says by when the consumer has to be refunded, and what the
+  case waits for. **On the list**, the column *Refund due* shows the same with the date. The
+  filter of that name (`reimbursement`, several values separated by commas) sorts the earliest
+  date first (`reimbursementDueAt:asc`). *Refunds due to consumers* in the command palette opens
+  the list on `overdue`, `due_soon`, `payout_pending` and `settlement_unfinished`.
+
+  | State | Meaning |
+  | --- | --- |
+  | `awaiting_goods` | neither the goods nor the proof of sending arrived |
+  | `on_track`, `due_soon`, `overdue` | one of them arrived; `due_soon` starts three days before the date |
+  | `payout_pending` | settled, and a person has not confirmed the payout yet (see *A refund that a person pays out*) |
+  | `settlement_unfinished` | a settlement was started and not finished, for example because a gateway did not confirm the refund. The money may have moved: finish the settlement before sending any |
+  | `reimbursed` | a gateway sent the refund, its payout is confirmed, or the case was settled another way. The list shows nothing |
+
+  A case rejected, cancelled or closed without a settlement has no deadline.
+- **The goods arrived** when the case first enters `received`, or an inbound shipment is marked
+  received. In a workflow without `received`, mark the shipment. **The proof of sending** is
+  the first inbound shipment recorded with a tracking reference.
+- **Received before the case was filed**, for example by e-mail: *Set an earlier date received*
+  asks for the date and how the withdrawal was received, and counts the deadline again. The date
+  is never later than the filing (`422`, `details.code: 'received_after_submission'`).
+- **Not a consumer after all**: a personal account can buy for a business, which only the shop
+  can tell. *Take out of the deadline* asks for a reason and keeps it on the case with who gave
+  it; *Put back into the deadline* undoes it. The case stays a consumer withdrawal otherwise,
+  with the consent it needs for another resolution.
+- Both need `returns:write`. On a case that is not a consumer withdrawal they answer `422`
+  (`details.code: 'not_consumer_withdrawal'`). The buyer is not shown any of it.
+- A withdrawal filed before this was recorded has no due date, and shows no deadline.
+
 ## Refusals
 
 Each refusal below has its own code and a sentence in English and Polish,
@@ -1254,8 +1290,8 @@ settles it accordingly.
   cleared while the statement itself is kept as the shop's evidence.
 
 The withdrawal function on the storefront (art. 11a, inserted by Directive (EU)
-2023/2673 and applicable from 19 June 2026), the acknowledgement e-mail and the
-14-day reimbursement deadline arrive in later releases.
+2023/2673 and applicable from 19 June 2026) and the acknowledgement e-mail arrive
+in later releases.
 
 ## Returnable products
 
@@ -1333,7 +1369,10 @@ and whether the order's invoice or an operator issued it;
 `return_case.debit_note.record` records a debit note issued from the case, the
 outcome before and the note's id;
 `return_case.refund_payout.record` records whether a refund's payout is confirmed, before
-and after, and the refund's id. The
+and after, and the refund's id;
+`return_case.withdrawal_received_at.set` records when a withdrawal was received, before and
+after, never the note, and `return_case.reimbursement_exclusion.set` whether the case is
+outside the refund deadline, never the reason. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
 is not recorded anywhere else. Marking a parcel
@@ -1529,6 +1568,13 @@ Migration `20261227T182000_returns_refund_payout.ts` adds `refunds.payout_due`, 
 the existing refunds left as `pending_manual`, and `paid_out_at` and
 `paid_out_by_admin_user_id`, `null` for every existing refund (see *A refund that a person
 pays out*). Rolling it back drops the three columns, with the confirmations.
+
+Migration `20261227T193000_returns_reimbursement_deadline.ts` adds
+`return_cases.withdrawal_received_note`, `reimbursement_excluded_at`,
+`reimbursement_excluded_reason` and `reimbursement_excluded_by_admin_user_id`, `null` for
+every existing case, and fills when the goods and the proof of sending arrived for the
+returns still open, from their shipments (see *The deadline to refund a consumer*). Rolling it
+back drops the four columns, with the reasons.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

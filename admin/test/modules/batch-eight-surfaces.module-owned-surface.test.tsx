@@ -182,6 +182,7 @@ const SUBJECTS: readonly Subject[] = [
       // `specs/180-off-platform-complaints/` US7.
       '/returns/clauses',
       '/returns/corrections-to-issue',
+      '/returns/refund-due',
       '/returns/:id',
     ],
     retiredSharedKey: 'appShell.nav.returns',

@@ -1,0 +1,256 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Migration } from '@mikro-orm/migrations';
+import type { AdminReturnRow, ReturnCaseDetail } from '@endora-commerce/contracts';
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { Organization } from '../../helpers/package-entities.js';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
+import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
+import {
+  errorOf,
+  fileCase,
+  makeMember,
+  makeOrganization,
+  orderPlacedBy,
+  releaseMembers,
+  type ReturnsFixtureMember,
+} from './organization-fixtures.js';
+
+/** Ends the transaction the migration is run in, once it was read. */
+class RolledBack extends Error {}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Issue #905 — a consumer who withdrew is reimbursed within 14 days. The case
+ * and the list say by when and what it waits for; the list's filter reads the
+ * database, the state is computed, and the two have to agree.
+ */
+describe('returns — the deadline to reimburse a consumer withdrawal (#905)', () => {
+  let h: BackendServerHandle;
+  let consumer: ReturnsFixtureMember;
+  let business: ReturnsFixtureMember;
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    await resetReturnGraph(h.em());
+    const em = h.em();
+    const id = randomUUID();
+    const personal = em.create(Organization, {
+      id,
+      name: `905 Deadline ${id.slice(0, 8)}`,
+      taxId: null,
+      status: 'active',
+      vatStatus: 'vat_payer',
+      isPersonal: true,
+      registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
+    } as never);
+    await em.persist(personal).flush();
+    await bindOrganizationsToFixtureChannelsSql(em, [id]);
+    (personal as { path: string }).path = `/${id}/`;
+    await em.flush();
+    consumer = await makeMember(em, id, 'administrator', { label: 'Deadline905' });
+    business = await makeMember(em, await makeOrganization(em, '905 Deadline Company'), 'administrator', { label: 'Business905' });
+  });
+  afterAll(async () => {
+    await resetReturnGraph(h.em());
+    releaseMembers();
+    await teardownBackendServer(h);
+  });
+
+  const admin = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object) =>
+    h.app.inject({ method, url, cookies: ADMIN_COOKIE, ...(payload ? { payload } : {}) });
+  const at = (id: string, path = '') => `/api/v1/admin/returns/${id}${path}`;
+  const file = async (member = consumer): Promise<string> => fileCase(h, member, await orderPlacedBy(h.em(), member));
+  const detail = async (id: string) => ((await admin('GET', at(id))).json() as { data: ReturnCaseDetail }).data;
+  const deadline = async (id: string) => (await detail(id)).reimbursement;
+  const move = async (id: string, to: string) => {
+    const res = await admin('POST', at(id, '/transition'), { to });
+    expect(res.statusCode, res.body).toBe(200);
+  };
+  const received = async (id: string) => {
+    expect((await admin('POST', at(id, '/authorize'))).statusCode).toBe(200);
+    await move(id, 'received');
+  };
+  const settle = async (id: string) => {
+    const rc = await detail(id);
+    const res = await admin('POST', at(id, '/settlement'), {
+      resolutionType: 'refund',
+      refundPaymentMethodId: randomUUID(),
+      createCorrectiveInvoice: false,
+      lines: rc.items.map((i) => ({ returnCaseItemId: i.id, approvedRefundAmount: i.defaultRefundAmount })),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+  };
+  const dueIn = (id: string, ms: number) =>
+    h.em().getConnection().execute('update "return_cases" set "reimbursement_due_at" = ? where "id" = ?', [new Date(Date.now() + ms), id]);
+  const list = async (query: string) => {
+    const res = await admin('GET', `/api/v1/admin/returns?pageSize=200&${query}`);
+    expect(res.statusCode, res.body).toBe(200);
+    return (res.json() as { data: { rows: AdminReturnRow[] } }).data.rows;
+  };
+  const audited = (id: string, action: string) =>
+    withSystemScope('test: read the audit log', async () =>
+      (await h.em().fork().find(AuditLogEntry, { objectId: id, action }, { orderBy: { actedAt: 'asc' } })).map((e) => [e.stateBefore, e.stateAfter]),
+    );
+
+  it('counts 14 days from the filing, for a consumer only, and does not show it to the buyer', async () => {
+    const id = await file();
+    const shown = (await deadline(id))!;
+    expect(shown).toMatchObject({ state: 'awaiting_goods', pastDue: false, receivedNote: null, excluded: null });
+    const days = (Date.parse(shown.dueAt) - Date.parse(shown.receivedAt)) / DAY;
+    // To the end of the 14th day, and over a weekend.
+    expect(days).toBeGreaterThanOrEqual(14);
+    expect(days).toBeLessThan(17.1);
+    expect(await deadline(await file(business))).toBeUndefined();
+    const buyer = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${id}`, cookies: { b2b_session: consumer.cookie } });
+    expect(buyer.body).not.toContain('reimbursement');
+  });
+
+  it('stops waiting for the goods once they are received, or once their sending is proven', async () => {
+    const goods = await file();
+    await received(goods);
+    expect((await deadline(goods))!.state).toBe('on_track');
+
+    const sent = await file();
+    const noReference = await admin('POST', at(sent, '/shipments'), { direction: 'inbound' });
+    expect(noReference.statusCode, noReference.body).toBeLessThan(300);
+    expect((await deadline(sent))!.state).toBe('awaiting_goods');
+    await admin('POST', at(sent, '/shipments'), { direction: 'inbound', externalReference: 'TRACK-905' });
+    expect((await deadline(sent))!.state).toBe('on_track');
+  });
+
+  it('filters the list by exactly the state each case shows, the earliest first', async () => {
+    const cases: Record<string, string> = {};
+    for (const state of ['awaiting_goods', 'on_track', 'due_soon', 'overdue', 'payout_pending', 'settlement_unfinished', 'reimbursed', 'rejected']) {
+      cases[state] = await file();
+      if (state !== 'awaiting_goods' && state !== 'rejected') await received(cases[state]!);
+    }
+    await dueIn(cases.due_soon!, 2 * DAY);
+    await dueIn(cases.overdue!, -DAY);
+    await dueIn(cases.payout_pending!, -2 * DAY);
+    for (const id of [cases.payout_pending!, cases.reimbursed!]) await settle(id);
+    expect((await admin('PUT', at(cases.reimbursed!, '/refund-payout'), { paidOut: true })).statusCode).toBe(200);
+    await h.em().getConnection().execute(`update "return_cases" set "settlement_decision" = '{}', "settlement_decided_at" = now() where "id" = ?`, [
+      cases.settlement_unfinished!,
+    ]);
+    expect((await admin('POST', at(cases.rejected!, '/reject'), { reason: 'no' })).statusCode).toBe(200);
+
+    const own = new Map(Object.entries(cases).map(([state, id]) => [id, state]));
+    const statesOf = async (filter: string) =>
+      (await list(`reimbursement=${filter}`)).filter((r) => own.has(r.id)).map((r) => [own.get(r.id), r.reimbursement?.state]);
+    for (const state of ['awaiting_goods', 'on_track', 'due_soon', 'overdue', 'payout_pending', 'settlement_unfinished']) {
+      expect(await statesOf(state)).toEqual([[state, state]]);
+    }
+    expect(await statesOf('due_soon,overdue,payout_pending')).toEqual([
+      ['payout_pending', 'payout_pending'],
+      ['overdue', 'overdue'],
+      ['due_soon', 'due_soon'],
+    ]);
+    expect((await deadline(cases.payout_pending!))!.pastDue).toBe(true);
+    expect((await deadline(cases.reimbursed!))!).toMatchObject({ state: 'reimbursed', pastDue: false });
+    expect((await deadline(cases.rejected!))!.state).toBeNull();
+    // Unfiltered, a case with nothing left to do carries none.
+    expect((await list('')).find((r) => r.id === cases.reimbursed)!.reimbursement).toBeUndefined();
+
+    expect((await admin('GET', '/api/v1/admin/returns?reimbursement=late')).statusCode).toBe(400);
+  });
+
+  it('counts from an earlier date an operator set, never from a later one, and corrects it', async () => {
+    const id = await file();
+    const { submittedAt } = await detail(id);
+    const set = (receivedAt: Date, note = "Customer's e-mail, ticket #905") =>
+      admin('PUT', at(id, '/withdrawal-received-at'), { receivedAt: receivedAt.toISOString(), note });
+    const filed = Date.parse(submittedAt);
+    const before = (await deadline(id))!;
+
+    const late = await set(new Date(filed + 1000));
+    expect(late.statusCode).toBe(422);
+    expect(errorOf(late)).toMatchObject({ details: { code: 'received_after_submission' } });
+    expect((await set(new Date(filed - DAY), '  ')).statusCode).toBe(400);
+
+    const earlier = new Date(filed - 20 * DAY);
+    expect((await set(earlier)).statusCode).toBe(200);
+    const after = (await deadline(id))!;
+    expect(after).toMatchObject({ receivedAt: earlier.toISOString(), receivedNote: "Customer's e-mail, ticket #905", state: 'awaiting_goods', pastDue: true });
+    expect(Date.parse(after.dueAt)).toBeLessThan(Date.parse(before.dueAt));
+    expect((await set(new Date(filed - DAY))).statusCode).toBe(200);
+    expect(await audited(id, 'return_case.withdrawal_received_at.set')).toEqual([
+      [{ at: before.receivedAt }, { at: earlier.toISOString() }],
+      [{ at: earlier.toISOString() }, { at: new Date(filed - DAY).toISOString() }],
+    ]);
+
+    const other = await admin('PUT', at(await file(business), '/withdrawal-received-at'), { receivedAt: earlier.toISOString(), note: 'x' });
+    expect(other.statusCode).toBe(422);
+    expect(errorOf(other)).toMatchObject({ details: { code: 'not_consumer_withdrawal' } });
+  });
+
+  it('takes a case out of the deadline with a reason that is kept, and puts it back', async () => {
+    const id = await file();
+    await received(id);
+    await dueIn(id, -DAY);
+    const exclude = (reason: string | null) => admin('PUT', at(id, '/reimbursement-exclusion'), { reason });
+    const overdue = async () => (await list('reimbursement=overdue')).some((r) => r.id === id);
+    expect(await overdue()).toBe(true);
+
+    expect((await exclude(' ')).statusCode).toBe(400);
+    expect((await exclude('Bought for the company')).statusCode).toBe(200);
+    expect(await deadline(id)).toMatchObject({
+      state: null,
+      excluded: { reason: 'Bought for the company', by: expect.any(String) as string, at: expect.any(String) as string },
+    });
+    expect(await overdue()).toBe(false);
+    // The same answer again changes nothing.
+    expect((await exclude('Bought for the company')).statusCode).toBe(200);
+
+    expect((await exclude(null)).statusCode).toBe(200);
+    expect(await deadline(id)).toMatchObject({ state: 'overdue', excluded: null });
+    expect(await overdue()).toBe(true);
+    expect(await audited(id, 'return_case.reimbursement_exclusion.set')).toEqual([
+      [{ excluded: false }, { excluded: true }],
+      [{ excluded: true }, { excluded: false }],
+    ]);
+  });
+
+  it('reads the goods and the proof of the returns open at the upgrade from their shipments', async () => {
+    const [shipped, came, atShop] = [await file(), await file(), await file()];
+    await admin('POST', at(shipped, '/shipments'), { direction: 'inbound', externalReference: 'TRACK-1' });
+    await admin('POST', at(came, '/shipments'), { direction: 'inbound' });
+    await received(atShop);
+    await withSystemScope('test: run the migration again', () =>
+      h
+        .em()
+        .fork()
+        .transactional(async (em) => {
+          await em.execute(`update "return_shipments" set "status" = 'received' where "return_case_id" = ?`, [came]);
+          await run(em, 'down');
+          await em.execute('update "return_cases" set "goods_received_at" = null, "return_proof_at" = null where "id" in (?, ?, ?)', [shipped, came, atShop]);
+          await run(em, 'up');
+          const rows = await em.execute<Array<{ id: string; goods: boolean; proof: boolean }>>(
+            `select "id", "goods_received_at" is not null as "goods", "return_proof_at" is not null as "proof" from "return_cases" where "id" in (?, ?, ?)`,
+            [shipped, came, atShop],
+          );
+          const of = (id: string) => rows.find((r) => r.id === id);
+          expect(of(shipped)).toMatchObject({ goods: false, proof: true });
+          expect(of(came)).toMatchObject({ goods: true, proof: false });
+          expect(of(atShop)).toMatchObject({ goods: true, proof: false });
+          throw new RolledBack();
+        })
+        .catch((error: unknown) => {
+          if (!(error instanceof RolledBack)) throw error;
+        }),
+    );
+  });
+
+  async function run(em: EntityManager, direction: 'up' | 'down'): Promise<void> {
+    const url = new URL('../../../../packages/modules/returns/src/migrations/index.js', import.meta.url).href;
+    const { migrations } = (await import(url)) as { migrations: Array<(new (driver: never, config: never) => Migration) & { name: string }> };
+    const Found = migrations.find((m) => m.name.endsWith('ReturnsReimbursementDeadline'))!;
+    const migration = new Found(undefined as never, undefined as never);
+    await migration[direction]();
+    for (const sql of migration.getQueries()) await em.execute(String(sql));
+  }
+});

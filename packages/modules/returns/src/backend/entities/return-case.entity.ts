@@ -65,6 +65,13 @@ export class ReturnCase {
     | 'debitNoteId'
     | 'debitNoteNumber'
     | 'withdrawalReceivedAt'
+    | 'withdrawalReceivedNote'
+    | 'reimbursementDueAt'
+    | 'goodsReceivedAt'
+    | 'returnProofAt'
+    | 'reimbursementExcludedAt'
+    | 'reimbursementExcludedReason'
+    | 'reimbursementExcludedByAdminUserId'
     | 'alternativeConsentResolution'
     | 'alternativeConsentAt'
     | 'alternativeConsentNote'
@@ -261,10 +268,40 @@ export class ReturnCase {
 
   /**
    * When the trader received the consumer's withdrawal (design D2): the moment
-   * the case was filed, on a consumer withdrawal; `null` on any other case.
+   * the case was filed, or an earlier one an operator set, on a consumer
+   * withdrawal; `null` on any other case.
    */
   @Property({ type: 'datetime', nullable: true })
   withdrawalReceivedAt?: Date | null;
+
+  /** How it is known that the withdrawal came before the case was filed. */
+  @Property({ type: 'text', nullable: true })
+  withdrawalReceivedNote?: string | null;
+
+  /**
+   * The last instant to reimburse the withdrawal, counted from
+   * `withdrawalReceivedAt` (`domain/reimbursement-deadline.ts`).
+   */
+  @Property({ type: 'datetime', nullable: true })
+  reimbursementDueAt?: Date | null;
+
+  /** When the goods came back: the case first entered `received`, or an inbound shipment was received. Never cleared. */
+  @Property({ type: 'datetime', nullable: true })
+  goodsReceivedAt?: Date | null;
+
+  /** When the first inbound shipment with a tracking reference was recorded: the proof that the goods were sent back. */
+  @Property({ type: 'datetime', nullable: true })
+  returnProofAt?: Date | null;
+
+  /** An operator took the case out of the deadline; the three are set and cleared together. */
+  @Property({ type: 'datetime', nullable: true })
+  reimbursementExcludedAt?: Date | null;
+
+  @Property({ type: 'text', nullable: true })
+  reimbursementExcludedReason?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  reimbursementExcludedByAdminUserId?: string | null;
 
   /**
    * The consumer's consent to settle the withdrawal otherwise than by a refund

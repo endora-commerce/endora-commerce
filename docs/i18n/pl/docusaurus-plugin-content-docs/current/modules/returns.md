@@ -979,6 +979,42 @@ które nie podniosły limitu kredytowego, wysyła później człowiek. Strona sp
 - Spośród zwrotów rozliczonych, zanim zaczęto to zapisywać, o potwierdzenie proszą tylko te
   pozostawione jako `pending_manual`. Przy pozostałych nic nie mówi, kto je wysłał.
 
+## Termin zwrotu pieniędzy konsumentowi {#refund-deadline}
+
+Konsument, który odstąpił od umowy, dostaje pieniądze w ciągu 14 dni od dnia, w którym sklep otrzymał
+odstąpienie (dyrektywa 2011/83, art. 13 ust. 1). Dni liczy się tak jak w *Liczenie terminów*, a
+ostatni dzień w sobotę lub niedzielę przesuwa się na poniedziałek. Sklep może wstrzymać się ze zwrotem, dopóki
+nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
+
+- **W sprawie** karta *Termin zwrotu pieniędzy* podaje, do kiedy trzeba zwrócić pieniądze i na co
+  sprawa czeka. **Na liście** kolumna *Termin zwrotu* pokazuje to samo z datą. Filtr o tej nazwie
+  (`reimbursement`, kilka wartości po przecinku) ustawia najbliższą datę na początku
+  (`reimbursementDueAt:asc`). *Zwroty pieniędzy dla konsumentów* w palecie poleceń otwierają listę na
+  `overdue`, `due_soon`, `payout_pending` i `settlement_unfinished`.
+
+  | Stan | Znaczenie |
+  | --- | --- |
+  | `awaiting_goods` | nie dotarł ani towar, ani dowód jego odesłania |
+  | `on_track`, `due_soon`, `overdue` | jedno z nich dotarło; `due_soon` zaczyna się trzy dni przed terminem |
+  | `payout_pending` | sprawa rozliczona, a człowiek nie potwierdził jeszcze wypłaty (zob. *Zwrot wypłacany przez człowieka*) |
+  | `settlement_unfinished` | rozliczenie zaczęto i nie dokończono, np. dlatego, że bramka nie potwierdziła zwrotu. Pieniądze mogły już wyjść: dokończ rozliczenie, zanim cokolwiek wyślesz |
+  | `reimbursed` | zwrot wysłała bramka, wypłatę potwierdzono albo sprawę rozliczono inaczej. Lista nic wtedy nie pokazuje |
+
+  Sprawa odrzucona, anulowana albo zamknięta bez rozliczenia nie ma terminu.
+- **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received` albo gdy przesyłkę zwrotną
+  oznaczono jako odebraną. W procesie bez statusu `received` oznacz przesyłkę. **Dowód odesłania** to
+  pierwsza przesyłka zwrotna zapisana z numerem śledzenia.
+- **Odstąpienie otrzymane przed zgłoszeniem sprawy**, np. e-mailem: *Ustaw wcześniejszą datę
+  otrzymania* pyta o datę i o to, jak je otrzymano, i liczy termin od nowa. Data nigdy nie jest
+  późniejsza niż zgłoszenie (`422`, `details.code: 'received_after_submission'`).
+- **Klient jednak nie jest konsumentem**: konto osobiste może kupować na firmę, a wie o tym tylko
+  sklep. *Wyłącz z terminu* pyta o powód i zachowuje go w sprawie razem z tym, kto go podał; *Przywróć
+  termin* to cofa. Poza tym sprawa pozostaje odstąpieniem konsumenta, a inne rozliczenie nadal wymaga
+  jego zgody.
+- Obie czynności wymagają `returns:write`. W sprawie, która nie jest odstąpieniem konsumenta, odpowiadają
+  `422` (`details.code: 'not_consumer_withdrawal'`). Kupujący niczego z tego nie widzi.
+- Odstąpienie zgłoszone, zanim zaczęto to zapisywać, nie ma daty i nie pokazuje terminu.
+
 ## Odmowy
 
 Każda odmowa poniżej ma własny kod i zdanie po angielsku i po polsku, które wymienia wartości z
@@ -1108,8 +1144,7 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
   zachowując samo oświadczenie jako dowód sklepu.
 
 Funkcja odstąpienia od umowy w sklepie (art. 11a, dodany dyrektywą (UE) 2023/2673 i stosowany od
-19 czerwca 2026), e-mail z potwierdzeniem otrzymania i 14-dniowy termin zwrotu płatności pojawią się
-w kolejnych wydaniach.
+19 czerwca 2026) i e-mail z potwierdzeniem otrzymania pojawią się w kolejnych wydaniach.
 
 ## Produkty podlegające zwrotowi
 
@@ -1176,7 +1211,10 @@ noty księgowej; `return.status_changed` zapisuje status i to, czy podano powód
 pozostawiona przez 0.115.0 jako `not_due` korekta reklamacji, zwrot pieniędzy i korektę przez identyfikator oraz to, czy wystawiła ją faktura
 zamówienia, czy operator; `return_case.debit_note.record` zapisuje notę księgową wystawioną ze
 sprawy: wynik przed zmianą i identyfikator noty; `return_case.refund_payout.record` zapisuje, czy
-wypłata zwrotu jest potwierdzona, przed zmianą i po niej, oraz identyfikator zwrotu. Kwoty
+wypłata zwrotu jest potwierdzona, przed zmianą i po niej, oraz identyfikator zwrotu;
+`return_case.withdrawal_received_at.set` zapisuje, kiedy otrzymano odstąpienie, przed zmianą i po niej,
+bez notatki, a `return_case.reimbursement_exclusion.set`, czy sprawa jest wyłączona z terminu zwrotu
+pieniędzy, bez powodu. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
 ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Oznaczenie odmowy przyjęcia przesyłki albo
 jego usunięcie (`return_case.delivery_refused.set`) zapisuje oznaczenie przed zmianą i po niej; żądanie,
@@ -1355,6 +1393,13 @@ Migracja `20261227T182000_returns_refund_payout.ts` dodaje `refunds.payout_due`,
 istniejących zwrotów pozostawionych jako `pending_manual`, oraz `paid_out_at` i
 `paid_out_by_admin_user_id`, `null` dla każdego istniejącego zwrotu (zob. *Zwrot wypłacany przez
 człowieka*). Jej wycofanie usuwa trzy kolumny wraz z potwierdzeniami.
+
+Migracja `20261227T193000_returns_reimbursement_deadline.ts` dodaje
+`return_cases.withdrawal_received_note`, `reimbursement_excluded_at`,
+`reimbursement_excluded_reason` i `reimbursement_excluded_by_admin_user_id`, `null` dla każdej
+istniejącej sprawy, a dla zwrotów wciąż otwartych uzupełnia na podstawie ich przesyłek, kiedy dotarł
+towar i dowód odesłania (zob. *Termin zwrotu pieniędzy konsumentowi*). Jej wycofanie usuwa cztery
+kolumny wraz z powodami.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

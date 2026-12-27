@@ -12,6 +12,7 @@ import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeW
 import { ClosedCaseRefundCard } from '../components/ClosedCaseRefundCard.js';
 import { RefundPayoutCard } from '../components/RefundPayoutCard.js';
 import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
+import { ReimbursementCard } from '../components/ReimbursementCard.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
@@ -562,6 +563,15 @@ export function ReturnDetail(): ReactNode {
         </Alert>
       )}
       <HeldByUnconfirmedRefunds caseIds={heldBy} />
+      {rc.reimbursement && (
+        <ReimbursementCard
+          caseId={id}
+          submittedAt={rc.submittedAt}
+          reimbursement={rc.reimbursement}
+          canWrite={canWrite}
+          onChanged={refresh}
+        />
+      )}
       {/* Actions — none of them for an operator who may only read the case (#3338). */}
       {(canWrite || hasGuestActions) && (
       <Card data-actions-card="" ref={actionsCardRef} tabIndex={-1} className="focus:outline-none">

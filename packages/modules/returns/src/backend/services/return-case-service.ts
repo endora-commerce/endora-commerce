@@ -37,6 +37,8 @@ import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
+import { reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
 import { withdrawalPeriod, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { classifyConsumerWithdrawal } from '../domain/consumer-withdrawal.js';
 import { approvedAmount } from '../domain/refund-math.js';
@@ -492,6 +494,7 @@ export class ReturnCaseService {
           consumerWithdrawal,
           // The trader received the statement when the case was filed (design D2).
           withdrawalReceivedAt: consumerWithdrawal ? now : null,
+          reimbursementDueAt: consumerWithdrawal ? reimbursementDueAt(now, await this.deps.resolveTimeZone(ctx.salesChannelId)) : null,
           acceptedClauses: shownClauses,
           clausesAcceptedAt: shownClauses.length > 0 ? now : null,
           submissionKey: input.submissionKey ?? null,
@@ -1064,6 +1067,13 @@ export class ReturnCaseService {
     ]);
     const creditDebt = creditDebtOf(refund);
     const refundPayout = opts.customerView ? null : await refundPayoutOf(refund, this.deps.adminUsers);
+    const reimbursement = opts.customerView
+      ? null
+      : await reimbursementDetailOf(
+          rc,
+          { payoutPending: isPayoutPending(refund), closed: graph.isTerminal(rc.statusCode), now: this.now() },
+          this.deps.adminUsers,
+        );
     const visibleComments = comments.filter((c) => !opts.customerView || c.isCustomerVisible);
     // 180 FR-A41 — who authorized it, for the operator. The buyer's view names no
     // operator: it carries the time and leaves the authorizer out.
@@ -1148,6 +1158,7 @@ export class ReturnCaseService {
           }
         : null,
       ...(refundPayout ? { refundPayout } : {}),
+      ...(reimbursement ? { reimbursement } : {}),
       ...(creditDebt
         ? {
             creditDebt: {

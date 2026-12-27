@@ -65,6 +65,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `open-returns` | `/returns` | `returns:read` |
 | `return-clauses` | `/returns/clauses` | `returns:read` |
 | `return-statuses` | `/returns/statuses` | `returns:read` |
+| `returns-refund-due` | `/returns/refund-due` | `returns:read` |
 
 ## Settings
 

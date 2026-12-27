@@ -27,7 +27,8 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { returnsClient } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 
-import type { AdminReturnRow, ReturnStatusDto } from '@endora-commerce/contracts';
+import { reimbursementTone } from '../components/ReimbursementCard.js';
+import type { AdminReturnRow, ReimbursementFilter, ReturnStatusDto } from '@endora-commerce/contracts';
 
 
 const VIEWS_ENDPOINT = '/api/v1/admin/returns/list-views';
@@ -36,6 +37,8 @@ const MAX_PAGE_SIZE = 200;
 const DEFAULT_SORT = 'submittedAt:desc';
 /** The sort options the toolbar offers; a saved sort outside them loads the default. */
 const SORTS = ['submittedAt:desc', 'submittedAt:asc', 'rmaNumber:asc', 'rmaNumber:desc'] as const;
+/** Issue #905 — offered with the filter by the refund's deadline: without it, cases long finished would lead. */
+const DUE_SORTS = ['reimbursementDueAt:asc', 'reimbursementDueAt:desc'] as const;
 const KINDS = ['return', 'complaint'] as const;
 /**
  * 180 FR-B35 — the origin filter; absent = every case. 181 (research R-10) splits
@@ -48,6 +51,18 @@ const ORIGINS = ['platform', 'off_platform', 'off_platform_customer', 'guest'] a
 /** Issue #3412 — the one value of the correction filter. */
 const TO_ISSUE = 'to_issue';
 const OLDEST_FIRST = 'submittedAt:asc';
+
+/** Issue #905 — the states of a withdrawal's refund the list filters by, the most urgent first. */
+const REIMBURSEMENTS: readonly ReimbursementFilter[] = [
+  'overdue',
+  'due_soon',
+  'payout_pending',
+  'settlement_unfinished',
+  'on_track',
+  'awaiting_goods',
+];
+const DUE_FIRST = 'reimbursementDueAt:asc';
+const reimbursementsIn = (values: readonly unknown[]): ReimbursementFilter[] => REIMBURSEMENTS.filter((s) => values.includes(s));
 
 /** Returns / RMA admin list (feature 046, US8). */
 export function ReturnsList(): ReactNode {
@@ -85,34 +100,48 @@ export function ReturnsList(): ReactNode {
   // the others, so the address is cleaned.
   const [searchParams, setSearchParams] = useSearchParams();
   const asked = searchParams.get('correction') === TO_ISSUE;
+  // Issue #905 — the palette opens the list on the refunds due the same way (`?reimbursement=`).
+  const askedStates = searchParams.get('reimbursement');
   const [correctionFilter, setCorrectionFilter] = useState(asked ? TO_ISSUE : '');
+  const [reimbursementFilter, setReimbursementFilter] = useState(() => reimbursementsIn((askedStates ?? '').split(',')));
   // 181 design review A-2 — one search box over the RMA number, the case reference and the
   // whole contact e-mail (`q`), not an RMA-number field: a guest case is found by its e-mail.
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [sort, setSort] = useState<string>(asked ? OLDEST_FIRST : DEFAULT_SORT);
+  const [sort, setSort] = useState<string>(asked ? OLDEST_FIRST : reimbursementFilter.length ? DUE_FIRST : DEFAULT_SORT);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!asked) return;
+    if (!asked && askedStates === null) return;
+    const states = asked ? [] : reimbursementsIn((askedStates ?? '').split(','));
     setStatusCodes([]);
     setKindFilter('');
     setOriginFilter('');
     setSearch('');
     setDebouncedSearch('');
-    setCorrectionFilter(TO_ISSUE);
-    setSort(OLDEST_FIRST);
+    setCorrectionFilter(asked ? TO_ISSUE : '');
+    setReimbursementFilter(states);
+    setSort(asked ? OLDEST_FIRST : states.length ? DUE_FIRST : DEFAULT_SORT);
     setSearchParams((params) => {
       params.delete('correction');
+      params.delete('reimbursement');
       return params;
     }, { replace: true });
-  }, [asked, setSearchParams]);
+  }, [asked, askedStates, setSearchParams]);
 
   /** The corrections to issue wait longest first; without the filter the newest case leads again. */
   const filterByCorrection = (value: string): void => {
     setCorrectionFilter(value);
     setSort(value ? OLDEST_FIRST : DEFAULT_SORT);
+  };
+
+  /** The refunds due come first by their date; the sort goes with the filter. */
+  const filterByReimbursement = (values: string[]): void => {
+    const states = reimbursementsIn(values);
+    setReimbursementFilter(states);
+    if (states.length && !reimbursementFilter.length) setSort(DUE_FIRST);
+    if (!states.length && sort.startsWith('reimbursementDueAt')) setSort(DEFAULT_SORT);
   };
 
   // Debounce the free-text search.
@@ -138,9 +167,10 @@ export function ReturnsList(): ReactNode {
     if (kindFilter) p.set('kind', kindFilter);
     if (originFilter) p.set('origin', originFilter);
     if (correctionFilter) p.set('correction', correctionFilter);
+    if (reimbursementFilter.length) p.set('reimbursement', reimbursementFilter.join(','));
     if (debouncedSearch.trim()) p.set('q', debouncedSearch.trim());
     return `?${p.toString()}`;
-  }, [pager.query.page, pager.query.pageSize, sort, statusCodes, kindFilter, originFilter, correctionFilter, debouncedSearch]);
+  }, [pager.query.page, pager.query.pageSize, sort, statusCodes, kindFilter, originFilter, correctionFilter, reimbursementFilter, debouncedSearch]);
 
   const refresh = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -167,7 +197,7 @@ export function ReturnsList(): ReactNode {
   // pager goes back to the first page on a page-size change itself).
   useEffect(() => {
     resetPage();
-  }, [resetPage, statusCodes, kindFilter, originFilter, correctionFilter, debouncedSearch, sort]);
+  }, [resetPage, statusCodes, kindFilter, originFilter, correctionFilter, reimbursementFilter, debouncedSearch, sort]);
 
   // Issue #1815 — the operator's name for the status in the admin's language.
   const statusLabel = useCallback(
@@ -245,6 +275,11 @@ export function ReturnsList(): ReactNode {
     ...(correctionFilter
       ? [{ key: 'correction', label: tr('list.correctionToIssue'), onRemove: (): void => filterByCorrection('') }]
       : []),
+    ...reimbursementFilter.map((state) => ({
+      key: `reimbursement:${state}`,
+      label: `${tr('list.reimbursement')}: ${tr(`reimbursement.state.${state}`)}`,
+      onRemove: (): void => filterByReimbursement(reimbursementFilter.filter((s) => s !== state)),
+    })),
   ];
   const filtersActive = filterChips.length > 0 || search.trim() !== '';
   /** Whether the rows on screen were read through a filter — what the empty state tells apart. */
@@ -262,6 +297,7 @@ export function ReturnsList(): ReactNode {
       ...(kindFilter ? { kind: kindFilter } : {}),
       ...(originFilter ? { origin: originFilter } : {}),
       ...(correctionFilter ? { correction: correctionFilter } : {}),
+      ...(reimbursementFilter.length ? { reimbursement: reimbursementFilter } : {}),
       ...(trimmedSearch ? { q: trimmedSearch } : {}),
     },
     sort: { field: sortField, dir: sortDir === 'asc' ? 'asc' : 'desc' },
@@ -282,11 +318,14 @@ export function ReturnsList(): ReactNode {
     const origin = f['origin'];
     setOriginFilter(typeof origin === 'string' && (ORIGINS as readonly string[]).includes(origin) ? origin : '');
     setCorrectionFilter(f['correction'] === TO_ISSUE ? TO_ISSUE : '');
+    const states = Array.isArray(f['reimbursement']) ? reimbursementsIn(f['reimbursement']) : [];
+    setReimbursementFilter(states);
     const saved = typeof f['q'] === 'string' ? f['q'] : typeof f['rmaNumber'] === 'string' ? f['rmaNumber'] : '';
     setSearch(saved);
     setDebouncedSearch(saved);
     const savedSort = view.sort ? `${view.sort.field}:${view.sort.dir}` : DEFAULT_SORT;
-    setSort((SORTS as readonly string[]).includes(savedSort) ? savedSort : DEFAULT_SORT);
+    const sorts: readonly string[] = states.length ? [...SORTS, ...DUE_SORTS] : SORTS;
+    setSort(sorts.includes(savedSort) ? savedSort : DEFAULT_SORT);
   };
 
   const clearAllFilters = (): void => {
@@ -294,6 +333,7 @@ export function ReturnsList(): ReactNode {
     setKindFilter('');
     setOriginFilter('');
     setCorrectionFilter('');
+    filterByReimbursement([]);
     setSearch('');
   };
 
@@ -404,6 +444,22 @@ export function ReturnsList(): ReactNode {
         ) : (
           <span className="tabular-nums">{formatMoney(r.totalRefundAmount, r.currency)}</span>
         ),
+    },
+    {
+      // Issue #905 — by when a consumer's withdrawal has to be reimbursed; words, never colour alone.
+      id: 'reimbursement',
+      header: tr('list.reimbursement'),
+      hideOnMobile: true,
+      render: (r) => {
+        if (!r.reimbursement) return '—';
+        const tone = reimbursementTone(r.reimbursement);
+        return (
+          <span className="flex flex-col items-start gap-1">
+            <Badge variant={tone === 'default' ? 'outline' : tone}>{tr(`reimbursement.state.${r.reimbursement.state}`)}</Badge>
+            <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(r.reimbursement.dueAt, language)}</span>
+          </span>
+        );
+      },
     },
     {
       id: 'customer',
@@ -535,6 +591,14 @@ export function ReturnsList(): ReactNode {
                 <option value="">{tr('list.filter.correction')}</option>
                 <option value={TO_ISSUE}>{tr('list.correctionToIssue')}</option>
               </Select>
+              <MultiSelect
+                className="w-44"
+                ariaLabel={tr('list.reimbursement')}
+                placeholder={tr('list.reimbursement')}
+                options={REIMBURSEMENTS.map((state) => ({ value: state, label: tr(`reimbursement.state.${state}`) }))}
+                selected={reimbursementFilter}
+                onChange={filterByReimbursement}
+              />
               <Select
                 id="rsort"
                 aria-label={t('returns.field.sort')}
@@ -546,6 +610,12 @@ export function ReturnsList(): ReactNode {
                 <option value="submittedAt:asc">{t('returns.sort.oldest')}</option>
                 <option value="rmaNumber:asc">{t('returns.sort.rmaAsc')}</option>
                 <option value="rmaNumber:desc">{t('returns.sort.rmaDesc')}</option>
+                {reimbursementFilter.length > 0 && (
+                  <>
+                    <option value="reimbursementDueAt:asc">{tr('list.sort.reimbursementDueAsc')}</option>
+                    <option value="reimbursementDueAt:desc">{tr('list.sort.reimbursementDueDesc')}</option>
+                  </>
+                )}
               </Select>
             </>
           }
