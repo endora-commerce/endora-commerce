@@ -46,6 +46,7 @@ export default async function GuestSubmittedPage({ params }: { params: Promise<{
   return (
     <div className="b2b-auth b2b-stacked">
       <h1>{format(t('returns.guest.submitted.heading'), { reference: filed.ref })}</h1>
+      {filed.already ? <p>{t('returns.guest.submitted.already')}</p> : null}
       <p>{richText(t('returns.guest.submitted.body'), { email: <strong>{filed.email}</strong> })}</p>
       <section className="b2b-stacked__card" aria-labelledby="guest-link-heading">
         <h2 id="guest-link-heading">{t('returns.guest.submitted.linkHeading')}</h2>
