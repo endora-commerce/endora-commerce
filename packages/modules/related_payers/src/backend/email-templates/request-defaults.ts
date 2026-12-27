@@ -5,8 +5,8 @@ import { simpleEmailBodyTree } from '@endora-commerce/email-components/defaults/
  * and bodies of the three e-mails of requests and revocations, in English and Polish. An operator
  * edits each, per language and per store, on the e-mail templates screen, or switches it off.
  *
- * **There is no link** (the payer-order e-mails' precedent): a link in an e-mail has to be
- * absolute, and the reader opens *Payers* in their account. The decision e-mail names no outcome:
+ * The e-mails that ask the reader to act carry a button to *Payers* in their account
+ * (`payers.url`, issue #3372); the revocation needs no answer and has none. The decision e-mail names no outcome:
  * the sender reads it, with any rejection reason, on that screen, so no variable has to carry a
  * word that would need translating.
  */
@@ -31,6 +31,8 @@ export const RELATED_PAYER_REQUEST_RECEIVED_DEFAULT = {
           '{{var sender.name}} (tax ID {{var sender.taxId}}) asks {{var payer.name}} to pay for and be invoiced for its orders.',
           'Sign in to your account and open Payers to accept or reject the request.',
         ].join('\n'),
+        ctaLabel: 'Open Payers',
+        ctaHref: '{{var payers.url}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'related-payer-request-received',
@@ -39,6 +41,8 @@ export const RELATED_PAYER_REQUEST_RECEIVED_DEFAULT = {
           '{{var sender.name}} (NIP {{var sender.taxId}}) prosi, aby {{var payer.name}} opłacała jej zamówienia i otrzymywała na nie faktury.',
           'Zaloguj się na swoje konto i otwórz Płatników, aby przyjąć lub odrzucić prośbę.',
         ].join('\n'),
+        ctaLabel: 'Otwórz Płatników',
+        ctaHref: '{{var payers.url}}',
       }),
     },
   } as Record<string, unknown>,
@@ -60,6 +64,8 @@ export const RELATED_PAYER_REQUEST_DECIDED_DEFAULT = {
           'The request {{var buyer.name}} sent for the payer with tax ID {{var request.taxId}} has been decided.',
           'Sign in to your account and open Payers to see the outcome.',
         ].join('\n'),
+        ctaLabel: 'Open Payers',
+        ctaHref: '{{var payers.url}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'related-payer-request-decided',
@@ -68,6 +74,8 @@ export const RELATED_PAYER_REQUEST_DECIDED_DEFAULT = {
           'Prośba, którą {{var buyer.name}} wysłała do płatnika z NIP {{var request.taxId}}, została rozpatrzona.',
           'Zaloguj się na swoje konto i otwórz Płatników, aby zobaczyć decyzję.',
         ].join('\n'),
+        ctaLabel: 'Otwórz Płatników',
+        ctaHref: '{{var payers.url}}',
       }),
     },
   } as Record<string, unknown>,
@@ -90,6 +98,8 @@ export const RELATED_PAYER_REQUEST_EXPIRED_DEFAULT = {
           'The request {{var buyer.name}} sent naming tax ID {{var request.taxId}} was not decided in time and has expired.',
           'Sign in to your account and open Payers to send a new one.',
         ].join('\n'),
+        ctaLabel: 'Open Payers',
+        ctaHref: '{{var payers.url}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'related-payer-request-expired',
@@ -98,6 +108,8 @@ export const RELATED_PAYER_REQUEST_EXPIRED_DEFAULT = {
           'Prośba, którą {{var buyer.name}} wysłała, wskazując NIP {{var request.taxId}}, nie została rozpatrzona na czas i wygasła.',
           'Zaloguj się na swoje konto i otwórz Płatników, aby wysłać nową.',
         ].join('\n'),
+        ctaLabel: 'Otwórz Płatników',
+        ctaHref: '{{var payers.url}}',
       }),
     },
   } as Record<string, unknown>,

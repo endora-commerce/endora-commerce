@@ -156,7 +156,7 @@ describe('a product block of a page', () => {
 });
 
 describe('a search suggestion', () => {
-  const labels = { requestQuote: 'Request a quote', listPrice: 'List price', yourPrice: 'Your price', net: 'net' };
+  const labels = { requestQuote: 'Request a quote', listPrice: 'List price', yourPrice: 'Your price', net: 'net', gross: 'gross' };
   const suggestion = (mode: DisplayMode, o: { sale?: boolean; list?: boolean } = {}): SearchSuggestItem => {
     const { resolvedPrice, vatRate: _rate, ...rest } = product(mode, o);
     return {
@@ -170,7 +170,19 @@ describe('a search suggestion', () => {
   const show = (s: SearchSuggestItem): string => text(renderToString(<>{renderSuggestionPrice(s, 'en-US', labels)}</>));
 
   it.each([{}, { sale: true }, { list: true }, { sale: true, list: true }])(
-    'says that its price is net on a store that shows gross prices (%o)',
+    'shows the gross at its own VAT rate on a store that shows gross prices, every amount of it (#3195, %o)',
+    (o) => {
+      const net = suggestion('gross_only', o);
+      const shown = show({ ...net, vatRate: 0.08 });
+      expect(shown).toMatch(/\bgross\b/);
+      expect(shown).not.toMatch(/\bnet\b/);
+      const amounts = (html: string): number[] => [...html.matchAll(/\d+\.\d{2,4}/g)].map(([amount]) => Number(amount));
+      expect(amounts(shown)).toEqual(amounts(show(net)).map((amount) => Math.round(amount * 108) / 100));
+    },
+  );
+
+  it.each([{}, { sale: true }, { list: true }, { sale: true, list: true }])(
+    'says that its price is net on a store that shows gross prices, where it has no VAT rate (%o)',
     (o) => {
       expect(show(suggestion('gross_only', o))).toMatch(/\bnet\b/);
     },

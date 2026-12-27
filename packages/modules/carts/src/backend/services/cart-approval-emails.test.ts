@@ -117,6 +117,7 @@ function harness(options: {
       ),
     },
     channelById: vi.fn(async () => ({ defaultLanguage: 'pl-PL', languages: ['pl-PL', 'en-US'] })),
+    storefrontPage: vi.fn(async (channelId: string | null, path: string, language: string) => `https://${channelId}.example.com/${language}${path}`),
     log,
   };
   return { dispatch: createCartApprovalEmailDispatch(deps), deps, sent, log, sender };
@@ -158,7 +159,8 @@ describe('createCartApprovalEmailDispatch (issue #651)', () => {
       expect(message.variables).toMatchObject({
         buyer: { name: 'Anna Kowalska', email: BUYER.email },
         organization: { name: 'Acme Sp. z o.o.' },
-        cart: { id: 'cart-1' },
+        // Issue #3372 — the approver's button opens this cart among the Organization's.
+        cart: { id: 'cart-1', url: 'https://channel-pl.example.com/pl-PL/organization/carts/cart-1' },
       });
       expect(message.meta).toMatchObject({ kind: CART_APPROVAL_REQUESTED_EMAIL_CODE, cartId: 'cart-1' });
     }
@@ -198,7 +200,11 @@ describe('createCartApprovalEmailDispatch (issue #651)', () => {
       to: BUYER.email,
       language: 'en-US',
       messageId: `${CART_APPROVED_EMAIL_CODE}:cart-1:${Date.parse('2026-11-03T11:00:00Z')}`,
-      variables: { approver: { name: 'Jan Nowak' }, organization: { name: 'Acme Sp. z o.o.' } },
+      variables: {
+        approver: { name: 'Jan Nowak' },
+        organization: { name: 'Acme Sp. z o.o.' },
+        cart: { id: 'cart-1', url: 'https://channel-pl.example.com/en-US/cart' },
+      },
     });
   });
 
@@ -214,7 +220,11 @@ describe('createCartApprovalEmailDispatch (issue #651)', () => {
       code: CART_REJECTED_EMAIL_CODE,
       to: BUYER.email,
       language: 'pl-PL',
-      variables: { reason: 'Over the monthly budget', rejector: { name: 'Jan Nowak' } },
+      variables: {
+        reason: 'Over the monthly budget',
+        rejector: { name: 'Jan Nowak' },
+        cart: { id: 'cart-1', url: 'https://channel-pl.example.com/pl-PL/cart' },
+      },
     });
   });
 

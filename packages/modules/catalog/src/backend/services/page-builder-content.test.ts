@@ -83,6 +83,12 @@ describe('summarisePageBuilderDocument (research R-3)', () => {
     expect(excerpt).toHaveLength(120);
   });
 
+  it('cuts the excerpt at the end of a word, with an ellipsis (#3213)', () => {
+    const excerpt = summarisePageBuilderDocument(doc(block({ text: 'drill '.repeat(50) })))?.excerpt;
+    expect(excerpt).toMatch(/^(drill )+drill…$/);
+    expect(excerpt!.length).toBeLessThanOrEqual(120);
+  });
+
   it('answers a null excerpt when no block carries text', () => {
     expect(summarisePageBuilderDocument(doc(block({ src: 'x.png' }), block({ text: '   ' })))).toEqual({
       blocks: 2,

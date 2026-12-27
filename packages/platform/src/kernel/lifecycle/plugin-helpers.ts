@@ -353,7 +353,7 @@ export function reconcileModuleWorkers(): void {
 function applyWorkerPresence(moduleId: string, worker: Worker, present: boolean): void {
   let settled: Promise<void>;
   try {
-    settled = present ? Promise.resolve(worker.resume()) : worker.pause();
+    settled = present ? worker.resume() : worker.pause();
   } catch (err: unknown) {
     warnWorkerPresenceFailed(moduleId, worker, present, err);
     return;
@@ -451,8 +451,9 @@ export async function pauseWorkersFor(moduleId: string): Promise<void> {
  */
 export async function resumeWorkersFor(moduleId: string): Promise<void> {
   for (const w of moduleWorkers.get(moduleId) ?? []) {
-    // BullMQ resumes synchronously; only `pause` returns a Promise.
-    w.resume();
+    // A Promise since BullMQ 6: it restarts the stalled-job checker before it
+    // settles. The `paused` flag itself still clears synchronously.
+    await w.resume();
   }
 }
 

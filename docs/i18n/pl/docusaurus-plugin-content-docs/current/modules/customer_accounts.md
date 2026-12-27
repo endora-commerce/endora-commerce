@@ -148,6 +148,26 @@ i żadne inne.
 Oba odrzucają adres, który jest już zarejestrowany, kodem **409
 `EMAIL_ALREADY_REGISTERED`** — ze wstępnego sprawdzenia i z unikalnego indeksu.
 
+### Gdy konto zostaje utworzone {#account-created}
+
+Po utworzeniu i zatwierdzeniu konta polecenie ogłasza
+`customer_account.created.v1` (`CUSTOMER_ACCOUNT_CREATED_EVENT`), raz dla każdego
+konta, niezależnie od sposobu utworzenia: rejestracja firmy, rejestracja
+z prośbą o dołączenie do firmy, przyjęte zaproszenie, operator, samodzielna
+rejestracja klienta, pierwsze logowanie przez zewnętrznego dostawcę albo inny
+moduł. Zdarzenie zawiera `eventId`, `occurredAt`, `customerAccountId`
+i `organizationId`, bez danych osobowych. Moduł, który tworzy konto, sam go nie
+ogłasza.
+
+Dla klienta prywatnego `organizationId` to organizacja osobista. Samo zdarzenie
+nie mówi, która to z nich. Subskrybent przeznaczony tylko dla firm sprawdza to
+jednym odczytem i dla klienta prywatnego kończy pracę:
+
+```ts
+const organization = await organizationDetailsPort.findById(event.organizationId);
+if (!organization || organization.isPersonal) return;
+```
+
 ### Oznaczanie zweryfikowanego adresu z innego modułu
 
 `customer_account.email_verified` jest udostępnione na te same dwa sposoby:
@@ -280,6 +300,13 @@ i `organizationId`, a jego schemat jest w `@endora-commerce/contracts`. Zablokow
 niczego nie zmienia, odblokowanie, przywrócenie i zapis, który nie został zatwierdzony, niczego
 nie ogłaszają. Anonimizacja zachowuje własne `customer_account.anonymized.v1`. `api_keys`
 unieważnia klucze konta na wszystkie trzy.
+
+**Ogłoszenie zweryfikowanego adresu.** Gdy znacznik z `customer_account.email_verified` zostanie ustawiony
+i zatwierdzony, ogłaszane jest `customer_account.email_verified.v1`
+(`CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT`) z tymi samymi czterema polami i bez adresu. Ponowna weryfikacja
+zweryfikowanego adresu niczego nie ogłasza. Moduł, który przechowuje coś według adresu e-mail, pyta
+`customerAccountReadPort.findVerifiedByEmails(emails)` o istniejące konta, które zweryfikowały te adresy;
+konta, które tylko mają dany adres, nie ma w odpowiedzi. Tak `newsletter` wiąże swoich subskrybentów.
 
 **Kto zapisał.** Aktor jest aktorem z bieżącego kontekstu, nigdy parametrem: administrator w
 żądaniu panelu albo w `withSystemScopeActingFor`; aktor **system** w `withSystemScope` w procesie

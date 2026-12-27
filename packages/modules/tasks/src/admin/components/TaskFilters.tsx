@@ -16,6 +16,7 @@ import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n'
 import { tasksApi } from '../api.js';
 import { workflowStatusName } from '../lib/labels.js';
 import { customFilters, hiddenFilterCount, RECORD_FILTERS, withFilter } from '../lib/task-filters.js';
+import { PersonFilter } from './PersonFilter.js';
 
 const SEARCH_DEBOUNCE_MS = 300;
 const CUSTOM_FIELD_FILTERS_ENDPOINT = '/api/v1/admin/tasks/custom-field-filters';
@@ -135,8 +136,6 @@ export function TaskFilters(props: TaskFiltersProps): ReactNode {
   const set = (key: Parameters<typeof withFilter>[1], value: string | readonly string[] | null): void =>
     onChange(withFilter(params, key, value));
 
-  const assignee = params.getAll('assignee');
-  const assigneeChoice = assignee.length === 1 && (assignee[0] === 'me' || assignee[0] === 'none') ? assignee[0] : '';
   const hierarchy = hierarchyChoice(params);
   const narrowedToRecord = RECORD_FILTERS.some((key) => params.has(key));
 
@@ -171,17 +170,18 @@ export function TaskFilters(props: TaskFiltersProps): ReactNode {
               ))}
             </Select>
             {implied.assignee ? null : (
-              <Select
+              <PersonFilter
                 id={id('assignee')}
-                aria-label={t('list.filter.assignee')}
-                className="w-auto"
-                value={assigneeChoice}
-                onChange={(event): void => set('assignee', event.target.value || null)}
-              >
-                <option value="">{t('list.filter.assigneeAny')}</option>
-                <option value="me">{t('list.filter.assigneeMe')}</option>
-                <option value="none">{t('list.filter.assigneeNone')}</option>
-              </Select>
+                ariaLabel={t('list.filter.assignee')}
+                anyLabel={t('list.filter.assigneeAny')}
+                className="w-48"
+                fixed={[
+                  { value: 'me', label: t('list.filter.assigneeMe') },
+                  { value: 'none', label: t('list.filter.assigneeNone') },
+                ]}
+                value={params.getAll('assignee')}
+                onChange={(next): void => set('assignee', next)}
+              />
             )}
             {/* The due range is one group: two dates read as one filter, under one visible word. */}
             <div role="group" aria-labelledby={id('due-label')} className="flex flex-wrap items-center gap-1.5">
@@ -240,14 +240,13 @@ export function TaskFilters(props: TaskFiltersProps): ReactNode {
             )}
             <div className="space-y-1">
               <Label htmlFor={id('creator')}>{t('filter.creator')}</Label>
-              <Select
+              <PersonFilter
                 id={id('creator')}
-                value={params.get('creator') === 'me' ? 'me' : ''}
-                onChange={(event): void => set('creator', event.target.value || null)}
-              >
-                <option value="">{t('filter.creator.any')}</option>
-                <option value="me">{t('filter.creator.me')}</option>
-              </Select>
+                anyLabel={t('filter.creator.any')}
+                fixed={[{ value: 'me', label: t('filter.creator.me') }]}
+                value={params.getAll('creator').slice(0, 1)}
+                onChange={(next): void => set('creator', next)}
+              />
             </div>
             <div className="space-y-1">
               <span className="block text-sm font-medium" id={id('priority-label')}>

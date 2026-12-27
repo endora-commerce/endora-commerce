@@ -29,7 +29,7 @@ import {
   type CustomerSignInResponse,
   type RegisterOrganizationResponse,
 } from '@endora-commerce/contracts';
-import { currentSalesChannel } from '@endora-commerce/platform/kernel';
+import { currentSalesChannel, runAsAnonymous } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
 import { requestScopeLanguage, storefrontPagePathFor } from '@endora-commerce/contracts';
 import { completeCustomerSignIn, type CustomerSignInSteps } from './complete-customer-sign-in.js';
@@ -131,7 +131,7 @@ export async function registerOrganizationsPublicRoutes(
     '/api/v1/organizations/register',
     // Feature 154 — reachable whatever the sales-channel access rule decides: a
     // business may apply on a store closed to anonymous visitors (feature 154, Q2).
-    { schema: { body: registerOrganizationRequestSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: registerOrganizationRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request, reply): Promise<{ data: RegisterOrganizationResponse }> => {
       const body = registerOrganizationRequestSchema.parse(request.body);
       // Feature 154 (D6) — the store registered on becomes the Organization's channel.
@@ -253,7 +253,7 @@ export async function registerOrganizationsPublicRoutes(
   app.post(
     '/api/v1/auth/email-verification/verify',
     // Feature 154 — reachable whatever the sales-channel access rule decides.
-    { schema: { body: emailVerificationRequestSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: emailVerificationRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request) => {
       const body = emailVerificationRequestSchema.parse(request.body);
       const result = await verificationService.verify(body.token);
@@ -271,7 +271,7 @@ export async function registerOrganizationsPublicRoutes(
     '/api/v1/auth/customer/login',
     // Feature 154 — reachable whatever the sales-channel access rule decides:
     // signing in is how a visitor of a closed store gets in.
-    { schema: { body: customerLoginRequestSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: customerLoginRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request, reply): Promise<CustomerSignInResponse> => {
       const body = customerLoginRequestSchema.parse(request.body);
       const channelId = currentSalesChannel()?.id ?? null;
@@ -447,7 +447,7 @@ export async function registerOrganizationsPublicRoutes(
   app.post(
     '/api/v1/auth/password-reset/confirm',
     // Feature 154 — reachable whatever the sales-channel access rule decides.
-    { schema: { body: passwordResetConfirmSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: passwordResetConfirmSchema }, config: { salesChannelAccess: 'open' } },
     async (request, reply) => {
       const body = passwordResetConfirmSchema.parse(request.body);
       const reset = await passwordResetService.redeemReset(body.token, body.newPassword);

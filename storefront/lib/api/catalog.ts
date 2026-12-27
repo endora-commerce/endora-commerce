@@ -195,12 +195,16 @@ export async function getProductBySlug(
    * other readers of a product (shopping lists, block data, draft minimums)
    * would carry documents they never draw. The read keeps the product's own
    * cache tags, so a saved content change drops it (FR-035).
+   *
+   * Issue #3088 — `formerSlug: 'accept'` also finds the product by a Global key it had before. Only
+   * for a slug a document stored; it is part of the address, so its answer is cached apart.
    */
-  options: { include?: readonly 'content'[] } = {},
+  options: { include?: readonly 'content'[]; formerSlug?: 'accept' } = {},
 ): Promise<ProductDetail> {
   const params = new URLSearchParams();
   setCurrency(params, ctx);
   if (options.include && options.include.length > 0) params.set('include', options.include.join(','));
+  if (options.formerSlug) params.set('formerSlug', options.formerSlug);
   const res = await apiGetForViewer<{ data: ProductDetail }>(
     withQuery(`/api/v1/catalog/products/${encodeURIComponent(slug)}`, params),
     ctx,

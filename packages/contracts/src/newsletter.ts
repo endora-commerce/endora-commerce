@@ -215,6 +215,21 @@ export const subscriberListResponseSchema = z.object({
 });
 export type SubscriberListResponse = z.infer<typeof subscriberListResponseSchema>;
 
+/**
+ * `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` —
+ * what still receives, or waits to receive, the newsletter for one customer account.
+ */
+export const customerNewsletterSubscriptionsSchema = z.object({
+  /** The subscribers the account owns. */
+  owned: z.array(subscriberSummarySchema),
+  /**
+   * A subscriber with the account's e-mail address that no account owns, as the
+   * account has not verified the address: whether it is the customer's is not known.
+   */
+  sameAddress: subscriberSummarySchema.nullable(),
+});
+export type CustomerNewsletterSubscriptions = z.infer<typeof customerNewsletterSubscriptionsSchema>;
+
 export const createSubscriberRequestSchema = z.object({
   email: emailSchema,
   tags: z.array(z.string().min(1)).optional(),
@@ -387,9 +402,23 @@ export const automationSummarySchema = z.object({
   status: automationStatusSchema,
   triggerType: automationTriggerTypeSchema,
   stepCount: z.number().int(),
+  /** The subscribers who are sent their next e-mail as soon as a paused automation is activated; 0 for any other. */
+  sendsOnActivation: z.number().int(),
   createdAt: z.string().datetime(),
 });
 export type AutomationSummary = z.infer<typeof automationSummarySchema>;
+
+/** How many subscribers' runs of an automation stand where. */
+export const automationRunCountsSchema = z.object({
+  /** Waiting for a step. */
+  active: z.number().int(),
+  completed: z.number().int(),
+  /** Ended because the subscriber left the newsletter. */
+  cancelled: z.number().int(),
+  /** Ended because a step was more than seven days late (issue #3185). */
+  expired: z.number().int(),
+});
+export type AutomationRunCounts = z.infer<typeof automationRunCountsSchema>;
 
 export const automationDetailSchema = automationSummarySchema.extend({
   triggerTagIds: z.array(z.string().uuid()),
@@ -397,6 +426,7 @@ export const automationDetailSchema = automationSummarySchema.extend({
   language: z.string(),
   reentryPolicy: reentryPolicySchema,
   steps: z.array(automationStepSchema),
+  runs: automationRunCountsSchema,
   version: z.number().int(),
   updatedAt: z.string().datetime(),
 });
@@ -557,11 +587,34 @@ export const publicUnsubscribeRequestSchema = z.object({
 });
 export type PublicUnsubscribeRequest = z.infer<typeof publicUnsubscribeRequestSchema>;
 
+/**
+ * `ok: false` — the link is no longer valid and ended nothing. It does not say
+ * whether the address is subscribed: a subscriber deleted and signed up again has
+ * a link of its own.
+ */
+export const publicUnsubscribeResponseSchema = z.object({ ok: z.boolean() });
+export type PublicUnsubscribeResponse = z.infer<typeof publicUnsubscribeResponseSchema>;
+
 export const selfNewsletterStatusSchema = z.object({
   subscribed: z.boolean(),
   status: subscriberStatusSchema.nullable(),
   tags: z.array(z.object({ code: z.string(), name: z.string() })),
-  canManage: z.literal(true),
+  /**
+   * `false` until the account has verified its e-mail address: the answer then
+   * says nothing about the address (`subscribed: false`, `status: null`, no tags),
+   * except what `unverifiedAddress` does.
+   */
+  canManage: z.boolean(),
+  /**
+   * The account owns an active subscription of another address than the one it
+   * has now: one it used before. Which one is not said.
+   */
+  earlierAddress: z.boolean(),
+  /**
+   * The account owns an active subscription of the address it has now, which it
+   * has not verified. The unsubscribe request without `earlierAddress` ends it.
+   */
+  unverifiedAddress: z.boolean(),
 });
 export type SelfNewsletterStatus = z.infer<typeof selfNewsletterStatusSchema>;
 
@@ -577,6 +630,8 @@ export type SelfSubscribeRequest = z.infer<typeof selfSubscribeRequestSchema>;
 
 export const selfUnsubscribeRequestSchema = z.object({
   reason: z.string().max(2000).optional(),
+  /** Ends what still goes to an address the account used before, and nothing else. */
+  earlierAddress: z.literal(true).optional(),
 });
 export type SelfUnsubscribeRequest = z.infer<typeof selfUnsubscribeRequestSchema>;
 

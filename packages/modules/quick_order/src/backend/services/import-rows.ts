@@ -60,6 +60,13 @@ export function parseCsvLine(line: string, separator: CsvSeparator = ','): strin
   return cells;
 }
 
+/** One row of the source, as the CSV and Excel parsers read it. */
+export interface TableRow {
+  rowNumber: number;
+  raw: string;
+  cells: string[];
+}
+
 /**
  * Build normalized rows from a header row + the data cell-arrays. Shared by
  * the CSV and Excel parsers so both honour the same column semantics:
@@ -67,18 +74,19 @@ export function parseCsvLine(line: string, separator: CsvSeparator = ','): strin
  * every other column becomes a variant attribute value.
  */
 export function rowsFromTable(
-  header: string[],
-  dataRows: Array<{ rowNumber: number; raw: string; cells: string[] }>,
+  headerRow: TableRow,
+  dataRows: TableRow[],
 ): ParseOutcome {
-  const normalizedHeader = header.map((h) => h.trim().toLowerCase());
+  const normalizedHeader = headerRow.cells.map((h) => h.trim().toLowerCase());
   const skuIdx = normalizedHeader.indexOf('sku');
   const qtyIdx = normalizedHeader.indexOf('quantity');
   if (skuIdx === -1 || qtyIdx === -1) {
-    // No usable header — surface every data row so the pipeline can reject
-    // each as `malformed_row` (preserves the line numbers for the UI).
+    // No usable header — surface every row so the pipeline can reject each as
+    // `malformed_row` (preserves the line numbers for the UI). The first row
+    // too: where the header was left out, it is one of the buyer's (issue #3414).
     return {
       headerOk: false,
-      rows: dataRows.map(({ rowNumber, raw }) => ({
+      rows: [headerRow, ...dataRows].map(({ rowNumber, raw }) => ({
         rowNumber,
         raw,
         sku: '',
@@ -120,19 +128,24 @@ function headerSeparator(headerLine: string): CsvSeparator {
   return ',';
 }
 
-/** Parse a CSV blob into normalized rows. */
+/** The first line Excel writes and reads to name a CSV file's separator: `sep=;`. */
+const EXCEL_SEPARATOR_LINE = /^"?sep=[,;\t]?"?\s*$/i;
+
+/**
+ * Parse a CSV blob into normalized rows. A byte order mark, blank lines and Excel's `sep=` line are
+ * no part of the table; every row keeps its line number in the file.
+ */
 export function parseCsvRows(csv: string): ParseOutcome {
-  const lines = csv.replace(/\r\n?/g, '\n').split('\n');
-  if (lines.length === 0 || !lines[0]?.trim()) {
-    return { headerOk: false, rows: [] };
-  }
-  const separator = headerSeparator(lines[0] ?? '');
-  const header = parseCsvLine(lines[0] ?? '', separator);
-  const dataRows: Array<{ rowNumber: number; raw: string; cells: string[] }> = [];
-  for (let i = 1; i < lines.length; i++) {
-    const raw = lines[i] ?? '';
-    if (!raw.trim()) continue;
-    dataRows.push({ rowNumber: i + 1, raw, cells: parseCsvLine(raw, separator) });
-  }
-  return rowsFromTable(header, dataRows);
+  const lines = csv
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((raw, i) => ({ rowNumber: i + 1, raw }))
+    .filter(({ raw }) => raw.trim().length > 0);
+  if (lines[0] !== undefined && EXCEL_SEPARATOR_LINE.test(lines[0].raw)) lines.shift();
+  const [first, ...rest] = lines;
+  if (first === undefined) return { headerOk: false, rows: [] };
+  const separator = headerSeparator(first.raw);
+  const table = (line: { rowNumber: number; raw: string }): TableRow => ({ ...line, cells: parseCsvLine(line.raw, separator) });
+  return rowsFromTable(table(first), rest.map(table));
 }

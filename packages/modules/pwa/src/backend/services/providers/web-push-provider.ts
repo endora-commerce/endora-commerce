@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import { sendNotification } from 'web-push';
 import { z } from 'zod';
 import {
   PWA_SETTING_CODES,
@@ -72,7 +72,7 @@ export class WebPushProvider implements PushProvider {
     });
 
     try {
-      await webpush.sendNotification(
+      await sendNotification(
         { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } },
         body,
         { vapidDetails: { subject: this.subject, publicKey: keys.publicKey, privateKey: keys.privateKey } },
