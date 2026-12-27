@@ -145,6 +145,7 @@ import { Migration20261222T201644CatalogCategoryDefaultChannelBackfill } from '@
 import { Migration20261224T034322CatalogAdminNameKeyRestorable } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261226T135650CatalogCategoryFormerSlugs } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261226T152659CatalogProductFormerSlugs } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261226T204257CatalogSkuLowerLiveIndex } from '@endora-commerce/mod-catalog/migrations';
 
 // ── cms ─────────────────────────────────────────────────────────────────────
 import { Migration20260425T162418CmsPagesInit } from '@endora-commerce/mod-cms/migrations';
@@ -195,6 +196,7 @@ import { Migration20260425T063333CreditLimitsInit } from '@endora-commerce/mod-c
 import { Migration20260817T201111CreditLimitsReturnTopups } from '@endora-commerce/mod-credit-limits/migrations';
 import { Migration20260818T081252CreditLimitsCreditLimitReservationOrderFk } from '@endora-commerce/mod-credit-limits/migrations';
 import { Migration20260821T140323CreditLimitsReservationReservingOrganization } from '@endora-commerce/mod-credit-limits/migrations';
+import { Migration20261226T131417CreditLimitsReturnsLowerTheDebt } from '@endora-commerce/mod-credit-limits/migrations';
 
 // ── crm ─────────────────────────────────────────────────────────────────────
 import { Migration20261005T132439CrmInit } from '@endora-commerce/mod-crm/migrations';
@@ -340,6 +342,7 @@ import { Migration20261202T143450NewsletterConsents } from '@endora-commerce/mod
 import { Migration20261211T090810NewsletterAutomationRunOpenUnique } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261224T145117NewsletterPendingSignup } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261224T221500NewsletterAutomationStepIds } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261227T012515NewsletterCampaignSendClaim } from '@endora-commerce/mod-newsletter/migrations';
 
 // ── orders ──────────────────────────────────────────────────────────────────
 import { Migration20260611T140355OrdersBusinessId } from '@endora-commerce/mod-orders/migrations';
@@ -695,6 +698,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('catalog', Migration20261224T034322CatalogAdminNameKeyRestorable),
   migration('catalog', Migration20261226T135650CatalogCategoryFormerSlugs),
   migration('catalog', Migration20261226T152659CatalogProductFormerSlugs),
+  migration('catalog', Migration20261226T204257CatalogSkuLowerLiveIndex),
 
   // ── cms ─────────────────────────────────────────────────────────────────────
   migration('cms', Migration20260425T162418CmsPagesInit),
@@ -745,6 +749,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('credit_limits', Migration20260817T201111CreditLimitsReturnTopups),
   migration('credit_limits', Migration20260818T081252CreditLimitsCreditLimitReservationOrderFk),
   migration('credit_limits', Migration20260821T140323CreditLimitsReservationReservingOrganization),
+  migration('credit_limits', Migration20261226T131417CreditLimitsReturnsLowerTheDebt),
 
   // ── crm ─────────────────────────────────────────────────────────────────────
   migration('crm', Migration20261005T132439CrmInit),
@@ -890,6 +895,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('newsletter', Migration20261211T090810NewsletterAutomationRunOpenUnique),
   migration('newsletter', Migration20261224T145117NewsletterPendingSignup),
   migration('newsletter', Migration20261224T221500NewsletterAutomationStepIds),
+  migration('newsletter', Migration20261227T012515NewsletterCampaignSendClaim),
 
   // ── orders ──────────────────────────────────────────────────────────────────
   migration('orders', Migration20260611T140355OrdersBusinessId),

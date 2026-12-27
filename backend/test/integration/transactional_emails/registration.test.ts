@@ -88,6 +88,32 @@ describe('transactional emails — registration + prune (US5)', () => {
     expect(row).toBeNull();
   });
 
+  it('starts an e-mail that is off after an upgrade off where the module had e-mails, and on in a new installation', async () => {
+    const { REGISTERED_MANIFESTS } = await import('../../../src/lifecycle/registered-manifests.js');
+    const base = REGISTERED_MANIFESTS.map((e) => e.manifest);
+    const reconciler = new TransactionalEmailReconciler(h.em, new EmailDefaultsRegistry());
+    const released = manifest('test_mod', [CODE]);
+    const newEmail = { code: `${CODE}_new`, name: 'new', variables: [], offAfterUpgrade: true };
+    const upgraded = { ...released, transactionalEmails: [...released.transactionalEmails!, newEmail] };
+    const activeOf = async (code: string) => (await h.em().fork().findOneOrFail(TransactionalEmail, { code })).active;
+
+    // The module's earlier release, then the one that adds the e-mail.
+    await reconciler.reconcile([...base, released]);
+    await reconciler.reconcile([...base, upgraded]);
+    expect([await activeOf(CODE), await activeOf(newEmail.code)]).toEqual([true, false]);
+
+    // Switched on by an operator, it stays on.
+    await h.em().fork().nativeUpdate(TransactionalEmail, { code: newEmail.code }, { active: true });
+    await reconciler.reconcile([...base, upgraded]);
+    expect(await activeOf(newEmail.code)).toBe(true);
+
+    // A module that is new to the installation starts with all its e-mails on.
+    await reconciler.reconcile(base);
+    await reconciler.reconcile([...base, upgraded]);
+    expect([await activeOf(CODE), await activeOf(newEmail.code)]).toEqual([true, true]);
+    await reconciler.reconcile(base);
+  });
+
   it('rejects a cross-module code collision', async () => {
     const reconciler = new TransactionalEmailReconciler(h.em, new EmailDefaultsRegistry());
     await expect(

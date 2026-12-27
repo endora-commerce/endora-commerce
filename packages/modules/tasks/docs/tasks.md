@@ -99,10 +99,14 @@ device you sign in from, and so are the filters you set while switching.
   number or title, status, assignees (anyone, you, nobody, or a person found by name), due from and
   until, and only overdue tasks. *More filters* opens the rest — open or
   closed, created by (anyone, you, or a person found by name), priority, tags (every one chosen), only
-  sub-tasks, only top-level tasks or only tasks with sub-tasks, only your
-  drafts, only private tasks, and the task custom fields marked as list
+  sub-tasks, only top-level tasks or only tasks with sub-tasks, the record tasks
+  belong to (a project), a record they are linked to (its type first, then the
+  opportunity, order or quote request by number), the task they are sub-tasks of,
+  only your drafts, only private tasks, and the task custom fields marked as list
   filters — and, while it is closed, says how many of them are in use. A *Tasks* panel's *Show in the task list* opens the list of
-  one record's tasks, with *Show all tasks* to go back. The people offered are those who
+  one record's tasks, with *Show all tasks* to go back. Only records you may see are
+  offered; one that a link or a saved view names and you may not see is shown as
+  *Unavailable record*, and can be cleared. The people offered are those who
   created, or are assigned to, a task you may see — somebody deactivated since
   included — by name only, never by e-mail address.
 - **Saved views** keep a set of filters under a name, for you alone or shared
@@ -280,7 +284,8 @@ be removed from either; it needs the permission to change both.
 and quote requests — each by somebody who may read it; a quote request by somebody
 who holds `rfqs:handle`, since `rfqs:read` reads one and does not link it — besides the
 one record it may belong to. On a quote request's *Tasks* panel, *Add task* is offered
-only with `rfqs:handle` for that reason. Linking a record twice keeps one link. A linked record
+only with `rfqs:handle` for that reason; filtering the task list by a linked quote request is
+reading it, so `rfqs:read` is enough there. Linking a record twice keeps one link. A linked record
 you may not see, one that is gone, or one whose module is switched off is shown
 as *Unavailable record*; the link is kept, and shows the record again when its
 module is back.
@@ -489,7 +494,8 @@ does not exist.
 | `PUT`, `DELETE /:id/relations/:otherId` | `tasks:write` on both | `204`, idempotent both ways. |
 | `POST /:id/links`; `DELETE /:id/links/:linkId` | `tasks:write` | `{ kind, id }` → `201` a new link, `200` the existing one; `422` `TASK_LINK_INVALID`. |
 | `GET`, `POST /:id/reminders`; `DELETE /:id/reminders/:reminderId` | `tasks:read` to list, `tasks:write` to add | `{ remindAt }` or `{ offsetMinutes }`, and `recipientIds`; `422` `TASK_REMINDER_INVALID`. Its creator, or a holder of `tasks:write`, removes one. |
-| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`: `tasks:read`) | The pickers: assignees, people to mention, the `@@` document list (groups `order`, `quote_request`, `task`, `opportunity`, `project`, each for its readers while its module is on), link targets, and projects with their stages. |
+| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`, `records`: `tasks:read`) | The pickers: assignees, people to mention, the `@@` document list (groups `order`, `quote_request`, `task`, `opportunity`, `project`, each for its readers while its module is on), link targets (`?kind=` with `?q=`, or with `?id=` for one; `?purpose=link`, the default, offers what the caller may link, `?purpose=filter` what the list may be filtered by, which is what the caller may read — for a quote request `rfqs:handle` and either `rfqs:read` or `rfqs:handle` respectively; empty for a kind the caller may not use so), and projects with their stages. |
+| `GET /lookups/context-filters` | `tasks:read` | The records whose tasks the list may be narrowed to: `?q=`, or `?contextType=` with `?contextId=` for one. The answer of `/lookups/contexts`, for what the caller may see rather than change, by the list's own visibility. |
 | `GET /lookups/people` | `tasks:read` | Whom the list may be filtered by: `?q=` (part of a name) or `?id=` (at most 20, not both) → `{ data: { id, name }[] }`, at most 20 — the creators and assignees of the tasks the caller may see. Never an e-mail address: somebody without a name gets a neutral label, and an id that is not among them is left out. |
 | `GET /custom-field-filters` | `tasks:read` | The task custom fields usable as list filters. |
 | `GET /workflow`; `POST /statuses`; `PUT /statuses/order`; `PATCH`, `DELETE /statuses/:code`; `PUT /transitions` | `tasks:read` to read, `tasks:configure` to change | Every write answers the whole workflow; `422` `TASK_WORKFLOW_INVALID` (`details.rule`); removing a status in use needs `?replacement=`; `409` `TASK_STATUS_IN_USE_TOO_MANY` above 5,000 tasks. `PUT /statuses/order` takes `{ orderedCodes }`, every configured status exactly once in the new order; anything else — a code that is not configured, a status left out or named twice — answers `409` `ORDER_STALE`, and the list should be reloaded. `PUT /priorities/order` is the same for priorities. |

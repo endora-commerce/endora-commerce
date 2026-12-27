@@ -365,6 +365,10 @@ describe('§3 lookups', () => {
   it('records are looked up per link kind', () => {
     accepts(tasks.TaskRecordLookupQuerySchema, { kind: 'opportunity', q: 'OPP' });
     rejects(tasks.TaskRecordLookupQuerySchema, { kind: 'product', q: 'x' });
+    // Issue #3238 — the link picker and the list's filter ask apart; a link is the default.
+    expect(tasks.TaskRecordLookupQuerySchema.parse({ kind: 'quote_request' }).purpose).toBe('link');
+    accepts(tasks.TaskRecordLookupQuerySchema, { kind: 'quote_request', q: 'RFQ', purpose: 'filter' });
+    rejects(tasks.TaskRecordLookupQuerySchema, { kind: 'quote_request', purpose: 'read' });
   });
 });
 

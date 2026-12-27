@@ -300,7 +300,7 @@ export function CountriesTab({ ref, onEmptyChange, canWrite = false }: Dictionar
               <EmptyState
                 icon={<Globe size={20} />}
                 title={t('countries.emptyState.title')}
-                description={t('countries.emptyState.body')}
+                description={t(canWrite ? 'countries.emptyState.body' : 'countries.emptyState.bodyReadOnly')}
                 {...(canWrite ? { action: addButton } : {})}
               />
             )

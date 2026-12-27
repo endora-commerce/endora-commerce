@@ -163,7 +163,7 @@ Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
 {
   "data": [ /* produkty strony */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only" },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net" },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -172,9 +172,11 @@ Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
   produktu, więc klient może stamtąd kontynuować stronami kursora.
 - **Za ostatnią stroną** odpowiedź to `200` bez produktów, z `hasMore: false` i bez kursora.
 - `capabilities.priceDisplayMode` mówi, jak ceny są pokazywane pytającemu (`net_only`,
-  `both`, `gross_only` albo `none`), w każdej odpowiedzi listy. `minPrice`
-  i `maxPrice` zawsze porównują ceny netto, więc strona pokazująca ceny brutto opisuje zakres cen
-  jako netto. Pola nie ma, gdy nie odpowiada żaden moduł cenników.
+  `both`, `gross_only` albo `none`), w każdej odpowiedzi listy. Pola nie ma, gdy nie odpowiada
+  żaden moduł cenników.
+- `capabilities.priceRangeBasis` mówi, które ceny porównują `minPrice` i `maxPrice`: `net` (netto)
+  albo `gross` (brutto), więc strona może podpisać swoje pola. Zobacz
+  `priceBasis` poniżej.
 - `pageInfo` nie zawiera sumy. Liczba stron wynika z [liczby produktów](#product-count).
 - **Odmowy.** Każda to `400 VALIDATION_FAILED` z `details: [{ path, issue }]`:
 
@@ -231,7 +233,7 @@ niego nie czeka.
 | --- | --- |
 | `filter[category]=<slug>` | Kategorii i jej aktywnych podkategorii, o ile pokazuje je kanał sprzedaży. Slug, który nie wskazuje aktywnej kategorii pokazywanej w kanale, daje `0` |
 | `filter[attr.<key>]=<value>`, powtarzalny | Wybranych wartości, w znaczeniu listy: wartości jednego atrybutu są alternatywami, różne atrybuty muszą pasować wszystkie |
-| `minPrice`, `maxPrice` | Produktów, których cena dla wywołującego mieści się w zakresie, tak jak filtruje nimi lista |
+| `minPrice`, `maxPrice`, `priceBasis` | Produktów, których cena dla wywołującego mieści się w zakresie, tak jak filtruje nimi lista |
 
 Pozostałe parametry są pomijane. Strona, która ukrywa ceny, odrzuca zakres cen z
 `400 PRICE_ORDERING_UNAVAILABLE`. `filter[attr.<key>]` wskazujący atrybut, który nie jest
@@ -410,6 +412,15 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   bo miejsce, od którego prowadzi dalej, może być produktem, którego oglądający nie widzi. Kursor,
   którego nie da się otworzyć — zmieniony, wydany przez wersję sprzed pieczętowania albo przed zmianą
   klucza sesji instancji — zaczyna listę od pierwszej strony.
+- **Podstawa zakresu cen** — `priceBasis` mówi, które ceny
+  porównują `minPrice` i `maxPrice` na liście, w liczbie produktów i w licznikach filtrów. Bez niego,
+  a także z `net`, porównują ceny netto. Z `displayed` porównują ceny, które widzi wywołujący: brutto
+  na stronie, która pokazuje tylko ceny brutto (`gross_only`), według stawki VAT każdego produktu
+  i zaokrąglone tak jak na karcie, a netto na stronie, która pokazuje ceny netto albo obie. Gdy stawek
+  VAT nie da się odczytać, karty pokazują ceny netto i te ceny porównuje zakres. Podstawa dotyczy całej
+  strony: produkt z własnym trybem wyświetlania jest porównywany tak jak pozostałe. Inna wartość jest
+  odrzucana z `400 VALIDATION_FAILED`. Sklep wysyła `displayed` i nadaje filtrowi nagłówek *Cena
+  brutto* albo *Cena netto* wszędzie tam, gdzie karty pokazują cenę brutto.
 - **Stronicowanie i czas utworzenia** — domyślny porządek, a także porządek produktów bez ceny, które
   następują po porządku według ceny, to czas utworzenia produktu, od najnowszego. Jest on zapisywany
   z dokładnością do milisekundy: wartość zapisana przez SQL, na przykład `now()` importu lub wstawiania
@@ -1314,6 +1325,17 @@ magazynowych z CSV zapisują aktywny produkt; w porcie odczytu katalogu (`catalo
 metody `findBySku`, `findBySkus` i `findVariantsBySkus` zwracają aktywny produkt lub wariant, jeśli
 taki istnieje, a w przeciwnym razie ostatnio usunięty z tym SKU — najwyżej jeden na SKU. Przekaż
 `{ liveOnly: true }` do `findBySku` i `findBySkus`, aby całkowicie pominąć usunięte produkty.
+
+Te wyszukiwania porównują SKU dokładnie: SKU jest unikalne z uwzględnieniem wielkości liter, więc
+`DEMO-X` i `demo-x` mogą istnieć jednocześnie, a każde wywołanie bez opcji dostaje dokładną
+odpowiedź. `findBySkus` i `findVariantsBySkus` przyjmują też `{ matchCase: 'insensitive' }`, które
+zwraca każdy aktywny produkt lub wariant, którego SKU jest równe żądanemu bez względu na wielkość
+liter, każdy z zapisanym SKU i nie tylko jeden na SKU, więc wywołujący odróżnia jedno dopasowanie od
+kilku. `liveOnly` jest wtedy domyślne; `activeOnly` i `include` działają jak bez tej opcji. Każdy
+wiersz ma wtedy `matchedSkus`: żądane SKU, do których pasuje, porównane tak jak robi to `lower()` w
+Postgresie. Grupuj według tego pola, nigdy według `toLowerCase()` z JavaScriptu, które niektóre znaki
+(np. `İ`) zamienia inaczej. Import szybkiego zamówienia używa tej opcji dla SKU, których nie znalazł
+w dokładnym brzmieniu wśród aktywnych produktów.
 
 ### Zmiana zestawu atrybutów
 
