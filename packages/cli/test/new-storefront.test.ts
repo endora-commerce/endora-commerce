@@ -1097,17 +1097,40 @@ describe('the scaffolded storefront keeps its secrets out of git', () => {
 
   it('reports no rewrite in a file it omits', () => {
     // A file left out is not written, so the report naming a rewrite inside it
-    // contradicted itself: `test/tailwind-module-package-sources.test.ts` had a
-    // glob retargeted and was then omitted for the script it imports.
+    // contradicted itself: a test had a glob retargeted and was then omitted for
+    // the script it imports.
+    const root = fixtureRepo({
+      storefrontFiles: {
+        'package.json': MANIFEST,
+        'app/page.tsx': 'export default () => null;\n',
+        'vitest.config.mts': "export default { test: { include: ['test/**/*.test.ts'] } };\n",
+        'test/repo-shape.test.ts':
+          "import { scan } from '../../scripts/scan.js';\n// @source '../../packages/**'\nscan();\n",
+        'test/kept.test.ts': "// @source '../../packages/**'\nexport {};\n",
+      },
+    });
+    try {
+      for (const repoRoot of [root, REPO_ROOT]) {
+        const reference = resolveReference(repoRoot);
+        const plan = planStorefront(reference, memberDirectories(reference.repoRoot), '/tmp/a');
+        const omitted = new Set(plan.omitted.map((entry) => entry.path));
+        if (repoRoot === root) expect([...omitted]).toEqual(['test/repo-shape.test.ts']);
+        expect(plan.rewrites.length).toBeGreaterThan(0);
+        expect(plan.rewrites.filter((rewrite) => omitted.has(rewrite.file)).map((rewrite) => rewrite.file)).toEqual([]);
+        // And every rewrite it does report is in a file it writes.
+        const written = new Set(plan.files.map((file) => file.path));
+        expect(plan.rewrites.filter((rewrite) => !written.has(rewrite.file)).map((rewrite) => rewrite.file)).toEqual([]);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves out no file of the reference storefront (issue #3234)', () => {
+    // A test there that imports a file from outside `storefront/` would be left out of every shop.
     const reference = resolveReference(REPO_ROOT);
     const plan = planStorefront(reference, memberDirectories(reference.repoRoot), '/tmp/a');
-    const omitted = new Set(plan.omitted.map((entry) => entry.path));
-    expect(omitted.size).toBeGreaterThan(0);
-    expect(plan.rewrites.length).toBeGreaterThan(0);
-    expect(plan.rewrites.filter((rewrite) => omitted.has(rewrite.file)).map((rewrite) => rewrite.file)).toEqual([]);
-    // And every rewrite it does report is in a file it writes.
-    const written = new Set(plan.files.map((file) => file.path));
-    expect(plan.rewrites.filter((rewrite) => !written.has(rewrite.file)).map((rewrite) => rewrite.file)).toEqual([]);
+    expect(plan.omitted).toEqual([]);
   });
 
   it('keeps every entry of the reference storefront\'s own `.gitignore`', () => {

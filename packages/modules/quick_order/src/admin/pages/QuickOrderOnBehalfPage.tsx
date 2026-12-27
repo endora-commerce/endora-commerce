@@ -14,6 +14,7 @@ import {
   type QuickOrderTarget,
   type RejectedQuickOrderItem,
 } from '../api/quick-order-client.js';
+import { previewEmptyKey } from './preview-empty-message.js';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -37,6 +38,7 @@ export function rejectionReasonLabel(row: RejectedQuickOrderItem, t: Translate):
 const LABELLED_REFUSALS: ReadonlySet<string> = new Set([
   'CART_PRODUCT_QUOTE_ONLY',
   'CART_PRODUCT_UNPRICED',
+  'CART_PRODUCT_COMPOSITE',
   'CART_LINE_CAP_EXCEEDED',
   'LINE_QUANTITY_EXCEEDED',
 ]);
@@ -370,7 +372,9 @@ export function QuickOrderOnBehalfPage(): ReactNode {
                 </TableBody>
               </Table>
             ) : (
-              <p className="text-sm text-muted-foreground">{t('onBehalf.preview.empty')}</p>
+              <p className="text-sm text-muted-foreground" role="status">
+                {t(previewEmptyKey(preview.summary))}
+              </p>
             )}
 
             {preview.rejected.length > 0 ? (

@@ -23,7 +23,8 @@ import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
  * and the API key gates' out-of-scope and not-bound refusals. The start may
  * write an `admin_impersonation_reasons` row: the entry's own free text, kept
  * out of the log (#470), not business data. `install`, `uninstall`,
- * `disable` and `enable` stay ledgered for the rows of their writes.
+ * `disable` and `enable` are the deployment's own commands, with nobody signed
+ * in and no Command Bus: each keeps its row, marked with that reason.
  */
 const MODULE_LAYOUT = await requireModuleLayout('[check-command-coverage]');
 
@@ -35,23 +36,15 @@ const FILES = [ORCHESTRATOR, PASSWORD_RESET, IMPERSONATION, API_KEYS_PLUGIN];
 
 const DRAINED = [
   `${ORCHESTRATOR}:assertInstallClosesNoCycle`,
+  `${ORCHESTRATOR}:disable`,
+  `${ORCHESTRATOR}:enable`,
+  `${ORCHESTRATOR}:install`,
+  `${ORCHESTRATOR}:uninstall`,
   `${PASSWORD_RESET}:recordResetRequestThrottled`,
   `${IMPERSONATION}:end`,
   `${IMPERSONATION}:start`,
   `${API_KEYS_PLUGIN}:integrationsModule`,
 ];
-
-/**
- * What stays on the ledger in these files: the lifecycle operations, for the
- * rows of their own writes. The confirmation of a password reset left it as
- * the `customer_account.password_reset` Command.
- */
-const STILL_LEDGERED = [
-  `${ORCHESTRATOR}:disable`,
-  `${ORCHESTRATOR}:enable`,
-  `${ORCHESTRATOR}:install`,
-  `${ORCHESTRATOR}:uninstall`,
-].sort();
 
 const RULE_PATH = 'packages/cli/src/rules/command-coverage.ts';
 const RULE_SOURCE = readFileSync(
@@ -136,14 +129,9 @@ describe('check:command-coverage — event rows (#2474)', () => {
       expect(reported).not.toContain('assertInstallClosesNoCycle');
     });
 
-    it('keeps install, uninstall, disable and enable ledgered for the rows of their writes', () => {
-      const verdict = judgeCommandCoverage(sources);
-      expect(verdict.ledgered.map((f) => `${f.filePath}:${f.method}`).sort()).toEqual(STILL_LEDGERED);
-      expect(
-        Object.keys(HAND_WRITTEN_AUDIT_TO_DRAIN)
-          .filter((key) => FILES.some((file) => key.startsWith(`${file}:`)))
-          .sort(),
-      ).toEqual(STILL_LEDGERED);
+    it('leaves nothing of these files on the ledger', () => {
+      expect(judgeCommandCoverage(sources).ledgered).toEqual([]);
+      expect(Object.keys(HAND_WRITTEN_AUDIT_TO_DRAIN).filter((key) => FILES.some((file) => key.startsWith(`${file}:`)))).toEqual([]);
     });
   });
 });

@@ -4,17 +4,17 @@ import {
   RELATED_PAYERS_EVENTS,
   type RelatedPayerApprovalMode,
   type RelatedPayerRequestDirection,
-  type RelatedPayerRequestEventV1,
   type RelatedPayerRequestOutbox,
   type RelatedPayerUnregisteredMode,
 } from '@endora-commerce/contracts';
-import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
+import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { RelatedPayerRequest } from '../entities/related-payer-request.entity.js';
 import type { RoutingDecision } from '../services/request-routing.js';
 import { assertRequestDecision } from '../services/request-state.js';
 import { linkCreateCommand } from './link-commands.js';
+import { lockPendingRequestsOfPair, requestEvent } from './request-settle.command.js';
 
 /**
  * `specs/182-related-payers/` T079 (FR-040 – FR-045, FR-100, contracts/commands-audit.md) — the
@@ -32,20 +32,6 @@ function requestOutbox(request: RelatedPayerRequest): RelatedPayerRequestOutbox 
     state: request.state,
     organizationId: request.organizationId,
   };
-}
-
-function requestEvent(eventName: string, request: RelatedPayerRequest, linkId?: string): CommandEvent {
-  const payload: RelatedPayerRequestEventV1 = {
-    requestId: request.id,
-    direction: request.direction,
-    senderOrganizationId: request.organizationId,
-    counterpartyOrganizationId: request.counterpartyOrganizationId,
-    routing: request.routing,
-    state: request.state,
-    salesChannelId: request.salesChannelId,
-    ...(linkId ? { linkId } : {}),
-  };
-  return { eventName, payload: payload as never };
 }
 
 /**
@@ -150,6 +136,15 @@ export function requestAcceptCommand(
     objectId: input.requestId,
     async run(ctx) {
       const { em } = ctx;
+      // Issue #3381 — the link settles the pair's other requests: they are locked together, first.
+      const read = await em.findOne(RelatedPayerRequest, { id: input.requestId }, { disableIdentityMap: true });
+      const named = read?.counterpartyOrganizationId ?? input.assignCounterpartyOrganizationId;
+      if (read && named) {
+        await lockPendingRequestsOfPair(
+          em,
+          ...(read.direction === 'buyer_request' ? ([read.organizationId, named] as const) : ([named, read.organizationId] as const)),
+        );
+      }
       const request = await loadRequest(em, input.requestId);
       assertRequestDecision(request, 'active', input.expectedVersion);
       if (input.step === 'counterparty' && request.approvalMode === 'payer_then_admin' && request.routing === 'counterparty') {

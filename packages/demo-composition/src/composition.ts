@@ -85,7 +85,7 @@ import type {
   DemoCompositionInput,
   DemoCompositionResult,
 } from '@endora-commerce/platform/demo';
-import { PRICING_SETTING_CODES } from '@endora-commerce/contracts';
+import { landingFilterSignature, PRICING_SETTING_CODES } from '@endora-commerce/contracts';
 import { SalesChannel, Setting, SettingValue, hashPassword } from '@endora-commerce/platform/kernel';
 import { entityNamed } from '@endora-commerce/platform/packages';
 import { createAttributeFixture, findAttributeDefinitionByKey } from './attribute-fixtures.js';
@@ -188,6 +188,28 @@ interface AttributeSetAttributeRow {
   position: number;
 }
 
+interface FilterLandingPageRow {
+  id: Opt<string>;
+  salesChannelId: string;
+  categoryId: string;
+  code: string;
+  filters: { attributeKey: string; values: string[] }[];
+  filterSignature: string;
+  version: number;
+}
+interface FilterLandingPageLanguageRow {
+  id: Opt<string>;
+  filterLandingPageId: string;
+  salesChannelId: string;
+  categoryId: string;
+  languageCode: string;
+  slug: string;
+  title: string;
+  metaDescription: Opt<string | null>;
+  heading: string;
+  contentChangedAt: Date;
+}
+
 // ── the modules, loaded when a step that names them runs ───────────────────
 
 const CATALOG = '@endora-commerce/mod-catalog/backend';
@@ -198,6 +220,7 @@ const ORGANIZATIONS = '@endora-commerce/mod-organizations/backend';
 const ADMIN_ROLES = '@endora-commerce/mod-admin-roles/backend';
 const ADMIN_USERS = '@endora-commerce/mod-admin-users/backend';
 const CREDIT_LIMITS = '@endora-commerce/mod-credit-limits/backend';
+const FILTER_LANDING_PAGES = '@endora-commerce/mod-filter-landing-pages/backend';
 
 async function catalogRows() {
   const { entities } = await import('@endora-commerce/mod-catalog/backend');
@@ -259,6 +282,18 @@ async function creditLimitRows() {
   const { entities } = await import('@endora-commerce/mod-credit-limits/backend');
   return {
     CreditLimit: entityNamed<CreditLimitRow>(entities, 'CreditLimit', CREDIT_LIMITS),
+  };
+}
+
+async function filterLandingPageRows() {
+  const { entities } = await import('@endora-commerce/mod-filter-landing-pages/backend');
+  return {
+    FilterLandingPage: entityNamed<FilterLandingPageRow>(entities, 'FilterLandingPage', FILTER_LANDING_PAGES),
+    FilterLandingPageLanguage: entityNamed<FilterLandingPageLanguageRow>(
+      entities,
+      'FilterLandingPageLanguage',
+      FILTER_LANDING_PAGES,
+    ),
   };
 }
 
@@ -444,6 +479,33 @@ const DEMO_PRODUCT_ATTRIBUTES: readonly Parameters<typeof createAttributeFixture
     sortOrder: 6,
   },
 ];
+
+/**
+ * The demo's filter landing page (issue #2977): the *Drills* category narrowed to `color = red`,
+ * with a version in each language of the retail channel. The URL keys differ, so the page's
+ * language alternates name two different addresses.
+ */
+const DEMO_LANDING_PAGE = {
+  code: 'demo-red-drills',
+  categorySlug: 'drills',
+  filters: [{ attributeKey: 'color', values: ['red'] }],
+  versions: [
+    {
+      languageCode: 'pl-PL',
+      slug: 'czerwone',
+      title: 'Czerwone wiertła',
+      metaDescription: 'Czerwone wiertła do zastosowań przemysłowych i rzemieślniczych.',
+      heading: 'Czerwone wiertła',
+    },
+    {
+      languageCode: 'en-US',
+      slug: 'red',
+      title: 'Red drills',
+      metaDescription: 'Red drills for industrial and trade use.',
+      heading: 'Red drills',
+    },
+  ],
+} as const;
 
 /**
  * The system Default Attribute Set, created by a migration with a fixed id.
@@ -1395,6 +1457,61 @@ const STEPS: readonly CompositionStep[] = [
     },
   },
   {
+    // ── 6b. one filter landing page ───────────────────────────────────────
+    // Issue #2977. The page is `filter_landing_pages`' row, on the kernel's channel, over
+    // `catalog`'s category and an attribute the step above creates, so it is a composition step.
+    // A page with the same code or the same filters is left as it is.
+    name: 'a filter landing page over the demo catalogue',
+    modules: ['filter_landing_pages', 'catalog', 'custom_fields'],
+    async apply(em) {
+      const { FilterLandingPage, FilterLandingPageLanguage } = await filterLandingPageRows();
+      const channel = await systemDefaultChannel(em);
+      const category = (await categoriesBySlug(em)).get(DEMO_LANDING_PAGE.categorySlug);
+      if (category === undefined) return;
+      const filters = DEMO_LANDING_PAGE.filters.map((filter) => ({
+        attributeKey: filter.attributeKey,
+        values: [...filter.values],
+      }));
+      const filterSignature = landingFilterSignature(filters);
+      const held = await em.findOne(FilterLandingPage, {
+        salesChannelId: channel.id,
+        $or: [{ code: DEMO_LANDING_PAGE.code }, { categoryId: category.id, filterSignature }],
+      });
+      if (held !== null) return;
+      const page = em.create(FilterLandingPage, {
+        salesChannelId: channel.id,
+        categoryId: category.id,
+        code: DEMO_LANDING_PAGE.code,
+        filters,
+        filterSignature,
+        version: 1,
+      });
+      await em.persist(page).flush();
+      const contentChangedAt = new Date();
+      for (const version of DEMO_LANDING_PAGE.versions) {
+        em.persist(
+          em.create(FilterLandingPageLanguage, {
+            ...version,
+            filterLandingPageId: page.id,
+            salesChannelId: channel.id,
+            categoryId: category.id,
+            contentChangedAt,
+          }),
+        );
+      }
+      await em.flush();
+    },
+    async withdraw(em) {
+      // By the code this step gives it, on a demo category; its versions go with it
+      // (`on delete cascade`).
+      await em.execute(
+        `delete from filter_landing_pages where code = ?
+            and category_id in (select id from categories where slug = ?)`,
+        [DEMO_LANDING_PAGE.code, DEMO_LANDING_PAGE.categorySlug],
+      );
+    },
+  },
+  {
     // ── 7. the product images ─────────────────────────────────────────────
     // Two or three placeholder images per simple product, so storefront cards
     // and the PDP render real `<img>` tags out of the box. Each mints an
@@ -1731,6 +1848,7 @@ export function createDemoComposition(deps: DemoCompositionDeps): DemoCompositio
       return {
         applied: [...usage.applied, ...steps.applied],
         skipped: [...usage.skipped, ...steps.skipped],
+        ...(usage.storedFiles === undefined ? {} : { storedFiles: usage.storedFiles }),
       };
     },
     // §5.5a. Declared rather than omitted even though `FOUNDATION_STEPS` holds

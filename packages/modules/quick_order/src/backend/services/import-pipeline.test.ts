@@ -108,11 +108,28 @@ describe('QuickOrderImportPipeline', () => {
     expect(result.recognized.map((r) => r.productId)).toEqual(['i1']);
   });
 
-  it('rejects every data row as malformed when the header is unusable', async () => {
+  it('rejects every row as malformed when the header is unusable, the first one too', async () => {
     const pipeline = new QuickOrderImportPipeline(lookupOf({}));
     const result = await pipeline.run(parseCsvRows('foo,bar\n1,2\n3,4'), { audience: AUDIENCE });
     expect(result.recognized).toHaveLength(0);
-    expect(result.rejected.map((r) => r.reason)).toEqual(['malformed_row', 'malformed_row']);
+    expect(result.rejected.map((r) => [r.line, r.reason])).toEqual([1, 2, 3].map((line) => [line, 'malformed_row']));
+    expect(result.summary.rejectedCount).toBe(3);
+  });
+
+  // Issue #3384 (1) — a paste with no header row is said to lack one, not to match nothing.
+  it('says that the header row is missing: a one-line paste, and a file with an unusable header', async () => {
+    const pipeline = new QuickOrderImportPipeline(lookupOf({}));
+    const oneLine = await pipeline.run(parseCsvRows('DEMO-BOLTS-0193,2'), { audience: AUDIENCE });
+    expect(oneLine.summary.missingHeader).toBe(true);
+    expect(oneLine.rejected).toEqual([expect.objectContaining({ line: 1, raw: 'DEMO-BOLTS-0193,2', reason: 'malformed_row' })]);
+    const unusable = await pipeline.run(parseCsvRows('foo,bar\n1,2'), { audience: AUDIENCE });
+    expect(unusable.summary.missingHeader).toBe(true);
+  });
+
+  it('leaves the header flag off when the header is there', async () => {
+    const pipeline = new QuickOrderImportPipeline(lookupOf({}));
+    const result = await pipeline.run(parseCsvRows('sku,quantity\nNOPE,1'), { audience: AUDIENCE });
+    expect(result.summary.missingHeader).toBeUndefined();
   });
 
   it('resolves a variant from attribute columns', async () => {

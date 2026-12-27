@@ -5,6 +5,7 @@ import {
   SAVED_LIST_VIEW_NAME_MAX,
   SAVED_LIST_VIEW_TOKEN_MAX,
   createOpportunitySavedViewRequestSchema,
+  createPriceBookSavedViewRequestSchema,
   createProductSavedViewRequestSchema,
   createProjectSavedViewRequestSchema,
   createQuoteRequestSavedViewRequestSchema,
@@ -14,6 +15,7 @@ import {
   savedListViewNameSchema,
   savedListViewSchema,
   updateOpportunitySavedViewRequestSchema,
+  updatePriceBookSavedViewRequestSchema,
   updateProductSavedViewRequestSchema,
   updateProjectSavedViewRequestSchema,
   updateQuoteRequestSavedViewRequestSchema,
@@ -325,4 +327,28 @@ describe('write bounds on every create and update schema (S-05, S-06)', () => {
       }
     });
   }
+});
+
+describe('price-book saved-view requests (#408)', () => {
+  it('keeps filters only: the list has no choice of order and no column picker', () => {
+    const parsed = createPriceBookSavedViewRequestSchema.parse({
+      ...BASE_CREATE,
+      filters: { status: 'draft' },
+      sort: { field: 'name', dir: 'asc' },
+      visibleColumns: ['name'],
+    });
+    expect(parsed).toEqual({ name: 'Unpaid EU', shared: false, filters: { status: 'draft' } });
+  });
+
+  it('takes any part of a view as an update, under the same limits', () => {
+    expect(updatePriceBookSavedViewRequestSchema.parse({})).toEqual({});
+    expect(updatePriceBookSavedViewRequestSchema.parse({ shared: true })).toEqual({ shared: true });
+    expect(updatePriceBookSavedViewRequestSchema.safeParse({ name: '  ' }).success).toBe(false);
+    expect(
+      createPriceBookSavedViewRequestSchema.safeParse({
+        ...BASE_CREATE,
+        filters: { search: 'x'.repeat(SAVED_LIST_VIEW_FILTERS_MAX_BYTES) },
+      }).success,
+    ).toBe(false);
+  });
 });

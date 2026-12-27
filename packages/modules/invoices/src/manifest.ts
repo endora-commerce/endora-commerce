@@ -252,6 +252,14 @@ export const manifest = defineModuleManifest({
       reason:
         'InvoiceService.issue refuses, and automatic issuing defers, the first VAT invoice of an order with a return whose settlement was started and not finished (issue #2903), which the returns module knows.',
     },
+    {
+      moduleId: 'related_payers',
+      name: 'paidOrderRecipientsPort',
+      kind: 'degrades-without',
+      whenAbsent: 'The invoice e-mail of an order another organization pays for goes to the buyer alone.',
+      reason:
+        'InvoiceEmailDispatcher sends the invoice also to the payer\'s members who see the orders it pays for (issue #3387), which the related_payers module knows.',
+    },
   ],
   settings: invoicesSettingsManifest,
   i18n: { bundlesDir: 'i18n' },

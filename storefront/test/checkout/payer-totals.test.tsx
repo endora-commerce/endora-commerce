@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CheckoutPayer } from '@endora-commerce/contracts';
@@ -22,7 +22,7 @@ const PAYER: CheckoutPayer = {
     { id: 'pa1', recipientName: 'Payer SA', street: 'ul. Płatnika 9', city: 'Kraków', postalCode: '30-001', country: 'PL', phone: null },
   ],
   paymentMethodIds: null,
-  creditAvailable: null,
+  creditAvailable: null, creditCurrency: null,
 };
 
 let root: Root | null = null;
@@ -40,7 +40,10 @@ function BillingFields() {
   return payer ? <PayerBillingSection payer={payer} locale="en-US" /> : null;
 }
 
-async function render(action: CheckoutPreviewAction): Promise<HTMLElement> {
+async function render(
+  action: CheckoutPreviewAction,
+  payerCredits: ComponentProps<typeof CheckoutReview>['payerCredits'] = {},
+): Promise<HTMLElement> {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -65,6 +68,7 @@ async function render(action: CheckoutPreviewAction): Promise<HTMLElement> {
             moderationMessage={null}
             quoteRequestsPresent
             creditLimit={null}
+            payerCredits={payerCredits}
           />
         </CheckoutPayerScope>
       </form>,
@@ -122,6 +126,44 @@ describe('checkout payer totals (RP-16 b)', () => {
     expect(view.querySelector('[data-testid="payer-totals"]')?.textContent).toContain('could not be computed');
     expect(view.querySelector('[data-testid="payer-totals"]')?.textContent).toContain('You can still place the order');
     expect(view.textContent).not.toContain('30.00');
+    expect(view.querySelector('button[type="submit"]')).toHaveProperty('disabled', false);
+  });
+
+  // Issue #3380 — the order was refused only after it was sent.
+  it.each([
+    ['does not cover the total', { availableAmount: 49.17, currency: 'PLN' }, "The payer's available credit does not cover this order."],
+    ['is held in another currency', { availableAmount: 5000, currency: 'EUR' }, 'held in a different currency'],
+    ['covers the total', { availableAmount: 49.18, currency: 'PLN' }, null],
+  ])("the payer's credit %s", async (_case, credit, sentence) => {
+    const action = vi.fn<CheckoutPreviewAction>(async () => ({
+      kind: 'ready',
+      totals: { subtotal: 39.98, taxTotal: 9.2, deliveryTotal: 0, paymentSurcharge: 0, discountTotal: 0, total: 49.18, currency: 'PLN' },
+    }));
+    const view = await render(action, { [PAYER.payerOrganizationId]: { ...credit, methodIds: ['pm1'] } });
+    const select = view.querySelector('select[name="payerOrganizationId"]') as HTMLSelectElement;
+    await act(async () => {
+      select.value = PAYER.payerOrganizationId;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(view.querySelector('button[type="submit"]')).toHaveProperty('disabled', sentence !== null);
+    expect(view.querySelector('#checkout-preview-status')?.textContent ?? null).toEqual(
+      sentence === null ? null : expect.stringContaining(sentence),
+    );
+  });
+
+  it("does not judge a method that does not draw on the payer's credit", async () => {
+    const action = vi.fn<CheckoutPreviewAction>(async () => ({
+      kind: 'ready',
+      totals: { subtotal: 39.98, taxTotal: 9.2, deliveryTotal: 0, paymentSurcharge: 0, discountTotal: 0, total: 49.18, currency: 'PLN' },
+    }));
+    const view = await render(action, {
+      [PAYER.payerOrganizationId]: { availableAmount: 1, currency: 'PLN', methodIds: ['pm-credit'] },
+    });
+    const select = view.querySelector('select[name="payerOrganizationId"]') as HTMLSelectElement;
+    await act(async () => {
+      select.value = PAYER.payerOrganizationId;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     expect(view.querySelector('button[type="submit"]')).toHaveProperty('disabled', false);
   });
 });

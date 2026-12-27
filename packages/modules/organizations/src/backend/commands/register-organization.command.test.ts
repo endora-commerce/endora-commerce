@@ -6,8 +6,8 @@
  * its sales-channel binding, the first account — the child
  * `customer_account.create`, run through `ctx.run` — the registry-lookup row and
  * the verification token. The password is hashed before the transaction opens.
- * `organization.registered.v1` and `customer_account.created.v1` are dispatched
- * once each, after the commit, and never when the Command throws.
+ * `organization.registered.v1` is dispatched once, after the commit, and never
+ * when the Command throws; `customer_account.created.v1` is the child's to announce.
  *
  * The bus is the real `CommandBus` over an in-memory EntityManager; the account
  * port is a stand-in whose Command writes nothing but records that it ran.
@@ -31,7 +31,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
 import { Organization } from '../entities/organization.entity.js';
 import { OrganizationRole } from '../entities/organization-role.entity.js';
-import { RegistrationService, type OrganizationEventBus } from '../services/registration-service.js';
+import { RegistrationService } from '../services/registration-service.js';
 
 // `specs/193-admin-form-extensions/` D-300.10 — `organization.register` is a
 // buyer self-service write, and the bus admits the flag only on an action a
@@ -61,7 +61,7 @@ function request(): RegisterOrganizationRequest {
   return {
     organization: {
       name: 'Acme',
-      taxId: 'PL1234567890',
+      taxId: 'PL1234563218',
       registeredAddress: { street: 'Main 1', city: 'Warsaw', postalCode: '00-001', country: 'PL' },
     },
     firstUser: {
@@ -162,7 +162,6 @@ function harness(options: { failAccount?: Error; failToken?: Error } = {}): Harn
     buyerSelfServiceGrants,
     emFactory: () => em as unknown as EntityManager,
     commandBus,
-    events: events as unknown as OrganizationEventBus,
     accounts: { read: { findByEmail: async () => null } as never, commands: accounts },
   });
   return { service, steps, audits, dispatched, childEm, txEm: em as unknown as EntityManager };
@@ -194,7 +193,7 @@ describe('organization.register — one Command, one transaction (176 T004)', ()
     expect(result.verificationToken).toEqual(expect.any(String));
   });
 
-  it('dispatches organization.registered.v1 and customer_account.created.v1 once each, after the commit', async () => {
+  it('dispatches organization.registered.v1 once, after the commit, and leaves the account to its own Command', async () => {
     const h = harness();
 
     const result = await asSystem(() => h.service.registerOrganization(request()));
@@ -202,7 +201,6 @@ describe('organization.register — one Command, one transaction (176 T004)', ()
     if (result.outcome !== 'organization_registered') throw new Error(`expected a company, got ${result.outcome}`);
     const organizationId = result.organization.id;
     expect(h.dispatched).toEqual([
-      { name: 'customer_account.created.v1', payload: expect.objectContaining({ customerAccountId: ACCOUNT_ID, organizationId }) },
       { name: 'organization.registered.v1', payload: expect.objectContaining({ organizationId }) },
     ]);
   });

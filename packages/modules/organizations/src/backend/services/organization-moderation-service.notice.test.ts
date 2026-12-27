@@ -59,6 +59,7 @@ function harness(options: HarnessOptions = {}) {
       },
     },
     async () => options.connected ?? [],
+    async () => ({ defaultLanguage: 'pl-PL', languages: ['pl-PL', 'en-US'] }),
   );
   return { service, sent, reads, templated };
 }
@@ -131,9 +132,12 @@ describe('the language and the channel of the e-mail (issue #3107)', () => {
     }
   });
 
-  it('leaves the language to the channel when the account has none', async () => {
-    const h = harness({ registeredOn: SHOP_A, connected: [on(SHOP_A)] });
+  it.each([
+    ['has none', null],
+    ['has one the channel does not offer (issue #3346)', 'de-DE'],
+  ])('takes the channel’s default language when the account %s', async (_name, language) => {
+    const h = harness({ registeredOn: SHOP_A, connected: [on(SHOP_A)], language });
     await h.service.notifyStatusChanged(change({}));
-    expect(h.templated).toEqual([expect.objectContaining({ salesChannelId: SHOP_A, language: null })]);
+    expect(h.templated).toEqual([expect.objectContaining({ salesChannelId: SHOP_A, language: 'pl-PL' })]);
   });
 });

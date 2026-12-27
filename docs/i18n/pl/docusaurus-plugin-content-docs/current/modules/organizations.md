@@ -35,6 +35,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `POST /api/v1/organizations/mine/invitations` | administrator organizacji | Zaproszenie nowego użytkownika (`{ email, roleId? }`, domyślnie rola Członek); e-mail z linkiem wysyła wstrzyknięty mechanizm poczty. `201` dla każdego adresu, który nie ma konta w tej organizacji (zob. *Członkowie, zaproszenia i sesja* niżej); najwyżej 30 na godzinę na organizację, potem `429 RATE_LIMITED` |
 | `DELETE /api/v1/organizations/mine/invitations/:id` | administrator organizacji | Unieważnienie oczekującego zaproszenia |
 | `POST /api/v1/organizations/invitations/accept` | anonimowy | Przyjęcie zaproszenia (`{ token, password, firstName, lastName }`), utworzenie konta klienta z rolą wskazaną w zaproszeniu. Token jest przesyłany w treści żądania, więc nie trafia do adresu URL zapisywanego w dzienniku żądań |
+| `POST /api/v1/organizations/invitations/inspect` | anonimowy | Czy link do zaproszenia można jeszcze wykorzystać (`{ token }` → `{ data: { usable } }`); strona zaproszenia pyta o to, zanim pokaże formularz. `usable: false` jednakowo dla zaproszenia wykorzystanego, wygasłego, cofniętego i nieznanego tokenu; limit 60 żądań na 10 minut z adresu odwiedzającego (tego, który przekazuje sklep zaufany jako proxy) (`429 RATE_LIMITED`). Tylko odczyt |
 | `POST /api/v1/organizations/invitations/:token/accept` | anonimowy | Przestarzałe od 0.115.0, do usunięcia od 0.116.0: to samo przyjęcie z tokenem w ścieżce, zachowane dla sklepu, który nie został jeszcze zaktualizowany. Dziennik żądań maskuje segment z tokenem |
 | `GET /api/v1/organizations/mine/addresses` | klient | Lista adresów dostawy i do faktury |
 | `POST /api/v1/organizations/mine/addresses` | klient (`addresses.manage`) | Utworzenie adresu |
@@ -393,6 +394,7 @@ Ich odmowy:
 | `422 VALIDATION_FAILED` | Dane poza powyższymi granicami (pusta nazwa, NIP, który po normalizacji nie ma od 8 do 32 znaków, kod kraju inny niż dwuliterowy, pusta lub powtarzająca się lista kanałów, nieprawidłowy e-mail) albo klucz `update`, którego port nie zapisuje |
 | `409 DICTIONARY_ENTRY_NOT_FOUND` / `DICTIONARY_ENTRY_INACTIVE` | Kraj, który nie jest dostępny. Przy `update` sprawdzany tylko, gdy kraj się zmienia |
 | `409 ORGANIZATION_TAX_ID_EXISTS` | `create` z NIP, na który nie pozwala obowiązujący zakres unikalności. Usunięte organizacje też się liczą, więc `findByTaxId` może zwrócić `[]`, a `create` mimo to odmówić |
+| `422 ORGANIZATION_TAX_ID_INVALID` | `create` z polskim NIP-em, którego ostatnia cyfra się nie zgadza (zob. *Cyfra kontrolna polskiego NIP-u* niżej) |
 | `422 UNKNOWN_SALES_CHANNEL` | `create` z kanałem, który nie istnieje |
 | `422 CUSTOM_FIELD_VALUE_INVALID` | `create` z wartościami pól niestandardowych, które odrzucają reguły administratora |
 | `422 ORGANIZATION_TREE_INVALID` | `create` pod organizacją nadrzędną na maksymalnej głębokości drzewa |
@@ -480,7 +482,9 @@ Wiadomość jest napisana w języku zapisanym na koncie kupującego, według sza
 którym firma się zarejestrowała (`organizations.registered_sales_channel_id`). Gdy firma nie jest już
 połączona z tym kanałem albo kanał jest nieaktywny lub usunięty, używany jest jedyny
 aktywny kanał, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, kanał domyślny. Tak samo jest
-z firmą zarejestrowaną przed wersją 0.117.0, która nie ma takiego zapisu. Konto bez zapisanego języka dostaje wiadomość w domyślnym języku użytego kanału.
+z firmą zarejestrowaną przed wersją 0.117.0, która nie ma takiego zapisu. Konto
+bez zapisanego języka albo z językiem, którego ten kanał nie oferuje, dostaje wiadomość w domyślnym
+języku kanału. Tę samą zasadę stosuje e-mail potwierdzający adres.
 
 Dawny status `suspended` zmieniono na `blocked` w migracji
 `20260611T140349_organizations_consolidation.ts`, która w każdym przepisanym wierszu zapisuje
@@ -660,7 +664,9 @@ Wpis w dzwonku zawiera tekst angielski oraz klucze `notifications.newRegistratio
 modułu, więc każdy administrator czyta go we własnym języku. E-mail korzysta z szablonu
 `new_org_registration`, jeśli taki jest zdefiniowany; w przeciwnym razie moduł składa go sam, z tego
 samego bundla, w domyślnym języku domyślnego systemowego kanału sprzedaży, o ile ten język jest
-włączony na ekranie **Języki**, a w przeciwnym razie po angielsku.
+włączony na ekranie **Języki**, a w przeciwnym razie po angielsku. Prowadzi do organizacji w panelu
+administracyjnym pod adresem z `ADMIN_BASE_URL` (zmienna szablonu `adminUrl`); gdy nie jest on
+ustawiony, e-mail nie ma odnośnika.
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
@@ -1492,6 +1498,43 @@ odrzuca wiersz, który łamie którąkolwiek z tych reguł.
 NIP wpisuje się przy tworzeniu (albo zamianie) organizacji. `PATCH /api/v1/admin/organizations/:id`
 go nie przyjmuje; błędny NIP poprawia się przyciskiem **Zmień numer podatkowy** (zob. *Korekta NIP*
 niżej) — osobną operacją zapisywaną w dzienniku audytu.
+
+### Cyfra kontrolna polskiego NIP-u
+
+Polski NIP ma dziesięć cyfr, a ostatnia jest wyliczana z dziewięciu pozostałych. **Nowy** polski
+NIP, którego ostatnia cyfra się nie zgadza, jest odrzucany, zanim cokolwiek zostanie zapisane —
+z nazwą pola i zdaniem *Sprawdź numer NIP: ostatnia cyfra się nie zgadza.* NIP jest polski, gdy
+zaczyna się od `PL` albo gdy nie ma dwuliterowego prefiksu, a adres rejestrowy jest w Polsce
+(przy zamówieniu: adres do faktury). Numer podatkowy innego kraju jest przyjmowany jak dotąd,
+także z polskim adresem.
+
+| Gdzie jest wpisywany | Odmowa |
+| --- | --- |
+| Rejestracja (`POST /api/v1/organizations/register`) | `422 ORGANIZATION_TAX_ID_INVALID`, `details: { field: 'organization.taxId', problem: 'tax_id_checksum' }` |
+| *Nowa organizacja* w panelu, `create` z konektora, nowa organizacja płatnika utworzona z *Płatników powiązanych* | `422 ORGANIZATION_TAX_ID_INVALID`, `details: { field: 'taxId', problem: 'tax_id_checksum' }` |
+| *Zamiana na firmę* | to samo |
+| *Zmień numer podatkowy* | to samo, tylko dla nowej wartości |
+| NIP do faktury wpisany przy zamówieniu | `422 ORDER_BILLING_TAX_ID_INVALID`, `details: { field: 'billingTaxId', problem: 'tax_id_checksum' }` |
+
+NIP, który jest już zapisany, nigdy nie jest sprawdzany: organizacja zarejestrowana przed
+wprowadzeniem tej kontroli zachowuje swój NIP, *Zmień numer podatkowy* wysłane z zapisaną
+wartością (ze spacjami, myślnikami, kropkami lub prefiksem `PL` albo bez nich) niczego nie
+zmienia, oddział tworzony pod organizacją nadrzędną może mieć jej zapisany NIP, a domyślny NIP
+przy zamówieniu — własny NIP organizacji — jest przyjmowany taki, jaki jest. NIP wskazanego
+płatnika też nie jest sprawdzany przy zamówieniu.
+
+Przy rejestracji cyfra jest sprawdzana na podstawie samego wpisanego numeru, zanim NIP zostanie
+wyszukany, więc odpowiedź na błędną ostatnią cyfrę jest taka sama bez względu na to, czy jakaś
+firma ma już ten numer i czy dołączanie jest włączone. **Kupującemu, który nie może się
+zarejestrować, bo zapisany NIP jego firmy ma błędną ostatnią cyfrę**, pomaga operator: poprawia
+NIP firmy (zob. *Korekta NIP* niżej) albo zaprasza kupującego do firmy. Formularze sklepu i panelu stosują
+tę samą regułę, zanim cokolwiek wyślą, i pokazują zdanie przy polu. Kod serwera bierze regułę z
+`@endora-commerce/contracts` (`taxIdProblem`, `polishTaxIdChecksumValid`, `sameTaxId`);
+wyszukiwanie w rejestrze używa tej samej funkcji.
+
+Odmowa dotyczy tylko zapisu, który niósł ten NIP: konektor tworzący organizacje po jednym
+wywołaniu `create` dostaje ją tylko dla tej organizacji i może ją zgłosić, a resztę przetworzyć
+dalej.
 
 ### Korekta NIP
 

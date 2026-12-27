@@ -87,6 +87,17 @@ describe('Combobox status live region', () => {
     await waitFor(() => expect(status().textContent).toBe('Results: 1'));
   });
 
+  it('announces why options could not be loaded instead of counting those still offered (issue #502)', async () => {
+    renderWithI18n(
+      <Combobox options={OPTIONS} value={null} onChange={vi.fn()} ariaLabel="Pick one" errorMessage="Search failed." />,
+      EN,
+    );
+    await open();
+    expect(status().textContent).toBe('Search failed.');
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(screen.getByRole('listbox')).toHaveTextContent('Search failed.');
+  });
+
   it('falls silent again when the list closes', async () => {
     renderWithI18n(
       <Combobox options={[]} value={null} onChange={vi.fn()} ariaLabel="Pick one" />,

@@ -37,12 +37,12 @@ import ts from 'typescript';
  *
  * ## Dynamic segments come from the seed, and a route with no subject refuses
  *
- * Four of the eight route types take a slug. The seeded platform supplies one
+ * Some route types take a slug. The seeded platform supplies one
  * subject per kind (`scripts/conformance/seed-storefront-fixtures.ts` writes
  * the manifest this reads), and a dynamic route type with no subject is exit 2
  * — `contracts/accessibility-floor.md` §4.5's fifth refusal — because it would
  * otherwise be silently skipped and the run would report a clean sweep over
- * seven pages while calling itself eight.
+ * fewer pages than it names.
  *
  * ## The page set has a second half, and it is the same declaration read twice
  *
@@ -103,13 +103,6 @@ export const SUBJECT_KIND_BY_ROUTE: Readonly<Record<string, SubjectKind>> = {
 export const ROUTE_TYPES_WITHOUT_A_SUBJECT: Readonly<
   Record<string, { readonly reason: string; readonly retiredBy: string }>
 > = {
-  '/c/[slug]/[landing]': {
-    reason:
-      'A filter landing page exists only once an operator creates one (specs/218-filter-landing-pages, ' +
-      'FR-053: the module changes no storefront answer until then), and the demo seed creates none. Its ' +
-      'body is the category page\'s listing component, which `/c/[slug]` measures.',
-    retiredBy: 'a filter landing page in the demo seed, named as the `filterLandingPage` subject (issue #2977)',
-  },
   // It opened with one entry, since retired. `/[...slug]` fetched
   // `GET /api/v1/cms/pages/{path}`, an endpoint no commit in this repository
   // has ever registered, so every URL under it resolved to `notFound()`: there
@@ -193,6 +186,11 @@ export interface FixtureSubject {
   readonly name: string;
   /** What the platform quotes for it, where it quotes anything. */
   readonly price?: { readonly amount: number; readonly currency: string } | null;
+  /**
+   * The segments in every language the subject has, for one whose address differs between
+   * languages. Its page has to name each of them in its `hreflang` links.
+   */
+  readonly languages?: readonly { readonly languageCode: string; readonly segments: readonly string[] }[];
 }
 
 /** What the seeded platform supplied, written by the fixture seed. */
@@ -591,6 +589,29 @@ export interface ServingLanguage {
 export function servedAt(logical: string, language: Pick<ServingLanguage, 'prefix' | 'prefixed'>): string {
   if (!language.prefixed) return logical;
   return `/${language.prefix}${logical === '/' ? '' : logical}`;
+}
+
+/**
+ * The `hreflang` links a page owes, as `hreflang` → path: each language the subject has and the
+ * channel offers, at the address that language is served at, and `x-default` at the default
+ * language's address without a prefix (`specs/167-storefront-locale-path/contracts/url-shape.md`
+ * §8). `null` for a subject that names no languages of its own.
+ */
+export function expectedAlternatesOf(
+  route: string,
+  subject: FixtureSubject | null,
+  languages: readonly ServingLanguage[],
+): Readonly<Record<string, string>> | null {
+  if (subject?.languages === undefined) return null;
+  const alternates: Record<string, string> = {};
+  for (const version of subject.languages) {
+    const language = languages.find((one) => one.languageCode.toLowerCase() === version.languageCode.toLowerCase());
+    if (language === undefined) continue;
+    const logical = fillRoute(route, version.segments);
+    alternates[language.languageCode] = servedAt(logical, language);
+    if (language.isDefault) alternates['x-default'] = logical;
+  }
+  return alternates;
 }
 
 /**
