@@ -143,6 +143,7 @@ import type { OrderAppliedPromotion as OrderAppliedPromotionRow } from '../../..
 import type { OrderPlacementIntent as OrderPlacementIntentRow } from '../../../packages/modules/orders/src/backend/entities/order-placement-intent.entity.js';
 import type { OrderTransitionEffect as OrderTransitionEffectRow } from '../../../packages/modules/orders/src/backend/entities/order-transition-effect.entity.js';
 import type { Payment as PaymentRow } from '../../../packages/modules/payments/src/backend/entities/payment.entity.js';
+import type { PaymentRefundRecord as PaymentRefundRecordRow } from '../../../packages/modules/payments/src/backend/entities/payment-refund-record.entity.js';
 import type { CrmOpportunity as CrmOpportunityRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity.entity.js';
 import type { CrmOpportunityAttachment as CrmOpportunityAttachmentRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-attachment.entity.js';
 import type { CrmOpportunityComment as CrmOpportunityCommentRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-comment.entity.js';
@@ -339,6 +340,7 @@ export const Address = classNamed<AddressRow>(installedModuleEntities, 'addresse
 export const Order = classNamed<OrderRow>(installedModuleEntities, 'orders', 'Order');
 
 export const Payment = classNamed<PaymentRow>(installedModuleEntities, 'payments', 'Payment');
+export const PaymentRefundRecord = classNamed<PaymentRefundRecordRow>(installedModuleEntities, 'payments', 'PaymentRefundRecord');
 
 export const OrderItem = classNamed<OrderItemRow>(installedModuleEntities, 'orders', 'OrderItem');
 

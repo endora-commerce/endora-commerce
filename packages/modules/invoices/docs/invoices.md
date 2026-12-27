@@ -31,6 +31,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/debit-notes/:id/pdf` | admin (`invoices:read`) | Download the debit note's PDF, rendered on demand |
 | `GET /api/v1/orders/:id/invoices` | customer | The ready invoices of an order the customer may see |
 | `GET /api/v1/orders/:id/invoices/:invoiceId/pdf` | customer | Download one of them; `404 NOT_FOUND` until it is `ready` |
+| `GET /api/v1/orders/:id/debit-notes/:noteId/pdf` | customer | Download the debit note a return of the order was settled with; the order's own access applies, as for its invoices |
 | `GET /api/v1/orders/:id/transfer-details` | customer | How the buyer pays an order they placed with a bank transfer (see *Transfer details for the buyer*); `null` when it awaits no transfer of theirs |
 | `GET /api/v1/account/organization/invoices` | customer | The Organization's ERP-imported sale documents, with their attachments |
 | `GET /api/v1/orders/:id/invoice` | customer | Single-invoice download, registered by `orders`: the order's newest `ready` document of kind `invoice`, rendered from the invoice template. A proforma or a correction is never served here, so `404 INVOICE_NOT_READY` until an invoice is `ready`. Every other document is at `…/invoices/:invoiceId/pdf` |
@@ -45,13 +46,19 @@ idempotent and best-effort: a failed automatic attempt is logged and leaves
 manual issuance available. Issuance snapshots the order's lines into
 `invoice_lines`, draws the number and emits `invoice.issued.v1` (a correction
 emits `invoice.corrected.v1`). With `invoices.email.send_on_issue` on (off by
-default) the document's e-mail goes out (`invoice_issued` for an invoice and a correction,
-`proforma_issued` for a proforma, two templates edited apart), carrying the PDF as an attachment or a
+default) the document's e-mail goes out (`invoice_issued` for an invoice,
+`proforma_issued` for a proforma, templates edited apart), carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
-`attachment`). The e-mail is written in the language of the order
-(`orderEmailLanguagePort` of `orders`). For an order paid by a related payer it
-also goes to the payer's members with *View orders we pay for*, when the
-`related_payers` module is on. The PDF is not stored: every download is rendered from the
+`attachment`). The same setting covers the documents of a return (issue #3284): a correction, once
+it has its number, goes out as *Corrective invoice issued* (`invoice_correction_issued`), and a
+debit note as *Debit note issued* (`debit_note_issued`). Each is sent once: a
+correction when it is issued, a debit note once its return is settled. Nothing is sent for one issued
+before the upgrade. An invoice or a correction whose number the accounting system assigns follows the
+setting too, and goes out when the number arrives. The debit note's e-mail links the return only for a buyer who can open it: for a
+guest's order, or a colleague's return the buyer may not read, it has no link and always carries the PDF. The e-mail is written in the language of the order
+(`orderEmailLanguagePort` of `orders`). For an order paid by a related payer the e-mails about an
+invoice and a corrective invoice also go to the payer's members with *View orders we pay for*, when
+the `related_payers` module is on; a debit note goes to the buyer alone. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
 ### The languages of an invoice {#the-languages-of-an-invoice}
@@ -311,8 +318,10 @@ set-off against the refund.
   case, the order and the amount, and downloads each PDF; the command palette
   opens the list (*Debit notes*). A holder of `invoices:read` sees the notes of
   the orders within their reach, as for invoices. The return case links its
-  note. The note is never in the invoice list, the order's documents or the
-  storefront, and no reader of invoices, such as `invoiceReadPort`, lists it.
+  note, also on the buyer's page, where whoever may see the order downloads it
+  (`GET /api/v1/orders/:id/debit-notes/:noteId/pdf`). The note is never in the
+  invoice list or among the order's invoices, and no reader of invoices, such
+  as `invoiceReadPort`, lists it.
 - **No event.** Issuing a note emits nothing: nothing downstream of invoices,
   a ledger or e-invoicing, may take it for an invoice.
 - **Languages.** A note is in the languages of the VAT invoice it refers to, and its lines name the

@@ -159,7 +159,7 @@ export class PaidOrderReadService implements PaidOrderReadPort {
         },
         deliveryMethodName: order.deliveryMethodSnapshot.name,
         // Issued documents only — a pending document has no number a payer can act on.
-        invoices: invoices.filter((inv) => inv.status === 'ready').map((inv) => ({ id: inv.id, number: inv.number })),
+        invoices: invoices.filter((inv) => inv.status === 'ready').map((inv) => ({ id: inv.id, number: inv.number, kind: inv.kind })),
       };
     });
   }
